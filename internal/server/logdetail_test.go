@@ -51,7 +51,7 @@ func TestMetadataChanges(t *testing.T) {
 		{What: "device_renamed", Device: "0a0101", Serial: "MEQ0000101", Name: "Window left", From: "Window"},
 		{What: "device_moved", Device: "0a0101", Serial: "MEQ0000101", Name: "Window left", Room: 2, From: "Bathroom", To: "Kitchen"},
 		{What: "device_added", Device: "0a0104", Serial: "MEQ0000104", Name: "New", Room: 4, To: "Hall"},
-		{What: "device_left", Device: "0a0103", Serial: "MEQ0000103", Name: "Old", From: "Attic"},
+		{What: "device_left", Device: "0a0103", Serial: "MEQ0000103", Name: "Old", From: "Attic", leftRoom: 3},
 	}
 	// The move's From is the old list's name of the room it left.
 	want[4].From = "Bath"

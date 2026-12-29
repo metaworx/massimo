@@ -1,7 +1,7 @@
 # The apps
 
-The apps for Android and iOS are the web UI in a thin native shell
-(roadmap items 16 and 17).
+The app for Android is the web UI in a thin native shell
+(roadmap item 16); one for iOS is planned (item 17).
 The shell shows one page of the project's own, the connect page,
 and then the page of the server the user chose, as a browser would.
 What a page cannot do itself, the shell's adapter does: the list of servers,
@@ -473,11 +473,111 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the app's own origin serving `GET` alone (`Origins.appServes`),
   and the page the WebView restores after a new appearance keeps `#app-settings`,
   as before;
-- **"Run the server on this phone"**, a card with Start, Stop and the status,
-  where the app has the server built in (`core`); the status, like the
-  search's state under "On this network", is a line of a state in the colours
-  of its own classes, neither green nor red, with no × and no end
-  (`plain`, docs/ui.md, "Signs, texts and buttons").
+- **"Run the server on this phone"** (within version 13; AP MobileApp v2.0, Block 7),
+  a card where the bridge has `core` and none without it:
+  the server on the phone runs in an add-on app of its own, **Massimo Server**,
+  and `core` is there where that app is installed,
+  or where the app's flavour is not `play`
+  and the phone's `Build.SUPPORTED_ABIS` has `arm64-v8a`:
+  - **the add-on**, where the status's `addon` is not `ok`:
+    the state line says which way it is not, naming Massimo Server,
+    and no mode, switch, hint or way to the server shows:
+    `absent`, that the server is an add-on app to install;
+    `untrusted`, that it is not signed as this app is, so the app does not use it,
+    that to use it one removes it and installs both from the same source,
+    and that removing it loses the server on this phone with everything in it;
+    `update_addon`, that Massimo Server is older than the app needs;
+    `update_app`, that it is newer than the app, which is to be updated;
+    `unreachable`, that it does not answer.
+    **Get the add-on** (`core.install()`) stands beside the line
+    for `absent` and `update_addon`;
+  - **the mode**, three radios, `off` ("Off, the app is a client only", the
+    default), `foreground` ("While the app is open") and `permanent`
+    ("Always, in the background"), whose choice calls `core.setMode`;
+    `permanent` first asks in the shared floating box
+    (Massimo Server keeps a notification, Android may ask to allow its
+    notifications and to leave it out of battery saving, the Cube accepts one
+    client while the phone holds it) and calls `setMode("permanent")` only at
+    its Yes: Cancel, Escape and a click outside change nothing;
+  - **Finish setting up** (`core.setup()`), with a line that Massimo Server is
+    not running in the background yet, under `permanent` where `needs_setup`;
+  - **Start when the phone starts** (`boot`), under `permanent` alone, and,
+    under it, a plain hint for each of `notifications` and `battery`, which are
+    Massimo Server's, that the status gives as `false`
+    (none where the field is absent): the card has no button for them;
+  - **Other devices may connect** (`lan`), under `foreground` and `permanent`,
+    whose text says that the server speaks TLS
+    with this phone's own certificate authority
+    and is added on another phone by its link, which the server's own page gives
+    (`appLink`: its entry in the list, its settings, Info,
+    once the app holds a session there);
+    the status has no `ca_fingerprint` and no `link` for it;
+  - **the server's owner** (D205-C), who is made here:
+    a mode that runs the server, chosen while the status's `owner` is `false`,
+    first opens the dialog "The server's owner"
+    (`MassimoParts.phoneOwner`, `ui/src/connect/coredialogs.tsx`:
+    a name and the password twice, checked as the web page's forms check them,
+    `core.createOwner`),
+    and sends the mode once one is made, `permanent` asking its question after;
+    Cancel, Escape and Back make none and leave the mode as it was.
+    A mode kept without an owner
+    has **Create the owner** beside a line that says so;
+  - **Forgot the password** (D206-C), where `owner` is `true`, in every mode,
+    beside "Whoever holds this phone unlocked can reset any user's password
+    and turn that user's second factor off.":
+    the dialog lists the server's users (`core.users`)
+    and takes a new password (`core.setPassword`),
+    with the switch **Also turn off the second factor**, off unless switched,
+    and shows once the one-time code that a second factor turned off leaves
+    (Escape does not close it then),
+    a new one for a code lost, where the switch is on once more.
+    The app asks for no screen lock first;
+  - the notice that the Cube takes one connection at a time,
+    which the phone holds while the server runs,
+    and, under `foreground` and `permanent`,
+    that every app on the phone can reach the server at `127.0.0.1`
+    and that only its sign-in protects it
+    (the loopback is the phone's, "The server on the phone", Limits),
+    and what a lost phone, or Massimo Server removed from it, loses
+    and what keeps a copy of the server away from the phone,
+    in words, with no link (the app has no user manual
+    in it): a backup target, set up in the server's own pages (Maintenance →
+    Server backups), since the app cannot save a backup file yet, and that the
+    server's users and their sign-ins are not restored from such a backup on
+    a phone ("The server on the phone", Limits);
+  - **the state**, under the notice, a line in the colours of its own classes,
+    neither green nor red, with no × and no end (`plain`, docs/ui.md, "Signs,
+    texts and buttons"), like the search's state under "On this network":
+    "Starting…" while `starting`, "Running at …" with the host of `url` while
+    `running`, "Stopped: …" with `error`, else "Not running."; where
+    `status()` fails it says that the state cannot be read and the card's
+    controls stay off until a `core` event gives a status;
+  - **Open this phone's server**, beside the state while the core runs:
+    opens the saved server whose address is `url`,
+    else the entry of the same server saved at another address
+    ("The server on the phone", "On its own phone"),
+    or first adds it through the Add card's own path
+    (`probe`, then `save`), named "This phone" in the app's language, and
+    opens it as a tap in the list does; no call of its own. It is added with
+    no question about plain HTTP ("Plain HTTP, for a new server"). The server's
+    address is `http://127.0.0.1:8099/`, plain HTTP, where the app keeps no
+    login (the key is refused to every plain address, the loopback too): the
+    sign-in there is the password's, and the notices of plain HTTP apply
+    ("The server on the phone", Limits).
+    The app opens that address, and sends it anything, only where the add-on
+    says the server runs there.
+    On this phone that server is offered for adding under no other address
+    ("The server on the phone", "On its own phone").
+
+  A change the card sends shows the value chosen until the answer; another
+  change meanwhile is drawn back and sends nothing, and a call that fails says
+  so in the toast, in the adapter's words, the card showing the state as it
+  was.
+  The answer is drawn only if no event and no reading drew the card since the
+  call was made: the adapter takes the answer's status on its own thread and
+  posts it later, and the event it posts as the core moves may come first, so
+  that an answer of "starting" would otherwise stand over a "running" that
+  came before it; the card then shows the event's state.
 
 The texts are the web UI's, `connect.*` in `ui/i18n/<lang>.json`;
 the language is the phone's, as `auto` is in a browser.
@@ -760,7 +860,7 @@ the page sees only what follows.
   where an address did not answer its check (within version 11).
 - **Values are JSON**:
   objects, arrays, strings, numbers, booleans and `null`.
-- **`massimo.version`** is the contract's version, the number `12`.
+- **`massimo.version`** is the contract's version, the number `14`.
   `refused` of `forget`, `forgetAll` and `remove`,
   and `refusedUnknown` of `remove`, came within version 7,
   with no new number (AP MobileApp, D137-A, D142-A);
@@ -863,6 +963,18 @@ the page sees only what follows.
   Version 13 (AP AppPages v2.2, Block 31) adds on the connect page
   `signInStart`, `signInFinish`, `signInDrop` and `signInSecond`
   ("The password confirms the server").
+  Within version 13 (AP MobileApp v2.0, Block 7; no new number, version 13 being
+  unreleased) the connect page also has the server on the phone:
+  `core.status()`, `core.setMode(mode)`, `core.setLan(on)`,
+  `core.setBoot(on)`, `core.users()`, `core.createOwner(name, password)`,
+  `core.setPassword(name, password, secondFactorOff)`, `core.install()` and
+  `core.setup()`, which replace the `core.start()` and `core.stop()` this table
+  named and no adapter had, the status's fields and the event `core` ("The
+  server on the phone's status").
+  Version 14 (AP Apartments v1.6, Block 16) adds no call:
+  `readLink`, `followLink` and `takeLink` answer `invite` and `user`
+  for an invitation's link, and `open` takes a server's address with
+  the fragment `#invite=…&user=…` or `#user=…` ("An invitation's link").
 - **What the number says of a server.**
   A server names the lowest contract version at which its page works as it is
   meant to, `app_contract.min` of its `/healthz` (`AppContractMin` of
@@ -910,8 +1022,8 @@ the page sees only what follows.
 | `discover(ms)` | `null`, when the search ends; an error where it cannot start (Android: the multicast lock refused, the system's service not to be had) | browses `_massimo._tcp` for `ms` milliseconds (Android `NsdManager`, its calls and the multicast lock's off the main thread, which a page's close does not wait for; iOS `NWBrowser`) and sends a `found` event for each server resolved |
 | `probe(urls, fp, id)` | an array of probe results, in the order of `urls` | `GET <url>healthz` of each in parallel, four seconds a request; `fp`, optional, is a certificate fingerprint it accepts beside those the system trusts; `id`, optional (version 11), a saved server's, whose own pin the adapter takes in `fp`'s place, its CA among it, and for which it follows the hand-over, a new key and a redirect ("The server's CA") |
 | `trust(id, fp, added)` | `null` | for a server that has no CA, confirmed or learned: pins the fingerprint for the server and notes when (`trusted_at`), and with it the box's CA where the probe saw it sign that certificate (version 11); a certificate trusted at a redirect's target is kept for that address beside the pinned one, unless `added` (version 11) says the server is being added, which takes it as its own too; one the server's pinned CA signed changes nothing, that CA being trusted for it within its dates and never outside them. A server without a CA is then accepted by that fingerprint in `probe` and in the WebView, and a self-signed one with another is refused. A server that has a CA, pinned or learned, refuses every other trust with the `code` `ca_kept` (version 11; D39-D): it replaces, drops, confirms or adds to nothing, and changes nothing ("**No question for a server with a CA**"); `save` refuses a changed `node` of such a server the same way, which only `takeNode` takes, and a new record with the `node` of one: the record for it is that server, which Remove and a new Add replace |
-| `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My profile"), or with the address of one of the six pages of the server's ☰, `#log`, `#cube`, `#system`, `#maintenance`, `#info` or `#me` (within version 12, AP AppPages v1.4, Block 20; the ⋯ of a server's row opens the server at them, docs/ui.md, "A server's pages in the row's ⋯"); another URL is refused. For a server with a CA it first has the address show that it is the server's; an `http://` one it asks for its redirect alone, and loads the `https://` address that leads to, with the fragment; where there is none, or the address shows nothing, it rejects, nothing opened and no prompt shown ("The server's CA"). Where the address did not answer that check, it rejects with the `code` `unreached` (within version 11), on which the connect page does as after a page that failed to load: it probes the server again and says that it does not answer. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent ("Over plain HTTP") |
-| `forget(id, url)` | `{revoked, left, refused, pending}` | forgets the server's login by fingerprint (Forget login) at `url`, an address of the server that answered, or, for `""`, and for a plain `url` of a server with a CA, at the one that answers now with its node, the LAN one first, never a plain one of such a server: revokes the kept key with the session the app holds there (`DELETE /api/v1/users/{name}/tokens/{id}`, the key's id kept beside it, or, for a login kept before version 3, the id of the key the session was made from, `GET /api/v1/me`), without a prompt; where it holds none, or the server refuses it, asks for the fingerprint once and revokes the key with the key itself (`DELETE /api/v1/me/token`, at a server older than that route, which answers `404` or `405`, by its user and id; where it answers `403`, a disabled user or a disabled role, the app posts the key's revoke code at once in a second request, `POST /api/v1/tokens/revoke`, which needs no token, and a `204` is a revoked key; AP MobileApp, D141-A; where it answers `401` the code is sent at once too, and the key stays refused, `refused` `true`: D160-A), never over plain HTTP, the private ranges included (AP ServerTrust, D26-A: at an `http://` address the key is left by its id with its revoke code, no prompt); then signs the session out and forgets the login. Where the prompt or the server fails it forgets both all the same, `revoked` `false`, the key, where its id is known, is left in the server's `unrevoked` first (`left` `true`), and the failure is in the phone's log, without any secret; where the server refuses the key's own revoke (`401`), `refused` is `true` and `revoked` `false` (AP MobileApp, D137-A), the key's id, where known, is left in `unrevoked` with no code (`left` `false`), and the page says what happened and no more (D142-A); `pending` (version 6): the key it left there carries its revoke code, the next contact ending it |
+| `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My profile"), or with the address of one of the six pages of the server's ☰, `#log`, `#cube`, `#system`, `#maintenance`, `#info` or `#me` (within version 12, AP AppPages v1.4, Block 20; the ⋯ of a server's row opens the server at them, docs/ui.md, "A server's pages in the row's ⋯"), or with an invitation's fragment `#invite=<code>&user=<name>`, `#invite=&user=<name>` or `#user=<name>` (version 14, "An invitation's link"), the code `xxxxx-xxxxx` of `a`–`z` and `2`–`7` or empty, the name percent-encoded, at an `https://` address alone; with it, `opts` `{ca}` (version 14) is the CA key's fingerprint the link named, and the app refuses with the `code` `ca_other` where it holds another key of the server, confirmed or learned; another URL is refused. The server on this phone, at `http://127.0.0.1:8099/`, it opens only where the add-on says that server runs, and else rejects in the app's words (within version 13; "The server on the phone", Limits). For a server with a CA it first has the address show that it is the server's; an `http://` one it asks for its redirect alone, and loads the `https://` address that leads to, with the fragment; where there is none, or the address shows nothing, it rejects, nothing opened and no prompt shown ("The server's CA"). Where the address did not answer that check, it rejects with the `code` `unreached` (within version 11), on which the connect page does as after a page that failed to load: it probes the server again and says that it does not answer. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent ("Over plain HTTP") |
+| `forget(id, url)` | `{revoked, left, refused, pending}` | forgets the server's login by fingerprint (Forget login) at `url`, an address of the server that answered, or, for `""`, and for a plain `url` of a server with a CA, at the one that answers now with its node, the LAN one first, never a plain one of such a server: revokes the kept key with the session the app holds there (`DELETE /api/v1/users/{name}/tokens/{id}`, the key's id kept beside it, or, for a login kept before version 3, the id of the key the session was made from, `GET /api/v1/me`), without a prompt; where it holds none, or the server refuses it, or it is another user's (a `403`, or a `404`, as a server answers a user limited to an apartment: a `404` counts as revoked already only for a session of the login's own user), asks for the fingerprint once and revokes the key with the key itself (`DELETE /api/v1/me/token`, at a server older than that route, which answers `404` or `405`, by its user and id; where it answers `403`, a disabled user or a disabled role, the app posts the key's revoke code at once in a second request, `POST /api/v1/tokens/revoke`, which needs no token, and a `204` is a revoked key; AP MobileApp, D141-A; where it answers `401` the code is sent at once too, and the key stays refused, `refused` `true`: D160-A), never over plain HTTP, the private ranges included (AP ServerTrust, D26-A: at an `http://` address the key is left by its id with its revoke code, no prompt); then signs the session out and forgets the login. Where the prompt or the server fails it forgets both all the same, `revoked` `false`, the key, where its id is known, is left in the server's `unrevoked` first (`left` `true`), and the failure is in the phone's log, without any secret; where the server refuses the key's own revoke (`401`), `refused` is `true` and `revoked` `false` (AP MobileApp, D137-A), the key's id, where known, is left in `unrevoked` with no code (`left` `false`), and the page says what happened and no more (D142-A); `pending` (version 6): the key it left there carries its revoke code, the next contact ending it |
 | `forgetAll()` | `{revoked, left, local, pending, refused}` | forgets every kept login as `forget` does, one server after the other in the list's order, each at the address that answers with its node, the LAN one first (never a plain one of a server with a CA): the fingerprint asked once for every server where the app holds no session there (the app key), and once more for each login kept before it, never only for the forgetting; `revoked`, `left` and `local` are the ids of the servers whose key the server revoked, of those whose key was left in their `unrevoked`, and of those whose key was forgotten on the phone alone (no id known, or a login no longer the server's), still listed at the server under My profile; `pending` (version 6) the ids of those among `left` whose key carries its revoke code; `refused` (within version 7, AP MobileApp, D139-A, D142-A) the ids of those whose key the server refused (`401`), revoked, ended or given a new secret elsewhere, apart from `left` and `local` whether its id is noted or not; the page adds no sentence for them |
 | `session(id, url)` | a string, or `null` | the user of the session the app holds for the server, checked at `url`, an address of the server's that answered (`GET /api/v1/me`, over the probe's trust); `null` where it holds none, or the server refused it (`401`), which forgets it, so that it is not sent again; a server that cannot be asked leaves what the last check found. With the user known, and the session's id, which the app keeps beside it, it revokes the server's `unrevoked` keys and its `unended` sessions of that user with the session: an id only where the user's list (`GET /api/v1/users/{name}/tokens`) has it as an API key, or as a session, and never the token in use, nor a session whose sign-out is running in the app (D130-A), an id the list does not have so being dropped unasked (gone, or another token's after a store rolled back); a `404` drops one too, a `403` or a failure keeps it, a failure in the phone's log. A check whose session was replaced or forgotten while the server was asked sends no list or revoke and learns nothing of the login (D131-A); it answers what the last check found of the session held now, `null` till that one is checked, as does a check of such a session that the server refused (`401`) or failed (any other status, `5xx` first), which forgets or clears nothing of the session held now (D132-A). The same answer comes where the session was replaced or forgotten while the check's revoke ran, never the replaced session's user (D133-A). Once the list's Exit has come, a refusal or a failure forgets and clears nothing and answers `null` (D133-A). A login kept without its key's id takes the id of the key the session was made from, unless it was kept or forgotten meanwhile. Before the check it posts the server's revoke codes at `url` (version 6, "The revoke codes"), so that the check finds what they ended; at an `http://` `url` it posts and asks nothing and answers what the last check found, `null` for a session not checked yet ("Over plain HTTP") |
 | `signOut(id, url)` | `{ended, pending}` | ends the session the app holds for the server at `url` (`POST /api/v1/logout`), `""` for no address that answers, and forgets it in every case, a session the server did not end left in the server's `unended` by the id its last check found; `ended` `true` where the server ended it, or had already; `pending` (version 6): it was not, and the session it left carries its revoke code, which the next contact posts |
@@ -928,7 +1040,15 @@ the page sees only what follows.
 | `oneTimeCode(id, url, code, factorCode)` | `{proof, setup_code, setup_code_expires_at}` | the current one-time code of a user without a password, with the code of the second factor in `factorCode` where the user has one (within version 10; D15-B): `POST /api/v1/me/second-factor` with `proof` true and the session held as the bearer; the answer holds the proof of the change and the next code, which the page shows once; refused without a session held there |
 | `backOpen(open)` | `null` | version 10: the page's word of whether anything on it is open that Back closes (`open` true, else false); the adapter's back callback follows it while the list is shown, and sends the event `back` (Android `MainActivity.followBack`); the list's page alone may call it |
 | `takeNode(id, node)` | the server as saved | the take-on of another server at the server's addresses (version 9; AP MobileApp v1.7, D164-C, F50), the node the user typed, trimmed: probes the server's two addresses with what the app trusts of it, as `probe` does, and refuses where one of them answers with the `node` saved ("The server saved answers at one of its addresses again") or none answers with the node given ("No server answers at the server's addresses with that id now"), changing nothing; else forgets on the phone the session held for the server, what was checked of it and the clock found off for it (`Sessions.forget`), then the kept login with its Keystore keys (`forgetLogin`: a login kept at the old server never moves to the new one), and saves the server with the new `node`, which drops `unrevoked`, `unended`, `held`, the server's CA, pinned or learned, and the redirect targets trusted, as `save` does where the node changes; a removed server's codes of the new node are taken back as `save` takes them (D117-A). Its id, name, addresses, choices and pinned certificate stay: the new node is trusted anew, and a certificate that changed too is trusted by its own step (`trust`). A node equal to the one saved answers the server as it is, without a probe (`TakeOn`) |
-| `core.start()`, `core.stop()`, `core.status()` | the core's status | the server on the phone (Block 7); absent where it is not built in |
+| `core.status()` | the server on the phone's status | within version 13 (AP MobileApp v2.0, Block 7): the state of the server on the phone, below. The server runs in the add-on app Massimo Server: the `core` object is there, on the connect page alone, where that app is installed, or where the app's flavour is not `play` and the phone's `Build.SUPPORTED_ABIS` has `arm64-v8a`; else it is absent and the page shows no card. The page reads the status at its start and each time it is shown again, and follows the event `core` between |
+| `core.setMode(mode)` | the status | keeps `mode`, `off`, `foreground` or `permanent`, and applies it: `off` runs nothing, `foreground` runs the core while the app is in front, `permanent` runs it around the clock in a service; any other `mode` rejects with the `code` `err_bad_call`, where `addon` is not `ok` every `setMode` rejects with `err_no_addon`, and `foreground` and `permanent` reject with `err_no_owner` while `owner` is `false`, nothing changed. `permanent` also opens Massimo Server's setup, as `core.setup()` does, and resolves once it is opened, not once the user has answered; the answers show in `needs_setup`, `notifications` and `battery` of the status and in the event `core` |
+| `core.setLan(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether other devices may connect, and restarts a core that runs; rejects with `err_no_addon` where `addon` is not `ok` |
+| `core.setBoot(on)` | the status | keeps `on`, a boolean (any other value rejects with `err_bad_call`), whether the service starts when the phone does; it counts in `permanent` alone; rejects with `err_no_addon` where `addon` is not `ok` |
+| `core.users()` | an array of names | the users of the phone's server (D206-C), an integration's not among them, none without one; read from the store alone, while the server runs or is off |
+| `core.createOwner(name, password)` | `{}`, or `{refused}` | makes the server's first owner, only while it has no user (D205-C), as `massimo user add` does on a box, by the store alone and by no HTTP request; the name and password rules are those of every user: `refused` is `bad_name`, `name_taken`, `owner_exists`, `too_short`, `too_long`, `common` or `context` |
+| `core.setPassword(name, password, secondFactorOff)` | `{}`, `{code, code_expires_at}` or `{refused}` | sets a user's password as `massimo user passwd` does, which ends the user's sessions, and, with `secondFactorOff` `true` and a second factor there, turns it off as `massimo user totp off` does: the next sign-in asks the one-time code answered here beside the password. With `secondFactorOff` `true` where there is no second factor and the sign-in still asks such a code, left by an earlier reset (lost maybe, expired or void), a new one is made, as `massimo user totp <name> code` does, and answered. `refused` is `no_user` or a rule of the password's. These three calls reject with `err_no_addon` where `addon` is not `ok`, with `err_bad_call` for an argument of another kind, and no password is kept, logged or put into an answer or an error. Where the add-on refuses a call of these, or a change of the mode or a switch, they reject in the app's words with the `code` `cannot_run` (this phone cannot run the server), `not_kept` (the choice could not be kept) or `users_failed` (a call on the users did not work; why is in the add-on's log alone) |
+| `core.install()` | `null` | opens the add-on's download page, the F-Droid repository of the app's flavour, in the browser; rejects where the flavour has no page (`play`) |
+| `core.setup()` | `null` | opens Massimo Server's setup, which asks for what **Always** needs: the notification permission (Android 13 and later), then the service's start, then the battery list; rejects with `err_no_addon` where `addon` is not `ok` |
 | `push` | | push to this phone (Block 8); absent where the app has none |
 
 **A server** is an object:
@@ -949,7 +1069,7 @@ the page sees only what follows.
 | `push` | `true`: the user asked for notifications from this server (Block 11) |
 | `start` | `true`: the app opens this server at its start, in place of the connect page, at the address that answers with its node, the LAN one first, and shows the connect page where neither does; one server at most |
 | `session` | the user of the session the app holds for the server, as its last check found it (`session`), `null` for none or none checked yet; read only for `save` |
-| `trusted_at` | when `trust` pinned `fp`, RFC 3339 in UTC, `""` for none or one pinned before version 3; read only for `save` |
+| `trusted_at` | when the user confirmed the server (`trust`, `signInFinish`, or `save` with `link_ca`), RFC 3339 in UTC, `""` for none or one pinned before version 3; read only for `save` |
 | `unrevoked` | the keys of the phone's left valid there whose id is known, each `{user, id}`, its user (a string) and its row at the server (a number), no secret, with `refused: true` where the server refused the key's own revoke, or took its code while the key lived on (D139-A, D145-A; absent in an older file, read as `false`, kept by a later note; the page shows no line for such an entry, D142-A, and the next sign-in asks about it, "The question about a refused key"): where Forget login or Forget all could not revoke one (the server not reached, the prompt dismissed, plain HTTP, the private ranges included, the key not opening, the revoke failing, or the server refusing the key's own revoke (`401`, D137-A), with no code), and where a login is forgotten that the phone no longer opens or whose certificate was trusted anew (Forget login of such a login too); never Remove's, whose server goes with them; the next session the app holds there for that user revokes them; `[]` for none; dropped where `save` changes the node; read only for `save`; an entry whose revoke code waits carries `pending: true`, and one the server took is no more listed (version 6, "The revoke codes") |
 | `opening` | within version 10 (AP AppPages v1.2, Block 12; no new number, version 10 being unreleased): how a tap on the server would open it, the rule of `Opening.of`: `open` (the page, with the session held or at its card), `ask` (the fingerprint first, then the page), `login` (the kept login's key, for a session) or `trade` (the key, for a session owed a trade); the list's ⋯ draws the icon of Open as from it, which the page cannot work out from `login`, `ask` and `session`; read only, never kept; absent from an app before it; a tap makes two exceptions by the address it opens, which the page maps, its probe having chosen the address: over plain HTTP, the home network's included (D36-A, AP ServerTrust D26-A), a `login` opens the card with no prompt and a `trade` opens the page at once, and a login kept before binding (D155-C) opens the card |
 | `capabilities` | within version 12 (AP AppPages v1.4, Block 20, D32-A; no new number, version 12 being unreleased): what the session the app holds for the server may do, the `capabilities` array of the answer of the session's last check (`GET /api/v1/me`, which the check makes anyway: no request of its own), as names, in the server's order; read only, never kept; absent where the server holds no session or its session has not been checked since the app started (a session held from before is not asked for it), so that the page draws no server page for it; as old as the last check, and the server's own page decides on opening what the session may see; absent from an app before it |
@@ -970,6 +1090,7 @@ the page sees only what follows.
 | `key_proof` | `true` where the answer's `features` list `key_proof`: the server can bind a login to the phone (version 8) |
 | `password_reveal` | within version 12 (unreleased; AP AppPages v1.4, Block 18): the answer's `password_reveal`, the server's setting `auth.password_reveal`, `true` for an `ok` answer without the field (a server before the setting); absent for an answer that is not `ok` and for a redirect that was not followed. Only the password dialog's eye follows it, taken from the address the password goes to and never kept (see Store login's dialog, below) |
 | `app_min`, `features` | within version 12 (unreleased; AP AppPages v1.4, Block 22): `app_min` is the answer's `app_contract.min`, the lowest contract version the server's page works with, 0 for none (a server before the field, or one that gives no whole number above 0); `features` is the answer's `features` map, name to version, `{}` where it has none; both present for an `ok` answer alone, absent for any other answer and for a redirect that was not followed. They only show a message: the row says "Update the app" below `app_min`, and "This server is too old for this app" where a feature the app needs (its list begins empty) is missing from `features`; no step of the app follows them (see "A server's row", below) |
+| `maintenance` | `true` where the answer says `maintenance: true`: the list then says "in maintenance" and offers no sign-in (AP IncidentTools v1.0, Block 3). Absent otherwise (the Android adapter: AP IncidentTools v1.1, Block 11) |
 | `fingerprint` | for HTTPS, the SHA-256 of the server's certificate as the server writes it (`SHA256:` and upper-case hex pairs separated by colons, `massimo tls show`) |
 | `self_signed` | for HTTPS, `true` where the certificate is its own issuer |
 | `subject`, `issuer` | for HTTPS, the certificate's subject and issuer, distinguished names as RFC 4514 writes them (`CN=massimo,O=Massimo`) |
@@ -986,16 +1107,43 @@ the page sees only what follows.
 |---|---|
 | `appearance` | `system`, as the phone (the default), `light` or `dark`; the app takes it for itself (Android: AppCompat's night mode, which the theme's `android:isLightTheme` for day and for night hands on to the WebView's `prefers-color-scheme`), so the connect page and every server's page whose own appearance is "as the system" follow it; the connect page also sets it on itself (`data-theme`), and opens App settings again where the app loaded it anew for the change |
 
-**The core's status**
-(Block 7) is an object with `running`, a boolean, `address`,
-the URL the page opens it at, `version`, and `error` where it stopped by itself;
-Block 7 adds what else Block 1's `Status()` carries.
+**The server on the phone's status**
+(within version 13; AP MobileApp v2.0, Block 7) is an object, each call's answer
+and the event `core`'s `status`:
+
+| Field | |
+|---|---|
+| `addon` | how the add-on app Massimo Server stands: `ok`; `absent` (not installed); `untrusted` (an app of its id is not signed as the app is, so the app never binds it); `update_addon` (it speaks an older protocol than the app); `update_app` (a newer one); `unreachable` (it did not answer the binding within 5 s) |
+| `needs_setup` | `true` where `mode` is `permanent` and the add-on's service is not on |
+| `owner` | the server has a user, an owner: `core.createOwner` makes the first; without it no mode but `off` is taken and nothing runs. Massimo Server notes it beside the store (a file `owner`), and a server that finds no user there takes the note away |
+| `mode`, `lan`, `boot` | as `core.setMode`, `setLan` and `setBoot` kept them: `off` (the default), `foreground` or `permanent`, and two booleans; Massimo Server's, never the core's; `lan` counts under `foreground` and `permanent`, `boot` under `permanent` alone, and both are kept while the mode is `off`, with no effect |
+| `running` | the core is up |
+| `starting` | `true` while a start is under way, or has been asked and has not answered |
+| `address`, `url`, `version` | the core's own: the address it listens on, the URL the page opens it at (`http://127.0.0.1:8099/`, and with `lan` on still the loopback one), the version it was given |
+| `error` | where the core stopped by itself or a start failed, in the app's own words and the phone's language, never the core's flag-naming text; `""` otherwise |
+| `notifications` | Massimo Server's notification permission is granted (always `true` below Android 13) |
+| `battery` | Massimo Server is exempt from battery optimisation |
+
+Where `addon` is not `ok` the other fields say nothing of a server:
+`mode` `off`, every boolean `false` and every string `""`,
+and the page draws none of them.
+The status has no `ca_fingerprint` and no `link`: another phone adds this
+server by its link, which comes from the server's own page (`appLink`),
+or by the search or an address, as it adds any server ("The server on the phone",
+Limits).
+`address` and `url` are `""` unless the core runs. The adapter gives every
+field, always; the page still treats a field it does not find as unknown, not
+as `false`, so that `notifications` and `battery` give a hint where they are
+`false` alone.
+The words of the card are the page's own (`connect.core*` in
+`ui/i18n/<lang>.json`); the `error` is the adapter's, shown as it is, and so are
+its notification's and its system dialogs'.
 
 Since version 12 (AP ServerTrust, Block 10) the connect page also has:
 
 | Call | Resolves to | What the adapter does |
 |---|---|---|
-| `readLink(text)` | a link, `{error}` or `null` | reads `text` as the link that adds a server ("The link that adds a server"), asking nothing: `{node, ca, name, addresses}`; `{error: "newer"}` for a form's version the app does not know, `{error: "bad"}` for a link that names no server; `null` for a text that is no link, an `https://` address without the data among them |
+| `readLink(text)` | a link, `{error}` or `null` | reads `text` as the link that adds a server ("The link that adds a server"), asking nothing: `{node, ca, name, addresses}`, and for an invitation (version 14) `user` too, with `invite` where the link has it: the code, or `""`; both are absent from any other link; `{error: "newer"}` for a form's version the app does not know, `{error: "bad"}` for a link that names no server; `null` for a text that is no link, an `https://` address without the data among them |
 | `followLink(url)` | a link, `{error}` or `null` | requests the `https://` address `url`, which holds no data, and follows its 301 or 302, five at most and to `https://` only, the fragment carried along where the target names none, to the first that holds it; `{error: "empty"}` where it redirects to none; `null` where it does not redirect or does not answer |
 | `takeLink()` | a link, `{error}` or `null` | the link of the intent that started the app or reached it, once |
 | `linkKey(url, node, ca)` | `{match}` or `null` | within version 12 (AP ServerTrust, the link's `ca`): asks the `https://` address `url` of a link for its signed answer, as for a key to learn ("From a public address"), for the server of `node`, kept nowhere, and says whether the CA key it carries has the fingerprint `ca` (the link's, `SHA256:` and base64); a key that matches is kept by the app for the `save` of that link's server. `null` for an address that is not asked (plain, written as a number, or with no `node`); rejected where the address proves nothing or is not reached, a public address that gives no signed answer (a proxy that blocks `POST /api/v1/server-proof`, say) included, which refuses the add of a link that carries a `ca` |
@@ -1045,7 +1193,8 @@ the adapter carrying OPAQUE's two messages alone (`proofStart`, `proofFinish`; D
 Where the bridge is there, the page also leaves out the web UI's
 notice of a self-signed certificate, on the sign-in and under the header,
 which asks to compare the fingerprint in the browser's certificate details:
-the app pinned what the user compared when the server was added, the
+the app pinned what the user confirmed when the server was added,
+by the password, a link or a comparison, the
 certificate or the box's CA ("The server's CA"),
 and refuses another's.
 The warnings of a certificate that ends within two weeks, or has ended, stay.
@@ -1104,7 +1253,7 @@ on the page the event is for, `detail.type` naming it:
 | `refresh` | | the list pulled down at its top (version 7; Android, the WebView in a `SwipeRefreshLayout`, on while the connect page is shown, its spinner stopping as the event is sent); the page probes every server again as ↻ does, ↻ turning meanwhile |
 | `back` | | the system's Back (version 10; Android, the back callback, on while the list is shown and the page says something is open): the page closes its top layer and tells its state again ("Back"); the adapter never goes back in the WebView's history for it |
 | `link` | | an intent brought a link (version 12); the page takes it with `takeLink` |
-| `core` | `status`, as `core.status()` | the server on the phone started or stopped (Block 7) |
+| `core` | `status`, as `core.status()` | within version 13: any field of the server on the phone's status changed: Massimo Server was installed, removed or updated or stopped answering (`addon`), its service started or stopped (`needs_setup`), the core started or stopped, by a call or by itself, the mode, `lan` or `boot` changed, the user answered the notification permission or the battery dialog; the page draws the status given, a later one replacing it; the adapter sends it for every change, the page reading the status again as well when it is shown again, since the core of the mode "while the app is open" stops and starts as the app leaves and returns |
 | `notification` | | Block 11 |
 
 An unknown `type` is ignored by the page.
@@ -1122,7 +1271,9 @@ An unknown `type` is ignored by the page.
     from one's own Massimo; nothing is requested before the answer;
   - a link whose node a saved server has changes nothing of that server
     and says so, naming the address it is saved at, without a question,
-    as does an address that turns out to answer with a saved server's node;
+    as does an address that turns out to answer with a saved server's node,
+    the server of the phone's own apart ("The server on the phone",
+    "On its own phone");
   - a link adds a server only where its `ca` is proven (D55-A):
     at an address that answers with the link's node id, either a box CA
     of that fingerprint signed the certificate shown, or, where the phone
@@ -1141,7 +1292,8 @@ An unknown `type` is ignored by the page.
     a public address that gives no signed answer, a proxy that blocks it
     included, proves nothing), and one with no address that answers
     says so (`connect.noAnswer`);
-  - the link's other addresses are saved beside the proven ones,
+  - one address in the home network and one public are saved at most,
+    the proven ones first, then the link's others,
     which the pinned CA then checks at every request,
     so that the server is reached at home by the box's own address;
     a plain address proves nothing and is never saved (D57-A);
@@ -1162,10 +1314,15 @@ An unknown `type` is ignored by the page.
   `packaging/app-host/` (packaging/README.md, "The app's host"):
   the page shows the link's name and addresses as text, sends nothing,
   and has a button that opens the release app with the link's data.
+  For an invitation it says who is invited, hands its values on in
+  that button's `intent:` alone, which names the app's package,
+  and offers **Open in the browser**, to the link's first public address
+  with the invitation's fragment;
+  with addresses of the home network alone it says so and offers the first.
   They are published by a workflow of the host's own repository,
-  `metaworx/massimo-app-host`, which the owner runs once the DNS record is there
-  and Google Play's signing fingerprint is given;
-  until the host serves `assetlinks.json`, the `https://` link does not open
+  `metaworx/massimo-app-host`, which the owner runs by hand.
+  The published `assetlinks.json` names no certificate of Google Play yet,
+  so that for an install from Play the `https://` link does not open
   the app by itself, and a link is pasted into the Add form.
 
   A pasted `https://` address that holds no data is probed as a server's address;
@@ -1174,6 +1331,58 @@ An unknown `type` is ignored by the page.
   the same way; the app requests no other host for an intent.
   All of a following takes 15 seconds at most,
   whatever each answer does.
+- **An invitation's link** (AP Apartments v1.6, Block 16, D70-A;
+  version 14): a link with `user` (docs/api-v1.md, "The link"), in one of
+  three forms: `invite=<code>&user=<name>`, with the code;
+  `invite=&user=<name>`, the code coming another way;
+  and `user=<name>` alone, for a guest who signs in already.
+  `user` is read by the rule of a login name, 254 characters at most,
+  `invite` as a code of the server's form or empty;
+  any other value, and `invite` without `user`,
+  refuses the link whole, and is shown nowhere.
+  An app before version 14 drops the two keys and adds the server.
+  All three go the way below, and are handed on in the form they came.
+  - The server is proven as for any link, and the question of the link is
+    asked as for any.
+    The question of the link names who is invited (`connect.invite.text`).
+    With `invite`, the code or empty, no password sheet follows,
+    the guest having no password yet:
+    only the last question follows, with words of its own
+    (`connect.invite.linkOnly`);
+    at **Add** the server is saved and opened at the invitation's fragment.
+    A link whose server is barred for the day is refused.
+  - The name alone is a guest's who signs in already, and has a password
+    that a stranger's page must not be opened to ask for:
+    at a new server the password sheet follows as for any link,
+    the name filled in ("The sign-in at a new server"),
+    and "I sign in another way" asks the link's warning
+    (`connect.signin.linkOnly`),
+    after which the server is saved and opened at `#user=…`.
+  - A server the app has already is never opened without a tap:
+    **Open {name} and sign in as {user} with this invitation?**
+    asks first, and **Cancel** forgets the code;
+    at **Open** that entry is opened at the fragment, at its own address.
+  - The code never goes over plain HTTP ("Over plain HTTP"):
+    a server with plain addresses alone is refused before anything;
+    one whose plain address answers first is opened at its `https://`
+    address where that one answers too, and refused in place of the opening
+    where it does not (`connect.invite.plain`, which names the next step);
+    `open` itself takes the fragment at an `https://` address alone.
+  - A link that names another CA key than the one the app holds of the entry
+    is refused: a confirmed one by the page, a learned one, whose fingerprint
+    the page is not given, by the app (`open`'s `ca`, `ca_other`).
+  - The code is kept in the app's memory until the page takes the link,
+    and in the page's until the server is opened:
+    never saved by the app, never logged,
+    in no text of the app's own objects;
+    the data of an invitation's intent is dropped once taken,
+    and a WebView history that still holds the fragment is not saved
+    in the activity's state.
+    Android itself keeps the intent that started the app.
+  - The host page's `intent:` has an invitation's data in the fragment
+    of the `massimo:` address, not in its query:
+    Android 8 to 12 write an intent's address into the system's log,
+    the query with it and the fragment not.
 - **The sign-in at a new server** (AP AppPages v2.2, Block 31, D55-A;
   "The password confirms the server", `ui/src/connect/signin.tsx`).
   A server not in the list that shows a box CA the phone does not trust,
@@ -1306,6 +1515,9 @@ An unknown `type` is ignored by the page.
   Without the typed `http://` a redirect to another host is not followed,
   and the toast says where it leads (`connect.fpMoved`).
   The found list and a pasted link never count as typed.
+  One server is added over plain HTTP unasked: the server on this phone, by
+  **Open this phone's server**, at the loopback address the add-on gives
+  (`127.0.0.1`), which never leaves the phone (AP MobileApp v2.0, Block 7).
   Saved servers, their settings and their probes are unchanged,
   as is Add at an address that answers with a saved server's `node`.
 - **A server's name.**
@@ -1321,7 +1533,9 @@ An unknown `type` is ignored by the page.
   height; in the text the name, the badge beside it (below a long name),
   and the address on a line of its own, which breaks only where it is wider
   than the column.
-  The found list holds one entry an address and one a server:
+  The found list holds one entry an address and one a server,
+  and not the phone's own while its server runs
+  ("The server on the phone", "On its own phone"):
   what is heard replaces the entry with its node or its address,
   but an announcement without TLS never replaces one with TLS of the same node,
   while one with TLS replaces one without
@@ -1360,6 +1574,9 @@ An unknown `type` is ignored by the page.
   at an address that is not its `lan`, becomes its `lan`
   where the saved addresses do not answer on the LAN:
   a LAN address that changed is found again.
+  A `lan` at the phone's own loopback is probed again first,
+  and stays while it answers
+  ("The server on the phone", "On its own phone").
   The move never weakens the server:
   the new address is a private host's;
   an `https://` `lan` never becomes `http://`;
@@ -1540,8 +1757,10 @@ and no trust of the user's replaces the CA for it.
 
 - **Pinning.**
   The CA is read at the first contact: the box's CA, known by its subject,
-  in the chain whose certificate the user trusts (the sheet shows its key's
-  fingerprint), or in the chain of the very certificate pinned already.
+  in the chain of the certificate shown as the user confirms a new server
+  ("The sign-in at a new server") or trusts a saved one's
+  (the sheet shows its key's fingerprint),
+  or in the chain of the very certificate pinned already.
   A server without a CA is trusted as before (D3-A).
   A CA once held is not changed by the user's trust: **No question for a
   server with a CA**, below.
@@ -1650,7 +1869,8 @@ and no trust of the user's replaces the CA for it.
   The ways on are the server's public address, which the system vouches for
   and the key proves,
   and Remove with a new Add at the LAN address,
-  where the first-time sheet compares the box CA key and pins it;
+  where the sign-in that confirms a new server pins the box CA key
+  ("The sign-in at a new server");
   the public address is then added under Connection in the server's settings,
   or by Add, which fills the empty address of a server whose CA is pinned
   where the address passes its check.
@@ -2182,6 +2402,24 @@ and the request sent once more carries the same.
 A way the dialog cannot answer at once, a sign-in through a provider,
 or a password that has none of OPAQUE yet (`v1`), keeps nothing, said so;
 on a server's page, signed in with the password again, its key is made.
+
+A scoped user, a guest among them, keeps the login like anyone:
+the app lists, makes and revokes its keys under
+`/api/v1/users/{name}/tokens` with its own name,
+which the server answers a scoped user as its own profile's routes
+(docs/api-v1.md, "Your own profile"; AP Apartments v1.6, D69-A).
+
+A guest who joins by an invitation ("An invitation's link")
+ends at the password step of the one-time code,
+in a session that has given no second factor.
+Where no capability of the guest's role needs one
+(docs/api-v1.md, "Needing a second factor") and the guest has none,
+the login is kept at once.
+A guest who needs one is led to set a factor up at that sign-in:
+set up, the session has passed it and makes the key;
+put off, the session is limited,
+and the key is refused until it is unlocked with the new one-time code,
+or a factor is set up (the next paragraph).
 
 A user with a second factor, or who needs one,
 makes a key only with a session that passed it
@@ -2782,16 +3020,21 @@ The core is the Massimo server as a library, the Go package `app/core`
 (AP MobileApp, Block 1):
 what `massimo serve` runs, started and stopped by a few calls,
 so that an app can carry it.
-The page does not call it; the shell does, and the page asks the shell
-(`core.start()`, `core.stop()` and `core.status()`, above, Block 7).
+The page does not call it; the add-on "Massimo Server" does,
+and the page asks the app, which asks the add-on
+(`core.status()`, `core.setMode()`, `core.setLan()`,
+`core.setBoot()` and the calls on the users, above).
 This is the core's own API and how it is built;
-what the app does with it comes with Block 7.
+what the add-on does with it is in "The server on the phone", below.
 
 ```text
 Start(dataDir, listen, optionsJSON string) error
 Stop() error
 Status() string
 SetEvents(Events)
+Users(dataDir string) (string, error)
+CreateOwner(dataDir, name, password string) (string, error)
+SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error)
 ```
 
 - `Start` opens the store in `dataDir`
@@ -2800,8 +3043,10 @@ SetEvents(Events)
   no Cube proxy and no announcement on the LAN unless the options ask for them.
   The loopback is the phone's, not the app's:
   every app on the same phone can reach the port,
-  so a store that has no owner yet can be claimed by any of them,
-  and Block 7's `CoreService` has to treat the port so.
+  so the core never runs open:
+  `Start` refuses a store without a user
+  (`core: the server has no owner; the app makes one first`,
+  "The server on the phone", Limits).
   There is one server at a time: a second `Start` is an error.
   `Stop` returns once the server has stopped and the store is closed,
   or with an error after 30 seconds,
@@ -2809,18 +3054,64 @@ SetEvents(Events)
   (`Status` says so and `Start` is refused) until it has ended;
   where none runs, `Stop` does nothing.
   Every call is safe beside the others, from any thread,
-  and returns a panic as an error instead of ending the app's process.
+  and returns a panic as an error instead of ending the process.
   A `Start` that fails returns the server's own error,
   whose text names the command line's flags and variables
   (`-listen or MASSIMO_LISTEN: …`), which mean nothing in an app:
-  the app shows its own words and may log this text.
+  the add-on shows its own words and may log this text.
+- The server's certificate is signed by its own certificate authority,
+  as a box's is,
+  and a phone has no command that makes a new one.
+  So the server makes a new certificate under the same authority
+  where the phone has an IPv4 address on the LAN that the certificate lacks
+  and the authority may sign,
+  and `listen` lets others on the LAN connect:
+  a server on a loopback address alone,
+  as the add-on's with `lan` off, renews nothing.
+  It does so at `Start` (AP MobileApp, D207-A) and while it runs (D208-A):
+  every 30 seconds it compares the phone's addresses with the certificate it serves,
+  and serves a new one from the next connection on, without a restart.
+  An app that pinned the authority, and a browser that installed it,
+  ask nothing,
+  and a browser that only let the certificate pass asks once more.
+  An address on the LAN is one of an interface that is up and broadcast-capable,
+  as Wi-Fi, a hotspot and Ethernet are,
+  neither loopback nor link-local (`certs.LANAddresses`):
+  a mobile network's address and a VPN's are none,
+  or the certificate would change at nearly every start.
+  An IPv6 address renews nothing either,
+  since a network may give the phone temporary ones that change;
+  a new certificate lists the IPv6 addresses there are, as before.
+  A changed host name alone and no network keep the certificate.
+  Where the new certificate is not written,
+  the server logs that and serves the old one;
+  one that runs tries again every 30 seconds
+  and says it once for as long as the same addresses are lacking.
+  `massimo serve` on a box renews for no address:
+  it logs what the certificate lacks.
+- `Users`, `CreateOwner` and `SetPassword` work on the store of `dataDir`,
+  the running server's own where it runs on it, and else opened for the call,
+  and take the path of `massimo user` (`internal/server/useradmin.go`),
+  so that the name and password rules are one.
+  `Users` answers the regular users' names as a JSON array,
+  `[]` with no store made where there is none.
+  `CreateOwner` makes the first user, an owner, only while there is none.
+  `SetPassword` sets a user's password, ending the user's sessions,
+  and turns the second factor off where asked;
+  where there is none and the sign-in still asks the one-time code
+  that an earlier reset left, lost maybe, expired or void,
+  it makes a new one as `massimo user totp <name> code` does.
+  A write answers JSON: `{}`, `{"refused": …}`, or, with a factor turned off,
+  `{"code": …, "code_expires_at": …}`.
+  No password goes to the log, an answer or an error.
+  The audit records both as `massimo user` does, the writer "cli".
 - `Status` is a JSON object: `running`, `address`, `url`, `version`,
   `cubes` (each `{serial, name, address, configured}`), and `error`
   where the last run ended by itself or the call met one.
   `address` is what the server listens on;
   `url` is that address as the device reaches it,
   with `127.0.0.1` where the server listens on every address.
-- `Events`, which `SetEvents` registers, is what the app implements:
+- `Events`, which `SetEvents` registers, is what the add-on implements:
   `OnStatus(json)` with `Status`'s JSON whenever the server has started or stopped,
   and `OnNotification(json)`, the server's local deliverer (`internal/push`):
   a notification as Web Push carries it, with the user's id as `user_id`.
@@ -2841,18 +3132,78 @@ SetEvents(Events)
   and for the three intervals the store's setting,
   but not for `proxy` and `announce`:
   with none given there is no proxy and no announcement, whatever the store holds.
-  The web UI's System settings therefore show the announcement as set by the app
-  and offer no choice.
+  The web UI's ☰ → Maintenance therefore shows the announcement as set by the app
+  and offers no choice (`fixed_by` of the API is `the app`,
+  which the page says in a sentence of its own language),
+  and System settings → Integrations,
+  where the server does not look on the LAN,
+  names the switch **Other devices may connect** that the app has off.
   The proxy is always given to the server (`off` where the options give none),
   so the server takes it as fixed by the command line:
   a proxy address changed in the web UI is stored and takes effect at no start of the core.
   The package comment of `app/core/core.go` lists each key with its default.
 
+On Android the core makes no system call that the app's filter blocks.
+An app runs under a seccomp filter
+(bionic's `SECCOMP_BLOCKLIST_APP.TXT` and `SECCOMP_BLOCKLIST_COMMON.TXT`),
+and a call it does not allow gets no error:
+the process ends with SIGSYS.
+The core is built for `GOOS=android`, which takes the files of `linux`,
+so a build constraint leaves out the two things a server on Linux does there.
+The clock's state is not asked of the kernel
+(`adjtimex`, blocked from Android 9),
+and `clock_synced` of `GET /api/v1/system` is absent (`internal/server/clock_linux.go`).
+A DNS-01 hook is not run (`internal/certs/hook_android.go`),
+since Go's start of a program probes `pidfd_send_signal` first,
+which the filter does not allow before Android 12,
+and a library built for an app has no handler for the signal that follows
+(golang/go issue 70508): the first start would end the app on Android 8 to 11.
+The core never asks for that challenge and starts no other program;
+the update's and the installer's starts are linked and never called.
+`app/core/seccomp` holds the tests:
+the Go files the core is built from for android/arm64 and android/arm
+name no wrapper of a blocked call,
+and the core linked for android/arm64 holds no program start and no `adjtimex`.
+
+What the core cannot change is SQLite's C library,
+which `modernc.org/sqlite` carries as Go
+(`modernc.org/libc`, pinned by SQLite's module).
+On 64-bit ARM a run of the core under QEMU's user mode with its system calls logged
+(a first start, the API, an event stream, a settings write,
+a server backup and a first owner, with and without the LAN) made 61 different ones,
+all allowed on Android 8 to 15.
+On 32-bit ARM (`armeabi-v7a`) the same run shows the library asking `statx`
+and `clock_gettime64` first,
+which the filter does not allow before Android 11,
+so a 32-bit process on Android 8 to 10 is ended as `Start` opens the store,
+and the add-on has no server there
+(the condition is stated in "The server on the phone", "The build").
+The `.aar` carries x86 and x86-64 libraries too, which that run did not cover.
+On x86-64 the library calls `lstat` directly, which the filter does not allow:
+that ended the app on the emulator's image, which therefore runs with the filter off
+(`tools/app-emulator/README.md`, "The core and Android's seccomp filter").
+The 32-bit x86 library is built from the same libc source as the ARM one
+and has not been run;
+the add-on's condition is the process's width and Android's release, not the architecture,
+so it covers 32-bit x86 as it does 32-bit ARM.
+It does not cover x86-64:
+an x86-64 phone or Chromebook with the filter on may end the app at the first start.
+The ARM findings are read from AOSP's policy and seen in QEMU's log,
+the x86-64 one was seen on an emulator;
+none of it has been run on a phone,
+where the filter has the last word.
+
 `make app-core-android` binds the package with gomobile
 (`golang.org/x/mobile`, a `tool` of `go.mod`)
 into `app/android/core/core.aar`:
 the Java classes `core.Core` and `core.Events` and the library for the four ABIs,
-for `minSdk` 26.
+for `minSdk` 26, linked with 16 KB pages
+(`-extldflags=-Wl,-z,max-page-size=16384`, which Android 15 maps a library in
+and lint's `Aligned16KB` asks of an app that targets it; the iOS build has none).
+`APP_CORE_ANDROID_TARGETS` names the ABIs, gomobile's `-target`:
+`android`, the default, is the four and the `.aar` an APK ships (44 MB);
+`make APP_CORE_ANDROID_TARGETS=android/amd64 app-core-android`
+makes the one an x86-64 emulator runs (11 MB).
 It needs an Android NDK and an SDK platform under `ANDROID_HOME`
 (or `ANDROID_NDK_HOME` for the NDK) and a JDK 17,
 and says which of them it misses;
@@ -2868,8 +3219,10 @@ The `.aar` is made to be the same bytes from any path:
 which blanks Go's build information,
 because the module gomobile generates names the tree by its absolute path
 and the build information would carry that path into the library.
-CI builds the `.aar` twice at two paths and compares them
-(`GUIDELINES/project/CI.md`, section 2).
+CI builds the `.aar` twice at two paths and compares them,
+and hands the one it compared to the jobs that build from it,
+so that what CI builds, lints, tests and runs on an emulator has the core,
+as the release is to have it (`GUIDELINES/project/CI.md`, section 2).
 The iOS XCFramework is not yet reproducible.
 Measured on a Mac, no path is in it,
 but gomobile writes the framework's `CFBundleVersion` as `0.0.<build time>`
@@ -2877,24 +3230,610 @@ and the modification time of an `ar` member inside the Mach-O
 differs by two bytes between builds;
 Block 9 has to give both a fixed time.
 
-Two costs of the build, for Block 7, which ships the `.aar` in the APK, to settle:
+The credits of the core are the server's, with the versions the link hands over.
+With the build information blanked,
+`debug.ReadBuildInfo()` reports none inside the core,
+and the credits page (`internal/credits/credits.go` reads it)
+would show no module versions.
+So both binds pass `-X=go.metaworx.ch/massimo/internal/credits.coreModules=`
+and the modules the core links, as `path@version` pairs separated by commas,
+which `go list -deps` finds for `app/core` and for the package of gomobile's
+that the binding imports (`bind/java` for Android, `bind/objc` for iOS):
+a module that `go.mod`'s replace gives a release of another module has the replacement's version,
+and one it gives a directory (`third_party/bytemare-ksf/`, `third_party/rsc-qr/`)
+the version `go.mod` requires, as a binary's own build information says them.
+No path is in them, so the `.aar` is the same bytes at any path with them too.
+A `go list` that fails fails the bind (`go list failed or found no module of the core`),
+and never leaves a part of the list in the credits.
+`golang.org/x/mobile` (BSD-3-Clause), whose packages the binding links into the library,
+has its entry in `internal/credits/credits.json`:
+`tools/credits` walks the core on the platforms the Makefile binds it for
+beside `./cmd/massimo` on those it builds,
+and the `massimo` binary, which does not link the module, shows it with no version.
 
-- **The credits.**
-  `-X=runtime.modinfo=` blanks the build information,
-  so inside the core `debug.ReadBuildInfo()` reports none
-  and the server's credits page (`internal/credits/credits.go` reads it)
-  shows no module versions.
-  And `internal/credits/credits.json` does not list `golang.org/x/mobile`
-  (BSD-3-Clause), whose packages are linked into the `.aar`:
-  `tools/credits` walks only `./cmd/massimo`'s dependencies
-  on the platforms the Makefile's cross builds,
-  and Android and iOS are not among them.
-  A way back to the versions without paths
-  is a `-X` of a credits variable, set from `go list -m`.
-- **The NDK.**
-  CI builds with the NDK of the runner image, which changes with the image,
-  where `app/README.md` names NDK 27.2 for a build at hand:
-  to reproduce a tag's `.aar` elsewhere needs the same NDK.
+One cost of the build is left, to settle with the release of the app:
+**the NDK.**
+CI builds with the NDK of the runner image, which changes with the image,
+where `app/README.md` names NDK 27.2 for a build at hand:
+to reproduce a tag's `.aar` elsewhere needs the same NDK.
+
+## The server on the phone
+
+The server on the phone is an app of its own, **Massimo Server**
+(AP MobileApp v2.0, Block 7):
+it carries the core and runs it,
+so that the phone holds the Cube's one client
+and other devices may use it as a server.
+It is optional, and off until the user turns it on.
+The app without it is the client alone that every earlier version is:
+it holds no library of the core
+and asks for none of the permissions, the service or the receivers
+that running a server needs.
+The app drives it over a link of its own, a bound service ("The link and its checks").
+
+### The two apps
+
+| module | what it is | application id |
+| --- | --- | --- |
+| `app/android/app` | the app, the client | `ch.metaworx.massimo`, `.nightly` for Massimo nightly |
+| `app/android/server` | the add-on "Massimo Server" ("Massimo Server nightly") | the app's id plus `.server` |
+| `app/android/link` | the AIDL and the constants both are built against | none, a library |
+
+The add-on has the app's version (`app/version.json`, `-Pmassimo.version`,
+`-Pmassimo.versionCode`), the app's icon and the app's signing key,
+and comes in the flavours `foss` and `nightly`.
+The connect page has the card of the server on the phone,
+and `window.massimo.core`, where the add-on is installed,
+or where it could be: in a build that is not Google Play's,
+on a phone of 64-bit ARM (`arm64-v8a`), which the add-on is released for
+(`AddonRule.present`).
+The page gets the add-on from the F-Droid repository of its own build
+(`core.install()`):
+`https://massimo.metaworx.ch/fdroid/repo/`,
+the rolling repository for Massimo nightly,
+and none in the Google Play build (`BuildConfig.ADDON_PAGE`).
+
+### The link and its checks
+
+The add-on's `LinkService` is exported, has no intent filter
+and is bound by its component name;
+its interface is `IMassimoServer` (`protocol`, `status`, `setMode`, `setLan`,
+`setBoot`, `attach`, `detach`, `foreground`, and, for the server's users,
+`createOwner`, `setPassword` and `users`, each answering JSON text)
+and the listener `IMassimoServerListener` (`onStatus`, one way).
+Because any app can bind an exported service, both sides check the other:
+
+- **The add-on, in every call:**
+  the caller's uid, read on the binder thread before anything else,
+  belongs to the package of the add-on's id without `.server`,
+  and `checkSignatures` of the two uids is `SIGNATURE_MATCH`
+  (`CallerCheck`).
+  Otherwise the call is a `SecurityException` and nothing happens.
+- **The app, before it binds:**
+  a package of the add-on's id is installed
+  and `checkSignatures` of the two packages is `SIGNATURE_MATCH`
+  (`AddonRule.trust`), checked again when the binder is there
+  and before the add-on's screen is opened.
+  A package of that name signed with another key is never bound,
+  nothing is sent to it,
+  and the status says `untrusted`.
+- There is no permission of the manifest's:
+  what it grants would depend on which of the two apps was installed first.
+  Each app sees the other alone (`<queries>`).
+- The first call is `protocol()`, `Link.PROTOCOL`, 1 today.
+  An add-on that speaks a lower one is to be updated (`update_addon`),
+  one that speaks a higher one asks for the app's update (`update_app`),
+  and nothing else is called.
+  A key added to the status does not raise it.
+
+The status the page gets is the add-on's with `addon`
+(`ok`, `absent`, `untrusted`, `update_addon`, `update_app`, `unreachable`);
+where it is not `ok`, every other field is empty or `false`,
+and a change is refused (`err_no_addon`), a write of a user among them.
+The app binds (`BIND_AUTO_CREATE`) when it comes to the front
+(`ProcessLifecycleOwner` `ON_START`) and when the page asks for the status,
+and makes every binder call on a thread of its own:
+a connection that does not come within 5 s is `unreachable`,
+a lost one is bound again,
+and the add-on installed, updated or removed makes the link anew.
+
+**"In front"** is what the app says of itself:
+`foreground(listener, true)` at `ON_START` and `false` at `ON_STOP`,
+the binding kept.
+The add-on counts it for each client and drops it when the client's binder dies,
+so that an app that Android killed, or one swiped away, holds no server up (`Clients`).
+An app that lets its binding go detaches its listener first:
+another app bound to the add-on, whose calls are refused,
+keeps the add-on from forgetting its clients at the unbind.
+The controller's rule of "While the app is open"
+follows: the core is wanted where the mode is `permanent`,
+or `foreground` and some client is in front.
+
+### The modes
+
+The add-on (`CoreController`, `CoreService`, `CoreSettings`)
+keeps three choices of its own, in `files/core_settings.json`,
+never in the core's store:
+
+| `mode` | the core runs | the service |
+| --- | --- | --- |
+| `off` (the default) | never; its library is not even loaded | none |
+| `foreground` ("While the app is open") | while the app is in front: it starts when the app comes in front and stops when it leaves | none |
+| `permanent` ("Always, in the background") | all the time | `CoreService`, a foreground service |
+
+- **`foreground`** is the app's `ProcessLifecycleOwner` STARTED, over the link:
+  the core goes with the app's being in front,
+  and the Cubes are connected only then.
+  A screen turned off, a home button and another app on top all leave the front,
+  and the core stops a moment after.
+- **`permanent`** starts `CoreService` first,
+  which Android keeps while the phone runs,
+  then the core.
+  The app being in front changes nothing.
+- **`lan`**, "Other devices may connect",
+  counts in both modes that run the core.
+  Off, the core listens on `127.0.0.1:8099` alone: no other device reaches it,
+  but every app on the phone does (Limits);
+  on: on every address, port 8099,
+  announced on the LAN under the phone's model name (`Build.MODEL`),
+  with the TLS the core's port speaks beyond the loopback.
+  A change restarts a running core.
+- **`boot`**, "Start when the phone starts", counts in `permanent` alone:
+  a receiver for `BOOT_COMPLETED` starts the service,
+  which starts the core, with no app opened.
+  It starts nothing in another mode.
+
+A server without an owner runs in no mode (D205-C):
+`setMode` refuses `foreground` and `permanent` (`err_no_owner`),
+and a mode kept from before, the phone's start and an update start nothing.
+
+Every rule above, row for row, is `CoreRule`'s
+and has its test (`CoreRuleTest.kt`);
+`CoreController` is the one owner that brings the core and the service to them
+after every change of the mode, of `lan`,
+of the app's being in front and of the service,
+on a single worker thread, so that `Start` and `Stop`
+(which may take 30 s) never run on a caller's thread or beside each other.
+A change answers at once, with `starting` where a start is asked,
+and the page learns the rest from the `core` event.
+
+### The service
+
+- It is the add-on's foreground service of type `connectedDevice`
+  (permission `FOREGROUND_SERVICE_CONNECTED_DEVICE`,
+  which `CHANGE_WIFI_MULTICAST_STATE`, in the add-on's manifest, qualifies for),
+  a type that has no time limit and may start from `BOOT_COMPLETED`.
+  It is not exported and has no intent filter.
+- It holds a Wi-Fi lock (`massimo:core`) while it runs,
+  `WIFI_MODE_FULL_LOW_LATENCY` from Android 14 and `WIFI_MODE_FULL_HIGH_PERF` before,
+  which asks Android to keep the Wi-Fi radio from saving power while the lock is held.
+  From Android 14 `WIFI_MODE_FULL_HIGH_PERF` is deprecated and Android replaces it
+  with `WIFI_MODE_FULL_LOW_LATENCY`, which has restrictions of its own
+  (Android's documentation of that lock),
+  and whether the lock keeps the Wi-Fi connection of the Cubes and the LAN
+  listener up while the screen is off, on Android 14 and later, is not established.
+  What the connection is meant to survive the screen being off on is the
+  exemption from battery optimisation below (the Doze exemption),
+  and the lock is an aid beside it.
+  Neither is checked on a phone yet: the phone check is an hour with the screen off,
+  the app left out of battery saving and the server running as `permanent`.
+  If it shows the Cube's connection lost, a CPU wake lock
+  (a partial wake lock, `WAKE_LOCK` being in the manifest already)
+  is the next step, and whether to take it is the owner's decision.
+- Its notification (channel "Server on this phone", low importance, ongoing)
+  says what the core is: starting, running on this phone only at its address,
+  running with other devices allowed on the port, not running, or the error;
+  a tap opens the app, where there is one signed as the add-on is,
+  else the add-on's screen, and **Switch off** sets the mode to `off`.
+- In `permanent` the core runs only while the service is on (`CoreRule.mayRun`):
+  a core in a process that nothing keeps may be frozen
+  with the Cube's connection held and nobody served.
+  Where Android would not start the service
+  (a start from the background that the phone refuses),
+  the core is not started, and one that runs is stopped,
+  the status's `error` says so (the add-on's words, `core_err_service`),
+  and the next change of the mode or of the app's being in front tries the service again.
+  The add-on has no activity of its own on screen then,
+  so this happens where the phone refuses a start from the background (Android 12 and later);
+  the status says `needs_setup` where the mode is `permanent` and its service is not on,
+  and the add-on's screen starts it ("Setting up Always").
+- Android 13 and later asks for `POST_NOTIFICATIONS`,
+  which the add-on's screen asks once, when the user chooses `permanent`.
+  A refusal does not stop the service,
+  which Android then lists in its task manager alone.
+- The battery: the add-on asks no exemption by itself.
+  After the notifications, the screen opens the system's list of apps
+  that are not optimised (`ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`)
+  with a hint to find Massimo Server there.
+  The direct dialog needs `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`,
+  which Google Play allows only where the core function needs it,
+  and the manifest does not hold it
+  (`ManifestTest.kt` keeps the list of permissions exact).
+  Whether the phone leaves the add-on out is `battery` in the status,
+  and `notifications` and `battery` are the add-on's, not the app's.
+- What the service does at a start command is `CoreRule.startPlan`'s,
+  a table (`CoreRuleTest.kt`).
+  It stays, with its Wi-Fi lock, its listener and its notification, for `permanent` alone,
+  and `serviceStarted` then has the core follow
+  (after a start with the phone or any start by Android, a process that came back).
+  Every other command holds nothing:
+  a notification's **Switch off** that finds the service gone (a double tap),
+  a stale start after the user chose another mode, a build without the core.
+  The service calls `startForeground` first all the same,
+  because a service started with `startForegroundService` that stops without it
+  ends the app (Android's "Troubleshoot foreground services" names the exception,
+  and documents no earlier stop that is safe),
+  and then takes the foreground state and its notification back and stops itself.
+  **Switch off** sets the mode to `off` before that.
+  An update of the add-on ends the process and the service with it,
+  and a receiver for `MY_PACKAGE_REPLACED` (not exported, the system's action alone)
+  starts the service again for `permanent`, the boot switch aside,
+  since an update is no boot, and the core follows:
+  an F-Droid auto-update does not leave Always stopped until the app is opened.
+  An update of the app alone leaves the service running.
+  Android's "Restrictions on starting a foreground service from the background"
+  lists a receiver of `ACTION_MY_PACKAGE_REPLACED` among the exemptions
+  (and `connectedDevice` is not one of the types Android 15 refuses a `BOOT_COMPLETED` receiver),
+  so the start is allowed by that page;
+  it has not been seen on a phone, a phone check,
+  and where Android refuses it all the same the start fails safe:
+  the log says so, nothing runs, and the app's card offers to finish the set-up.
+
+### Setting up Always
+
+The add-on has one screen (`SetupActivity`), its launcher entry:
+the server's state in a line, "Switch off" while it runs and "Open Massimo".
+The app starts it with the extra `setup` when the user chooses `permanent`
+and from `core.setup()`.
+It asks then, in order, for what `permanent` needs:
+the notification permission (Android 13 and later),
+the foreground service, which it may start because its activity is visible,
+and the battery list with its hint, and then it closes;
+where the kept mode is not `permanent` it does nothing but show itself.
+It is exported, as a launcher entry is:
+another app that starts it can make it ask the user for these permissions
+and start the service only where the user has chosen Always,
+and can do nothing more. No extra changes a setting.
+
+### The store, the data and the owner
+
+- The core's data directory is the add-on's `noBackupFilesDir/core`:
+  the store, `identity.key` and the box's CA.
+  Android never backs it up,
+  and the backup and the device-transfer rules exclude every domain besides
+  (`ManifestTest.kt`).
+  A lost phone, an uninstalled add-on and "Clear storage" lose it with the rest,
+  and Android restores none of it: the server on a new phone starts empty
+  and has to meet its Cubes anew.
+  Uninstalling the app leaves the add-on's data where it is.
+  Neither app makes or restores a backup of the server,
+  and the app cannot save a backup file yet:
+  a download in the WebView only shows the toast `download_unsupported`
+  (`MainActivity.setDownloadListener`), so a backup downloaded from the
+  server's own pages is not kept.
+  What works is a backup target, which the server's own pages set up
+  (☰ → Maintenance → Server backups; the owner sets the keys):
+  a key under **Keys**, since the server makes no backup while none is set,
+  and under **Targets** a target of the kind **SMB share** or
+  **S3-compatible storage**, to which the server copies its backups.
+  The server makes its own at the time its page names, which only a running
+  core does (with `foreground`, only if the app is open then);
+  **Back up now** makes one at once.
+  The target a first backup makes by itself, **Directory on this box**
+  (in the data directory), lies on the phone and is lost with it.
+  The card says this in short.
+- The phone's server has no HTTP way to make its first owner:
+  the app makes one with `core.createOwner` (D205-C),
+  and the server refuses to run without it, at the loopback as on the LAN,
+  so that it is never open and the LAN can start at once.
+  The `keep_open` setting is a box's and plays no part here.
+  No call leaves a server with an owner without one:
+  the last enabled owner cannot be removed, disabled or demoted,
+  a restore of users that would leave no owner is refused,
+  and the data cleared goes with the note.
+  The add-on notes that there is an owner in an empty file `owner`
+  in the core's data directory, so that a status asks nothing of the library;
+  a `Start` that finds no user takes the note away.
+- A forgotten password is set in the app (D206-C, `core.setPassword`),
+  and the user's second factor turned off there where asked:
+  there is no mail and no other way on a phone.
+- The announcement's `name` is the model name,
+  not the name the user gave the phone,
+  which often carries a person's name onto the LAN.
+  The server's version is the add-on's, the app's.
+
+### On its own phone
+
+The server the add-on runs is one entry of its own phone's list,
+**This phone** at `http://127.0.0.1:8099/`,
+which **Open this phone's server** adds and opens,
+and it is offered for adding under no other address (AP MobileApp v2.3).
+
+- **How the page knows it.**
+  Once the status says `running`, the page probes the status's `url`,
+  a loopback address, both plain and over TLS
+  (`probe`, unpinned, for no saved server), once for each run:
+  the plain answer names the server's `node`,
+  and the certificate over TLS the CA of its box (`ca`),
+  which the certificate at its other addresses shows as well.
+  Neither sends anything the app holds,
+  and the port is asked only while the server runs.
+  Both are kept while the page lives;
+  where the `node` or the CA did not come, the address is asked again,
+  at the next status or the next add, and a CA once known of that node stays.
+- **On this network** leaves it out
+  while the status says `running` or `starting`:
+  a `found` service with its node is not offered,
+  and one offered before the node was known is taken off the list once it is.
+  Entries are left out by the node alone,
+  so that an announcement that claims it
+  at another server's address hides nothing.
+- **A link, a QR code or an address typed** that turns out to be it,
+  by the node the link names or the probe answers, or by the CA the link names
+  or the certificate shows, adds nothing at that address:
+  the page says why (`connect.ownText`) and asks to open **This phone**,
+  or the name that entry has in the list,
+  which saves it at the loopback address where it is not saved yet and opens it,
+  as the card's button does.
+  **Cancel** adds nothing.
+  One that shows a CA other than the loopback's is another server's,
+  whatever `node` it gives, and is added as any server's.
+  One opening runs at a time,
+  so that the button and a second question of this kind save it once.
+- **When it judges.**
+  Before it judges, the page reads the status anew,
+  so that a link followed as the app comes back to the front
+  is not judged by the status of before,
+  waits for a start that is under way and asks who answers at the loopback,
+  at most 15 s in all;
+  then it goes on as though the server were not the phone's,
+  and a later add does not wait for that start again.
+  A typed address waits so before it is asked,
+  since the server answers nowhere before it runs.
+  A link is judged by what it names and again by what its addresses answered,
+  before any password,
+  so that a server that came to run while the link's question was open is found.
+  While a link another app sent waits, a message says that it is being checked
+  (`connect.link.checking`).
+- **Where it does not run**
+  (`off`, no owner, no add-on or one not signed as the app),
+  the page takes nothing for it:
+  what is announced with its node is offered,
+  since another device may have that node now (a backup restored there),
+  and a link or an address is added as any server's.
+- **An entry saved at another address**,
+  as an earlier app made one at the server's address on the network,
+  is what **Open this phone's server**, its link and its address open
+  (AP MobileApp v2.4):
+  its `lan` becomes the loopback address,
+  so that it opens with **Other devices may connect** off,
+  on no network and after the phone's address changed,
+  and its name, sign-in and pin stay.
+  It becomes `https://127.0.0.1:8099/`,
+  where the certificate is checked by the entry's CA or pin,
+  and `http://127.0.0.1:8099/` for an entry kept plain without either,
+  by the rules of a changed LAN address ("Addresses"):
+  the loopback answers with the entry's `node` and passes its pin,
+  and a server known with a CA is never saved over plain HTTP.
+  Where it does not, as for one reached by a public name
+  under a certificate the system trusts,
+  the entry stays as it is and is opened where it answers.
+  Where the move is refused, the page reads the list again
+  and judges the entry once more,
+  since the app may have learned its CA meanwhile,
+  as for a certificate renewed under it;
+  and the address is saved onto the entry as the list holds it
+  once the loopback answered,
+  only while its `node`, `lan` and `fp` are unchanged.
+  The entry is the one with the loopback's `node`:
+  a second box restored with the whole identity, users and key,
+  counts as the same server, and its entry is taken over.
+  The exception is an entry under a CA other than the loopback's
+  (`ca_fingerprint`),
+  as of a server whose backup was restored on the phone
+  without its users and key:
+  that is another server, neither moved nor opened as this phone's,
+  and the page says so (`connect.ownOther`).
+  The app keeps one entry of a `node` with a CA,
+  so this phone's server is added once that entry is removed.
+- **Other devices** add it as any server, and another server on the same phone
+  that the add-on does not run, at another port, is added as before.
+
+### Errors
+
+The status's `error` is in the add-on's words and in the phone's language;
+the core's own text names the command line's flags and goes to the log (`Massimo`).
+A server without an owner says that one is to be made (`core_err_no_owner`),
+a taken port 8099 says which, a start that failed says the log holds the reason,
+a stop that did not end in 30 s keeps the core counted as running
+until the core's own status says it has ended,
+and a core that ended by itself is said and not started again.
+The controller reads that status at the start and at the end of each pass,
+after a stop that gave up, and when the core's event comes:
+the event is only the cue, and one of a run that is over changes nothing,
+so that a core that ended late is not counted as running for ever
+and a new run is not marked ended by the old one's event.
+No failure starts a loop: the next try is the next change of the mode,
+of `lan`, of the app's being in front or of the service.
+
+### Limits
+
+- **The loopback is the phone's.**
+  Every app on the phone can reach `127.0.0.1:8099`,
+  whatever signs it: the port is not part of the link and no check is on it.
+  Any of them can try the server's login:
+  the phone's own server has the protection of the server's login alone,
+  which it has from its first start, never running open.
+  The plan accepts this; the owner decides on a mitigation.
+- **The phone's server is opened, and sent anything, only while it runs.**
+  While it is off, another app on the phone may listen at `127.0.0.1:8099`,
+  answer as the server does and serve a page of its own that asks for the password.
+  So the app opens the phone's own address, plain HTTP at the loopback's port 8099,
+  only where the add-on, asked over the checked binding, says its server runs there,
+  and brings its page back after the activity is made anew
+  only where the add-on has said so.
+  Before every request of its own to that address it asks the add-on too,
+  and sends nothing where the server does not run:
+  no session, key, code or password proof,
+  and no page at that address is given the session held (`token`),
+  a bound login's signature (`proof`) or a login by fingerprint.
+  A code or a sign-out meant for it waits, as for a server the app does not reach.
+  Over TLS at the loopback, where an entry saved at another address
+  is brought ("On its own phone"), another app on the port
+  cannot show the certificate the entry's CA or pin asks for,
+  and is sent nothing.
+  What this does not cover:
+  a page of the server already open when the server stops
+  (its reload and its own requests, with the session it was given,
+  go to whoever answers at the port then),
+  the list's probe of the entry, which sends nothing the app holds,
+  and another app that takes the port between the add-on's word and the request.
+  A server of one's own at that address, not the add-on's,
+  the app does not open and sends nothing to:
+  it takes another port.
+- **The unlocked phone is the key.**
+  Whoever holds this phone unlocked can reset the password
+  of any user of the server, the owner's among them,
+  and turn that user's second factor off,
+  with **Forgot the password** (D206-C);
+  the app asks for no screen lock first.
+  The card says so.
+- **No kept login at the phone's own address.**
+  The phone's own server is `http://127.0.0.1:8099/`, plain HTTP,
+  and `Origins.keyAllowed` refuses the long-lived key to every plain address
+  (AP ServerTrust, D26-A), the loopback too:
+  the sign-in there is the password's, and the "Over plain HTTP" notices apply.
+  A change to `Origins`, `ServerApi` or the probe would be ServerTrust's.
+- **How another phone adds this server.**
+  The status has no `ca_fingerprint` and no `link`:
+  the page asks the server for its link as it does of any server (`appLink`,
+  `GET /api/v1/app-link`, with the session the app holds),
+  and the card says that the link is where another phone starts.
+  By the code as it reads, the call works at the phone's own entry,
+  `http://127.0.0.1:8099/`:
+  the bridge lets a plain address in the private ranges,
+  the loopback included, through (`Bridge.kt`, `proofAt`),
+  `ServerApi` refuses a plain address only to a server that has a CA,
+  which this entry has none of (`exchange`), the server answers a caller on
+  the loopback in plain HTTP (`plain.go`, `plainAllowed`),
+  and the entry's Info, "Add to the Android app",
+  is drawn where the app holds a session there,
+  so once the first owner has signed in.
+  With `lan` off the server listens on the loopback alone and names no address
+  another phone could reach, so the answer has no link,
+  and Info says so in the words of a box.
+  With `lan` on the link holds the node, the key of the server's CA and the
+  addresses the server finds:
+  its announced name, `massimo-<id>.local`, at port 8099,
+  and those of the phone's interfaces.
+  From Android 11 an app may not list the interfaces the way Go does (b/155595000),
+  so the core lists them by the C library's `getifaddrs` (`internal/netif`);
+  the server's certificate, its announcement and its Cube search
+  take them from there too.
+  On the emulator with Android 14 the certificate and the link name the phone's address,
+  and the server announces itself.
+  None of it has been tried on a phone.
+  Without the link another phone finds the server by its search ("On this network"),
+  which the announcement of `lan` serves,
+  or by its address typed in the Add card,
+  `https://` and the phone's address at port 8099;
+  both open the sign-in sheet, the server having an owner and a CA of its own,
+  where a user's password confirms it and pins that CA
+  ("The password confirms the server"),
+  and "I sign in another way" takes its link or a fingerprint instead.
+- **A network that comes or changes while the server runs.**
+  The link names the addresses of the moment it is asked for.
+  With `lan` on, the server makes the certificate anew for a new IPv4 address on the LAN,
+  within 30 seconds ("The core").
+  Until then, and for an IPv6 address,
+  which the certificate lists only from the next time it is made,
+  a browser warns at an address it lacks,
+  while the app, which trusts the server's CA, connects.
+  A server that started with no network that takes multicast
+  is announced once there is one,
+  and an interface that comes up after another,
+  as IPv4 by DHCP after the Wi-Fi's own IPv6 address,
+  is announced on too:
+  the server looks every ten seconds in the first five minutes after its start,
+  and every two minutes after that,
+  so a phone away from any network is then not woken every few seconds.
+- **A file picker takes the app out of the front.**
+  The page opens the phone's file picker where it asks for a file:
+  a backup to upload, a key file to read (Maintenance → Server backups, and
+  the first start from a backup).
+  The picker is another app's screen, so the app leaves the front,
+  and with `foreground` the server stops about 700 ms later,
+  as for any other app on top, in the middle of what the file was for.
+  By the rule above this is so; it is not tried on a phone.
+  With `foreground` a key is pasted instead of read from a file,
+  and what needs a file is done under `permanent`.
+- **A backup brings less back than it holds.**
+  A server backup holds no key file (`identity.key` stays on the phone:
+  the core passes no `-key-in-backups`),
+  and the core gives the server no way to restart itself (`RestartOptions.Restart` is not set),
+  which a restore of users and sign-in, or of the identity, needs:
+  such a restore is refused with `server_restore_needs_restart` (`409`),
+  and the server's users and their sign-ins are not restored from a backup
+  on a phone (by the code as it reads; not tried on a phone).
+  Whether another scope restores there is not known from here
+  (one whose rows hold a sealed value asks for the key file too).
+  Whether the core is to hand the server a restart, or the backups the key file,
+  is the owner's decision; the card and the manual say what holds now.
+- **The card is decided as the app's window is made**:
+  on a phone that is not 64-bit ARM,
+  an add-on installed while the app runs shows its card at the app's next start.
+- **Google Play** has no add-on to publish to yet,
+  and a release of the add-on there would have to declare the foreground service type
+  `connectedDevice` in the Play Console; F-Droid needs nothing.
+- **Phone makers** that kill a foreground service in the background
+  are not known from here; the exemption above is the one remedy the add-on offers.
+
+### The build
+
+`app/android/server/build.gradle.kts` chooses a source set:
+`src/withCore/` if `app/android/core/core.aar` exists (`make app-core-android`),
+else `src/noCore/`, whose `CoreLib.factory` is `null`,
+so that the add-on builds, lints and passes its JVM tests without the library,
+and says that the phone cannot run the server.
+The manifest is the same either way, and the app holds nothing of the core.
+The `.aar` is linked with 16 KB pages ("The core", above):
+one linked with 4 KB pages fails the add-on's `lintFossDebug`.
+Which ABIs the APK holds is the `.aar`'s
+(`APP_CORE_ANDROID_TARGETS`, "The core"),
+and a release stores the library compressed, which the phone unpacks at install.
+`app/README.md` has the sizes.
+
+A phone whose process is 32-bit and whose Android is older than 11 cannot run the server,
+whatever the build carries:
+the core's SQLite library makes system calls that Android's seccomp policy for apps
+allows from Android 11 only,
+so that on Android 8 to 10 the add-on would be ended by `SIGSYS`
+at the first start, whereas 64-bit ARM is fine on 8 to 15.
+"The core", above, has the calls (`statx`, `clock_gettime64`) and what was seen:
+a run of 32-bit ARM under QEMU, and for 32-bit x86 the same libc source and no run.
+`CoreRule.phoneCanRun` is that condition,
+and `CoreOnPhone` is the one place that decides whether the add-on has the core:
+where it does not, `ServerApp.core` is `null`,
+so that the status says the phone cannot run the server,
+a change is refused,
+the controller is never made, the library is never loaded,
+the service ends at once if anything starts it,
+and neither the phone's start nor an update starts anything,
+whatever mode the file keeps.
+The condition rests on that reading of the policy files and that run,
+and has not been seen on a phone;
+it does not leave out x86-64, which "The core" says may end the add-on.
+
+The add-on's JVM tests (`CoreRuleTest`, `CoreOnPhoneTest`, `BootTest`, `UpdatedTest`,
+`CoreSettingsTest`, `CoreControllerTest`, `CallerCheckTest`,
+`LinkEndpointTest`, `ClientsTest`, `SetupTest`, `ManifestTest`)
+and the app's (`AddonRuleTest`, `AddonClientTest`, `CoreCallsTest`, `ManifestTest`)
+need neither phone nor `.aar`:
+the core is a fake of `CoreHost`, and the link's two sides meet fakes.
+What no test here can see is the phone's:
+the two apps bound to each other, the signature check of real packages,
+the service's survival with the screen off,
+the notification, the battery list, the start with the phone.
 
 ## Testing
 
@@ -2902,6 +3841,8 @@ The pytest suite of `tools/ui-test/` covers the connect page with a fake
 bridge in `test_connect.py`, put into the page by Playwright's
 `add_init_script` as the token is (`tools/ui-test/README.md`):
 the page holds no code for tests.
+The join by an invitation's link runs on an emulator too,
+against a real server (`InvitationTest.kt`, `tools/app-emulator/README.md`).
 The same fake bridge checks the server's page's `token` and `setToken`,
 the sign-in form's login by fingerprint and its "Cancel",
 the Cube choice's "Select server", Sign out to the list,

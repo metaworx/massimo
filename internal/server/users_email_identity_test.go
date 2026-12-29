@@ -112,7 +112,7 @@ func linkInPlace(t *testing.T, keep bool) {
 		t.Fatalf("no confirmation: %+v", run)
 	}
 	path := "/api/v1/users/ben/identities/link/pending/" + pending
-	if code, text := callAPI(t, r.ts, "GET", path, session, ""); code != 200 || !strings.Contains(compact(text), `"addresses":["ben@example.org"]`) {
+	if code, text := callAPI(t, r.ts, "GET", path, session, ""); code != 200 || !strings.Contains(squeezed(text), `"addresses":["ben@example.org"]`) {
 		t.Fatalf("what the link replaces: %d %s", code, text)
 	}
 	if keep {
@@ -252,10 +252,10 @@ func TestEmailActionsAskWhetherTheAddressGoes(t *testing.T) {
 			if ok, err := a.st.ProviderEmail(t.Context(), a.ann.ID, identity, v, a.clock.Now()); !ok || err != nil {
 				t.Fatal(ok, err)
 			}
-			if got := a.call(t, "GET", "/api/v1/providers", "secret", "", ""); got.status != 200 || !strings.Contains(compact(got.text), `"confirmed_addresses":1`) {
+			if got := a.call(t, "GET", "/api/v1/providers", "secret", "", ""); got.status != 200 || !strings.Contains(squeezed(got.text), `"confirmed_addresses":1`) {
 				t.Errorf("the count: %d %s", got.status, got.text)
 			}
-			if got := a.call(t, "GET", "/api/v1/me/profile/identities", a.annSession, "", ""); got.status != 200 || !strings.Contains(compact(got.text), `"addresses":["`+v+`"]`) {
+			if got := a.call(t, "GET", "/api/v1/me/profile/identities", a.annSession, "", ""); got.status != 200 || !strings.Contains(squeezed(got.text), `"addresses":["`+v+`"]`) {
 				t.Errorf("what stands on the identity: %d %s", got.status, got.text)
 			}
 			path := c.path
@@ -298,5 +298,5 @@ func TestEmailChoiceMustBeTrueOrFalse(t *testing.T) {
 	}
 }
 
-// compact is a JSON answer without its layout.
-func compact(text string) string { return strings.Join(strings.Fields(text), "") }
+// squeezed is a JSON answer without its layout.
+func squeezed(text string) string { return strings.Join(strings.Fields(text), "") }

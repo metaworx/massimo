@@ -30,9 +30,9 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Age, Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { Dots } from "../shared/dots";
-import { DateTime, FormFooter, Stepper, Switch } from "../shared/field";
+import { DateTime, FormFooter, Stepper } from "../shared/field";
 import { Icon, IconButton } from "../shared/icon";
-import { Dropdown, MenuItem } from "../shared/menu";
+import { Dropdown, MENU_BUTTONS, MenuItem } from "../shared/menu";
 import { Problems } from "../shared/problems";
 import { busyProps, Question, useAsk } from "../shared/question";
 import { RepairBox, repairScope, toggleRepair } from "../shared/repair";
@@ -40,16 +40,16 @@ import { Config } from "./Config";
 import { closeConfig, openConfig } from "./configuration";
 import { DeviceList } from "./Devices";
 import { problemsLabel, roomEntries, unsetReason } from "./facts";
+import { come, Preset, type PresetName, useNextSwitch } from "./Presets";
 import { useLook } from "../shared/look";
 import { apiUntil, roomActual, roomActualDevice } from "../model/room";
 import { cubePath } from "../shared/path";
-import { inApartment, roomKey, roomScope } from "./route";
+import { inApartment, roomDom, roomScope } from "./route";
 import { fmtSetpoint, PresetMark, presetOf } from "../shared/setpoint";
 import { Tip, useTipOn, type Greyed } from "../shared/tip";
+import { SetpointsItem } from "./SetpointList";
+import { can } from "../shared/me";
 import { SetValue } from "./SetValue";
-
-/** The arrow keys of More move between these: its buttons that are on, and the Hold switch where shown. */
-const MORE_ITEMS = ".menu-items button:not(:disabled), .menu-items .switch:not(.hidden) input";
 
 /** The tile's writes that set the room's setpoint (tileWrite's keys), beside those that lock. */
 const SETPOINT_WRITES = new Set(["setpoint", "auto", "manual", "vacation", "boost", "eco", "comfort"]);
@@ -164,7 +164,8 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
   });
   return (
     <>
-      <Dots cls={(thermostats === 0 && (apt || (room.devices.length > 0 && !master))) ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")}
+      {/* an apartment's room has Boost, Lock and Unlock alone: its ⋯ is there where the role holds one of them */}
+      <Dots cls={apt ? "apt-menu" + hid(!thermostats || !(can("setpoint") || can("lock"))) : thermostats === 0 && room.devices.length > 0 && !master ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")}
         summaryRef={remove.ref} busy={MENU_WRITES.has(ui.sending || "") || remove.sending.busy}>
         <MenuItem cls={"menu-boost needs-setpoint" + hid(!thermostats)} label={t("room.boost")} busy={ui.sending === "boost"} disabled={off} onClick={() => {
           // A boost opens the valves by the thermostats' boost settings for
@@ -177,6 +178,8 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
           onClick={() => lockRoom(room, true, tile())} />
         <MenuItem cls={"menu-unlock needs-lock" + hid(!thermostats)} label={t("room.unlock")} busy={ui.sending === "unlock"} disabled={off}
           onClick={() => lockRoom(room, false, tile())} />
+        {/* a chosen apartment's room, and a user limited to apartments, have no log of a Cube to read the list from */}
+        {!apt && !state.apt && thermostats > 0 && room.room_uid && <SetpointsItem cube={room.cubeSerial} room={room.room_uid} name={room.name} />}
         {!apt && (
           <>
             <MenuItem cls={"menu-delete needs-structure" + hid(room.devices.length > 0)} label={t("room.delete")} onClick={() => {
@@ -187,7 +190,7 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
               onClick={() => wakeRoom(room, tile())} />
             <MenuItem cls="menu-repair needs-repair" label={t("repair.open")} onClick={() => {
               closeMenu(tile());
-              toggleRepair(repairScope(roomScope(room), "room", room.id), "room", cubePath(state.roomsOf || "") + "/rooms/" + room.id);
+              toggleRepair(repairScope(roomScope(room), "room", room.id), "room", cubePath(room.cubeSerial) + "/rooms/" + room.id);
             }} />
           </>
         )}
@@ -212,15 +215,20 @@ function pressed(mode: string | null, modes: string[], m: string): { cls: string
 
 /**
  * More is the tile's More menu (D99): Eco and Comfort, the room's eco or
- * comfort temperature (presetTemps, RoomMajority.D19-A) in the room's
- * mode, each with its temperature once the menu has opened; the Hold
- * switch while the room is in Auto, which makes them hold theirs in
- * Manual; and Holiday…, the holiday form. On holiday it says until when
+ * comfort temperature (presetTemps, RoomMajority.D19-A), each with its
+ * temperature once the menu has opened and a box of its own that says how
+ * long it is to stay (Presets.tsx); and Holiday…, the holiday form. The
+ * arrow keys move between these three. On holiday it says until when
  * (D99), and with the thermostats' modes differing it is outlined where
  * one is on holiday. Greyed, it does not open.
  */
 function More({ room, ui, mode, modes, tile, greyed }: { room: PageRoom; ui: RoomUI; mode: string | null; modes: string[]; tile: () => HTMLElement | null; greyed?: Greyed }) {
   const [temps, setTemps] = useState<{ eco?: number; comfort?: number }>({});
+  const [open, setOpen] = useState(false);
+  const [box, setBox] = useState<PresetName | null>(null); // the entry whose box is open
+  const end = holidayEnd(room);
+  const [seen, reread] = useNextSwitch(room, open, end);
+  const keepable = end && !come(end, seen) ? end : ""; // the holiday's end, while the holiday counts
   const mixed = modes.length > 1;
   const s = roomState(room);
   const holiday = mode === "vacation" ? t("mode.holidayUntil", { until: fmtUntil(s?.until) }) : "";
@@ -228,22 +236,20 @@ function More({ room, ui, mode, modes, tile, greyed }: { room: PageRoom; ui: Roo
   const busy = ui.sending === "vacation" || ui.sending === "eco" || ui.sending === "comfort";
   const off = !!ui.sending; // the menu's buttons send, or open what sends
   return (
-    <Dropdown cls="more-menu" summaryCls={cls} title={holiday || t("room.moreTitle")} busy={busy} arrows={MORE_ITEMS} greyed={greyed}
+    <Dropdown cls="more-menu" summaryCls={cls} title={holiday || t("room.moreTitle")} busy={busy} arrows={MENU_BUTTONS} greyed={greyed}
       onOpen={() => {
+        setOpen(true);
         if (roomThermostat(room)) presetTemps(room).then(setTemps).catch(() => {});
+      }}
+      onClose={() => {
+        setOpen(false);
+        setBox(null);
       }}
       summary={<><span class="more-label">{holiday || t("mode.more")}</span><Icon symbol="icon-chevron-down" cls="ni caret" /></>}>
       {(["eco", "comfort"] as const).map((which) => (
-        <MenuItem key={which} cls={"menu-" + which} label={t("room." + which)} subCls="more-temp"
-          sub={temps[which] === undefined ? "" : fmtSetpoint(temps[which])} disabled={off} onClick={() => {
-            sendPreset(room, which);
-            tile()?.querySelector<HTMLElement>(".more-sum")?.focus(); // the menu closes on its item: the focus back on More
-          }} />
+        <Preset key={which} room={room} which={which} temp={temps[which]} seen={seen} reread={reread} holiday={keepable} off={off} tile={tile}
+          open={box === which} toggle={() => setBox((b) => (b === which ? null : which))} close={() => setBox((b) => (b === which ? null : b))} />
       ))}
-      <Switch row={false} cls={"more-hold" + hid(mode !== "auto")} label={t("room.hold")} checked={ui.hold}
-        onChange={(on) => {
-          ui.hold = on;
-        }} />
       <hr class="menu-sep" />
       <MenuItem cls="menu-holiday" label={t("room.holidayForm")} disabled={off} onClick={() => openVacation(room, tile())} />
     </Dropdown>
@@ -327,7 +333,7 @@ export function Tile({ room }: { room: PageRoom }) {
   const write = (cls: string, key: string) => busyProps(cls, ui.sending === key, off);
   const modeButton = (cls: string, key: string, send: () => void) => (greyed ? { class: cls, ...greyed } : { ...write(cls, key), onClick: send });
   return (
-    <article ref={ref} class="tile room" data-id={String(roomKey(room))}>
+    <article ref={ref} class="tile room" data-id={roomDom(room)}>
       <header class="tile-head">
         <button type="button" class="room-name-btn" onClick={() => toggleDevices(room, tile())}><h3 class="room-name">{room.name}</h3></button>
         <span class="room-problems"><Problems entries={entries} label={problemsLabel(entries.flatMap((e) => e.items || []))} /></span>
@@ -365,9 +371,10 @@ export function Tile({ room }: { room: PageRoom }) {
           <button type="button" {...modeButton("mode-manual" + manual.cls, "manual", () => {
             // Manual keeps the room's current setpoint; a pending stepper value
             // is dropped. Without a known setpoint nothing is guessed: the user
-            // picks a temperature with the stepper, which sends manual itself.
+            // picks a temperature with the stepper first, which keeps the
+            // room's mode (rooms.js stepperBody).
             leaveEditing(room);
-            if (current === null) showTileResult(roomKey(room), t("room.noSetpoint"), false);
+            if (current === null) showTileResult(tileAt(room), t("room.noSetpoint"), false);
             else sendRoomSetpoint(room, { mode: "manual", temp: current }, t("label.manual", { temp: fmtSetpoint(current) }), "manual");
           })} aria-pressed={manual.aria}>{t("mode.manu")}</button>
           <More room={room} ui={ui} mode={mode} modes={modes} tile={tile} greyed={greyed} />

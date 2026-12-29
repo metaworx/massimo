@@ -26,7 +26,7 @@ func mailOn(t *testing.T, s *Store, change ...func(*Mail)) {
 	}
 }
 
-func restoreScopes(t *testing.T, s *Store, dir string, dry bool, scopes ...string) {
+func restoreMail(t *testing.T, s *Store, dir string, dry bool, scopes ...string) {
 	t.Helper()
 	if _, err := s.Restore(context.Background(), RestoreSelection{Scopes: scopes, Source: dir, DryRun: dry}); err != nil {
 		t.Fatal(err)
@@ -62,22 +62,22 @@ func TestRestoreSwitchesMailOff(t *testing.T) {
 	})
 	dir := backupDir(t, b.s)
 
-	restoreScopes(t, b.s, dir, true, ScopeUsers, ScopeSettings)
+	restoreMail(t, b.s, dir, true, ScopeUsers, ScopeSettings)
 	if on, off := mailState(t, b.s); !on || off {
 		t.Fatalf("a dry run: on %v, off by it %v", on, off)
 	}
-	restoreScopes(t, b.s, dir, false, ScopeSettings)
+	restoreMail(t, b.s, dir, false, ScopeSettings)
 	if on, off := mailState(t, b.s); !on || off {
 		t.Fatalf("a restore without the users: on %v, off by it %v", on, off)
 	}
-	restoreScopes(t, b.s, dir, false, ScopeUsers, ScopeSettings)
+	restoreMail(t, b.s, dir, false, ScopeUsers, ScopeSettings)
 	if on, off := mailState(t, b.s); on || !off {
 		t.Fatalf("after the restore: on %v, off by it %v", on, off)
 	}
 	if got := subjectsOf(t, b.s); len(got) != 1 || got[0] != "notice" {
 		t.Errorf("waiting %v", got)
 	}
-	restoreScopes(t, b.s, dir, false, ScopeSettings)
+	restoreMail(t, b.s, dir, false, ScopeSettings)
 	if _, off := mailState(t, b.s); !off {
 		t.Error("a later restore of the settings lifted it")
 	}
@@ -97,7 +97,7 @@ func TestRestoreSwitchesMailOff(t *testing.T) {
 	// no smarthost and sender: nothing to switch, and the hold is marked
 	// all the same, for mail that is set up later
 	dst := open(t, t.TempDir())
-	restoreScopes(t, dst, without, false, ScopeUsers)
+	restoreMail(t, dst, without, false, ScopeUsers)
 	if _, off := mailState(t, dst); !off {
 		t.Error("no mark with mail not set up")
 	}
@@ -111,8 +111,8 @@ func TestRestoreUsersThenSettingsKeepsMailHeld(t *testing.T) {
 	mailOn(t, b.s)
 	dir := backupDir(t, b.s)
 	dst := open(t, t.TempDir())
-	restoreScopes(t, dst, dir, false, ScopeUsers)
-	restoreScopes(t, dst, dir, false, ScopeSettings)
+	restoreMail(t, dst, dir, false, ScopeUsers)
+	restoreMail(t, dst, dir, false, ScopeSettings)
 	if on, off := mailState(t, dst); !on || !off {
 		t.Errorf("after the two restores: on %v, held %v", on, off)
 	}
@@ -132,7 +132,7 @@ func TestRestoreCancelsMailToAnAddressNoLongerTheirs(t *testing.T) {
 	}
 	queueIn(t, b.s, bob.ID, "attacker@example.org", "to the other")
 	queueIn(t, b.s, bob.ID, "bob@example.org", "to bob")
-	restoreScopes(t, b.s, dir, false, ScopeUsers)
+	restoreMail(t, b.s, dir, false, ScopeUsers)
 	if got := subjectsOf(t, b.s); !slices.Equal(got, []string{"to bob"}) {
 		t.Errorf("waiting %v", got)
 	}
@@ -150,7 +150,7 @@ func TestRestoreNoticesSwitchedOff(t *testing.T) {
 	dst := open(t, t.TempDir())
 	dst.log = slog.New(slog.NewTextHandler(&logged, nil))
 	mailOn(t, dst, func(m *Mail) { m.NoticesOff = true })
-	restoreScopes(t, dst, dir, false, ScopeUsers)
+	restoreMail(t, dst, dir, false, ScopeUsers)
 	if n := rows(t, dst, "mail_outbox"); n != 0 {
 		t.Errorf("%d brought", n)
 	}

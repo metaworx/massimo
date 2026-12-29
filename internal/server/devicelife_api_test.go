@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -1089,13 +1090,26 @@ func TestDeviceLifeAnsweredWhileTheStructureIsLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
-	done := make(chan struct{})
+	done := make(chan error, 1)
+	ts, path, tokens := r.ts, f.path, []string{f.owner, f.pairer, f.builder}
 	go func() {
-		defer close(done)
-		f.answered(t, "no move remembered, the structure locked")
+		for _, tok := range tokens {
+			resp, text, err := testkit.TryRequest(ts.URL, "POST", path, tok, `{"new": true}`)
+			if err == nil && (resp.StatusCode != 409 || !strings.Contains(text, `"device_life_answered"`)) {
+				err = fmt.Errorf("%d %s", resp.StatusCode, text)
+			}
+			if err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
 	}()
 	select {
-	case <-done:
+	case err := <-done:
+		if err != nil {
+			t.Errorf("no move remembered, the structure locked: %v", err)
+		}
 	case <-time.After(testkit.Scale(20 * time.Second)):
 		t.Fatal("the answer waits for the structure lock")
 	}

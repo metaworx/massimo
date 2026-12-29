@@ -428,7 +428,7 @@ var errJudgeAgain = errors.New("server: the row has changed since it was judged"
 // judging a change of it rests on: what the caller may manage (mayManage)
 // and whether the change gives access.
 func judgedAlike(a, b store.User) bool {
-	return a.ID == b.ID && a.Role == b.Role && a.IntegrationID == b.IntegrationID &&
+	return a.ID == b.ID && a.Role == b.Role && a.GuestRole == b.GuestRole && a.IntegrationID == b.IntegrationID &&
 		a.Disabled == b.Disabled && a.ExpiresAt.Equal(b.ExpiresAt)
 }
 
@@ -453,6 +453,7 @@ type askRoute struct {
 // never (D58-A).
 var askRoutes = []askRoute{
 	{"POST /api/v1/users", "with a password, a record or a one-time code (S); without any, a session", "a key used directly, a user without a password"},
+	{"POST /api/v1/invitations", "always, from a session alone", "–"},
 	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared; email, one's own with current_password or a proof and never on a session's mark, another's as any change that gives", "the display name; disabling; a narrower role; an earlier end; a password removed"},
 	{"DELETE /api/v1/users/{name}", "–", "always"},
 	{"POST /api/v1/users/{name}/register", "–", "always: it stores nothing"},
@@ -496,7 +497,7 @@ var askRoutes = []askRoute{
 	{"PUT /api/v1/providers/{key}", "unless its one field is enabled false", "disabling"},
 	{"DELETE /api/v1/providers/{key}", "–", "always"},
 	{"POST /api/v1/roles", "always", "–"},
-	{"PUT /api/v1/roles/{key}", "a capability added", "the name; capabilities removed"},
+	{"PUT /api/v1/roles/{key}", "a capability added; the guest flag taken away", "the name; capabilities removed; the guest flag set"},
 	{"DELETE /api/v1/roles/{key}", "–", "always"},
 	{"PUT /api/v1/roles/{key}/labels/{lang}", "–", "always"},
 	{"DELETE /api/v1/roles/{key}/labels/{lang}", "–", "always"},
@@ -509,6 +510,7 @@ var askRoutes = []askRoute{
 	{"PUT /api/v1/integrations/{uuid}", "a capability added to max_caps; state active from disabled; units_to_integrations turned on", "the name; a narrower maximum; disabling; units_to_integrations turned off"},
 	{"PUT /api/v1/integrations/{uuid}/users/{id}", "a user linked", "null"},
 	{"DELETE /api/v1/integrations/{uuid}", "–", "always"},
+	{"POST /api/v1/maintenance/on", "always, from a session alone", "–"},
 	{"PUT /api/v1/settings", "auth.key_idle_days changed; auth.password_login turned on", "every other key"},
 	{"PUT /api/v1/mail", "always; where mail goes, silencing it and the reset ask the password itself", "–"},
 	{"POST /api/v1/mail/dismiss", "the password itself", "–"},

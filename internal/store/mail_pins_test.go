@@ -27,7 +27,7 @@ func TestRestoreDropsAnAddressWhoseIdentityDidNotCome(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := backupDir(t, b.s)
-	restoreScopes(t, b.s, dir, false, ScopeUsers)
+	restoreMail(t, b.s, dir, false, ScopeUsers)
 	e, _, err := b.s.UserEmail(ctx, bob.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestKeptAddressWaitsAnew(t *testing.T) {
 	if kept.SettledAt().Before(before.Truncate(time.Second)) || !kept.ChangedAt.Equal(parseTime(sql.NullString{String: formatTime(then), Valid: true})) || kept.ReleaseDue || kept.Identity != 0 {
 		t.Errorf("kept %+v", kept)
 	}
-	restoreScopes(t, b.s, backupDir(t, b.s), false, ScopeUsers)
+	restoreMail(t, b.s, backupDir(t, b.s), false, ScopeUsers)
 	got, _, err := b.s.UserEmail(ctx, bob.ID)
 	if err != nil {
 		t.Fatal(err)

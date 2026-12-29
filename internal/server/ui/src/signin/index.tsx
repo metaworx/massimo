@@ -14,7 +14,8 @@
  * SecondFactor), the
  * notice of the changes a sign-in did not save into #kept-changes-slot
  * (AP SteadyTests v2.5, Block 18), and the open server's warning into
- * #open-banner-slot, each drawn once as
+ * #open-banner-slot, and the maintenance mode's card and banner
+ * (Maintenance.tsx), each drawn once as
  * parts.js loads, before any sign-in is asked for, and from then on by
  * their signals: who is in (shared/me.ts, state.me underneath, which
  * login.js applyCaps writes at every read of it), and what askLogin and
@@ -32,16 +33,23 @@ import { Banner } from "./Banner";
 import { Card } from "./Card";
 import { FactorMissing } from "./FactorMissing";
 import { FactorReset } from "./FactorReset";
+import { MaintenanceBanner, MaintenanceCard, maint as maintShown, type Maint } from "./Maintenance";
 import { forgetFailed, readHidden } from "./failed";
 import { FailedSignIns } from "./FailedSignIns";
 import { forgetKept, type KeptChange, tellKept } from "./kept";
 import { KeptChanges } from "./KeptChanges";
 import { openMailLink } from "./MailLink";
 import { askChoose, keepCode } from "./Unlock";
-import { asksOwner, card, closed, forgetCard, open, providerStep, settled, toSignIn, type Way } from "./store";
+import { asksOwner, card, closed, forgetCard, invite, open, providerBack, providerLost, providerReturned, providerStep, settled, toSignIn, type Way, type WayBack } from "./store";
 import type { Step } from "../shared/second";
 
-mounter("login-dialog", () => <Card />)();
+/** Dialog is what the sign-in's dialog holds: the maintenance card while the server's mode shuts the page, else the sign-in card. */
+function Dialog() {
+  return maintShown.value === "card" ? <MaintenanceCard /> : <Card />;
+}
+
+mounter("login-dialog", () => <Dialog />)();
+mounter("maintenance-banner-slot", () => <MaintenanceBanner />)();
 mounter("factor-reset-slot", () => <FactorReset />)();
 mounter("failed-sign-ins-slot", () => <FailedSignIns />)();
 mounter("factor-missing-slot", () => <FactorMissing />)();
@@ -85,9 +93,29 @@ const signIn = register("signIn", {
       );
     }
   },
+  /** maintenance shows the maintenance card, or the banner of a session the maintenance key opened (app.js). */
+  maintenance(what: Maint): void {
+    maintShown.value = what;
+  },
   /** providerStep takes the step a provider's sign-in came back with, which the card just opened asks (login.js askLogin). */
   providerStep(step: Step): void {
     providerStep(step);
+  },
+  /** providerBack goes on after the way back from a provider at the password step, in the card just opened (login.js askLogin). */
+  providerBack(back: WayBack): void {
+    providerBack(back);
+  },
+  /** providerLost takes a way back that reached a page already running (boot.js). */
+  providerLost(): void {
+    providerLost();
+  },
+  /** providerReturned reads the step again, the page restored from the back-forward cache (login.js initLogin). */
+  providerReturned(pending: string): void {
+    providerReturned(pending);
+  },
+  /** invite takes an invitation opened while the card shows (login.js invitationArrived). */
+  invite(): void {
+    invite();
   },
   /** asksOwner says whether the card asks for the first owner, after a read of who is in (login.js loadMe). */
   asksOwner(): boolean {
@@ -110,8 +138,9 @@ const signIn = register("signIn", {
     settled();
   },
   /** providers takes the enabled providers for their buttons (login.js renderLoginProviders); none in the app. */
-  providers(list: LoginProvider[]): void {
+  providers(list: LoginProvider[], removed: string): void {
     card.providers = list;
+    card.removed = removed;
   },
   /** readApp asks the app for its status of the login by fingerprint (login.js askLogin, not awaited). */
   readApp(): Promise<void> {

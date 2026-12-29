@@ -16,11 +16,12 @@ package server
 // featuresOf is the map GET /healthz answers with.
 func (s *Server) featuresOf() map[string]string {
 	f := map[string]string{
-		"event_ids":    "1.0", // the stream's ids, resume, resync
-		"vwt":          "1.0", // virtual wall thermostats, ?devices=, room_uid, temp_method
-		"program_etag": "1.0", // the programme's tag, If-Match, 412, pending, changed and etag
-		"boost":        "1.0", // {"mode": "boost"} on the setpoint routes
-		"log_after":    "1.0", // after=<id> on the log's routes, the ring's ids, 409 for a cursor beyond the newest
+		"event_ids":     "1.0", // the stream's ids, resume, resync
+		"vwt":           "1.0", // virtual wall thermostats, ?devices=, room_uid, temp_method
+		"program_etag":  "1.0", // the programme's tag, If-Match, 412, pending, changed and etag
+		"boost":         "1.0", // {"mode": "boost"} on the setpoint routes
+		"log_after":     "1.0", // after=<id> on the log's routes, the ring's ids, 409 for a cursor beyond the newest
+		"log_setpoints": "1.0", // setpoints= and room= on the log's routes
 	}
 	if s.opts.Store != nil {
 		f["idempotency"] = "1.0"   // Idempotency-Key, kept with the command

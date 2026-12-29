@@ -1,7 +1,10 @@
 # Massimo HTTP API, version 1
 
+To start: [Quick start](#quick-start), a key and one request.
+
 The API is served by `massimo serve` (default `127.0.0.1:8099`).
-The port speaks TLS, and plain HTTP beside it (README.md, "Server"):
+The port speaks TLS,
+and plain HTTP beside it (docs/admin/https.md, "The listener and plain HTTP"):
 over TLS with the box's own certificate, signed by the server's own CA,
 and with a public certificate (`-tls files`, `-tls acme`) for that certificate's names;
 on a connection that showed the public certificate
@@ -27,10 +30,88 @@ which the Cube refreshes on every change and which the server polls every 10 sec
 Writes go through the queue, which serialises commands,
 respects the radio duty cycle and the Cube's memory slots (a command of `r:` lines alone,
 which take neither, does not wait for them),
+sends radio commands no faster than a LAN proxy takes them
+(30 at once, then one each two seconds; docs/proxy.md, "Limits"),
 and resets a device's communication error (`error`) before a command that reaches it:
 one `r:`, which costs no radio time,
 for each device whose flag is set that a command names or sends a radiogram to directly,
 and for every member of the room a room command names whose flag is set.
+
+## Quick start
+
+A key and one request, on the box that runs `serve`.
+
+1. Make a user with a key.
+   Where there is no user yet, create the owner,
+   which asks for a password twice;
+   the first user closes an open server ([Authentication](#authentication)):
+
+   ```bash
+   massimo user add <name> -role owner
+   ```
+
+   Give the script a user of its own with the smallest role that does:
+   `viewer` reads,
+   and `operator` also sets temperatures,
+   changes settings and week programmes;
+   for reading and setting temperatures alone,
+   make a role of your own with `read` and `setpoint`
+   (a `guest` reaches no room without a stay in an apartment):
+
+   ```bash
+   massimo user add <script> -role viewer -no-password
+   massimo user token <script> -label script
+   ```
+
+   The key is printed once.
+   These commands act on the server's store:
+   run them as the service's user on an installed Linux
+   (`sudo -u _massimo massimo user …`)
+   or macOS (`sudo -u _massimo /usr/local/bin/massimo user …`);
+   on Windows and with Homebrew name the data directory before `user`,
+   `-data "C:\ProgramData\Massimo"`
+   or `-data "$(brew --prefix)/var/massimo"`;
+   for a `serve` started by hand, run them in its directory
+   or with `-data <dir>`
+   ([`massimo user`](admin/cli.md#users-massimo-user)).
+
+2. Send the key as a bearer token:
+
+   ```bash
+   curl -H "Authorization: Bearer <key>" http://127.0.0.1:8099/api/v1/cubes
+   ```
+
+   The answer is the list of the Cubes;
+   `/api/v1/cubes/{serial}/rooms` has the rooms of one Cube
+   ([Routes](#routes)).
+
+From another computer the server answers over TLS,
+with the box's own certificate.
+Write the box's CA certificate on the box, copy the file to the computer,
+and give it to `curl`
+(on an installed server `massimo tls ca` runs as the service's user,
+as the commands above;
+on macOS, Homebrew and Windows the command is longer,
+[Get the certificate, and check it](ca.md#get-the-certificate-and-check-it)):
+
+```bash
+massimo tls ca > massimo-ca.crt
+curl --cacert massimo-ca.crt -H "Authorization: Bearer <key>" https://<the box>:8099/api/v1/cubes
+```
+
+The server listens on `127.0.0.1` unless `-listen` says otherwise,
+as the installed services do (`:8099`).
+
+## Integration users
+
+An integration, Home Assistant first,
+is a program that acts for users of its own:
+each of its calls can name the user it acts for
+and the level that user has for the call.
+How one is registered:
+[Integrations: /api/v1/integrations](#integrations-apiv1integrations).
+How it names its user, and what that user may then do:
+[Acting for an integration's users](#acting-for-an-integrations-users).
 
 ## Web UI
 
@@ -44,20 +125,24 @@ each with a small icon above its label (a thermometer for IS, a gauge for SET),
 with up and down chevrons next to SET (shown on hover,
 always on touch screens) that change it in 0.5 °C steps and send the value as a
 manual setpoint two seconds after the last click,
-with Save and Cancel while it waits; AUTO, MANU and HOLIDAY buttons,
-HOLIDAY opening the vacation panel and, while the room is in vacation mode,
-highlighted with the end date next to it;
+with Save and Cancel while it waits; AUTO and MANU buttons
+and a MORE menu with Eco, Comfort, Holiday… and, in AUTO, Hold (Manual);
+Holiday… opens the vacation panel, and while the room is in vacation mode
+MORE is highlighted and reads "Holiday until …";
 AUTO and MANU close an open vacation panel.
 Right of the mode buttons an info button opens the device list and a cog the
 configuration, one of the two at a time,
 a click on the highlighted one closes it.
-The ⋯ menu keeps lock and unlock of the room's thermostats and,
-for an empty room, deletion.
+The ⋯ menu holds Boost, lock and unlock of the room's thermostats,
+Wake up, Repair… and, for an empty room, deletion.
 A House tile sets every room to ECO or COMFORT (manual at the room's eco
-or comfort temperature from its thermostat's configuration), AUTO or MANU;
+or comfort temperature from its thermostat's configuration), AUTO, MANU
+or HOLIDAY;
 each of its buttons opens an inline panel with everything on one screen,
-no wizard: the mode (ECO, AUTO, COMFORT, or MANU with a temperature),
-"Permanently" or "Until" a date and time (tomorrow 06:00 by default;
+no wizard: the mode (ECO, AUTO, COMFORT, or MANU or HOLIDAY
+with a temperature),
+"Permanently" or "Until" a date and time (not for AUTO, and HOLIDAY has
+"Until" alone; tomorrow 06:00 by default, for HOLIDAY a week ahead at 06:00;
 a temperature with "Until" is sent as vacation mode),
 the rooms to apply it to with an "All rooms" box, and Send,
 which runs the room commands one after another and lists the result per room.
@@ -99,33 +184,36 @@ what is stored for this room goes to each selected room, one after another,
 through `PUT …/rooms/{id}/config` with the chosen fields and `PUT …/rooms/{id}/program`,
 with a result per room).
 A help button next to each setting shows a short explanation of it.
-All texts come from one translation table (`ui/i18n.js`),
-English and German so far;
+All texts come from one translation table per language
+(`ui/i18n/<language>.json`): English, German, French, Italian, Dutch and Polish;
 the language follows the browser or the Language setting.
 Icon buttons carry labels for screen readers,
 the mode buttons are a group with their pressed state,
 the page icons a navigation with the current page marked,
 every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
-Three icon buttons at the right end of the header switch between the pages Rooms,
-Log and Settings:
-the log lists the Cube's recent events from `GET …/log` and then the live ones,
+At its right end the header has the server's sign with every Cube's problems,
+the Cube choice, the Rooms button (a house) and ☰.
+☰ holds the pages the role may open: the log, Cube settings, System settings,
+Maintenance, System info and Personal settings;
+its first row is the server's version.
+The log lists the Cube's recent events from `GET …/log` and then the live ones,
 one line each with the local time, kind, device and a short state text,
 with a filter box and a clear that only empties the view;
 the tiles keep their state meanwhile.
-The short server version stands next to the brand;
-the Cube selector shows the Cube's name when one is configured.
+The Cube choice shows the Cube's name when one is configured.
 My settings, on the personal page ☰'s Personal settings opens,
 has the poll interval (10 s by default;
 the header is refreshed on it,
 and the rooms as well while the event stream is down;
-the ↻ button in the header runs the same refresh at once, rooms included,
-and the header shows the time of the last successful poll with seconds),
-the Expert switch (off by default; on,
-a second header line shows the server version, the Cube's firmware,
-IP address and radio address, the duty cycle, free slots,
-queued and pending commands and the Cube clock,
-and the tiles show radio addresses and device types),
+**Refresh now**, in the list of the server's sign, runs the same refresh
+at once, rooms included,
+and shows how long ago the chosen Cube was read and the server last replied),
+the Expert mode switch (off by default; on,
+a line under the header shows the Cube's name, those two times,
+the duty cycle, free slots, pending radiograms and queued commands,
+and the tiles show radio addresses and device types;
+the Cube's firmware, addresses and clock are in its facts),
 and whether the Cube clock is shown in the browser's time zone or the Cube's own;
 that page says who is signed in and signs out.
 In the tiles a thermometer marks the measured temperature (IS) and a target the
@@ -137,10 +225,13 @@ offset, set and actual in a grid with the decimal points aligned.
 On every poll the page compares the server's version from `/healthz` with the
 one it was loaded with and reloads itself when they differ,
 immediately when nothing is open,
-otherwise it offers a "New version on the server, reload" button.
+otherwise the server's sign turns amber
+and its list offers "Reload the page for the new version".
 The Cube clock is converted from the Cube's time zone rules (`config.tz_winter`
 and `tz_summer` of the cube detail); hovering it shows the same instant as UTC.
-The selected Cube and the settings are kept in the browser.
+The selected Cube and the settings are kept in the browser;
+the settings of a signed-in user with the capability `preferences`
+follow the user too.
 Results of every action appear in the tile,
 including the devices to nudge when the Cube discarded a room command.
 The page follows the event stream.
@@ -294,7 +385,8 @@ the server creates the user `owner` with the role `owner`,
 no password and the token as its API key (label `MASSIMO_API_TOKEN`),
 so every client that sends the token keeps working with full rights.
 At every later start, and whenever the server reads the file again while it runs
-(it looks every five seconds, and on SIGHUP; see README.md, "Server"),
+(it looks every five seconds, and on SIGHUP;
+see docs/admin/server.md, "Restart, reboot and reload"),
 a token in the file that the store does not know is added to an enabled owner's keys,
 and a key with that label whose secret is not the file's any more is revoked.
 The file's key that an older start gave to an integration's user,
@@ -306,7 +398,7 @@ it sets the server's first password unasked,
 and once the server has had a password or a provider's account
 a change that gives access made with it asks for the owner's password.
 An owner who lost the password is given a new one on the box:
-`massimo user passwd <name>` (README.md, "Command line").
+`massimo user passwd <name>` (docs/admin/cli.md, "Users: `massimo user`").
 
 The capabilities, what each allows and the routes it guards,
 `…` standing for any part of a path;
@@ -315,27 +407,28 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the heat-demand summary, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the heat-demand summary, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/config`, `GET …/config/run`, `GET …/proxy/reset-window`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET /api/v1/events`, `POST /api/v1/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons; of an apartment's devices beside `apartments` | `PUT …/devices/{rf}/lock`, `PUT …/apartments/{id}/devices/{device_uid}/lock` |
-| `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/apartments/{id}/rooms/{room_uid}/config`, `PUT …/apartments/{id}/rooms/{room_uid}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
+| `configure` | temperatures, device settings, week programmes, and new batteries marked | `POST …/config/plan`, `POST`/`DELETE …/config/run`, `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/apartments/{id}/rooms/{room_uid}/config`, `PUT …/apartments/{id}/rooms/{room_uid}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
 | `rename` | room and device names, and their labels ("Labels", below); the owner's labels of a heating unit the caller sees ("Units", below) | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name`; `GET …/rooms/{id}/labels`, `PUT`/`DELETE …/rooms/{id}/labels/{lang}`, `GET …/devices/{rf}/labels`, `PUT`/`DELETE …/devices/{rf}/labels/{lang}`; `GET …/units/{id}/labels`, `PUT`/`DELETE …/units/{id}/labels/{lang}`, `GET …/units/{id}/items/{item}/labels`, `PUT`/`DELETE …/units/{id}/items/{item}/labels/{lang}` |
-| `structure` | move and remove devices, delete rooms, name the device a new one replaces, list the ones it may replace, and replace it | `PUT …/devices/{rf}` with `room_id`, `POST …/devices/{rf}/life` with `replaces`, `GET …/devices/{rf}/predecessors`, `GET`/`POST …/devices/{rf}/life/replace`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
+| `structure` | move and remove devices, delete rooms, name the device a new one replaces, list the ones it may replace, and replace it | `PUT …/devices/{rf}` with `room_id` or `room_name`, `POST …/devices/{rf}/life` with `replaces`, `GET …/devices/{rf}/predecessors`, `GET`/`POST …/devices/{rf}/life/replace`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
 | `pair` | put the Cube into pairing mode and stop it, and answer whether a re-paired device continues its last life | `POST`/`DELETE …/pairing`, `POST …/devices/{rf}/life` with `revive` or `new` for a re-pairing (`new` for an answered life: a move remembered needs `structure`, otherwise `pair` or `structure` gets the refusal, below) |
-| `discover` | search for Cubes on the LAN | `POST /api/v1/cubes/discover` |
+| `discover` | search again for a Cube that is not connected, and search the LAN for Cubes; the manager's and the operator's by default, included in `cubes` | `POST /api/v1/cubes/discover` |
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
-| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); for a scoped user the users it made alone, and their stays in its own apartments ("A scoped maker", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users; `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` (an unscoped holder of `apartments` too) |
+| `guests` | create, invite, change, disable and remove users whose role is a guest role, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); for a scoped user the users it made alone, and their stays in its own apartments ("A scoped maker", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users; `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` (an unscoped holder of `apartments` too); `POST /api/v1/invitations` (an unscoped holder needs `apartments` too) |
 | `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `POST …/users/{name}/email/verify`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`'); reset or prepare the second factor of a user whose password it may set | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles, a role's labels ("Labels", below) | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}`, `GET …/roles/{key}/labels`, `PUT`/`DELETE …/roles/{key}/labels/{lang}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner`, and say which need a second factor | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`, `PUT /api/v1/capabilities/{key}/second-factor` |
-| `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below) | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
+| `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below); includes `discover` | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
 | `cubes.reboot` | reboot a Cube, which drops the radiograms it has not delivered; seeded for no role | `POST /api/v1/cubes/{sn}/reboot` |
+| `factory.reset` | reset a Cube to its factory state, which loses its rooms, devices and programmes, and allow a client of the LAN proxy to do so; seeded for no role, never an integration's | `POST /api/v1/cubes/{sn}/factory-reset`, `POST /api/v1/cubes/{sn}/proxy/reset-window`, `DELETE /api/v1/cubes/{sn}/proxy/reset-window` |
 | `settings` | the server's settings, its store and the settings in effect | `GET`/`PUT /api/v1/settings` (`audit.keep_days` with `audit` as well), `GET /api/v1/store`, `GET /api/v1/config` |
 | `update` | start a software update, its backup of the server first, take that backup alone, and answer the automatic update's question; includes `restart` | `POST /api/v1/update`, `POST /api/v1/update/backup`, `PUT /api/v1/update/answer` |
 | `restart` | restart the server through the service manager that runs it, read its settings file again, and read a Cube again at once | `GET`/`POST /api/v1/restart`, `POST /api/v1/reload`, `POST /api/v1/cubes/{sn}/refresh` |
@@ -356,6 +449,8 @@ their holder passes every check of `restart` as a holder of `restart` does,
 and `GET /api/v1/me` lists `restart` beside them.
 `backup.server` includes `backup.retry` alike: who makes,
 pushes and pulls the server's backups sees their state and retries one.
+`cubes` includes `discover` (AP HomePage, D11-F):
+who adds and configures Cubes searches for them too.
 The include is taken at the check, on the set the bounds leave
 (the role's set less the capabilities disabled for every role,
 an integration's ceiling and maximum, a call's level):
@@ -411,9 +506,8 @@ The default roles and their sets are those of docs/store.md section 6:
 `manager` is `operator` plus guests, pairing, names, structure,
 restore, the repairs, the restart and the retry of the server's backups,
 `operator` runs the heating, locks, configures, discovers and takes backups,
-`guest` is `operator` without the lock, `configure`, backups, discovery,
-preferences, notifications and `units.control`
-(so it holds `read`, `setpoint` and `units.read`),
+`guest` reads and sets temperatures and sees the heating units
+(`read`, `setpoint` and `units.read`),
 `viewer` reads, sees the heating units, keeps its settings and is notified,
 and `integration`, fixed like `owner`, is the role of the
 registered integrations and their users and the ceiling of their calls
@@ -477,6 +571,8 @@ The event stream is opened by browsers without headers,
 so it takes a ticket instead:
 `POST /api/v1/cubes/{sn}/events/ticket` with the token returns one,
 and `GET /api/v1/cubes/{sn}/events?ticket=<ticket>` opens the stream with it.
+The stream of all Cubes has its own pair,
+`POST /api/v1/events/ticket` and `GET /api/v1/events?ticket=<ticket>`.
 A ticket is good for one connection to that Cube's stream within a minute
 and carries the user that asked for it;
 a client gets a new one for every connection,
@@ -514,19 +610,33 @@ A role with the guest flag (the built-in `guest`) holds only `read`,
 `setpoint`, `lock`, `preferences`, `notifications`, `guests`,
 `units.read` and `units.control`
 (`guest_capabilities` in `GET /api/v1/roles`;
-a role's `guest` is its flag, read only):
+a role's `guest` is its flag, set by `POST` and `PUT` of the roles):
 a guest reaches its rooms through its apartment's routes alone,
 and `configure` there sets the room's config and week programme,
 which outlive a guest's stay.
-`PUT /api/v1/roles/{key}` refuses any other capability
+`PUT /api/v1/roles/{key}` and `POST /api/v1/roles` refuse any other capability
 on such a role (`400 guest_capability`, naming it),
+and the flag on a role that holds one,
 the server drops it from a guest role's principal whatever the role holds,
 and the upgrade took `configure` from the built-in `guest`.
 A scoped user whose role is no guest role keeps `configure`.
 A scoped holder of `guests` gives only roles it outranks by what it keeps.
+A role with the flag may hold a capability that needs a second factor
+among the six: a user of it is limited at sign-in until it enters a code
+or sets a factor up ("Needing a second factor"), with no code of its own.
 A scoped user's second factor is still asked of its role's whole set,
 since its scope can end;
 a session that needs one is limited in what its scope leaves of the marked capabilities.
+
+**Upgrading to 0.22.**
+The built-in `guest` carries the guest flag,
+so a guest that existed before is scoped with no stay
+and sees no room, no Cube and no log line of the house
+until it is given a stay in an apartment.
+An app older than 0.22 can report another user's kept key as revoked
+while a guest's session is held on the same phone,
+though the key stays good:
+update the app before guests use it.
 
 A scope that cannot be read refuses the request,
 `500`, or `401` where the user is gone;
@@ -562,12 +672,12 @@ whatever the role holds; an unscoped principal meets none of it.
 
 | Mode | Routes | A scoped principal gets |
 |------|--------|-------------------------|
-| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (17) | no principal is read; the route as for anyone |
+| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request, the mailed links, the password reset, the maintenance entry (24) | no principal is read; the route as for anyone |
 | `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (24 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (21, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
-| `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes (29) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker") |
+| `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes, `POST /api/v1/invitations` (31) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker"); but the three key routes on its own name answer as their twins, with or without `guests` ("Your own profile") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
 | `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (5) | what its scope leaves of the answer ("The filtered routes") |
-| `unscoped` | every other route (160): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
+| `unscoped` | every other route (185): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
 
 The `404` of the mode is the mux's own answer for a path no route serves,
 the same status, headers and body, but for one header:
@@ -649,7 +759,8 @@ is scoped as that user is.
   A row of a room is told by the rule of the stream of an apartment: no
   `cube_serial` and no `serial` anywhere (not in the state, a change's target
   or a summary), no `stored_name`, no `mismatches`, no `summary` (a battery's
-  level excepted), no `error` text, no `list_changes`, and of a failure's
+  level excepted, and a `linked` setpoint change's `partner`),
+  no `error` text, no `list_changes`, and of a failure's
   `params` the numbers and the room alone: `room`, `device` (the radio
   address), `min`, `max`, `limit`, `minutes`, `steps`, `step`, `tries`,
   `duty`, `free`, `held`, `cost`, `dead`, `day`, `command`, `status`, `size`,
@@ -688,6 +799,29 @@ is scoped as that user is.
   none of the made users', and no room's row (D65-A).
   `GET /api/v1/cubes/{sn}/log` is not filtered; a scoped principal has
   no `/cubes` route from Block 10, part 10e, on.
+  **Setpoint changes (AP Apartments v1.6, Block 19 item 2, D7-A):**
+  a row of a room says who or what changed a setpoint, in `set_by`.
+  A request's is `user`, with `by`, only where the row's user is the reader
+  itself or a user it made.
+  Any other user's, no user's and a LAN proxy client's read `set_by` `other`,
+  a value a scoped reader alone gets,
+  with nothing on the line that tells them apart:
+  no `by`, `effective_user`, `real_user`, `command`, `summary` or `params`.
+  The lines beside it can still tell a person from a program, never who (D74-A):
+  a write through the API leaves a `change` line and `command` lines without a `device`,
+  a LAN proxy client's leaves `command` lines that name one.
+  `server`, `end`, `window`, `program`, `device` and `unseen` read as they do for anyone;
+  `summary.via` is never told.
+  `setpoints=` and `room=` work as for anyone, inside the reader's windows:
+  `limit` counts the rows after the filter.
+  A `room=` outside them, or a uid the server does not know,
+  answers `200` with `[]`, one the same as the other;
+  the room a row is read by counts,
+  so that the row of a move answers for the room the device left alone.
+  The lines of the reader's own account are no setpoint changes and in no room:
+  either filter leaves them out.
+  `command=` finds no setpoint change that reads `other`.
+  A bad `setpoints` is `400`, as for anyone.
 - `GET /api/v1/log/alerts` lists the same failed sign-ins as alerts,
   each with `settle`, and the alerts of the house whose line is a row of its
   rooms inside its windows, listed without `settle`
@@ -815,6 +949,7 @@ the command line on the box asks nothing either.
 | Route | Asks | Never |
 |---|---|---|
 | `POST /api/v1/users` | with a password, a record or a one-time code (S); without any, a session | a key used directly, a user without a password |
+| `POST /api/v1/invitations` | always, from a session alone | – |
 | `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared; email, one's own with current_password or a proof and never on a session's mark, another's as any change that gives | the display name; disabling; a narrower role; an earlier end; a password removed |
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
@@ -858,7 +993,7 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/providers/{key}` | unless its one field is enabled false | disabling |
 | `DELETE /api/v1/providers/{key}` | – | always |
 | `POST /api/v1/roles` | always | – |
-| `PUT /api/v1/roles/{key}` | a capability added | the name; capabilities removed |
+| `PUT /api/v1/roles/{key}` | a capability added; the guest flag taken away | the name; capabilities removed; the guest flag set |
 | `DELETE /api/v1/roles/{key}` | – | always |
 | `PUT /api/v1/roles/{key}/labels/{lang}` | – | always |
 | `DELETE /api/v1/roles/{key}/labels/{lang}` | – | always |
@@ -871,6 +1006,7 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/integrations/{uuid}` | a capability added to max_caps; state active from disabled; units_to_integrations turned on | the name; a narrower maximum; disabling; units_to_integrations turned off |
 | `PUT /api/v1/integrations/{uuid}/users/{id}` | a user linked | null |
 | `DELETE /api/v1/integrations/{uuid}` | – | always |
+| `POST /api/v1/maintenance/on` | always, from a session alone | – |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
 | `PUT /api/v1/mail` | always; where mail goes, silencing it and the reset ask the password itself | – |
 | `POST /api/v1/mail/dismiss` | the password itself | – |
@@ -995,6 +1131,42 @@ the command line on the box asks nothing either.
 - **A retry with the same `Idempotency-Key`** replays the `403`:
   a client sends the proof with a new key.
 
+### Maintenance mode
+
+`massimo maintenance on` on the server (docs/server.md, "Maintenance mode"),
+or an owner by `POST /api/v1/maintenance/on`,
+shuts the API while the server goes on with its own work.
+While it is on, every `/api` route answers `503` with the code `maintenance`,
+in every one of the three modes above.
+Sessions and API keys are refused, not ended:
+they work again once the mode is off.
+Let in are:
+
+- `GET /api/v1/key-statements`, `POST /api/v1/server-proof`
+  and `POST /api/v1/tokens/revoke`;
+- `POST /api/v1/maintenance/enter`, with the maintenance key;
+- a session that key opened;
+- the settings file's `MASSIMO_API_TOKEN` as the bearer, from the box itself alone:
+  the TCP peer is a loopback address
+  and the request carries no header a proxy adds
+  (`Forwarded`, `X-Forwarded-For`, `X-Real-IP` and the other forwarding headers).
+  A reverse proxy on the same machine that adds none of them
+  makes every request look local:
+  such a set-up must not rely on the settings file's key being held to the box.
+
+An event stream opened by `?ticket=` or `?token=` is refused too,
+unless its ticket or token is that of a session the maintenance key opened.
+Within a few seconds of the switch every other event stream ends,
+one opened with the settings file's key among them,
+and none of those opens while the mode is on.
+The Cube proxies and their discovery replies close too,
+unless `maintenance on` was given `-proxies keep`
+(docs/server.md, "Maintenance mode").
+`GET /healthz` says `maintenance: true` while the mode is on;
+the page's files and `GET /ca.crt` are answered as ever.
+At each start with the mode on the log has a `maintenance` warning,
+an alert for a holder of `audit`, which the mode going off settles.
+
 ## Identifiers
 
 - `{sn}` is a Cube's serial number, as printed on it (`KEQ0000100`);
@@ -1024,7 +1196,7 @@ Errors are `{"error": "<message>"}` with a matching status: `400` bad input,
 for a restore, a guard rail: see POST /restore),
 `413` a body over the limit (a backup of more than 1 MB),
 `502` the Cube discarded the command or the connection failed,
-`503` the Cube has not sent its greeting yet.
+`503` the Cube has not sent its greeting yet, or the server is in maintenance mode.
 
 A refusal a client may meet carries a `code` beside `error`,
 which says what was refused,
@@ -1135,11 +1307,22 @@ The codes a client may branch on, by area,
 each with the statuses it comes with and its `params`;
 `TestErrorCodes` holds the table to the server's codes and to the web UI's texts.
 
+**The maintenance mode** ("Maintenance mode"), on any `/api` route:
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `maintenance` | 503 | – | the server is in maintenance mode, and the request is none it lets in |
+| `maintenance_off_key_only` | 403 | – | `POST /api/v1/maintenance/off` without a session the maintenance key opened |
+| `maintenance_session` | 403 | – | a session the maintenance key opened asks for a session, a key or a token that would outlive the mode |
+| `maintenance_on_session_only` | 403 | – | `POST /api/v1/maintenance/on` with an API key, the settings file's among them |
+| `maintenance_not_here` | 403 | – | `POST /api/v1/maintenance/on` on the server an app carries on a phone |
+
 **The lookups** every request to a Cube, a room or a device passes:
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `cube_unknown` | 404 | `cube` | the server serves no Cube of that serial |
+| `cube_none` | 404 | – | `GET /api/v1/events` and its ticket: the server serves no Cube |
 | `cube_not_connected_yet` | 503 | – | the Cube has not sent its greeting yet |
 | `room_unknown` | 404 | `room` | the Cube has no room of that id, or the room is hidden |
 | `device_unknown` | 404 | `device` | the Cube has no device of that radio address or serial, or the device is hidden |
@@ -1192,9 +1375,10 @@ waits for it, and is refused with `structure_change_running` once its own wait i
 | `structure_change_running` | 503 | – | another change of the Cube's rooms and devices did not end within the request's time |
 | `name_empty` | 400 | – | a room's or a device's name is empty |
 | `name_too_long` | 400 | `max` | the name is longer than `max` bytes, the Cube's limit |
+| `room_ids_full` | 409 | – | a `room_name` asks for a new room and every id from 1 to 254 is taken |
 | `room_not_empty` | 409 | `room`, `device` | a room to delete still has a device, `device` the first |
 | `room_wall_thermostat_taken` | 409 | `room`, `device` | a wall thermostat moved, added, placed or listed into a room that has one, `device` |
-| `device_room_needed` | 409 | `device` | a device in no room yet, written without a `room_id` |
+| `device_room_needed` | 409 | `device` | a device in no room yet, written without a `room_id` or `room_name` |
 | `device_settings_not_copied` | 502, 409 | `device`, `room`, `reason` | the device is in the room, but copying the room's settings to it stopped, for `reason`, with its status |
 | `setpoint_mode_invalid` | 400 | – | a setpoint's `mode` is none of `auto`, `manual`, `vacation`, `boost` |
 | `device_zero_address` | 400 | – | the path names the radio address 000000, which a Cube may list but is no device |
@@ -1215,6 +1399,16 @@ a value out of the range the original software offers:
 | `temp_invalid` | 400 | `field` | a temperature, `field` (`temp` of a setpoint), is no multiple of 0.5 from 4.5 to 30.5 °C |
 | `config_decalc_day_invalid` | 400 | – | `decalc_day` is no day of the week |
 | `config_not_encodable` | 400, 502 | `reason` | the settings merged with the device's own cannot be encoded, for `reason`; `502` as a copy's `reason` |
+| `config_min_above_max` | 400 | `device` | the changes would put `device`'s minimum temperature above its maximum |
+| `config_nothing_to_send` | 400 | – | no change of the request differs from what is written |
+| `config_plan_changed` | 409 | – | the run's plan is not the one asked for any more |
+| `config_field_not_for_device` | 400 | `field`, `device` | the named thermostat's type has no setting `field` |
+| `config_field_not_for_room` | 400 | `field`, `room` | no thermostat of the room has `field`, or it is per device |
+| `config_run_running` | 409 | – | a settings run of the Cube is running or waiting |
+| `config_run_none` | 404 | – | no settings run of the Cube to abort |
+| `config_run_unknown` | 404 | `run` | the Cube holds no settings run `run` to retry or undo |
+| `config_locked` | 409 | `run` | the settings cannot be written while the settings run `run` is going; a scoped user is given no `run` |
+| `config_backup_not_stored` | 503 | `reason` | the backup before the run was not stored, for `reason` |
 | `program_day_invalid` | 400 | `day`, `reason` | a day of the week programme cannot be written, for `reason`: too many switch points, times that do not increase, not ending at 24:00, a temperature out of range |
 | `program_changed` | 412 | – | a week programme's `If-Match` names another tag than its current one, which `etag` carries |
 
@@ -1298,6 +1492,11 @@ and a change of a Cube that has not said its serial:
 | `cube_reboot_pending` | 409 | `pending` | more radiograms are pending, as the Cube last said, than the request's `pending`: a reboot drops them |
 | `cube_refresh_failed` | 502 | `cube`, `reason` | the refresh's reconnect failed, for `reason`, with the link's state where it is down |
 | `cube_reboot_failed` | 502 | `cube`, `reason` | the R was not sent, for `reason` |
+| `reset_window_seconds_invalid` | 400 | `max` | `POST …/proxy/reset-window`: `seconds` outside 1 to `max` |
+| `cube_reset_running` | 409 | – | `POST …/factory-reset`: another `a:` is under way |
+| `cube_reset_wrong_cube` | 409 | `found`, `serial` | `POST …/factory-reset`: the Cube connected reports the serial `found`, not `serial`; nothing was sent |
+| `cube_reset_not_sent` | 502 | `reason` | the `a:` was not sent, for `reason` |
+| `cube_reset_not_confirmed` | 502 | `reason` | the `a:` was sent and not answered with `A:`, for `reason`: the Cube may or may not have been reset |
 | `discovery_port_taken` | 503 | – | `POST …/discover`: another program holds the discovery port |
 
 **A Cube's backups and restores** (`…/backups`, `…/restore`):
@@ -1467,7 +1666,7 @@ answers its code with `502`:
 | `backup_copy_wrong_size` | 422 | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want`; refused where it is the last copy a restore, its plan, `check-key`, a download from the file's start, or a push or pull would read |
 | `backup_copy_other_backup` | 422 | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup`; refused as `backup_copy_wrong_size` |
 | `backup_copy_changed` | 422 | `path`, `target` | a check or a scan found the file `path` on `target` not the one of its hash, or one that does not verify, its cause in `error`; refused as `backup_copy_wrong_size`, and for an upload of another file under a backup's uuid, `path` the copy's name |
-| `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`opaque.key` changed): enter it again |
+| `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`identity.key` changed): enter it again |
 | `backup_target_host_key_unconfirmed` | – | `key_type`, `key` | an SFTP host's key, `key`, is not confirmed yet as the target's `host_key` |
 | `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
 | `backup_target_key_refused` | – | `user`, `detail` | an SFTP host refused the target's key for `user` |
@@ -1529,6 +1728,7 @@ whose `error` names the link that refused:
 | `repair_device_no_room` | 409 | `device` | the Cube has the device in no room |
 | `repair_rooms_differ` | 409 | `device`, `room`, `list_room` | the Cube has the device in `room`, its list in `list_room` |
 | `repair_config_same` | 409 | `device`, `room`, `thermostats` | the device has the room's temperatures and week programme already |
+| `repair_config_pending` | 409 | `room` | a configuration write to a thermostat of the room is still on its way |
 | `repair_device_unlisted` | 409 | `device` | the Cube's list does not list the device |
 | `repair_list_no_room` | 409 | `device` | the Cube's list places the device in no room |
 | `repair_placed_already` | 409 | `device`, `room` | the Cube has the device in the room its list has |
@@ -1606,6 +1806,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `2fa_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, to unlock a session, or the first one of a secret, in My profile or at a sign-in that sets a factor up |
 | `2fa_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
 | `2fa_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
+| `2fa_provider_starts` | 409 | – | the password step of a one-time-code sign-in started a sign-in at a provider five times already ("A provider at the password step") |
 | `2fa_choose_first` | 409 | – | a change that makes the caller need a second factor, by a session of a sign-in without a factor or a good one-time code ("A change that asks for confirmation") |
 | `2fa_affects` | 409 | – | a change that makes others need a second factor, without `second_factor=confirmed`; `affected` and `others` say whom |
 | `2fa_setup_code_needed` | 403 | – | a second factor set up without the one-time code that it takes |
@@ -1641,6 +1842,9 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `user_no_store` | 503 | – | the server has no store, so no users |
 | `user_unknown` | 404 | `user` | no user of that name |
 | `user_name_bad` | 400 | – | the name breaks the rule of a user's name; `error` names it |
+| `user_name_not_email` | 400 | – | a new name is no e-mail address, which the setting `auth.user_names` asks |
+| `user_name_no_mail_domain` | 400 | `domain` | `auth.user_names` is `email_mx` and the name's domain takes no mail: a null MX, or neither MX, A nor AAAA |
+| `user_name_lookup_unanswered` | 503 | `domain` | `email_mx`: DNS did not answer within 3 s, or too many lookups were asked; with `Retry-After` |
 | `user_display_name_long` | 400 | `max` | the display name is longer than `max` bytes |
 | `user_integration_no_way_in` | 403 | `user` | a key, a password or an identity for an integration's user |
 | `user_integration_guest` | 403 | `user` | an integration's guest, which its integration and holders of `integrations` or `users` change |
@@ -1658,6 +1862,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `password_proof_wrong` | 403 | – | the proof of the current password is wrong, used or too old |
 | `password_current_wrong` | 403 | – | `current_password` is wrong |
 | `token_label_length` | 400 | `max` | the key's label is empty or longer than `max` bytes |
+| `token_label_reserved` | 400 | `label` | a new key's label is `MASSIMO_API_TOKEN`, which is kept for the settings file's key |
 | `token_unknown` | 404 | `user`, `token` | the user has no live token of that id |
 | `token_settings_key` | 409 | – | a revoke of the settings file's `MASSIMO_API_TOKEN`, a change of its life (`PUT …/tokens/{id}`) or a new secret for it (`POST …/tokens/{id}/rekey`) |
 | `user_not_found` | 404 | – | the store has no such user, where the path's name is no longer there |
@@ -1690,10 +1895,11 @@ a wrong name and a wrong password are one code, as their `error` is one:
 |------|--------|--------|-----------------|
 | `apartment_unknown` | 404 | `apartment` | no apartment of that key or uid, or it is removed |
 | `apartment_key_taken` | 409 | `key` | another apartment, not removed, has the key |
+| `apartment_key_reserved` | 400 | `key` | the key is `events`, which is reserved; an apartment that has it already keeps it |
 | `apartment_room_unknown` | 404 | `room` | `PUT …/rooms/{room_uid}` names a room that no live room has, or whose Cube is removed |
 | `apartment_room_absent` | 404 | `room` | `DELETE …/rooms/{room_uid}` names a room the apartment does not hold |
 | `stay_unknown` | 404 | `stay`, `user` | the user has no stay of that id in the apartment |
-| `stay_overlap` | 409 | `user` | the stay overlaps another stay of the user in the apartment |
+| `stay_overlap` | 409 | `user` | the stay overlaps another stay of the user in the apartment; from `POST /api/v1/invitations` `params` hold `apartment`, the apartment's key, beside `user` |
 | `stay_past` | 409 | – | a stay that is over is changed or ended without `purge=true` |
 | `apartment_zone_bad` | 400 | `zone` | `time_zone` of an apartment is no zone Go loads and no fixed offset such as `+01:00` |
 | `stay_local_bad` | 400 | `field` | `starts_local` or `ends_local` (`field`) is not a local date and time as `2026-12-24T15:00`, to the minute and with no zone |
@@ -1701,6 +1907,9 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `integration_user_unscoped` | 400 | – | a stay for an integration's user, which takes its linked user's scope |
 | `stay_outside_yours` | 400 | – | a scoped maker gives a stay for a user it did not make (or no user has), in an apartment outside its scope, or beyond its own stay there |
 | `scope_chain_too_deep` | 400 | `limit` | a scoped maker whose own chain of makers is `limit` (8) users long, or cannot be followed (a cycle, a missing maker), makes a user |
+| `code_life_bad` | 400 | `min`, `max` | `life` of a one-time code is outside `min` to `max` seconds ("Invitations") |
+| `invitation_role_not_guest` | 400 | `role` | an invitation names a role that carries no guest flag |
+| `invitation_not_guest` | 409 | `user` | an invitation of a user whose role is no guest role |
 | `user_flags_clear_only` | 400 | – | `bound_by_maker` or `scoped` is set to `true`, or either is sent to `POST /api/v1/users` |
 
 A start that is not before its end,
@@ -1933,11 +2142,14 @@ without a store (`serve -addr`) the features that need one are left out.
 | `proxy_virtual` | the Cube option `proxy_virtual` | yes | the release after 0.15.0-alpha.1 |
 | `integration` | registered integrations (`/api/v1/integrations`) acting for their users (`X-MassimoHA-On-Behalf-Of`), `integration` and `acts_for` in `/api/v1/me` | yes | the release after 0.15.0-alpha.1 |
 | `log_after` | `after=<id>` on the log's routes, the forward cursor; an `id` on every line of the log kept in memory; `409` for a cursor beyond the newest line | no | the release after 0.16.0-alpha.1 |
+| `log_setpoints` | `setpoints=` and `room=` on the log's routes; an older server ignores both and answers every line | no | the release after 0.20.0-alpha.1 |
 | `key_proof` | keys bound to their phone: `bind_key` at `POST …/tokens`, the header `X-Massimo-Key-Proof`, `401` `clock_off` ("A key bound to its phone") | yes | the release after 0.18.0-alpha.2 |
 | `proxy_switch` | the setting `proxy.enabled`, and a Cube's `proxy_enabled`, `proxy_stopped` and `proxy_fixed_by` | yes | the first release of 0.22 |
 | `units` | the heating units an integration provides: `/api/v1/units` ("Units") | yes | the first release of 0.23 |
 
 What a key may do is not here but in `GET /api/v1/me`.
+`maintenance` is `true` while the maintenance mode is on ("Maintenance mode"),
+and absent otherwise.
 `node_id` is the box's identifier from its store (`node.id`,
 a UUID made at the first start, see docs/store.md);
 it stays the same across restarts and updates.
@@ -1980,7 +2192,8 @@ so `self_signed` is `false` and `ca_fingerprint` is set:
 `SHA256:` and unpadded base64 of the SHA-256 of the CA's public key
 (SubjectPublicKeyInfo), which an app pins
 and which stays when the CA certificate is made again
-([README, "Server"](../README.md#server)).
+([HTTPS,
+"The box's certificate and its CA"](admin/https.md#the-boxs-certificate-and-its-ca)).
 `self_signed` is `true` for a certificate that signs itself,
 such as an owner's own in `files` mode.
 
@@ -2495,6 +2708,8 @@ at a provider, and absent otherwise (Authentication,
 "The password asked again");
 `setup_without_code` is true for a user who may set a second factor up without
 a one-time code, and absent otherwise ("The second factor").
+`maintenance_switch` is true for an owner's own session that may switch the
+maintenance mode on (`POST /api/v1/maintenance/on`), and absent otherwise.
 
 #### `me` and a scope
 
@@ -2540,6 +2755,18 @@ For a user of the store `GET /api/v1/me` also says:
   A stay's dates are local times of **its apartment's** zone,
   which `scope.apartments` and `GET /api/v1/me/stays` name; this is the
   server's, for what is not a stay's.
+
+A holder of `guests` also has `guest_roles`, the guest roles it may give a
+user, each with its `key` and its `name` in the caller's language
+(AP Apartments v1.6, Block 13):
+
+```json
+{"guest_roles": [{"key": "guest", "name": "Guest"}]}
+```
+
+They are those with the guest flag that it outranks; a disabled role is left
+out. One that may give none has the empty list, and a caller without
+`guests` has no such field. It is not in a sign-in's answer.
 
 The same read cuts the capabilities of a sign-in's answer,
 which carries none of these fields.
@@ -2661,6 +2888,72 @@ and a registered integration's key are `403`;
 `409` on a server without users or without a store.
 It sends no password, so it works while `auth.password_login` is off.
 Its audit action is `login.key`.
+
+### POST /api/v1/maintenance/on
+
+Switches the maintenance mode on ("Maintenance mode").
+For an owner's own session alone
+(an API key, the settings file's among them, is `403` `maintenance_on_session_only`;
+another role, a limited session and an integration `403`;
+a server without a signed-in user, such as an open one, `403` `capability_owner_only`),
+with the password entered on it in the last 5 minutes
+or a proof of it in `X-Massimo-Password-Proof`
+("The password asked again"; else `403` `password_needed`).
+The server an app carries on a phone has no switch: `403` `maintenance_not_here`.
+
+The body may be left out: `{"keep_proxies": true}` leaves the Cube proxies
+and discovery open, as `maintenance on -proxies keep` does;
+without it they close.
+The answer is `200` `{"key": "…", "since": "…"}`:
+the maintenance key of the caller's user, given this once,
+with `Cache-Control: no-store`; no line, row or alert holds it,
+and the same `Idempotency-Key` does not give it again.
+From then on the caller's session is refused as every other is;
+the key enters by `enter` below.
+While the mode is on already, nothing changes and no key is given:
+the request is `503` `maintenance` as every other,
+a session of the maintenance key is `403` `maintenance_session`.
+`GET /api/v1/me` says `maintenance_switch: true` for a session
+that may use this route.
+The switch writes the log's `maintenance` warning, with who and from where,
+and the audit's `maintenance.on`.
+
+### POST /api/v1/maintenance/enter and /api/v1/maintenance/off
+
+The maintenance mode's two doors ("Maintenance mode").
+
+`enter` takes `{"key": "…"}`, the key `massimo maintenance on` printed
+or `POST /api/v1/maintenance/on` answered,
+without a token, and answers a session of the key's user
+as `POST /api/v1/login` answers a sign-in.
+The key works as often as it is entered while the mode is on.
+A wrong key is `401` `token_wrong` and counts toward the address's lockout,
+as is any key while the mode is off.
+A user who needs a second factor gets a limited session,
+which `POST /api/v1/me/second-factor` unlocks.
+A disabled user or one past its end is `403`,
+a body without a key `400`, and a server without a store has no key (`401`).
+No row and no line carries the key.
+
+`off`, with a session that `enter` opened, switches the mode off
+and ends every session the key opened, the caller's own with them:
+`200` `{"ok": true}`.
+Any other caller the mode lets in is `403` `maintenance_off_key_only`,
+and so is every caller while the mode is off.
+
+A session that `enter` opened makes nothing that outlives the mode:
+it is `403` `maintenance_session` on
+`POST /api/v1/maintenance/on`,
+`POST /api/v1/me/handover`, `/api/v1/login/handover`,
+`/api/v1/login/key`, `/api/v1/login/code`,
+`/api/v1/users/{name}/tokens`, `…/tokens/{id}/rekey`
+and `/api/v1/integrations/{uuid}/approve`,
+and on any sign-in that would answer a session,
+refused before a step of `/api/v1/login/second` writes anything
+(no password, linked account or recovery code is spent).
+A password's proof it gets as any session does.
+User administration stays open to it,
+one-time codes for other users included.
 
 ### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/check, /login/handover/discard
 
@@ -3010,7 +3303,7 @@ version 1), or `{"proof": "…", "expires_at": "…"}`.
 - After **30 wrong codes in a row** the factor takes a recovery code alone,
   until one passes or the factor is reset:
   an app's code is then `403 2fa_codes_closed`, not judged and not counted.
-- A factor whose secret the server cannot read (`opaque.key` lost) is
+- A factor whose secret the server cannot read (`identity.key` lost) is
   **reset only**: the password is answered `403 2fa_factor_lost`,
   and no code or recovery code is taken.
 
@@ -3160,6 +3453,8 @@ is one refusal, `403 2fa_setup_code_wrong`.
 Since anyone can call it, such a failure counts toward the lockout of the
 address and the name and **never against the code**,
 or anybody could void the code of a user who has nothing else.
+The right code counts one such failure too, as any sign-in that waits for its
+second step does, and the sign-in's success clears it.
 
 The right code answers a pending step, which
 `POST /api/v1/login/second` answers as it does a password's
@@ -3172,7 +3467,9 @@ The steps follow one another:
    Whoever has neither any more asks a manager to reset the factor too;
    the code the reset gives then signs in alone.
 2. **A password**: `{"second": "password", "pending": "…", "expires_at": "…"}`,
-   answered with `pending` and one of:
+   with `invitation` for a guest ("Invitations") and `providers`
+   ("A provider at the password step"),
+   answered with `pending` and one of these, or a provider's account:
    - `"new_code": true`: no password; the session comes with `setup_code`,
      the next code, which stands in the password's place as this one did.
    - `request`, an OPAQUE registration request, answered
@@ -3204,6 +3501,168 @@ Else it is **limited** where the user needs a factor (D113-C):
 A sign-in by a code sends no password, so it works where the password
 sign-in is off.
 
+#### A provider at the password step
+
+The password step carries `"providers": [{"key": "cloud", "name": "Nextcloud"}]`,
+the enabled ones as `GET /api/v1/login/providers` lists them
+(AP Apartments v1.6, Block 18).
+An account at one of them can be linked in the password's place,
+with these bodies of `POST /api/v1/login/second`:
+
+| Body, beside `pending` | Answer |
+|---|---|
+| `"provider": "cloud", "redirect": "https://…/"` | `{"url": "…", "expires_at": "…"}`, the provider's page, as `POST /api/v1/login/oidc/{key}` |
+| `"resume": true` | the password step again, with `user`, the login name; it extends nothing |
+| `"confirm": "…"` | `{"account": {"provider", "provider_name", "email", "name", "username", "subject", "replaces"}, "step": {…}}`, `step` as `resume` answers it |
+| `"confirm": "…", "link": true` | the end, as a password's: the session, or the step that sets a factor up |
+
+- **The start** keeps the step for **11 minutes** from the first one,
+  held to the same address.
+  A step starts at most **5** sign-ins (`409 2fa_provider_starts`);
+  a new start drops the account held, and the older flow's callback fails.
+  The provider must be there and switched on (`404 provider_unknown`).
+- **A link replaces** the user's other identity at that provider,
+  as in My profile: `replaces` lists it, to be shown before `link`.
+- **The callback** looks no user up, binds no e-mail, makes no session and
+  counts nothing against the address.
+  It sends the browser to the page with
+  `#invite-back=<confirm code>`, or with
+  `#invite-back-error=<reason>`:
+  `denied`, `failed` (the step is gone, is asked from another address,
+  started another flow since, or the provider's answer did not do),
+  `group` (in none of the groups the provider admits)
+  or `taken` (the account is another user's).
+- **The account is stored only at the end**, in one transaction with the code
+  spent and the session made.
+  An account another user got meanwhile is `409 identity_taken`,
+  a provider gone or switched off `404 provider_unknown`:
+  nothing is written, the code stays good,
+  and the step asks its password again.
+  A confirm code the step does not hold, or one without its `pending`,
+  is `404 identity_link_unknown` and spends nothing.
+- **The way back never names the step** (D72-A):
+  the tab that started keeps `pending`, so that who follows a leaked
+  provider's address has no step.
+  A tab closed on the way leaves the one-time code to start again with.
+- A guest whose role needs a second factor is led on to setting one up,
+  and the account is linked when that step ends.
+
+Neither `pending` nor the confirm code is written to the log or the audit log.
+The audit log has a row `identity.link` beside the sign-in's `login`;
+a start is `login.start`.
+
+### Invitations: POST /api/v1/invitations
+
+An invitation is a guest user made by the maker, with a one-time code in
+place of a password ("Signing in with a one-time code") and its stays
+("Apartments"). There is no table of invitations, no route that looks one up
+and none that redeems one: the guest signs in with the code as anyone does
+(AP Apartments v1.6, Block 15).
+
+The route needs `guests` (mode `maker`);
+a caller that is not scoped needs `apartments` too, as on the stay routes,
+and a scoped one gives stays within its own, to users it made.
+Only a signed-in session may call it:
+an API key used directly, a call through an integration and a server without
+users are `403 2fa_reset_session`, a limited session `403 2fa_full_session`.
+The password is asked once for all of it ("The password asked again"),
+after every refusal below and before anything is written.
+
+```json
+{"name": "anna", "display_name": "Anna", "role": "guest", "life": 604800,
+ "expires_at": null,
+ "apartments": [{"key": "a1", "starts_local": "2027-01-24T15:00",
+                 "ends_local": "2027-01-27T11:00"}]}
+```
+
+- `role` is `guest` when absent, and always a role with the guest flag;
+- `display_name`, `role` and `expires_at`, the account's end, are a new
+  user's alone;
+- `life` is the code's ("One-time codes");
+- `apartments` has at least one entry and at most 50, the dates as a stay's.
+  An entry equal to a stay the user has (the same apartment and the same two
+  dates) is that stay: answered, not refused, so that the same invitation can
+  be sent again.
+
+`201` for a user made, else `200`:
+
+```json
+{"state": "made", "user": {}, "stays": [],
+ "setup_code": "abcde-fghij", "setup_code_expires_at": "2027-01-31T15:00:00Z",
+ "link": "https://app.massimo.metaworx.ch/add#v=1&n=…&invite=abcde-fghij&user=anna",
+ "link_bare": "…&invite=&user=anna",
+ "direct": "https://heating.example.invalid/#invite=abcde-fghij&user=anna",
+ "direct_bare": "https://heating.example.invalid/#invite=&user=anna",
+ "direct_own_ca": false,
+ "qr": "data:image/png;base64,…"}
+```
+
+| `state` | The user | What happens |
+|---|---|---|
+| `made` | no user has the name | the guest is made, with its code and stays |
+| `renewed` | has never signed in: no password, provider, factor, session (an ended one counts) or first sign-in (an API key alone does not change that) | a new code replaces the old one, the stays are added |
+| `existing` | signs in already | the stays alone: no `setup_code…`, only the bare links, without `invite`; its password and sessions stay |
+
+A disabled or ended user stays so; `user` says it.
+`user` is as `POST /api/v1/users` answers it,
+`stays` are the entries' stays, in their order, as the stay routes answer them.
+
+The links are made from the server's own addresses, never the request's host.
+`link` and `link_bare` are the app link ("The link") with the keys `invite`
+and `user`; absent where the server has no CA of its own or no `https`
+address. `direct` and `direct_bare` are its first address with
+`#invite=…&user=…`, absent without one; `direct_own_ca` is true where that
+address is neither the public URL nor a name of the public certificate,
+so that a browser warns there.
+`user` and `invite` are percent-encoded, `+` as `%2B`.
+In the bare links an empty `invite` says that a code comes another way.
+For `existing` they have `user` alone, `…&user=anna` and `…/#user=anna`,
+as no code is to be had: a new one would remove the password.
+`qr` is `link` as a QR code, else `direct`, for `existing` the bare one of
+either; absent where there is none.
+The fragment is never sent to a server,
+and a page or scanner that only reads a link redeems nothing.
+
+**Refused**, in this order, with nothing written:
+
+1. `403 capability_required`, `2fa_reset_session`, `2fa_full_session`;
+2. the body: `400` for more than 50 apartments, before anything is read,
+   `user_name_bad`, `user_display_name_long`, `code_life_bad`,
+   `invitation_role_not_guest`, no apartment;
+3. a user the caller may not manage, for a scoped maker one it did not make:
+   `409 user_exists`, whatever that user is;
+4. a user whose role is no guest role: `409 invitation_not_guest`
+   (its stays are added on the apartment's card),
+   and an integration's user: `400 integration_user_unscoped`;
+5. `404 apartment_unknown` (a caller that is not scoped),
+   `400 stay_outside_yours` (a scoped one), `400 stay_local_bad` with `field`
+   as `apartments[1].starts_local`, `409 stay_overlap` with `apartment`
+   beside `user`, `400 scope_chain_too_deep`, and what `POST /api/v1/users`
+   refuses of the role and, for a guest that is made, of the name
+   (`auth.user_names`, "Users"); the domain is looked up last,
+   after the password is asked.
+   A refusal of an entry's dates names the entry, as `apartments[1]: …`.
+
+No answer is kept for an `Idempotency-Key`: a retry is a new request,
+which answers `renewed` with another code, and the first is dead.
+
+**Taking it back.** Of an invitation never used: remove the user, whose stays
+go with it, or give a new code; no route deletes a code alone.
+Of a user that signs in already: end its stays.
+A code does not depend on its maker once made;
+the guest's rooms follow the maker through the bound.
+
+**At the sign-in** the password step ("Signing in with a one-time code",
+and the same step after a factor or a reset's code) has, for a user whose
+role carries the guest flag and whose maker still exists,
+`"invitation": {"by": "Olga", "apartments": [{"key": "a1", "name": "…"}]}`:
+`by` the maker's display name, else its login name;
+`apartments` those of the user's current and coming stays, each once, named
+as `GET /api/v1/me/stays` names them; it may be empty.
+Only the holder of the right code is answered it.
+
+The audit has one row, `user.invite`; neither it nor the log holds the code.
+
 ### Sign-in through OpenID Connect: /api/v1/login/providers, /api/v1/login/oidc/…
 
 A user may sign in through an OpenID Connect provider beside the password:
@@ -3214,6 +3673,11 @@ None of the four routes needs a token.
 
 `GET /api/v1/login/providers` lists the enabled providers for the sign-in's buttons,
 `[{"key": "cloud", "name": "Nextcloud"}]`, empty on a server without users.
+For 14 days after every password was removed
+(`massimo user remove-passwords -all` or `end-keys -all`)
+the answer has the header `X-Massimo-Passwords-Removed`,
+its day on the server's clock (`2026-01-02`), the same for every caller.
+The answer is `Cache-Control: no-store`.
 
 `POST /api/v1/login/oidc/{key}` with `{"redirect": "https://massimo.example.com/"}`,
 the page's own address, starts a sign-in:
@@ -3248,9 +3712,18 @@ which the provider says it verified (`email_verified`),
 and which binds the subject to the user from then on;
 else, where the provider creates users, a new user for an e-mail of its domains,
 with its role.
+Its name is made of `preferred_username` or the e-mail's local part,
+`-2`, `-3` added where it is taken;
+where `auth.user_names` is `email` or `email_mx` it is the verified e-mail itself,
+and where that is no address or is taken, no user is made (`refused`)
+and nothing is suffixed.
+Its domain is not looked up under `email_mx`:
+the provider has verified the mailbox.
 The browser goes back to the page with `#oidc=<code>`,
 a one-time code good for a minute,
-or with `#oidc-error=<reason>`:
+or with `#oidc-error=<reason>`
+(a flow that a password step started goes back with `#invite-back` instead,
+"A provider at the password step"):
 `denied` (at the provider), `failed` (its answer did not do),
 `refused` (no user here for the account),
 `noemail` (none found, and the provider sent no e-mail),
@@ -3258,7 +3731,7 @@ or with `#oidc-error=<reason>`:
 or a user would have been created for, is not marked verified),
 `group` (the account in none of the groups the provider admits)
 or `disabled` (the user is disabled or has expired).
-A refusal but `denied` counts as a failed sign-in of the address,
+A refusal of a sign-in but `denied` counts as a failed sign-in of the address,
 and is a `login_failed` line of the log,
 beside a warning with the provider, the account and the reason.
 A state is good once.
@@ -3295,7 +3768,8 @@ a disabled user enabled and an end moved later or removed ask for the password
 `GET` and `POST /api/v1/users`; `GET`, `PUT` and `DELETE /api/v1/users/{name}`.
 The users of the store (docs/store.md section 6), each with one role.
 The routes need `users`;
-a holder of `guests` reaches them for users whose role is `guest`, regular ones,
+a holder of `guests` reaches them for users whose role is a guest role
+(its flag, `guest_role` in a user), regular ones,
 or for a call through an integration that integration's own;
 a holder of `integrations` for an integration's users,
 whatever their role but `owner`; and a user reaches its own name (see below),
@@ -3310,7 +3784,8 @@ and a holder of `guests` that comes through no integration none of an integratio
 (AP AccessEnds, D41-A4 and A5).
 Every one answers `503` on a server without a store.
 
-`GET /api/v1/users` lists the users by name, as `GET /api/v1/me` shows a user;
+`GET /api/v1/users` lists the users by name, as `GET /api/v1/me` shows a user
+(`guest_role` says whether its role carries the guest flag);
 a holder of `users` or `passwords` sees every user,
 any other caller the users it may change, as above, and itself (AP AccessEnds,
 D45-A).
@@ -3336,7 +3811,8 @@ The move of a password to `auth_version` 2 at a sign-in ("The sign-in by
 OPAQUE") leaves it, the password being the same.
 `bound_by_maker` says that the user was made by a scoped user,
 whose scope bounds its own (P4),
-and `scoped` that the user has held a stay and stays scoped where none remains (D56-A):
+and `scoped` that the user has held a stay, or that a restore kept a guest
+limited, and stays scoped where no stay remains (D56-A):
 both are always present, `false` for a user that is neither.
 Only an unscoped holder of `users` that outranks the user clears either,
 by `PUT` with `"bound_by_maker": false` and/or `"scoped": false`
@@ -3382,7 +3858,8 @@ those whose `invited_by` is its user (through an integration, the user it acts a
   and reset its second factor (`DELETE …/{name}/second-factor`),
   and to no other user,
   within the rank rule and a session that is not limited, as an unscoped manager does;
-- it makes users through `POST /api/v1/users`, the role `guest` alone;
+- it makes users through `POST /api/v1/users`, guest roles alone
+  (`guest_roles` in `GET /api/v1/me`);
   a user made while it is scoped is bound by it (`bound_by_maker`),
   and the role `owner` is `403 role_owner_only`, the rank rule refusing first;
 - a maker whose own chain of makers is 8 users long makes none:
@@ -3406,6 +3883,8 @@ Block 10, part 10e; "The route modes"), which refuses before the handlers narrow
   and its own account is `/api/v1/me/profile`
   ("Your own profile"); the stay routes keep `400 stay_outside_yours`
   for its own name, as for every user it did not make.
+  The three key routes on the own name are the exception
+  ("Your own profile"), for a scoped principal with or without `guests`.
 
 `POST /api/v1/users` creates one:
 
@@ -3413,8 +3892,37 @@ Block 10, part 10e; "The route modes"), which refuses before the handlers narrow
 {"name": "anna", "display_name": "Anna", "role": "operator", "password": "…"}
 ```
 
-`name` is the login name, 1 to 64 of letters, digits, `.`, `_`, `-` and `@`,
-kept in lower case; `role` is a role's key, `viewer` when absent;
+`name` is the login name, 1 to 254 of letters `a` to `z`, digits,
+`.`, `_`, `-`, `@`, `+` and `'`, starting with a letter or a digit,
+kept in lower case; a `+` in the `user=` of a query is written `%2B`.
+The setting `auth.user_names` may ask a form besides
+(`any`, the default, `email` or `email_mx`):
+under `email` the name is an e-mail address,
+ASCII with one `@` and a domain with a dot,
+an international domain in its punycode form (`400 user_name_not_email`);
+under `email_mx` the server also looks up, in DNS,
+**the domain the caller gives**: an MX record is accepted, else an A or AAAA;
+a null MX or a domain with neither is `400 user_name_no_mail_domain`
+and is logged at info,
+and DNS not answering within 3 seconds is `503 user_name_lookup_unanswered`
+with `Retry-After`.
+It goes to the server's own resolver, which may know internal names too
+(`nas.local`, the hosts file).
+The lookup is the last check before the user is written,
+and the server makes at most 4 at a time, one at a time for one user,
+and 30 a minute for one user
+(beyond that the same `503`);
+a resolver that runs past the 3 seconds keeps its place until it returns.
+The setting is checked where a name is made: here, at `POST /api/v1/invitations`
+for a guest that is made, by `massimo user add` and `user rename`,
+and for a user a provider creates (the form alone, no lookup:
+the provider has verified the mailbox); never at a sign-in,
+and a name that exists already stays as it is.
+The bootstrap `owner` and an integration's users are exempt.
+A holder of `users` may not read the settings:
+the users' answers carry `name_refused: true`
+on a name the setting would refuse by its form, nothing looked up.
+`role` is a role's key, `viewer` when absent;
 `password` may be absent for a user that logs in with keys only,
 or replaced by `record` and `ksf`, a password of version 2 (below),
 or by `"one_time_code": true`;
@@ -3433,7 +3941,7 @@ unless `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off (`common_passwords` of `/healthz`);
 `massimo user` follows the variable.
 It is refused under `GODEBUG=fips140=only` too
-([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
+([SHA-1 under `fips140=only`](admin/server.md#sha-1-under-fips140only)).
 The server serves the list at `GET /ui/common-passwords.bin`, without a key:
 the first 5 bytes of each one's SHA-1, sorted, with nothing between them.
 The length is checked first, then the list, then the names.
@@ -3823,6 +4331,19 @@ a scoped user meets `/api/v1/users/{name}/…` as `404 user_unknown` for its own
 a guest then changes its password, sets up a second factor,
 links a provider or ends a session here.
 
+Three routes are the exception (AP Apartments v1.6, Block 16, D69-A):
+`GET` and `POST /api/v1/users/{name}/tokens`
+and `DELETE /api/v1/users/{name}/tokens/{id}`
+on a scoped user's own name run as their twins here,
+with the same handlers, asks, refusals and audit rows.
+The app makes, lists and revokes its keys by them,
+so that an app installed before works for a scoped user too.
+The name is compared as above, and is the only one:
+another user's name answers as before.
+A call through an integration, `PUT …/tokens/{id}`,
+`POST …/tokens/{id}/rekey` and every other route on the own name
+keep their `404`.
+
 | Route | Its original |
 |---|---|
 | `GET`, `PUT /api/v1/me/profile` | `GET`, `PUT /api/v1/users/{name}` |
@@ -4072,7 +4593,13 @@ with `-revoke-keys`.
 
 A one-time code is ten letters and digits, shown as `xxxxx-xxxxx` and typed
 in any form, good **once** and for **7 days** (AP SecondFactor v1.12,
-Block 14).
+Block 14), or for the `life` asked where it is made
+(`POST /api/v1/users` with `one_time_code`, `POST …/second-factor/code` and
+`POST /api/v1/invitations`; AP Apartments v1.6, D40-A):
+seconds from 3600 (1 hour) to 2592000 (30 days),
+`400 code_life_bad` otherwise, absent or `null` for 7 days.
+A code never outlives its account: it ends with the user's `expires_at` where
+that is sooner, under an hour too, and at no stay's end.
 A user has one at most: a new one replaces it.
 30 wrong codes in a row void it.
 The server keeps only its MAC, and shows it in the one answer that made it:
@@ -4080,7 +4607,7 @@ no log, audit row, notification or later answer holds it.
 A restore expires the codes it brings back.
 
 A reset gives one, and `POST …/second-factor/code` makes one for another
-user, with no body, under the rules of a reset, which are those of setting
+user, with no body or with `life`, under the rules of a reset, which are those of setting
 the user's password: `users`, `passwords`, or `guests` for a guest it reaches,
 each with the rank rule (AP SecondFactor v1.20, Block 31).
 Key only stays `users`' alone, since it takes the factor away
@@ -4099,6 +4626,9 @@ the password is removed and the user's sessions end, API keys staying.
 It is for whoever may set that user's password,
 a holder of `passwords` too, by a signed-in session that is not limited,
 and never for oneself.
+For a user whose role carries the guest flag the answer has `link`,
+`link_bare`, `direct`, `direct_bare`, `direct_own_ca` and `qr` too
+("Invitations").
 A password set afterwards, which a manager still can (D111-B),
 takes the code away; after a reset the sign-in goes on to ask it beside the
 password.
@@ -4674,7 +5204,7 @@ an unknown, used or old code is `404`, and a restart drops it.
 ### Apartments: /api/v1/apartments
 
 An apartment is a name and a short key, with the rooms that belong to it and the
-users that stay in it (AP Apartments, Block 4; `docs/store.md`, migration 0302).
+users that stay in it (AP Apartments, Block 4; `docs/store.md`, migration 0402).
 Every route needs `apartments`, which only `owner` has by default; it is in
 no integration's ceiling.
 `{id}` is the apartment's key or its `uid`.
@@ -4690,6 +5220,8 @@ asks neither the Cubes nor the system.
 `POST` adds one (`key` needed: 1 to 32 of lower-case letters, digits, `_` and `-`,
 starting with a letter, unique among the apartments not removed; `name` up to 100 bytes;
 `time_zone` optional, see "The zone");
+the key `events` is reserved (`400 apartment_key_reserved`, in `POST` and in a
+`PUT` that changes a key to it; an apartment that has it already keeps it);
 `GET …/{id}` answers one with its `stays`, past ones too, by their start;
 `PUT …/{id}` changes `key`, `name` and `time_zone`, a field left out staying;
 `DELETE …/{id}` removes it: a tombstone, its key free again,
@@ -5020,11 +5552,18 @@ a first connection is as any, with none.
 Its event ids are a count of the stream's own, not the cursor,
 whose gaps would tell how much the other rooms do;
 the client still sends the last one and is told to resync.
-Its events come without `serial`, `cube_serial`, `by`, `effective_user`,
-`real_user` and `error`, which name devices of the house, its Cubes'
-addresses and other people; without `summary`, which names devices and the
-Cube's names, but for a `battery` event's `level`; the `code` and `params` of
-a failure stay.
+Its events come without `serial`, `cube_serial` and `error`, which name devices
+of the house and its Cubes' addresses; `by`, `effective_user`, `real_user` and
+`set_by` are told by the log's rule ("A scoped user"): the names of the reader
+itself and the users it made alone,
+`other` for any other user's or a proxy's change.
+The rule is read again at each keep-alive and nudge, so that a user no longer
+the reader's own loses its name; one made while the stream is open may read
+`other` until then.
+They come without `summary`, which names devices and the Cube's names,
+but for a `battery` event's `level`.
+A failure's `code` stays, and of its `params` the numbers, the room and the
+device's radio address, as in the log.
 The `state` of a device has no `serial` (a virtual wall thermostat's stays),
 `stored_name` or `mismatches`.
 At each keep-alive and at each nudge the stream asks again
@@ -5142,10 +5681,24 @@ and every capability with whether it is disabled, for a roles editor:
 the key is 1 to 32 of letters, digits, `_` and `-`,
 starting with a letter, kept in lower case; `201` with the role,
 `409` for a key in use, `400` for a bad key or an unknown capability.
-`PUT /api/v1/roles/{key}` changes `name` and `capabilities` (the whole set);
-a role's `guest` is its guest flag, read only, and a role that has it holds
-only `guest_capabilities`: any other is `400 guest_capability`, answered
-before the password is asked;
+`POST /api/v1/roles` takes `guest` too, `false` where left out.
+`PUT /api/v1/roles/{key}` changes `name`, `capabilities` (the whole set) and
+`guest`, the guest flag, each left as it is where absent.
+A role that has the flag holds only `guest_capabilities`: any other is
+`400 guest_capability`, naming it, answered before the password is asked;
+the flag and the set of one request are judged together, on the role it
+leaves, so that one request can take a capability away and set the flag, or
+take the flag off and add one.
+`owner` and `integration` take no flag (`403 role_immutable`).
+The flag set only narrows its users, so it asks no password; taken away it
+widens them, so it takes every capability the role holds, as switching a role
+on does, and asks for the password.
+Without the flag a user that has held a stay stays scoped (D56-A), and one
+that has not reaches what the role allows, inside its maker's scope where it
+is bound (P4); the running streams look again at once.
+A restore never takes the limit away either: a user who would lose it because
+the restored role carries no guest flag is flagged `scoped`
+([store](store.md), "The sticky flag").
 `DELETE /api/v1/roles/{key}` removes a created role that no user has
 (`409` while one does, `403` for a default role).
 A role's `name` is the one the caller reads (see "Labels"): its label in the
@@ -5167,7 +5720,7 @@ factor.
 ### Labels: …/labels
 
 A label is a name in one of the UI's languages (AP Apartments, Block 5;
-`docs/store.md`, migration 0303).
+`docs/store.md`, migration 0403).
 A room, a device, an apartment and a role can each have one per language
 (`de`, `en`, `fr`, `it`, `nl`, `pl`) and one for no language, which the API
 spells `default`; a label goes with its target's row and is kept while the
@@ -5379,8 +5932,9 @@ carries no installation id and is not held to one,
 but ends at an attach, which revokes the key it was opened with.
 
 **On the LAN.**
-A server that announces itself (README.md, "Server") also looks for
-Home Assistant's zeroconf records, `_home-assistant._tcp`,
+A server that announces itself (docs/admin/server.md,
+"The announcement on the LAN") also looks for Home Assistant's zeroconf records,
+`_home-assistant._tcp`,
 at the start and every 30 minutes.
 `GET /api/v1/integrations/found` answers what the last look saw,
 `?refresh=1` looking now:
@@ -5391,8 +5945,8 @@ the request of that installation id, where there is one.
 A server that does not look answers `"looks": false` and why, in `announce`:
 the setting `announce` as `GET /api/v1/settings` shows it (`value`,
 the stored one or `auto`; `in_effect`, `off`; `fixed_by`), and `why`,
-the first that holds of `fixed` (`-announce` or `MASSIMO_ANNOUNCE` decides,
-named in `fixed_by`),
+the first that holds of `fixed` (`-announce`, `MASSIMO_ANNOUNCE`
+or the app that carries the server decides, named in `fixed_by`),
 `restart` (the stored setting announces from the next start: `on`,
 or `auto` where the server does not listen on the loopback),
 `off` (the setting is `off`) and `loopback` (the setting is `auto` and the
@@ -5402,7 +5956,8 @@ An integration or request whose installation id the last look saw is
 marked `"seen": true`: a request's id confirmed by the LAN.
 Home Assistant finds the server the same way:
 the TXT record of `_massimo._tcp` carries `url`,
-where the API is reached (README.md, "Server"), `loc`, the installation's name,
+where the API is reached (docs/admin/server.md,
+"The announcement on the LAN"), `loc`, the installation's name,
 `reg=1` while requests are taken, and `api=1`,
 `GET /healthz` listing the features.
 
@@ -5610,7 +6165,7 @@ as another `issuer` or `client_id` does.
 `client_secret` left out stays and `""` clears it.
 The answers never hold the secret:
 `has_secret` says whether there is one,
-`secret_lost` that one is set and sealed and the key of `opaque.key` no longer opens it,
+`secret_lost` that one is set and sealed and the key derived from `identity.key` no longer opens it,
 so that it is to be entered again,
 and `callback` is the redirect URI's path under the page's address,
 `api/v1/login/oidc/callback`, to register at the provider.
@@ -6462,7 +7017,8 @@ Every route but the `GET`s and the stream ticket leaves a row:
 `action` names what was asked (`setpoint`, `device.lock`, `device.update`,
 `room.rename`, `room.config`, `room.program`, `room.delete`, `update.answer`,
 `update.no_backup` (an update started without its backup), `pairing.start`,
-`restore.start`, `cube.add`, `settings.update`, `login`, `login.failed`,
+`restore.start`, `config.plan`, `config.run`, `config.abort`,
+`cube.add`, `settings.update`, `login`, `login.failed`,
 `logout`, `user.add`, `token.add`, `role.update`, `capability.disable`, …),
 `cube` the Cube of the route, `target` the device, room, user, role,
 token or Cube concerned,
@@ -6566,7 +7122,8 @@ The audit row of the request names the command in `command_id`.
 A line a client of the LAN proxy passes on to the Cube is a command as well,
 with no user and no audit row: its `action` is `proxy.radio` (an `s:`),
 `proxy.delete` (a `t:`), `proxy.metadata` (an `m:`), … and its `request` the
-client's address (`remote`) and the line's letter; it is `dropped` where the
+client's address (`remote`) and the line's letter, for a setpoint also its
+`mode`, `temp` where it has one, and `room`; it is `dropped` where the
 Cube discarded it.
 The log's lines of a command name it (`GET …/log?command=`).
 
@@ -6847,7 +7404,7 @@ A revoked or disabled integration's units stay, unavailable.
 #### The owner's labels of a unit
 
 The owner's names stand in front of the source's
-(AP HeatSource, Block 7; `docs/store.md`, migration 0308).
+(AP HeatSource, Block 7; `docs/store.md`, migration 0502).
 They are for display alone: values and keys stay the source's.
 
 - The unit itself: `GET /api/v1/units/{id}/labels`,
@@ -7071,7 +7628,7 @@ A Cube with DHCP on and no lease uses its fallback address,
 192.168.0.222/16 from the factory (docs/cube-protocol.md),
 and refuses a connection from another network;
 `massimo netconfig -sn <serial> -broadcast -static …` gives it a fixed address
-(README.md).
+(docs/admin/cli.md).
 The networks are read again at most every 30 seconds.
 
 `slots_low` says that the Cube's memory slots stay held:
@@ -7177,7 +7734,7 @@ a proxy never has it.
 `host` names the massimo server that serves the entry:
 for a proxy the one at its address, for a Cube the one a proxy of it runs on,
 with its instance name (`name`) and the `url` its announcement gives (`_massimo._tcp`,
-README.md); it is absent where no announced server matched.
+docs/admin/server.md); it is absent where no announced server matched.
 The servers are asked by mDNS beside each run of discovery, for as long,
 by multicast, or at the addresses of `-discover-target` where it is set;
 the answer of a run that heard none keeps the last.
@@ -7194,7 +7751,8 @@ it is kept in memory only, so it is missing until the Cube has answered `c`,
 after a restart too.
 To use it, add it with `POST /api/v1/cubes` (below),
 or configure it in the settings file (its address,
-or its serial with `-sn` or a `_NAME`, see the README) and restart serve.
+or its serial with `-sn` or a `_NAME`,
+see docs/admin/configuration.md) and restart serve.
 The answers of serve's own proxies (docs/proxy.md) are not listed.
 A found Cube is listed while it answers:
 from its first answer until a complete run of discovery does not hear it,
@@ -7219,7 +7777,8 @@ with `since` and for a hold `until` where they apply:
 - `held`:
   the Cube is lost, its connection held open since the loss,
   until `until` at the latest,
-  so that it resumes once the network is back (`serve -cube-hold`, README.md);
+  so that it resumes once the network is back (`serve -cube-hold`,
+  docs/admin/server.md);
 - `stale`:
   the Cube answers discovery from its address,
   but the server's connections time out, since `since`,
@@ -7294,6 +7853,8 @@ as of an address the host does not carry yet;
 `budget` is what the Cube last reported:
 the share of the hourly radio budget already used,
 and the free memory slots (each unacknowledged radiogram occupies one).
+`max_memory_slots` is the most free slots the Cube has reported,
+at least 50: its capacity as far as it is known.
 `pending_radiograms` is the number of slots in use,
 that is commands the Cube has sent and no device has acknowledged yet,
 all 50 when no slot is free, and 0 until the Cube has reported its budget;
@@ -7342,9 +7903,9 @@ A Cube that was removed is added as new,
 a row of its own without the removed rows' history,
 unless `"restore": "<uuid>"` names one of the removed rows its found entry lists:
 that row is served again with its settings, log, backups, rooms,
-commands and audit, the body's other fields changing its settings (D11-A).
-A `restore` that names no removed row of the serial is `404`,
-one for a serial with a row that is not removed `409`,
+commands and audit, the body's other fields changing its settings
+(StoreRaise.D11-A). A `restore` that names no removed row of the serial is
+`404`, one for a serial with a row that is not removed `409`,
 and in a `PUT` it is `400`.
 
 `PUT /api/v1/cubes/{sn}` with any of
@@ -7358,7 +7919,7 @@ changes those fields and leaves the others; an unknown field is `400`,
 so a typo is not taken for "no change".
 `"proxy_virtual": true` makes the Cube's proxy show its clients the rooms'
 virtual wall thermostats (docs/proxy.md, "Virtual wall thermostats"),
-kept apart from the Cube's row and off by default;
+off by default;
 the Cube object says it as `proxy_virtual`.
 `"proxy_enabled": false` stops the Cube's proxy listener,
 `true` starts it again,
@@ -7521,6 +8082,9 @@ regular users beside it; the log says `keep-open setting removed`.
 An integration approved and its users leave it as it is.
 With regular users, `in_effect` is `false`, and `true` is `409`;
 `false` and `null` are taken.
+`auth.user_names`, `any` by default (`email`, `email_mx`; "Users"),
+says which form a new login name must have; it applies at once
+(another value is `400 setting_choice_bad`).
 `auth.reset_settle_by_other`, true by default, says that the finding of a reset
 of a second factor is settled by someone other than whoever made the reset,
 an owner excepted ("GET /api/v1/log/alerts"); it applies at once, and only a
@@ -7551,11 +8115,14 @@ An integration that holds `settings` or `cubes` may stop the proxy too,
 and with it Home Assistant's own `maxcube` integration,
 which reads through it.
 `announce`, `auto` by default,
-says whether the server announces itself on the LAN by mDNS (README.md,
-"Server"): `on`, `off`, or `auto`, on unless it listens on a loopback address;
+says whether the server announces itself on the LAN by mDNS (docs/admin/server.md,
+"The announcement on the LAN"):
+`on`, `off`, or `auto`, on unless it listens on a loopback address;
 it applies at the next start, `in_effect` saying `on` or `off` for this run,
 and where `-announce` or `MASSIMO_ANNOUNCE` decides instead,
-`fixed_by` names it.
+`fixed_by` names it;
+it is `the app` where an app carries the server
+and gives the announcement by an option of its own (`docs/app.md`, "The core").
 `update.channel` is the update channel (see `GET /api/v1/update`),
 one of `devel`, `nightly`, `alpha`, `beta` and `stable`,
 the build's flavour by default, and applies at once;
@@ -7616,6 +8183,7 @@ A number setting takes a JSON number, or the number as a string,
 `auth.password_login`, `integrations.requests`, `auth.keep_open`,
 `auth.password_reveal`, `auth.reset_settle_by_other`
 and `proxy.enabled` `true` or `false`,
+`auth.user_names` `any`, `email` or `email_mx`,
 `announce` `auto`, `on` or `off`, `update.channel` a name,
 `update.auto` `off` or `night`, `update.auto_window` a window as above,
 `serverbackup.time` a time `HH:MM`, `server.time_zone` a zone as above,
@@ -7664,7 +8232,7 @@ The client's `link` is `rebooting` until the Cube's greeting,
 three minutes at most, and the server's log has no loss for it.
 `409` also comes while the Cube's serial or address is not known yet,
 `502` when `R` could not be sent.
-`massimo netconfig -reboot` sends the same request without the server (README.md).
+`massimo netconfig -reboot` sends the same request without the server (docs/admin/cli.md).
 
 ### POST /api/v1/cubes/{sn}/refresh
 
@@ -7764,7 +8332,21 @@ The audit row's action is `cube.clock`, and the log shows a **change** line.
 Looks for Cubes on the LAN now (UDP discovery, about three seconds) and
 answers with every Cube that answered, configured or not, once each,
 at its own address where a proxy answered for it too, as the
-objects of the found Cubes above:
+objects of the found Cubes above.
+After a run that went through,
+the server dials every Cube it serves that is not connected,
+whether that Cube answered the run or not:
+at once rather than after the rest of its wait between two tries,
+or after the dial already in flight
+(the answer does not wait for the connections;
+`GET /api/v1/cubes` shows them).
+A connection the server holds open after a loss (`link.state` `held`)
+is left as it is and not dialled anew.
+The search counts there all the same:
+a hold that does not resume ends once the Cube
+has answered at the held address for a while (three minutes),
+and an answer from another address moves a Cube that follows discovery
+(one with a fixed address is listed as `found_elsewhere`).
 
 ```json
 {
@@ -7829,7 +8411,7 @@ else takes the address of a proxy that answers for it
 whose one LAN connection is then taken),
 else the Cube's own, and reconnects when that changes, at most once a run.
 An answer that is neither a Cube's nor a proxy's for sure
-(no answer to `N` or `c` and no MAC, README.md "Command line")
+(no answer to `N` or `c` and no MAC, docs/admin/cli.md "Command line")
 is taken only by a Cube without an address yet.
 
 ### GET /api/v1/cubes/{sn}
@@ -7929,6 +8511,28 @@ Thermostats carry `mode` (`auto`, `manual`, `vacation`, `boost`), `setpoint`,
 its entries carry none),
 `valve_pct` for radiator thermostats, `until` for vacation mode;
 shutter contacts carry `window_open`.
+A radiator or wall thermostat in a boost has, beside `state`,
+`mode_before_boost`, read-only:
+the mode it had when the boost began, `auto`, `manual` or `vacation`.
+A device the Cube marked out of date right before the boost
+counts with its last report's mode.
+It is absent outside a boost,
+and where the server did not see the boost begin:
+it had no state of the device right before it,
+or saw the boost first at a connect,
+as a server started during a boost does,
+or after a lost connection it held resumed.
+It is dropped too where a connect or such a resumption finds a boost
+more than 60 minutes, the longest boost, after the one seen began.
+The server keeps it in memory alone.
+As a device's mode lags its setpoint,
+a boost started right after a change of mode,
+before the device reported that,
+can name the mode from before the change.
+So can a later boost after a held connection resumed,
+where the first device list to arrive then was an old answer,
+made before the change.
+A virtual wall thermostat has none.
 A radiator or wall thermostat's entry, beside `state`,
 carries `comfort_temp` and `eco_temp`,
 its comfort and eco temperatures from its configuration (its C line,
@@ -8026,7 +8630,8 @@ the time per value of `state` (same names) at which the server saw its current
 value appear, `last_seen`,
 when the device's entry in the Cube's device list last changed in any way, and,
 for radiator and wall thermostats,
-`stale: true` once that is more than 24 hours ago;
+`stale: true` once that is longer ago than the stale threshold of its kind
+(`stale_after`, `stale_after_wall`, below);
 a room with a stale device is `stale` too.
 For example:
 
@@ -8294,10 +8899,23 @@ a thermostat in boost and one whose entry is out of date;
 a room while one of its windows is open (its thermostats then hold their own
 window-open temperature),
 while a structure change of Massimo's concerns it (see "Structure changes read back"),
-while a command to it waits or runs in the queue and while a write to it is open
-or not confirmed, its `confirmation` set (see "Writes confirmed by the devices":
-a room setpoint not confirmed is sent once more there);
-a difference not yet reported then starts again.
+while a command to it waits or runs in the queue, and while a write to it
+is pending or on its way:
+a re-send
+(see "Writes confirmed by the devices":
+a room setpoint not confirmed is sent once more there),
+or a LAN proxy client's setpoint,
+from before it is sent until its confirmation starts
+or the write has failed;
+a difference not yet reported then starts again,
+and one reported and not yet sent for waits its 10 minutes again after a write.
+A write that is not confirmed does not leave the room out,
+though its `confirmation` stays.
+While a setpoint to a thermostat of the room is not confirmed,
+the checks report the room and send nothing to it,
+since that write may still be on its way and be newer than what they would send:
+the 10 minutes before the state is sent start
+once the write is shown or replaced.
 
 - **Thermostats that disagree:**
   they differ in mode, setpoint or `until`,
@@ -8400,6 +9018,18 @@ a difference not yet reported then starts again.
   the day's re-sends of both are read back from the log after a restart.
   It is never sent while the queue holds the radio for the duty cycle or the memory slots:
   it waits for a later check then.
+  The checks' own command is dropped, when its turn in the queue comes,
+  where since the check a setpoint has been asked for,
+  through the API or by a LAN proxy client,
+  to the room or one of its devices (`not_resent`, `superseded`);
+  where it is auto with a temperature
+  and a switch point of a thermostat's programme has passed,
+  or is due within the minute the Cube's time may be behind (`switched`);
+  or where a thermostat of the room shows something else
+  than at the check and than the command sets,
+  its programme's own change at a switch point aside (`changed`),
+  as far as the server has read it from the Cube by then.
+  The day stays free, and a difference that lasts is taken up 10 minutes later.
   Once they agree, an `agree` line settles the warning.
 - **A thermostat off its week programme:**
   in a room in auto, one whose setpoint has not been its own programme's
@@ -8857,9 +9487,28 @@ minutes after the Cube's answer:
 |-------|------------------------|---------|
 | setpoint `manual` | `mode`, `setpoint` | a room's visible thermostats, or the device |
 | setpoint `vacation` | `mode`, `setpoint`, `until` | the same |
-| setpoint `auto`, `boost` | `mode` | the same |
+| setpoint `auto` with a `temp` | `mode`, `setpoint` | the same |
+| setpoint `auto` without one, `boost` | `mode` | the same |
 | key lock | `locked` (`panel_locked`) | the device |
 | display | `display_actual` | the wall thermostat |
+
+A temperature in `auto` lasts until the next switch point,
+so a device may take it and then, at a switch point,
+show its week programme's new one.
+Its `mode` and `setpoint` count together:
+a device in another mode at the temperature does not confirm it.
+Until the deadline a device in `auto` shows the `setpoint` too
+where its programme's temperature, at the Cube's time, differs between the write and now
+and it shows the new one;
+a device that took the new temperature at a switch point
+cannot be told from one that took the write and then switched.
+The Cube's time has whole minutes,
+so a switch point in the minute after the write does not count.
+Where the Cube's time is unknown, the temperature sent alone counts.
+After the deadline the temperature sent alone confirms it,
+and a device that is in `auto` at its programme's temperature
+past a switch point is no longer waited for, without a line:
+its `confirmation` goes, at the deadline too, after the warning has named it.
 
 A configuration write is confirmed by each device's configuration instead,
 which the Cube changes once the device took the write, and which the server
@@ -8897,11 +9546,14 @@ While it is open, the devices that do not show it yet and their room have
 `confirmation` with `state` `pending`;
 after the deadline `unconfirmed`, until they show it or a newer write of the
 same kind to them replaces it.
+Past its deadline a write stays reported
+and no longer stops the room checks' reports;
+a setpoint still stops what they send ("The room checks").
 A device whose entry is out of date (`out_of_date`) shows nothing until the
 Cube hears it again.
 A newer configuration write replaces the values it sets of an older one.
-The copy of a room's settings and the repair that re-sends a configuration
-are not reported here;
+The copy of a room's settings, the repair that re-sends a configuration
+and a restore are not reported here;
 they replace an older write's value once the device shows theirs.
 At the deadline the log has one `unconfirmed` line at `warn` for the write,
 naming each device that does not show it, what it shows, and its `error`,
@@ -8922,7 +9574,11 @@ the room's thermostats with a communication error reset first,
 as before every room command.
 Auto with a temperature is sent as auto on the week programme
 where a switch point of a thermostat's programme has passed since,
-at the Cube's time.
+or is due within the minute the Cube's time may be behind;
+that re-send is shown by a thermostat in auto
+at its own programme's temperature, not by the mode alone,
+and its warning's `expected`, and each device's, name that temperature
+(the warning's where the devices named share one).
 While the re-send is open, the room's `confirmation` is `pending` again,
 and the re-send is confirmed as the write was:
 shown by every thermostat by its deadline,
@@ -8933,13 +9589,28 @@ Nothing more is sent for it.
 It is not sent where a newer setpoint to the room or to one of its devices
 has been asked for since (`superseded`);
 where a thermostat that showed it shows something else now,
-a person's change passed on in the room or its window open (`changed`);
+or, when the queue's turn comes, any thermostat of the room shows
+something else than at the deadline and than the write,
+a person's change passed on in the room or its window open (`changed`;
+auto at its programme's temperature after a switch point,
+which ended a temperature sent in auto, is no change);
 while a command of Massimo's to the room waits or runs in the queue (`busy`);
 for a boost, which ends by itself (`boost`);
+for a temperature in auto built before a switch point
+whose turn in the queue comes after it,
+where every thermostat that did not show it is in auto
+and so follows its programme (`switched`;
+with one in another mode it is sent as auto on the week programme instead);
 and where the room was sent a state once more within the day,
 by this or by the room checks (`today`, see "The room checks").
-`superseded` and `changed` are asked again when the queue's turn comes:
+`superseded` and `changed` are asked again when the queue's turn comes,
+and `switched` is asked then:
 dropped then, nothing is sent and the room's day stays free.
+A re-send dropped as `superseded` or `changed` leaves the late write open:
+the room is then reported and not sent to
+until that write is shown, replaced by a newer setpoint
+or, for a temperature sent in auto, ended by a switch point
+(see "The room checks").
 A device's setpoint and a LAN proxy client's write are only reported,
 as the proxy's clients' writes are left to them.
 It costs one room command, about 3 % of the duty cycle and a memory slot
@@ -8954,19 +9625,22 @@ and room 255 is not found.
 
 ### PUT /api/v1/cubes/{sn}/rooms/{id}
 
-Rename a room: `{"name": "Küche"}`, up to 32 bytes.
+Rename a room: `{"name": "Bath"}`, up to 32 bytes.
 A metadata write; answers `{"ok": true}`.
 
 ### PUT /api/v1/cubes/{sn}/devices/{rf}
 
 Rename a device and/or move it to another room:
-`{"name": "Thermostat Küche", "room_id": 2}`, either field alone is fine.
+`{"name": "Radiator 1", "room_id": 2}`, either field alone is fine,
+or `room_name` in place of `room_id`,
+which makes a new room ("A new room", below).
 A move takes `"life": "keep"` (the default) or `"new"`:
 `keep` leaves the device's life as it is;
 `new` ends it once the move went through, in the room it left,
 and starts the device's next life in the new room ("Device lives"),
 whose uuid the answer gives as `life`.
-`life` without `room_id`, and `new` with a `room_id` that is no room (`0`), are `400`;
+`life` without `room_id` or `room_name`,
+and `new` with a `room_id` that is no room (`0`), are `400`;
 `new` for a device in no room yet, or with the room it is in,
 is `409 device_life_new_needs_move`,
 for a provisional life, a re-pairing not yet answered, `409 device_life_unanswered`,
@@ -9006,7 +9680,7 @@ a device outside every room would be a device that blocks no room but cannot be
 addressed by one either.
 
 A device that is paired but in no room yet (`"unlisted": true`,
-such as one just paired, see Pairing) needs `room_id`;
+such as one just paired, see Pairing) needs `room_id` or `room_name`;
 `name` alone answers `409`.
 It is added to the room as the original software adds a new device:
 after a wakeup of the room (`z:1e,G,<room>`) and of the device,
@@ -9020,14 +9694,50 @@ and one to the new device for each partner
 then the metadata with the device listed under its name in the room,
 the room's master set by the rule below,
 then a re-read of its C line.
-Without `name` it is listed under the default a repair's listing gives (D200-A):
-`<room name> <type> <n>`, such as `Bath radiator thermostat 2`
-beside `Bath radiator thermostat 1`,
+Without `name` it is listed under the default a repair's listing gives
+(RadioHealth.D200-A): `<room name> <type> <n>`,
+such as `Bath radiator thermostat 2` beside `Bath radiator thermostat 1`,
 and `<type> <n>` where that would pass 32 bytes ("A listed device's name",
 under Repairs).
 A device whose C line names another room (paired long ago and never listed) is
 first unlinked from that room with 0x23 remove group and 0x21 remove link partner,
 as in a move.
+
+**A new room.**
+`{"room_name": "Bad"}` makes a room and moves or adds the device into it
+in one request; no room is made empty.
+The name is taken trimmed, not empty and of at most 32 bytes,
+as a room's rename takes it (`name_empty`, `name_too_long`).
+The server picks the id:
+the lowest from 1 to 254 that no room of the room list, hidden rooms included,
+no device's entry in the list and no device's C line names,
+hidden devices' among them,
+so that the new room takes over no other room's device;
+where none is left the request is refused with `409` `room_ids_full`.
+`room_name` needs the capability `structure`, as `room_id` does,
+and a body with both is refused with `400`.
+The lines to the Cube are those of a move or an add into an empty room,
+so the link half is 0x22 set group alone, after the wakeups,
+and the metadata written lists the new room.
+Its master is set by the rule below:
+the device where it is a radiator or wall thermostat, else 000000.
+Nothing is copied, the room having nothing to copy from:
+`copy` is not read and `configure` is not needed.
+The answer names the room:
+
+```json
+{"ok": true, "room_id": 7, "budget": {…}}
+```
+
+A room a move leaves empty stays in the list (`DELETE …/rooms/{id}` removes it).
+
+The metadata is written after the links, as in any move or add.
+Where that write fails,
+the device's group is the new id while the list lacks the room:
+once its C line is read again,
+the `list` repair with `room_name` ("Repairs", below)
+lists the room with the device,
+or the same request again makes a room, under the next free id.
 
 **The rooms' masters.**
 A move, an add and a removal (`DELETE …/devices/{rf}`)
@@ -9043,7 +9753,7 @@ and a room left with its wall thermostat alone gets the wall thermostat,
 where the original software writes 000000.
 The other rooms keep their masters.
 
-A thermostat put into a room, by an add or a move,
+A thermostat put into a room that existed before, by an add or a move,
 then gets the room's state and settings, in the order of the copy
 the original software gives a device it pairs or moves (RoomMajority, Block 2):
 0x40 with the room's state from before the change, to the device directly,
@@ -9249,6 +9959,312 @@ what was written (see "Writes confirmed by the devices").
 The display mode is no part of the configuration the Cube reports:
 it is confirmed by the wall thermostat's state, `display_actual`.
 
+### GET /api/v1/cubes/{sn}/config
+
+The settings and week programmes of all rooms and thermostats of a Cube
+in one answer (capability `read`),
+with the radio budget as the Cube last reported it:
+
+```json
+{"budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…", "max_memory_slots": 50},
+ "rooms": [{"id": 1, "name": "…", "program_etag": "p…",
+   "value": {"source": "0a0101", "comfort_temp": 21, "eco_temp": 17, "…": "…", "program": {"monday": [], "…": []}},
+   "devices": [{"rf_address": "0a0101", "name": "…", "type": "wall_thermostat", "silent": false, "out_of_date": false,
+     "config": {"comfort_temp": 21, "…": "…", "display_actual": false, "locked": false},
+     "program": {"monday": [], "…": []},
+     "pending": ["comfort_temp"], "unconfirmed": []}]}]}
+```
+
+**One rule holds for every value**, a room's and a thermostat's:
+a value on its way shows the new value,
+and the thermostat names it in `pending`;
+one past its write's deadline shows what the thermostat shows,
+and the thermostat names it in `unconfirmed`
+(see "Writes confirmed by the devices").
+What a copy of settings or a repair sent is on its way too,
+named in `pending` until the thermostat shows it, for ten minutes at most;
+it is never named in `unconfirmed`.
+`pending` and `unconfirmed` name the fields of `config`
+and the days as `program.<day>`, `program.<day>.2`;
+a setpoint or mode on its way is not listed.
+
+`devices` are the room's thermostats, radiator thermostats first.
+`display_actual` and `locked` are what the thermostat's state says,
+or the value on its way,
+and are left out where no write is bringing one
+and the Cube holds no valid state for the thermostat: unknown.
+A radiator thermostat has no `display_actual`;
+a wall thermostat has no `window_open_minutes`, `decalc_day`, `decalc_hour`,
+`max_valve_pct` or `valve_offset_pct`.
+`silent` says that the Cube holds no valid state for the thermostat:
+it has not reported since the Cube's restart, or is out of date.
+`out_of_date` says that it is out of date,
+the Cube not having heard it for some minutes; `silent` is then true too.
+
+A room's `value` holds the fields of `GET …/rooms/{id}/config`
+(`id`, `name` and `devices` aside)
+and, as `program`, a week as `GET …/rooms/{id}/program` gives its days,
+decided in the same way over the thermostats' values here.
+Where nothing is on its way, the three answers agree.
+A room without a radiator thermostat has no `window_open_minutes`,
+`decalc_day`, `decalc_hour`, `max_valve_pct` or `valve_offset_pct`.
+A room without a thermostat has no `value` and no `program_etag`,
+and an empty `devices`.
+`program_etag` is the tag to send as `If-Match`
+with a write of the room's programme.
+
+Not listed are a thermostat in no room,
+and one whose C line names no room or another one
+than the room list does (it is listed in the room its C line names, if any).
+Hidden devices and rooms are left out.
+A Cube that has not connected yet answers `503`
+(`cube_not_connected_yet`).
+
+The answer is read live from what the server holds, one value after
+another: it is no atomic snapshot.
+A client loads it once and follows the Cube's events (`GET …/events`)
+for what changes, rather than asking again at each event.
+
+### POST /api/v1/cubes/{sn}/config/plan
+
+What a settings run would send, and what it would cost
+(capability `configure`; a change with `locked` needs `lock` too).
+Nothing is sent.
+
+```json
+{"changes": [{"room_id": 3, "set": {"eco_temp": 16, "program": {"monday": [{"temp": 16, "until": "24:00"}]}}},
+             {"room_id": 3, "rf_address": "0a0101", "set": {"temp_offset": 0.5, "locked": true}}]}
+```
+
+A change without `rf_address` is for every radiator and wall thermostat
+of the room; a later change of a field wins over an earlier one.
+`set` takes the fields of `PUT …/devices/{rf}/config`,
+`program` with the days to write, and `locked`.
+`temp_offset` is per device only,
+a wall thermostat takes no `decalc_day`, `decalc_hour`,
+`max_valve_pct`, `valve_offset_pct` or window minutes,
+and a radiator thermostat no `display_actual`:
+such a setting answers `400 config_field_not_for_device` for a named device,
+`400 config_field_not_for_room` for a room where no thermostat takes it
+(and for `temp_offset`), and is left out for the others of the room.
+An unknown field answers `400`.
+Hidden devices and virtual wall thermostats are no targets.
+
+```json
+{"plan": "…", "cost_pct": 7, "duty_cycle_pct": 12, "ceiling_pct": 70,
+ "rooms_now": 1, "backup": true,
+ "rooms": [{"room_id": 3, "wakeups": 1, "radiograms": 3, "cost_pct": 7, "warnings": [],
+   "devices": [{"rf_address": "0a0101", "changes": [{"field": "eco_temp", "old": 17, "new": 16}]}]}],
+ "equal": [{"rf_address": "0a0102", "field": "eco_temp"}]}
+```
+
+Only what differs from what is written, values on their way included,
+is sent; `equal` names what is left out.
+A week day goes to the room in one radiogram
+where no member of it, a window contact too, is silent
+and every radiator and wall thermostat of it ends with that day,
+else to each thermostat.
+Every other setting goes to each thermostat.
+`rooms_now` counts the rooms, in order,
+that fit under the ceiling now;
+the costs are estimates, a wakeup about 3 % and a radiogram 1.25 %.
+`backup` says whether the run takes a backup first
+(a Cube with a row in the store).
+`warnings` holds `silent` for a room with a member the Cube holds no state for.
+A request with nothing that differs answers `400 config_nothing_to_send`,
+one that would put a minimum above the maximum `400 config_min_above_max`.
+
+**Retry and Undo** of the run the Cube holds, once it is over,
+take in place of `changes`:
+
+```json
+{"of": "<run id>", "action": "retry", "room_id": 3}
+{"of": "<run id>", "action": "undo"}
+```
+
+- `retry` goes on with the same run: same id, kind and record of old and new values.
+  It sends what is not `confirmed`, of one room with `room_id`, else of all.
+  After a discarded send, a device that shows what it showed before it
+  is sent the value, also where somebody set that again meanwhile.
+- `undo` is a new run, `kind` `undo`, of the old values of what the run sent.
+  A device that has a value something else set since is left alone.
+  A field that was `sent`, `unconfirmed`, `partial` or `unknown`
+  gets the old value even where the device still shows it.
+  What a device showed before a send that was `confirmed`, `skipped`
+  or `failed` is a later value like any other,
+  and a day left in part is judged by the halves of the run's day too.
+  Three limits, each shown by the plan's changes before the undo is started:
+  - A device that shows what it showed before a send not seen to arrive,
+    as an `unconfirmed` one, gets the old value of the plan,
+    also where the send arrived and somebody set that value again.
+  - A day left in part whose first seven points were kept
+    while only a later one was changed is taken for that half and replaced.
+  - A value found where the run wanted it after a restart, before it was sent,
+    is covered by the undo, also where somebody else set that same value.
+
+Both judge by what the devices show, the C line,
+for the key lock and the display the list's entry,
+not by values on their way.
+A field cut off, or sent and not yet seen, is decided only once its device
+has been read, after the run has started (`why` `reading`);
+the plan counts it as to be sent.
+The answer is a plan as above, `old` what the device shows,
+with `changed`, like `equal`, naming what is left alone,
+in an Undo also a field whose old value the Cube did not say.
+Until the Cube has been read in full since the server started,
+both answer `503 cube_not_connected_yet`.
+An `of` that is not the Cube's run answers `404 config_run_unknown`,
+a run that is still going `409 config_run_running`,
+and `400 config_nothing_to_send` where nothing is left.
+A run that changed key locks needs `lock` for both.
+
+### POST /api/v1/cubes/{sn}/config/run
+
+`POST …/config/run?plan=<hash>`, with the body of the plan,
+starts the run (capability `configure`, `locked` also `lock`)
+and answers `202` with `{"id": "…", "rooms": 2}`.
+The plan is made again; another hash answers `409 config_plan_changed`.
+A Cube has one run at a time (`409 config_run_running`),
+and none during a restore (`409 restore_running`);
+a restore is refused while a run runs or waits.
+A Cube with a row in the store is backed up first (`before_restore`,
+note "settings run"; `503 config_backup_not_stored`).
+A retry or an undo is started the same way, with its body and the plan's hash,
+and answers with the same `202`; a retry's `id` is the run's own.
+Who starts it is the run's starter from then on.
+
+#### The settings lock
+
+While a Cube's run is `running` or `waiting`, its settings are locked,
+for everyone, the page, API keys and integrations alike:
+these answer `409 config_locked` with the run's id in `params.run`:
+
+- `PUT …/rooms/{id}/config` and `…/program`,
+- `PUT …/devices/{rf}/config`, `…/program` and `…/lock`,
+  those of a virtual wall thermostat included
+  (its `temp_method` and `rf_address`, which the server alone holds, stay free),
+- `POST …/devices/{rf}/repair/config`,
+- `POST …/devices/{rf}/life/restore`,
+- `PUT …/devices/{rf}` where it would copy a room's settings
+  (a move into another room without `"copy": false`).
+
+An apartment's room configuration, programme and device lock are refused alike.
+A scoped user gets the code without `params`, and an `error` that names no run.
+A run stops, as one whose starter may not send any more,
+once its starter is limited to apartments.
+
+The LAN proxy answers a client's radio commands for week programmes,
+temperatures, valve, display and key lock with a discard.
+Setpoints, modes, boost, holiday, the other repairs, names and pairing stay free.
+A thermostat's own dial and buttons, and any tool that reaches the Cube
+without this server, cannot be locked.
+The lock holds from the first request after a restart,
+and where the stored run cannot be read the writes are refused.
+
+The run sends one room at a time, its commands one after another
+through the queue at low priority.
+At a room's turn its commands are built again:
+a value the thermostat has by now is not sent,
+one that is no longer the plan's `old` is skipped.
+It waits while the Cube is not connected or does not answer
+(a command left unanswered pauses the run for a minute),
+while the next command would take the budget above 70 %
+or the free memory slots are too few
+(counting what it has sent itself since the Cube's last report),
+and, up to an hour, while a member of the room fell silent after the run began
+and the room would otherwise get a radiogram to all its members.
+A room goes in parts where the free memory slots, read once more,
+still do not take it whole,
+and where the budget has held it for ten minutes and a part fits.
+Only a command the Cube discarded fails a room.
+A command the connection cut off is `unknown`
+until its devices are read again, 30 seconds later at the earliest:
+one that shows the new value is `confirmed`,
+one that shows the old one, or what it showed before the send,
+is sent again once
+(a day of two radiograms of which some arrived is sent again whole),
+any other is `skipped`.
+It ends by itself where it has sent nothing for two hours, with its Cube,
+and where the user who started it, or the API key, may no longer send it
+(gone, disabled, or without `configure`, or `lock` for key locks);
+of a call through an integration, the integration's own user, its link,
+its installation and its approval are needed too.
+The two hours leave out the wait after a start.
+A restore of the server's users or integrations ends it as `starter` too,
+as its user's and key's ids may be somebody else's afterwards.
+
+A run of a Cube with a row in a writable store is kept there
+and goes on after the server stops or is killed;
+elsewhere it is held in memory and ends with the server.
+After a start it waits (`why` `restart`)
+until seven minutes after the Cube's first greeting,
+reads the Cube again, waits for no member that is silent then,
+and judges what was on its way (a day of two radiograms half by half):
+a value the device shows is `confirmed`,
+an old one is sent again, once after a restart at most
+(then `unconfirmed`), any other is `skipped` `changed`.
+It is not resumed where the server was away for more than a day,
+or where both clocks still read more than ten minutes before the run's last time
+once that wait is over;
+both are judged again after the read that follows it.
+A value sent in part is left (`skipped` `changed`)
+where another value is on its way or set since.
+
+While an automatic update is due, no room begins (`why` `update`)
+for two minutes at a time, fifteen at most in one update window,
+and none while an update is being started or runs.
+"Sent" says that the Cube accepted a command;
+only what the thermostat then shows confirms it.
+
+### GET /api/v1/cubes/{sn}/config/run
+
+The Cube's run (capability `read`), `{"state": "none"}` where there is none;
+a stored run that cannot be read is an error, here and at `DELETE`.
+A run that is over is held until the next one,
+after a restart too where it is stored:
+
+```json
+{"id": "…", "kind": "send", "state": "waiting", "why": "budget", "by": "anna", "started": "…",
+ "rooms": [{"room_id": 3, "state": "waiting", "why": "budget",
+   "devices": [{"rf_address": "0a0101", "state": "waiting",
+     "changes": [{"field": "eco_temp", "old": 17, "new": 16, "state": "waiting"}]}]}],
+ "budget": {"duty_cycle_pct": 66, "free_memory_slots": 50, "updated_at": "…"}, "ceiling_pct": 70}
+```
+
+`kind` is `send` or `undo`;
+`state` of the run is `running`, `waiting`, `done` (nothing left to send),
+`aborted` or `interrupted`;
+`why` is `cube`, `budget`, `queue` (other commands held the queue),
+`reading` (a cut-off command waits for its device to be read), `silent`,
+`restart`, `update` or `store` (the run could not be stored, so nothing is sent),
+and of an interrupted run `idle`, `stopped`, `away` or `starter`.
+The state of a room, a thermostat and a change is `waiting`, `sending`,
+`sent`, `confirmed`, `unconfirmed`, `partial`, `failed`, `skipped`
+(`why` `changed` or `gone`), `unsent` (the run ended first)
+or `unknown` (cut off, and not settled by a later read).
+A device that showed the new value before it was sent
+confirms it only once it is read again.
+A run that is over still turns `sent` into `confirmed` or `unconfirmed`,
+and either into `skipped` `changed` once a later write is proven:
+another value on its way,
+or one shown that is neither the new one, the plan's `old`
+nor what the device showed before the send.
+Its command is acknowledged only where the run is `done`
+and no room failed, was skipped, sent in part or cut off.
+
+### DELETE /api/v1/cubes/{sn}/config/run
+
+Aborts the run (capability `configure`) and answers as the `GET`:
+a room not begun is not sent, a command being sent finishes,
+the waiting ends at once.
+The answer comes before the run has ended: it may still say `running` or `waiting`.
+`404 config_run_none` where no run is running or waiting.
+The abort is stored before it is answered,
+so that a restart does not take the run up again.
+Where the store does not take it, the answer is an error:
+the run sends nothing more, its end is written again until it is stored,
+and a second `DELETE` writes it too.
+
 ### GET /api/v1/cubes/{sn}/rooms/{id}/config
 
 The room's settings as the UI edits them:
@@ -9307,12 +10323,33 @@ a thermostat out of date passed over as there (RoomMajority.D9, D19-A);
 a programme written and not yet in a thermostat's configuration counts as written.
 Plus `source`, the first thermostat of that order whose whole week is the room's,
 else the first of the order; its tag `etag` (also the `ETag` header),
-`pending` and `program_consistent`;
+`pending`, `program_consistent` and `differing_days`,
+the days (`["monday", …]`, empty where none) on which the thermostats
+the Cube holds a valid state for, by their C lines, have different programmes,
+a written one counted as written, under the same tag;
 `404` for a room without a thermostat (`room_no_thermostat`,
 `room_thermostat_unplaced`).
 `GET …/devices/{rf}/program` gives one thermostat's own the same way,
 under its room's tag;
 a virtual wall thermostat's is its room's.
+
+A room's programme, a virtual wall thermostat's among them,
+carries two read-only fields of the Cube's clock,
+its local time without a time zone.
+`cube_now` is that clock as the answer was made, `"2026-12-24 16:12:40"`:
+a client tells `next_switch`, or a holiday's end, against it,
+whatever its own clock and time zone are.
+It is taken from the Cube's greeting, which gives the time to the minute,
+so it runs up to a minute behind the Cube's own,
+and is omitted where the Cube's time is unknown.
+`next_switch` is
+when the room's temperature next changes, `"2026-12-24 17:00"`,
+looking a week ahead;
+a switch point between two equal temperatures is no change,
+and midnight is one where the next day starts at another temperature.
+It is omitted where the Cube's time is unknown
+or the programme never changes.
+Neither is part of the tag.
 
 **The programme's tag.**
 An editor that read a programme sends its tag back with its write,
@@ -9356,7 +10393,9 @@ One radiogram 0x10 per day (two for a day with more than 7 points) goes to the
 room as a group command, which every thermostat of the room takes,
 as the original software sends it.
 `PUT …/devices/{rf}/program` writes the same body to one thermostat directly.
-Both answer like a setpoint, with the programme's new `etag`;
+Both answer like a setpoint, with the programme's new `etag`,
+after any write of the room's or a thermostat's configuration under way,
+which they wait for, so that the two go one after the other;
 `confirmation` is `pending` until each thermostat's configuration shows the days
 (see "Writes confirmed by the devices").
 
@@ -9404,6 +10443,75 @@ the error says to wait for the device's next report.
 `404` for a device the Cube does not have;
 `400` for another body, a virtual wall thermostat and the Cube itself,
 which have no batteries.
+
+### Factory reset: POST /api/v1/cubes/{sn}/factory-reset
+
+Sets the Cube back to its factory state (`a:`):
+its rooms, devices and programmes are lost,
+so make a backup first. Needs `factory.reset`; no window is needed.
+
+The request answers `{"accepted": true}` only where the Cube answered `A:`;
+that the Cube answers so is assumed, not observed (docs/cube-protocol.md).
+It is refused with `cube_not_connected` while the server is not connected
+to the Cube, with `cube_reset_wrong_cube` where the Cube connected reports
+another serial than this one, asked again when the `a:`'s turn comes,
+with `cube_reset_running` while another `a:`,
+a proxy client's among them, is under way,
+with `restore_running` or `config_run_running`
+while a restore or a settings run is going,
+and as another change does where one holds the Cube's rooms and settings.
+An `a:` that never left the server fails with `cube_reset_not_sent`.
+One sent and not answered with `A:` fails with `cube_reset_not_confirmed`:
+the Cube may or may not have been reset.
+Either way, once it was sent the server reads the Cube again
+ahead of what waits, and takes no other change of its rooms and settings,
+restores and settings runs among them, until it has.
+An accepted one closes an open window of the proxy.
+At the `A:`, to this request or to a proxy client's `a:` passed in the window,
+the server ends every room and device life it knows of that Cube,
+whatever the Cube lists next:
+no apartment holds a room made after,
+and a Cube that lists its old rooms all the same
+gets them as new rooms, which an owner puts back into their apartments.
+Apartments and stays remain. Without an `A:` nothing ends.
+The log says who did it
+(a `change` with `action` `cube.factory_reset`,
+or `cube.factory_reset.unanswered`).
+
+### The proxy's factory reset window: POST, GET, DELETE /api/v1/cubes/{sn}/proxy/reset-window
+
+A client of the LAN proxy that sends `a:`, the Cube's factory reset,
+is not passed on and gets no reply (the log says `proxy_reset_refused`),
+unless a window is open for that Cube.
+`POST` opens it, or starts it anew, with `{"seconds": 30}`:
+1 to 300, 60 where the body is empty.
+`DELETE` closes it.
+Both need `factory.reset`; `GET` needs `read`.
+Each answers the window:
+
+```json
+{"open": true, "seconds": 60, "until": "2026-12-26T12:00:00Z"}
+```
+
+or `{"open": false}`,
+either with `"sending": true` while an `a:` is on its way to the Cube,
+which closing the window can no longer take back.
+
+A client's `A:` is taken as `a:`.
+An `a:` passes only while the Cube connected is the one of the listener,
+no other `a:` is under way, and no restore, settings run or other change
+of the Cube's rooms and settings is going.
+The window, the client's connection and the Cube's serial are asked again
+when its turn in the queue has come,
+and it holds the Cube as the server's own reset does.
+The window closes when the Cube answers a passed `a:` with `A:`;
+one the Cube does not answer leaves it open until it ends.
+While one `a:` is under way, however long its answer takes, another is refused.
+The window is kept in memory, so that a restart of the server closes it.
+Opening and closing it are lines of the log with the user,
+and so is what became of a passed `a:`
+(a `change` with `action` `cube.reset_window.accepted` or `cube.reset_window.unanswered`,
+the client's address in `remote` and the user who opened the window).
 
 ### Pairing: POST, GET, DELETE /api/v1/cubes/{sn}/pairing
 
@@ -9638,7 +10746,7 @@ Nothing is written.
   ],
   "notes": ["device 123456 \"New\" (radiator_thermostat, MEQ0000000) is not paired with this cube; pair it and restore again"],
   "radio_commands": 1,
-  "duty_cost_pct": 1.25,
+  "duty_cost_pct": 4.25,
   "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}
 }
 ```
@@ -9653,14 +10761,19 @@ devices in the backup that are not paired (pairing cannot be restored over the L
 devices on the Cube that are not in the backup (left alone),
 a configuration the Cube has not sent yet.
 `radio_commands` counts the radiograms of all steps and `duty_cost_pct` is about
-what they will cost of the hourly radio budget,
-1.25 % each as measured on hardware (a move of a device to another room is several);
+what they and their wakeups will cost of the hourly radio budget,
+1.25 % a radiogram and 3 % a wakeup:
+an estimate that errs high and is not measured
+(a move of a device to another room is several radiograms);
 `budget` is what the Cube last reported,
 so a client can show the cost against it.
 `plan` is a SHA-256 over the step list (the texts and the command lines);
 `POST …/restore` takes it and refuses to send when the plan it computes then differs,
 so what is sent is what was shown.
 An empty `steps` means the Cube matches the backup.
+A configuration write still on its way counts too:
+a device is listed where what it shows or what was written to it
+differs from the backup.
 
 The clock group reads the Cube's NTP servers first (an `f:` through the queue,
 ahead of queued work); when that fails,
@@ -9681,7 +10794,9 @@ Send the plan: the same body and options as for the plan,
 plus the hash it answered.
 The server computes the plan again and, when the hash is the same,
 answers `202` at once and sends the steps one after the other through the Cube's
-queue at low priority, so that setpoints and other user commands go first:
+queue at low priority, so that setpoints and other user commands go first.
+A configuration write made meanwhile goes between two steps;
+a later step that sets the same values replaces them:
 
 ```json
 {"id": "f0eb2372c18a88c5", "steps": 2}
@@ -9782,7 +10897,7 @@ and what they cost:
     {"what": "link 0a010a with its partners in room 1", "device": "0a010a", "room": 1,
      "lines": ["s:…", "s:…", "s:…", "s:…", "s:…"]}
   ],
-  "radiograms": 14, "duty_cost_pct": 17.5, "slots": 20, "held_slots": 6,
+  "radiograms": 14, "duty_cost_pct": 26.5, "slots": 20, "held_slots": 6,
   "resets": 0, "wakeups": 3, "metadata": false,
   "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"},
   "notes": []
@@ -9795,26 +10910,30 @@ whether the queue resets error flags first (`reset`,
 the `r:` not among `lines`): the device's,
 the flagged members its room-flagged lines reach,
 the flagged devices its direct lines address,
-as the queue's prelude does for every command (D204-A),
+as the queue's prelude does for every command (RadioHealth.D204-A),
 the room woken up before it (`z:1e,G,<room>`, not among `lines`),
 and its `lines` as they go to the Cube;
 a move's halves wake the device itself as well where a room's wakeup
 misses it (`z:1e,D,<rf>`, not among `lines` either, `PUT …/devices/{rf}`);
 a metadata write is a step of its own.
 `radiograms` counts the `s:` lines,
-`duty_cost_pct` is about what they cost of the hourly radio budget (1.25 % each),
+`duty_cost_pct` is about what they and the wakeups cost of the hourly radio budget,
+1.25 % a radiogram and 3 % a wakeup,
+an estimate that errs high and is not measured,
 `slots` the memory slots they take, one each,
-a radiogram with the room flag one per member of the room (T134),
-and `held_slots` those that stay taken until the members' next wakeup,
-about ten minutes: a room radiogram's but its addressee's.
-`resets` counts the `r:` lines, those the queue sends before each step included,
-by the device list as it is now, which cost no radio time;
+a radiogram with the room flag one per member of the room
+(docs/cube-protocol.md, 2026-11-15), and `held_slots` those that stay taken
+until the members' next wakeup, about ten minutes: a room radiogram's but its
+addressee's. `resets` counts the `r:` lines, those the queue sends before each
+step included, by the device list as it is now, which cost no radio time;
 `wakeups` the wakeups, a room's and a device's own;
 `metadata` a metadata write, no radio.
 `budget` is what the Cube last reported.
 `untested` marks a repair not yet run on hardware.
 `refused` says why a run would be refused now:
 the duty cycle with the repair's cost would reach the queue's hold (95 %),
+that cost counted as 1.25 % a radiogram alone, without the wakeups,
+so that it is less than `duty_cost_pct` where there are wakeups,
 or its held slots would leave fewer free than the queue waits for (5);
 either would stop it halfway.
 `details` names what the repair concerns, per repair (below).
@@ -9831,6 +10950,9 @@ The run takes the preview's `plan`:
 the repair is built again from the Cube as it is then,
 and a different one is refused with `409` (both hashes in the message;
 preview it again), as is one that `refused` names.
+The plan is a hash over what the steps send,
+and over `details.unconfirmed` where the preview has it,
+so that a warning it did not show refuses the run too.
 Its answer:
 
 ```json
@@ -9877,9 +10999,9 @@ A room is its members by their C lines, the Cube's own idea of it.
 | `…/cubes/{sn}/repair/reset` | one `r:01,<rf>` per device of the Cube whose error flag (byte 5's 0x08, the communication error) is set, the hidden ones left out; nothing where none is | none: `r:` is the Cube's bookkeeping |
 | `…/cubes/{sn}/rooms/{id}/repair/reset` | the same for the devices whose C line names the room | none |
 | `…/cubes/{sn}/rooms/{id}/repair/master` | the metadata, with the room's wall thermostat as its master, else its first radiator thermostat, one the Cube holds no valid state for passed over while another is not (the room's order without its master, RoomMajority.D9, in place of DeviceUnPairingFix.D167), where the metadata's master is no thermostat whose C line names the room; in a room with no radiator or wall thermostat, by its C lines and by the room list alike, the hidden devices counted, none (000000) where the master is another, as a move that empties a room writes it. Nothing where the master is a thermostat of the room, or where the room has no thermostat by its C lines and its master is 000000 already or the room list still has a radiator or wall thermostat there (place it first) | none: metadata only |
-| `…/cubes/{sn}/rooms/{id}/repair/relink` | for each member that takes part in links (thermostats and window contacts), a command of its own after a wakeup of the room: one 0x20 add link partner radiogram with the room flag naming it, to the room's addressee (the first of the room's order, RoomMajority.D9: the master where it is a thermostat of the room and not the member, else its wall thermostat, else its first radiator thermostat, one the Cube holds no valid state for passed over), one to each window contact among its partners, one to the member for each partner, then 0x22, its group; the first resets the room's other flagged members. Nothing is unlinked. Nothing to send where the room's list and its C lines disagree (place or list the devices first) or fewer than two members take part in links | a few radiograms per member: a room of a radiator, a wall thermostat and a window contact is 14, about 17.5 % |
-| `…/cubes/{sn}/rooms/{id}/repair/unlink-relink` | "unlink all and re-link" (D163-B), with `structure` as well as `repair`, its preview too: for each member that takes part in links, a command of its own after a wakeup of the room, the 0x21 remove link partner radiograms of a move's unlink half without its 0x23 (one with the room flag naming it to the room's addressee, one to each window contact among its partners, one to the member for each partner), the room's flagged members reset in the first; then the re-link of every member, as above, whose 0x22 sets each group again. **Not yet run on hardware**: its preview says so (`untested`, a note), and a run that stops halfway, at a discarded radiogram or a lost connection, leaves the room's devices without their partners until it is run again. Nothing to send as the re-link | about twice a re-link's: 25 radiograms, about 31 %, for the room above; a room of five members far more, which the duty-cycle refusal may stop before it starts |
-| `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. The room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included, with the writes still on their way: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
+| `…/cubes/{sn}/rooms/{id}/repair/relink` | for each member that takes part in links (thermostats and window contacts), a command of its own after a wakeup of the room: one 0x20 add link partner radiogram with the room flag naming it, to the room's addressee (the first of the room's order, RoomMajority.D9: the master where it is a thermostat of the room and not the member, else its wall thermostat, else its first radiator thermostat, one the Cube holds no valid state for passed over), one to each window contact among its partners, one to the member for each partner, then 0x22, its group; the first resets the room's other flagged members. Nothing is unlinked. Nothing to send where the room's list and its C lines disagree (place or list the devices first) or fewer than two members take part in links | a few radiograms per member: a room of a radiator, a wall thermostat and a window contact is 14, about 26.5 % |
+| `…/cubes/{sn}/rooms/{id}/repair/unlink-relink` | "unlink all and re-link" (RadioHealth.D163-B), with `structure` as well as `repair`, its preview too: for each member that takes part in links, a command of its own after a wakeup of the room, the 0x21 remove link partner radiograms of a move's unlink half without its 0x23 (one with the room flag naming it to the room's addressee, one to each window contact among its partners, one to the member for each partner), the room's flagged members reset in the first; then the re-link of every member, as above, whose 0x22 sets each group again. **Not yet run on hardware**: its preview says so (`untested`, a note), and a run that stops halfway, at a discarded radiogram or a lost connection, leaves the room's devices without their partners until it is run again. Nothing to send as the re-link | about twice a re-link's: 25 radiograms, about 49 %, for the room above; a room of five members far more, which the duty-cycle refusal may stop before it starts |
+| `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. In a room of one or of three or more thermostats by their C lines, the room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included, with the writes still on their way: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. In a room of exactly two, where the Cube holds a valid state for the other one, they are that one's, with the writes still on their way (AP SetpointModes, D6-B), whatever the room's order, and the preview names it (`details.source`). The run holds the lock of the configuration writes and is built again under it. In a room of exactly two, preview and run are refused (`repair_config_pending`) while a configuration write to one of them is still on its way (its C line followed after a write, or its programme pending) and the two differ, by their C lines or with the writes on their way: C lines lag one to four minutes, and both directions could be run and swap them. A thermostat that has not shown its last change by the follow-up's last re-read counts as its C line shows it, what a repair sent to it included, unless a newer write to it is followed; a repair's follow-up waits until the C line shows everything sent, and a C line that shows it only later takes the thermostat off the unconfirmed. An older write of another value to the device, one not confirmed included, does not end when a repair or a copy sends its own in its place, but once the C line shows what was sent ("Writes confirmed by the devices"); where the device takes neither, it stays as it was. What was sent is held for ten minutes: a C line that shows it only later may leave the older write reported. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
 | `…/cubes/{sn}/devices/{rf}/repair/place` | where the device's C line names another room than the metadata, or none: a move into the metadata's room (`PUT …/devices/{rf}` with `room_id`, without the copy), from none the placement's link half alone; its C line read again. The metadata stays. A thermostat's run holds the room's state from before it for the room checks, as an add does (RoomMajority.D15-A; "The room checks"). Nothing to send where the list does not list the device, has it in no room or where the Cube has it, or the room has a wall thermostat already | about 8 % for a move |
 | `…/cubes/{sn}/devices/{rf}/repair/list` | the metadata, the device's entry moved to the room its C line names, or one made for a device the list does not have, named by `name` (a query parameter) or by default (below); a room the list does not have is made with `room_name` (a query parameter), its master the room's wall thermostat, else its first radiator thermostat, as the repair of a room's master names it, and asked for (above) where it is not given. The room the entry leaves, where the device was its master, and a room it enters whose master is 000000 get their masters by the owner's rule (2026-12-08), as a move writes them: a master still a radiator or wall thermostat of the room by the list stays, else the room's wall thermostat, else its first radiator thermostat, 000000 where none is left; the other rooms' masters stay, as a master the list has elsewhere may still be in its room by its C line. Nothing to send where the Cube has the device in no room, or its list where the Cube has it | none: metadata only |
 
@@ -9893,6 +11015,11 @@ where the Cube holds a valid state for it),
 `temperatures_by` and `program_by` (how many of those share what is re-sent,
 for the programme the fewest of any day),
 `temperatures` and `days` (what is re-sent) and `agreed_temperatures`;
+in a room of two thermostats, the other with a valid state, `source`,
+its radio address (`thermostats` then counts it alone);
+`unconfirmed`, where a thermostat of the room has not shown its last
+configuration write by the last re-read of its C line,
+those thermostats' radio addresses, since their settings may be old;
 for a placement `from` and `to`;
 for a listing `from`, `to`, `listed` and `new_room`,
 and for a device the list lacks `name`, the name its entry gets,
@@ -9900,8 +11027,8 @@ and for a device the list lacks `name`, the name its entry gets,
 so that a client can offer a name of its own words.
 
 **A listed device's name**
-(D185): a device the list lacks gets the name the query's `name` gives,
-checked as every name is (1 to 32 bytes, else `400`),
+(RadioHealth.D185): a device the list lacks gets the name the query's `name`
+gives, checked as every name is (1 to 32 bytes, else `400`),
 else the default `<room name> <type> <n>`: the room's name,
 the one it is listed into or the new room's `room_name`;
 the device type in English (`radiator thermostat`, `radiator thermostat plus`,
@@ -9910,7 +11037,7 @@ the device type in English (`radiator thermostat`, `radiator thermostat plus`,
 name of that form, whatever its case,
 such as `Bath radiator thermostat 2` beside `Bath radiator thermostat 1`.
 Where the whole would pass 32 bytes, nobody being there to shorten it,
-the room's name is dropped (D201):
+the room's name is dropped (RadioHealth.D201):
 `<type> <n>`, `n` the lowest free in that form,
 such as `radiator thermostat 1` for a room `Wohnzimmer Süd`.
 A device the list has keeps its name, `name` or not.
@@ -9936,7 +11063,7 @@ for a diagnosis or before commands to a device that answers late.
   A virtual wall thermostat is no device of the Cube (wake its room),
   nor is the Cube itself: both `400`.
 
-The value is always `1e` (D3-A):
+The value is always `1e` (ClockWakeup.D3-A):
 measured on hardware, the devices listen for about a minute whatever it is,
 and a wakeup ends with the Cube's LAN connection (docs/cube-protocol.md).
 A room's costs about 3 % of the duty cycle, a device's 2 to 3 %.
@@ -9961,7 +11088,7 @@ which says nothing of which devices heard it;
 The audit row's action is `room.wakeup` or `device.wakeup`,
 and the log shows a **change** line for each.
 
-### GET /api/v1/cubes/{sn}/log?after=&before=&since=&limit=&kind=&source=&level=&device=&user=&command=
+### GET /api/v1/cubes/{sn}/log?after=&before=&since=&limit=&kind=&source=&level=&device=&user=&command=&setpoints=&room=
 
 A page of the Cube's events, oldest first,
 the same objects the event stream sends (`kind`, `device`, `state`, `error`,
@@ -10013,11 +11140,33 @@ debug lines (the Cube's `hello`).
 started with its rights or by it,
 a removed user's too, under the name its removal gave it;
 a name the server does not know answers an empty page.
+The `state` rows of the RTs and WTs whose setpoint that user changed
+are among them (`set_by`, below).
 `command` keeps the events of one command,
 by its id (`GET /api/v1/commands/{id}`): its attempt, a discard and a retry,
 its outcome.
 An event of a command names it in `command`,
 until `commands.keep_days` prunes the command.
+`setpoints=all` keeps the setpoint changes alone,
+the events with `set_by` (below);
+`setpoints=no_program` those of them that are not the week programme's,
+`program` and `linked` left out.
+`room` keeps one room's events, by the room's uid
+(`GET /api/v1/cubes/{sn}/rooms`):
+a device's events are of the room it was in when the event was kept.
+A deleted room's uid stays valid and finds its own events,
+not those of a later room with its number.
+A uid the server does not know, and on a Cube's log that of another Cube's room,
+answers an empty page.
+Both go with every other parameter;
+`limit` counts the events that pass, so a page is short only where the log has no more,
+and `before` and `after` take the `id`s of the page as before.
+`room` without `setpoints` reads the Cube's log until the page is full:
+for a room with few events, or a deleted one, that is the whole log;
+combine it with `setpoints`, which reads the setpoint changes alone,
+or expect that walk.
+Events kept in memory (below) know a room's uid as the server held it then;
+one without it is on no room's page.
 The events only a user with `audit` sees,
 sign-ins, lockouts and a failed sign-in's settle,
 are on such a user's pages alone;
@@ -10037,6 +11186,80 @@ whom a restore removed before the line was written:
 it has none of the three,
 and is not the server's own act.
 A scoped reader is not told of it.
+A `state` event of an RT or WT whose mode, setpoint or holiday end changed
+says who or what changed it, in `set_by`, on the stream too.
+Three values are a request's:
+`user`, a request of the API's, with `by`, `effective_user` and `real_user`
+naming its user where the server has users;
+`proxy`, a setpoint of a client of the LAN proxy, with its address in
+`summary.remote`;
+or `server`, the room check's own write.
+`summary.via` says where the change came by another way than a setpoint:
+`restore`, `placement` (a room's state given to a device put into it),
+`link` (a device took its partner's state), or `programme` or `preset`
+(a write of the week programme or the preset temperatures moved the setpoint:
+claimed only where the setpoint stood at the old temperature when the write
+was sent).
+Its `command` is that request's; a row of the server's own write has none.
+What a settings run sends counts as the request's that started it,
+however much later it is sent;
+after a restore of the server's store without a restart it is `user` alone.
+The server decides it from what it sent in the last five minutes,
+when it sees the change, and only for a value that was asked, once:
+a value the device has shown is spent for every request that asked it,
+and a mode reported after its setpoint takes the setpoint's source.
+`auto` without a temperature asks the week programme's temperature at the
+time it is sent: a setpoint of a later switch point is not the request's.
+Where several asked the same, a setpoint comes before a link, a link before
+a write of the programme or the presets, and else the newest.
+A request never sent to the Cube claims nothing.
+The other values are what nobody sent.
+Such an event names no user, no address and no `command`.
+The server takes the first that fits:
+
+| `set_by` | The change | How sure |
+|----------|------------|----------|
+| `unseen` | the first state after the server could not watch the device differs from the last one known: after its start, a disconnect, a restart of the Cube that a user asked for, a time without a state, or while the device was hidden | that it changed: sure; how and when: not known |
+| `end` | a boost or a holiday ran out; in auto, to the week programme's temperature now | good; a boost switched off early at the device without turning the wheel, back to the mode it began in, reads so too |
+| `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back from it, to the setpoint from before or, in auto, to the week programme's | good with a contact; a turn up by hand from the window-open temperature just after a window closed looks the same |
+| `program` | in auto, or in a boost that began in auto, the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it; each switch point once | good; a turn at the device to that temperature at that time looks the same |
+| `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches, both in auto. Either that one came to it by its own week programme, or by following another's, whose switch is at most 5 minutes ago, and this one was not turned away since (it follows); or this device's own programme switched it away from that setpoint at most 5 minutes ago, and the other held it all the time, as its own programme says (it is set back) | good; a turn by hand to exactly the setpoint of a device with another programme within those 5 minutes looks the same |
+| `device` | none of the above, while the server watched | by elimination: the wheel or a button of this device or a linked one, or a cause the rules do not know |
+
+Two window cases read `device`: an RT that finds an open window by itself,
+without a contact, cannot be told;
+and where a device's lower setpoint arrives before its contact's report,
+the opening reads `device` and only the closing reads `window`.
+Where the devices of a room hold different week programmes,
+one takes the setpoint that another's switch point set, or is set back to it:
+that mostly reads `linked`, and `summary.partner` is the radio address of the
+other device, the wall thermostat's where more than one fits.
+It reads `device` after an edit of the programme,
+within 5 minutes after a start of the server,
+and where a device that only followed is set back,
+or is set back after a loss of the connection.
+A turn by hand shows at both devices, and each of their rows reads `device`,
+but for the turn that looks the same.
+The mode of a change can arrive after its setpoint:
+a request's mode event has the request's `set_by`,
+an `unseen` change's, within 6 minutes and unless it is a boost, `unseen`
+(a Cube that restarted shows a wall thermostat in manual as auto for up to 5 minutes),
+and any other is judged by itself.
+A state that comes back as it was is no setpoint change and has no `set_by`,
+and `changes` of the event that follows a time without a state
+go from the last known mode, setpoint and holiday end.
+`set_by` is absent on the first state of a device the server knows nothing of,
+and on events from before the server recorded it.
+The times of these rules were checked on real devices (December 2026);
+a window, an eco switch and a preset's edit were not.
+
+A scoped reader is told `set_by` by its own rule ("A scoped user", above),
+with the value `other`,
+and `summary.partner` of a `linked` change only where that radio address is,
+as the server knows it now, a device of the line's own room on the line's
+own Cube; else the line is `linked` without a partner.
+A row of a move, read by the room the device left, is `other` without it.
+Its log has no `config_run` or `config_run_room` line.
 A client pages back with `before` set to the `id` of the oldest event it has,
 until a page is empty: the events of a burst share a millisecond,
 so a time does not page them without gaps or repeats.
@@ -10068,6 +11291,7 @@ or `-sn` before discovery noted it), keeps its last 500 events in memory,
 as before the store.
 Each of them has an `id` too, from a counter of the server's
 that starts at the server's start in microseconds,
+and never below 2^50, from which a box whose clock is not set yet counts,
 far above the store's ids,
 so that the ids grow across a restart and `after` reads the new run from its start;
 `before`, `after` and `since` work there as in the store.
@@ -10079,14 +11303,14 @@ A page before a time first looks up the newest event before it,
 which reads the Cube's times up to there: an `id` is the quicker cursor.
 A page since a time looks up the oldest event at or after it the same way.
 `400` for a bad `after`, `before`, `limit`, `source`,
-`level`, `device` or `command`;
+`level`, `device`, `command` or `setpoints`;
 `409` for an `after` beyond the newest event:
 
 ```json
 {"error": "after 4711 is beyond the log's newest line: reload the log"}
 ```
 
-### GET /api/v1/log?after=&before=&since=&limit=&kind=&source=&level=&device=&user=&command=
+### GET /api/v1/log?after=&before=&since=&limit=&kind=&source=&level=&device=&user=&command=&setpoints=&room=
 
 Every Cube's log at once, for a server with more than one Cube:
 the same parameters and the same events as a Cube's log,
@@ -10115,6 +11339,8 @@ and come once, with the first Cube's.
 A Cube's own log does not carry `cube_serial`.
 A scoped principal gets the rows of its rooms inside its stays' windows and its
 own account's lines ("The filtered routes", under "A scoped user").
+For a scoped principal `setpoints` and `room` hold inside its stays' windows,
+and a room outside them answers as one no Cube has.
 
 ### GET /api/v1/log/alerts?after=&seen=&lines=
 
@@ -10154,6 +11380,7 @@ of the same Cube, or of the server for the server's own:
 | `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
 | `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
+| `maintenance`, the maintenance mode switched on from the page, or on at a start | the mode going off, or the next start's line |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
 | `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |
@@ -10165,7 +11392,8 @@ of the same Cube, or of the server for the server's own:
 | `mail`, account mail failing, refused or paused | the next `mail` whose `state` is `ok`, once a mail goes out again, or a person's settle |
 | `device_returned`, a replaced device back with a new life | a `metadata` line that puts the same device into a room other than its `room` (`device_moved`, `device_added`) or takes it out of the list (`device_left`), a `device_forgotten` of the same device, or a person's settle ("Device lives") |
 
-Any other, such as `proxy_discarded`, `proxy_delete_refused`, `open_setup`
+Any other, such as `proxy_discarded`, `proxy_delete_refused`,
+`proxy_reset_refused`, `open_setup`
 and `structure`, is settled by a person's settle, for everyone:
 its alert carries `"settle": true`,
 and `POST /api/v1/log/alerts/{id}/settle` (below) writes the `settled` line
@@ -10190,6 +11418,8 @@ no room, Cube or apartment named.
 (found by the regular check).
 "A proxy listens" is any listener of a served Cube, bound or retrying,
 those fixed by `-proxy` included;
+no line is raised while the maintenance mode holds every listener closed,
+and one already told stays as it is;
 "an apartment has a user" is a live stay of a live user in a live apartment
 that is not past, current or coming.
 It is raised once, when the condition begins:
@@ -10380,6 +11610,7 @@ in an entry the Cube sent after it answered the reset,
 at the device's report or set again after it was clear,
 with `reset`, the reset's time, and `minutes` since;
 `next_report` where it was the device's first report after it;
+`false` where the server cannot tell, as for a reset sent before a restart;
 `failed_radiogram`;
 and `held`: `true`, the server resets the device by itself no more
 until its flag has stayed clear for a day;
@@ -10411,6 +11642,13 @@ see "Device lives": `uuid`, `replaced`, `successor`, `replaced_as`, `room`, `roo
 a Cube that is not configured, see POST /cubes/discover),
 `restore_step` and `restore_done` (with `restore`, the progress of a restore,
 see POST /restore),
+`config_run` (a settings run's state: `id`, `state`, `why`, `rooms`, `sent`,
+`failed`, `skipped`, `unsent`, `unknown`, `duty_pct`, `free_slots`,
+`ceiling_pct`;
+`state` also `paused` at the server's stop and `resumed` after its start;
+`warn` where a run ends with a room failed, partial or unknown,
+which raises no alert) and `config_run_room`
+(a room of it: `id`, `room`, `state`, `why`, `duty_pct`, `free_slots`),
 `notification` (with `notification`, what the stream's user is told, on that
 user's streams alone, while she holds `notifications`;
 on every Cube's stream, whichever Cube it is about:
@@ -10434,7 +11672,8 @@ never quoted; GET /api/v1/restart's `refused` says the same,
 each with its settings,
 and a read whose settings did not change writes its `settings_read` where that
 differs from the last read's, as a DNS hook made or removed meanwhile makes it;
-README.md, "Server", says which settings it checks;
+docs/admin/server.md, "Restart, reboot and reload",
+says which settings it checks;
 at `warn` too where the read found notes on the file, the lines it set aside,
 which set nothing (a later line of a name given twice, a line without a name,
 a `MASSIMO_ENV_FILE` line), after "the settings file: ",
@@ -10539,7 +11778,11 @@ with the `room` and the `outcome` in its `summary`:
 `before_change` true for the state from before a structure change, its `mode`,
 `setpoint` and `until`, the budget's `duty_pct` and `free_slots`),
 `resend_failed` at `warn` with its `error`, `not_resent` (`why`: `today`,
-once a day at most, or `no_state`, only in lines written before RoomMajority),
+once a day at most, `superseded`, a setpoint asked for before the command
+was sent, `changed`, a thermostat of the room shows something else than
+at the check, `switched`,
+a switch point passed meanwhile,
+or `no_state`, only in lines written before RoomMajority),
 and `agree` once they agree again (`minutes`); `drift`, source `device`,
 a thermostat in auto that does not follow its week programme while the room's
 other thermostats follow theirs:
@@ -10580,6 +11823,11 @@ sign-in, written when the step is held, none for a proof of the password and
 none for the move from one step to the next; at `info`, no alert, and it counts
 nothing toward the lockout), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`);
+`maintenance`, the maintenance mode:
+at `warn` where an owner switches it on from the page
+(`on` true, `by` with `remote`, `since`, `proxies_kept`)
+and at each start while it is on (`on` true, `since`, `proxies_kept`),
+at `info` where it goes off (`on` false, and `by` with `remote`, or `via`: `cli`);
 and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor
 (`user`, and `by`, the name of who reset it, with `remote`,
@@ -10592,19 +11840,48 @@ and nothing where the sign-in failed before the provider named an account.
 The LAN proxy's, source `proxy`, with the client's `remote`: `proxy_connected`,
 `proxy_disconnected` (`why`: `cube_lost` where the proxy closed the client,
 the Cube lost for two minutes),
-`proxy_refused` at `warn` (the Cube is not connected),
-`proxy_discarded` at `warn` (a radio command answered as discarded and not sent,
-the duty cycle at `duty_pct`), `proxy_deleted` (the `devices` a client deleted),
+`proxy_refused` at `warn` (`why`: `cube not connected`,
+or `connections` where the client's address holds eight already),
+`proxy_discarded` at `warn` (a radio command answered as discarded and not sent:
+the duty cycle at `duty_pct`,
+`why`: `rate`, more than 30 radio commands a minute,
+or `why`: `locked` where the settings are locked for a settings run),
+`proxy_deleted` (the `devices` a client deleted),
 `proxy_delete_refused` at `warn` (`why`: `hidden`, with the `devices`,
-or `not_understood`), `proxy_pairing` (`seconds`,
+or `not_understood`), `proxy_reset_refused` at `warn`
+(a client's `a:`, the Cube's factory reset, not passed on:
+no window is open, or `why`: `waiting`, another one is under way;
+`busy`, a restore, a settings run or another change of the Cube is going;
+`cube`, the Cube connected is not the listener's;
+`offline`, the Cube is not connected;
+`dropped`, it was not sent when its turn came),
+`proxy_pairing` (`seconds`,
 with `asked` where a client asked for more,
 or `joined`) and `proxy_warning` at `warn` (`what`: `pairing_not_started`,
 `pairing_not_stopped`, `metadata_multipart`,
 `metadata_not_understood` or `metadata_not_encoded`).
+Equal lines of the proxy's clients are not written one each:
+two lines are equal where their `kind`, `error`, details
+and client address without the port are.
+The first is written at once;
+the equal ones of the next five minutes are counted
+and then written as one line of the same kind and level,
+whose `summary` has the details, the `remote` without its port,
+`more` (how many) and `like` (the `id` of the line written).
+Of differing lines, ten a kind are written in those five minutes;
+the further ones are counted in one line with `more` and `like`,
+the `id` of the kind's first line of the five minutes, and no details.
+`like` is absent where that line never reached the log,
+and on the stream where the line had no `id` yet.
+A count is written before the five minutes end
+where a line settles it or is settled by it (see "Alerts"),
+at the server's stop and at the Cube's removal.
+A count line is a line of its kind: it settles and is settled as one.
 A line a proxy client passes on to the Cube is a command
 (`GET /api/v1/commands/{id}`) with no user, its `action` `proxy.radio`,
 `proxy.delete`, `proxy.metadata`, … and its `request` the client's `remote`
-and the line's letter; its step's lines name it.
+and the line's letter, for a setpoint also its `mode`, `temp` where it has
+one, and `room`; its step's lines name it.
 A device's next `state` line after a command was sent to it, within two minutes,
 names that command too.
 Setpoints are changes too; a sign-in, a preference, a search, a restore's
@@ -10694,7 +11971,7 @@ whoever changed it, the server, another client or someone at the device:
 
 ```
 event: state
-data: {"kind":"state","device":"05cdc6","state":{…},
+data: {"kind":"state","device":"0a0102","state":{…},
        "changes":{"window_open":{"from":false,"to":true},"setpoint":{"from":18,"to":5}},"time":"…"}
 ```
 
@@ -10759,6 +12036,67 @@ and the stream sends nothing.
 Without a token configured the stream is open and the ticket not needed,
 but the route answers all the same.
 
+### GET /api/v1/events
+
+The streams of every Cube the server serves, as one `text/event-stream`;
+the per-Cube streams stay.
+It carries every event of each Cube's stream,
+of every kind, as described under
+"GET /api/v1/cubes/{sn}/events",
+with the same parameters (`devices`, `last_event_id`, `Last-Event-ID`),
+the same rights, keep-alive and end of a caller no longer let in,
+and the same end of a client that falls behind.
+`POST /api/v1/events/ticket` answers as the ticket of a Cube's stream does;
+its ticket opens this stream alone, and a Cube's ticket does not open it.
+A server that serves no Cube answers both `404` `cube_none`.
+A scoped user is refused both, `404` as a route that is not there,
+and an open stream ends once its caller is limited to apartments;
+an apartment's stream is its own ("The apartment's view").
+
+What differs from a Cube's stream:
+
+- Every event of a Cube and every `resync` names its Cube in `cube_serial`
+  (`serial` is the device's, `cube` a found Cube's).
+  A Cube whose serial the server has not learned yet
+  (one served by its address that has not answered) has none:
+  its events carry no `cube_serial`,
+  and it is never resumed,
+  so that a reconnection brings the state of its devices, if any,
+  and no `resync` for it.
+- What every Cube's stream carries a copy of,
+  the server's own events (`cube_found` and `cube_gone` among them)
+  and notifications, comes once, without `cube_serial`.
+- On connect, the state of every Cube's devices.
+  Each Cube's events keep their order;
+  events of different Cubes have no order among them
+  (those replayed are merged by their times).
+- The stream ends when a Cube is added or removed,
+  or the server learns a Cube's serial;
+  the client opens a new one.
+
+**Ids and resume.**
+An event's `id` is a cursor over all the Cubes,
+`<serial>:<epoch>-<number>` for each, joined by `,`,
+with an item `*:<epoch>-<number>` for the copied events,
+which a client passes back as it is:
+
+```
+id: KEQ0000100:mh8k2q3x-41,KEQ0000200:mh8k2q51-7,*:mh8k2p00-3
+event: state
+data: {"kind":"state","cube_serial":"KEQ0000200","device":"0a0102",…}
+```
+
+As on a Cube's stream, the last state event of each Cube carries one on connect,
+and every event after it.
+A resuming client gets what came since, and no state.
+A Cube that cannot be resumed
+(its item missing, too old, from before a restart, or one the server never
+issued; a Cube added since) gets a `resync` event naming it,
+then the state of its devices; the other Cubes resume,
+and bring the copied events the client missed.
+Items of Cubes the server does not serve are ignored,
+and a cursor longer than 8192 bytes resumes nothing.
+
 ### GET /api/v1/app-link
 
 The link that adds the server to the Android app (capability `read`,
@@ -10822,14 +12160,26 @@ which a browser does not send to the page's host:
 | `name` | the server's name, as it announces itself, 60 characters at most |
 
 An app ignores a key it does not know.
+The link of an invitation has two keys more, `invite` and `user`,
+or `user` alone for a user that signs in already ("Invitations");
+`v` stays 1, so that an older app adds the server and drops
+them.
 The app also takes the same data as the query of a `massimo:` address.
 
-The app takes `ca` as the confirmation of the server's key:
-where only an address of a publicly trusted certificate answers,
-it asks that address for the signed answer (an address that is plain, or
-written as a number, is not asked, and adds the server as before)
-and adds the server only if the CA key the answer carries has that hash,
-and then pins the key and saves all the addresses
+The app takes `ca` as the confirmation of the server's key,
+and goes on only where one of the addresses proves it:
+where the box's CA signed the certificate the address shows,
+that CA's key must have this hash;
+where the phone trusts the certificate itself,
+the app asks the address for the signed answer,
+and the CA key the answer carries must have it.
+An address written as a number is not asked for the signed answer,
+so only the box's CA proves the link there;
+a plain address proves nothing.
+Once the user has signed in, or added the server on the link's word alone,
+the app pins the key and saves two `https://` addresses at most,
+one in the home network and one public,
+those that proved the link before the others
 (docs/app.md, "The link that adds a server").
 
 The addresses are the server's own, never a request's `Host`:
@@ -10876,7 +12226,7 @@ any signed-in user can set it through a proxy that passes its headers on.
 
 ### GET /api/v1/system
 
-What System settings → System Info shows (capability `read`):
+What ☰ → System info shows (capability `read`):
 the version, the start and the certificate, as `/healthz` has them,
 and what `/healthz` does not tell anyone:
 how the server was installed, the computer it runs on, its clock
@@ -10965,13 +12315,14 @@ which checks no password.
 `fips_only` is `true` where the server runs under `GODEBUG=fips140=only`,
 absent otherwise:
 System Info then says that SHA-1 is used all the same, for what and why
-([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
+([SHA-1 under `fips140=only`](admin/server.md#sha-1-under-fips140only)).
 `now` is the server's clock with its offset, `time_zone` its zone's name:
 `TZ` where set, else the zone `/etc/localtime` links to,
 else the zone's abbreviation, as on Windows.
 `clock_synced` says whether a time service, such as NTP,
 keeps that clock synchronised, as the Linux kernel reports it (`adjtimex`);
-it is absent on other systems, and where the system refuses to say,
+it is absent on other systems, on Android (the filter an app runs under ends
+a program that asks), and where the system refuses to say,
 as a container may.
 `fqdn` is the host's full name as `hostname -f` gives it, `/etc/hosts` first,
 `hostname` where there is none.
@@ -11028,7 +12379,7 @@ where `channel` differs from it,
 the next update switches the source to the channel's suite.
 A channel takes the releases of its own flavour and of every more stable one,
 in the order `devel`, `nightly`, `alpha`, `beta`, `rc`, `stable`
-([README.md](../README.md), "Versions").
+([docs/releasing.md](releasing.md), "Versions and releases").
 The server asks GitHub at most every ten minutes; `refresh` asks now.
 It also checks by itself, whatever its settings say:
 a minute after its start, then every six hours,
@@ -11122,7 +12473,7 @@ At night the server installs what `POST` would, itself and by nobody,
 inside the window while the radio is quiet on every Cube:
 no command with a radio line waiting for the Cube or on its way,
 the proxy's clients' among them, no write waiting for its devices to show it,
-no restore and no pairing;
+no restore, no settings run and no pairing;
 a page open in a browser holds nothing back,
 nor do the Cube's own memory slots in use.
 It also waits while the server's next start refuses the settings file
@@ -11253,8 +12604,13 @@ so that tries in a row keep one pinned.
 `{"no_backup": true}` (Update without a backup) starts it without one,
 for any holder of `update`, audited as `update.no_backup`.
 
-Needs the API token: without `MASSIMO_API_TOKEN` it answers `403` even though
-the other routes are open.
+A server without users (see "Authentication") answers `403` (`update_open`)
+even though its other routes are open:
+nobody unauthenticated replaces the binary.
+Once there are users, it needs the capability `update`;
+a `MASSIMO_API_TOKEN` is then an owner's key and holds it.
+A server without a store takes its one API token,
+and answers `403` where it has none.
 `403` also when no helper is configured (`serve -update-request`),
 and with GET's `blocked` as the error wherever that names a reason;
 `409` when already up to date,
@@ -11438,7 +12794,8 @@ The reboot of the computer the server runs on, for the capability `reboot`,
 which no default role but `owner` has:
 restarting the server is not rebooting a computer that may run other services.
 It needs the owner's switch, `MASSIMO_REBOOT=on` in the settings file
-or `serve -allow-reboot` (README.md, "Server"),
+or `serve -allow-reboot` (docs/admin/server.md,
+"Restart, reboot and reload"),
 and on Linux and macOS the root helper that `massimo install -reboot-helper`
 installs (packaging/README.md, "Rebooting from the web UI");
 the Windows service reboots by itself.
@@ -11498,7 +12855,7 @@ Both are audit rows, `server.reboot` and `server.reboot.cancel`.
 ### GET /api/v1/store, GET /api/v1/config
 
 What `massimo store info` and `massimo config` show, for the capability
-`settings` (System settings → Maintenance in the web UI).
+`settings` (☰ → System info in the web UI).
 `GET /api/v1/store` answers the store's file, its schema version, the
 oldest that still reads it, the version this server is built for, the node
 and tenant identities and the rows per table:
@@ -11869,7 +13226,7 @@ and so is a backup whose store is newer than this server's: update first.
   `{"restart": {"started": true, "by": "systemd"}, …}`,
   or why not (`blocked`, with `blocked_code` and `blocked_params`):
   the server is then to be restarted by hand,
-  since it keeps `opaque.key` and its node in memory.
+  since it keeps `identity.key` and its node in memory.
   Where no restart follows a restore of TLS files,
   the server checks its own certificate before it answers,
   so that one of another box's CA is made again under its own;
@@ -11897,6 +13254,22 @@ the rows `missing`, each with its `table`, `uuid`,
 the references `cleared` and the rows `removed` with a row the restore removed;
 and the sealed secrets that did not open (`secrets_lost`),
 each to be entered again.
+
+#### A backup older than an invalidation
+
+Where this server removed every password or API key after the backup was made
+(docs/store.md, "A backup older than an invalidation"),
+the plan's and the answer's `report` hold `invalidated`,
+with the time of each step whose credentials stay out:
+
+```json
+{"passwords": "2026-12-26T10:00:00Z", "keys": "2026-12-26T10:00:00Z"}
+```
+
+A password set on this server since the step stays
+(docs/store.md, "A backup older than an invalidation").
+Each member is absent where the backup's come back as ever,
+and `invalidated` where both do.
 
 #### A backup from before the box's key
 
@@ -12012,7 +13385,7 @@ The key is held in memory for the request alone, never written,
 and kept by no audit row, nor is a target's secret.
 After the restart the server has the backup's users,
 and a client signs in as on the old box: a password of version 2 too,
-since `opaque.key` came with the users.
+since the key file, `identity.key`, came with the users.
 
 ## The LAN proxy
 
@@ -12022,6 +13395,9 @@ See [proxy.md](proxy.md).
 
 ## Not in version 1
 
-Removing devices, creating rooms, and ownership per Cube.
-Removing needs the original software for now; `massimo restore` or
-`POST …/restore` from an edited backup covers everything else in bulk.
+Creating an empty room, and ownership per Cube.
+A room is made only together with a device:
+by `room_name` of `PUT …/devices/{rf}`,
+or of the `list` repair (`…/devices/{rf}/repair/list`)
+for a room a device's C line names and the list lacks;
+`massimo restore` or `POST …/restore` from an edited backup covers the rest in bulk.

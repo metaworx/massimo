@@ -10,9 +10,9 @@ import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from conftest import TOKEN, URL, api_call, server_holds_settings, operator_key, status_with
-from helpers import (safe_route, OPERATOR_PASSWORD, ApiReads, answered, assert_login_card_centred, assert_login_row, css_hidden, frames, hold,
+from helpers import (safe_route, animations_done, OPERATOR_PASSWORD, ApiReads, answered, assert_login_card_centred, assert_login_row, css_hidden, frames, hold,
                      named_buttons, open_main_menu, open_personal_page, pause_clock, released, scaled_ms, scroll_settled, settled, show_view,
-                     sign_out, taken, undo, wait_held, wait_rooms, wait_bubble_foot, held_timers, wait_until, sign_in, sessions_of, own_page, remove_user, DIALOG_OPEN)
+                     sign_out, taken, undo, wait_held, wait_rooms, wait_bubble_foot, held_timers, wait_until, sign_in, sessions_of, own_page, remove_user, DIALOG_OPEN, slide_choice, slide_look)
 
 
 def test_sign_in_and_out(new_context, case, watch, guard):
@@ -991,11 +991,21 @@ def test_sign_in_menu(new_context, case, watch, guard):
     assert wait_until(page, f"document.getElementById('login-title').textContent === {TITLE[other]!r}", 5), "the card speaks the language chosen"
     assert page.evaluate("[document.getElementById('lang-select').value, localStorage.getItem('massimo.lang')]") == [other, other], \
         "My settings' language is the one chosen"
-    page.locator("#login-mode").select_option("dark")
-    assert page.evaluate("[state.settings.theme, document.getElementById('theme-select').value]") == ["dark", "dark"], \
+    slide_choice(page.locator("#login-mode"), "dark")
+    assert [page.evaluate("state.settings.theme"), slide_choice(page.locator("#theme-select"))] == ["dark", "dark"], \
         "My settings' mode is the one chosen"
     box = page.locator("#login-menu .menu-items").bounding_box()
     assert box["x"] >= 0 and box["x"] + box["width"] <= page.viewport_size["width"], "the menu fits the page"
+    page.set_viewport_size({"width": 320, "height": 800})
+    mode = page.locator("#login-mode")
+    for lang in ("de", "en", "fr", "it", "nl", "pl"):
+        page.locator("#login-lang").select_option(lang)
+        assert wait_until(page, f"document.documentElement.lang === {lang!r}", 5), lang
+        for value in ("light", "dark", "system"):
+            slide_choice(mode, value)
+            assert animations_done(page, "#login-mode"), lang
+            look = slide_look(mode)
+            assert look["cut"] == [] and look["measured"] and look["off"] <= 1, f"{lang} {value}: the mode's labels whole in ☰ at 320 px: {look}"
     page.keyboard.press("Escape")
     assert menu.get_attribute("open") is None, "Escape closes the menu"
     page.context.close()

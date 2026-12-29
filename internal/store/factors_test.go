@@ -568,7 +568,7 @@ func TestSecondFactorMarksMigration(t *testing.T) {
 	anna := withFactorRow(t, s, "anna")
 	bert := userRow(t, s, "bert")
 	carl := withFactorRow(t, s, "carl")
-	// a provider's row as a store before 0312 has it, written past AddProvider, which names a column of 0312
+	// a provider's row as a store before 0603 has it, written past AddProvider, which names a column of 0603
 	res, err := s.db.ExecContext(ctx, `INSERT INTO auth_providers (uuid, key, issuer, client_id, enabled, created_at, updated_at, origin) VALUES (?, 'cloud', 'https://cloud.example.com', 'massimo', 1, ?, ?, ?)`,
 		newUUID(), s.nowText(), s.nowText(), s.nodeID)
 	if err != nil {
@@ -629,7 +629,7 @@ func TestSecondFactorMarksMigration(t *testing.T) {
 		t.Errorf("a factor set and dropped: factor_begun %d %v", begun, err)
 	}
 	for key, caps := range map[string][]string{"updater": {"read", "update"}, "booter": {"reboot"}, "saver": {"backup.server"}, "plain": {"read"}} {
-		// by SQL: the file is at schema 202, which AddRole's columns (0305's
+		// by SQL: the file is at schema 202, which AddRole's columns (0405's
 		// guest flag) are not
 		now := formatTime(clock())
 		res, err := s.db.ExecContext(ctx, `INSERT INTO roles (uuid, key, builtin, created_at, updated_at, origin) VALUES (?, ?, 0, ?, ?, '')`, newUUID(), key, now, now)

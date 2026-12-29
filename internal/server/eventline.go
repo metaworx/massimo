@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/proxy"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/view"
 )
@@ -30,6 +31,8 @@ import (
 var (
 	eventMessages = map[string]string{
 		"state":                "device state",
+		"config_run":           "settings run",
+		"config_run_room":      "settings run of a room",
 		"battery":              "device battery level",
 		"wall_reset":           "wall thermostat came back on another mode",
 		"error_reset":          "communication error reset at the device's report",
@@ -47,6 +50,7 @@ var (
 		"proxy_delete_refused": "proxy: delete refused",
 		"proxy_pairing":        "proxy: pairing for a client",
 		"proxy_warning":        "proxy: warning",
+		"proxy_reset_refused":  "proxy: factory reset refused, no window open",
 		"device_forgotten":     "device forgotten",
 		"device_revived":       "device life revived",
 		"device_replaces":      "device replaces another",
@@ -79,6 +83,16 @@ var (
 // eventMessage is an event's line's message: its kind's own, else the
 // kind's words.
 func eventMessage(ev event) string {
+	if more, ok := ev.Summary["more"].(int); ok && ev.Source == "proxy" {
+		text := fmt.Sprintf("proxy: %d more events", more)
+		if more == 1 {
+			text = "proxy: 1 more event"
+		}
+		if like, ok := ev.Summary["like"].(int64); ok {
+			text += fmt.Sprintf(" like #%d", like)
+		}
+		return text
+	}
 	switch ev.Kind {
 	case "mail":
 		switch ev.Summary["state"] {
@@ -100,6 +114,27 @@ func eventMessage(ev event) string {
 			return "security notices are switched on again"
 		}
 		return "mail goes out again"
+	case "proxy_refused":
+		if ev.Summary["why"] == "connections" {
+			return "proxy: too many connections from the address, refusing client"
+		}
+	case "proxy_reset_refused":
+		switch ev.Summary["why"] {
+		case proxy.ResetWaiting:
+			return "proxy: factory reset refused, another one waits for the cube"
+		case proxy.ResetBusy:
+			return "proxy: factory reset refused, a restore, a settings run or a change of the cube is going"
+		case proxy.ResetWrongCube:
+			return "proxy: factory reset refused, the cube connected is not the listener's"
+		case proxy.ResetOffline:
+			return "proxy: factory reset refused, the cube is not connected"
+		case proxy.ResetDropped:
+			return "proxy: factory reset not sent, the window closed, the client left or the cube changed before its turn"
+		}
+	case "proxy_discarded":
+		if ev.Summary["why"] == "rate" {
+			return "proxy: too many radio commands a minute, answering client with a discard"
+		}
 	case "key_file":
 		if ev.Summary["occasion"] == store.OccasionNewKey {
 			return keyFileNewKeyMessage
@@ -220,7 +255,12 @@ func eventMessage(ev event) string {
 // eventLine writes a settled event's line to log, a logger without a
 // source of its own, for the Cube of serial ("" for the server's).
 func eventLine(log *slog.Logger, serial string, ev event) {
-	level, _ := store.ParseLevel(ev.Level)
+	// Every live event passes here before it is stored or kept in the
+	// ring, so a level nobody knows is said here, once.
+	level, ok := store.ParseLevel(ev.Level)
+	if !ok && log != nil {
+		log.Error("log: an event of an unknown level, kept as info", "level", ev.Level, "kind", ev.Kind)
+	}
 	ctx := context.Background()
 	if log == nil || !log.Enabled(ctx, slog.Level(level)) {
 		return

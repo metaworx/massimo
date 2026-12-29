@@ -219,16 +219,15 @@ for p in "${CI_NOT_CODE[@]}"; do echo "$p"; done`
 	}
 }
 
-// runWhatToTestOnPullRequest runs ci.yml's What to test as a pull request's
-// run, in a scratch repository: main, whose GUIDELINES/config.ini is the one
-// given; a branch with a commit tested before and a head that changes the
-// files given, one a line; and their merge checked out, as GitHub gives it.
-// The code's fingerprint and what it ships are fakeFingerprint's, and the
-// commit tested before has the statuses given. It returns the run, which
-// passed, and that commit.
-func runWhatToTestOnPullRequest(t *testing.T, config, changed string, statuses ...any) (run whatToTestRun, before string) {
+// newChangeRepo makes the scratch repository What to test reads: main, whose
+// GUIDELINES/config.ini is the one given, the commit kept as "base"; a branch
+// with a commit tested before and a head that changes the files given, one a
+// line; and their merge checked out. The code's fingerprint and what it
+// ships are fakeFingerprint's. It returns the commit tested before and the
+// head.
+func newChangeRepo(t *testing.T, config, changed string) (r *nightlyRepo, before, head string) {
 	t.Helper()
-	r := newScratchRepo(t)
+	r = newScratchRepo(t)
 	r.write(t, "GUIDELINES/config.ini", config)
 	r.write(t, fingerprintSh, fakeFingerprint)
 	r.commit(t, "base")
@@ -237,9 +236,19 @@ func runWhatToTestOnPullRequest(t *testing.T, config, changed string, statuses .
 	for _, file := range strings.Split(changed, "\n") {
 		r.write(t, file, "changed\n")
 	}
-	head := r.commit(t, "head")
+	head = r.commit(t, "head")
 	r.git(t, "checkout", "-q", "main")
 	r.git(t, "merge", "-q", "--no-ff", "-m", "merge", "feature")
+	return r, before, head
+}
+
+// runWhatToTestOnPullRequest runs ci.yml's What to test as a pull request's
+// run on newChangeRepo's merge, as GitHub gives it, the commit tested before
+// having the statuses given. It returns the run, which passed, and that
+// commit.
+func runWhatToTestOnPullRequest(t *testing.T, config, changed string, statuses ...any) (run whatToTestRun, before string) {
+	t.Helper()
+	r, before, head := newChangeRepo(t, config, changed)
 	fake, env := ciLibGH(t, statusRoutes(before))
 	writeJSON(t, filepath.Join(fake, "statuses.json"), append([]any{}, statuses...))
 	env = append(env, "GITHUB_EVENT_NAME=pull_request", "GITHUB_REF=refs/pull/1/merge", "HEAD_SHA="+head)
@@ -248,6 +257,61 @@ func runWhatToTestOnPullRequest(t *testing.T, config, changed string, statuses .
 		t.Fatalf("What to test failed:\n%s", run.log)
 	}
 	return run, before
+}
+
+// runWhatToTestOnPush runs ci.yml's What to test as the run of a push to
+// main of newChangeRepo's merge, no commit having a status, with a
+// packaging/code-result.sh of the test's that exits with answer. It returns
+// the run, which passed, and a line of the script's CODE_CHECK for each of
+// its calls.
+func runWhatToTestOnPush(t *testing.T, config, changed string, answer int) (run whatToTestRun, calls string) {
+	t.Helper()
+	r, _, head := newChangeRepo(t, config, changed)
+	log := filepath.Join(t.TempDir(), "calls")
+	r.write(t, "packaging/code-result.sh", "#!/usr/bin/env bash\necho \"CODE_CHECK=${CODE_CHECK:-}\" >>\""+filepath.ToSlash(log)+
+		"\"\necho 'the answer'\nexit "+strconv.Itoa(answer)+"\n")
+	fake, env := ciLibGH(t, statusRoutes(head))
+	writeJSON(t, filepath.Join(fake, "statuses.json"), []any{})
+	env = append(env, "GITHUB_EVENT_NAME=push", "GITHUB_REF=refs/heads/main", "BEFORE="+r.commits["base"], "MESSAGE=merge")
+	run = runWhatToTest(t, r.dir, append(slices.Clone(r.env), env...))
+	if !run.ok {
+		t.Fatalf("What to test failed:\n%s", run.log)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return run, string(b)
+}
+
+// TestCIPushWhatToTest: on a push to main, What to test asks code-result.sh
+// with CODE_CHECK=1 before it takes documents for documents alone: a known
+// verdict keeps code=false, and code no run tested, or whose runs could not
+// be read, is tested by this run. A change of code is not asked about.
+func TestCIPushWhatToTest(t *testing.T) {
+	const site = "[ci]\n\tsite = docs/**\n"
+	for _, tc := range []struct {
+		name, changed string
+		answer        int
+		code, alone   bool
+		calls         string
+	}{
+		{"the site's documents, the verdict known", "docs/guide.md", 0, false, true, "CODE_CHECK=1\n"},
+		{"the site's documents, the verdict unknown", "docs/guide.md", 1, true, false, "CODE_CHECK=1\n"},
+		{"the site's documents, the verdict unreadable", "docs/guide.md", 2, true, false, "CODE_CHECK=1\n"},
+		{"code", "internal/cube/cube.go", 1, true, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run, calls := runWhatToTestOnPush(t, site, tc.changed, tc.answer)
+			wantOutputs(t, run, map[string]string{"code": strconv.FormatBool(tc.code), "site": strconv.FormatBool(tc.alone)})
+			if calls != tc.calls {
+				t.Errorf("code-result.sh's calls = %q, want %q\n%s", calls, tc.calls, run.log)
+			}
+			if tc.answer != 0 && tc.calls != "" {
+				wants(t, "summary", run.summary, "no verdict on this code (the answer): this run tests it.")
+			}
+		})
+	}
 }
 
 // TestCIPullRequestTestedRecord: What to test on a pull request reads the

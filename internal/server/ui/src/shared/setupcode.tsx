@@ -17,13 +17,16 @@ import { fmtShortTime } from "./time";
 /**
  * NewCode shows code with the time it ends at (until, RFC 3339), Copy, and
  * "I have kept it", which calls done. text says whose it is and what it is
- * for, in place of the line for one's own.
+ * for, in place of the line for one's own. It takes the focus as it is
+ * shown, unless quiet (the invitation card shows it at a switch, which
+ * keeps the focus).
  */
-export function NewCode({ code, until, text, done }: { code: string; until?: string; text?: string; done: () => void }) {
+export function NewCode({ code, until, text, done, quiet }: { code: string; until?: string; text?: string; done: () => void; quiet?: boolean }) {
   useLang();
   const top = useRef<HTMLParagraphElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as it is shown, not again where quiet changes
   useLayoutEffect(() => {
-    top.current?.focus();
+    if (!quiet) top.current?.focus();
   }, []);
   return (
     <div class="new-code">

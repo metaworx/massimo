@@ -15,7 +15,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -54,9 +53,8 @@ func noWayIn(ctx context.Context, q queryer, where string, arg any) error {
 	return nil
 }
 
-// userName is a login name: lower case, 1 to 64 of letters, digits,
-// '.', '_', '-' and '@', starting with a letter or digit.
-var userName = regexp.MustCompile(`^[a-z0-9][a-z0-9._@-]{0,63}$`)
+// GoodName reports whether name, as NormalName gives it, is a login name.
+func GoodName(name string) bool { return userName.MatchString(name) }
 
 // NormalName is a login name as the store keeps it: trimmed, lower case.
 func NormalName(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
@@ -89,7 +87,7 @@ type User struct {
 	Version           int64
 	Origin            string
 	// BoundByMaker says that the user was made while its maker's scope
-	// was not nil (P4, migration 0305): its scope is bounded by the
+	// was not nil (P4, migration 0405): its scope is bounded by the
 	// maker's (Store.ScopeOf). Set by the store at creation.
 	BoundByMaker bool
 	// Scoped is the sticky flag of D56-A: the user has had a stay row, so
@@ -344,6 +342,26 @@ func (s *Store) AddFirstOpaqueOwner(ctx context.Context, u User, record []byte, 
 		return User{}, err
 	}
 	return s.addUser(ctx, u, credential{record: record, ksf: ksf}, 0, true)
+}
+
+// AddFirstCommandOwner adds the first owner as AddFirstOwner does, with
+// a password of version 2 registered here as AddUserOpaque does: for the
+// phone's own server, whose first owner is made in the app, not over
+// HTTP.
+func (s *Store) AddFirstCommandOwner(ctx context.Context, u User, password string) (User, error) {
+	u.Role = RoleOwner
+	nu, err := s.newUser(u)
+	if err != nil {
+		return User{}, err
+	}
+	if err := s.noUsers(ctx, s.db); err != nil {
+		return User{}, err // before the cost of the registration
+	}
+	nu, c, err := s.opaqueCredential(ctx, nu, password)
+	if err != nil {
+		return User{}, err
+	}
+	return s.addUser(ctx, nu, c, FromBox, true) // made on the box
 }
 
 // noUsers reports ErrHasUsers where a regular user exists
@@ -1158,4 +1176,17 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 	}
 	out, _, err := s.User(ctx, to)
 	return out, err
+}
+
+// LiveUser returns the user of a row identifier; false for one that is
+// removed.
+func (s *Store) LiveUser(ctx context.Context, id int64) (User, bool, error) {
+	u, err := scanUser(s.db.QueryRowContext(ctx, `SELECT `+userColumns+userFrom+`WHERE u.id = ? AND u.deleted_at IS NULL`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, false, nil
+	}
+	if err != nil {
+		return User{}, false, fmt.Errorf("store: user %d: %w", id, err)
+	}
+	return u, true, nil
 }

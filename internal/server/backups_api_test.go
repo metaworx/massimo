@@ -597,7 +597,7 @@ func TestUnservedBackupsListed(t *testing.T) {
 	t0 := time.Now().UTC().Truncate(time.Millisecond)
 	row := func(c store.Cube) store.Cube {
 		t.Helper()
-		got, err := st.AddCube(ctx, c)
+		got, err := st.AddCube(ctx, c, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

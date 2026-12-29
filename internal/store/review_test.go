@@ -21,7 +21,7 @@ func TestDiscoveryKeepsProvenance(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
 	t0 := time.Date(2026, 11, 6, 8, 0, 0, 0, time.UTC)
-	added, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true, Address: "10.0.0.1", Source: SourceEnv})
+	added, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true, Address: "10.0.0.1", Source: SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestTombstonedCubeComesBack(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	first, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true, Name: "Old"})
+	first, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true, Name: "Old"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,16 +84,16 @@ func TestTombstonedCubeComesBack(t *testing.T) {
 		t.Fatalf("discovery made a row beside a tombstoned one: %+v", all)
 	}
 
-	c, err = s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true, Name: "New", Source: SourceUI})
+	c, err = s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true, Name: "New", Source: SourceUI}, 0)
 	if err != nil || c.Name != "New" || !c.Configured || c.UUID == first.UUID || c.Version != 1 {
 		t.Fatalf("add beside tombstoned rows: %+v %v", c, err)
 	}
 	tombstone(t, s, "KEQ0000001")
-	c, err = s.AddCube(ctx, Cube{UUID: first.UUID, Serial: "KEQ0000001", Configured: true, Name: "Back", Source: SourceUI})
+	c, err = s.AddCube(ctx, Cube{UUID: first.UUID, Serial: "KEQ0000001", Configured: true, Name: "Back", Source: SourceUI}, 0)
 	if err != nil || c.Name != "Back" || c.ID != first.ID || c.Version != first.Version+1 {
 		t.Fatalf("restore of a tombstoned row: %+v %v", c, err)
 	}
-	if _, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001"}); !errors.Is(err, ErrExists) {
+	if _, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001"}, 0); !errors.Is(err, ErrExists) {
 		t.Fatalf("add over a live row: %v", err)
 	}
 }

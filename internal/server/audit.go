@@ -71,6 +71,9 @@ var actions = map[string]string{
 	"DELETE /api/v1/me/token":                                    "token.revoke",
 	"DELETE /api/v1/me/password-mark":                            "password.forget",
 	"POST /api/v1/tokens/revoke":                                 "token.revoke_code",
+	"POST /api/v1/maintenance/enter":                             "maintenance.enter",
+	"POST /api/v1/maintenance/on":                                "maintenance.on",
+	"POST /api/v1/maintenance/off":                               "maintenance.off",
 	"POST /api/v1/cubes":                                         "cube.add",
 	"PUT /api/v1/cubes/{sn}":                                     "cube.update",
 	"DELETE /api/v1/cubes/{sn}":                                  "cube.remove",
@@ -122,12 +125,19 @@ var actions = map[string]string{
 	"POST /api/v1/cubes/{sn}/devices/{rf}/wakeup":                "device.wakeup",
 	"POST /api/v1/cubes/{sn}/restore/plan":                       "restore.plan",
 	"POST /api/v1/cubes/{sn}/restore":                            "restore.start",
+	"POST /api/v1/cubes/{sn}/config/plan":                        "config.plan",
+	"POST /api/v1/cubes/{sn}/config/run":                         "config.run",
+	"DELETE /api/v1/cubes/{sn}/config/run":                       "config.abort",
 	"POST /api/v1/cubes/{sn}/backups":                            "backup.take",
 	"DELETE /api/v1/cubes/{sn}/backups/{id}":                     "backup.delete",
 	"POST /api/v1/cubes/{sn}/events/ticket":                      "", // a read in disguise
 	"POST /api/v1/apartments/{id}/events/ticket":                 "", // a read in disguise
 	"POST /api/v1/units/events/ticket":                           "", // a read in disguise
+	"POST /api/v1/events/ticket":                                 "", // a read in disguise
 	"POST /api/v1/server-proof":                                  "", // a read in disguise
+	"POST /api/v1/cubes/{sn}/factory-reset":                      "cube.factory_reset",
+	"POST /api/v1/cubes/{sn}/proxy/reset-window":                 "cube.reset_window.open",
+	"DELETE /api/v1/cubes/{sn}/proxy/reset-window":               "cube.reset_window.close",
 	"POST /api/v1/cubes/{sn}/pairing":                            "pairing.start",
 	"DELETE /api/v1/cubes/{sn}/pairing":                          "pairing.stop",
 	"POST /api/v1/update":                                        "update.start",
@@ -141,6 +151,7 @@ var actions = map[string]string{
 	"POST /api/v1/reboot":                                        "server.reboot",
 	"DELETE /api/v1/reboot":                                      "server.reboot.cancel",
 	"POST /api/v1/users":                                         "user.add",
+	"POST /api/v1/invitations":                                   "user.invite",
 	"PUT /api/v1/users/{name}":                                   "user.update",
 	"DELETE /api/v1/users/{name}":                                "user.remove",
 	"POST /api/v1/users/{name}/tokens":                           "token.add",
@@ -272,10 +283,12 @@ var streamedBodies = map[string]bool{"POST /api/v1/server-backups/upload": true,
 // sign-in, a preference or a push subscription, a search, a restore's
 // plan. TestEveryActionHasALine holds it to actions.
 var changeLines = map[string]string{
-	"login": "", "login.start": "", "login.key": "", "session.handover": "", "session.handover_check": "", "logout": "", "password.forget": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "",
+	"login": "", "login.start": "", "login.key": "", "session.handover": "", "session.handover_check": "", "logout": "", "password.forget": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "", "config.plan": "",
 	"push.subscribe": "", "push.unsubscribe": "", "identity.link.start": "", "identity.link.cancel": "",
+	// the sign-in's line, and the mode's own (maintenance.go)
+	"maintenance.enter": "", "maintenance.on": "system", "maintenance.off": "system",
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
-	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "log.settle": "system",
+	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "config.run": "system", "config.abort": "system", "log.settle": "system",
 	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "cube.clock": "change", "settings.update": "change",
 	// a test mail changes nothing
 	"mail.update": "change", "mail.test": "", "mail.dismiss": "change",
@@ -285,15 +298,16 @@ var changeLines = map[string]string{
 	// log's own line (mail_reset.go)
 	"password_reset.request": "", "password_reset.redeem": "",
 	// it changes nothing: the audit row says that it was asked
-	"second_factor.ask": "",
-	"setpoint":          "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
+	"second_factor.ask":  "",
+	"cube.factory_reset": "change", "cube.reset_window.open": "change", "cube.reset_window.close": "change",
+	"setpoint": "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
 	"device.lock": "change", "device.battery": "change", "room.config": "change", "device.config": "change", "room.program": "change", "device.program": "change",
 	"pairing.start": "change", "pairing.stop": "change", "device.life": "change", "device.life_restore": "change", "device.life_replace": "change",
 	"repair.reset": "change", "repair.master": "change", "repair.relink": "change", "repair.unlink_relink": "change",
 	"repair.config": "change", "repair.place": "change", "repair.list": "change", "room.wakeup": "change", "device.wakeup": "change",
 	// the verification mail sent again changes nothing: the outbox's own lines say what became of it
 	"user.email.verify": "",
-	"user.add":          "change", "user.update": "change", "user.remove": "change", "token.add": "change", "token.update": "change", "token.rekey": "change", "token.revoke": "change", "token.revoke_code": "change",
+	"user.add":          "change", "user.invite": "change", "user.update": "change", "user.remove": "change", "token.add": "change", "token.update": "change", "token.rekey": "change", "token.revoke": "change", "token.revoke_code": "change",
 	"identity.add": "change", "identity.update": "change", "identity.link": "change", "identity.remove": "change", "provider.add": "change", "provider.update": "change", "provider.remove": "change",
 	"apartment.add": "change", "apartment.update": "change", "apartment.remove": "change", "apartment.room_add": "change", "apartment.room_remove": "change",
 	"apartment.stay_add": "change", "apartment.stay_update": "change", "apartment.stay_end": "change",
@@ -333,7 +347,7 @@ var changeLines = map[string]string{
 // is the same 204.
 var noCommand = map[string]bool{"unit.describe": true, "unit.delete": true, "unit.label": true, "unit.label_remove": true, "login": true, "login.start": true, "login.key": true, "session.handover": true, "session.handover_check": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
 	"push.subscribe": true, "push.unsubscribe": true, "server.reload": true, "identity.link.start": true,
-	"identity.link.cancel": true, "serverbackup.upload": true, "serverbackup.target_test": true, "token.revoke_code": true,
+	"identity.link.cancel": true, "maintenance.enter": true, "maintenance.on": true, "maintenance.off": true, "serverbackup.upload": true, "serverbackup.target_test": true, "token.revoke_code": true,
 	// a restore replaces the commands themselves, and its plan and a
 	// check with the key send nothing
 	"serverbackup.restore": true, "serverbackup.restore_plan": true, "serverbackup.check_key": true,
@@ -350,7 +364,9 @@ var noCommand = map[string]bool{"unit.describe": true, "unit.delete": true, "uni
 	// they hold what was asked for, a token or a password
 	"password_reset.request": true, "password_reset.redeem": true,
 	// its body is a pending step, whose hash no row keeps
-	"second_factor.ask": true}
+	"second_factor.ask": true,
+	// an invitation's answer holds its code, in its links and QR code too
+	"user.invite": true}
 
 // unkeptBodies are the routes whose body no audit row and no log line
 // keeps, its size alone: a unit's description holds the source's labels,
@@ -395,7 +411,7 @@ var secretFields = []string{"password", "current_password", "token", "record", "
 
 // routeSecrets are the body fields that are secret on one route alone,
 // beside secretFields: pending is elsewhere a list or a count.
-var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", "request"},
+var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", "request", "confirm"}, "POST /api/v1/maintenance/enter": {"key"},
 	"POST /api/v1/login/second/ask": {"pending"},
 	// the login name or address a reset was asked for is in no row
 	"POST /api/v1/password-reset": {"name"},
@@ -485,6 +501,9 @@ type auditInfo struct {
 	commandID   int64
 	commandUUID string
 	skip        bool
+	// room is the room of the device the path names, as the request
+	// found it, for the log's room_id of one removed by it.
+	room uint8
 	// sn is the Cube the path names; changes and subject what a handler
 	// tells the log's change line (auditChange, auditSubject).
 	sn      string
@@ -737,6 +756,7 @@ func (s *Server) beginAudit(w *statusWriter, r *http.Request, pattern, action st
 	if rf := r.PathValue("rf"); rf != "" {
 		// A device by its serial number, whichever form the path held.
 		a.target = s.deviceTarget(r.PathValue("sn"), rf)
+		a.room = s.deviceRoomOf(r.PathValue("sn"), rf)
 	}
 	if r.Body != nil && authorized && !streamedBodies[pattern] {
 		a.body = s.readAhead(r, pattern)
@@ -978,14 +998,21 @@ func (s *Server) auditRevokedKeys(r *http.Request, integration string, keys []st
 // auditBeside writes a row of its own, and its change line, for a change
 // a request made beside what its own row says, by the user u: a second
 // factor set up by a sign-in. The row has the request's address, time and
-// target, and in detail the cause, which is the request's action.
-func (s *Server) auditBeside(r *http.Request, action string, u store.User) {
+// target, and in detail the cause, which is the request's action. subject,
+// where given, is what the change concerns (auditSubject), in the detail
+// too; the user else.
+func (s *Server) auditBeside(r *http.Request, action string, u store.User, subject ...map[string]any) {
 	st := s.opts.Store
 	a := auditOf(r)
 	if st == nil || a == nil {
 		return
 	}
-	raw, _ := json.Marshal(map[string]any{"cause": a.action})
+	detail := map[string]any{"cause": a.action}
+	concerns := userSubject(u)
+	if len(subject) == 1 {
+		concerns, detail["subject"] = subject[0], subject[0]
+	}
+	raw, _ := json.Marshal(detail)
 	e := store.AuditEntry{Time: a.started, Remote: s.clientIP(r), Action: action, Target: a.target, Detail: raw, Result: store.ResultOK,
 		EffectiveUserID: u.ID, RealUserID: u.ID}
 	// The request's context may be over; the row is written anyway.
@@ -993,7 +1020,7 @@ func (s *Server) auditBeside(r *http.Request, action string, u store.User) {
 		s.log.Error("api: audit row not written", "action", action, "error", err)
 	}
 	line := *a
-	line.action, line.p, line.subject = action, &principal{mode: modeUsers, user: u}, userSubject(u)
+	line.action, line.p, line.subject = action, &principal{mode: modeUsers, user: u}, concerns
 	s.logChange(&line)
 }
 
@@ -1034,6 +1061,7 @@ func (s *Server) logChange(a *auditInfo) {
 	if room, ok := strings.CutPrefix(a.target, "room:"); ok {
 		if n, err := strconv.Atoi(room); err == nil && n >= 1 && n <= 255 {
 			ev.room = uint8(n)
+			ev.deletion = a.action == "room.delete"
 		}
 	}
 	sn := a.sn
@@ -1045,10 +1073,15 @@ func (s *Server) logChange(a *auditInfo) {
 	s.mu.RUnlock()
 	if rt != nil && rt.storeID.Load() != 0 {
 		if ev.Serial != "" {
-			// the device's radio address too, so that a stream resolves the
-			// event's room by it
+			// A device's own change line names it by its serial alone: its
+			// radio address too, so that the log has its life and a stream
+			// resolves it, and its room for one that has left the list.
 			if rf, ok := rt.client.Snapshot().BySerial(ev.Serial); ok {
 				ev.Device = rf.String()
+			}
+			ev.room = rt.serialRoom(ev.Serial)
+			if ev.room == 0 {
+				ev.room = a.room // it has left the list since
 			}
 		}
 		s.emitBy(rt, ev)

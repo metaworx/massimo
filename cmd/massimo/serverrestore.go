@@ -630,6 +630,21 @@ func (c *backupCLI) printKeys(k serverbackup.PlanKeys, plan bool) {
 	}
 }
 
+// printInvalidated says what of the backup stays out since it was removed
+// for everybody after the backup was made.
+func (c *backupCLI) printInvalidated(inv *store.RestoreInvalidated) {
+	if inv == nil {
+		return
+	}
+	day := func(t time.Time) string { return t.Local().Format("2006-01-02") }
+	if inv.Passwords != nil {
+		fmt.Fprintf(c.out, "passwords from this backup are not restored: they were removed for everybody on %s; a password set here since stays. A user without a linked provider and without a password gets in by a one-time code (massimo user passwd <name> -code); an owner in that state needs the command line on the box.\n", day(*inv.Passwords))
+	}
+	if inv.Keys != nil {
+		fmt.Fprintf(c.out, "API keys from this backup are not restored: they were removed for everybody on %s\n", day(*inv.Keys))
+	}
+}
+
 // printRestore prints a plan or a restore's outcome.
 func (c *backupCLI) printRestore(r cliRestore, plan bool) {
 	if plan {
@@ -709,6 +724,7 @@ func (c *backupCLI) printRestore(r cliRestore, plan bool) {
 	if n := len(r.Report.Untied); n > 0 && !plan {
 		fmt.Fprintf(c.out, "  addresses of %d users no longer stand on a sign-in provider's account; no security notice can be queued here, so tell them\n", n)
 	}
+	c.printInvalidated(r.Report.Invalidated)
 	if plan && r.Restricted {
 		if r.Report.AccountsOnly != nil {
 			c.printAccountsOnly(*r.Report.AccountsOnly)

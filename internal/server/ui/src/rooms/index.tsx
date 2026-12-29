@@ -23,11 +23,11 @@ import { roomFormKey } from "../model/cube";
 import { forgetForms } from "../shared/forms";
 import { mounter, register } from "../shared/region";
 import { openForm } from "./configuration";
-import { closeHouse, House } from "./House";
+import { closeHouse, dropHouse, House } from "./House";
 import { Tile } from "./Tile";
 import { Unlisted } from "./Unlisted";
 import { useLook } from "../shared/look";
-import { roomKey, route } from "./route";
+import { roomDom, roomKey, route } from "./route";
 import { cfgFormKey, house, newUI, roomOf, takeOpening, vwtFormKey } from "./store";
 
 /** Rooms is a tile per room, kept by its Cube and its key (roomKey: its id, in an apartment's view its uid, since the Cubes' numbers repeat) for as long as the room is there. */
@@ -97,13 +97,15 @@ const rooms = register("rooms", {
   /**
    * result shows how an action went on the room's tile (showTileResult),
    * state marking what is under way and not a result yet ("waiting"), whose
-   * line has no × and no time; false where the room has no tile, which
-   * the page's message line then says.
+   * line has no × and no time; false where the room has no tile, or its
+   * Cube cube is not the one chosen and drawn, which the page's message
+   * line then says.
    */
-  result(id: string | number, text: string, ok?: boolean, state?: boolean): boolean {
-    const room = roomOf(id);
-    if (!room || !document.querySelector('.room[data-id="' + id + '"]')) return false;
-    roomUI(room).result = text ? { text, ok: !!ok, state } : null;
+  result(at: TileAt, text: string, ok?: boolean, waiting?: boolean): boolean {
+    if (at.view !== viewOf() || at.view !== state.roomsOf) return false;
+    const room = roomOf(at.key);
+    if (!room || !document.querySelector('.room[data-id="' + roomDom(room) + '"]')) return false;
+    roomUI(room).result = text ? { text, ok: !!ok, state: waiting } : null;
     return true;
   },
   /** ui makes what a room's tile keeps, live (roomUI). */
@@ -117,7 +119,7 @@ const rooms = register("rooms", {
    * log's alert for a replaced device that is back, log/Line.tsx).
    */
   openMove(serial: string, room: number, rf: string): void {
-    openForm(serial, room, "devices", cfgFormKey(serial, room, "device:" + rf));
+    openForm(serial, serial + ":" + room, "devices", cfgFormKey(serial, room, "device:" + rf));
   },
   /** houseOpen says whether the House tile's panel is open (header.js somethingOpen, rooms.js closePanels). */
   houseOpen(): boolean {
@@ -125,6 +127,8 @@ const rooms = register("rooms", {
   },
   /** closeHouse closes the House tile's panel (rooms.js closePanels for Escape, login.js forgetSession). */
   closeHouse,
+  /** dropHouse closes it and forgets what was filled in, as another Cube's rooms are drawn (app.js readRooms). */
+  dropHouse,
 });
 
 /** MassimoParts.rooms, as index.ts declares it. */

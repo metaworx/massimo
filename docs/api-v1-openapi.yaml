@@ -37,9 +37,10 @@ paths:
                   version: {type: string}
                   started_at: {type: string, format: date-time, description: When the server process started.}
                   node_id: {type: string, format: uuid, description: "The box's node.id from its store, the same across restarts"}
+                  maintenance: {type: boolean, description: "true while the maintenance mode is on, absent otherwise (docs/api-v1.md, Maintenance mode)."}
                   features:
                     type: object
-                    description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, key_proof, proxy_switch, units; without a store idempotency, commands, proxy_virtual, integration, key_proof, proxy_switch and units are left out. A name never changes meaning."
+                    description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, log_setpoints, key_proof, proxy_switch, units; without a store idempotency, commands, proxy_virtual, integration, key_proof, proxy_switch and units are left out. A name never changes meaning."
                     additionalProperties: {type: string, pattern: "^[0-9]+\\.[0-9]+$", example: "1.0"}
                   tls: {$ref: "#/components/schemas/CertStatus"}
                   password_reveal: {type: boolean, description: "The setting auth.password_reveal: the web UI's password fields offer their eye, which shows the password as it is typed; true without a store. The sign-in learns it here, before anyone is signed in."}
@@ -386,6 +387,20 @@ paths:
         every new one. A step that sets a factor up follows where the user
         has none and needs one, or had it reset; else the session, with
         setup_code after new_code.
+        That step also links an account at a provider in the password's
+        place. provider with redirect starts a sign-in there, answered as
+        POST /api/v1/login/oidc/{key} answers, at most five times a step
+        (409 2fa_provider_starts); the first start keeps the step for
+        eleven minutes from then. The provider's callback sends the page
+        back with #invite-back=<confirm code>, or
+        #invite-back-error=<reason> (taken, group, denied, failed), never
+        with the pending id, which the tab that started keeps. A confirm
+        code without its pending id is 404 identity_link_unknown. resume answers the
+        step again with the user's name; confirm the account held, with the
+        step again; and confirm with link links it and ends the step as a
+        password does. An account another user has by then is 409
+        identity_taken and a provider gone or switched off 404
+        provider_unknown, and nothing is written.
       security: []
       requestBody:
         required: true
@@ -406,6 +421,8 @@ paths:
                   - {$ref: "#/components/schemas/SecondPasswordStep"}
                   - {$ref: "#/components/schemas/SecondSetupStep"}
                   - {$ref: "#/components/schemas/PasswordRegistered"}
+                  - {$ref: "#/components/schemas/OIDCStarted"}
+                  - {$ref: "#/components/schemas/SecondStepAccount"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
           description: >-
@@ -415,8 +432,17 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: >-
+            No such provider, or it is switched off (provider_unknown), or no account is held under confirm
+            (identity_link_unknown)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "409":
-          description: No users yet, or no store
+          description: >-
+            No users yet, or no store; the account is another user's (identity_taken); or the step started five
+            sign-ins at a provider (2fa_provider_starts)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -426,6 +452,11 @@ paths:
             Retry-After:
               description: Seconds until the lockout ends
               schema: {type: integer}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "502":
+          description: The provider's discovery document could not be read, or does not do
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -495,6 +526,13 @@ paths:
       responses:
         "200":
           description: The providers
+          headers:
+            X-Massimo-Passwords-Removed:
+              description: |
+                The day, on the server's clock, every password was last
+                removed by the server's command line, for 14 days after
+                it; the same for every caller.
+              schema: {type: string, format: date}
           content:
             application/json:
               schema:
@@ -562,6 +600,9 @@ paths:
         have counted not verified), group (in none of the groups the
         provider admits) or disabled.
         A refusal counts as a failed sign-in of the address.
+        A sign-in that a password step started (POST /api/v1/login/second
+        with provider) goes back with #invite-back=<confirm code> or
+        #invite-back-error=<reason> instead, and is no sign-in.
       security: []
       parameters:
         - {name: code, in: query, schema: {type: string}}
@@ -613,6 +654,112 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "409":
           description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/maintenance/enter:
+    post:
+      summary: A session by the maintenance key
+      x-capability: none
+      x-mode: public
+      description: |
+        The way into a server in maintenance mode (docs/api-v1.md,
+        "Maintenance mode"): the body holds the key massimo maintenance on
+        printed, and the answer is a session of the key's user as POST
+        /api/v1/login answers. A wrong key, and any key while the mode is
+        off, is 401 and counts toward the address's lockout.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key: {type: string}
+      responses:
+        "200":
+          description: The session
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Session"}
+        "400":
+          description: The body holds no key
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429":
+          description: The address is locked out
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/maintenance/on:
+    post:
+      summary: Switch the maintenance mode on
+      x-capability: owner
+      description: |
+        For an owner's own session alone, not an API key, with the password
+        entered on it in the last 5 minutes or a proof of it (docs/api-v1.md,
+        "The password asked again"). The answer holds the maintenance key of
+        the caller's user, once, with Cache-Control no-store; no replay with
+        the same Idempotency-Key gives it again. Every other session and key,
+        the caller's among them, is shut out from then on. The server an app
+        carries on a phone has no switch.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keep_proxies: {type: boolean, description: "The Cube proxies and discovery stay open, as massimo maintenance on -proxies keep"}
+      responses:
+        "200":
+          description: The mode is on
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key, since]
+                properties:
+                  key: {type: string, description: "The maintenance key, shown this once"}
+                  since: {type: string, format: date-time}
+        "400": {description: "A body the route does not know", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429":
+          description: The address is locked out
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503":
+          description: The mode is on already
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/maintenance/off:
+    post:
+      summary: Switch the maintenance mode off
+      x-capability: any
+      description: |
+        For a session POST /api/v1/maintenance/enter opened, and no other
+        caller: the mode goes off and every session the key opened ends,
+        the caller's with them.
+      responses:
+        "200":
+          description: The mode is off
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "503":
+          description: The mode is on and the request is none it lets in
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1796,7 +1943,8 @@ paths:
         integrations an integration's users but those stored as owner.
         For a scoped holder of guests (a maker) only the users it made, not even its own user; every
         /users/{name}/... route answers for such a user alone and 404 user_unknown, as for a name that does
-        not exist, for any other.
+        not exist, for any other, but for the three key routes on its own name (GET, POST
+        /users/{name}/tokens, DELETE /users/{name}/tokens/{id}; D69-A).
       responses:
         "200":
           description: The users by name
@@ -1814,7 +1962,7 @@ paths:
       x-capability: users
       x-mode: maker
       description: |
-        With users, any role; with guests alone, the role guest, and
+        With users, any role; with guests alone, a guest role, and
         through an integration none: a new user is a regular one. A scoped
         holder of guests (a maker) makes a user that its scope bounds
         (bound_by_maker); where its own chain of makers is 8 long already,
@@ -1859,7 +2007,72 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
-        "503": {$ref: "#/components/responses/NoStoreOrBusy"}
+        "503":
+          description: "No store, or busy with passwords, or the name's domain could not be looked up (user_name_lookup_unanswered, with Retry-After)"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/invitations:
+    post:
+      summary: Invite a guest by a one-time code
+      x-capability: guests
+      x-mode: maker
+      description: |
+        Makes a guest with a one-time code in place of a password and its
+        stays, all or nothing. A user that has not signed in yet (no
+        password, provider, factor, session or first sign-in) gets a new code and the
+        stays; one that signs in already gets the stays alone. By a signed-in
+        session, asked for the password; never with an API key, through an
+        integration or on an open server (403 2fa_reset_session), or with a
+        limited session (403 2fa_full_session). A caller that is not scoped
+        needs apartments besides guests; a scoped one gives stays within its
+        own, to users it made. Refused, and nothing written, in this order:
+        the caller; the body (more than 50 apartments, before anything is
+        read; user_name_bad, code_life_bad, invitation_role_not_guest, no
+        apartment); a user the caller may not manage (409 user_exists,
+        whatever that user is); a user that is no guest (409
+        invitation_not_guest), or an integration's (400
+        integration_user_unscoped); the stays (apartment_unknown,
+        stay_outside_yours, stay_local_bad, stay_overlap with apartment,
+        scope_chain_too_deep) and what POST /api/v1/users refuses of the role
+        and, for a guest that is made, of the name (auth.user_names); the
+        domain is looked up last, after the password is asked.
+      parameters: [{$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/InvitationCreate"}
+      responses:
+        "200":
+          description: A user that existed, renewed or existing
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InvitationMade"}
+        "201":
+          description: The guest was made
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InvitationMade"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such apartment (apartment_unknown)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The name is taken, the user is no guest, or a stay overlaps
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503":
+          description: "No store, or busy with passwords, or the name's domain could not be looked up (user_name_lookup_unanswered, with Retry-After)"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/users/{name}:
     get:
       summary: One user
@@ -2237,7 +2450,7 @@ paths:
       x-capability: users
       x-mode: maker
       description: |
-        Makes a new one-time code, good once and for 7 days, in place of any
+        Makes a new one-time code, good once and for 7 days or the life asked, in place of any
         the user had, by a holder of users who outranks the user, from a
         session and asked for the password; never with an API key (403
         2fa_reset_session), a limited session (403 2fa_full_session) or for
@@ -2245,7 +2458,9 @@ paths:
         With replaces_password the code stands in place of the password,
         which is removed, and the user's sessions end, API keys staying;
         whoever may set that password may do it, passwords sufficing, and
-        the user may have a factor.
+        the user may have a factor. For a user whose role carries the guest
+        flag the answer of replaces_password has the links and the QR code of
+        an invitation too.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         content:
@@ -2255,16 +2470,19 @@ paths:
               additionalProperties: false
               properties:
                 replaces_password: {type: boolean, description: The code takes the password's place}
+                life: {type: integer, nullable: true, minimum: 3600, maximum: 2592000, description: "How long the code is good for, in seconds; 604800 (7 days) when null or absent. The code ends with the account where that is sooner"}
       responses:
         "200":
           description: The code, shown once
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  setup_code: {type: string, example: abcde-fghij}
-                  setup_code_expires_at: {type: string, format: date-time}
+                allOf:
+                  - {$ref: "#/components/schemas/InvitationLinks"}
+                  - type: object
+                    properties:
+                      setup_code: {type: string, example: abcde-fghij}
+                      setup_code_expires_at: {type: string, format: date-time}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404":
@@ -2315,6 +2533,10 @@ paths:
       summary: The user's sessions and API keys
       x-capability: users
       x-mode: maker
+      description: |
+        A scoped user reaches this route on its own name, with or without
+        guests, as GET /api/v1/me/profile/tokens (AP Apartments v1.6, Block
+        16, D69-A), but not through an integration.
       parameters: [{$ref: "#/components/parameters/name"}]
       responses:
         "200":
@@ -2334,6 +2556,8 @@ paths:
       x-capability: users
       x-mode: maker
       description: >-
+        A scoped user reaches this route on its own name as POST
+        /api/v1/me/profile/tokens (D69-A), but not through an integration.
         Where the caller has a second factor, or its role requires one, the
         token must have passed it (403 2fa_needed_for_key; AP
         SecondFactor v1.2, Block 5), and the key made has then passed it too.
@@ -2479,6 +2703,9 @@ paths:
         token (MASSIMO_API_TOKEN, from_settings in the list) is 409, as
         DELETE /api/v1/me/token answers it: it is changed or removed in
         the settings file, since the next start would not add it back.
+        A scoped user reaches this route on its own name as DELETE
+        /api/v1/me/profile/tokens/{id} (D69-A), but not through an
+        integration.
       parameters:
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
@@ -3143,16 +3370,19 @@ paths:
               additionalProperties: false
               properties:
                 replaces_password: {type: boolean, description: The code takes the password's place}
+                life: {type: integer, nullable: true, minimum: 3600, maximum: 2592000, description: "How long the code is good for, in seconds; 604800 (7 days) when null or absent. The code ends with the account where that is sooner"}
       responses:
         "200":
           description: The code, shown once
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  setup_code: {type: string, example: abcde-fghij}
-                  setup_code_expires_at: {type: string, format: date-time}
+                allOf:
+                  - {$ref: "#/components/schemas/InvitationLinks"}
+                  - type: object
+                    properties:
+                      setup_code: {type: string, example: abcde-fghij}
+                      setup_code_expires_at: {type: string, format: date-time}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404":
@@ -3901,7 +4131,7 @@ paths:
                     properties:
                       value: {type: string, enum: [auto, "on", "off"], description: "The setting announce stored, or auto"}
                       in_effect: {type: string, enum: ["off"]}
-                      fixed_by: {type: string, description: "-announce or MASSIMO_ANNOUNCE, where one decides"}
+                      fixed_by: {type: string, description: "-announce or MASSIMO_ANNOUNCE, where one decides; 'the app' where an app carries the server and decides"}
                       why: {type: string, enum: [fixed, restart, "off", loopback]}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -4629,8 +4859,9 @@ paths:
       description: |
         Needs apartments beside read (AP Apartments v1.4, Block 7b); a
         scoped user needs read alone and gets its scope's rooms, no replay
-        (every Cube a resync) and no serial, by, effective_user or real_user
-        (Block 9, part 9c). One
+        (every Cube a resync) and no serial; of by, effective_user and
+        real_user it gets its own name and those of the users it made alone
+        (Block 9, part 9c; Block 19 item 2). One
         stream of the events of the rooms the apartment holds and of
         their devices, of every Cube: state, change, config, battery,
         unconfirmed, disagree, drift, clock, wall_reset, error_reset,
@@ -4996,7 +5227,12 @@ paths:
     post:
       summary: Create a role
       x-capability: roles
-      description: The caller has every capability of the new role, else 403 capability_required or capability_needs_2fa.
+      description: |
+        The caller has every capability of the new role, else 403
+        capability_required or capability_needs_2fa. With guest true it
+        is a guest role, which holds only the guest capabilities (GET
+        /api/v1/roles guest_capabilities), else 400 guest_capability
+        naming the capability.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
@@ -5021,7 +5257,7 @@ paths:
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/roles/{key}:
     put:
-      summary: Rename a role or change its set
+      summary: Rename a role, change its set or its guest flag
       x-capability: roles
       description: |
         Absent fields stay. owner cannot be changed (403). A capability
@@ -5029,7 +5265,10 @@ paths:
         capability_needs_2fa; capabilities taken away need none. A role
         with the guest flag (the built-in guest) holds only the guest
         capabilities (GET /api/v1/roles guest_capabilities), else 400
-        guest_capability naming the capability.
+        guest_capability naming the capability; guest and capabilities of
+        one request are judged together, on the role it leaves. guest set
+        to false widens the role's users, so it takes every capability of
+        the role and asks for the password; set to true it asks for none.
       parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
       requestBody:
         required: true
@@ -5340,7 +5579,11 @@ paths:
         Cube is listed once, at its own address where a massimo proxy
         answers for it too; one configured by serial only keeps its
         address while that answers, else takes the proxy's, else its
-        own, at most one move a run.
+        own, at most one move a run. After a run that went through, the
+        server dials every served Cube that is not connected, at once or
+        after the dial already in flight, whether it answered or not; a
+        held connection is left as it is.
+        The answer does not wait for those connections.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
       responses:
         "200":
@@ -5512,11 +5755,17 @@ paths:
         A move unlinks the device from its old room's partners and relinks
         it with the new room's, as the original software does, then writes
         the metadata. room_id 0 is refused. A device in no room yet
-        (unlisted, for example just paired) needs room_id and is linked
+        (unlisted, for example just paired) needs room_id or room_name and is linked
         with the room's members (0x20 both ways, after a wakeup), given
         the room's group (0x22) and listed under name, without name under
         the default "<room name> <type> <n>" a repair's listing gives;
-        without room_id it answers 409. The metadata of a move or an add
+        without either it answers 409. room_name, in place of room_id (400
+        with both), makes a room of that name and moves or adds the device
+        into it: the id is the lowest from 1 to 254 that no listed room,
+        hidden ones included, no listed device and no C line names (409
+        room_ids_full where none is left), nothing is copied, and the
+        answer names it as room_id. It needs structure, as room_id does.
+        The metadata of a move or an add
         sets the master of the room left and of the room entered: a master
         still a radiator or wall thermostat of the room stays, else the
         room's wall thermostat, else its first radiator thermostat, never
@@ -5553,6 +5802,10 @@ paths:
               properties:
                 name: {type: string, maxLength: 32}
                 room_id: {type: integer, minimum: 1, maximum: 255}
+                room_name:
+                  type: string
+                  maxLength: 32
+                  description: In place of room_id, a new room's name.
                 copy:
                   type: boolean
                   default: true
@@ -5594,6 +5847,9 @@ paths:
                         properties:
                           device: {type: string}
                           reason: {type: string, enum: [stayed, ended, unanswered, store], description: "Why, a token the page says as err.device_life_not_started.<token>"}
+                  room_id:
+                    type: integer
+                    description: With room_name, the id of the room made.
                   copied:
                     type: object
                     description: What of the room's state and settings was sent; present where the copy ran.
@@ -5630,7 +5886,7 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
-          description: The device is paired but not assigned to a room, or life new without a move or for a re-pairing not yet answered
+          description: The device is paired but not assigned to a room, no room id is free for room_name (room_ids_full), or life new without a move or for a re-pairing not yet answered
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -6247,6 +6503,115 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/cubes/{sn}/config:
+    get:
+      summary: The settings and week programmes of all rooms
+      x-capability: read
+      description: >-
+        One answer for the whole Cube: each room's value and each
+        thermostat's own settings and programme. A value on its way shows
+        the new value and is named in pending; an unconfirmed one shows
+        what the device shows. A room's value agrees with GET
+        …/rooms/{id}/config and …/program where nothing is on its way.
+        Read live, no atomic snapshot (docs/api-v1.md). Hidden devices and
+        rooms are left out.
+      parameters: [{$ref: "#/components/parameters/sn"}]
+      responses:
+        "200":
+          description: The budget and the rooms
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigOverview"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NotReady"}
+  /api/v1/cubes/{sn}/config/plan:
+    post:
+      summary: What a settings run would send, and its cost
+      x-capability: configure
+      description: >-
+        Nothing is sent. A change with locked needs the capability lock too.
+        400 config_nothing_to_send where nothing differs, config_min_above_max;
+        of a retry or an undo 404 config_run_unknown, 409 config_run_running
+        (docs/api-v1.md).
+      parameters: [{$ref: "#/components/parameters/sn"}]
+      requestBody: {$ref: "#/components/requestBodies/ConfigRun"}
+      responses:
+        "200":
+          description: The plan
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigPlan"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NotReady"}
+  /api/v1/cubes/{sn}/config/run:
+    get:
+      summary: The Cube's settings run
+      x-capability: read
+      parameters: [{$ref: "#/components/parameters/sn"}]
+      responses:
+        "200":
+          description: The run, or state none where there was none
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigRun"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    post:
+      summary: Start a settings run
+      x-capability: configure
+      description: >-
+        The body of POST …/config/plan and the hash it answered, a retry or an
+        undo too. The run sends one room at a time, waits for the budget, the
+        Cube or a silent member, and locks the Cube's settings meanwhile
+        (docs/api-v1.md). 404 config_run_unknown; 409 config_plan_changed,
+        config_run_running or restore_running; 503 config_backup_not_stored.
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {$ref: "#/components/parameters/sn"}
+        - {name: plan, in: query, required: true, description: The hash from POST …/config/plan, schema: {type: string}}
+      requestBody: {$ref: "#/components/requestBodies/ConfigRun"}
+      responses:
+        "202":
+          description: The run has started
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, rooms]
+                properties:
+                  id: {type: string}
+                  rooms: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: "The plan has changed, or a run or restore is going", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "503": {$ref: "#/components/responses/NotReady"}
+    delete:
+      summary: Abort the settings run
+      x-capability: configure
+      description: A command being sent finishes; the waiting ends at once.
+      parameters: [{$ref: "#/components/parameters/sn"}]
+      responses:
+        "200":
+          description: The run
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigRun"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/cubes/{sn}/rooms/{id}/config:
     get:
       summary: The room's settings, as the UI edits them
@@ -6305,7 +6670,7 @@ paths:
       parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/id"}]
       responses:
         "200":
-          description: Programme keyed by weekday, plus source (the first of the room's order whose week is the room's), its tag, pending and program_consistent
+          description: Programme keyed by weekday, plus source (the first of the room's order whose week is the room's), its tag, pending, program_consistent, next_switch and cube_now
           headers:
             ETag: {description: "The programme's tag, quoted", schema: {type: string}}
           content:
@@ -6609,7 +6974,7 @@ paths:
         YAML, which may be edited by hand) is compared with the Cube and
         the steps a restore would send are answered, with the notes
         (devices to pair again), the radio commands and about what they
-        cost in duty cycle (1.25 % each), the Cube's budget, and a hash
+        cost in duty cycle (1.25 % a radiogram, 3 % a wakeup), the Cube's budget, and a hash
         of the plan that POST …/restore takes. Nothing is written. The
         clock group reads the Cube's NTP servers first; hidden devices
         are neither compared nor written. With backup=<id> the stored
@@ -7237,6 +7602,92 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "502": {$ref: "#/components/responses/CubeError"}
         "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/factory-reset:
+    post:
+      summary: Factory-reset a Cube
+      x-capability: factory.reset
+      description: |
+        Sends a: to the Cube: its rooms, devices and programmes are lost.
+        It answers accepted only where the Cube answered A:, which is
+        assumed and not observed.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200":
+          description: "The Cube answered A:"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accepted: {type: boolean}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Another reset, a restore, a settings run or a change of the Cube is going, or the Cube connected is another
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "502": {$ref: "#/components/responses/CubeError"}
+        "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/proxy/reset-window:
+    post:
+      summary: Allow a proxy client's factory reset for a while
+      x-capability: factory.reset
+      description: |
+        Opens, or starts anew, the window in which a client of the LAN
+        proxy may send a:, the Cube's factory reset. It closes when the
+        Cube answers a passed a: with A:, when it ends, on DELETE and
+        with the server.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                seconds: {type: integer, minimum: 1, maximum: 300, default: 60}
+      responses:
+        "200":
+          description: The window
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ResetWindow"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    get:
+      summary: The factory reset window of the LAN proxy
+      x-capability: read
+      parameters: [{$ref: "#/components/parameters/sn"}]
+      responses:
+        "200":
+          description: The window
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ResetWindow"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      summary: Close the factory reset window of the LAN proxy
+      x-capability: factory.reset
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200":
+          description: The window, closed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ResetWindow"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/cubes/{sn}/pairing:
     post:
       summary: Start pairing (inclusion mode)
@@ -7334,6 +7785,8 @@ paths:
         - {name: device, in: query, description: "Only events of this device, by its serial number or its radio address, also one the Cube no longer has", schema: {type: string, pattern: "^([0-9a-fA-F]{6}|[A-Za-z]{3}[0-9]{7})$", example: MEQ0000101}}
         - {name: user, in: query, description: "Only events this user started, by the login name, a removed user's too: those started with its rights (effective_user) or by it (real_user); a name the server does not know answers an empty page", schema: {type: string, example: anna}}
         - {name: command, in: query, description: "Only the events of this command (GET /api/v1/commands/{id}): its attempt, a discard and a retry, its outcome", schema: {type: integer, minimum: 1, example: 42}}
+        - {name: setpoints, in: query, description: "Only setpoint changes, the events with set_by: all of them, or no_program without the week programme's (program and linked)", schema: {type: string, enum: [all, no_program]}}
+        - {name: room, in: query, description: "Only the events of a room, by its uid (GET /api/v1/cubes/{sn}/rooms), a deleted room's too: its own, not those of a later room with its number; a uid the server does not know, or on a Cube's log that of another Cube's room, answers an empty page", schema: {type: string, example: "0b0c0d0e-1111-4222-8333-444455556666"}}
       responses:
         "200":
           description: Events as the stream sends them, each with its id in the log; those only a user with audit sees (sign-ins, lockouts) for such a user alone
@@ -7353,7 +7806,7 @@ paths:
                     error: {type: string, description: "What failed, in the server's English words"}
                     code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\"); absent for an event kept before the codes"}
                     params: {type: object, additionalProperties: true, description: "The error's params, by name"}
-                    summary: {type: object, description: "What a line holds in short: a connection's devices, rooms, firmware, duty_cycle_pct, free_memory_slots, cause and down_for_s; a hello's budget; a list's rooms and devices; a configuration's main values"}
+                    summary: {type: object, description: "What a line holds in short: a connection's devices, rooms, firmware, duty_cycle_pct, free_memory_slots, cause and down_for_s; a hello's budget; a list's rooms and devices; a configuration's main values; on a proxy's line that counts repeated ones, more (how many) and like (the id of the line written that they are like); a linked setpoint change's partner, the other device's radio address"}
                     list_changes:
                       type: array
                       description: A metadata event's differences of the room and device list
@@ -7369,6 +7822,7 @@ paths:
                           serial: {type: string}
                     changes: {type: object, description: "A state event's or a config event's differences, by name: {from, to}"}
                     while_disconnected: {type: boolean, description: What a connection's greeting found changed while the Cube was disconnected or the server down}
+                    set_by: {type: string, enum: [user, proxy, server, end, window, program, linked, device, unseen], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (user, named in by), a client of the LAN proxy (proxy, summary.remote) or the server's own room check (server); for each of these three, summary.via says restore, placement, link, programme or preset where the change came that way; else a boost or holiday that ran out (end), a window contact (window), the week programme (program), another device's week programme passed on, the setpoint following it or set back by it (linked, summary.partner is that device's radio address), a change the server did not watch (unseen) or, by elimination, one at the device (device). Absent where no setpoint change is known"}
                     command: {type: integer, description: "The command the event belongs to (GET /api/v1/commands/{id}); absent for none, and once the command is pruned"}
                     by:
                       type: object
@@ -7426,6 +7880,8 @@ paths:
         - {name: device, in: query, description: "Only events of this device: by its serial number, or by its radio address on every Cube", schema: {type: string, pattern: "^([0-9a-fA-F]{6}|[A-Za-z]{3}[0-9]{7})$", example: MEQ0000101}}
         - {name: user, in: query, description: "Only events this user started, by the login name: with its rights or by it", schema: {type: string, example: anna}}
         - {name: command, in: query, description: "Only the events of this command", schema: {type: integer, minimum: 1, example: 42}}
+        - {name: setpoints, in: query, description: "Only setpoint changes, the events with set_by: all of them, or no_program without the week programme's (program and linked)", schema: {type: string, enum: [all, no_program]}}
+        - {name: room, in: query, description: "Only the events of a room, by its uid (GET /api/v1/cubes/{sn}/rooms), a deleted room's too: its own, not those of a later room with its number; a uid the server does not know, or on a Cube's log that of another Cube's room, answers an empty page", schema: {type: string, example: "0b0c0d0e-1111-4222-8333-444455556666"}}
       responses:
         "200":
           description: Events as GET /api/v1/cubes/{sn}/log gives them, each Cube's with cube_serial
@@ -7448,6 +7904,7 @@ paths:
                     code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\"); absent for an event kept before the codes"}
                     params: {type: object, additionalProperties: true, description: "The error's params, by name"}
                     time: {type: string, format: date-time}
+                    set_by: {type: string, enum: [user, proxy, server, end, window, program, linked, device, unseen, other], description: "Who or what changed the setpoint of a state event of an RT or WT: a request of the API's (user, named in by), a client of the LAN proxy (proxy, summary.remote) or the server's own room check (server); for each of these three, summary.via says restore, placement, link, programme or preset where the change came that way; else a boost or holiday that ran out (end), a window contact (window), the week programme (program), another device's week programme passed on, the setpoint following it or set back by it (linked, summary.partner is that device's radio address), a change the server did not watch (unseen) or, by elimination, one at the device (device). Absent where no setpoint change is known. A scoped reader is told user only for itself and the users it made (by), and other for any other user, no user and a proxy, without by, command or summary"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -7659,7 +8116,7 @@ paths:
         the LAN
         proxy's, source proxy: proxy_connected, proxy_disconnected,
         proxy_refused, proxy_discarded, proxy_deleted, proxy_delete_refused,
-        proxy_pairing, proxy_warning. A state
+        proxy_pairing, proxy_warning, proxy_reset_refused. A state
         event after a device's first one has "changes": per changed value
         of state, {"from": …, "to": …} (null for a value the device did not
         have), and "reported" when the Cube gained or lost its state. A
@@ -7727,6 +8184,63 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/events:
+    get:
+      summary: Server-sent events of every Cube on one stream
+      x-capability: read
+      description: |
+        The events of GET /api/v1/cubes/{sn}/events of every Cube, of every
+        kind. Every event of a Cube and every resync names it in "cube_serial"
+        (a Cube whose serial is not learned yet has none, and gets no
+        resync); what
+        every Cube's stream carries a copy of (the server's own events,
+        notifications) comes once, without it. The id is a cursor over all
+        Cubes, which a client passes back as it is; a Cube that cannot be
+        resumed gets a resync of its own, then its devices' state. The
+        stream ends when a Cube is added or removed, or a Cube's serial is
+        learned. 404 cube_none without a Cube.
+      security:
+        - bearer: []
+        - ticket: []
+        - token: []
+        - {}
+      parameters:
+        - {name: ticket, in: query, description: Single-use ticket from POST /api/v1/events/ticket, schema: {type: string}}
+        - {name: last_event_id, in: query, description: "The last event id the client read, to resume after it; Last-Event-ID wins where both are given", schema: {type: string}}
+        - {$ref: "#/components/parameters/devicesView"}
+        - {name: Last-Event-ID, in: header, description: "The last event id the client read, as a browser's retry sends it", schema: {type: string}}
+        - {name: token, in: query, deprecated: true, description: "The API token itself; deprecated, it ends up in URLs and logs. Answered with the header Deprecation: @1793836800 (RFC 9745)", schema: {type: string}}
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/events/ticket:
+    post:
+      summary: A single-use ticket that opens the stream of all Cubes
+      x-capability: read
+      description: |
+        As the ticket of a Cube's stream, for one connection to
+        GET /api/v1/events within a minute; it opens no Cube's stream.
+      responses:
+        "200":
+          description: The ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket: {type: string}
+                  expires_at: {type: string, format: date-time}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/settings:
     get:
       summary: The server's settings
@@ -7762,6 +8276,7 @@ paths:
                 auth.password_reveal: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
                 proxy.enabled: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
                 auth.reset_settle_by_other: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
+                auth.user_names: {value: any, default: any, set: false, in_effect: any, applies: now}
                 announce: {value: auto, default: auto, set: false, in_effect: "off", applies: restart}
                 update.channel: {value: alpha, default: alpha, set: false, in_effect: alpha, applies: now}
                 update.auto: {value: "off", default: "off", set: false, in_effect: "off", applies: now}
@@ -7816,6 +8331,11 @@ paths:
         their ports and silences their discovery answers, on starts those of
         the Cubes whose own proxy_enabled is on; where -proxy fixes the
         listeners fixed_by says so and the value is only stored);
+        auth.user_names, any (the default), email or email_mx, which form a
+        new login name must have (UserCreate's name; checked where a name
+        is made: POST /api/v1/users, POST /api/v1/invitations, massimo user
+        add and rename, and a user a sign-in provider creates, never at a
+        sign-in; names that exist stay);
         auth.reset_settle_by_other, true or
         false, whether the finding of a reset of a second factor is settled
         by someone other than whoever made the reset, an owner excepted
@@ -7893,7 +8413,7 @@ paths:
       summary: The server, how it was installed, the computer it runs on and the caller's address
       x-capability: read
       description: |
-        What System settings → System Info shows. Beside the version, the
+        What ☰ → System info shows. Beside the version, the
         start and the certificate, which /healthz gives anyone, how the
         server was installed, the operating system, the host's name and the
         caller's address as the server sees it (the client a trusted proxy
@@ -7913,7 +8433,7 @@ paths:
       x-capability: read
       x-mode: self
       description: |
-        What System settings → System Info and the app's Server info show
+        What ☰ → System info and the app's Server info show
         under "Add to the Android app", and `massimo link` prints. The
         addresses are the server's own: nothing of the request is in the
         link (docs/api-v1.md, "GET /api/v1/app-link").
@@ -7945,7 +8465,9 @@ paths:
       summary: Ask the update helper to install the newest release, a backup of the server first
       x-capability: update
       description: |
-        Needs a configured API token even where the other routes are open.
+        A server without users refuses it (403) even where the other routes
+        are open; once there are users it needs the capability update. A
+        server without a store takes its API token.
         The server first takes a backup of itself to its local targets,
         pinned for 30 days, its id in the history's entry; without a key it
         goes on. Where it takes one, 202 comes at once with starting, and
@@ -8632,7 +9154,7 @@ paths:
       description: |
         The scopes (settings, users, integrations, units, cubes, cube:<serial>,
         apartments, history, all), each replaced whole in one transaction, a pinned
-        local backup taken first; opaque.key with users, the backup's
+        local backup taken first; identity.key (and opaque.key beside it) with users, the backup's
         node.key and node id with take_identity, the env file with env and
         the TLS files with tls, each file replaced kept beside as
         <name>.before-restore (but for the key of the server's own
@@ -9382,7 +9904,7 @@ paths:
         first owner made meanwhile stays, and refused for a backup without
         an enabled regular owner (409, code server_restore_no_owner), which would leave
         the box open or with nobody to sign in as its owner; no backup
-        taken first, since the box has nothing to keep; opaque.key with the users, the backup's node.key
+        taken first, since the box has nothing to keep; identity.key (and opaque.key beside it) with the users, the backup's node.key
         and node id with take_identity, the env file with env and the TLS
         files with tls, each file replaced kept beside as
         <name>.before-restore (but for the key of the server's own
@@ -9672,6 +10194,28 @@ components:
           schema: {type: string}
         text/yaml:
           schema: {type: string}
+    ConfigRun:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            description: changes, or of and action for a retry or an undo of the run held
+            properties:
+              of: {type: string, description: The id of the Cube's run, which is over}
+              action: {type: string, enum: [retry, undo]}
+              room_id: {type: integer, description: A retry of this room alone}
+              changes:
+                type: array
+                items:
+                  type: object
+                  required: [room_id, set]
+                  properties:
+                    room_id: {type: integer}
+                    rf_address: {type: string, description: Every radiator and wall thermostat of the room without it}
+                    set:
+                      type: object
+                      description: The fields of a device's configuration, program with the days to write, and locked
     Config:
       required: true
       content:
@@ -10026,7 +10570,7 @@ components:
       type: object
       required: [name]
       properties:
-        name: {type: string, description: "The login name: 1 to 64 of letters, digits, '.', '_', '-' and '@', case does not matter", example: anna}
+        name: {type: string, maxLength: 254, description: "The login name: 1 to 254 of letters a to z, digits, '.', '_', '-', '@', '+' and the apostrophe, starting with a letter or a digit, case does not matter (400 user_name_bad). Where the setting auth.user_names is email or email_mx, an e-mail address: ASCII, one @, a domain with a dot, an international domain in its punycode form (400 user_name_not_email); with email_mx the server looks up that domain, which the caller gives, in DNS: an MX, else an A or AAAA record (400 user_name_no_mail_domain for a null MX or neither; 503 user_name_lookup_unanswered with Retry-After where DNS does not answer within 3 s or too many lookups are asked)", example: anna}
         display_name: {type: string, maxLength: 64}
         role: {type: string, description: "A role's key; viewer when absent, owner for the first owner"}
         password: {type: string, minLength: 8, maxLength: 64, description: "8 to 64 characters, Unicode code points as sent, none of the commonest passwords, without the user's or the server's name. Absent for a user with keys only, and an empty one counts as absent; this or record for the first owner"}
@@ -10035,6 +10579,7 @@ components:
         disabled: {type: boolean}
         expires_at: {type: string, format: date-time, description: "Guests: disabled from then on"}
         one_time_code: {type: boolean, description: "In place of password and record: the user gets a one-time code, answered in setup_code, signs in with it (POST /api/v1/login/code) and then chooses a password"}
+        life: {type: integer, nullable: true, minimum: 3600, maximum: 2592000, description: "With one_time_code: how long the code is good for, in seconds; 604800 (7 days) when null or absent. The code ends with the account where that is sooner. Without one_time_code, 400"}
     UserChange:
       type: object
       properties:
@@ -10074,7 +10619,7 @@ components:
           description: >-
             The guest flag: a user of the role is always scoped, and the role
             holds only the capabilities of guest_capabilities in the roles
-            list (no configure); the built-in guest has it. Read only here
+            list (no configure); the built-in guest has it
         capabilities:
           type: array
           description: The role's set, sorted; every capability for owner
@@ -10112,6 +10657,7 @@ components:
         capabilities:
           type: array
           items: {type: string}
+        guest: {type: boolean, description: "Make it a guest role; false where left out"}
     RoleChange:
       type: object
       properties:
@@ -10120,6 +10666,7 @@ components:
           type: array
           description: Replaces the set
           items: {type: string}
+        guest: {type: boolean, description: "The guest flag; absent leaves it as it is"}
     CapabilitySecondFactor:
       type: object
       required: [required]
@@ -10202,12 +10749,101 @@ components:
         expires_at: {type: string, format: date-time, description: Five minutes from now}
     SecondPasswordStep:
       type: object
-      description: A sign-in by a one-time code in place of a password, waiting for a new password or new_code.
-      required: [second, pending, expires_at]
+      description: >-
+        A sign-in by a one-time code in place of a password, waiting for a new password, new_code or an account at
+        a provider.
+      required: [second, pending, expires_at, providers]
       properties:
         second: {type: string, enum: [password], description: A password is to be chosen}
         pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
-        expires_at: {type: string, format: date-time, description: Five minutes after the code}
+        expires_at: {type: string, format: date-time, description: "Five minutes after the code; eleven after the first start at a provider"}
+        providers:
+          type: array
+          description: The providers switched on, as GET /api/v1/login/providers lists them; may be empty
+          items: {$ref: "#/components/schemas/LoginProvider"}
+        user: {type: string, description: "The user's login name; in the answer to resume and in step of SecondStepAccount alone"}
+        invitation: {$ref: "#/components/schemas/SignInInvitation"}
+    SecondStepAccount:
+      type: object
+      description: The account a provider's sign-in came back with, held under the step until confirm with link.
+      required: [account, step]
+      properties:
+        account:
+          type: object
+          required: [provider, provider_name, email, name, username, subject, replaces]
+          properties:
+            provider: {type: string, description: "The provider's key"}
+            provider_name: {type: string}
+            email: {type: string, description: "As the provider says it; may be empty"}
+            name: {type: string, description: "As the provider says it; may be empty"}
+            username: {type: string, description: "The user name at the provider; may be empty"}
+            subject: {type: string, description: "The user id at the provider"}
+            replaces:
+              type: array
+              items: {$ref: "#/components/schemas/Identity"}
+              description: "The user's identities at the provider the link replaces"
+        step: {$ref: "#/components/schemas/SecondPasswordStep"}
+    SignInInvitation:
+      type: object
+      description: >-
+        Who invited the user that signs in, and where to. Only where its role carries the guest flag and its
+        maker still exists, and only the holder of the right code is answered it.
+      required: [by, apartments]
+      properties:
+        by: {type: string, description: "The maker's display name, else its login name", example: Olga}
+        apartments:
+          type: array
+          description: "The apartments of the user's current and coming stays, each once; may be empty"
+          items:
+            type: object
+            required: [key, name]
+            properties:
+              key: {type: string}
+              name: {type: string, description: As GET /api/v1/me/stays names it}
+    InvitationCreate:
+      type: object
+      additionalProperties: false
+      required: [name, apartments]
+      properties:
+        name: {type: string, description: "The login name, as in POST /api/v1/users", example: anna}
+        display_name: {type: string, maxLength: 64, description: For a new user alone}
+        role: {type: string, description: "A role with the guest flag that the caller may give; guest when absent. For a new user alone"}
+        life: {type: integer, nullable: true, minimum: 3600, maximum: 2592000, description: "How long the one-time code is good for, in seconds; 604800 (7 days) when null or absent. The code ends with the account where that is sooner"}
+        expires_at: {type: string, format: date-time, nullable: true, description: "The account's end, as in POST /api/v1/users; for a new user alone"}
+        apartments:
+          type: array
+          description: The stays to add, at least one and at most 50. One equal to a stay the user has already is that stay.
+          items:
+            type: object
+            additionalProperties: false
+            required: [key]
+            properties:
+              key: {type: string, description: "The apartment's key or uid"}
+              starts_local: {type: string, nullable: true, description: "As in StayWrite"}
+              ends_local: {type: string, nullable: true, description: "As in StayWrite"}
+    InvitationLinks:
+      type: object
+      description: >-
+        The links of an invitation. link and link_bare are absent where the server has no CA of its own or no
+        https address, direct and direct_bare where it has no address.
+      properties:
+        link: {type: string, description: "The app link with invite=<code> and user=<name>; absent without a code"}
+        link_bare: {type: string, description: "The app link with invite= empty (the code comes another way) and user=<name>; with user alone, and no invite, for a user that signs in already (state existing)"}
+        direct: {type: string, description: "The server's first address with #invite=<code>&user=<name>; absent without a code"}
+        direct_bare: {type: string, description: "The server's first address with #invite=&user=<name>, or #user=<name> for a user that signs in already (state existing)"}
+        direct_own_ca: {type: boolean, description: "That address has a certificate only the server's own CA signs, so a browser warns; absent without direct_bare"}
+        qr: {type: string, description: "link as a QR code, else direct, else the bare one of either, as a data: URL of a PNG"}
+    InvitationMade:
+      allOf:
+        - {$ref: "#/components/schemas/InvitationLinks"}
+        - type: object
+          required: [state, user, stays]
+          properties:
+            state: {type: string, enum: [made, renewed, existing], description: "made: a new user; renewed: a user that never signed in, with a new code; existing: a user that signs in already, given the stays alone"}
+            user: {$ref: "#/components/schemas/User"}
+            stays: {type: array, items: {$ref: "#/components/schemas/Stay"}, description: "The stays of the request, in its order"}
+            setup_code: {type: string, description: "The one-time code, shown once; absent for existing", example: abcde-fghij}
+            setup_code_expires_at: {type: string, format: date-time, description: "The code's end; absent for existing"}
     PasswordRegistered:
       type: object
       description: The answer to a registration request of a pending step; nothing is kept.
@@ -10235,7 +10871,9 @@ components:
             by: {type: string, description: "Who reset it; absent for the server's command line"}
     LoginSecond:
       type: object
-      description: "The pending step and one answer: code, skip, or after a code in place of the password new_code, request, record or password."
+      description: >-
+        The pending step and one answer: code, skip, or after a code in place of the password new_code, request,
+        record, password, provider, resume or confirm.
       required: [pending]
       properties:
         pending: {type: string}
@@ -10246,6 +10884,11 @@ components:
         record: {type: string, description: "At that step: the registration record, base64url, with ksf"}
         ksf: {type: string, description: The record's key stretching}
         password: {type: string, minLength: 8, maxLength: 64, description: "At that step: the password itself; 403 login_password_off where the password sign-in is off"}
+        provider: {type: string, description: "At that step: the key of a provider to sign in at, with redirect"}
+        redirect: {type: string, description: "With provider: the page's address, as in OIDCStart"}
+        resume: {type: boolean, description: "At that step: answer it again, with the user's name"}
+        confirm: {type: string, description: "At that step: the code of #invite-back=…; answers the account held"}
+        link: {type: boolean, description: "With confirm: link that account and end the step"}
         end_others: {type: boolean, description: "With the first code of a setup step: end the user's other sessions and API keys"}
     SecondFactor:
       type: object
@@ -10371,7 +11014,7 @@ components:
         issuer: {type: string, example: "https://cloud.example.com"}
         client_id: {type: string}
         has_secret: {type: boolean, description: The client secret is set; it is never answered}
-        secret_lost: {type: boolean, description: "The client secret is set and sealed, and the key of opaque.key does not open it: it is to be entered again"}
+        secret_lost: {type: boolean, description: "The client secret is set and sealed, and the key derived from identity.key does not open it: it is to be entered again"}
         scopes: {type: string, example: openid email profile}
         auto_create: {type: boolean, description: A sign-in without an identity creates the user}
         auto_role: {type: string, description: "The role of a user created so, viewer by default"}
@@ -10593,7 +11236,7 @@ components:
           example: "Home › Anna, as anna"
     User:
       type: object
-      required: [name, role, disabled, has_password, auth_version, second_factor, second_factor_required, provider_2fa, bound_by_maker, scoped, created_at, updated_at]
+      required: [name, role, guest_role, disabled, has_password, auth_version, second_factor, second_factor_required, provider_2fa, bound_by_maker, scoped, created_at, updated_at]
       properties:
         name: {type: string, description: "The login name, lower case; an integration's users' are <the integration's uuid>:, <uuid>:system and <uuid>:<its id there>"}
         display_name: {type: string}
@@ -10604,6 +11247,7 @@ components:
             "<the integration's name> › <its display name>", with ", as <login name>" where it is linked to a Massimo user
           example: "Home › Anna, as anna"
         role: {type: string, description: The role's key}
+        guest_role: {type: boolean, description: "The role carries the guest flag: the user is always scoped, and a holder of guests reaches it"}
         disabled: {type: boolean}
         has_password: {type: boolean, description: False for a user with keys only}
         email: {type: string, description: "The user's verified e-mail address, the one in effect. Only for the user itself and for a caller that may set it (may.email), and for no limited session; absent for none"}
@@ -10627,6 +11271,7 @@ components:
         updated_at: {type: string, format: date-time}
         last_login_at: {type: string, format: date-time}
         bound_by_maker: {type: boolean, description: "The user was made by a scoped user, whose scope bounds its own (P4); an unscoped holder of users clears it with PUT"}
+        name_refused: {type: boolean, description: "In the users routes' answers: true where the setting auth.user_names would refuse the name were it made now, by its form alone (nothing is looked up), so that a holder of users who may not read the settings sees it; absent where it would not, and for an integration's user and the bootstrap owner. The user signs in as before"}
         scoped: {type: boolean, description: "The user has held a stay and stays scoped where none remains (D56-A); an unscoped holder of users clears it with PUT"}
         may:
           type: object
@@ -10838,6 +11483,7 @@ components:
         password_until: {type: string, format: date-time, description: "Until when the caller's session is taken as having just entered a password, so that a change that gives access does not ask for it; absent for none, for a key and once the password is another"}
         code_until: {type: string, format: date-time, description: "Until when the caller's session turns its second factor off, or takes new recovery codes, without another code; absent for none and for a key"}
         first_password: {type: boolean, description: "The server has never had a password or an account at a sign-in provider: one's own first password is set unasked"}
+        maintenance_switch: {type: boolean, description: "The caller's session may switch the maintenance mode on (POST /api/v1/maintenance/on): an owner's own, on a server that has the switch, while the mode is off; absent where false"}
         setup_without_code: {type: boolean, description: "The user signs in only through a provider, was never given a one-time code, and may set a second factor up without one; absent where false"}
         token: {$ref: "#/components/schemas/Token"}
         failed_sign_ins:
@@ -10874,6 +11520,15 @@ components:
         scope_until: {type: string, format: date-time, nullable: true, description: "The next instant the scope may change by the clock, a stay's start or end (a maker's too, which may leave the scope as it is); an instant only, no apartment; null for none and where not scoped"}
         has_stays: {type: boolean, description: "The user holds a stay of any date, one in a removed apartment included; always false through an integration"}
         time_zone: {type: string, description: "The server's time zone (the setting server.time_zone, else the system's); a stay's dates are local times of its apartment's zone, which scope and /me/stays name. Absent outside users mode"}
+        guest_roles:
+          type: array
+          description: "For a holder of guests: the guest roles it may give a user, a disabled one left out, none as an empty list; absent for others, and from a sign-in's answer"
+          items:
+            type: object
+            properties:
+              key: {type: string}
+              name: {type: string, description: "The display name in the caller's language, else the key"}
+            required: [key, name]
         integration:
           type: object
           nullable: true
@@ -10951,7 +11606,7 @@ components:
               reset: {type: boolean, description: "The queue resets error flags before the command: the device's, the flagged members its room lines reach, the flagged devices its direct lines address"}
               lines: {type: array, items: {type: string}, description: "The command's lines as they go to the Cube, the wakeup and the queue's resets not included"}
         radiograms: {type: integer, description: "The s: lines"}
-        duty_cost_pct: {type: number, description: "About what they cost of the hourly radio budget, 1.25 % each"}
+        duty_cost_pct: {type: number, description: "About what they and the wakeups cost of the hourly radio budget, 1.25 % a radiogram and 3 % a wakeup: an estimate that errs high"}
         slots: {type: integer, description: "The memory slots they take, one each and a room radiogram one per member of the room"}
         held_slots: {type: integer, description: "Those held until the members' next wakeup, about ten minutes, a room radiogram's but its addressee's"}
         resets: {type: integer, description: "The r: lines, those the queue sends before each command included; free"}
@@ -11044,7 +11699,7 @@ components:
           description: Differences a restore cannot write, such as devices that have to be paired again
           items: {type: string}
         radio_commands: {type: integer, description: Radiograms of all steps}
-        duty_cost_pct: {type: number, description: "About what the radio commands will cost of the hourly radio budget, 1.25 % each"}
+        duty_cost_pct: {type: number, description: "About what the radio commands and their wakeups will cost of the hourly radio budget, 1.25 % a radiogram and 3 % a wakeup: an estimate that errs high"}
         budget: {$ref: "#/components/schemas/Budget"}
     RestoreState:
       type: object
@@ -11191,7 +11846,7 @@ components:
         common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is refused, as /healthz has it; System info warns where it is false."}
         password_slots: {type: integer, description: "How many password checks the server runs at once: one for each processor it uses (cpus), four at the most. 0 on a server without a store, which checks no password.", example: 4}
         password_queue: {type: integer, description: "How many callers beyond password_slots may wait for a password check; the next is refused with the code password_busy (503). 0 on a server without a store.", example: 8}
-        fips_only: {type: boolean, description: "true where the server runs in Go's strict FIPS 140-3 mode (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1 is used all the same, for the codes of authenticator apps and to look new passwords up in the list of common ones (README, SHA-1 under fips140=only).", example: true}
+        fips_only: {type: boolean, description: "true where the server runs in Go's strict FIPS 140-3 mode (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1 is used all the same, for the codes of authenticator apps and to look new passwords up in the list of common ones (docs/admin/server.md, SHA-1 under fips140=only).", example: true}
         started_at: {type: string, format: date-time, description: When the server process started.}
         tls: {$ref: "#/components/schemas/CertStatus"}
         ca:
@@ -11490,6 +12145,7 @@ components:
       properties:
         duty_cycle_pct: {type: integer, description: Share of the hourly radio budget already used}
         free_memory_slots: {type: integer, description: Free slots for unacknowledged radiograms (about 50)}
+        max_memory_slots: {type: integer, description: "The most free memory slots this Cube has reported, at least 50: its capacity as far as it is known; absent until it has reported"}
         updated_at: {type: string, format: date-time}
     FoundCube:
       type: object
@@ -11696,7 +12352,7 @@ components:
         in_effect: {type: string, description: What this run uses; a serve flag wins for one run}
         applies: {type: string, enum: [now, restart]}
         read_only: {type: boolean}
-        fixed_by: {type: string, description: "What decides this run's value instead of the setting: -announce or MASSIMO_ANNOUNCE (announce), -poll, -refresh, -discover-interval or -stale-after (the intervals); -proxy (proxy.enabled)"}
+        fixed_by: {type: string, description: "What decides this run's value instead of the setting: -announce, MASSIMO_ANNOUNCE or 'the app' that carries the server (announce), -poll, -refresh, -discover-interval or -stale-after (the intervals); -proxy (proxy.enabled)"}
     FileDifference:
       type: object
       required: [field, variable, file, store]
@@ -12020,6 +12676,7 @@ components:
         unlisted: {type: boolean, description: Paired but not assigned to a room}
         reported: {type: boolean, description: The Cube holds state for the device (it transmitted since the Cube restarted)}
         state: {$ref: "#/components/schemas/State"}
+        mode_before_boost: {type: string, enum: [auto, manual, vacation], description: "Read-only. A radiator or wall thermostat in a boost: the mode it had when the boost began. A device out of date right before the boost counts with its last report's mode. Present only where state.mode is boost and the server saw the boost begin; absent for a boost it saw first at a connect or after a held connection resumed, or with no state right before it, and for a virtual wall thermostat"}
         out_of_date: {type: boolean, description: "The Cube marks the device's entry out of date, as after some minutes of silence: reported is false and state absent, last_known holds its last report. Present when true"}
         last_known: {$ref: "#/components/schemas/State"}
         received:
@@ -12135,6 +12792,103 @@ components:
         error: {type: string, description: "Why the device's settings were not sent"}
         code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\")"}
         params: {type: object, additionalProperties: true, description: "The error's params, by name"}
+    ConfigPlan:
+      type: object
+      required: [plan, cost_pct, duty_cycle_pct, ceiling_pct, rooms_now, backup, rooms, equal]
+      properties:
+        plan: {type: string}
+        cost_pct: {type: integer}
+        duty_cycle_pct: {type: integer}
+        ceiling_pct: {type: integer}
+        rooms_now: {type: integer}
+        backup: {type: boolean}
+        rooms:
+          type: array
+          items:
+            type: object
+            required: [room_id, wakeups, radiograms, cost_pct, warnings, devices]
+            properties:
+              room_id: {type: integer}
+              wakeups: {type: integer}
+              radiograms: {type: integer}
+              cost_pct: {type: integer}
+              warnings: {type: array, items: {type: string, enum: [silent]}}
+              devices:
+                type: array
+                items:
+                  type: object
+                  required: [rf_address, changes]
+                  properties:
+                    rf_address: {type: string}
+                    changes:
+                      type: array
+                      items:
+                        type: object
+                        required: [field, old, new]
+                        properties:
+                          field: {type: string}
+                          old: {description: "The value written; null where the Cube does not say"}
+                          new: {}
+        equal:
+          type: array
+          items:
+            type: object
+            required: [rf_address, field]
+            properties:
+              rf_address: {type: string}
+              field: {type: string}
+        changed:
+          type: array
+          description: What a retry or an undo leaves alone, something else having changed it
+          items:
+            type: object
+            required: [rf_address, field]
+            properties:
+              rf_address: {type: string}
+              field: {type: string}
+    ConfigRun:
+      type: object
+      required: [state]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [send, undo]}
+        state: {type: string, enum: [none, running, waiting, done, aborted, interrupted]}
+        why: {type: string, enum: [cube, budget, queue, reading, silent, restart, update, store, idle, stopped, away, starter]}
+        by: {type: string}
+        started: {type: string, format: date-time}
+        ceiling_pct: {type: integer}
+        budget: {$ref: "#/components/schemas/Budget"}
+        rooms:
+          type: array
+          items:
+            type: object
+            required: [room_id, state, devices]
+            properties:
+              room_id: {type: integer}
+              state: {$ref: "#/components/schemas/RunState"}
+              why: {type: string}
+              devices:
+                type: array
+                items:
+                  type: object
+                  required: [rf_address, state, changes]
+                  properties:
+                    rf_address: {type: string}
+                    state: {$ref: "#/components/schemas/RunState"}
+                    why: {type: string}
+                    changes:
+                      type: array
+                      items:
+                        type: object
+                        required: [field, old, new, state]
+                        properties:
+                          field: {type: string}
+                          old: {}
+                          new: {}
+                          state: {$ref: "#/components/schemas/RunState"}
+    RunState:
+      type: string
+      enum: [waiting, sending, sent, confirmed, unconfirmed, partial, failed, skipped, unsent, unknown]
     RoomConfig:
       type: object
       properties:
@@ -12163,6 +12917,78 @@ components:
               name: {type: string}
               temp_offset: {type: number}
               display_actual: {type: boolean}
+    ConfigOverview:
+      type: object
+      required: [budget, rooms]
+      properties:
+        budget: {$ref: "#/components/schemas/Budget"}
+        rooms:
+          type: array
+          items: {$ref: "#/components/schemas/OverviewRoom"}
+    OverviewRoom:
+      type: object
+      required: [id, name, devices]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        program_etag: {type: string, description: "The tag to send as If-Match with a write of the room's programme; absent for a room without a thermostat"}
+        value: {$ref: "#/components/schemas/OverviewValue"}
+        devices:
+          type: array
+          description: "The room's thermostats, radiator thermostats first"
+          items: {$ref: "#/components/schemas/OverviewDevice"}
+    OverviewValue:
+      type: object
+      description: "A room's value: the fields of GET …/rooms/{id}/config and the days of …/program, over the values written; absent for a room without a thermostat. A room without a radiator thermostat has no window_open_minutes, decalc_day, decalc_hour, max_valve_pct or valve_offset_pct"
+      required: [comfort_temp, eco_temp, max_setpoint, min_setpoint, window_open_temp, boost_minutes, boost_valve_pct, program]
+      properties:
+        source: {type: string}
+        comfort_temp: {type: number}
+        eco_temp: {type: number}
+        max_setpoint: {type: number}
+        min_setpoint: {type: number}
+        window_open_temp: {type: number}
+        window_open_minutes: {type: integer}
+        boost_minutes: {type: integer}
+        boost_valve_pct: {type: integer}
+        decalc_day: {type: string}
+        decalc_hour: {type: integer}
+        max_valve_pct: {type: integer}
+        valve_offset_pct: {type: integer}
+        program: {$ref: "#/components/schemas/WeekProgram"}
+    OverviewDevice:
+      type: object
+      required: [rf_address, name, type, silent, out_of_date, config, program, pending, unconfirmed]
+      properties:
+        rf_address: {type: string}
+        name: {type: string}
+        type: {$ref: "#/components/schemas/DeviceType"}
+        silent: {type: boolean, description: "The Cube holds no valid state for it: not reported since its restart, or out of date"}
+        out_of_date: {type: boolean, description: "The Cube has not heard it for some minutes; silent is then true too"}
+        config: {$ref: "#/components/schemas/OverviewConfig"}
+        program: {$ref: "#/components/schemas/WeekProgram"}
+        pending: {type: array, items: {type: string}, description: "Fields of config and program.<day> on their way, whose new value is shown"}
+        unconfirmed: {type: array, items: {type: string}, description: "Fields past their write's deadline, shown as the device has them"}
+    OverviewConfig:
+      type: object
+      description: "A thermostat's own settings, those on their way counted; a wall thermostat has no window_open_minutes, decalc_day, decalc_hour, max_valve_pct or valve_offset_pct"
+      required: [comfort_temp, eco_temp, max_setpoint, min_setpoint, temp_offset, window_open_temp, boost_minutes, boost_valve_pct]
+      properties:
+        comfort_temp: {type: number}
+        eco_temp: {type: number}
+        max_setpoint: {type: number}
+        min_setpoint: {type: number}
+        temp_offset: {type: number}
+        window_open_temp: {type: number}
+        window_open_minutes: {type: integer}
+        boost_minutes: {type: integer}
+        boost_valve_pct: {type: integer}
+        decalc_day: {type: string}
+        decalc_hour: {type: integer}
+        max_valve_pct: {type: integer}
+        valve_offset_pct: {type: integer}
+        display_actual: {type: boolean, description: "A wall thermostat's; absent without a valid state and no write bringing one"}
+        locked: {type: boolean, description: "The key lock; absent without a valid state and no write bringing one"}
     SwitchPoint:
       type: object
       properties:
@@ -12217,6 +13043,14 @@ components:
         type: {$ref: "#/components/schemas/DeviceType"}
         rf_address: {type: string}
         serial: {type: string}
+    ResetWindow:
+      type: object
+      required: [open]
+      properties:
+        open: {type: boolean}
+        seconds: {type: integer, description: "Left, where open"}
+        until: {type: string, format: date-time, description: Where open}
+        sending: {type: boolean, description: An a is on its way to the Cube}
     PairingState:
       type: object
       required: [active, until, paired]
@@ -12291,6 +13125,9 @@ components:
             etag: {type: string, description: "The tag over every thermostat of the room's programme, as If-Match takes it"}
             pending: {type: boolean, description: A programme written and not yet in the devices' configurations}
             program_consistent: {type: boolean, description: False while the room's thermostats have different programmes}
+            next_switch: {type: string, example: "2026-12-24 17:00", description: "Read-only. A room's programme alone, a virtual wall thermostat's among them: when its temperature next changes, a time of the Cube's clock, looking a week ahead. Omitted where the Cube's time is unknown or the programme never changes"}
+            cube_now: {type: string, example: "2026-12-24 16:12:40", description: "Read-only. A room's programme alone, as next_switch: the Cube's clock as the answer was made, from its greeting, which gives it to the minute, so up to a minute behind the Cube's own; next_switch and a holiday's end are told against it, whatever the client's clock and time zone. Omitted where unknown"}
+            differing_days: {type: array, items: {type: string}, description: "Read only. A room's alone: the days on which the thermostats the Cube holds a valid state for, by their C lines, have different programmes, a written one counted as written; empty where none differ"}
     DeviceDetail:
       allOf:
         - {$ref: "#/components/schemas/Device"}
@@ -12591,6 +13428,12 @@ components:
           description: Present where the restore switched mail off
           properties:
             waiting: {type: integer, description: Mails that wait for mail to be switched on again}
+        invalidated:
+          type: object
+          description: 'What of the backup stays out since it was removed for everybody after the backup was made (docs/store.md, "A backup older than an invalidation"); absent for nothing'
+          properties:
+            passwords: {type: string, format: date-time, description: 'When every password was removed: none comes back from this backup, a password set here since stays'}
+            keys: {type: string, format: date-time, description: 'When every API key was ended: none comes back from this backup'}
         cubes:
           type: array
           items: {$ref: "#/components/schemas/ServerRestoreCube"}

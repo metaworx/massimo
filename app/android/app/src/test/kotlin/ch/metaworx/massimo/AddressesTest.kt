@@ -28,6 +28,18 @@ class AddressesTest {
     // took), or only once pick has decided, which shows that pick did not
     // wait for it, on a loaded host too.
 
+    // Where the server on this phone is opened: plain HTTP at the phone itself, at the add-on's port, which the app opens only
+    // where the add-on says it runs there.
+    @Test
+    fun theServerOnThisPhoneIsPlainHttpAtItsPort() {
+        for (url in listOf("http://127.0.0.1:8099/", "http://localhost:8099/", "http://[::1]:8099/", "HTTP://127.0.0.1:8099/x")) {
+            assertTrue(url, Addresses.phoneServer(url))
+        }
+        for (url in listOf("https://127.0.0.1:8099/", "http://127.0.0.1:8100/", "http://127.0.0.1/", "http://192.168.1.5:8099/", "http://box:8099/", "not a url", "")) {
+            assertFalse(url, Addresses.phoneServer(url))
+        }
+    }
+
     @Test
     fun theFirstThatIsTheServer() {
         assertEquals(lan, Addresses.answering(s, listOf(ok(lan), ok(remote))))

@@ -136,6 +136,8 @@ export interface TrustView {
 export interface LinkView {
   name: string;
   addresses: string[];
+  /** The login name an invitation's link is for; absent for any other link. */
+  user?: string;
 }
 
 /** What the move sheet draws: its title, none for a question that is its text alone, its text and its two buttons' words. */
@@ -144,7 +146,7 @@ export interface MoveView {
   text: string;
   yes: string;
   no: string;
-  /** The button that goes on goes against advice: amber (docs/ui.md, "A question shows what it is"). */
+  /** The button that goes on goes against advice: amber (docs/ui.md, "Questions before an action"). */
   warn?: boolean;
 }
 
@@ -308,7 +310,7 @@ function LinkSheet() {
       <ul id="link-addresses" class="mono small link-addresses">
         {v.addresses.map((a, i) => <li key={i}>{a}</li>)}
       </ul>
-      <p id="link-text">{t("connect.link.text")}</p>
+      <p id="link-text">{v.user ? t("connect.invite.text", { user: v.user }) : t("connect.link.text")}</p>
       <div class="actions">
         <button type="button" id="link-cancel" ref={cancel} onClick={() => link.close(false)}>{t("action.cancel")}</button>
         <button type="button" id="link-add" class="primary" onClick={() => link.close(true)}>{t("connect.link.add")}</button>

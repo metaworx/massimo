@@ -62,7 +62,7 @@ var (
 	// ErrFactorLost is a factor whose sealed key does not open: opaque.key
 	// lost, or another store's. Its codes cannot be judged; the factor is
 	// to be reset (DropFactor).
-	ErrFactorLost = errors.New("store: the second factor's key does not open with this opaque.key")
+	ErrFactorLost = errors.New("store: the second factor's key does not open with this identity.key")
 )
 
 // Factor is a user's second factor.

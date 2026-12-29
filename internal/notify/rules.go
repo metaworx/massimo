@@ -168,9 +168,9 @@ func (e *engine) state(ev Event, st State) {
 		e.delay("window|"+key, p.after(KindWindowOpen), n)
 	}
 
-	// Each flag's start is told (D202-A), the communication error's and
-	// the link error's, a second flag set while the first stays set as
-	// well; the notification names the flags set then (D180-B): the
+	// Each flag's start is told (RadioHealth.D202-A), the communication error's
+	// and the link error's, a second flag set while the first stays set as
+	// well; the notification names the flags set then (RadioHealth.D180-B): the
 	// communication error, with the radiogram that failed where the
 	// device gives it, the link error, or both.
 	var started []string
@@ -271,7 +271,7 @@ func (e *engine) send(n Notification) bool {
 // started, unless each of them was told for the same device within
 // coalesce: the half hour runs per flag, so that one flag flickering is
 // one notification per half hour, and the other flag's start is told
-// while it runs (D202-A). It reports whether it did.
+// while it runs (RadioHealth.D202-A). It reports whether it did.
 func (e *engine) sendFlags(n Notification, started []string) bool {
 	keys := make([]string, len(started))
 	for i, f := range started {

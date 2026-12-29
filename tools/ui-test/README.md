@@ -436,6 +436,9 @@ hence `failed_checks_forgotten`.
   and the device list shows the stale badge and the values' ages,
   with the type, the radio address, the exact times
   and the server's start time in expert mode;
+  at 320 to 390 px, with a wide font's letters too,
+  the longest values of an RT, a WT and the virtual WT stay in their row,
+  Set and Actual under the others at 320 px;
   a state event while a device's name is typed in the configuration keeps every key,
   and the tile is the one it was, also once the focus has left;
   a switch point's time typed part by part keeps the focus,
@@ -1209,6 +1212,13 @@ hence `failed_checks_forgotten`.
   the only one the sign-in left at the server (AP MobileApp, F36),
   and a write so held, by `api()` and by `apiRaw`, fails as not sent,
   no card opening.
+- `test_maintenance.py`, the maintenance mode (AP IncidentTools, Block 3):
+  switched on by `massimo maintenance on` (`helpers.maintenance`),
+  the card takes the sign-in's place and the session is kept,
+  a wrong key is refused, the key enters under the banner,
+  Switch off brings the kept session's page back,
+  a signed-out page gets its sign-in card back by itself,
+  and the connect page lists the server as in maintenance.
 - `test_first_owner.py`, the first owner in the sign-in card (AP FirstOwner),
   `/api/v1/me` stubbed as an open server:
   the card opens at the page's start with the first owner's form,
@@ -1381,7 +1391,7 @@ hence `failed_checks_forgotten`.
   Import reads it back with a missing token filled from the default
   and an unknown one dropped,
   and a file that is not a scheme shows a message.
-- `test_update.py`, System settings → Software:
+- `test_update.py`, ☰ → Maintenance → Software update:
   both buttons are greyed while the update helper installs (a stubbed
   `GET /api/v1/update`) and come back when it is done;
   Update asks in the page with the version,
@@ -1724,8 +1734,10 @@ Node is not needed.
   its plain routes (`.route(`, not `safe_route`),
   its own definitions of a name `helpers.py` defines, its page scripts'
   writes of the page's `state`, its fills followed by a change event of
-  its own (not `commit_field`), its deadlines of its own on the host's clock
-  and the users and Cubes it removes in a `finally` (not `after_pages`),
+  its own (not `commit_field`), its deadlines of its own on the host's clock,
+  the users and Cubes it removes in a `finally` (not `after_pages`)
+  and the boxes of two elements it reads apart (two `bounding_box()` reads
+  of different expressions whose results are used together, not `boxes()`),
   and per file of the suite its literal timeouts of 1000 ms or more,
   against the lists in `idioms/`,
   which may only fall: a new one fails it, and so does one taken out,
@@ -1763,7 +1775,10 @@ Node is not needed.
   section 1, "The scale").
 - A check that compares where elements are reads their boxes at one moment,
   with `boxes(page, …)` of `helpers.py`, not with a `bounding_box()` each:
-  the page may draw between two calls (`docs/ui-testing.md`, section 1).
+  the page may draw between two calls (`docs/ui-testing.md`, section 1);
+  where the layout may still be moving,
+  inside `settled(page, lambda: boxes(page, …), ok)`.
+  The idioms guard fails two separate reads whose results are used together.
 - A check of what a request carried waits for the request itself
   (`wait_held` on the route's list, or on `sent_requests` for the page's own),
   not for what the page draws before it sends it.

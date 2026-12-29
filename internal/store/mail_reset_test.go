@@ -228,7 +228,7 @@ func TestRestoreNeverTurnsResetOn(t *testing.T) {
 			set(t, b.s, c.backup, "heater")
 			dir := backupDir(t, b.s)
 			set(t, b.s, c.box, "viewer")
-			restoreScopes(t, b.s, dir, false, ScopeSettings)
+			restoreMail(t, b.s, dir, false, ScopeSettings)
 			m := read(t, b.s)
 			if m.Reset != c.want || !slices.Equal(m.ResetExcluded, []string{"heater", "viewer"}) {
 				t.Errorf("reset %v, left out %v", m.Reset, m.ResetExcluded)
@@ -242,7 +242,7 @@ func TestRestoreNeverTurnsResetOn(t *testing.T) {
 		if err := queueReset(b.s, bob, "link", b.s.Now(), true); err != nil {
 			t.Fatal(err)
 		}
-		restoreScopes(t, b.s, dir, false, ScopeSettings)
+		restoreMail(t, b.s, dir, false, ScopeSettings)
 		if states, links := resetRows(t, b.s); !slices.Equal(states, []string{MailCancelled}) || links != 0 {
 			t.Errorf("mails %v, %d links", states, links)
 		}
@@ -259,7 +259,7 @@ func TestRestoreNeverTurnsResetOn(t *testing.T) {
 		if err := queueReset(b.s, bob, "link", b.s.Now(), true); err != nil {
 			t.Fatal(err)
 		}
-		restoreScopes(t, b.s, dir, false, ScopeUsers)
+		restoreMail(t, b.s, dir, false, ScopeUsers)
 		if states, links := resetRows(t, b.s); !slices.Equal(states, []string{MailCancelled}) || links != 0 {
 			t.Errorf("mails %v, %d links", states, links)
 		}
@@ -272,7 +272,7 @@ func TestRestoreNeverTurnsResetOn(t *testing.T) {
 		if err := queueReset(b.s, bob, "link", b.s.Now(), true); err != nil {
 			t.Fatal(err)
 		}
-		restoreScopes(t, b.s, dir, false, ScopeIntegrations)
+		restoreMail(t, b.s, dir, false, ScopeIntegrations)
 		if states, links := resetRows(t, b.s); !slices.Equal(states, []string{MailCancelled}) || links != 0 {
 			t.Errorf("mails %v, %d links", states, links)
 		}
@@ -295,7 +295,7 @@ func TestRestoreKeepsTheAddressesAge(t *testing.T) {
 	}
 	want := read()
 	dir := backupDir(t, b.s)
-	restoreScopes(t, b.s, dir, false, ScopeUsers)
+	restoreMail(t, b.s, dir, false, ScopeUsers)
 	if got := read(); want.Verified() == "" || got.Verified() != want.Verified() || !got.SettledAt().Equal(want.SettledAt()) {
 		t.Errorf("restored %+v, was %+v", got, want)
 	}
@@ -339,7 +339,7 @@ func TestResetExcludedRoles(t *testing.T) {
 	if got := read(); !slices.Equal(got, []string{"viewer"}) {
 		t.Errorf("after the role's removal: %v", got)
 	}
-	restoreScopes(t, b.s, dir, false, ScopeSettings)
+	restoreMail(t, b.s, dir, false, ScopeSettings)
 	if got := read(); !slices.Equal(got, []string{"viewer"}) {
 		t.Errorf("after the restore: %v", got)
 	}

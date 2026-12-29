@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/store"
@@ -145,9 +146,23 @@ func TestEventMessages(t *testing.T) {
 		{event{Kind: "login_failed"}, "login failed"},
 		{event{Kind: "login_pending"}, "login pending"},
 		{event{Kind: "restart", Error: "no"}, "restart not started"},
+		{event{Kind: "proxy_refused", Summary: map[string]any{"why": "connections"}}, "proxy: too many connections from the address, refusing client"},
+		{event{Kind: "proxy_refused", Summary: map[string]any{"why": "cube not connected"}}, "proxy: cube not connected, refusing client"},
+		{event{Kind: "proxy_discarded", Summary: map[string]any{"why": "rate"}}, "proxy: too many radio commands a minute, answering client with a discard"},
+		{event{Kind: "proxy_discarded", Summary: map[string]any{"duty_pct": 80}}, "proxy: duty cycle exhausted, answering client with a discard"},
 	} {
 		if got := eventMessage(c.ev); got != c.want {
 			t.Errorf("%s: %q, want %q", c.ev.Kind, got, c.want)
 		}
 	}
+}
+
+// A level nobody knows, which the event is kept with as info, is said.
+func TestUnknownEventLevelIsSaid(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withLog(slog.LevelInfo), quiet())
+	m := r.log.Mark()
+	r.rt.emit(event{Kind: "backup", Level: "loud", Time: time.Now()})
+	r.log.Await(t, m, "the line of the unknown level",
+		testkit.MsgAt(slog.LevelError, "log: an event of an unknown level, kept as info", "level", "loud"))
 }

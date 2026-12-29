@@ -60,8 +60,7 @@ func ofKind(k string) func(Event) bool {
 
 // greetedClient dials the proxy listening on ln, reads its greeting
 // through L, and waits until p holds the client among its connected
-// ones, which it adds once the greeting is written: a client closed
-// with them (watchLost) is one of them by then.
+// ones: a client closed with them (watchLost) is one of them by then.
 func greetedClient(t *testing.T, p *Proxy, ln net.Listener) (net.Conn, *cube.Reader) {
 	t.Helper()
 	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
@@ -1146,48 +1145,223 @@ func TestProxyDeleteOfSeveralDevices(t *testing.T) {
 	}
 }
 
-// A client accepted just before the stop, held after its greeting and
-// before it is added to the connected ones, is cut at the stop all the
-// same: the stop closes the clients it holds, and one that joins them
-// later finds the proxy stopped and goes. Without that, the proxy keeps
-// serving a client after the switch says off.
-func TestProxyStopCutsAClientHeldBeforeItsRegistration(t *testing.T) {
-	_, p, _, _ := setup(t)
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	held, release := make(chan struct{}), make(chan struct{})
-	releaseHold := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseHold)
-	p.beforeRegister = func() {
-		close(held)
-		<-release
+// BeforeWrite is called for a client's radio write that is queued, and
+// the function it returns once, after OnWrite, however the write ends: a
+// count of writes under way is empty again. A write answered without the
+// Cube is not counted.
+func TestProxyBeforeWriteEndsWithEveryWrite(t *testing.T) {
+	line := cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 21, cube.ModeManual, cube.Until{})
+	m, err := cube.ParseLine(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
 	}
-	ln := testkit.Listen(t)
-	done := make(chan error, 1)
-	go func() { done <- p.ServeTCP(ctx, ln) }()
+	for name, c := range map[string]struct {
+		fake  func(fc *fakecube.Server)
+		setup func(p *Proxy, fc *fakecube.Server, ctx context.Context) context.Context // the write's context
+		calls string
+		bare  bool // BeforeWrite returns no function
+	}{
+		"nothing to call at the end": {bare: true, calls: "before write"},
+		"taken":                      {calls: "before write done"},
+		"discarded":                  {fake: func(fc *fakecube.Server) { fc.Discard = true }, calls: "before done"},
+		"the Cube away": {setup: func(p *Proxy, fc *fakecube.Server, ctx context.Context) context.Context {
+			fc.Pause()
+			p.opts.ReplyTimeout = 100 * time.Millisecond
+			return ctx
+		}, calls: "before done"},
+		"a queue that runs nothing": {setup: func(p *Proxy, _ *fakecube.Server, ctx context.Context) context.Context {
+			p.opts.Queue = engine.NewQueue(p.opts.Client, engine.Options{})
+			p.opts.ReplyTimeout = 100 * time.Millisecond
+			return ctx
+		}, calls: "before done"},
+		"a cancelled context": {setup: func(_ *Proxy, _ *fakecube.Server, ctx context.Context) context.Context {
+			ctx, cancel := context.WithCancel(ctx)
+			cancel()
+			return ctx
+		}, calls: "before done"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fc, p, _, ctx := setupWith(t, c.fake)
+			var calls []string // passthrough calls them all on this goroutine
+			p.opts.BeforeWrite = func(cube.RadioCommand) func() {
+				calls = append(calls, "before")
+				if c.bare {
+					return nil
+				}
+				return func() { calls = append(calls, "done") }
+			}
+			p.opts.OnWrite = func(cube.RadioCommand) { calls = append(calls, "write") }
+			if c.setup != nil {
+				ctx = c.setup(p, fc, ctx)
+			}
+			p.passthrough(ctx, m, "test")
+			if got := strings.Join(calls, " "); got != c.calls {
+				t.Fatalf("called %q, want %q", got, c.calls)
+			}
+		})
+	}
+}
 
+// A client that goes while its write waits in the queue changes nothing:
+// the write runs in the listener's context, is followed up as taken, and
+// its end is called.
+func TestProxyBeforeWriteEndsForAClientGone(t *testing.T) {
+	fc, p, _, ctx := setup(t)
+	lines := cubewatch.Lines(fc)
+	var calls []string // on the client's goroutine, read after ended
+	ended := make(chan struct{})
+	p.opts.BeforeWrite = func(cube.RadioCommand) func() {
+		calls = append(calls, "before")
+		return func() {
+			calls = append(calls, "done")
+			close(ended)
+		}
+	}
+	p.opts.OnWrite = func(cube.RadioCommand) { calls = append(calls, "write") }
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go p.ServeTCP(ctx, ln)
+	conn, _ := greetedClient(t, p, ln)
+	release := make(chan struct{})
+	free := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(free)
+	p.opts.Queue.Enqueue(engine.Command{Priority: engine.PriorityHigh, Wanted: func() bool {
+		<-release
+		return false
+	}})
+	line := cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 21, cube.ModeManual, cube.Until{})
+	if _, err := conn.Write([]byte(strings.TrimSpace(line) + "\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Eventually(t, "the client's write in the queue", func() bool {
+		return p.opts.Queue.Pending(func(c engine.Command) bool { return c.Passthrough })
+	})
+	conn.Close()
+	free()
+	testkit.Eventually(t, "the write's end", func() bool {
+		select {
+		case <-ended:
+			return true
+		default:
+			return false
+		}
+	})
+	if got := strings.Join(calls, " "); got != "before write done" {
+		t.Fatalf("called %q", got)
+	}
+	if got := cubewatch.Strings(lines.Since(0, cubewatch.Type('s'))); len(got) != 1 {
+		t.Fatalf("the Cube received %v", got)
+	}
+}
+
+// A client accepted as the listener stops is not greeted, the Cube being
+// connected all the same.
+func TestProxyGreetsNoClientOfAStoppedListener(t *testing.T) {
+	_, p, _, ctx := setup(t)
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	client, served := net.Pipe()
+	t.Cleanup(func() { client.Close() })
+	go p.serve(stopped, served)
+	client.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
+	closedByProxy(t, cube.NewReader(client), "a client accepted at the stop")
+}
+
+// A client's line that waits behind the greeting as the listener stops
+// does not reach the Cube.
+func TestProxyStopWhileGreetingPassesNothingOn(t *testing.T) {
+	fc, p, _, ctx := setup(t)
+	lines := cubewatch.Lines(fc)
+	evs := proxyEvents(p)
+	var greeting testkit.Gate
+	release := greeting.Hold()
+	t.Cleanup(release)
+	p.opts.HiddenList = func() []cube.RFAddress { greeting.Pass(); return nil }
+	lctx, stop := context.WithCancel(ctx)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go p.ServeTCP(lctx, ln)
 	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
 	conn.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
-	r := cube.NewReader(conn)
-	for readLine(t, r).Type != 'L' {
+	line := cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 21, cube.ModeManual, cube.Until{})
+	if _, err := conn.Write([]byte(strings.TrimSpace(line) + "\r\n")); err != nil {
+		t.Fatal(err)
 	}
-	select {
-	case <-held:
-	case <-time.After(testkit.Scale(testkit.Wait)):
-		t.Fatal("the client was not held before its registration")
-	}
+	greeting.Held(t, "the client in its greeting")
 	stop()
-	select {
-	case <-done:
-	case <-time.After(testkit.Scale(testkit.Wait)):
-		t.Fatal("ServeTCP did not return at the stop")
+	release()
+	r := cube.NewReader(conn)
+	for {
+		_, err := r.Read()
+		if err == nil {
+			continue
+		}
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			t.Fatal("the client was not closed")
+		}
+		break
 	}
-	// ServeTCP returns once the stop's close of the held clients is over:
-	// the client is not among them, so only its own registration can cut it.
-	releaseHold()
-	closedByProxy(t, r, "the client held at the stop")
+	evs.Await(t, 0, "the client gone", ofKind(EventDisconnected))
+	lines.HasNot(t, 0, "a command at the Cube", cubewatch.Type('s', 'n'))
+}
+
+// Of the lines a client sent at once, the one under way as the listener
+// stops is the last: it is waited for and followed up with the Cube's
+// answer, and no other reaches the Cube.
+func TestProxyStopPassesNoFurtherLineOn(t *testing.T) {
+	fc, p, _, ctx := setup(t)
+	lines := cubewatch.Lines(fc)
+	var answer testkit.Gate
+	release := answer.Hold()
+	t.Cleanup(release)
+	fc.OnReceive(func(m cube.Message) {
+		if m.Type == 's' {
+			answer.Pass()
+		}
+	})
+	evs := proxyEvents(p)
+	results := testkit.NewWatch[engine.Result](nil)
+	p.opts.Command = func(string, cube.Message, cube.RFAddress) (string, any, func(engine.Result)) {
+		return "", nil, func(res engine.Result) { results.Add(res) }
+	}
+	written := testkit.NewWatch[cube.RadioCommand](nil)
+	p.opts.OnWrite = func(c cube.RadioCommand) { written.Add(c) }
+	lctx, stop := context.WithCancel(ctx)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go p.ServeTCP(lctx, ln)
+	conn, r := greetedClient(t, p, ln)
+	line := strings.TrimSpace(cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 21, cube.ModeManual, cube.Until{}))
+	if _, err := conn.Write([]byte(strings.Repeat(line+"\r\n", 20))); err != nil {
+		t.Fatal(err)
+	}
+	answer.Held(t, "the first write at the Cube")
+	stop()
+	closedByProxy(t, r, "the client of a stopped listener")
+	// The Cube has not answered: the write's outcome is not known yet.
+	if testkit.Within(100*time.Millisecond, func() bool { return results.Count(0, nil) > 0 }) {
+		t.Fatalf("the write under way ended before the Cube's answer: %+v", results.Since(0, nil))
+	}
+	release()
+	evs.Await(t, 0, "the client gone", ofKind(EventDisconnected))
+	if got := results.Since(0, nil); len(got) != 1 || got[0].Err != nil || len(got[0].Replies) != 1 {
+		t.Errorf("results %+v, want the Cube's answer to the one write", got)
+	}
+	if n := written.Count(0, nil); n != 1 {
+		t.Errorf("%d writes followed up, want 1", n)
+	}
+	if n := lines.Count(0, cubewatch.Type('s')); n != 1 {
+		t.Errorf("the Cube received %d s: lines, want the one under way", n)
+	}
 }

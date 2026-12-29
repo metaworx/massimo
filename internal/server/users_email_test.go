@@ -349,6 +349,10 @@ func TestEmailOwnNeedsPasswordNotAMark(t *testing.T) {
 			t.Errorf("%s: %d %s", what, got.status, got.text)
 		}
 	}
+	// a code's life is refused beside an address too, never ignored
+	if got := a.call(t, "PUT", "/api/v1/users/ann", a.annSession, `{"email":"x@example.org","life":3600,"current_password":"`+annPassword+`"}`, ""); got.status != 400 || !strings.Contains(got.text, "life goes with") {
+		t.Errorf("with a life: %d %s", got.status, got.text)
+	}
 	// a user without a password has none to give
 	_, keyed := keyWithPassword(t, a.st, "kay", store.RoleViewer, "")
 	if got := a.call(t, "PUT", ownRoute, signedIn(t, a.st, keyed.Name), `{"email":"kay@example.org"}`, ""); got.status != 403 || got.code != "email_needs_password" {

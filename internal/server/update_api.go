@@ -647,6 +647,8 @@ func (s *Server) beginUpdate(ctx context.Context, userID int64, auto, noBackup b
 	case !v.Available:
 		return v, refuse(http.StatusConflict, codeUpdateUpToDate, v.Current)
 	}
+	// No settings run begins a room while the update starts.
+	s.yieldUntil.Store(time.Now().Add(s.opts.run.withDefaults().yield).UnixNano())
 	// One request at a time: a second POST waits for the first's write
 	// and start, and the helper that start left at work answers it.
 	s.updateMu.Lock()

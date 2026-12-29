@@ -489,6 +489,8 @@ func TestRouteModes(t *testing.T) {
 				if w.made != "" {
 					names = append(names, w.made)
 				}
+			case w.scoped && underUsers(r) && !isStayPath(r):
+				names = []string{w.own, "zed", "nobody"}
 			case isStayPath(r) || underUsers(r):
 				names = []string{"zed"}
 			}
@@ -510,7 +512,11 @@ func TestRouteModes(t *testing.T) {
 			if len(names) > 1 && underUsers(r) && !isStayPath(r) && r.path != "/api/v1/users/{name}/register" {
 				// the own name and a user it did not make answer as a name nobody has
 				none := answers["nobody"]
-				for _, name := range []string{w.own, "zed"} {
+				others := []string{w.own, "zed"}
+				if g.ownKey(w, r, w.own) {
+					others = others[1:] // the own name's keys are its own (D69-A)
+				}
+				for _, name := range others {
 					got := answers[name]
 					if got.code != none.code || strings.ReplaceAll(got.body, name, "nobody") != none.body {
 						t.Errorf("%s: %s %s: %q answers %d %s, a name nobody has %d %s", w.name, r.method, r.path, name, got.code, got.body, none.code, none.body)
@@ -561,6 +567,12 @@ func (g modeRig) judge(t *testing.T, w modeWho, r route, mode routeMode, what, n
 			t.Errorf("%s: an unscoped route is not the mux's 404: %s", what, why)
 		}
 	case routeMaker:
+		if g.ownKey(w, r, name) {
+			if isMux || answerCode(a.body) == "user_unknown" {
+				t.Errorf("%s: a key route on the own name: %d %s, want the twin's answer", what, a.code, a.body)
+			}
+			return
+		}
 		if !w.guests {
 			if why := sameButCache(a, mux); why != "" {
 				t.Errorf("%s: a maker's route without guests is not the mux's 404: %s", what, why)
@@ -600,6 +612,12 @@ func (g modeRig) judge(t *testing.T, w modeWho, r route, mode routeMode, what, n
 			t.Errorf("%s: a route of mode %s answered the mux's 404", what, mode)
 		}
 	}
+}
+
+// ownKey says that the call is one of the exception's: a key route on the own
+// name of a scoped principal that comes through no integration (D69-A).
+func (g modeRig) ownKey(w modeWho, r route, name string) bool {
+	return w.scoped && !w.via && name == w.own && slices.Contains(ownKeyTable, r.method+" "+r.path)
 }
 
 var ownerInert = map[string]bool{"POST /api/v1/restart": true, "POST /api/v1/reboot": true, "POST /api/v1/update": true, "POST /api/v1/reload": true, "PUT /api/v1/update/answer": true, "POST /api/v1/update/backup": true, "DELETE /api/v1/reboot": true}
@@ -759,11 +777,11 @@ func TestCubeTicketBeforeScope(t *testing.T) {
 }
 
 // The maker's refusals: without guests the mux's 404, on its own name under
-// /users/{name} (whatever its case) 404 user_unknown with the body of a name
-// nobody has, on the stay routes 400 stay_outside_yours for its own name too;
-// a limited session whose guests waits for its second factor is told so, not
-// 404; the deprecated ?token= stream path carries no Deprecation header on
-// the mode's 404.
+// /users/{name} (whatever its case; the own keys apart, D69-A) 404
+// user_unknown with the body of a name nobody has, on the stay routes 400
+// stay_outside_yours for its own name too; a limited session whose guests
+// waits for its second factor is told so, not 404; the deprecated ?token=
+// stream path carries no Deprecation header on the mode's 404.
 func TestScopedMakerRefusals(t *testing.T) {
 	t.Parallel()
 	g := startModeRig(t)
@@ -790,6 +808,13 @@ func TestScopedMakerRefusals(t *testing.T) {
 				}
 				own := g.call(t, mia, method, "/api/v1/users/"+url.PathEscape(c.own)+rt, body)
 				other := g.call(t, mia, method, "/api/v1/users/"+url.PathEscape(c.other)+rt, body)
+				if method == "GET" && rt == "/tokens" {
+					// the own keys are the own name's however it is written (D69-A)
+					if own.code != 200 || own.header.Get("Cache-Control") != "no-store" || other.code != 404 || answerCode(other.body) != "user_unknown" {
+						t.Errorf("GET /users/%q/tokens: %d %s, a name nobody has: %d %s", c.own, own.code, own.body, other.code, other.body)
+					}
+					continue
+				}
 				if own.code != 404 || answerCode(own.body) != "user_unknown" || own.header.Get("Cache-Control") != "no-store" ||
 					other.code != 404 || strings.NewReplacer(esc(strconv.Quote(c.other)), esc(strconv.Quote(c.own)), esc(c.other), esc(c.own)).Replace(other.body) != own.body {
 					t.Errorf("%s /users/%q%s: %d %s, a name nobody has: %d %s", method, c.own, rt, own.code, own.body, other.code, other.body)

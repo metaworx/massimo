@@ -433,14 +433,19 @@ function fold(s: string): string {
   return [...s].map((c) => [...c.toLowerCase()][0] || "").join("");
 }
 
-/** contextWords are the words of ALWAYS and of names, as passwordProblem takes them, lower-cased: each name trimmed of what is neither a letter, a mark nor a digit at either end, and each run of letters and marks in it, where it has MIN_WORD letters or more. */
+/** contextWords are the words of ALWAYS and of names, as passwordProblem takes them, lower-cased: each name, of one of the form of an e-mail address (an @ after something, a domain with a dot, no white space) the whole of it and then the part before the @ alone, trimmed of what is neither a letter, a mark nor a digit at either end, and each run of letters and marks in it, where it has MIN_WORD letters or more. */
 function contextWords(names: readonly string[]): string[] {
   const out: string[] = [];
   const add = (w: string) => {
     if ((w.match(/\p{L}/gu) || []).length >= MIN_WORD) out.push(fold(w));
   };
-  for (const name of [...ALWAYS, ...names]) {
-    add(name.replace(/^[^\p{L}\p{M}\p{Nd}]+|[^\p{L}\p{M}\p{Nd}]+$/gu, ""));
+  for (const full of [...ALWAYS, ...names]) {
+    const at = full.indexOf("@");
+    const address = at > 0 && full.slice(at + 1).includes(".") && !/\s/.test(full);
+    const name = address ? full.slice(0, at) : full;
+    const trim = (s: string) => s.replace(/^[^\p{L}\p{M}\p{Nd}]+|[^\p{L}\p{M}\p{Nd}]+$/gu, "");
+    if (address) add(trim(full));
+    add(trim(name));
     for (const run of name.match(/[\p{L}\p{M}]+/gu) || []) add(run);
   }
   return out;

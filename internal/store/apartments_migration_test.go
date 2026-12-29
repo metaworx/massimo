@@ -11,14 +11,14 @@ import (
 	"testing"
 )
 
-// Migration 0302 is additive, and its down part drops the three tables of
+// Migration 0402 is additive, and its down part drops the three tables of
 // the apartments, the Cubes' column tz_rules and the capability, taking the
-// file back to 301; a binary for 202 to 301 reads the file. The check on
+// file back to 401; a binary for 303 to 401 reads the file. The check on
 // the stay's dates is the schema's.
-func TestAdditiveMigration0302Apartments(t *testing.T) {
+func TestAdditiveMigration0402Apartments(t *testing.T) {
 	t.Parallel()
 	at := formatTime(fixedClock()())
-	additiveMigration(t, 301, 302, "0302_apartments", func(ctx context.Context, db *sql.DB) {
+	additiveMigration(t, 401, 402, "0402_apartments", func(ctx context.Context, db *sql.DB) {
 		exec := func(q string, args ...any) {
 			t.Helper()
 			if _, err := db.ExecContext(ctx, q, args...); err != nil {
@@ -35,17 +35,17 @@ func TestAdditiveMigration0302Apartments(t *testing.T) {
 		if err == nil {
 			t.Error("a stay whose start is not before its end was written")
 		}
-	}, []string{"apartments", "apartment_rooms", "apartment_users"}, 202)
+	}, []string{"apartments", "apartment_rooms", "apartment_users"}, 303)
 }
 
-// The down part of 0302 takes the capability apartments out of every
+// The down part of 0402 takes the capability apartments out of every
 // table that holds capabilities, as 0105's takes notifications out, and
 // leaves the other capabilities where they are.
-func TestMigration0302DownRemovesTheCapability(t *testing.T) {
+func TestMigration0402DownRemovesTheCapability(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
-	migrateOnly(t, dir, migrationsUpTo(t, 302), fixedClock())
+	migrateOnly(t, dir, migrationsUpTo(t, 402), fixedClock())
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestMigration0302DownRemovesTheCapability(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	down, err := fs.ReadFile(embeddedMigrations(), "0302_apartments.down.sql")
+	down, err := fs.ReadFile(embeddedMigrations(), "0402_apartments.down.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

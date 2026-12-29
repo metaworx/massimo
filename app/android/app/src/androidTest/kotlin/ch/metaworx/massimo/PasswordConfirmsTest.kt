@@ -36,7 +36,7 @@ import kotlin.concurrent.thread
 class PasswordConfirmsTest : EmulatorTest() {
     @Test
     fun theRightPasswordAddsTheServerAndSignsIn() {
-        val done = signIn(Rig.a.url) as JSONObject
+        val done = addByPassword(Rig.a.url) as JSONObject
         assertEquals(done.toString(), Rig.user, done.optString("user"))
         val app = Rig.app.applicationContext as MassimoApp
         val saved = app.servers.list().single()
@@ -49,7 +49,7 @@ class PasswordConfirmsTest : EmulatorTest() {
     @Test
     fun aRelayWithACaOfItsOwnGetsNoSignIn() {
         Relay(Rig.a).use { relay ->
-            val refused = signIn(relay.url) as JSONObject
+            val refused = addByPassword(relay.url) as JSONObject
             assertEquals(refused.toString(), SignIn.CHECK_FAILED, refused.optString("code"))
             assertEquals("the drop's KE3 alone", listOf(SignIn.NO_KE3), relay.finished.toList())
             assertEquals("nothing saved", 0, (Rig.app.applicationContext as MassimoApp).servers.list().size)
@@ -61,11 +61,11 @@ class PasswordConfirmsTest : EmulatorTest() {
         val user = Rig.user + "-factor"
         val app = Rig.app.applicationContext as MassimoApp
         // signed in once by its password, whose session turns the factor on; the server then removed, to be added anew
-        val first = (signIn(Rig.a.url, user) as JSONObject).getJSONObject("server").getString("id")
+        val first = (addByPassword(Rig.a.url, user) as JSONObject).getJSONObject("server").getString("id")
         val secret = enrol(user, app.keeper.get(first, false)!!)
         app.servers.remove(first)
         app.keeper.forget(first)
-        val pending = signIn(Rig.a.url, user) as JSONObject
+        val pending = addByPassword(Rig.a.url, user) as JSONObject
         val step = pending.getJSONObject("step")
         assertEquals(pending.toString(), "totp", step.getString("second"))
         val id = pending.getJSONObject("server").getString("id")
@@ -115,14 +115,19 @@ class PasswordConfirmsTest : EmulatorTest() {
 
     // enrol turns a second factor on for [user] as the user does it, by the API with its session [token], just made
     // by the password, and gives its secret; the code it takes is the step before the server's, so that the current
-    // one is left.
+    // one is left, and it is made anew, once, where a step passed before the server checked it.
     private fun enrol(user: String, token: String): String {
         val host = Host(Rig.a)
         val path = "api/v1/users/$user/second-factor"
         val asked = host.send("POST", path, JSONObject(), token)
         assertEquals("POST /$path", 200, asked.first)
         val secret = asked.second.getString("secret")
-        val put = host.send("PUT", path, JSONObject().put("code", totp(secret, asked.third, -1)), token)
+        var put = host.send("PUT", path, JSONObject().put("code", totp(secret, asked.third, -1)), token)
+        // the server takes the step before, now's and the next, so the step before is good only to the end of now's step;
+        // where a step passed between the clock read and the server's check, the code is refused (403)
+        // and is sent once more, made by the clock of the refused answer,
+        // still the step before, so that the code at 0 stays higher
+        if (put.first == 403) put = host.send("PUT", path, JSONObject().put("code", totp(secret, put.third, -1)), token)
         assertEquals("PUT /$path: ${put.second.optString("code")}", 200, put.first)
         return secret
     }
@@ -149,26 +154,6 @@ class PasswordConfirmsTest : EmulatorTest() {
         val number = ByteBuffer.wrap(sum, from, 4).int and 0x7fffffff
         return "%06d".format(Locale.ROOT, number % 1_000_000)
     }
-
-    // signIn adds the server at [url] by the suite's password, the OPAQUE client the page's own, and gives what
-    // signInFinish answers, or `{code}` where it refuses.
-    private fun signIn(url: String, user: String = Rig.user): Any? = page.run(
-        """
-        const password = ${q(Rig.password)};
-        const opaque = await opaqueModule();
-        const start = opaque.client.startLogin({ password });
-        const s = await massimo.signInStart(${q(url)}, ${q(user)}, start.startLoginRequest, "", "");
-        const done = opaque.client.finishLogin({ clientLoginState: start.clientLoginState, loginResponse: s.ke2,
-          password, keyStretching: keyStretching(s.ksf) });
-        if (!done) throw new Error("KE2 did not open");
-        try {
-          return await massimo.signInFinish(s.handle, done.finishLoginRequest, ${q(A)}, []);
-        } catch (e) {
-          return { code: e.code, message: e.message };
-        }
-        """.trimIndent(),
-        "the sign-in at $url",
-    )
 
     /**
      * Relay is a host on the phone's loopback with a CA of its own, a box

@@ -1,0 +1,12 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+-- Copyright (C) 2026 The Massimo Authors
+--
+-- min_reader: 405
+--
+-- The language a user's last sign-in asked for by its Accept-Language
+-- header (AP Mail v1.0, Block 4; docs/store.md section 6): users.lang_seen,
+-- one of the six UI languages, '' where none was seen. A mail to the user
+-- is written in it where its ui preference names no language. Additive,
+-- the column '' where not written, so min_reader stays 405: a binary for
+-- 405 reads the file and writes users without it.
+ALTER TABLE users ADD COLUMN lang_seen TEXT NOT NULL DEFAULT '';

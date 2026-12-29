@@ -51,6 +51,9 @@ type Command struct {
 	// software does before configuration writes.
 	RoomID uint8
 	Wakeup bool
+	// LogRoom is the room a command concerns where RoomID does not say
+	// it, for the server's log alone; the queue does not read it.
+	LogRoom uint8
 	// WakeTarget sends z: for the Target device itself, after the room's
 	// wakeup: a room's wakeup reaches only the devices whose C line names
 	// the room (the test Cube, firmware 1.1.3, 2026-11-26,
@@ -79,6 +82,10 @@ type Command struct {
 	// row), for the Observer; empty for work of the server's own, which
 	// is not observed.
 	ID string
+	// Asked says who or what asked for the command, set where it is
+	// built and read by Options.OnRadio alone: the queue does not look
+	// into it.
+	Asked any
 	// Seq is the queue's number of the command, set by Enqueue, which
 	// tells the Observer's calls for one command from another's.
 	Seq uint64
@@ -92,13 +99,17 @@ type Command struct {
 	// queue for one wait at most. It is called without the queue's lock
 	// held and may ask the queue.
 	Wanted func() bool
+	// Quiet marks one more try of a command that did not get through: the
+	// server's log has no line for it unless it is acknowledged. The queue
+	// does not read it.
+	Quiet bool
 	// Radio marks a command with radio traffic of its own that its lines
 	// do not show: a v: with the time, which the Cube answers A: and then
 	// pushes to its devices by radio on its own (AP ClockWakeup v1.1,
 	// Block 3). Its lines go as plain Cube commands, but it waits for the
 	// budget's holds as a radiogram does, and for nothing more: the push's
-	// cost is shown to the person before (v1.2, D16-A), since a hold until
-	// the duty cycle had room for it held the whole queue.
+	// cost is shown to the person before (v1.2, ClockWakeup.D16-A),
+	// since a hold until the duty cycle had room for it held the whole queue.
 	Radio bool
 	// Stamp, where set, builds the command's lines again once the holds
 	// and Wanted have let it pass, right before they are sent, in place of
@@ -198,6 +209,10 @@ type Options struct {
 	SlotWait time.Duration
 	// Gap is the pause between consecutive commands.
 	Gap time.Duration
+	// RadioBurst and RadioEvery are the rate of the radio lines the queue
+	// keeps to (pace.go); the constants of those names where 0.
+	RadioBurst int
+	RadioEvery time.Duration
 	// WakeupSeconds is the z: duration before configuration writes.
 	WakeupSeconds uint8
 	Logger        *slog.Logger
@@ -207,6 +222,14 @@ type Options struct {
 	// queue's own lines of such a command's outcome go to debug then,
 	// since the observer records it.
 	Observer Observer
+	// OnRadio, when set, is called right before each radio line of a
+	// command's Lines is sent, after every hold and prelude, a line sent
+	// again after a reset too; the r: resets of the queue's own are not
+	// its lines. The function it returns, where not nil, is told what
+	// became of that send: the Cube's S line, or the error. Both run in
+	// the queue: they must not block, wait for the store or call the
+	// queue.
+	OnRadio func(cmd Command, line cube.Message) func(*cube.SendResult, error)
 	// OnHold, when set, is told of each time radio commands wait for the
 	// duty cycle or for free memory slots, and the queue's own warning of
 	// it goes to debug.
@@ -261,6 +284,12 @@ func (o *Options) defaults() {
 	if o.Gap == 0 {
 		o.Gap = 200 * time.Millisecond
 	}
+	if o.RadioBurst == 0 {
+		o.RadioBurst = RadioBurst
+	}
+	if o.RadioEvery == 0 {
+		o.RadioEvery = RadioEvery
+	}
 	if o.WakeupSeconds == 0 {
 		o.WakeupSeconds = 30
 	}
@@ -301,6 +330,10 @@ type Queue struct {
 	seq     uint64
 	wake    chan struct{}
 	inFlght *entry
+
+	// radioFull is when the radio rate allows a whole burst again
+	// (pace.go); Run's goroutine alone.
+	radioFull time.Time
 }
 
 // NewQueue creates a queue for gw; Run starts it.
@@ -518,7 +551,7 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 	// the duty cycle and held a slot for at least a minute on hardware
 	// (docs/cube-protocol.md; AP ClockWakeup v1.1, Block 2). So does a
 	// command with radio traffic of its own not in its lines (Radio,
-	// Block 3), for these holds alone (v1.2, D16-A).
+	// Block 3), for these holds alone (v1.2, ClockWakeup.D16-A).
 	if !cmd.Passthrough && (radiograms || wakes || cmd.Radio || needsRadio && (cmd.Wakeup || cmd.WakeTarget)) {
 		if err := q.waitForBudget(ctx, cmd.Wanted); err != nil {
 			return Result{Err: err, Budget: q.gw.Budget()}
@@ -556,14 +589,14 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 	// preview counts them too (AP RadioHealth v1.3, D204-A).
 	pre := PreludeOf(q.gw.Snapshot(), cmd)
 	if pre.Target != 0 {
-		if _, err := q.gw.SendRadio(ctx, cube.CmdResetError(pre.Target)); err != nil {
+		if _, err := q.sendRadio(ctx, cube.CmdResetError(pre.Target), !cmd.Passthrough); err != nil {
 			return Result{Err: fmt.Errorf("reset the communication error: %w", err), Budget: q.gw.Budget()}
 		}
 		q.opts.Logger.Info("communication error reset before a command", "device", pre.Target, "room", cmd.RoomID)
 		q.sleep(ctx, q.opts.Gap)
 	}
 	for _, room := range pre.Rooms {
-		if err := q.resetMembers(ctx, room, pre.Members[room]); err != nil {
+		if err := q.resetMembers(ctx, room, pre.Members[room], !cmd.Passthrough); err != nil {
 			return Result{Err: fmt.Errorf("reset the communication error: %w", err), Budget: q.gw.Budget()}
 		}
 	}
@@ -571,7 +604,7 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 		if resetForRoom(pre.Members, rf) {
 			continue
 		}
-		if err := q.resetAddressee(ctx, rf); err != nil {
+		if err := q.resetAddressee(ctx, rf, !cmd.Passthrough); err != nil {
 			return Result{Err: fmt.Errorf("reset the communication error: %w", err), Budget: q.gw.Budget()}
 		}
 	}
@@ -590,7 +623,7 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 			res.Replies = append(res.Replies, reply)
 			continue
 		}
-		r, err := q.gw.SendRadio(ctx, l)
+		r, err := q.sendLine(ctx, cmd, l)
 		if err != nil {
 			res.Err = err
 			break
@@ -614,23 +647,23 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 				"duty_pct", r.DutyCycle, "free_slots", r.FreeMemorySlots)
 			res.Retried = true
 			if cmd.Target != 0 {
-				if _, err := q.gw.SendRadio(ctx, cube.CmdResetError(cmd.Target)); err != nil {
+				if _, err := q.sendRadio(ctx, cube.CmdResetError(cmd.Target), !cmd.Passthrough); err != nil {
 					res.Err = err
 					break
 				}
 				q.sleep(ctx, q.opts.Gap)
 			}
-			if err := q.resetMembers(ctx, room, again); err != nil {
+			if err := q.resetMembers(ctx, room, again, !cmd.Passthrough); err != nil {
 				res.Err = err
 				break
 			}
 			if direct {
-				if err := q.resetAddressee(ctx, dev); err != nil {
+				if err := q.resetAddressee(ctx, dev, !cmd.Passthrough); err != nil {
 					res.Err = err
 					break
 				}
 			}
-			if r, err = q.gw.SendRadio(ctx, l); err != nil {
+			if r, err = q.sendLine(ctx, cmd, l); err != nil {
 				res.Err = err
 				break
 			}
@@ -650,6 +683,26 @@ func (q *Queue) execute(ctx context.Context, e *entry) Result {
 	}
 	res.Budget = q.gw.Budget()
 	return res
+}
+
+// sendLine sends a radio line of cmd's, telling OnRadio of it before and
+// of its result after.
+func (q *Queue) sendLine(ctx context.Context, cmd Command, l cube.Message) (*cube.SendResult, error) {
+	if !cmd.Passthrough {
+		// Held before OnRadio is told: it is told right before the send.
+		if err := q.holdForRate(ctx); err != nil {
+			return nil, err
+		}
+	}
+	var done func(*cube.SendResult, error)
+	if q.opts.OnRadio != nil {
+		done = q.opts.OnRadio(cmd, l)
+	}
+	r, err := q.sendRadio(ctx, l, false)
+	if done != nil {
+		done(r, err)
+	}
+	return r, err
 }
 
 // sendResultLine rebuilds the S line the Cube answered with.
@@ -705,19 +758,20 @@ func (p Prelude) Resets() []cube.RFAddress {
 // PreludeOf gives the resets the queue's prelude sends before cmd, by
 // the flags snap shows, without sending anything: the Target where its
 // communication error is set; for each room a room-flagged s: line
-// names, its members whose error flag is set (D110-A), since such a line
-// sets every device whose C line names the room, whichever member its
-// header names (T135, docs/cube-protocol.md); the flagged devices a
-// direct s: line addresses (D182-A), as the room configuration write's
-// 0x11 and 0x12 to each thermostat do. The original software resets
-// every flagged device in a command's scope the same way. The Target and
-// the devices of the command's own r: lines (cubeio's removals and
-// moves) are no member's or addressee's reset. Only the communication
-// error, byte 5's 0x08, counts: the Cube's last radiogram to the device
-// failed, and it may hold back the next one until an r:; the link error
-// (byte 6's 0x40) is the device's own report of its partners, which r:
-// does not touch (D111-A). A command without radio lines, a LAN client's
-// (Passthrough) and a reconnect have no prelude.
+// names, its members whose error flag is set (RadioHealth.D110-A),
+// since such a line sets every device whose C line names the room,
+// whichever member its header names (docs/cube-protocol.md, 2026-11-15);
+// the flagged devices a direct s: line addresses (RadioHealth.D182-A),
+// as the room configuration write's 0x11 and 0x12 to each thermostat do.
+// The original software resets every flagged device in a command's scope the
+// same way. The Target and the devices of the command's own r:
+// lines (cubeio's removals and moves) are no member's or addressee's reset.
+// Only the communication error, byte 5's 0x08, counts:
+// the Cube's last radiogram to the device failed, and it may hold back the next
+// one until an r:; the link error (byte 6's 0x40) is the device's own report of
+// its partners, which r: does not touch (RadioHealth.D111-A).
+// A command without radio lines, a LAN client's (Passthrough) and a reconnect
+// have no prelude.
 func PreludeOf(snap *cubelan.Snapshot, cmd Command) Prelude {
 	var p Prelude
 	if cmd.Passthrough || cmd.Reconnect || !slices.ContainsFunc(cmd.Lines, isRadio) {
@@ -788,9 +842,9 @@ func resetForRoom(members map[uint8][]cube.RFAddress, rf cube.RFAddress) bool {
 
 // resetMembers sends one r: for each of devs, flagged members of room,
 // and logs each.
-func (q *Queue) resetMembers(ctx context.Context, room uint8, devs []cube.RFAddress) error {
+func (q *Queue) resetMembers(ctx context.Context, room uint8, devs []cube.RFAddress, hold bool) error {
 	for _, rf := range devs {
-		if _, err := q.gw.SendRadio(ctx, cube.CmdResetError(rf)); err != nil {
+		if _, err := q.sendRadio(ctx, cube.CmdResetError(rf), hold); err != nil {
 			return err
 		}
 		q.opts.Logger.Info("communication error reset before a room command", "device", rf, "room", room)
@@ -801,8 +855,8 @@ func (q *Queue) resetMembers(ctx context.Context, room uint8, devs []cube.RFAddr
 
 // resetAddressee sends one r: for rf, a flagged device a direct line of
 // the command addresses, and logs it with the room of its C line.
-func (q *Queue) resetAddressee(ctx context.Context, rf cube.RFAddress) error {
-	if _, err := q.gw.SendRadio(ctx, cube.CmdResetError(rf)); err != nil {
+func (q *Queue) resetAddressee(ctx context.Context, rf cube.RFAddress, hold bool) error {
+	if _, err := q.sendRadio(ctx, cube.CmdResetError(rf), hold); err != nil {
 		return err
 	}
 	var room uint8

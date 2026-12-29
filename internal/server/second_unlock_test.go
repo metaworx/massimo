@@ -174,8 +174,12 @@ func TestUnlockOnceAtOnce(t *testing.T) {
 		sessions = append(sessions, r.session(t, anna, false))
 	}
 	atOnce(len(sessions), func(i int) secondAnswer {
-		status, text := callAPI(t, r.ts, "POST", unlockPath, sessions[i], `{"code":"`+code+`"}`)
-		return secondAnswer{status: status, text: text}
+		resp, text, err := testkit.TryRequest(r.ts.URL, "POST", unlockPath, sessions[i], `{"code":"`+code+`"}`)
+		if err != nil {
+			t.Error(err)
+			return secondAnswer{}
+		}
+		return secondAnswer{status: resp.StatusCode, text: text}
 	})
 	n := 0
 	for _, s := range sessions {
@@ -410,7 +414,7 @@ func TestLimitedSessionReadsNoAddress(t *testing.T) {
 		if code != 200 || strings.Contains(text, "anna@example.org") {
 			t.Errorf("%s of a limited session: %d %s", path, code, text)
 		}
-		if code, text := callAPI(t, r.ts, "GET", path, key, ""); code != 200 || !strings.Contains(text, "linked.anna@example.org") || !strings.Contains(compact(text), `"addresses":["anna@example.org"]`) {
+		if code, text := callAPI(t, r.ts, "GET", path, key, ""); code != 200 || !strings.Contains(text, "linked.anna@example.org") || !strings.Contains(squeezed(text), `"addresses":["anna@example.org"]`) {
 			t.Errorf("%s with the user's key: %d %s", path, code, text)
 		}
 	}

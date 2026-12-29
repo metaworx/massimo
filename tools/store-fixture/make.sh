@@ -20,7 +20,9 @@
 # the settings, a device's setpoint and a room's, a room renamed; from
 # v0.8.0 a user and a key (massimo user add, user token) and a request
 # with the key; from v0.11.0 a backup by hand. A request the release does
-# not take is named on stderr and left out. Then serve stops, the same
+# not take is named on stderr and left out. The fake Cube stops and starts
+# again, so that the log holds a warning, the Cube disconnected, and the
+# line that settles it, connected. Then serve stops, the same
 # binary's `store backup` makes the copy, and sqlite3 dumps it to <out>
 # (default internal/store/testdata/releases/<tag>.sql) under a header
 # naming the tag, its commit and the date.
@@ -97,10 +99,15 @@ run() { (cd "$data" && env -i PATH="$PATH" HOME="$work" "$@"); }
 . "$(dirname "${BASH_SOURCE[0]}")/../workdir/workdir.sh"
 serve_flags "$m" "$api_port" "$disc_port" "$work/no-update-status.json"
 
-workdir_start "$data" "$work/fakecube.log" HOME="$work" \
-	"$m" fakecube -greeting "$root/tools/ui-test/greeting.txt" \
-	-listen "127.0.0.1:$cube_port" -discovery "127.0.0.1:$disc_port"
-pids="$pids $!"
+# fakecube_start starts the fake Cube on its ports, its pid in fakecube.
+fakecube_start() {
+	workdir_start "$data" "$work/fakecube.log" HOME="$work" \
+		"$m" fakecube -greeting "$root/tools/ui-test/greeting.txt" \
+		-listen "127.0.0.1:$cube_port" -discovery "127.0.0.1:$disc_port"
+	fakecube=$!
+	pids="$pids $fakecube"
+}
+fakecube_start
 workdir_start "$data" "$work/serve.log" HOME="$work" MASSIMO_API_TOKEN="$token" \
 	MASSIMO_CUBE_${serial}_ADDRESS="127.0.0.1:$cube_port" MASSIMO_CUBE_${serial}_NAME="Fake Cube" \
 	"$m" serve "${flags[@]}"
@@ -174,6 +181,19 @@ if "$m" user -h 2>&1 | grep -q add; then
 else
 	say "no user commands in this release"
 fi
+
+# connected_again: whether the Cube's log ends its kinds connected and
+# disconnected with a connected after the disconnected.
+connected_again() {
+	local events
+	events=$(call GET "/cubes/$serial/log?limit=1000" 2>/dev/null) &&
+		jq -e '[.[] | .kind | select(. == "connected" or . == "disconnected")] | .[-2:] == ["disconnected", "connected"]' <<<"$events" >/dev/null 2>&1
+}
+kill "$fakecube"
+wait "$fakecube" 2>/dev/null || true
+pids=" $serve"
+fakecube_start
+workdir_until "$serve" 120 connected_again || say "no reconnect of the fake Cube in the log"
 
 sleep 2 # the writer's batch
 kill -TERM "$serve"

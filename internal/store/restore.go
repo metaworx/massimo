@@ -220,7 +220,7 @@ const keptPushKey = `key = '` + VAPIDKey + `' AND NOT EXISTS (SELECT 1 FROM bk.s
 // or among the rows never restored. A table added later is placed here
 // (TestEveryTableInAScope), or a restore would leave it out.
 var scopeTables = []scopeTable{
-	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `', '` + MailRestoreKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `')`, keep: keptPushKey},
+	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `', '` + MailRestoreKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `', '` + MaintenanceKey + `', '` + AuthInvalidatedKey + `', '` + KeysInvalidatedKey + `', '` + SettledKey + `')`, keep: keptPushKey},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
@@ -281,12 +281,21 @@ var scopeTables = []scopeTable{
 	{table: "settings", where: `key IN ('` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `')`},
 	// the push key a new key retired, and the browsers that may subscribe
 	// again (push_retired.go): no restore brings them back
-	{table: "settings", where: `key IN ('` + RetiredPushKey + `', '` + PushRenewalsKey + `')`},
+	{table: "settings", where: `key IN ('` + RetiredPushKey + `', '` + PushRenewalsKey + `', '` + SettledKey + `')`},
+	// (SettledKey, how far the log's alerts are worked out, is the live
+	// log's own: a restore of the log deletes it, logNames)
 	// that the server has had a way in: a restore sets it and never clears
 	// it (keepWayIn)
 	{table: "settings", where: `key = '` + WayInKey + `'`},
 	// that a restore switched mail off (mail_off.go)
 	{table: "settings", where: `key = '` + MailRestoreKey + `'`},
+	// the maintenance mode is the box's own: no restore switches it, or
+	// hands the box another's key (maintenance.go)
+	{table: "settings", where: `key = '` + MaintenanceKey + `'`},
+	// when everybody's passwords and keys were last removed: no restore
+	// takes that away or replaces it; a store that holds none takes the
+	// backup's (adoptLatches, restore_invalidated.go)
+	{table: "settings", where: `key IN ('` + AuthInvalidatedKey + `', '` + KeysInvalidatedKey + `')`},
 	{table: "push_subscriptions", where: `token_id NOT IN (` + apiTokenIDs + `)`},
 	{table: "schema_version"},
 	{table: "auth_failures"},
@@ -300,6 +309,10 @@ var scopeTables = []scopeTable{
 	{table: "mail_links"},
 	// the confirmations of the last day, as the outbox they count
 	{table: "mail_address_resets"},
+	// a settings run goes on over a restore of the server; its command and
+	// its Cube are cleared or kept by the schema
+	{table: "config_runs"},
+	{table: "config_run_values"},
 }
 
 // sealedColumn is a column that holds sealed secrets (secret.go), with
@@ -423,6 +436,9 @@ type RestoreReport struct {
 	// AccountsOnly is what a restricted restore brings back
 	// (RestoreSelection.Restricted); nil for any other.
 	AccountsOnly *AccountsOnly `json:"accounts_only,omitempty"`
+	// Invalidated is what of the backup stays out since it was removed for
+	// everybody after the backup was made; nil for nothing.
+	Invalidated *RestoreInvalidated `json:"invalidated,omitempty"`
 	// Cubes are the Cubes of ScopeCubes, as the store holds them after.
 	Cubes []RestoredCube `json:"cubes"`
 	// MailOff is set where the restore switched mail off.
@@ -581,6 +597,11 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 			return r.rep, fmt.Errorf("store: restore: the mail settings' waits: %w", err)
 		}
 	}
+	// Before anything changes, and before a restricted restore narrows the
+	// scopes: it tells of them too.
+	if err := r.latches(ctx); err != nil {
+		return r.rep, err
+	}
 	if err := r.restore(ctx); err != nil {
 		return r.rep, err
 	}
@@ -599,6 +620,13 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 			return r.rep, fmt.Errorf("store: restore: %w", err)
 		}
 	}
+	// Not from a restricted backup: nothing that could be anyone's writes a
+	// setting of the box's own.
+	if !sel.Restricted {
+		if err := r.adoptLatches(ctx); err != nil {
+			return r.rep, err
+		}
+	}
 	if sel.DryRun {
 		return r.rep, nil
 	}
@@ -615,6 +643,9 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 		s.secretMu.Lock()
 		s.replaced = replaced
 		s.secretMu.Unlock()
+	}
+	if scopes[ScopeHistory] {
+		s.logReplaced()
 	}
 	return r.rep, nil
 }
@@ -749,7 +780,7 @@ func (r *restorer) entries() []scopeTable {
 	var out []scopeTable
 	for _, e := range scopeTables {
 		if e.scope != "" && r.scopes[e.scope] {
-			out = append(out, e)
+			out = append(out, r.latch(e))
 		}
 	}
 	return out
@@ -931,6 +962,16 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.temp(ctx, "restore_revoked", `AS SELECT hash FROM main.tokens WHERE kind = 'api' AND deleted_at IS NOT NULL`); err != nil {
 		return err
 	}
+	if r.keysLatched() {
+		if err := r.temp(ctx, keysSince, `AS SELECT hash FROM main.tokens WHERE kind = 'api' AND deleted_at IS NULL`); err != nil {
+			return err
+		}
+	}
+	if r.passwordsLatched() {
+		if err := r.temp(ctx, livePasswords, `AS SELECT uuid, name, `+passwordColumns+` FROM main.users WHERE deleted_at IS NULL`); err != nil {
+			return err
+		}
+	}
 	if err := r.temp(ctx, "restore_map", `(tbl TEXT NOT NULL, old INTEGER NOT NULL, new INTEGER NOT NULL, mine INTEGER NOT NULL, matched INTEGER NOT NULL, PRIMARY KEY (tbl, old))`); err != nil {
 		return err
 	}
@@ -962,7 +1003,7 @@ func (r *restorer) run(ctx context.Context) error {
 	}
 	// A user flagged scoped stays so (D56-A), whichever scope the restore
 	// replaces: its stay rows are in one scope and its flag in another.
-	if r.scopes[ScopeUsers] || r.scopes[ScopeApartments] {
+	if r.scopes[ScopeUsers] || r.scopes[ScopeApartments] || r.scopes[ScopeIntegrations] {
 		if err := r.temp(ctx, "restore_scoped", `AS SELECT uuid FROM main.users WHERE scoped = 1`); err != nil {
 			return err
 		}
@@ -970,6 +1011,20 @@ func (r *restorer) run(ctx context.Context) error {
 	reset, err := r.resetSwitch(ctx)
 	if err != nil {
 		return err
+	}
+	// The users and the roles of a guest role now, and the users who are
+	// here: the restore brings the backup's flags and roles, and keepScoped
+	// keeps who would lose a guest role's limit by them limited.
+	if r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations] {
+		if err := r.temp(ctx, "restore_users_here", `AS SELECT uuid FROM main.users WHERE deleted_at IS NULL`); err != nil {
+			return err
+		}
+		if err := r.temp(ctx, "restore_guest_users", `AS SELECT u.uuid FROM main.users u JOIN main.roles r ON r.id = u.role_id WHERE r.guest = 1`); err != nil {
+			return err
+		}
+		if err := r.temp(ctx, "restore_guest_roles", `AS SELECT key FROM main.roles WHERE guest = 1 AND deleted_at IS NULL`); err != nil {
+			return err
+		}
 	}
 	if err := r.replace(ctx); err != nil {
 		return err
@@ -983,6 +1038,9 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.stripGuestCapabilities(ctx); err != nil {
 		return err
 	}
+	if err := r.logNames(ctx); err != nil {
+		return err
+	}
 	if err := r.reseal(ctx); err != nil {
 		return err
 	}
@@ -990,6 +1048,9 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.expireCodes(ctx); err != nil {
+		return err
+	}
+	if err := r.withhold(ctx); err != nil {
 		return err
 	}
 	if err := r.cancelMail(ctx); err != nil {
@@ -1031,6 +1092,15 @@ func (r *restorer) run(ctx context.Context) error {
 	}
 	if err := r.cubes(ctx); err != nil {
 		return err
+	}
+	// A settings run goes on over a restore of other scopes. After one of
+	// users or integrations its user and key ids may be somebody else's, so
+	// a live run is over: it ends as one whose starter may not send.
+	if r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations] {
+		if _, err := r.exec(ctx, `UPDATE main.config_runs SET state = ?, why = 'starter', ended = coalesce(ended, ?)
+			WHERE state IN (?, ?)`, configRunInterrupted, r.s.nowText(), ConfigRunRunning, ConfigRunWaiting); err != nil {
+			return err
+		}
 	}
 	for i := len(r.temps) - 1; i >= 0; i-- {
 		if _, err := r.exec(ctx, `DROP TABLE temp.`+q(r.temps[i])); err != nil {
@@ -1352,7 +1422,14 @@ func (r *restorer) missing(ctx context.Context) error {
 				if err != nil {
 					return err
 				}
-				if fk.onDelete == "SET NULL" || never > 0 && !ti.col(fk.from).notNull {
+				// a key that stays out is let go as a session is
+				gone := never > 0
+				if !gone && fk.parent == "tokens" && r.keysLatched() {
+					if gone, err = r.wouldTake(ctx, f.id); err != nil {
+						return err
+					}
+				}
+				if fk.onDelete == "SET NULL" || gone && !ti.col(fk.from).notNull {
 					cleared[[2]string{e.table, fk.from}] += f.n
 					continue
 				}
@@ -1500,24 +1577,66 @@ func (r *restorer) replace(ctx context.Context) error {
 			` FROM bk.`+q(t)+` b WHERE b.rowid IN (SELECT rowid FROM bk.`+q(t)+` WHERE `+r.selOf(t, "bk")+`)`); err != nil {
 			return fmt.Errorf("%w (the table %s)", err, t)
 		}
+		// A line that counts a proxy's repeated ones names another line by
+		// its id (LogRef), which moved with the log's.
+		if t == "log" && r.offset[t] > 0 {
+			if _, err := r.exec(ctx, `UPDATE main.log SET data = json_set(data, '$.summary.like', json_extract(data, '$.summary.like') + ?)
+				WHERE id > ? AND source = 'proxy' AND json_type(data, '$.summary.like') = 'integer'`, r.offset[t], r.offset[t]); err != nil {
+				return fmt.Errorf("%w (the log's counts)", err)
+			}
+		}
 	}
 	return nil
 }
 
 // keepScoped raises users.scoped (D56-A) for every user that was flagged
-// before the restore and is still there, and every user that holds a stay
-// row after it: a restore of the users brings the backup's flag, which may
-// be older than a stay row the apartments hold, and a restore of the
-// apartments brings stay rows for users whose flag it does not carry. The
-// flag is never lowered by a restore, so none widens a scope by accident.
+// before the restore and is still there, and, where the users or the
+// apartments are restored, every user that holds a stay row after it: a
+// restore of the users brings the backup's flag, which may be older than a
+// stay row the apartments hold, and a restore of the apartments brings stay
+// rows for users whose flag it does not carry. The flag is never lowered by
+// a restore, so none widens a scope by accident.
+// A guest role's flag limits its users without theirs: who was of such a
+// role before, or comes back into one that was such before, and is of none
+// after, the owner excepted, is flagged too, and one line says how many. The
+// users of integrations are restored with their scope, under the same rule.
 func (r *restorer) keepScoped(ctx context.Context) error {
-	if !r.scopes[ScopeUsers] && !r.scopes[ScopeApartments] {
+	users := r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations]
+	if !users && !r.scopes[ScopeApartments] {
 		return nil
 	}
-	_, err := r.exec(ctx, `UPDATE main.users SET scoped = 1 WHERE scoped = 0
-		AND (uuid IN (SELECT uuid FROM temp.restore_scoped)
-			OR uuid IN (SELECT user_uuid FROM main.apartment_users WHERE deleted_at IS NULL))`)
-	return err
+	if _, err := r.exec(ctx, `UPDATE main.users SET scoped = 1 WHERE scoped = 0 AND uuid IN (SELECT uuid FROM temp.restore_scoped)`); err != nil {
+		return err
+	}
+	// The integrations bring neither a stay row nor a regular user, whose
+	// flag an administrator may have cleared.
+	if r.scopes[ScopeUsers] || r.scopes[ScopeApartments] {
+		if _, err := r.exec(ctx, `UPDATE main.users SET scoped = 1 WHERE scoped = 0
+			AND uuid IN (SELECT user_uuid FROM main.apartment_users WHERE deleted_at IS NULL)`); err != nil {
+			return err
+		}
+	}
+	if !users {
+		return nil
+	}
+	n, err := r.exec(ctx, `UPDATE main.users SET scoped = 1 WHERE scoped = 0
+		AND role_id IN (SELECT id FROM main.roles WHERE guest = 0 AND key <> ?)
+		AND (uuid IN (SELECT uuid FROM temp.restore_guest_users)
+			OR uuid NOT IN (SELECT uuid FROM temp.restore_users_here)
+				AND role_id IN (SELECT id FROM main.roles WHERE key IN (SELECT key FROM temp.restore_guest_roles)))`, RoleOwner)
+	if err != nil {
+		return err
+	}
+	r.keptGuests(n)
+	return nil
+}
+
+// keptGuests logs the users a restore flagged because their guest role's
+// flag did not come with it.
+func (r *restorer) keptGuests(n int) {
+	if n > 0 && !r.sel.DryRun {
+		r.s.log.Warn("store: restore: users whose role is a guest role no longer stay limited to their apartments", "users", n)
+	}
 }
 
 // stripGuestCapabilities takes from every guest-flagged role the
@@ -1542,6 +1661,28 @@ func (r *restorer) stripGuestCapabilities(ctx context.Context) error {
 		r.s.log.Warn("store: restore: capabilities a guest role may not hold were taken from the restored guest roles", "capabilities", n)
 	}
 	return nil
+}
+
+// logNames moves the ids the restored rows of the log name with the rows
+// (AP AlertsStored v1.3, Block 1): the line that settled a warning, and
+// the line a settled line names in its summary. Which rows are settled is
+// then worked out again over them (BackfillSettled), since a backup may be
+// from before the log said so.
+func (r *restorer) logNames(ctx context.Context) error {
+	if !r.scopes[ScopeHistory] {
+		return nil
+	}
+	if by := r.offset["log"]; by > 0 {
+		if _, err := r.exec(ctx, `UPDATE main.log SET settled_by_id = settled_by_id + ? WHERE settled_by_id IS NOT NULL`, by); err != nil {
+			return err
+		}
+		if _, err := r.exec(ctx, `UPDATE main.log SET data = json_set(data, '$.summary.line', json_extract(data, '$.summary.line') + ?)
+			WHERE kind = 'settled' AND json_valid(data) AND json_type(data, '$.summary.line') = 'integer'`, by); err != nil {
+			return err
+		}
+	}
+	_, err := r.exec(ctx, `DELETE FROM main.settings WHERE key = ?`, SettledKey)
+	return err
 }
 
 // fromBackup selects the rows of a table that the restore took from the
@@ -1677,7 +1818,7 @@ func (r *restorer) resealOne(sc sealedColumn, key []byte, aad, kept string) (str
 		plain = text
 	}
 	if r.newKey == nil {
-		return "", false, errors.New("store: restore: no opaque.key to seal with")
+		return "", false, errors.New("store: restore: no identity.key to seal with")
 	}
 	box, err := sealBox(r.newKey, aad, plain)
 	if err != nil {

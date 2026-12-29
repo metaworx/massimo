@@ -10,6 +10,7 @@
 
 const providersUI = {
   login: [], // GET /api/v1/login/providers: the enabled ones, by key and name
+  removed: "", // when every password was removed, "" for not of late: the sign-in card's line
 };
 
 // The reader of the enabled providers, made at the first read (parts.js
@@ -36,7 +37,10 @@ function takeLoginProviders() {
 
 async function readLoginProviders() {
   try {
-    providersUI.login = (await apiRequest("GET", "api/v1/login/providers", undefined, { auth: false })) || [];
+    providersUI.login = (await apiRequest("GET", "api/v1/login/providers", undefined, {
+      auth: false,
+      answered: (resp) => { providersUI.removed = resp.headers.get("X-Massimo-Passwords-Removed") || ""; },
+    })) || [];
   } catch (e) {
     providersUI.login = [];
   }

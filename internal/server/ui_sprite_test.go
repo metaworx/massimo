@@ -4,6 +4,7 @@
 package server
 
 import (
+	"io/fs"
 	"maps"
 	"os"
 	"regexp"
@@ -68,6 +69,70 @@ func TestConnectSpriteMatchesIndex(t *testing.T) {
 	for _, n := range slices.Sorted(maps.Keys(names)) {
 		if _, ok := connect[n]; !ok {
 			t.Errorf("ui/connect-parts.js names %s, which is no symbol of ui/connect.html", n)
+		}
+	}
+}
+
+// notSymbols are the quoted names icon-… and mark-… of the server's page
+// that name no symbol, each with what it names instead.
+var notSymbols = map[string]string{
+	"icon-defs":           "the class of the <svg> that holds the sprite",
+	"icon-factor-preview": "the id of the factor icons' preview (prefs/Appearance)",
+	"icon-factor-select":  "the id of the factor icons' select (prefs/Appearance)",
+	"icon-preview":        "the class of a choice's preview (prefs/Appearance)",
+	"icon-radio-preview":  "the id of the radio icons' preview (prefs/Appearance)",
+	"icon-radio-select":   "the id of the radio icons' select (prefs/Appearance)",
+	"icon-window-preview": "the id of the window icons' preview (prefs/Appearance)",
+	"icon-window-select":  "the id of the window icons' select (prefs/Appearance)",
+}
+
+// TestPageNamesOnlyItsSymbols holds that each icon or mark the server's
+// page names by a quoted name, in its skeleton, its partials, its bundle
+// and its plain scripts, is a symbol of ui/index.html, so that no <use>
+// draws an empty box. A name built at run time is not read.
+func TestPageNamesOnlyItsSymbols(t *testing.T) {
+	t.Parallel()
+	symbols := symbolsOf(t, "ui/index.html")
+	files := []string{"ui/index.html"}
+	for _, pattern := range []string{"ui/partials/*.html", "ui/*.js"} {
+		found, err := fs.Glob(uiFiles, pattern)
+		if err != nil || len(found) == 0 {
+			t.Fatalf("%s: %d files, %v", pattern, len(found), err)
+		}
+		for _, f := range found {
+			if f != "ui/connect-parts.js" && f != "ui/sw.js" { // the connect page's bundle, and the worker, which draws nothing
+				files = append(files, f)
+			}
+		}
+	}
+	if !slices.Contains(files, "ui/parts.js") {
+		t.Fatalf("ui/parts.js is not among the files read: %v", files)
+	}
+	quoted := regexp.MustCompile("[\"'`]#?((?:icon|mark)-[a-z0-9]+(?:-[a-z0-9]+)*)[\"'`]")
+	names := map[string]string{} // the name, and the first file that has it
+	for _, f := range files {
+		b, err := uiFiles.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range quoted.FindAllSubmatch(b, -1) {
+			if n := string(m[1]); names[n] == "" {
+				names[n] = f
+			}
+		}
+	}
+	if len(names) == 0 {
+		t.Fatal("no icon or mark is named: the pattern found none")
+	}
+	for _, n := range slices.Sorted(maps.Keys(names)) {
+		_, symbol := symbols[n]
+		if _, listed := notSymbols[n]; !symbol && !listed {
+			t.Errorf("%s names %s, which is no symbol of ui/index.html", names[n], n)
+		}
+	}
+	for _, n := range slices.Sorted(maps.Keys(notSymbols)) {
+		if _, ok := symbols[n]; ok || names[n] == "" {
+			t.Errorf("notSymbols lists %s, which is a symbol of ui/index.html or which no file names", n)
 		}
 	}
 }

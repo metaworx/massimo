@@ -10,7 +10,11 @@ the room's setpoint, and another removed from there. The fake Cube's device join
 (run.sh, -pair) and again after it was removed, so every case pairs it;
 each test stops pairing and removes the device again at its end, as the
 four cases share the server. The fake Cube's lines are the Go tests'
-(internal/server); here the server's log says what was sent."""
+(internal/server); here the server's log says what was sent.
+"New room…" of the put form and of a device's move form makes the room
+with the device (AP NewRoom, Block 2): the request names it by room_name,
+and a Cube with no rooms offers it at once. A test that made a room puts
+the fake Cube back after itself, as nothing removes a room."""
 import json
 import os
 import urllib.error
@@ -18,8 +22,9 @@ import urllib.request
 
 import pytest
 
-from conftest import api_open
-from helpers import boxes, choose_dots, dots_button, has_focus, named_buttons, scaled_ms, scroll_width, settled, show_view, stub_me, wait_rooms, wait_until
+from conftest import CONTROL, api_open, reset_cube, writes_shown
+from helpers import (ROOMS, answered, boxes, choose_dots, cleanup, config_tab, dots_button, first_thermostat_room, frames, has_focus, head_problem_icons, in_tile, named_buttons, question_box,
+                     reads_of, scaled_ms, scroll_width, sent_requests, settled, show_view, stub_me, unlisted_row, wait_rooms, wait_until)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/").rstrip("/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -40,6 +45,11 @@ OFFERED = {"en": {1: "Wohnzimmer radiator thermostat 1", 3: "Küche radiator the
 TOO_LONG = {"en": False, "de": True}
 LONG = {"en": "longer than 32 bytes", "de": "länger als 32 Bytes"}
 SHORT = "Wohnzimmer Heizkörper 1"
+# A new room's name, short enough that the device name offered in it fits in
+# both languages, and the type's word in that name.
+NEW_ROOM = "Büro"
+THERMOSTAT = {"en": "radiator thermostat", "de": "Heizkörperthermostat"}
+IN_NEW_ROOM = "state.rooms.some((r) => r.name === " + json.dumps(NEW_ROOM) + " && r.devices.some((d) => d.rf_address === %s))"
 IN_ROOM = "state.rooms.some((r) => r.id === %d && r.devices.some((d) => d.rf_address === '" + DEV + "'))"
 # A device's mode and setpoint in a room of the page, null for none.
 SHOWS = "(((state.rooms.find((r) => r.id === %d) || {devices: []}).devices.find((d) => d.rf_address === %s) || {}).state || null)"
@@ -58,6 +68,34 @@ def api(method, path, body=None):
             return resp.status, json.loads(resp.read() or b"null")
     except urllib.error.HTTPError as e:
         return e.code, None
+
+
+def settle():
+    """No pairing running and the fake's device not on the server."""
+    api("DELETE", CUBE + "/pairing")
+    if api("GET", CUBE + "/devices/" + DEV)[0] == 200:
+        assert api("DELETE", CUBE + "/devices/" + DEV)[0] == 200, "the paired device removed"
+        # what the server read of it, its room among it, goes with the Cube read again (serve -poll 0)
+        assert api("POST", CUBE + "/refresh", {})[0] == 200, "the Cube read again"
+
+
+@pytest.fixture
+def clean():
+    settle()
+    yield
+    settle()
+
+
+@pytest.fixture
+def rooms_as_recorded():
+    """The fake Cube's recorded rooms again after a test that made one,
+    for the cases that follow (known_cube resets once a file). Without
+    the fake Cube's control or the token nothing could put them back, and
+    the test is skipped."""
+    if not (CONTROL and TOKEN):
+        pytest.skip("no control of the fake Cube (UI_TEST_CONTROL_URL): the room made would stay")
+    yield
+    cleanup(writes_shown, reset_cube)
 
 
 def serve_log():
@@ -130,11 +168,23 @@ def test_pair_put_into_a_room_and_remove(page, case, pairing_clean):
     panel = page.locator(PANEL)
     panel.locator(":scope > summary .cube-head-who").click()
     pairing = panel.locator(".cube-pairing")
+    # The countdown lasts the run's 5 s and "Pairing ended" its reading time,
+    # both of which a slow host spends elsewhere: what each said is kept.
+    page.evaluate("""(p) => {
+      const panel = document.querySelector(p);
+      window.__pairSaid = [];
+      new MutationObserver(() => {
+        for (const sel of [".pairing-countdown", ".pairing-msg"]) {
+          const text = panel.querySelector(sel)?.textContent;
+          if (text && !window.__pairSaid.includes(text)) window.__pairSaid.push(text);
+        }
+      }).observe(panel, { subtree: true, childList: true, characterData: true });
+    }""", PANEL)
     choose_dots(panel, ".pair-open", own=True)
     pairing.locator("input[name=seconds]").fill("5")
     pairing.locator(".pairing-form button[type=submit]").click()
-    countdown = "(document.querySelector(\"%s .pairing-countdown\") || {}).textContent || ''" % PANEL
-    assert wait_until(page, "(%s).includes(%s)" % (countdown, json.dumps(LEFT[case.lang])), 5), "the countdown"
+    counted = "window.__pairSaid.some((s) => s.includes(%s))" % json.dumps(LEFT[case.lang])
+    assert wait_until(page, counted, 5), "the countdown"
     row = pairing.locator(".pair-device[data-rf='%s']" % DEV)
     row.wait_for(timeout=scaled_ms(10))
     assert "TEQ0000001" in row.inner_text(), "the device's serial"
@@ -177,8 +227,8 @@ def test_pair_put_into_a_room_and_remove(page, case, pairing_clean):
     }""", copied)
     assert "state" in copied and copied.get("state_from") == "room" and not copied.get("config_skipped"), f"the copy's answer: {copied}{reconnected(len(before))}"
     assert said[0] in outcome and said[1] in outcome, f"the outcome names the state and the days: {outcome!r}, want {said}{reconnected(len(before))}"
-    assert wait_until(page, "(document.querySelector(\"%s .pairing-msg\") || {}).textContent === %s" % (PANEL, json.dumps(ENDED[case.lang])), 15), \
-        "the end of pairing said"
+    assert wait_until(page, "window.__pairSaid.includes(%s)" % json.dumps(ENDED[case.lang]), 15), \
+        f"the end of pairing said: {page.evaluate('window.__pairSaid')}"
     assert pairing.locator(".pairing-running").is_hidden(), "the run is over"
     dots_button(panel, own=True).click()
     assert panel.locator(".pair-open").is_enabled(), "Pair a device again, in ⋯"
@@ -193,6 +243,7 @@ def test_pair_put_into_a_room_and_remove(page, case, pairing_clean):
     tile.locator(".config-tabs [data-tab=devices]").click()
     dev = tile.locator(".cfg-device", has_text="Pair test")
     choose_dots(dev, ".remove-device")
+    answered(page)  # what the menu read of the device as it opened: 404 once the device is gone
     dev.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone" + reconnected(len(before))
     assert page.evaluate("state.rooms.find((r) => r.id === %d).devices.length" % room["id"]) == room["n"], \
@@ -278,6 +329,7 @@ def test_remove_from_devices_without_a_room(page, case, pairing_clean):
     wait_rooms(page)
     row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
     choose_dots(row, ".remove-device")
+    answered(page)  # what the menu read of the device as it opened: 404 once the device is gone
     row.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone"
     assert api("GET", CUBE + "/devices/" + DEV)[0] == 404, "the server forgot it"
@@ -307,6 +359,138 @@ def test_pairing_without_the_capability_cubes(page, case):
         page.unroute("**/api/v1/me")
         page.evaluate("loadMe()")
     show_view(page, "tiles")
+
+
+def new_room_field(form):
+    """"New room…" chosen in form's room select, which keeps the focus:
+    the name field it shows is the next control."""
+    # a move's form has a second select with "new", the device's life
+    select = form.locator("select:has(option[value=new]):not([name=life])")
+    select.focus()
+    select.select_option("new")
+    field = form.locator("input[name=room_name]")
+    field.wait_for(state="visible")
+    frames(form.page)
+    assert select.evaluate("(e) => e === document.activeElement"), "the focus stays on the select"
+    form.page.keyboard.press("Tab")
+    assert field.evaluate("(e) => e === document.activeElement"), "the name field is the next control"
+    return field
+
+
+def test_put_into_a_new_room(page, case, rooms_as_recorded, clean):
+    pair_by_api(page)
+    page.reload()
+    wait_rooms(page)
+    written = sent_requests(page, "PUT", "**/devices/**")
+    row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
+    choose_dots(row, ".put-open")
+    form = row.locator("form.pair-device-form")
+    field = new_room_field(form)
+    send = form.locator("button[type=submit]")
+    assert send.is_disabled(), "held while the new room has no name"
+    assert form.locator("input[name=copy]").count() == 0, "nothing to copy into a new room"
+    field.fill("ü" * 17)
+    assert form.locator(".room-name-long").inner_text() == LONG[case.lang] and send.is_disabled(), "a name of 34 bytes is marked and held"
+    field.fill(NEW_ROOM)
+    offered = "%s %s 1" % (NEW_ROOM, THERMOSTAT[case.lang])
+    assert form.locator("input[name=name]").input_value() == offered, "the device's name offered follows the new room's"
+    assert send.is_enabled() and scroll_width(page) <= case.width, "Send on, no horizontal scroll"
+    with page.expect_response(lambda r: r.request.method == "PUT" and CUBE + "/devices/" in r.url, timeout=scaled_ms(60)) as put:
+        send.click()
+    assert put.value.status == 200, f"the PUT: {put.value.status} {put.value.text()}"
+    assert [r.post_data_json for r in written] == [{"room_name": NEW_ROOM, "name": offered}], "the room by its name, no room_id, no copy"
+    assert wait_until(page, IN_NEW_ROOM % json.dumps(DEV), 20), "the device is in the new room"
+    said = page.evaluate("(a) => t('put.done', a)", {"device": offered, "room": NEW_ROOM})
+    assert wait_until(page, "document.body.textContent.includes(%s)" % json.dumps(said), 10), "the outcome names the new room"
+
+
+def test_a_cube_with_no_rooms_offers_a_new_one(page, case):
+    """With no room to choose, the put form shows the new room's name at
+    once; nothing is sent."""
+    written = sent_requests(page, "PUT", "**/devices/**")
+    reads_of(page).change(ROOMS, lambda rooms: [])
+    row = unlisted_row(page)
+    assert wait_until(page, "state.rooms.length === 0", 10), "a Cube with no rooms"
+    choose_dots(row, ".put-open")
+    form = row.locator("form.pair-device-form")
+    field = form.locator("input[name=room_name]")
+    field.wait_for(state="visible")
+    assert form.locator("select[name=room] option").count() == 1, "the new room alone to choose"
+    send = form.locator("button[type=submit]")
+    assert send.is_disabled(), "held until the room has a name"
+    field.fill(NEW_ROOM)
+    assert send.is_enabled(), "Send on with a name"
+    assert form.locator("input[name=name]").input_value() == "%s %s 1" % (NEW_ROOM, THERMOSTAT[case.lang]), "the device's name offered"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    frames(page)
+    assert written == [], "nothing sent"
+
+
+def test_move_into_a_new_room(page, case, rooms_as_recorded):
+    """A device's move form offers a new room: Send is held while it has
+    no name, Reset takes the choice and the name back, the question names
+    the room, the request names it by room_name, the device is shown in it,
+    and no change is left of the form it was sent from."""
+    room = first_thermostat_room(page)
+    rf = page.evaluate("(id) => state.rooms.find((r) => r.id === id).devices[0].rf_address", room["id"])
+    written = sent_requests(page, "PUT", "**/devices/**")
+    config_tab(page.locator(in_tile(room)), "devices")
+    form = page.locator(in_tile(room, ".config-body .cfg-device")).first
+    field = new_room_field(form)
+    send = form.locator("button[type=submit]")
+    assert send.is_disabled(), "held while the new room has no name"
+    field.fill("ü" * 17)
+    assert send.is_disabled() and form.locator(".room-name-long").is_visible(), "a name of 34 bytes is marked and held"
+    field.fill(NEW_ROOM)
+    select = form.locator("select[name=room_id]")
+    form.locator(".form-reset").click()
+    ok, got = settled(page, select.input_value, lambda v: v == str(room["id"]))
+    assert ok and field.count() == 0, f"Reset takes the new room back: {got}"
+    field = new_room_field(form)
+    assert field.input_value() == "" and send.is_disabled(), "and the name typed with it"
+    field.fill(NEW_ROOM)
+    assert wait_until(page, "MassimoParts.leaving.changes()", 5), "the form listed as changed"
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the field"
+    send.click()
+    question = question_box(page)
+    question.wait_for(state="visible")
+    assert NEW_ROOM in question.inner_text(), "the question names the new room"
+    assert written == [], "a move is asked first"
+    with page.expect_response(lambda r: r.request.method == "PUT" and CUBE + "/devices/" in r.url, timeout=scaled_ms(60)) as put:
+        question.locator(".confirm-yes").click()
+    assert put.value.status == 200, f"the PUT: {put.value.status} {put.value.text()}"
+    assert [r.post_data_json for r in written] == [{"room_name": NEW_ROOM}], "the room by its name alone, no room_id"
+    assert wait_until(page, IN_NEW_ROOM % json.dumps(rf), 20), "the new room among the rooms, the device in it"
+    new = put.value.json()["room_id"]
+    tile = page.locator(".room[data-id='%d']" % new)
+    tile.wait_for(state="visible", timeout=scaled_ms(10))
+    moved = page.evaluate("(a) => t('cfg.devMovedNew', a)", {"name": "", "room": NEW_ROOM}).strip()
+    assert wait_until(page, "document.querySelector(%s).textContent.includes(%s)" % (json.dumps(in_tile(room)), json.dumps(moved)), 10), \
+        "the result names the new room"
+    assert wait_until(page, "!MassimoParts.leaving.changes()", 10), "no change left of the form it was sent from"
+    icons = head_problem_icons(page.locator(in_tile(room)))
+    assert not any("#icon-disk" in i for i in icons), f"no disk in the room it left: {icons}"
+
+
+def test_move_into_a_new_room_with_a_new_life(page, case, rooms_as_recorded):
+    """A move into a new room offers the device's new life too: the question
+    says both, and that the history stays with the room it leaves."""
+    room = first_thermostat_room(page)
+    written = sent_requests(page, "PUT", "**/devices/**")
+    config_tab(page.locator(in_tile(room)), "devices")
+    form = page.locator(in_tile(room, ".config-body .cfg-device")).first
+    new_room_field(form).fill(NEW_ROOM)
+    form.locator("select[name=life]").select_option("new")
+    form.locator("button[type=submit]").click()
+    question = question_box(page)
+    question.wait_for(state="visible")
+    asked = page.evaluate("(a) => t('cfg.moveNewConfirmNew', a)", {"device": "\x01", "room": NEW_ROOM})
+    for part in asked.split("\x01"):
+        assert part.strip() in question.inner_text(), f"the question of a new room and a new life: {question.inner_text()}"
+    question.locator(".confirm-no").click()
+    question.wait_for(state="hidden")
+    assert written == [], "nothing sent"
+    form.locator(".form-reset").click()
 
 
 def colour_of(page, var):

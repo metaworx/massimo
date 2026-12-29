@@ -32,17 +32,21 @@ and **Sign in another way…** in its **⋯** opens its sign-in form straight aw
 
 - the app's version: touch it, or its copy icon, to copy it;
   the menu closes, and "Copied" shows at the foot of the screen.
-- **Add server…**, which shows the card to add one:
-  the servers the app finds on your network, and a field for an address.
-  The card closes once a server is added, or with **×**.
-  While the list is empty, the card is always there.
 - **Sign out of all**, which signs the app out of every server; it asks first.
 - **Forget all stored credentials**,
   where a server keeps a login by fingerprint; it asks first,
   and forgets every such login (below).
-- **App settings**, below.
 - **Exit**, which closes the app as swiping it away from the recent apps does:
   the sessions it held only in memory end at the next start.
+
+### Add a server and the app's settings
+
+Above the list are the links **Servers**, **Add server** and **Settings**.
+**Add server** shows the servers the app finds on your network,
+and a field for an address;
+it stays until a server is added or you choose another link,
+and it is the first page while the list is empty.
+**Settings** are the app's own settings ("App settings", below).
 
 ### A server's settings
 
@@ -113,14 +117,15 @@ The Login tab shows a dot while such a key or session is there.
 
 - **Server**:
   the server's version, as the app last found it, and its id,
-  which the server's **System settings** → **Maintenance** shows as its node.
+  which the server's ☰ → **System info** shows under **Store** as its node.
   While the server does not answer, the id the app saved,
   and that the version is unknown until the server answers.
 - **Certificate**, for a server reached over `https://`:
   who it is for and who issued it,
   its names, its validity, its SHA-256 fingerprint,
   and since when the app trusts it:
-  since you compared its fingerprint when you added the server,
+  since you confirmed the server when you added it (below),
+  or trusted a new certificate of it since,
   or because a certificate authority the phone knows signed it.
   For a server with a certificate authority of its own box,
   it shows the fingerprint of that authority's key,
@@ -131,9 +136,43 @@ The Login tab shows a dot while such a key or session is there.
 ### How the app knows a server
 
 A box signs its server's certificate with a certificate authority of its own.
-When you add such a server, the app asks you to compare the fingerprint of
-that authority's key with the line "box CA key" of `massimo tls show` on the
-box, once.
+The phone does not know that authority,
+so when you add such a server you confirm once that it is yours.
+Nothing is saved before that:
+
+- **With your password.**
+  The sheet **Sign in to check the server** asks for your name and password.
+  The password is not sent:
+  the server proves itself with it,
+  and the app checks that the certificate shown is that server's own.
+  Then the server is in the list and you are signed in;
+  a second factor's code is asked for in the same sheet.
+- **With the server's link.**
+  The server's page shows it under **System info** → **Add to the Android app**,
+  and `massimo link` prints it on the box.
+  Open it on the phone, or paste it as the address:
+  it names the key of the server's authority,
+  and the app adds a server only where it shows that key.
+  It asks for your password then too.
+  **I sign in another way** adds the server on the link's word alone:
+  do not type a password or a code on its page
+  unless you made the link yourself.
+  Once you tried a password with a link,
+  that way is not offered for it for a day.
+- **With a fingerprint.**
+  Where you signed in through a provider or with an API key so far,
+  **I sign in another way** asks for the server's link
+  or for a fingerprint that `massimo tls show` prints on the box,
+  of the box CA key or of the certificate.
+  The app adds the server only where it shows the same;
+  then sign in on the server's page.
+  It asks for this at once where the server has no authority of its own.
+  A server that has no users yet has no password to check:
+  touch **I sign in another way** there.
+
+Where the app says **Do not go on**, someone may be in between: cancel,
+and type no password there.
+
 From then on the app trusts whatever that authority signed, at every address:
 a renewed certificate or a new address asks nothing.
 A server you added before is taken over without a question.
@@ -148,18 +187,18 @@ It asks you nothing.
 A key learned so only makes the app stricter.
 From then on the app sends what it holds to that server
 only over `https://`, where the phone trusts the certificate
-and the server proves the address with that key:
-at an `http://` address you sign in on the page yourself,
+and the server proves the address with that key.
+It no longer opens that server at an `http://` address,
+unless that one leads on to an `https://` address that passes the same check,
 and signing out or revoking a key from the app
-needs the `https://` address.
+needs the `https://` address too.
 A certificate the phone does not trust,
 the box's own in your home network for one,
 is not accepted by that key, and the app asks you nothing there:
 it says that the certificate is not proven to be the server's.
 Use the server's public address, or remove the server and add it again at its
-home-network address, where you compare the fingerprint of the box CA key
-as when you add a server, and add the public address under Connection in
-its settings.
+home-network address, where you confirm it as you do any new server,
+and add the public address under Connection in its settings.
 
 **At home and away.**
 For a server with a public address whose certificate authority the app has
@@ -181,8 +220,9 @@ one whose key the app has only taken on trust among them.
 The key is taken on trust from the first answer.
 If the app says that an address did not show that it is the server it knows,
 and you are sure the server is the right one,
-remove the server in the app and add it again,
-or open it in your home network and trust the box's certificate there.
+remove the server in the app and add it again.
+Removing it forgets its login by fingerprint and its settings in the app
+("Forgetting a login", below).
 
 What follows holds only for a server the app has such an authority for.
 A server you trusted by its certificate's fingerprint is not asked,
@@ -232,6 +272,145 @@ as for a new certificate.
 as the phone, light or dark.
 It sets the list, and every server's page whose own appearance
 (My settings) is "as the system".
+
+### The server on the phone
+
+The phone can be a Massimo server itself:
+it talks to the Cube directly, with no box in between.
+That takes two apps:
+
+- **Massimo**, the app with the list of servers.
+  It shows the pages of every server, the phone's own too,
+  and is where you choose how that server runs.
+  It never talks to a Cube itself.
+- **Massimo Server**, an add-on to it, which runs the server on the phone,
+  keeps its data and asks Android for what the server needs.
+  Its one screen says whether the server runs,
+  switches it off while it does, and opens Massimo.
+
+The add-on is optional:
+without it the app is a client of the servers in its list, as it always was.
+It is built for 64-bit ARM phones alone,
+and the app from Google Play does not offer it.
+Massimo shows the card **Run the server on this phone**, under the list,
+where Massimo Server is installed or the phone can have it.
+While it is not installed, **Get the add-on** on the card opens the page
+to download it from.
+Install Massimo and Massimo Server from the same place
+and update them together: the app talks only to an add-on signed as it is.
+The card says so where the add-on is older or newer than the app,
+and where it does not answer.
+Where Massimo Server on the phone is not signed as the app is,
+the app does not use it:
+to use it, remove it, which loses what it holds,
+and install both from the same source.
+
+Before the server runs for the first time,
+the card asks you to create its **owner**:
+a name and a password, typed twice, with which you sign in.
+The server never runs without one,
+so that nobody can claim it before you do.
+Where you chose a mode and no owner was made,
+**Create the owner** on the card does it.
+
+With the add-on in place the card chooses how the server runs:
+
+- **Off, the app is a client only** (the default):
+  nothing runs, no notification shows, and nothing is asked of you.
+- **While the app is open**:
+  the server runs while Massimo is in front.
+  It stops when you leave the app or the screen goes off,
+  so that the Cube is free again.
+  No notification shows, and no server keeps running.
+- **Always, in the background**:
+  the server runs all the time, in the background,
+  with a notification that stays.
+  The card asks you first; then Massimo Server opens,
+  and Android may ask you to allow its notifications
+  and to leave it out of battery saving.
+  If you say no, the card says what is missing: without them Android may stop
+  the server in the background, or not show its notification.
+  Where the server is not running in the background yet,
+  **Finish setting up** opens Massimo Server again.
+  **Start when the phone starts** starts it with the phone.
+
+The card says whether the server runs, starting or stopped, and why where it stopped.
+**Open this phone's server** opens it:
+the first time it adds it to the list as **This phone**, then opens it like any server.
+Turn the mode to **Off** and the Cube is free; the app is a client again.
+
+**Forgot the password** on the card sets a new password for a user of the server
+on this phone, and ends that user's sessions.
+Switch **Also turn off the second factor** where the user has lost it too:
+the next sign-in then asks, with the new password,
+for the one-time code the card shows once.
+If that code is lost, set the password once more with the switch on:
+the card shows a new code, which replaces the lost one.
+
+**Other devices may connect** (in both modes that run) opens the server to the LAN.
+It speaks TLS with this phone's own certificate authority:
+another phone adds it by its link,
+which is under **Info** in the settings of this phone's entry in the list
+(**Add to the Android app**), once you have signed in to the server there.
+Another phone's app can also find the server in its list under **On this network**,
+or take its address in the Add form.
+It then asks you to sign in there: a user's name and password confirm
+that this is your server,
+and **I sign in another way** takes the link or a fingerprint instead.
+
+On this phone itself the server is **This phone**,
+and it is not added a second time:
+while it runs, **On this network** leaves it out,
+and its link, its QR code or its address asks whether to open **This phone**.
+An entry of it that you added before at its network address
+is what these open, under its name and still signed in:
+the app reaches it inside the phone from then on,
+with or without Wi-Fi.
+
+What to know:
+
+- **A Cube takes one connection at a time.**
+  While the phone's server holds it,
+  nothing else reaches that Cube directly: not another app, not a box.
+- **Every app on the phone can reach the server** at `127.0.0.1`,
+  the phone's own address, not the app's.
+  Only its sign-in protects it.
+- **Whoever holds your phone unlocked can reset any user's password**,
+  yours among them, with **Forgot the password**,
+  and turn that user's second factor off.
+  The app asks for no screen lock first.
+- **The phone's own server is plain HTTP** at `127.0.0.1:8099`,
+  so the app keeps no login for it:
+  you sign in with your password, and the notices of plain HTTP apply.
+- **A lost phone loses the server**, and so does removing Massimo Server.
+  Its data stays on the phone, in that app, and Android's backup leaves it out:
+  the server, its users and its key are gone with it.
+  The app cannot save a backup file yet, so a backup works only through
+  a backup target, which you set up in the server's own pages:
+  open this phone's server, sign in as its owner,
+  and under **☰** → **Maintenance** → **Server backups**
+  add a key (**Keys**) and a target (**Targets**)
+  of the kind **SMB share** or **S3-compatible storage**.
+  Without a key the server makes no backup.
+  It makes one each night while it runs,
+  so with **While the app is open** only if the app is open then;
+  **Back up now** makes one at once.
+  A target that is a directory of this phone is lost with it.
+  The server's users and their sign-ins cannot be restored from such a backup
+  on a phone.
+- **A file you choose takes the app out of the front.**
+  Uploading a backup or reading a key from a file opens the phone's file picker,
+  which is another app's screen.
+  With **While the app is open** the server then stops a moment later,
+  in the middle of what the file was for:
+  paste the key instead of reading it from a file,
+  and use **Always** for what needs a file.
+- A phone may stop a server that runs in the background to save battery:
+  Massimo Server asks to be left out of it for **Always**,
+  and the card says where it was not.
+  With the screen off for a long time, whether the Cube's connection holds
+  is not yet checked on a phone: it relies on that exemption.
+  A connection lost with the screen off is a known open point of this version.
 
 ## The login by fingerprint in the app
 
@@ -356,10 +535,20 @@ as the same user.
 
 ### Not encrypted
 
-Over a plain `http://` address outside your home network,
-the app never sends the key: anyone on the way could read it there.
-The sign-in form then says so and offers your password only.
-At home, on the local network, plain `http://` works as usual.
+A server reached over a plain `http://` address has the badge **http**
+in the list: anyone on the way can read what you send there,
+your password too.
+The app adds a new one only where you type `http://` in front of its address,
+and asks first: **Add without encryption**, or Cancel.
+Without the `http://`, it says that the server answers only without encryption,
+and adds nothing.
+
+Over a plain `http://` address, at home too,
+the app neither keeps a login by fingerprint nor sends the key of a kept one.
+The sign-in form then says so
+and offers the other ways to sign in, without the fingerprint.
+A server whose certificate authority the app knows
+is never opened over plain `http://`.
 
 ### Forgetting a login
 
@@ -454,6 +643,62 @@ touch it, or its copy icon, to copy it.
 A new password is typed twice; one eye shows and hides both,
 and the second field turns red, with a line under it, while the two differ.
 Submitted so, the form says it there only and puts you in the second field.
+
+## Maintenance mode
+
+Whoever runs the server can put it into maintenance mode,
+for example after an incident.
+The page then shows a **Maintenance mode** card instead of the sign-in:
+nobody can sign in, and no change is taken.
+The heating goes on by its programmes.
+Wait; the page returns by itself once the mode has ended,
+and you do not have to sign in again.
+
+The card takes the **maintenance key**,
+which the person who switched the mode on was shown once.
+With it you are in as the user it was made for,
+under a banner **Maintenance mode.**;
+**Switch off** on the banner ends the mode.
+
+An owner can switch the mode on under **☰** → **Maintenance**,
+in the card **Maintenance**, with **Switch on**.
+The page asks first, then for your password.
+Tick **keep the Cube proxies open** where programs on your network that reach a
+Cube through the server are to go on; else they are cut off with the rest.
+The page then shows the maintenance key **once**:
+copy it and keep it as you keep a password,
+since without it the mode ends only on the server.
+**Enter with the key** takes you in with it.
+Do not close or reload the page before you have copied the key.
+If the page is reloaded, the tab is closed, the network drops,
+or somebody signs out or in in that tab before the key is copied,
+the mode is on, nobody holds the key,
+and it can only be ended on the server.
+Once it is ended there, the page loads itself anew and the key goes.
+Your sign-in, like everybody's, waits until the mode has ended.
+An app on a phone that runs its own server has no such switch.
+
+## When all passwords were removed
+
+After an incident whoever runs the server can remove every password.
+For 14 days the sign-in says so:
+**All passwords were removed on <day>. Ask for a one-time code.**
+Ask an owner or a manager for one,
+sign in with it under **OTP** and choose a new password.
+A second factor you had stays.
+An account linked at a sign-in provider signs in as before.
+They make it on the page once the server is open again;
+it is good for seven days.
+An owner who has no other owner to ask, and no linked account,
+asks whoever runs the server.
+Where every API key was ended too, an app's login by fingerprint
+and an integration stop working:
+sign in again in the app, and have the integration connected again.
+Whoever may see the audit log is also warned under **☰** → **Maintenance** →
+**Server backups**:
+a backup made before that day restores no password.
+The warning goes once somebody settles its alert in the **Log**.
+Your RTs and WTs go on by their week programmes meanwhile.
 
 ## A device's lives
 
@@ -619,6 +864,9 @@ rooms from its start and its log only from the moment the stay was saved, and a
 shortened or ended stay ends the guest's page at once.
 The rules are in [api-v1.md](api-v1.md), "Apartments".
 
+The key **events** cannot be given to an apartment;
+an apartment that has it already keeps it.
+
 ### Looking at an apartment's rooms
 
 A user with the capability `apartments` (and `read`) sees the apartments
@@ -630,6 +878,8 @@ They work as a Cube's do: set a temperature, choose AUTO or MANU,
 Eco, Comfort, Holiday, Boost, lock and unlock the thermostats and,
 where your role may configure, open a tile's cog
 for its **Temperatures** and **Week programme**.
+While the house changes the settings of all its rooms at once, temperatures,
+week programmes and locks cannot be changed: the page says to try again later.
 The page remembers your choice, an apartment or a Cube,
 and shows it again when you reload.
 If the apartment is removed, or you are no longer allowed to see it,
@@ -638,6 +888,8 @@ the page goes back to the Cube you chose before.
 Some things stay in the Cube's own view, which you reach by choosing the Cube:
 deleting a room, **Wake up**, **Repair…**, renaming a room,
 a device's New batteries, its replacement, its settings restore and its history,
+**Setpoint changes** in a room's or device's ⋯
+(an apartment's changes are in the log, at the address `#log?setpoints=all`),
 the **Devices**, **Room** and **Copy** tabs of a tile's cog,
 and the devices that are in no room.
 The header's Cube information (its clock, its radio budget and its problems)
@@ -649,6 +901,111 @@ A Cube whose link dropped keeps what the server last had of it,
 and its rooms are listed;
 only a Cube that is not served, or that the server has not read since it started,
 shows none.
+
+### Guest roles
+
+A role with the **guest role** switch on (System settings, **Roles**) is a
+guest role; the built-in **guest** is one.
+Its users are always limited to their apartments: without a stay they see
+nothing until they are in an apartment.
+Such a role can hold only the capabilities a guest may have (reading,
+setting temperatures, locking, its own settings, notifications and managing
+guests);
+the switches of the others are off while it is a guest role.
+Turning the switch on for a role with users asks first and says how many
+users then see only their own apartments.
+Turning it off gives its users what the role allows, those who have held a
+stay staying limited to their apartments, so it asks for your password and
+needs every capability the role holds.
+A user bound by its maker (made by someone limited to apartments) stays
+limited once the flag is off.
+A new role can be made a guest role at once.
+Who may manage guests gives only guest roles, and only those no wider than
+their own.
+
+After an upgrade from a release before 0.22,
+the guests you already had see nothing
+until you give each a stay in an apartment.
+Update the app on phones that a guest signs in on:
+while a guest is signed in, an older app can say that another user's key
+on this phone was revoked, although it still works.
+
+### Inviting a guest
+
+Who may manage guests (and, unless limited to apartments of their own, who may
+also manage apartments) finds **Invite a guest…** in the ⋯ menu of **System
+settings → Users**, when signed in (an API key does not do).
+
+Type the guest's name (a login name), choose the apartments and, for each, the
+dates of the stay: the times start at 15:00 and 11:00, and a date left empty
+means no start or no end. The times are the apartment's local time.
+**The code is good for** 1, 7 (the default) or 30 days, or until the account
+ends, if you set an end within 30 days.
+**Create invitation** asks for your password, once.
+
+The page then shows the links for the app and for the browser, with a QR code to
+scan, **Send by mail**, and a copy icon on each link.
+These links contain the one-time code, so whoever reads them can use it.
+**Link without the code** gives links that hold the name alone, and shows the
+code beside them, to pass on another way (by telephone, say).
+The card says until when the code is good.
+The code is shown only there: once you close the card, it is gone.
+The page warns you if the link opens only on your home network, or if a browser
+will warn at the server's own certificate (the app trusts it by the link).
+
+Inviting a name that exists does the right thing: a guest who has never signed
+in gets a new code, and the old one stops working; one who signs in already just
+gets the new stays, with no code. A user who is no guest is refused: add the
+stay on the apartment's card instead.
+
+In the users list, a guest with a code says until when it is good.
+**New one-time code…** in its ⋯ menu gives a guest who cannot sign in a new
+code: it removes the password and ends the sessions, and asks first.
+**Revoke** removes a guest whose invitation was never used (no sign-in yet, a
+code still good), with its stays; for any other guest the entry is **Remove**.
+To keep the user and only end the access, end the stays on the apartment's card,
+if you may manage apartments.
+
+### Accepting an invitation
+
+Whoever invites you sends a link, or a one-time code and your user name.
+
+- **With a link:** open it. The sign-in card opens with your name and the code
+  filled in; press **Sign in**. Nothing happens until you do, and the code is
+  removed from the address bar at once.
+- **With a name and code:** on the sign-in card choose **OTP** and type both.
+- The card then says who invited you and to which apartments, and asks you to
+  choose a password, or to keep using one-time codes.
+- **Or use an account you have already:** where the server has a sign-in
+  provider, the same step has **Sign in with** *Nextcloud* (or its name).
+  You sign in there, come back and confirm **Link** for that account; from
+  then on you sign in with it, without a password of this server.
+  Stay in the same browser tab: a tab closed on the way, or another browser,
+  starts again with your code, which coming back from a provider does not use
+  up.
+  If it does not work, the card says why and offers to try again, to choose
+  a password or to get a new code. The app offers no provider: open the server
+  in a browser to use one.
+- If someone else is signed in on the device, the page first asks
+  **Sign out and accept the invitation?**
+- If the code no longer works, ask the person who invited you for a new one.
+- **If you have a password already:** the link fills in your name; type your
+  password.
+
+### Login names
+
+A login name has up to 254 characters: the letters a to z, digits and
+`. _ - @ + '`, starting with a letter or a digit; capitals count as small
+letters.
+System settings, **Users**, **Login names of new users** (you need
+`settings`) can ask that a new name be an e-mail address, or one whose
+domain takes mail, which the server looks up.
+It applies when a user is added or renamed, to a guest you invite
+and to a user a sign-in provider creates; names that exist stay and sign in
+as before, and the list marks those that are no e-mail address.
+Where a provider creates a user under this setting, the name is its e-mail
+address, and no user is made while that name is taken;
+its domain is not looked up, since the provider has verified the mailbox.
 
 ### What a guest sees
 
@@ -687,6 +1044,11 @@ The page never offers it the list of all apartments: it is shown its own.
   the guest before or after it, of the days between two stays, or of a room
   before the apartment took it in, and none after its last stay.
   A stay made after the fact reads from the moment it was saved.
+  The view of setpoint changes (address `#log?setpoints=all`) lists who or what
+  changed the temperatures in the apartment's rooms; a change by anyone but the
+  guest or a user it made reads **Someone else**.
+  Other lines of the same moment in the log can show whether that was a person
+  using Massimo or another program, but never who.
   The lines show no serial number, no name the Cube holds, no address or
   error text of the house, and no one's name but the guest's own and that of
   the users it made: who else acted is left out.

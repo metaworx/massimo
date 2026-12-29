@@ -145,7 +145,7 @@ func (s *Store) sealSecret(aad, plain string) (string, error) {
 	}
 	key := s.sealKey()
 	if key == nil {
-		return "", errors.New("store: no opaque.key to seal with")
+		return "", errors.New("store: no identity.key to seal with")
 	}
 	box, err := sealBox(key, aad, plain)
 	if err != nil {
@@ -331,6 +331,6 @@ func (s *Store) retireLegacyKey(unopened int) error {
 	if err := os.Rename(p, p+retiredSuffix); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
-	s.log.Info("secret.key retired: the secrets are sealed with a key derived from opaque.key; delete the file", "path", p+retiredSuffix)
+	s.log.Info("secret.key retired: the secrets are sealed with a key derived from identity.key; delete the file", "path", p+retiredSuffix)
 	return nil
 }

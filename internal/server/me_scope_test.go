@@ -645,7 +645,7 @@ func TestMeScopeListsWhatTheViewAnswersFor(t *testing.T) {
 	code, text := callAPI(t, v.ts, "GET", "/api/v1/apartments/mixed/rooms", miaKey, "")
 	var rooms []map[string]any
 	json.Unmarshal([]byte(text), &rooms)
-	if code != 200 || !slices.Equal(roomUIDs(rooms), []string{c1[1]}) {
+	if code != 200 || !slices.Equal(listedRoomUIDs(rooms), []string{c1[1]}) {
 		t.Errorf("a made user's view: %d %s", code, text)
 	}
 

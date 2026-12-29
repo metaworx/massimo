@@ -29,7 +29,7 @@ import (
 // moves, an apartment casa and the guests bob and carol; stays are made by
 // the test.
 type alertRig struct {
-	switchRig
+	proxySwitchRig
 	clock *testkit.Clock
 }
 
@@ -55,7 +55,7 @@ func newAlertClock() *testkit.Clock {
 func startAlert(t *testing.T, clock *testkit.Clock, o Options) alertRig {
 	t.Helper()
 	o, ports, addr, disc := switchedOptions(t, o)
-	sw := switchRig{rig: startServer(t, withOptions(o), listenOn(ports)), ports: ports, addr: addr, disc: disc}
+	sw := proxySwitchRig{rig: startServer(t, withOptions(o), listenOn(ports)), ports: ports, addr: addr, disc: disc}
 	// the users after the start: a server that starts with a user is in users
 	// mode, where the options' token is no key
 	st := o.Store
@@ -67,10 +67,10 @@ func startAlert(t *testing.T, clock *testkit.Clock, o Options) alertRig {
 			userToken(t, st, n, store.RoleGuest)
 		}
 	}
-	return alertRig{switchRig: sw, clock: clock}
+	return alertRig{proxySwitchRig: sw, clock: clock}
 }
 
-// setting puts proxy.enabled as the owner, a JSON value: switchRig's calls
+// setting puts proxy.enabled as the owner, a JSON value: proxySwitchRig's calls
 // carry no token, which a server with users refuses.
 func (r alertRig) setting(value string) {
 	r.t.Helper()
@@ -210,7 +210,7 @@ func TestProxyAlertNeedsAUser(t *testing.T) {
 	t.Parallel()
 	clock := newAlertClock()
 	r := startAlert(t, clock, alertOptions(t, t.TempDir(), clock, nil))
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	for _, occ := range []string{"start", "stay", "switch", "clock"} {
 		r.read(occ)
 	}
@@ -235,7 +235,7 @@ func TestProxyAlertOneLinePerCondition(t *testing.T) {
 	t.Parallel()
 	clock := newAlertClock()
 	r := startAlert(t, clock, alertOptions(t, t.TempDir(), clock, nil))
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	r.stay("bob", -1, nil)
 	r.read(proxyAlertStay)
 	got := r.raised()
@@ -349,7 +349,7 @@ func TestProxyAlertSettlesWhenItEnds(t *testing.T) {
 			t.Parallel()
 			clock := newAlertClock()
 			r := startAlert(t, clock, alertOptions(t, t.TempDir(), clock, nil))
-			listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+			listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 			st := r.stay("bob", c.from, c.ends)
 			r.read(proxyAlertStay)
 			raised := r.raised()
@@ -434,7 +434,7 @@ func TestProxyAlertCountsFixedListeners(t *testing.T) {
 	t.Parallel()
 	clock := newAlertClock()
 	r := startAlert(t, clock, alertOptions(t, t.TempDir(), clock, func(o *Options) { o.ProxyFixed = true }))
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	r.stay("bob", -1, nil)
 	r.read(proxyAlertStay)
 	if got := r.raised(); len(got) != 1 {
@@ -530,7 +530,7 @@ func TestProxyAlertAtTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	told := startAlert(t, clock, o)
-	listeningAt(t, told.switchRig, "KEQ0000100", told.addr)
+	listeningAt(t, told.proxySwitchRig, "KEQ0000100", told.addr)
 	told.read(proxyAlertStart)
 	if got := told.raised(); len(got) != 0 {
 		t.Fatalf("a start with the record set: %d lines", len(got))
@@ -569,7 +569,7 @@ func TestProxyAlertThroughTheStayRoutes(t *testing.T) {
 	t.Parallel()
 	clock := newAlertClock()
 	r := startAlert(t, clock, alertOptions(t, t.TempDir(), clock, nil))
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	code, text := callAPI(t, r.ts, "POST", stayURL("bob", ""), "secret", `{"starts_local": "`+r.local(-1)+`"}`)
 	if code != 201 {
 		t.Fatalf("add a stay: %d %s", code, text)
@@ -600,7 +600,7 @@ func TestProxyAlertAfterARestore(t *testing.T) {
 	t.Parallel()
 	clock := newAlertClock()
 	r := startAlert(t, clock, alertOptions(t, t.TempDir(), clock, nil))
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	r.stay("bob", -1, nil) // what a restore of the apartments brought, written under the server
 	if got := r.raised(); len(got) != 0 {
 		t.Fatalf("no trigger yet: %d lines", len(got))
@@ -619,15 +619,15 @@ func TestProxyAlertAtASwitch(t *testing.T) {
 	t.Parallel()
 	clock := newAlertClock()
 	r := startAlert(t, clock, alertOptions(t, t.TempDir(), clock, nil))
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	r.stay("bob", -1, nil)
 	r.read(proxyAlertStay)
 	first := r.raised()
 	r.setting("false")
-	noneListening(t, r.switchRig, "KEQ0000100")
+	noneListening(t, r.proxySwitchRig, "KEQ0000100")
 	r.wantSettledByTheServer("the switch off", first[0].ID)
 	r.setting("true")
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	got := r.raised()
 	if len(got) != 2 || alertSummary(t, got[1])["occasion"] != "switch" {
 		t.Fatalf("the switch on: %d lines", len(got))
@@ -643,7 +643,7 @@ func TestProxyAlertRaisedAgainWhereTheLogLostIt(t *testing.T) {
 	clock := newAlertClock()
 	o := alertOptions(t, t.TempDir(), clock, nil)
 	r := startAlert(t, clock, o)
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	r.stay("bob", -1, nil)
 	r.read(proxyAlertStay)
 	prune := func() {
@@ -694,7 +694,7 @@ func TestProxyAlertNeedsItsRecord(t *testing.T) {
 	clock := newAlertClock()
 	dir := t.TempDir()
 	r := startAlert(t, clock, alertOptions(t, dir, clock, nil))
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(store.Path(dir)))
 	if err != nil {
 		t.Fatal(err)
@@ -740,7 +740,7 @@ func TestProxyAlertAfterAZoneChange(t *testing.T) {
 			t.Parallel()
 			clock := newAlertClock()
 			r := startAlert(t, clock, alertOptions(t, t.TempDir(), clock, nil))
-			listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+			listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 			r.stay("bob", -1, hoursOf(1))
 			r.read(proxyAlertStay)
 			first := r.raised()
@@ -767,9 +767,9 @@ func TestProxyAlertAtTheCubeRoutes(t *testing.T) {
 	t.Parallel()
 	clock := newAlertClock()
 	r := startAlert(t, clock, alertOptions(t, t.TempDir(), clock, nil))
-	listeningAt(t, r.switchRig, "KEQ0000100", r.addr)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000100", r.addr)
 	r.cubeSwitch("KEQ0000100", false)
-	noneListening(t, r.switchRig, "KEQ0000100")
+	noneListening(t, r.proxySwitchRig, "KEQ0000100")
 	r.stay("bob", -1, nil)
 	r.read(proxyAlertStay)
 	if got := r.raised(); len(got) != 0 {
@@ -784,7 +784,7 @@ func TestProxyAlertAtTheCubeRoutes(t *testing.T) {
 	if code, text := callAPI(t, r.ts, "POST", "/api/v1/cubes", "secret", `{"serial":"KEQ0000300","address":"`+addr2+`","proxy_address":"`+p3+`"}`); code != 201 {
 		t.Fatalf("add the Cube: %d %s", code, text)
 	}
-	listeningAt(t, r.switchRig, "KEQ0000300", p3)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000300", p3)
 	first := r.raised()
 	if len(first) != 1 || alertSummary(t, first[0])["occasion"] != "switch" {
 		t.Fatalf("a Cube with a proxy: %d lines", len(first))
@@ -794,7 +794,7 @@ func TestProxyAlertAtTheCubeRoutes(t *testing.T) {
 	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/cubes/KEQ0000300", "secret", `{"proxy_enabled":true,"proxy_address":"`+p4+`"}`); code != 200 {
 		t.Fatalf("address and switch: %d %s", code, text)
 	}
-	listeningAt(t, r.switchRig, "KEQ0000300", p4)
+	listeningAt(t, r.proxySwitchRig, "KEQ0000300", p4)
 	second := r.raised()
 	if len(second) != 2 {
 		t.Fatalf("the address change: %d lines", len(second))

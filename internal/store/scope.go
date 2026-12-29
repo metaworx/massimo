@@ -592,7 +592,12 @@ func (s *Store) keepBounds(ctx context.Context, tx *sql.Tx, id int64, change fun
 // the copy of its last one, as ClearScoped has it (keepBounds). The server
 // reserves it for an unscoped holder of users. A user that is not bound is no
 // change.
-func (s *Store) ClearBound(ctx context.Context, name string, by int64) (User, error) {
+//
+// may, where not nil, is asked of the user as the write's transaction reads it,
+// and writes nothing where it refuses: the user may have changed since the
+// caller judged it. It runs inside the transaction, so it reads nothing from
+// the store.
+func (s *Store) ClearBound(ctx context.Context, name string, by int64, may func(User) error) (User, error) {
 	if err := s.writable(); err != nil {
 		return User{}, err
 	}
@@ -607,6 +612,11 @@ func (s *Store) ClearBound(ctx context.Context, name string, by int64) (User, er
 	}
 	if !ok {
 		return User{}, fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+	}
+	if may != nil {
+		if err := may(u); err != nil {
+			return User{}, err
+		}
 	}
 	if u.BoundByMaker {
 		err = s.keepBounds(ctx, tx, u.ID, func() error {
@@ -633,7 +643,8 @@ func (s *Store) ClearBound(ctx context.Context, name string, by int64) (User, er
 // stay row. It is the one way the flag goes. The server reserves it for an
 // unscoped holder of users. Where it leaves the user without a scope, the
 // users it bounds get the copy of its last one (Q1).
-func (s *Store) ClearScoped(ctx context.Context, name string, by int64) (User, error) {
+// may is asked as ClearBound asks it.
+func (s *Store) ClearScoped(ctx context.Context, name string, by int64, may func(User) error) (User, error) {
 	if err := s.writable(); err != nil {
 		return User{}, err
 	}
@@ -648,6 +659,11 @@ func (s *Store) ClearScoped(ctx context.Context, name string, by int64) (User, e
 	}
 	if !ok {
 		return User{}, fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+	}
+	if may != nil {
+		if err := may(u); err != nil {
+			return User{}, err
+		}
 	}
 	if u.Scoped {
 		err = s.keepBounds(ctx, tx, u.ID, func() error {

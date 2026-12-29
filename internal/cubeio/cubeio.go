@@ -12,7 +12,6 @@ package cubeio
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"go.metaworx.ch/massimo/internal/cubelan"
@@ -29,6 +28,14 @@ type Writer struct {
 	// ID names the request the writes belong to (engine.Command.ID);
 	// a command that has none takes it.
 	ID string
+	// Asked says who asks for the writes (engine.Command.Asked); a
+	// command that says none takes it.
+	Asked any
+	// Stopped, when set, is the context of what the writes are passed on
+	// for, such as a proxy listener's. Once it has ended, a command that
+	// already runs is waited for and its result returned, not the
+	// context's error.
+	Stopped context.Context
 }
 
 // MetadataCommand builds the command that writes md (rooms, names and
@@ -46,7 +53,8 @@ func MetadataCommand(md *cube.Metadata) (engine.Command, error) {
 // lines) is mirrored into the snapshot, and the configuration of each
 // device in reread is read back from the Cube. A command still waiting
 // when ctx ends is taken out of the queue; one that runs by then is
-// left to finish, and a metadata write of it is mirrored once it did.
+// left to finish, and a metadata write of it is mirrored once it did;
+// with Stopped ended, Do waits for it instead.
 func (w Writer) Do(ctx context.Context, cmd engine.Command, reread ...cube.RFAddress) engine.Result {
 	res, _ := w.run(ctx, cmd)
 	if res.Err != nil {
@@ -63,18 +71,29 @@ func (w Writer) Do(ctx context.Context, cmd engine.Command, reread ...cube.RFAdd
 
 // run enqueues cmd and waits for it. When ctx ends first, the command
 // is withdrawn while it still waits (withdrawn reports that it was); one
-// that runs already is left to finish, its metadata write mirrored then.
+// that runs already is left to finish, its metadata write mirrored then,
+// or is waited for where Stopped has ended.
 func (w Writer) run(ctx context.Context, cmd engine.Command) (res engine.Result, withdrawn bool) {
 	if cmd.ID == "" {
 		cmd.ID = w.ID
 	}
+	if cmd.Asked == nil {
+		cmd.Asked = w.Asked
+	}
 	t := w.Queue.Enqueue(cmd)
-	res = t.Wait(ctx)
-	if res.Err == nil || ctx.Err() == nil || !errors.Is(res.Err, ctx.Err()) {
+	// Not Ticket.Wait, whose context error does not say whether the
+	// ticket's result was taken.
+	select {
+	case res = <-t.Done():
 		return res, false
+	case <-ctx.Done():
+		res = engine.Result{Err: ctx.Err()}
 	}
 	if w.Queue.Withdraw(t, res.Err) {
 		return res, true
+	}
+	if w.Stopped != nil && w.Stopped.Err() != nil {
+		return <-t.Done(), false
 	}
 	if isMetadataWrite(cmd.Lines) {
 		go func() {

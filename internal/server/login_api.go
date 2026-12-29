@@ -41,8 +41,11 @@ type userView struct {
 	// Display is how the user is shown: its chain, "<the integration's
 	// name> › <its display name>" for an integration's user, with ",
 	// as <login name>" where it acts as a Massimo user (names.go).
-	Display     string     `json:"display,omitempty"`
-	Role        string     `json:"role"`
+	Display string `json:"display,omitempty"`
+	Role    string `json:"role"`
+	// GuestRole says that the role carries the guest flag (AP Apartments
+	// v1.6, Block 13): the users whose holders of guests reach them.
+	GuestRole   bool       `json:"guest_role"`
 	Disabled    bool       `json:"disabled"`
 	HasPassword bool       `json:"has_password"`
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
@@ -100,6 +103,11 @@ type userView struct {
 	// EmailBlocked says why no verification mail can go to the address that
 	// waits, as things stand: off, no_public_address or user_off.
 	EmailBlocked string `json:"email_blocked,omitempty"`
+	// NameRefused says that the setting auth.user_names would refuse the
+	// user's name were it made now: its form alone. In the users routes'
+	// answers, for who may not read the settings (AP Apartments v1.6,
+	// Block 14).
+	NameRefused bool `json:"name_refused,omitempty"`
 }
 
 // userIntegration is what makes a user an integration's: the integration,
@@ -250,6 +258,10 @@ type meView struct {
 	// through a provider and for whom no one-time code was ever made, may
 	// set a second factor up without one (AP SecondFactor, D110-C).
 	SetupWithoutCode bool `json:"setup_without_code,omitempty"`
+	// MaintenanceSwitch says that the caller's session may switch the
+	// maintenance mode on (POST /api/v1/maintenance/on): an owner's own
+	// session, on a server that has the switch, while the mode is off.
+	MaintenanceSwitch bool `json:"maintenance_switch,omitempty"`
 	// Integration is the registered integration whose key it is, null
 	// for any other key; ActsFor the integration's user a call with
 	// X-MassimoHA-On-Behalf-Of acts for (onbehalf.go). Capabilities is
@@ -284,6 +296,44 @@ type meView struct {
 	ScopeUntil *time.Time `json:"scope_until"`
 	HasStays   bool       `json:"has_stays"`
 	TimeZone   string     `json:"time_zone,omitempty"`
+	// GuestRoles are the guest roles a holder of guests may give (AP
+	// Apartments v1.6, Block 13), by name, for it cannot read the roles
+	// list; absent for others, the empty list where it may give none. In
+	// GET /api/v1/me alone, not in a sign-in's answer.
+	GuestRoles []meGuestRole `json:"guest_roles,omitzero"`
+}
+
+// meGuestRole is a guest role as GET /api/v1/me offers it.
+type meGuestRole struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+// guestRoles are the guest roles p may give a new user, those a disabled one
+// is not among: nil where p holds no guests.
+func (s *Server) guestRoles(ctx context.Context, p *principal) ([]meGuestRole, error) {
+	a := s.accessOf(ctx, p, "")
+	if !a.guests {
+		return nil, nil
+	}
+	roles, err := s.opts.Store.Roles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, names := []meGuestRole{}, labelsOf(ctx)
+	// a user of p's own integration where it comes through one, which is all
+	// a holder of guests of one gives a role to
+	u := store.User{IntegrationID: a.integration}
+	for _, r := range roles {
+		if r.Guest && !r.Disabled && a.mayAssign(r, u, nil) {
+			name := names.role(r.Key, r.Name, r.Builtin)
+			if name == "" {
+				name = r.Key
+			}
+			out = append(out, meGuestRole{Key: r.Key, Name: name})
+		}
+	}
+	return out, nil
 }
 
 // failedSignIn is a failed sign-in on one's own name as GET /api/v1/me
@@ -317,7 +367,7 @@ func viewUser(u store.User, invitedBy string, needsFactor bool) userView {
 	if u.HasPassword {
 		changedAt = optTime(u.PasswordChangedAt)
 	}
-	return userView{Name: u.Name, DisplayName: u.DisplayName, Role: u.Role, Disabled: u.Disabled, HasPassword: u.HasPassword, ExpiresAt: optTime(u.ExpiresAt),
+	return userView{Name: u.Name, DisplayName: u.DisplayName, Role: u.Role, GuestRole: u.GuestRole, Disabled: u.Disabled, HasPassword: u.HasPassword, ExpiresAt: optTime(u.ExpiresAt),
 		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, PasswordChangedAt: changedAt, SecondFactor: u.HasFactor, SecondFactorRequired: needsFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt), BoundByMaker: u.BoundByMaker, Scoped: u.Scoped}
 }
 
@@ -685,6 +735,10 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	st := s.opts.Store
 	ip := s.clientIP(r)
 	now := time.Now()
+	// Its session would not be the mode's, and would outlive it.
+	if s.fromMaintenance(r) {
+		return refuse(http.StatusForbidden, codeMaintenanceSession)
+	}
 	if err := mayOpen(u, now); err != nil {
 		return err
 	}
@@ -1151,6 +1205,8 @@ func (s *Server) meBase(r *http.Request, p *principal, withScope bool) (meView, 
 		me.Withheld = slices.Sorted(maps.Keys(held.withheld))
 	}
 	if p.token.Kind == store.TokenSession {
+		me.MaintenanceSwitch = !s.opts.NoMaintenanceSwitch && p.user.Role == store.RoleOwner && p.user.IntegrationID == 0 &&
+			p.integration == nil && !held.limited && !s.maintenance(r).On
 		until, _, ok, err := s.marked(ctx, p.token.ID, p.user.ID, s.askNow())
 		if err != nil {
 			return me, fail(http.StatusInternalServerError, "%v", err)
@@ -1192,6 +1248,9 @@ func (s *Server) meBase(r *http.Request, p *principal, withScope bool) (meView, 
 	if withScope {
 		if err := s.fillScope(ctx, p, &me); err != nil {
 			return me, err
+		}
+		if me.GuestRoles, err = s.guestRoles(ctx, p); err != nil {
+			return me, fail(http.StatusInternalServerError, "%v", err)
 		}
 	}
 	if selfOf(p, p.user.Name) {

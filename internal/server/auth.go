@@ -77,7 +77,7 @@ const (
 // IntegrationLeftovers, D7-C): neither includes the other.
 var capabilities = []string{
 	"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
-	"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit",
+	"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "factory.reset", "settings", "update", "restart", "reboot", "audit",
 	"auth", "integrations", "apartments", "units.read", "units.control", "backup.server", "backup.retry", capMail,
 }
 
@@ -87,10 +87,11 @@ var capabilities = []string{
 const capMail = store.CapabilityMail
 
 // integrationCeiling is the fixed role integration's set (migration 0021,
-// repair by 0022, notifications by 0105, units.* by 0307): every capability but those that
+// repair by 0022, notifications by 0105, units.* by 0501): every capability but those that
 // manage people, sign-in and the integrations themselves, and the
 // server's backups, which hold all that (AP ServerBackup, D15-A), so that
-// an integration can never widen its own users. It bounds every call
+// an integration can never widen its own users, and factory.reset, which
+// wipes a Cube (AP ProxyLimits, D13-A). It bounds every call
 // through an integration (docs/api-v1.md, "Integrations"); guests is an
 // integration's for its own users stored as guest (users_api.go,
 // guestOf). The page's copy is INTEGRATION_CEILING
@@ -130,8 +131,10 @@ func validCapability(c string) bool {
 // changes, and a capability disabled for every role is not included. One
 // step: what an included capability includes is not taken. An update and
 // a reboot each restart the server; a reboot does not include an update,
-// which may bring new or incompatible features (D40-A).
+// which may bring new or incompatible features (D40-A). Who adds and
+// configures Cubes searches for them too (AP HomePage v1.0, D11-F).
 var includes = map[string][]string{
+	"cubes":  {"discover"},
 	"update": {"restart"},
 	"reboot": {"restart"},
 	// who makes, pushes and pulls the server's backups sees their state
@@ -313,6 +316,22 @@ func logFailed(ctx context.Context, log *slog.Logger, level slog.Level, msg stri
 		level = slog.LevelDebug
 	}
 	log.Log(ctx, level, msg, append(attrs, "error", err)...)
+}
+
+// msgCallerNotRead is the line of a caller of a stream or a push who is
+// refused because the store could not be read (admittedNow,
+// stillActsFor).
+const msgCallerNotRead = "api: the caller of a stream or a push not read; it is refused"
+
+// logUnread logs at Error, as logFailed does, that a caller is refused
+// for what could not be read from the store; err is the read's, nil where
+// the row is only missing, and then the line names none.
+func (s *Server) logUnread(ctx context.Context, msg string, err error, attrs ...any) {
+	if err == nil {
+		s.log.Log(ctx, slog.LevelError, msg, attrs...)
+		return
+	}
+	logFailed(ctx, s.log, slog.LevelError, msg, err, attrs...)
 }
 
 // authMode says how the server authenticates now: the store's count of
@@ -1167,7 +1186,7 @@ type ticketStore struct {
 }
 
 type ticket struct {
-	target  string // "cube:" and the Cube's lower-case key, "apt:" and the apartment's uuid, or "units"
+	target  string // "cube:" and the Cube's lower-case key, "apt:" and the apartment's uuid, allCubesTicket, or "units"
 	expires time.Time
 	p       *principal
 }
@@ -1180,7 +1199,7 @@ func newTicketStore(now func() time.Time) *ticketStore {
 }
 
 // issue creates a ticket for the event stream of the target (cubeTarget,
-// aptTarget), on behalf of p.
+// aptTarget, allCubesTicket), on behalf of p.
 func (s *ticketStore) issue(target string, p *principal) (string, time.Time, error) {
 	var b [24]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -1201,6 +1220,18 @@ func (s *ticketStore) issue(target string, p *principal) (string, time.Time, err
 	exp := now.Add(TicketLifetime)
 	s.tickets[id] = ticket{target: target, expires: exp, p: p}
 	return id, exp, nil
+}
+
+// peek is redeem's answer without using the ticket up, for the check
+// before authorize (streamToken).
+func (s *ticketStore) peek(id, target string) (*principal, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tickets[id]
+	if !ok || !t.expires.After(s.now()) || t.target != target || target == "" {
+		return nil, false
+	}
+	return t.p, true
 }
 
 // redeem uses up a ticket and returns its principal when it was valid
@@ -1463,11 +1494,19 @@ func (s *Server) admittedHolding(ctx context.Context, p *principal, need string)
 		return nil, false
 	}
 	tok, ok, err := s.opts.Store.TokenAliveAs(ctx, p.token)
+	if err != nil {
+		s.logUnread(ctx, msgCallerNotRead, err, "token", p.token.ID)
+	}
 	if err != nil || !ok {
 		return nil, false
 	}
 	now := s.now()
 	np, err := s.principalFor(ctx, tok, now)
+	// A refusal of the caller's own is no error of ours, and no line.
+	var refused *forbiddenError
+	if err != nil && !errors.Is(err, errBadToken) && !errors.As(err, &refused) {
+		s.logUnread(ctx, msgCallerNotRead, err, "token", p.token.ID)
+	}
 	if err != nil || !np.has(need) {
 		return nil, false
 	}
@@ -1815,12 +1854,15 @@ func streamNeeds(target string) string {
 }
 
 // streamTarget is the ticket target of the event stream the request opens,
-// by its route: the heating units', the Cube's of {sn}, or the apartment's
-// of {id}, a key or a uid, which is bound by its uuid. "" for an apartment
-// the store does not know, which no ticket is for.
+// by its route: the heating units', the stream of all Cubes, the Cube's of
+// {sn}, or the apartment's of {id}, a key or a uid, which is bound by its
+// uuid. "" for an apartment the store does not know, which no ticket is for.
 func (s *Server) streamTarget(ctx context.Context, r *http.Request) string {
 	if r.Pattern == unitEventsRoute {
 		return unitsTarget
+	}
+	if r.Pattern == "GET /api/v1/events" {
+		return allCubesTicket
 	}
 	if sn := r.PathValue("sn"); sn != "" {
 		return cubeTarget(sn)

@@ -13,6 +13,7 @@ package server
 // /api/v1/users from the local network creates the first owner.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,6 +56,9 @@ type userRequest struct {
 	// OneTimeCode gives a new user a one-time code in place of a password
 	// (POST only).
 	OneTimeCode bool `json:"one_time_code,omitempty"`
+	// Life is how long that code is good for, in seconds (POST only, with
+	// one_time_code; codeLife).
+	Life *int64 `json:"life,omitempty"`
 	// ExpiresAt is a guest's end date; null clears it. Decoded apart,
 	// since a null must be told from an absent field.
 	ExpiresAt json.RawMessage `json:"expires_at"`
@@ -174,6 +178,8 @@ func userFail(err error) error {
 	case errors.Is(err, store.ErrBadName):
 		// the name's rule, which the page's check of a new name words alike
 		return refuseSaying(http.StatusBadRequest, text, codeUserNameBad)
+	case errors.Is(err, store.ErrNameNotEmail):
+		return refuse(http.StatusBadRequest, codeUserNameNotEmail)
 	case errors.Is(err, store.ErrBadMessage):
 		// a message no page's OPAQUE client sends
 		return fail(http.StatusBadRequest, "%s", text)
@@ -344,7 +350,7 @@ func (s *Server) userStore() (*store.Store, error) {
 // access is what a principal may do with users.
 type access struct {
 	all       bool // users: every user
-	guests    bool // guests: users whose role is guest (guestOf)
+	guests    bool // guests: users whose role is a guest role (guestOf)
 	passwords bool // passwords: the password of a user it outranks
 	// integrations: an integration's users, whatever their role but
 	// owner (integrationsOf; AP AccessEnds, D41-A5).
@@ -516,12 +522,13 @@ func (a access) ranks(role string) bool {
 }
 
 // guestOf says whether guests reaches user u (AP AccessEnds, D41-A4): a
-// guest, a regular one where the principal comes through no
+// user whose role carries the guest flag (AP Apartments v1.6, Block 13), a
+// regular one where the principal comes through no
 // integration, one of that integration's where it does, so that a call
 // through an integration manages its own integration's guests alone and
 // no holder of guests of no integration an integration's.
 func (a access) guestOf(u store.User) bool {
-	return a.guests && u.Role == store.RoleGuest && u.IntegrationID == a.integration && (!a.makerOnly() || a.made(u))
+	return a.guests && u.GuestRole && u.IntegrationID == a.integration && (!a.makerOnly() || a.made(u))
 }
 
 // makerOnly says that the principal's guests reaches the users it made alone:
@@ -590,8 +597,8 @@ func (a access) mayAdd() bool {
 
 // mayAssign says whether a principal may give user u the role r, maxCaps
 // the maximum of u's integration: any role it outranks with users (a
-// role beyond the maximum taken, AP AccessEnds, D6-A), guest alone with
-// guests, to a regular user or, through an integration, to one of that
+// role beyond the maximum taken, AP AccessEnds, D6-A), a guest role alone
+// with guests, to a regular user or, through an integration, to one of that
 // integration's (a new user is regular, so a call through an
 // integration makes none), and with integrations, for an integration's
 // user it reaches, a role it outranks within the role integration and
@@ -603,7 +610,7 @@ func (a access) mayAssign(r store.Role, u store.User, maxCaps []string) bool {
 	switch {
 	case r.Key == store.RoleIntegration && u.IntegrationID == 0:
 		return false
-	case a.all || a.guests && r.Key == store.RoleGuest && u.IntegrationID == a.integration:
+	case a.all || a.guests && r.Guest && u.IntegrationID == a.integration:
 		return a.ranks(r.Key)
 	case a.integrationsOf(u) && a.ranks(r.Key):
 		return r.Key == store.RoleIntegration || r.Key != store.RoleOwner && allIn(r.Capabilities, within(maxCaps))
@@ -694,7 +701,7 @@ func (a access) rankRefusal(role string, otherwise error) error {
 // reaching are the capabilities besides users that reach user u.
 func reaching(u store.User) []string {
 	var out []string
-	if u.Role == store.RoleGuest {
+	if u.GuestRole {
 		out = append(out, "guests")
 	}
 	if u.IntegrationID != 0 {
@@ -718,9 +725,9 @@ func throughIntegration() error {
 // rule's or the capability's (rankFail).
 func (a access) manageFail(u store.User, capability string) error {
 	switch {
-	case a.guests && u.Role == store.RoleGuest && a.integration != 0 && u.IntegrationID != a.integration:
+	case a.guests && u.GuestRole && a.integration != 0 && u.IntegrationID != a.integration:
 		return throughIntegration()
-	case a.guests && !a.all && u.Role == store.RoleGuest && u.IntegrationID != a.integration:
+	case a.guests && !a.all && u.GuestRole && u.IntegrationID != a.integration:
 		return refuse(http.StatusForbidden, codeUserIntegrationGuest, u.Name)
 	}
 	return a.rankFail(u.Role, capability, reaching(u)...)
@@ -740,7 +747,7 @@ func (a access) assignFail(r store.Role, u store.User) error {
 		return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeRoleBeyondIntegration, r.Key))
 	}
 	var instead []string
-	if r.Key == store.RoleGuest {
+	if r.Guest {
 		instead = []string{"guests"}
 	}
 	return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToGive, "users", r.Key), instead...)
@@ -798,6 +805,22 @@ func maxOf(ctx context.Context, st *store.Store, u store.User) ([]string, error)
 // viewUserOf is u as the users routes show it, its chain and its
 // integration named by n, a Namer of st (nil for a new one).
 func (s *Server) viewUserOf(r *http.Request, st *store.Store, n *store.Namer, u store.User) userView {
+	return s.viewUserAt(r, st, n, s.userNamesLevel(r.Context(), st), u)
+}
+
+// userNamesLevel is auth.user_names, which marks the names it refuses;
+// "any", which marks none, where it cannot be read.
+func (s *Server) userNamesLevel(ctx context.Context, st *store.Store) string {
+	level, err := st.UserNames(ctx)
+	if err != nil {
+		s.log.Warn("api: the setting auth.user_names not read", "error", err)
+		return store.UserNamesAny
+	}
+	return level
+}
+
+// viewUserAt is viewUserOf under the setting level, which a list reads once.
+func (s *Server) viewUserAt(r *http.Request, st *store.Store, n *store.Namer, level string, u store.User) userView {
 	if n == nil {
 		n = st.Namer()
 	}
@@ -812,6 +835,7 @@ func (s *Server) viewUserOf(r *http.Request, st *store.Store, n *store.Namer, u 
 		s.log.Warn("api: whether a user needs a second factor not read", "user", u.Name, "error", err)
 	}
 	v := viewUser(u, invitedBy, needs)
+	v.NameRefused = u.RefusedName(level)
 	if v.Provider2FA, err = st.ProviderFactor(r.Context(), u.ID); err != nil {
 		s.log.Warn("api: a user's choice for the provider sign-in not read", "user", u.Name, "error", err)
 	}
@@ -871,10 +895,11 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	mailServer := s.mailBlockedOnce(r.Context())
+	level := s.userNamesLevel(r.Context(), st)
 	for _, u := range users {
 		self := selfOf(p, u.Name) && !a.makerOnly()
 		if a.mayView(u) || self {
-			v := s.viewUserOf(r, st, n, u)
+			v := s.viewUserAt(r, st, n, level, u)
 			v.May = a.mayOf(u, self, roles, maxima[u.IntegrationID])
 			// the address for the user itself and for who may set it alone
 			if a.seesEmail(u, self) {
@@ -954,23 +979,8 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		if u.Role == "" {
 			u.Role = store.RoleViewer
 		}
-		// A new user is regular: no maximum, and its role's set is asked
-		// of an integration's user alone (mayAssign).
-		if a, r := s.accessOf(ctx, p, ""), (store.Role{Key: u.Role}); !a.mayAssign(r, u, nil) {
-			switch {
-			case !a.mayAdd() && a.guests:
-				return throughIntegration()
-			case !a.ranks(u.Role) || u.Role == store.RoleIntegration:
-				return a.assignFail(r, u)
-			}
-			return refuseCapability(p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToCreate, "users", u.Role), reaching(u)...)
-		}
-		// A user made by a scoped one is scoped (P4), and an owner never is.
-		// Defense in depth: the rank rule above refuses the role owner to a
-		// scoped maker first (403 role_owner_only), as the owner role is none
-		// it outranks.
-		if u.Role == store.RoleOwner && p.scoped() {
-			return refuse(http.StatusBadRequest, codeOwnerUnscoped)
+		if err := s.mayNewUser(ctx, p, u); err != nil {
+			return err
 		}
 	}
 	if req.OneTimeCode {
@@ -982,8 +992,19 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		if err := signedInOnly(p); err != nil {
 			return err
 		}
+	} else if req.Life != nil {
+		return fail(http.StatusBadRequest, "life is the one-time code's: it goes with one_time_code")
+	}
+	life, err := codeLife(req.Life)
+	if err != nil {
+		return err
 	}
 	auditTarget(r, "user:"+store.NormalName(u.Name))
+	// The name's form, before any password is weighed or asked for.
+	level, err := st.CheckNewName(ctx, u.Name)
+	if err != nil {
+		return userFail(err)
+	}
 	if password != "" {
 		if err := s.newPassword(r, password, u.Name, u.DisplayName); err != nil {
 			return err
@@ -1014,10 +1035,29 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if level == store.UserNamesEmailMX {
+		// The last check before the write, and only for a user that can
+		// be made: a lookup tells what the server's DNS knows.
+		if _, taken, err := st.User(ctx, u.Name); err != nil {
+			return userFail(err)
+		} else if taken {
+			return userFail(fmt.Errorf("%w: %s", store.ErrUserExists, store.NormalName(u.Name)))
+		}
+		role := cmp.Or(u.Role, store.RoleViewer)
+		if _, ok, err := st.Role(ctx, role); err != nil {
+			return userFail(err)
+		} else if !ok {
+			err := fmt.Errorf("%w: %s", store.ErrNoRole, role)
+			return refuseSaying(http.StatusBadRequest, err.Error(), codeRoleNotFound)
+		}
+		if err := s.lookupNameDomain(ctx, level, store.NormalName(u.Name), by); err != nil {
+			return err
+		}
+	}
 	var code string
 	switch {
 	case req.OneTimeCode:
-		created, code, _, err = st.AddCodeUser(ctx, u, by)
+		created, code, _, err = st.AddCodeUser(ctx, u, by, life)
 	case p.mode == modeOpen && req.Record != nil:
 		// The first owner once (AP FirstOwner, D15): the mode was read
 		// when the request came, so the store counts the users again as
@@ -1070,6 +1110,41 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		s.log.Info("user added", "user", created.Name, "role", created.Role, "remote", s.clientIP(r))
 	}
 	writeJSON(w, http.StatusCreated, out)
+	return nil
+}
+
+// mayNewUser refuses the new user u, its role set, to a principal that may
+// not make it: POST /api/v1/users and POST /api/v1/invitations share it.
+func (s *Server) mayNewUser(ctx context.Context, p *principal, u store.User) error {
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	// A new user is regular: no maximum, and its role's set is asked of an
+	// integration's user alone (mayAssign). Its role's guest flag is read for
+	// that, u having none of its own yet; a key that names no role is for the
+	// store to refuse.
+	r, _, err := st.Role(ctx, u.Role)
+	if err != nil {
+		return userFail(err)
+	}
+	r.Key, u.GuestRole = u.Role, r.Guest
+	if a := s.accessOf(ctx, p, ""); !a.mayAssign(r, u, nil) {
+		switch {
+		case !a.mayAdd() && a.guests:
+			return throughIntegration()
+		case !a.ranks(u.Role) || u.Role == store.RoleIntegration:
+			return a.assignFail(r, u)
+		}
+		return refuseCapability(p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToCreate, "users", u.Role), reaching(u)...)
+	}
+	// A user made by a scoped one is scoped (P4), and an owner never is.
+	// Defense in depth: the rank rule above refuses the role owner to a
+	// scoped maker first (403 role_owner_only), as the owner role is none
+	// it outranks.
+	if u.Role == store.RoleOwner && p.scoped() {
+		return refuse(http.StatusBadRequest, codeOwnerUnscoped)
+	}
 	return nil
 }
 
@@ -1174,6 +1249,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.OneTimeCode {
 		return fail(http.StatusBadRequest, "one_time_code is for a new user: POST /api/v1/users/{name}/second-factor/code gives one in place of a password")
+	}
+	if req.Life != nil {
+		return fail(http.StatusBadRequest, "life goes with a new one-time code: POST /api/v1/users/{name}/second-factor/code")
 	}
 	if req.Email != nil || req.DropPending != nil {
 		// the address, proved and written by itself (users_email.go)
@@ -1565,22 +1643,21 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if clears {
 		// A scope widens: the user's own streams, and its makers', look again
 		// at once. Each is one write, and the copy a flag's end makes for the
-		// users it bounds is written with it (store.ClearScoped).
+		// users it bounds is written with it (store.ClearScoped). The write is
+		// held to the row the clear was judged on (clearOn), and the audit
+		// names only what it changed.
 		if req.BoundByMaker != nil && u.BoundByMaker {
-			if u, err = st.ClearBound(ctx, u.Name, by); err != nil {
-				return userFail(err)
+			u, err = s.clearFlag(r, u, a, "bound_by_maker", noticeBoundCleared, st.ClearBound, func(c store.User) bool { return c.BoundByMaker }, by)
+			if err != nil {
+				return err
 			}
-			auditChange(r, "bound_by_maker", true, false)
-			s.tellAccount(u.ID, noticeBoundCleared, s.requestBy(r), nil)
 		}
 		if req.Scoped != nil && u.Scoped {
-			if u, err = st.ClearScoped(ctx, u.Name, by); err != nil {
-				return userFail(err)
+			u, err = s.clearFlag(r, u, a, "scoped", noticeScopeCleared, st.ClearScoped, func(c store.User) bool { return c.Scoped }, by)
+			if err != nil {
+				return err
 			}
-			auditChange(r, "scoped", true, false)
-			s.tellAccount(u.ID, noticeScopeCleared, s.requestBy(r), nil)
 		}
-		s.streamNudge.nudge()
 	}
 	if setsPassword {
 		switch {
@@ -1671,6 +1748,54 @@ func (s *Server) mayKeyOnly(r *http.Request, c store.User, a access) error {
 		return a.rankFail(c.Role, "users")
 	}
 	return nil
+}
+
+// clearFlag clears a flag of the user u, the one field names, by clear
+// (store.ClearBound or ClearScoped), holding the write to the row the caller
+// was judged on; held says whether the row the write reads had the flag, so
+// that the audit names only what changed. The streams look again where it did.
+func (s *Server) clearFlag(r *http.Request, u store.User, a access, field, notice string,
+	clear func(context.Context, string, int64, func(store.User) error) (store.User, error),
+	held func(store.User) bool, by int64) (store.User, error) {
+	may := s.clearOn(u, a)
+	had := false
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
+	out, err := clear(r.Context(), u.Name, by, func(c store.User) error {
+		had = held(c)
+		return may(c)
+	})
+	if err != nil {
+		return u, userFail(err)
+	}
+	if had {
+		auditChange(r, field, true, false)
+		s.tellAccount(out.ID, notice, s.requestBy(r), nil)
+		s.streamNudge.nudge()
+	}
+	return out, nil
+}
+
+// clearOn is what a clear of a flag asks of the user, for the closure that the
+// clear's transaction runs on the row it reads (as keyOnlyOn is for Key only):
+// its role is still the one judged, was's, and the principal may manage it
+// still. The closure holds the store's one connection and reads nothing from
+// the store: the roles the rank rule asks of are read before it exists.
+func (s *Server) clearOn(was store.User, a access) func(store.User) error {
+	a.ranks(was.Role)
+	if a.lifts != nil {
+		a.lifts(was.Role)
+	}
+	return func(c store.User) error {
+		if c.Role != was.Role {
+			return roleMoved(c.Role)
+		}
+		if !a.all || a.p.scoped() || !a.mayManage(c) {
+			return a.manageFail(c, "users")
+		}
+		return nil
+	}
 }
 
 // keyOnlyOn is mayKeyOnly for a closure that a store transaction runs on the
@@ -1929,6 +2054,11 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	req.Label = strings.TrimSpace(req.Label)
 	if req.Label == "" || len(req.Label) > maxLabel {
 		return refuse(http.StatusBadRequest, codeTokenLabelLength, maxLabel)
+	}
+	// The label of the key the settings file's token becomes: a key made
+	// by hand would pass for it (and the next start would revoke it).
+	if req.Label == store.BootstrapLabel {
+		return refuse(http.StatusBadRequest, codeTokenLabelReserved, store.BootstrapLabel)
 	}
 	// A key bound to its phone holds no list and no switch: either named
 	// beside bind_key is refused, whatever its value (D156-C).

@@ -182,7 +182,7 @@ func (s *Server) predecessorSteps(ctx context.Context, a *repairAction, rt *runt
 		if cp.Devices[pidx].RoomID != 0 {
 			room = cp.Devices[pidx].RoomID
 		}
-		end = store.ReplaceEnd{As: choice, Room: rt.roomRowID(room), Name: name}
+		end = store.ReplaceEnd{As: choice, Room: rt.roomRow(room), Name: name}
 	} else {
 		if pidx >= 0 {
 			ptype = cp.Devices[pidx].Type

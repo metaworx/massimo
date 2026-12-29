@@ -1,0 +1,1 @@
+- A release's notes name the apt repository and the Homebrew formula.

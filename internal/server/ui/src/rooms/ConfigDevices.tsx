@@ -8,8 +8,8 @@
  * thermostats' settings where the room has one, or holds changes of them
  * not saved, to be reset, then a form per device,
  * its name, type and identifiers, what it has not confirmed, its name, its
- * offset and a wall thermostat's display, its room, which asks before a
- * move, and Remove from the Cube, which asks, in the menu ⋯ at the right end of
+ * offset and a wall thermostat's display, its room, a new one among them
+ * (RoomChoice), which asks before a move, and Remove from the Cube, which asks, in the menu ⋯ at the right end of
  * the device's head (AP Dropdowns v1.3, Block 13). Each field that
  * shows stored data is a draft with its "changed meanwhile" notice. The
  * radiator settings and each device are a settings form of their own
@@ -33,6 +33,7 @@ import { MenuItem } from "../shared/menu";
 import { NAME_BYTES } from "../shared/name";
 import { NameField, useLabels } from "../shared/names";
 import { BusyButton, Question, useAsk } from "../shared/question";
+import { RoomChoice, roomChosen, roomValid } from "../shared/roomchoice";
 import {
   cancelOf,
   changedFields,
@@ -54,7 +55,7 @@ import {
   type DeviceChanges,
 } from "./configuration";
 import { unsetReason } from "./facts";
-import { roomKey, roomScope } from "./route";
+import { roomDom, roomScope } from "./route";
 import { cfgFormKey } from "./store";
 import { useLook } from "../shared/look";
 import { confirmFieldsText, confirmItem } from "../model/room";
@@ -72,7 +73,7 @@ export function NumberRows({ room, rows, drafts }: { room: PageRoom; rows: Numbe
         const d = drafts[r.f];
         if (!d) return null;
         return (
-          <NumberField key={r.f} label={t(r.label)} id={"cfg-" + roomKey(room) + "-" + r.f} name={r.f} help={r.help} min={r.min} max={r.max} step={r.step}
+          <NumberField key={r.f} label={t(r.label)} id={"cfg-" + roomDom(room) + "-" + r.f} name={r.f} help={r.help} min={r.min} max={r.max} step={r.step}
             unit={r.unit ? (r.unit.startsWith("unit.") ? t(r.unit) : r.unit) : "°C"} draft={d} />
         );
       })}
@@ -104,7 +105,7 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   const s = sending(cs, "valves");
   const day = drafts.decalc_day;
   const hour = drafts.decalc_hour;
-  const id = (f: string) => "cfg-" + roomKey(room) + "-" + f;
+  const id = (f: string) => "cfg-" + roomDom(room) + "-" + f;
   const unset = !!unsetReason(room); // kept for its changes alone, once the thermostats have left
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -140,7 +141,7 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
  * what it has not shown of a write by its deadline, then its name, a
  * thermostat's offset and a wall thermostat's display, each a draft
  * against the device as listed and its configuration as loaded, and its
- * room; Send writes what differs, a move asked first, from Send, and Remove
+ * room or a new one with its name; Send writes what differs, a move asked first, from Send, and Remove
  * from the Cube, in the menu ⋯ of the device's head, asks before it removes the
  * device (Question), under ⋯. Cancel of the move leaves the new room chosen,
  * which Reset undoes. A device that goes with the focus in it, on ⋯ or in its
@@ -159,30 +160,34 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const inRoom = useDraft(String(room.id), undefined, form.place<string>("room_id"));
   // a move keeps the device's life or starts a new one in the room it goes to (AP Apartments v1.4, Block 3): keep, until chosen
   const life = useDraft("keep", undefined, form.place<string>("life"));
+  const newRoom = useDraft("", trim, form.place<string>("room_name"));
   const move = useAsk<HTMLButtonElement>();
   const remove = useAsk<HTMLElement>();
   // the offer to start a new life goes once the device's life is another (a new life, a replacement, a removal)
-  const offered = lifeAsked(d);
+  const offered = lifeAsked(room.cubeSerial, d);
   // read again where the device reported (the details a write forgot come again), as useDetail's is
   useEffect(() => {
-    if (offered) void lifeChanged(d);
-  }, [offered, d]);
+    if (offered) void lifeChanged(room.cubeSerial, d);
+  }, [offered, d, room.cubeSerial]);
   const asked = move.sending.busy || remove.sending.busy;
   const thermostat = isThermostat(d);
   const wall = d.type === "wall_thermostat";
   const changes: DeviceChanges = { meta: {}, cfg: {} };
   const typed = name.value.trim();
   if (typed && typed !== (d.stored_name ?? d.name ?? "")) changes.meta.name = typed;
-  const moving = Number(inRoom.value) !== room.id;
-  if (moving) changes.meta.room_id = Number(inRoom.value);
+  const chosen = roomChosen(inRoom.value, newRoom.value);
+  if ("room_name" in chosen) changes.meta.room_name = chosen.room_name;
+  else if (chosen.room_id !== room.id) changes.meta.room_id = chosen.room_id;
+  const moving = changes.meta.room_id !== undefined || changes.meta.room_name !== undefined;
+  const fits = roomValid(inRoom.value, newRoom.value);
   if (moving && life.value === "new") changes.meta.life = "new";
   if (thermostat && offset.value.trim() !== "" && Number(offset.value) !== Number(loaded.temp_offset)) changes.cfg.temp_offset = Number(offset.value);
   if (wall && display.value !== !!loaded.display_actual) changes.cfg.display_actual = display.value;
   const sends = Object.keys(changes.meta).length + Object.keys(changes.cfg).length > 0;
   // the virtual wall thermostat has no labels: its name is its room's
-  const labels = useLabels(form, d.virtual ? null : { path: devicePath(d), cap: "rename", reload: loadRooms });
+  const labels = useLabels(form, d.virtual ? null : { path: devicePath(room.cubeSerial, d), cap: "rename", reload: loadRooms });
   const changed = sends || labels.changed;
-  form.track(changed, [name, offset, display, inRoom, life, labels.taker]);
+  form.track(changed, [name, offset, display, inRoom, newRoom, life, labels.taker]);
   const s = sending(cs, key);
   const target = state.rooms.find((r) => r.id === Number(inRoom.value));
   const unconfirmed = confirmItem(d);
@@ -192,8 +197,8 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const send = () => (cs.sending ? Promise.resolve(false) : saving(form, () => configWrite(cs, key, async () => (!sends || (await sendDevice(room, cs, d, changes))) && (await sendLabels(cs, labels, sends)))));
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (cs.sending || !changed || labels.invalid) return;
-    if (changes.meta.room_id !== undefined) {
+    if (cs.sending || !changed || labels.invalid || !fits) return;
+    if (moving) {
       move.ask(); // a move is asked first
       return;
     }
@@ -225,13 +230,13 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
         <NumberField label={t("cfg.tempOffset")} id={id("temp_offset")} name="temp_offset" help="tempOffset" min={-3.5} max={3.5} step={0.5} unit="°C" draft={offset} />
       )}
       {thermostat && wall && <Switch name="display_actual" label={t("cfg.displayActual")} help="displayActual" draft={display} />}
-      <Select label={t("cfg.room")} id={id("room")} name="room_id" help="deviceRoom" cls="needs-structure" draft={inRoom}
-        options={state.rooms.map((r) => [String(r.id), r.id === room.id ? t("cfg.thisRoom", { name: r.name }) : r.name])} />
+      <RoomChoice label={t("cfg.room")} id={id("room")} name="room_id" help="deviceRoom" cls="needs-structure" draft={inRoom} newName={newRoom}
+        rooms={state.rooms.map((r) => [String(r.id), r.id === room.id ? t("cfg.thisRoom", { name: r.name }) : r.name])} />
       {moving && can("structure") && (
         <Select label={t("cfg.life")} id={id("life")} name="life" help="deviceLife" cls="needs-structure" draft={life}
           options={[["keep", t("cfg.lifeKeep")], ["new", t("cfg.lifeNew")]]} />
       )}
-      <FormFooter reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || labels.invalid} held={asked}
+      <FormFooter reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || labels.invalid || !fits} held={asked}
         submitRef={move.ref} />
       {offered && can("structure") && (
         <Notice cls="device-life-retry needs-structure">
@@ -241,9 +246,12 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
         </Notice>
       )}
       {move.asking && (
-        <Question ask={move} kind={life.value === "new" ? "warning" : undefined} text={t(life.value === "new" ? "cfg.moveConfirmNew" : "cfg.moveConfirm", { device: label, room: target ? target.name : inRoom.value })} yes={t("cfg.move")}
+        <Question ask={move} kind={life.value === "new" ? "warning" : undefined} yes={t("cfg.move")}
+          text={changes.meta.room_name !== undefined
+            ? t(life.value === "new" ? "cfg.moveNewConfirmNew" : "cfg.moveNewConfirm", { device: label, room: changes.meta.room_name })
+            : t(life.value === "new" ? "cfg.moveConfirmNew" : "cfg.moveConfirm", { device: label, room: target ? target.name : inRoom.value })}
           onYes={async () => {
-            if (cs.sending) return; // held to submit's guard: asked again once the other write is done
+            if (cs.sending || !fits) return; // held to submit's guard: asked again once the other write is done
             await send();
             move.done(false);
           }} />

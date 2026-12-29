@@ -27,6 +27,7 @@ import { Age, Badge, ResultLine } from "../shared/badge";
 import { Caption } from "../shared/caption";
 import { type Choice, Choices } from "../shared/choices";
 import { hid } from "../shared/cls";
+import { BY_APP } from "../shared/fixedby";
 import { Copy, CopyPair } from "../shared/copy";
 import { Field, FormFooter, Meanwhile, Select, Switch, TextField, useDraft } from "../shared/field";
 import { Dots, keepFold } from "../shared/dots";
@@ -38,7 +39,8 @@ import { Link } from "../shared/link";
 import { MenuItem } from "../shared/menu";
 import { type Asked, BusyButton, Question, useAsk, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
 import {
-  type FoundIntegration, INTEGRATION_CEILING, data, formKey, integrationPath, keyState, loadDetails, loadIntegrations, loadSeen, panelUI, msgIn, requestUI, requestsOn, run, said, setRequests, shown, watchApproval,
+  type FoundIntegration, INTEGRATION_CEILING, data, formKey, integrationPath, keyState, linkUser, loadDetails, loadIntegrations, loadSeen, panelUI, msgIn, requestUI, requestsOn, run, said, saveIntegration, setRequests, shown,
+  watchApproval,
 } from "./store";
 import { type BadgeSpec, cardBadges, cardMenu, showCard } from "../shared/card";
 import { isShown, mayShow, showView } from "../shared/pages";
@@ -49,7 +51,7 @@ import { fmtShortTime } from "../shared/time";
 /**
  * capOptions are the capabilities of the ceiling as a choice of switches,
  * one that a capability of chosen includes held on with why (restart with
- * update or reboot) and never added to chosen.
+ * update or reboot, discover with cubes) and never added to chosen.
  */
 function capOptions(chosen: string[]): Choice[] {
   return INTEGRATION_CEILING.map((c) => [c, capLabel(c), false, { held: includedHint(c, chosen) }]);
@@ -218,7 +220,7 @@ function NameForm({ i }: { i: Integration }) {
     ev.preventDefault();
     if (!changed) return;
     const v = name.value.trim();
-    form.save(() => run(i.name, () => api("PUT", integrationPath(i.uuid), { name: v }), t("integrations.nameSaved", { name: v })));
+    form.save(() => run(i.name, () => saveIntegration(i.uuid, { name: v }), t("integrations.nameSaved", { name: v })));
   };
   return (
     <form {...form.props} class="integration-name" onSubmit={submit}>
@@ -238,7 +240,7 @@ function MaxForm({ i }: { i: Integration }) {
     ev.preventDefault();
     if (!max.changed) return;
     const caps = max.value;
-    form.save(() => run(i.name, () => api("PUT", integrationPath(i.uuid), { max_caps: caps }), t("integrations.saved", { name: i.name })));
+    form.save(() => run(i.name, () => saveIntegration(i.uuid, { max_caps: caps }), t("integrations.saved", { name: i.name })));
   };
   return (
     <form {...form.props} class="integration-max" onSubmit={submit}>
@@ -289,7 +291,7 @@ function UserRow({ i, u }: { i: Integration; u: IntegrationUser }) {
             <BusyButton cls="link-integration-user" label={t("integrations.link")} aria={t("integrations.linkLabel", { name })} run={() => {
               const user = acts.value || null;
               const ok = user ? t("integrations.linked", { name, user }) : t("integrations.unlinked", { name });
-              return run(i.name, () => api("PUT", integrationPath(i.uuid, "/users/" + encodeURIComponent(u.id)), { user }), ok);
+              return run(i.name, () => linkUser(i.uuid, u.id, user), ok);
             }} />
           </span>
         </Field>
@@ -380,7 +382,7 @@ function IntegrationPanel({ i }: { i: Integration }) {
           </div>
         )}
         <Switch id={"integration-enabled-" + i.uuid} name="enabled" label={t("integrations.enabled")} checked={enabled.value}
-          onChange={(v) => enabled.set(v, (on) => run(i.name, () => api("PUT", integrationPath(i.uuid), { state: on ? "active" : "disabled" }),
+          onChange={(v) => enabled.set(v, (on) => run(i.name, () => saveIntegration(i.uuid, { state: on ? "active" : "disabled" }),
             t(on ? "integrations.enabledOn" : "integrations.enabledOff", { name: i.name })))} />
         <Switch id={"integration-units-" + i.uuid} name="units_to_integrations" label={t("integrations.units")} checked={units.value}
           onChange={(v) => units.set(v, (on) => run(i.name, () => api("PUT", integrationPath(i.uuid), { units_to_integrations: on }),
@@ -412,7 +414,7 @@ const NOT_LOOKING: Record<string, string> = {
 /** NotLooking says why the server does not look on the LAN and, where Maintenance can change it, opens Maintenance. */
 function NotLooking() {
   const a = data.announce || {};
-  const key = (a.why && NOT_LOOKING[a.why]) || "integrations.foundNot";
+  const key = a.why === "fixed" && a.fixed_by === BY_APP ? "integrations.foundFixedApp" : (a.why && NOT_LOOKING[a.why]) || "integrations.foundNot";
   const opens = !!a.why && !!NOT_LOOKING[a.why] && a.why !== "fixed" && can("settings") && mayShow("maint");
   return (
     <>

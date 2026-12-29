@@ -4,7 +4,7 @@
 package store
 
 // From when a password counts for the sensitive mail settings (migration
-// 0320; AP Mail v1.0, Block 11): which writes start a wait, and which never
+// 0611; AP Mail v1.0, Block 11): which writes start a wait, and which never
 // do.
 
 import (
@@ -670,12 +670,12 @@ func (b *waitBox) latch(t *testing.T, value string) {
 	}
 }
 
-// A backup from before migration 0320, which has no column, restores: an
+// A backup from before migration 0611, which has no column, restores: an
 // account it leaves as it was has no wait.
 func TestMailWaitRestoredFromBefore(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	old, err := Open(t.TempDir(), Options{Logger: quiet(), migrations: migrationsUpTo(t, 319), readerVersion: 319})
+	old, err := Open(t.TempDir(), Options{Logger: quiet(), migrations: migrationsUpTo(t, 610), readerVersion: 610})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -743,4 +743,59 @@ func TestMailFirstPasswordTimeRestricted(t *testing.T) {
 		t.Fatal(back, ok, err)
 	}
 	b.is(t, "brought back", back.ID, time.Time{})
+}
+
+// The first owner the phone's own server makes is made on the box: its
+// password waits for nothing, also on a store that has had a way in.
+func TestMailNoWaitForTheFirstOwnerOfThePhone(t *testing.T) {
+	t.Parallel()
+	b := &waitBox{s: open(t, t.TempDir())}
+	b.latch(t, "true")
+	u, err := b.s.AddFirstCommandOwner(t.Context(), User{Name: "root"}, "a placeholder 0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.is(t, "the phone's first owner", u.ID, time.Time{})
+}
+
+// A restore that keeps the backup's passwords out judges the waits on the
+// records as it leaves them: an account it leaves without a password waits
+// for none, and an owner waits all the same.
+func TestMailWaitAfterARestoreThatWithholdsPasswords(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	b := startWait(t)
+	b.add(t, "vic", RoleViewer, "a placeholder 1", FromBox)
+	from := backupDir(t, b.s)
+	to := open(t, t.TempDir())
+	to.now = func() time.Time { return b.now }
+	if _, err := to.AddUser(ctx, User{Name: "amy", Role: RoleOwner}, "a placeholder 1", FromBox); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := to.RemoveAllPasswords(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Invalidated == nil || rep.Invalidated.Passwords == nil {
+		t.Fatalf("no password was kept out: %+v", rep.Invalidated)
+	}
+	for name, waits := range map[string]bool{"root": true, "kay": true, "vic": false} {
+		u, ok, err := to.User(ctx, name)
+		if err != nil || !ok {
+			t.Fatal(name, ok, err)
+		}
+		if u.HasPassword {
+			t.Errorf("%s has a password", name)
+		}
+		want := time.Time{}
+		if waits {
+			want = b.day()
+		}
+		if at := countsFrom(t, to, u.ID); !at.Equal(want) {
+			t.Errorf("%s: %v, want %v", name, at, want)
+		}
+	}
 }

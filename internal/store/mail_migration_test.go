@@ -16,21 +16,21 @@ var mailMigrations = []struct {
 	version       int
 	name, creates string
 }{
-	{309, "0309_mail_outbox", "mail_outbox"},
-	{310, "0310_users_lang_seen", ""},
-	{311, "0311_mail_links", "mail_links"},
-	{312, "0312_users_email", ""},
-	{313, "0313_users_email_removed", ""},
-	{314, "0314_users_email_changed", ""},
-	{315, "0315_users_email_identity", ""},
-	{316, "0316_mail_address_resets", "mail_address_resets"},
-	{317, "0317_users_email_release", ""},
-	{318, "0318_users_email_old_identity", ""},
-	{319, "0319_users_factor_asked", ""},
-	{320, "0320_users_password_mail_from", ""},
+	{600, "0600_mail_outbox", "mail_outbox"},
+	{601, "0601_users_lang_seen", ""},
+	{602, "0602_mail_links", "mail_links"},
+	{603, "0603_users_email", ""},
+	{604, "0604_users_email_removed", ""},
+	{605, "0605_users_email_changed", ""},
+	{606, "0606_users_email_identity", ""},
+	{607, "0607_mail_address_resets", "mail_address_resets"},
+	{608, "0608_users_email_release", ""},
+	{609, "0609_users_email_old_identity", ""},
+	{610, "0610_users_factor_asked", ""},
+	{611, "0611_users_password_mail_from", ""},
 }
 
-// Each of mail's migrations is additive: a binary for 305 reads the file,
+// Each of mail's migrations is additive: a binary for 405 reads the file,
 // and the down part takes it back to the schema before.
 func TestAdditiveMigrationsOfMail(t *testing.T) {
 	t.Parallel()
@@ -41,7 +41,11 @@ func TestAdditiveMigrationsOfMail(t *testing.T) {
 			if m.creates != "" {
 				dropped = []string{m.creates}
 			}
-			additiveMigration(t, m.version-1, m.version, m.name, nil, dropped, 305)
+			before := m.version - 1
+			if m.version == mailMigrations[0].version {
+				before = 502 // the newest migration before mail's block
+			}
+			additiveMigration(t, before, m.version, m.name, nil, dropped, 405)
 		})
 	}
 }
@@ -52,7 +56,7 @@ func TestMigrationsOfMailDownLeaveNoMailData(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
-	migrateOnly(t, dir, migrationsUpTo(t, 320), fixedClock())
+	migrateOnly(t, dir, migrationsUpTo(t, 611), fixedClock())
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
 	if err != nil {
 		t.Fatal(err)

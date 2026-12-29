@@ -88,23 +88,24 @@ import { Select } from "../shared/field";
 import { Icon, IconButton } from "../shared/icon";
 import { languageOptions, tParts, useLang } from "../shared/lang";
 import { Dropdown, MenuItem } from "../shared/menu";
-import { ModeSelect } from "../shared/mode";
+import { ModeChoice } from "../shared/mode";
 import { BusyButton, busyProps, useBusy } from "../shared/question";
 import { StepForm, stepTitle } from "../shared/second";
 import { VersionRow, splitVersion, version } from "../shared/server";
 import { SignInForm } from "../shared/signinform";
+import { fmtDate } from "../shared/time";
 import { TlsCommand } from "../shared/tlscommand";
 import { keepLogin, kept, offer, plainHere } from "./app";
 import { Owner } from "./Owner";
 import { ServerLine } from "./Server";
-import { askCodeHere, askFocus, card, chooseWay, keepChosen, type Opening, opening, type Way } from "./store";
+import { askCodeHere, askFocus, card, chooseWay, keepChosen, type Opening, opening, providerBack, type Way } from "./store";
 import type { Passed, Step } from "../shared/second";
 
 /** The ways to sign in by a form, their data-way and their name's key, in the row's order after the fingerprint. */
 const WAYS: [Way, string][] = [["password", "login.password"], ["key", "login.token"], ["code", "login.otp"]];
 
 /** Menu is the card's ☰: the version, the language and the mode before anyone signs in, as My settings sets them, and in the app Select server last, off while a request of the card is under way. */
-function Menu() {
+export function Menu() {
   useLang(); // the language and the mode chosen are state.settings', signals (shared/data.ts)
   const servers = !!appConnect();
   return (
@@ -115,7 +116,7 @@ function Menu() {
         setSetting("lang", validSetting("lang", v) || "auto");
         changeLanguage(state.settings.lang).then(applyLanguage);
       }} />
-      <ModeSelect id="login-mode" label={t("appearance.title")} wide />
+      <ModeChoice id="login-mode" label={t("appearance.title")} wide />
       <hr id="login-menu-servers-sep" class={"menu-sep" + hid(!servers)} />
       <MenuItem id="login-menu-servers" cls={servers ? undefined : "hidden"} icon={<Icon symbol="icon-servers" cls="ni" />} label={t("app.selectServer")}
         disabled={card.working} onClick={toServers} />
@@ -162,6 +163,18 @@ export function Card() {
     for (const r of [userRef, passRef, keyRef, nameRef, codeRef]) if (r.current) r.current.value = "";
     setKeep(false);
   }, [opened]);
+  // an invitation the opening took, or one opened on a card shown: its name in both ways' fields, so that a switch of
+  // the way keeps it, and its code, after the emptying above, and nothing sent: the user presses Sign in. A password
+  // typed for another name goes. The object goes once the fields hold it
+  const prefill = card.prefill;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: prefill is read from the card's store, which Biome takes for a stable import; the effect is for each invitation, so it is listed.
+  useLayoutEffect(() => {
+    if (!prefill) return;
+    for (const r of [userRef, nameRef]) if (r.current) r.current.value = prefill.user;
+    if (codeRef.current) codeRef.current.value = prefill.code || "";
+    if (passRef.current) passRef.current.value = "";
+    card.prefill = null;
+  }, [prefill]);
   // a sign-in done, the card closed and the page's first reads after it settled (store.ts settled): the password and
   // the key emptied (AP LooseEnds, D13, D41-A), the password's eye hidden again by its reset; the name stays until the
   // next opening. A refusal, a dismissal and a card opened again meanwhile are left as they are: no timer empties a
@@ -187,7 +200,10 @@ export function Card() {
   // comes when a field is tapped
   function wayFocus(): void {
     if (matchMedia("(pointer: coarse)").matches) return;
-    (card.way === "key" ? keyRef : card.way === "code" ? nameRef : userRef).current?.focus();
+    // a name a link filled in leaves the code, or the password, to type
+    if (card.way === "key") keyRef.current?.focus();
+    else if (card.way === "code") (nameRef.current?.value && !codeRef.current?.value ? codeRef : nameRef).current?.focus();
+    else (userRef.current?.value ? passRef : userRef).current?.focus();
   }
   // "Forgot password?" as it is without a reset by mail: the one-time code's way, the name taken along
   const toCode = () => {
@@ -214,6 +230,7 @@ export function Card() {
     const code = (codeRef.current?.value || "").trim();
     if (!user || !code) return fail(t("login.codeMissing"));
     card.said = null;
+    card.retry = null;
     pw.run(() => enter(o, (steps) => signInWithCode(user, code, steps), "code"));
   };
   // a sign-in by a form of the card, from its first request to the card closed: the steps the server asks are asked in
@@ -351,6 +368,9 @@ export function Card() {
       {appOld.value && <Notice id="login-app-old" cls="app-old small" role="note" text={t("notice.appOld")} />}
       <h3 id="login-title" class="login-title">{!owner ? (code && stepTitle(code)) || t("login.title")
         : t(card.ownerStep === "keep" ? "keepOpen.title" : card.ownerStep === "backup" ? "newBox.title" : "setup.title")}</h3>
+      <p id="login-passwords-removed" class={"notice small" + hid(owner || !card.removed)} role="note">
+        {card.removed && t("login.passwordsRemoved", { day: fmtDate(card.removed + "T00:00") })}
+      </p>
       <div id="login-providers" class={"login-providers" + hid(owner || (!card.providers.length && !card.providersSaid))}>
         <div id="login-provider-buttons" class="login-provider-buttons">
           {card.providers.map((p) => (
@@ -395,6 +415,7 @@ export function Card() {
           <label><span>{t("login.user")}</span> <input ref={nameRef} type="text" id="login-code-user" name="username" autocomplete="username" autocapitalize="none" spellcheck={false} /></label>
           <label><span>{t("code.label")}</span> <input ref={codeRef} type="text" id="login-one-time" class="mono" name="setup_code" autocomplete="off" autocapitalize="none" spellcheck={false} /></label>
           <ResultLine id="login-code-error" cls="small" role="alert" res={way === "code" ? card.said : null} />
+          {card.retry && <button type="button" id="login-return-retry" disabled={card.working} onClick={() => card.retry && providerBack(card.retry)}>{t("second.retry")}</button>}
           <div class="actions">
             <button type="button" id="login-code-cancel" class={"form-cancel" + hid(!servers)} disabled={card.working} onClick={toServers}>{t("action.cancel")}</button>
             <button type="submit" {...busyProps("primary", pw.busy, card.working)}>{t("login.submit")}</button>

@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -132,10 +133,10 @@ type Event struct {
 	// own event; 0 for none (migration 0300).
 	RoomID int64
 	// DeviceID is the device's life the row belongs to, the devices.id;
-	// 0 for none (migration 0300).
+	// 0 for none (migration 0400).
 	DeviceID int64
 	// UnitID is the unit the row belongs to, the units.id; 0 for none
-	// (migration 0306).
+	// (migration 0500).
 	UnitID int64
 	// Visibility is VisibilityRead or VisibilityAudit; "" is read.
 	Visibility string
@@ -143,12 +144,61 @@ type Event struct {
 	// RoomID but for a row written during a move (S3: effectiveRoom); 0 for
 	// none, and on any page without windows.
 	ReadRoomID int64
+	// SetBy is who or what changed a setpoint, on the row of a setpoint
+	// change alone; "" for any other row (migration 0300).
+	SetBy string
+	// SettledByID is the line that settled a warning or an error, its own
+	// id where it ended by its time, 0 where it is open or no alert
+	// (settle.go). The store sets it.
+	SettledByID int64
+	// Ref, where set, is filled with the row's id once it is written.
+	Ref *LogRef
+	// Like, where set, is a row written before: its id is added to the
+	// summary of Data as "like", where the writer has it.
+	Like *LogRef
+}
+
+// LogRef is the id of a row of the log that may not be written yet: the
+// writer gives the id, so that a later row can name the row (AP
+// ProxyLimits, Block 1). A nil LogRef, and one of a row dropped, has
+// none.
+type LogRef struct{ id atomic.Int64 }
+
+// ID is the row's id, 0 where it has none.
+func (r *LogRef) ID() int64 {
+	if r == nil {
+		return 0
+	}
+	return r.id.Load()
+}
+
+// Set gives the row its id.
+func (r *LogRef) Set(id int64) { r.id.Store(id) }
+
+// withLike is data with id as its summary's "like"; data as it is where
+// it cannot be read.
+func withLike(data json.RawMessage, id int64) json.RawMessage {
+	var ev, summary map[string]json.RawMessage
+	if json.Unmarshal(data, &ev) != nil || (ev["summary"] != nil && json.Unmarshal(ev["summary"], &summary) != nil) {
+		return data
+	}
+	if summary == nil {
+		summary = map[string]json.RawMessage{}
+	}
+	summary["like"] = json.RawMessage(strconv.FormatInt(id, 10))
+	ev["summary"], _ = json.Marshal(summary)
+	out, err := json.Marshal(ev)
+	if err != nil {
+		return data
+	}
+	return out
 }
 
 // EventQuery selects a page of a Cube's events, or of several Cubes'
 // (CubeIDs), and with Server the server's as well: those after an id,
 // before an id or a time and at or after a time, of a kind, a source, a
-// device, a serial, a user and a command, at and above a level, of the
+// device, a serial, a room, a user and a command, the setpoint changes
+// alone, at and above a level, of the
 // read visibility and with Audit of the audit's too, at most Limit
 // (MaxEventsPage): the newest of them, or with Forward the oldest.
 type EventQuery struct {
@@ -178,18 +228,39 @@ type EventQuery struct {
 	// (windowTerm; AP Apartments v1.5, Block 12): a scoped user's log, with
 	// no server row. An empty list is no row at all, nil no limit.
 	Windows []LogWindow
-	Limit   int
+	// SetpointUsers, with Windows and a CommandID, are the users whose
+	// setpoint changes the command finds: another user's or a proxy's, which
+	// a scoped reader reads as "other" without a command id, is found by
+	// neither (AP Apartments v1.6, Block 19 item 2).
+	SetpointUsers []int64
+	// AuditKinds, without Audit, are the kinds whose rows of the audit
+	// visibility are read all the same.
+	AuditKinds []string
+	Open       bool // the warnings and errors that nothing has settled alone
+	Limit      int
 	// byReal makes a walk of UserID's rows by their real user alone
 	// (Events).
 	byReal bool
 	// upTo is the newest row a walk reads, the page's bound (pageBound);
 	// 0 for none.
 	upTo int64
+
+	RoomID int64 // 0: any room's and none's; else a room's rows (rooms.id)
+	// Setpoints keeps the setpoint changes alone, the rows with a SetBy.
+	// NoProgram leaves out the week programme's ("program", and "linked",
+	// another device's passed on), and with or without Setpoints every row
+	// that is no setpoint change.
+	Setpoints bool
+	NoProgram bool
 }
 
 // eventWriter is the state of the writer goroutine.
 type eventWriter struct {
-	queue chan Event
+	// queue holds pointers: its room is taken as the store opens, and an
+	// event is some 200 bytes, so eventBuffer of them would take nearly a
+	// megabyte a store. The tests' runner keeps the stores of a package's
+	// finished tests until its end, which a 32-bit process has no room for.
+	queue chan *Event
 	flush chan chan error
 	prune chan struct{}
 	// pruneCommands asks for a prune of the finished commands
@@ -206,7 +277,7 @@ type eventWriter struct {
 }
 
 func (w *eventWriter) init() {
-	w.queue = make(chan Event, eventBuffer)
+	w.queue = make(chan *Event, eventBuffer)
 	w.flush = make(chan chan error)
 	w.prune = make(chan struct{}, 1)
 	w.pruneCommands = make(chan struct{}, 1)
@@ -245,7 +316,7 @@ func (s *Store) AddEvent(e Event) {
 		return
 	}
 	select {
-	case s.ev.queue <- e:
+	case s.ev.queue <- &e:
 	default:
 		n := s.ev.dropped.Add(1)
 		if s.warn("full") {
@@ -321,7 +392,7 @@ func (s *Store) runEvents(ctx context.Context, done chan struct{}) {
 		for {
 			select {
 			case e := <-w.queue:
-				batch = append(batch, e)
+				batch = append(batch, *e)
 			default:
 				return
 			}
@@ -348,6 +419,12 @@ func (s *Store) runEvents(ctx context.Context, done chan struct{}) {
 		return ctx.Err() == nil
 	}
 	prune := func() {
+		if err := s.settleEnded(context.WithoutCancel(ctx), s.now(), between); err != nil && s.warn("settle ended") {
+			s.log.Error("store: the alerts that ended not marked", "error", err)
+		}
+		if ctx.Err() != nil {
+			return
+		}
 		if _, err := s.pruneEvents(context.WithoutCancel(ctx), s.now(), between); err != nil && s.warn("prune") {
 			s.log.Error("store: events not pruned", "error", err)
 		}
@@ -364,7 +441,7 @@ func (s *Store) runEvents(ctx context.Context, done chan struct{}) {
 	for {
 		select {
 		case e := <-w.queue:
-			batch = append(batch, e)
+			batch = append(batch, *e)
 			if len(batch) >= flushAt {
 				write()
 			} else if due == nil {
@@ -412,7 +489,8 @@ func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
 // one of a removed Cube, is dropped alone, as AddEvent drops one without
 // JSON: refused is the first such row's error, and the rest of the batch
 // is written. Any other failure, err, drops the batch. Either drop is
-// counted and logged once a minute.
+// counted and logged once a minute. With a Settler, each line settles in
+// the same transaction what it settles (settleLine).
 func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err error) {
 	var bad Event // the first row refused
 	n := 0        // the rows refused
@@ -423,29 +501,41 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 			return err
 		}
 		defer tx.Rollback()
-		stmt, err := tx.PrepareContext(ctx, `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, device_id, unit_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		stmt, err := tx.PrepareContext(ctx, insertEvent)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
-		insert := func(e Event) error {
-			_, err := stmt.ExecContext(ctx, newUUID(), nullID(e.CubeID), formatTime(e.Time), e.Kind, e.Source, e.Level, e.Device, e.Serial,
-				nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID), nullID(e.DeviceID), nullID(e.UnitID))
+		by := s.settler()
+		var open map[openGroup]bool
+		if by != nil {
+			if open, err = s.openKinds(ctx, tx); err != nil {
+				return err
+			}
+		}
+		// The ids of the batch's rows that are referred to, given to their
+		// refs once the batch is committed.
+		ids := map[*LogRef]int64{}
+		insert := func(e *Event) error {
+			res, err := stmt.ExecContext(ctx, eventValues(*e)...)
+			if err == nil {
+				e.ID, err = res.LastInsertId()
+			}
 			return err
 		}
 		for _, e := range batch {
-			if e.Time.IsZero() {
-				e.Time = s.now()
-			}
-			if e.Visibility == "" {
-				e.Visibility = VisibilityRead
-			}
-			if e.RealUserID == 0 {
-				e.RealUserID = e.EffectiveUserID
+			e = s.eventDefaults(e)
+			if e.Like != nil {
+				id, ok := ids[e.Like]
+				if !ok {
+					id = e.Like.ID()
+				}
+				if id != 0 {
+					e.Data = withLike(e.Data, id)
+				}
 			}
 			given := e
-			err := insert(e)
+			err := insert(&e)
 			cleared := false
 			if foreignKeyFailed(err) {
 				var lookErr error
@@ -453,13 +543,22 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 					return lookErr
 				}
 				if cleared {
-					err = insert(e)
+					err = insert(&e)
 				}
 			}
 			switch {
 			case err == nil:
 				if cleared {
 					kept++
+				}
+				if e.Ref != nil {
+					ids[e.Ref] = e.ID
+				}
+				if by == nil {
+					continue
+				}
+				if err := s.settleLine(ctx, tx, by, e, open); err != nil {
+					return err
 				}
 			case refusedRow(err):
 				if n++; refused == nil {
@@ -469,9 +568,16 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 				return err
 			}
 		}
-		return tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		for ref, id := range ids {
+			ref.Set(id)
+		}
+		return nil
 	}()
 	if err != nil {
+		s.forgetOpenKinds()
 		s.ev.dropped.Add(int64(len(batch)))
 		if s.warn("write") {
 			s.log.Error("store: events not written", "events", len(batch), "error", err)
@@ -565,6 +671,43 @@ const (
 	sqliteConstraintForeignKey = 787
 )
 
+// insertEvent inserts one row of the log, with eventValues.
+const insertEvent = `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, device_id, unit_id, set_by)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+// eventDefaults is e as it is written: its time, visibility and real user
+// filled where not given.
+func (s *Store) eventDefaults(e Event) Event {
+	if e.Time.IsZero() {
+		e.Time = s.now()
+	}
+	if e.Visibility == "" {
+		e.Visibility = VisibilityRead
+	}
+	if e.RealUserID == 0 {
+		e.RealUserID = e.EffectiveUserID
+	}
+	return e
+}
+
+// eventValues are the values of insertEvent for e, with a new uuid.
+func eventValues(e Event) []any {
+	return []any{newUUID(), nullID(e.CubeID), formatTime(e.Time), e.Kind, e.Source, e.Level, e.Device, e.Serial,
+		nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID), nullID(e.DeviceID), nullID(e.UnitID),
+		sql.NullString{String: e.SetBy, Valid: e.SetBy != ""}}
+}
+
+// writeEvent writes one event by q, the transaction of the change it is of.
+func (s *Store) writeEvent(ctx context.Context, q execer, e Event) error {
+	if len(e.Data) == 0 || !json.Valid(e.Data) {
+		return errors.New("store: an event without JSON")
+	}
+	if _, err := q.ExecContext(ctx, insertEvent, eventValues(s.eventDefaults(e))...); err != nil {
+		return fmt.Errorf("store: events: %w", err)
+	}
+	return nil
+}
+
 // InsertEvent writes one event at once, without the writer: for a
 // process that runs none, the command line's massimo user.
 func (s *Store) InsertEvent(ctx context.Context, e Event) error {
@@ -639,6 +782,11 @@ func (s *Store) LogKeepDays(ctx context.Context) (int, error) {
 // emptied would give its ids out again. With the newest row kept, the
 // highest id never falls; each chunk reads it anew, and the row kept
 // goes at a later chunk or prune, once a newer one is written.
+//
+// With a Settler it spares the open rows a person settles, however old
+// (AP AlertsStored, D8-A), but those of Settler.ByAge (D9-A), and it waits until BackfillSettled is through:
+// it would take a line of before the backfill has read what it settles,
+// and the row would stay open for good.
 func (s *Store) PruneEvents(ctx context.Context, now time.Time) (int, error) {
 	return s.pruneEvents(ctx, now, nil)
 }
@@ -659,8 +807,12 @@ func (s *Store) pruneEvents(ctx context.Context, now time.Time, between func() b
 	if err != nil || days <= 0 {
 		return 0, err
 	}
+	by := s.settler()
+	if by != nil && !s.AlertsSettled() {
+		return 0, nil
+	}
 	cutoff := formatTime(now.Add(-time.Duration(days) * 24 * time.Hour))
-	cubes, err := s.cubeIDs(ctx)
+	cubes, err := readCubeIDs(ctx, s.db)
 	if err != nil {
 		return 0, fmt.Errorf("store: prune events: %w", err)
 	}
@@ -668,13 +820,14 @@ func (s *Store) pruneEvents(ctx context.Context, now time.Time, between func() b
 	removed, stopped := 0, false
 cubes:
 	for _, cube := range cubes {
-		for {
-			res, err := s.db.ExecContext(ctx, pruneWalk(cube), cubeArgs(cube, cutoff, pruneChunk)...)
+		for from := ""; ; {
+			query, args := pruneWalk(cube, from, cutoff, by)
+			n, last, err := pruneOnce(ctx, s.db, query, args...)
 			if err != nil {
 				return removed, fmt.Errorf("store: prune events: %w", err)
 			}
-			n, _ := res.RowsAffected()
-			removed += int(n)
+			from = max(from, last)
+			removed += n
 			if pruneStep != nil {
 				pruneStep()
 			}
@@ -705,9 +858,9 @@ func (s *Store) logPruned(removed, days int, now time.Time) {
 	s.AddEvent(Event{Kind: "log_pruned", Source: "system", Level: LevelInfo, Time: now, Data: data})
 }
 
-// cubeIDs lists the store's Cubes by id.
-func (s *Store) cubeIDs(ctx context.Context) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM cubes ORDER BY id`)
+// readCubeIDs lists the store's Cubes by id.
+func readCubeIDs(ctx context.Context, db rowsQueryer) ([]int64, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id FROM cubes ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -724,13 +877,39 @@ func (s *Store) cubeIDs(ctx context.Context) ([]int64, error) {
 }
 
 // pruneWalk is the statement of a prune's chunk of a Cube's rows, the
-// server's for cube 0, with cubeArgs(cube, cutoff, chunk): the rows
-// before the cutoff by log_cube_time, but the log's newest row
-// (PruneEvents), whose max(id) SQLite reads at the table's end
-// (TestEventsPrunePlan).
-func pruneWalk(cube int64) string {
-	return `DELETE FROM log WHERE id IN (SELECT id FROM log WHERE ` + cubeTerm(cube) + ` AND time < ?
-		AND id < (SELECT max(id) FROM log) LIMIT ?)`
+// server's for cube 0: the rows before the cutoff in the order of their
+// times by log_cube_time, but the log's newest row (PruneEvents), whose
+// max(id) SQLite reads at the table's end, and with a Settler the open
+// rows it spares. It begins at from, the time of the last row the chunk
+// before took, so that the prune walks over the rows it spares once, and
+// not once a chunk; it returns the times of the rows it took.
+func pruneWalk(cube int64, from, cutoff string, by *Settler) (string, []any) {
+	spare, args := "", cubeArgs(cube, from, cutoff)
+	if by != nil {
+		taken := append(slices.Clone(by.NotByHand), by.ByAge...)
+		spare = ` AND NOT (` + openTerm + ` AND kind NOT IN (` + marks(len(taken)) + `))`
+		args = append(args, texts(taken)...)
+	}
+	return `DELETE FROM log WHERE id IN (SELECT id FROM log INDEXED BY log_cube_time WHERE ` + cubeTerm(cube) + ` AND time >= ? AND time < ?
+		AND id < (SELECT max(id) FROM log)` + spare + ` ORDER BY time LIMIT ?) RETURNING time`, append(args, pruneChunk)
+}
+
+// pruneOnce runs a chunk of pruneWalk: how many rows it took, and the
+// newest time of one.
+func pruneOnce(ctx context.Context, db rowsQueryer, query string, args ...any) (n int, last string, err error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return 0, "", err
+	}
+	defer rows.Close()
+	for ; rows.Next(); n++ {
+		var at string
+		if err := rows.Scan(&at); err != nil {
+			return n, last, err
+		}
+		last = max(last, at)
+	}
+	return n, last, rows.Err()
 }
 
 // cubeTerm is the term of a Cube's rows, the server's for cube 0;
@@ -765,7 +944,7 @@ var ErrBeyondNewest = errors.New("store: the cursor is beyond the log's newest r
 // rows and the server's are a walk of their own in id order, merged:
 // one query for all would sort them. The walks are statements of their
 // own, between which the writer may commit; so that each sees the same
-// rows, every walk of a page forward or of more than one walk stops at
+// rows, every walk of a page forward, of the open rows or of more than one walk stops at
 // the newest row read before them (pageBound). A row at or below it is
 // committed, since ids are given out in the order of the commits: a page
 // leaves no row out below its last, and a page forward from its last
@@ -810,7 +989,8 @@ func (s *Store) Events(ctx context.Context, q EventQuery) ([]Event, error) {
 
 // pageWalks are the walks of a page: the Cubes whose rows it reads, the
 // server's as 0, each with each of the queries, and whether Events
-// bounds them by the newest row (pageBound): a page forward, and one of
+// bounds them by the newest row (pageBound): a page forward, one of the
+// open rows, whose groups are read before them, and one of
 // more than one walk. A user's rows are two walks of each Cube's, each
 // by its index (log_user, log_real_user): those made with its rights,
 // and those it made acting as another user (an integration's user
@@ -830,7 +1010,7 @@ func pageWalks(q EventQuery) (cubes []int64, queries []EventQuery, bounded bool)
 		byReal.byReal = true
 		queries = append(queries, byReal)
 	}
-	return cubes, queries, q.Forward || len(cubes)*len(queries) > 1
+	return cubes, queries, q.Forward || q.Open || len(cubes)*len(queries) > 1
 }
 
 // pageBound is a walk's query bounded by the newest row read before the
@@ -865,27 +1045,177 @@ func mergeWalks(walks [][]Event, limit int, forward bool) []Event {
 	return merged
 }
 
+// lastStateQuery is the state rows of one device of a Cube, newest first:
+// a walk of log_cube_serial from its end (+kind, so that SQLite does not
+// take log_cube_kind and read every state row of the Cube).
+const lastStateQuery = `SELECT data FROM log WHERE cube_id = ? AND serial = ? AND +kind = 'state' ORDER BY id DESC`
+
+// LastStates returns, per serial number of serials, the data of the
+// Cube's newest state row of that device with a valid state; a serial
+// without one has no entry. One indexed read each, which stops at that
+// row, so that its cost does not grow with the log.
+func (s *Store) LastStates(ctx context.Context, cubeID int64, serials []string) (map[string]json.RawMessage, error) {
+	if err := s.FlushEvents(ctx); err != nil {
+		return nil, err
+	}
+	out := map[string]json.RawMessage{}
+	for _, serial := range serials {
+		data, err := s.lastState(ctx, cubeID, serial)
+		if err != nil {
+			return nil, fmt.Errorf("store: last states: %w", err)
+		}
+		if data != nil {
+			out[serial] = data
+		}
+	}
+	return out, nil
+}
+
+// lastState is LastStates of one device, nil for none. What the data
+// holds is looked at here and not in the query, which filters on no
+// content (TestNoFilterOnContent).
+func (s *Store) lastState(ctx context.Context, cubeID int64, serial string) (json.RawMessage, error) {
+	rows, err := s.db.QueryContext(ctx, lastStateQuery, cubeID, serial)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		if holdsState(data) {
+			return json.RawMessage(data), nil
+		}
+	}
+	return nil, rows.Err()
+}
+
+// holdsState reports whether a state row's data holds a valid state: one
+// with a mode. Data that is no JSON holds none.
+func holdsState(data string) bool {
+	var row struct {
+		State struct {
+			State struct {
+				Mode *string `json:"mode"`
+			} `json:"state"`
+		} `json:"state"`
+	}
+	return json.Unmarshal([]byte(data), &row) == nil && row.State.State.Mode != nil
+}
+
 // eventsWalk reads one walk of a page: the rows of cube, the server's
 // for 0, newest first, or oldest first with q.Forward.
 func (s *Store) eventsWalk(ctx context.Context, q EventQuery, cube int64, limit int) ([]Event, error) {
+	if q.Open {
+		return s.openWalk(ctx, q, cube, limit)
+	}
 	query, args := eventsQuery(q, cube, limit)
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	out, err := readEvents(ctx, s.db, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: events: %w", err)
+	}
+	return out, nil
+}
+
+// openWalk is eventsWalk of the open rows alone: of the groups that q
+// takes, whatever is open of the others.
+func (s *Store) openWalk(ctx context.Context, q EventQuery, cube int64, limit int) ([]Event, error) {
+	groups, err := readOpenGroups(ctx, s.db, cube, func(g openGroup) bool {
+		return (q.Kind == "" || g.kind == q.Kind) && (q.MinLevel == nil || g.level >= *q.MinLevel) &&
+			(q.Audit || g.visibility == VisibilityRead || slices.Contains(q.AuditKinds, g.kind))
+	})
+	if err == nil && len(groups) == 0 {
+		return []Event{}, nil
+	}
+	var out []Event
+	if err == nil {
+		query, args := openQuery(q, cube, groups, limit)
+		out, err = readEvents(ctx, s.db, query, args...)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("store: open events: %w", err)
+	}
+	return out, nil
+}
+
+// openQuery is eventsQuery of the open rows of groups, whose kind, level
+// and visibility q takes. Its ids alone bound a walk of log_open: with
+// Since, Before, Source, Serial or UserID it goes through a group's open
+// rows until the page is full, all of them where few match, so that no
+// caller may count on such a read past a flood of open rows.
+func openQuery(q EventQuery, cube int64, groups []openGroup, limit int) (string, []any) {
+	var where []string
+	var args []any
+	add := func(term string, value any) { where, args = append(where, term), append(args, value) }
+	if q.AfterID > 0 {
+		add("id > ?", q.AfterID)
+	}
+	if q.BeforeID > 0 {
+		add("id < ?", q.BeforeID)
+	}
+	if q.upTo > 0 {
+		add("id <= ?", q.upTo)
+	}
+	if !q.Before.IsZero() {
+		add("time < ?", formatTime(q.Before))
+	}
+	if !q.Since.IsZero() {
+		add("time >= ?", formatTime(q.Since))
+	}
+	more, values := rowTerms(q, cube)
+	where, args = append(where, more...), append(args, values...)
+	term, order := "", "DESC"
+	if len(where) > 0 {
+		term = " AND " + strings.Join(where, " AND ")
+	}
+	if q.Forward {
+		order = "ASC"
+	}
+	columns := eventColumns
+	if q.Windows != nil {
+		columns = eventColumnsRead + effectiveRoom
+	}
+	return openRowsQuery(columns, cube, groups, term, args, order, limit)
+}
+
+// eventColumnsRead are the columns of a SELECT that readEvents scans, but
+// the last, the room a row is read by: a page of windows gives it
+// (effectiveRoom), every other read none (eventColumns).
+const eventColumnsRead = `id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, set_by, settled_by_id,
+	coalesce((SELECT p.merged_into FROM devices p WHERE p.id = log.device_id), device_id), unit_id, `
+
+const eventColumns = eventColumnsRead + `NULL`
+
+// settleColumns are eventColumns for the settling's own reads, which ask
+// no life's merge and so read no devices row.
+const settleColumns = `id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, set_by, settled_by_id, device_id, unit_id, NULL`
+
+type rowsQueryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// readEvents reads the rows of a SELECT of eventColumns, to its end.
+func readEvents(ctx context.Context, db rowsQueryer, query string, args ...any) ([]Event, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	out := []Event{}
 	for rows.Next() {
 		var e Event
-		var cubeID, userID, realID, commandID, roomID, deviceID, unitID, readRoom sql.NullInt64
-		var at sql.NullString
+		var cubeID, userID, realID, commandID, roomID, settledBy, deviceID, unitID, readRoom sql.NullInt64
+		var at, setBy sql.NullString
 		var data string
-		if err := rows.Scan(&e.ID, &cubeID, &at, &e.Kind, &e.Source, &e.Level, &e.Device, &e.Serial, &userID, &realID, &data, &commandID, &e.Visibility, &roomID, &deviceID, &unitID, &readRoom); err != nil {
-			return nil, fmt.Errorf("store: events: %w", err)
+		if err := rows.Scan(&e.ID, &cubeID, &at, &e.Kind, &e.Source, &e.Level, &e.Device, &e.Serial, &userID, &realID, &data, &commandID, &e.Visibility, &roomID, &setBy, &settledBy, &deviceID, &unitID, &readRoom); err != nil {
+			return nil, err
 		}
-		e.CubeID, e.EffectiveUserID, e.RealUserID, e.CommandID = cubeID.Int64, userID.Int64, realID.Int64, commandID.Int64
+		e.CubeID, e.EffectiveUserID, e.RealUserID, e.CommandID, e.SettledByID = cubeID.Int64, userID.Int64, realID.Int64, commandID.Int64, settledBy.Int64
 		e.RoomID, e.DeviceID, e.ReadRoomID = roomID.Int64, deviceID.Int64, readRoom.Int64
 		e.UnitID = unitID.Int64
+		e.SetBy = setBy.String
 		e.Time, e.Data = parseTime(at), json.RawMessage(data)
 		out = append(out, e)
 	}
@@ -905,7 +1235,8 @@ func (s *Store) eventsWalk(ctx context.Context, q EventQuery, cube int64, limit 
 // partial index of the warnings and errors (migration 0011): SQLite
 // takes a partial index only for terms that imply its WHERE, and cannot
 // tell that of a bound value. The page then reads those rows alone
-// instead of every row of the Cube.
+// instead of every row of the Cube. A page of the open rows alone is
+// openQuery's.
 func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	// A page of windows reads the id range between the earliest start and
 	// the latest end of the windows of its Cube, as it reads Since and
@@ -924,6 +1255,10 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 		}
 	}
 	where, args := []string{cubeTerm(cube)}, cubeArgs(cube)
+	// The rows of one room of a page of windows are looked up by id
+	// (roomRows): the time bounds are then a filter alone, their id bounds
+	// a scan of the Cube's whole time range for nothing.
+	byRoom := q.Windows != nil && q.RoomID != 0 && q.CommandID == 0
 	if q.AfterID > 0 {
 		where, args = append(where, "id > ?"), append(args, q.AfterID)
 	}
@@ -939,17 +1274,62 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	}
 	if !q.Before.IsZero() {
 		at := formatTime(q.Before)
-		where = append(where, "id <= (SELECT max(id) FROM log INDEXED BY log_cube_time WHERE "+cubeTerm(cube)+" AND time < ?)", "+time < ?")
-		args = append(args, cubeArgs(cube, at, at)...)
+		if !byRoom {
+			where = append(where, "id <= (SELECT max(id) FROM log INDEXED BY log_cube_time WHERE "+cubeTerm(cube)+" AND time < ?)")
+			args = append(args, cubeArgs(cube, at)...)
+		}
+		where, args = append(where, "+time < ?"), append(args, at)
 	}
 	if !q.Since.IsZero() {
 		at := formatTime(q.Since)
-		where = append(where, "id >= (SELECT min(id) FROM log INDEXED BY log_cube_time WHERE "+cubeTerm(cube)+" AND time >= ?)", "+time >= ?")
-		args = append(args, cubeArgs(cube, at, at)...)
+		if !byRoom {
+			where = append(where, "id >= (SELECT min(id) FROM log INDEXED BY log_cube_time WHERE "+cubeTerm(cube)+" AND time >= ?)")
+			args = append(args, cubeArgs(cube, at)...)
+		}
+		where, args = append(where, "+time >= ?"), append(args, at)
 	}
 	if q.Kind != "" {
 		where, args = append(where, "kind = ?"), append(args, q.Kind)
 	}
+	more, values := rowTerms(q, cube)
+	where, args = append(where, more...), append(args, values...)
+	if !q.Audit {
+		// A filter, as the level: few rows are the audit's.
+		read := "+visibility = '" + VisibilityRead + "'"
+		if len(q.AuditKinds) > 0 {
+			read = "(" + read + " OR +kind IN (" + marks(len(q.AuditKinds)) + "))"
+		}
+		where, args = append(where, read), append(args, texts(q.AuditKinds)...)
+	}
+	if q.MinLevel != nil {
+		if *q.MinLevel >= LevelWarn {
+			where = append(where, warnTerm)
+		}
+		where, args = append(where, "+level >= ?"), append(args, *q.MinLevel)
+	}
+	order := "DESC"
+	if q.Forward {
+		order = "ASC"
+	}
+	columns, from := eventColumns, "log"
+	if q.Windows != nil {
+		columns = eventColumnsRead + effectiveRoom
+	}
+	if byRoom {
+		// The room's rows by id, looked up by the rowid alone: a walk of
+		// the Cube's index would read the whole Cube for a quiet room. A
+		// command's few rows are read by log_command as they are.
+		term, a := roomRows(q, cube)
+		where, args = append(where, term), append(args, a...)
+		from = "log NOT INDEXED"
+	}
+	return `SELECT ` + columns + ` FROM ` + from + ` WHERE ` + strings.Join(where, " AND ") +
+		` ORDER BY id ` + order + ` LIMIT ?`, append(args, limit)
+}
+
+// rowTerms are the terms of a page that are neither a bound nor a row's
+// kind, level or visibility.
+func rowTerms(q EventQuery, cube int64) (where []string, args []any) {
 	if q.Source != "" {
 		where, args = append(where, "source = ?"), append(args, q.Source)
 	}
@@ -958,6 +1338,32 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	}
 	if q.Serial != "" {
 		where, args = append(where, "serial = ?"), append(args, q.Serial)
+	}
+	if q.RoomID != 0 {
+		// A page of windows reads a row by the room it is read by
+		// (effectiveRoom), so that a move's row never answers for the room
+		// the device went to.
+		term := "room_id = ?"
+		if q.Windows != nil {
+			term = effectiveRoom + " = ?"
+		}
+		where, args = append(where, term), append(args, q.RoomID)
+	}
+	// The literal term: SQLite takes the partial indexes of the setpoint
+	// changes (migration 0300, log_set and log_set_room) only for terms
+	// that imply their WHERE.
+	// With windows and a command (a scoped reader's) the term is a filter:
+	// log_command reads the command's few rows, not log_set every
+	// setpoint change of the Cube.
+	if q.Setpoints || q.NoProgram {
+		term := "set_by IS NOT NULL"
+		if q.Windows != nil && q.CommandID != 0 {
+			term = "+set_by IS NOT NULL"
+		}
+		where = append(where, term)
+	}
+	if q.NoProgram {
+		where = append(where, "+set_by NOT IN ('program', 'linked')")
 	}
 	if q.UserID != 0 {
 		if q.byReal {
@@ -970,32 +1376,53 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	}
 	if q.CommandID != 0 {
 		where, args = append(where, "command_id = ?"), append(args, q.CommandID)
-	}
-	if q.Windows != nil {
-		term, a := windowTerm(ws)
-		where, args = append(where, term), append(args, a...)
-	}
-	if !q.Audit {
-		// A filter, as the level: few rows are the audit's.
-		where = append(where, "+visibility = '"+VisibilityRead+"'")
-	}
-	if q.MinLevel != nil {
-		if *q.MinLevel >= LevelWarn {
-			where = append(where, warnTerm)
+		if q.Windows != nil {
+			users, _ := json.Marshal(append([]int64{}, q.SetpointUsers...))
+			where = append(where, "+(set_by IS NULL OR set_by NOT IN ('user', 'proxy') OR set_by = 'user' AND effective_user_id IN (SELECT value FROM json_each(?)))")
+			args = append(args, string(users))
 		}
-		where, args = append(where, "+level >= ?"), append(args, *q.MinLevel)
 	}
-	order := "DESC"
-	if q.Forward {
-		order = "ASC"
-	}
-	read := "NULL"
 	if q.Windows != nil {
-		read = effectiveRoom
+		term, a := windowTerm(windowsOfCube(q.Windows, cube))
+		where, args = append(where, term), append(args, a...)
+		// A settings run is the house's: its lines name rooms, and none of
+		// them is a scoped reader's (AP HouseSettings).
+		where = append(where, "+kind NOT IN ('config_run', 'config_run_room')")
 	}
-	return `SELECT id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id,
-		coalesce((SELECT p.merged_into FROM devices p WHERE p.id = log.device_id), device_id), unit_id, ` + read + ` FROM log WHERE ` + strings.Join(where, " AND ") +
-		` ORDER BY id ` + order + ` LIMIT ?`, append(args, limit)
+	return where, args
+}
+
+// roomRows is the term of a windowed page of one room (RoomID) that names
+// the rows that can be read by it (effectiveRoom), by an index of the
+// room: those that lie in it, or in the room a device that left it went
+// to, a move's row lying there, and, for a device that left it for no
+// room, the device's rows with no room. The terms of the room and of the
+// windows still hold each row.
+func roomRows(q EventQuery, cube int64) (string, []any) {
+	const left = `FROM devices l JOIN devices n ON n.cube_id = l.cube_id AND n.device_key = l.device_key
+		AND n.started_at = l.ended_at WHERE l.room_id = ?`
+	const rooms = `(SELECT ? UNION ALL SELECT n.room_id ` + left + ` AND n.room_id IS NOT NULL)`
+	var inRooms string
+	var args []any
+	if q.Setpoints || q.NoProgram {
+		inRooms = "SELECT id FROM log INDEXED BY log_set_room WHERE " + cubeTerm(cube) + " AND room_id IN " + rooms + " AND set_by IS NOT NULL"
+		args = append(cubeArgs(cube), q.RoomID, q.RoomID)
+	} else {
+		inRooms = "SELECT id FROM log INDEXED BY log_room_time WHERE room_id IN " + rooms
+		args = []any{q.RoomID, q.RoomID}
+		if !q.Since.IsZero() {
+			inRooms, args = inRooms+" AND time >= ?", append(args, formatTime(q.Since))
+		}
+		if !q.Before.IsZero() {
+			inRooms, args = inRooms+" AND time < ?", append(args, formatTime(q.Before))
+		}
+	}
+	roomless := "SELECT id FROM log INDEXED BY log_cube_serial WHERE " + cubeTerm(cube) +
+		" AND serial IN (SELECT l.serial " + left + " AND n.room_id IS NULL" +
+		// a row of such a device may name no serial
+		" UNION ALL SELECT '' WHERE EXISTS (SELECT 1 " + left + " AND n.room_id IS NULL)) AND room_id IS NULL"
+	args = append(append(args, cubeArgs(cube)...), q.RoomID, q.RoomID)
+	return "id IN (" + inRooms + " UNION ALL " + roomless + ")", args
 }
 
 // NewestEventID is the id of the log's newest row, of any Cube, the

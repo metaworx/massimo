@@ -135,6 +135,13 @@ func (o *opaqueLogins) second(id string, now time.Time) (*pendingSecond, bool) {
 	return p, ok
 }
 
+// extendSecond keeps the pending step p until until.
+func (o *opaqueLogins) extendSecond(p *pendingSecond, until time.Time) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	p.expires = until
+}
+
 // endSecond spends a pending second step.
 func (o *opaqueLogins) endSecond(id string) {
 	o.mu.Lock()

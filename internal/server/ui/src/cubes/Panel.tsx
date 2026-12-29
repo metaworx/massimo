@@ -26,6 +26,7 @@ import { useBusy, busyProps } from "../shared/question";
 import { type CubeAsk, CubeMenu, Work, useCubeAsk } from "./Actions";
 import { Facts } from "./Facts";
 import { Form } from "./Form";
+import { ResetWindow } from "./ResetWindow";
 import { saveCube } from "./send";
 import { cubeUI, panelLoads } from "./store";
 import { useLook } from "../shared/look";
@@ -150,9 +151,9 @@ function keepPanel(ev: TargetedMouseEvent<HTMLDetailsElement>) {
 /**
  * Head is what the panel's summary shows: the cube, the Cube's name,
  * serial with its host and radio budget at the left, wrapping, and the
- * problem list at the right end of the same wrapping box, on a line of its
- * own under them where it does not fit beside them, as a device row's
- * badges are (AP Dropdowns v1.4, Block 15, D39-E); then its menu ⋯, with the
+ * problem list at the right end of the same head row (head-row, style.css),
+ * under ⋯ where it does not fit beside them, as a device row's badges are
+ * (AP HomePage v1.0, Block 2, D15-A); then its menu ⋯, with the
  * Cube's actions (CubeMenu; AP Dropdowns v1.3, Block 12), top right whatever
  * wraps, ⋯ the right-most item of the head, as a room tile's is (D28-B); the
  * list comes before ⋯ in the markup, which is the order of the Tab key too;
@@ -170,14 +171,14 @@ function Head({ c, page, editable, a }: { c: Cube; page: boolean; editable: bool
   const label = linkSign(c) === "ok" || rest !== t("problem.none") ? [linkWord(c), rest].join(" · ") : linkWord(c);
   return (
     <>
-      <span class="cube-head-who">
+      <span class="cube-head-who head-row">
         <CubeIcon />
         {c.name && <span class="panel-name">{c.name}</span>}
         <span class="mono">{host ? c.serial + " · " + host : c.serial}</span>
         <span class="cube-head-stats muted small">
           {[t("budget.duty") + " " + f.duty, t("budget.slots") + " " + f.slots, t("budget.pending") + " " + f.pending].join(" · ")}
         </span>
-        <span class="cube-pill">
+        <span class="cube-pill head-end">
           <Problems entries={entries} label={label} always lead={<CubeSign c={c} />}
             head={<CubeLink c={c} />} onClick={keepPanel} />
         </span>
@@ -235,6 +236,7 @@ export function Panel({ c, page }: { c: Cube; page: boolean }) {
         {editable ? <Form c={c} /> : <p class="muted small needs-cubes">{t("cubes.flagNote")}</p>}
         <Work c={c} menu={a.ask.ref} />
       </div>
+      <ResetWindow serial={c.serial} shown={page || ui.open} />
     </Fold>
   );
 }

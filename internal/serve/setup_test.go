@@ -330,7 +330,7 @@ func TestServeRemovedCubeStaysRemoved(t *testing.T) {
 	ctx := context.Background()
 	st := storekit.Open(t, "")
 	for _, sn := range []string{"KEQ0000001", "KEQ0000002"} {
-		if _, err := st.AddCube(ctx, store.Cube{Serial: sn, Configured: false, Source: store.SourceUI}); err != nil {
+		if _, err := st.AddCube(ctx, store.Cube{Serial: sn, Configured: false, Source: store.SourceUI}, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -493,7 +493,7 @@ func TestServePlainSeedCutShort(t *testing.T) {
 const nowhere = "127.0.0.1:9"
 
 // plainEnv loads a settings file with the plain MASSIMO_CUBE_ADDRESS and
-// MASSIMO_CUBE_PROXY, as the README's single-Cube setup has them.
+// MASSIMO_CUBE_PROXY, as the single-Cube setup of docs/admin/configuration.md has them.
 func plainEnv(t *testing.T, cubeAddr, proxyAddr string) {
 	t.Helper()
 	envFile := filepath.Join(t.TempDir(), "x.env")
@@ -508,7 +508,7 @@ func plainEnv(t *testing.T, cubeAddr, proxyAddr string) {
 // addUICube adds a Cube to the store as the web UI does.
 func addUICube(t *testing.T, st *store.Store, serial, addr string) {
 	t.Helper()
-	if _, err := st.AddCube(context.Background(), store.Cube{Serial: serial, Address: addr, Configured: true, Source: store.SourceUI}); err != nil {
+	if _, err := st.AddCube(context.Background(), store.Cube{Serial: serial, Address: addr, Configured: true, Source: store.SourceUI}, 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -720,7 +720,7 @@ func TestServePlainAddressOfAStoredCube(t *testing.T) {
 	}
 }
 
-// The README's path where the plain Cube is one the store has: the first
+// The documented path where the plain Cube is one the store has: the first
 // start did not reach it, and the owner then added it in the web UI at
 // the plain address. The start ties the plain lines to it, so that the
 // Cube is dialed once: the setting names it, and its row wins over the
@@ -793,7 +793,7 @@ func TestServePlainCubeServedAlready(t *testing.T) {
 		t.Fatalf("the start: cubes %+v listeners %+v %v", su.cubes, su.listeners, err)
 	}
 	base, logs, _ := runSetup(t, st, su, &ports)
-	logs.Await(t, 0, "the note that the plain lines are the stored Cube's", testkit.Msg(server.PlainServedNote, "serial", "KEQ0000100", "addr", plainAddr), listenWait)
+	logs.Await(t, 0, "the note that the plain lines are the stored Cube's", testkit.Msg(server.PlainServedNote, "serial", "KEQ0000100", "addr", plainAddr, "row_addr", storedAddr), listenWait)
 	var c listedCube
 	var n int
 	var ok bool
@@ -820,7 +820,7 @@ func TestServePlainCubeServedAlready(t *testing.T) {
 	}
 }
 
-// The README's path where the first start did not reach the plain Cube:
+// The documented path where the first start did not reach the plain Cube:
 // no serial is learned, the owner then adds the Cube in the web UI at its
 // right address, and the next start goes on (D24-B), where it stopped
 // with "several cubes configured" and a service restarted into that.

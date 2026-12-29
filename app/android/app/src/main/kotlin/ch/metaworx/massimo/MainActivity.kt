@@ -46,6 +46,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -192,7 +193,15 @@ class MainActivity : AppCompatActivity() {
                 main.post { tellNewKeys() }
             }
         }
-        val api = ServerApi(agent, stopped = exited::get, proofs = proofs, proven = process.proven, learnt = learnt, dialer = process.dialer)
+        val api = ServerApi(
+            agent,
+            stopped = exited::get,
+            proofs = proofs,
+            proven = process.proven,
+            learnt = learnt,
+            dialer = process.dialer,
+            phoneServes = { runCatching { process.addon.serves() }.getOrDefault(false) },
+        )
         prober = Prober(agent, texts, stopped = exited::get, proven = process.proven, learnt = learnt, dialer = process.dialer)
         // the question about a refused key at the next sign-in (D142-A): a dialog on the main thread, one at a time, its
         // answer carried out on io; none once the list's Exit is pressed (D134-A); one dismissed without a choice is
@@ -255,6 +264,10 @@ class MainActivity : AppCompatActivity() {
 
                 override fun privacy() = this@MainActivity.privacy()
 
+                override fun addonSetup(): Boolean = process.addonHost.setup(this@MainActivity)
+
+                override fun openPage(url: String): Boolean = browse(url.toUri())
+
                 // Another night mode makes AppCompat create the activity
                 // anew, the WebView's state and the page's address kept.
                 override fun appearance(appearance: String) = AppCompatDelegate.setDefaultNightMode(AppSettings.nightMode(appearance))
@@ -300,6 +313,8 @@ class MainActivity : AppCompatActivity() {
             io = io,
             main = main,
             proven = process.proven,
+            addon = process.addon,
+            addonPage = BuildConfig.ADDON_PAGE,
         )
         // a way that reaches nothing any more: another is looked for, not more often than every RECHECK_MS
         process.route.failed = { main.post { if (SystemClock.elapsedRealtime() - wayChecked >= RECHECK_MS) recheck() } }
@@ -329,10 +344,11 @@ class MainActivity : AppCompatActivity() {
         val withheld = savedInstanceState?.getBoolean(KEY_WITHHELD) == true
         val saved = if (id != null && origin != null && url != null) Bridge.Opened(id, origin, url, withheld) else null
         // a page is brought back only where its server is still kept and, for one with a CA, this run has proven its
-        // address (Addresses.restores): else the list, whose probe asks anew
+        // address (Addresses.restores), and the server on this phone only where the add-on said it runs (another app may
+        // listen at its port): else the list, whose probe asks anew
         // a page loaded by a way was proven at the way's address, which the app's requests go to
         val brought = saved?.let { o ->
-            Addresses.restores(bridge.server(o.id), o.url) { process.proven.pass(it.pin, Origins.of(process.route.base(o.id) ?: o.url) ?: o.origin) != null }
+            (!Addresses.phoneServer(o.url) || process.addon.served) && Addresses.restores(bridge.server(o.id), o.url) { process.proven.pass(it.pin, Origins.of(process.route.base(o.id) ?: o.url) ?: o.origin) != null }
         } ?: true
         bridge.opened = saved.takeIf { brought }
         serverScriptFor(bridge.opened?.origin)
@@ -357,7 +373,8 @@ class MainActivity : AppCompatActivity() {
         if (!restored) {
             val first = if (savedInstanceState == null && !linked) servers.atStart() else null
             if (first == null) {
-                web.loadUrl(Origins.CONNECT_URL)
+                val page = savedInstanceState?.getString(KEY_PAGE)?.takeIf { Origins.of(it) == Origins.APP }
+                web.loadUrl(page ?: Origins.CONNECT_URL)
             } else {
                 openAtStart(first)
                 bridge.postGone() // the app's start, the list not shown
@@ -381,6 +398,8 @@ class MainActivity : AppCompatActivity() {
         if (intent?.action != Intent.ACTION_VIEW || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
         val link = intent.dataString ?: return false
         bridge.offerLink(link)
+        // an invitation's link holds its one-time code: the bridge has it until the page takes it, the activity no longer
+        if (Link.holdsCode(link)) intent.data = null
         return true
     }
 
@@ -443,6 +462,8 @@ class MainActivity : AppCompatActivity() {
         // evicts it and goes on drawing it, and the touches reach nothing.
         returnAsk.returned(covered && !biometric.asking)
         tellNewKeys()
+        // what the user answered in the add-on's screens while the app was away shows in the status
+        (application as MassimoApp).addon.refresh()
         // the network may have changed while nothing listened
         if ((application as MassimoApp).route.changedNetwork()) recheck()
     }
@@ -499,7 +520,17 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (!::web.isInitialized) return
-        web.saveState(outState)
+        // The WebView's state holds what a page's fields hold, a password shown with the eye too: the app's own page, whose
+        // dialogs take the passwords of the server on the phone, is kept by its address alone, which says whether App
+        // settings are open. A history that still holds an invitation's fragment, its page not having taken it, is not saved
+        // either: the one-time code would be in the saved state. The list loads in such a page's place (the restore fails).
+        if (shown == Origins.APP) {
+            outState.putString(KEY_PAGE, web.url)
+        } else {
+            val history = web.copyBackForwardList()
+            val pages = (0 until history.size).map { history.getItemAtIndex(it) }
+            if (pages.none { Link.atInvitation(it.url) || Link.atInvitation(it.originalUrl) }) web.saveState(outState)
+        }
         // Below Android 9 the state is saved before onStop covers the page, so
         // the cover onStop is about to make is saved too.
         outState.putBoolean(KEY_COVERED, covered || hides())
@@ -830,8 +861,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // the connect page gets the server on the phone where the add-on is installed or can be (AddonRule.present)
     private fun script(kind: String): String =
-        resources.openRawResource(R.raw.bridge).bufferedReader().use { it.readText() } + "(" + JSONObject.quote(kind) + ");"
+        BridgeScript.build(resources.openRawResource(R.raw.bridge).bufferedReader().use { it.readText() }, kind, kind == "connect" && (application as MassimoApp).corePresent)
 
     private inner class Client : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -960,7 +992,7 @@ class MainActivity : AppCompatActivity() {
             val outdated = if (server != null && der != null) CaTrust.outdated(server.pin.ca, der, Date()) else null
             val title = if (outdated == null) getString(R.string.cert_changed_title) else null
             val message = if (outdated == null) {
-                getString(R.string.cert_changed_text, server?.name ?: error.url)
+                getString(R.string.cert_changed_text, server?.name ?: error.url.substringBefore('#'))
             } else {
                 val (from, until, clock) = Prober.dates(outdated, Date())
                 getString(R.string.err_cert_dates, from, until, clock)
@@ -1052,13 +1084,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun external(uri: Uri) {
         if (!Origins.externalScheme(uri.scheme)) return
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
-        } catch (e: RuntimeException) {
-            // no app takes the link (ActivityNotFoundException), or none may be started (SecurityException); the link is
-            // never logged. Only the authenticator's link has the app's own toast say what to do.
-            if (uri.scheme.equals("otpauth", ignoreCase = true)) Toast.makeText(this, R.string.link_unhandled, Toast.LENGTH_LONG).show()
-        }
+        // no app takes the link; the link is never logged. Only the authenticator's link has the app's own toast say what to do.
+        if (!browse(uri) && uri.scheme.equals("otpauth", ignoreCase = true)) Toast.makeText(this, R.string.link_unhandled, Toast.LENGTH_LONG).show()
+    }
+
+    // browse hands [uri] to the phone's app for it; false where no app takes it (ActivityNotFoundException) or none may be
+    // started (SecurityException).
+    private fun browse(uri: Uri): Boolean = try {
+        startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+        true
+    } catch (e: RuntimeException) {
+        false
     }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
@@ -1119,6 +1155,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_WITHHELD = "massimo.opened.withheld"
         const val KEY_COVERED = "massimo.opened.covered"
         const val KEY_ASKING = "massimo.opened.asking"
+        // the address of the app's own page, where it is shown: its fragment is the one thing kept of it
+        const val KEY_PAGE = "massimo.page"
         const val SETTLE_MS = 2000L
         const val RECHECK_MS = 10_000L
 

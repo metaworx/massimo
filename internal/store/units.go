@@ -4,7 +4,7 @@
 package store
 
 // The units an integration provides (AP HeatSource v1.3, Block 1;
-// docs/store.md section 5, migration 0306): a source puts a description
+// docs/store.md section 5, migration 0500): a source puts a description
 // and patches a state, both checked by internal/units. A unit of a removed
 // integration stays in the table, and no read here returns it (D6-C). A unit
 // reads as available only while its integration is active (H1), whatever its

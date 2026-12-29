@@ -1,10 +1,11 @@
-# AP ConfigWrites v1.2: Lost and late configuration writes
+# AP ConfigWrites v1.5: Lost and late configuration writes
 
 ## TL;DR
 
 A write answered as timed out is never sent afterwards,
 and a second configuration write no longer puts the first one's values back,
-nor does the copy of a room's settings or the repair of a configuration.
+nor does the copy of a room's settings, the repair of a configuration
+or the restore of a backup.
 
 - late send: withdrawn at its time limit, held commands too (D1-A)
 - closed page: the write still goes, within its time, and is confirmed (D2-A)
@@ -13,15 +14,24 @@ nor does the copy of a room's settings or the repair of a configuration.
 - copy and repair: built over the values on their way,
   what they send remembered, not reported (D4-A, D5-A);
   an older write ends once the device shows theirs
+- restore: compared with the values on their way too, one step at a time,
+  what it sent remembered (D6-A)
+- room checks: they run again once a write other than a setpoint
+  is reported as not confirmed (D8-A)
+- `massimo restore`: says that a change of the last minutes may be missed;
+  through the server from 0.21 on, by AP HouseSettings (D9-D)
 - line: `maint/0.17`, then merged upward;
-  Blocks 1 to 3 are on 0.17, 0.18, 0.19 and `main`, which all need Block 4
+  Blocks 1 to 6 are on every line from 0.17 to `main`, which all need Block 7
 
 ### Blocks
 
 1. The late send (merged)
 2. The lost change (merged)
 3. The copy and the repair (merged)
-4. The write a copy or a repair replaces
+4. The write a copy or a repair replaces (merged)
+5. The restore (merged)
+6. The room checks beside a write not confirmed (merged)
+7. The restore on the command line
 
 ## Analysis
 
@@ -58,6 +68,19 @@ nor does the copy of a room's settings or the repair of a configuration.
   and not reported as a write:
   the room checks pause while a room has a write not confirmed,
   so that one silent new device would end the protection of its room's setpoint.
+- **D6-A.** A restore keeps the other configuration writes waiting
+  for one step at a time, not from its start to its end:
+  a user's change goes between two steps,
+  and a later step that sets the same values wins.
+- **D8-A.** A write reported as not confirmed no longer keeps
+  its room out of the room checks.
+  Evaluated: a setpoint not confirmed still does,
+  since it has a re-send and a report of its own,
+  and the checks would report the room a second time.
+- **D9-D.** `massimo restore` says in its output
+  that a change of the last minutes may be missed (Block 7),
+  and restores through the running server in 0.21,
+  as part of AP HouseSettings' Block 8, which changes the restore's answers.
 
 ### The copy and the repair (Block 3)
 
@@ -87,13 +110,44 @@ not when that is sent:
 where the device takes neither, "not confirmed" stays true,
 and a copy that only repeats a pending change leaves it reported.
 
+### The restore (Block 5)
+
+A restore compared the backup with what the Cube shows alone,
+and took no part in the order of the configuration writes:
+
+- a setting the device still shows as in the backup was left out,
+  and the change on its way to it came through after the restore;
+- a write soon after the restore put back the values from before it;
+- a step could be sent beside a configuration write.
+
+A device is planned where its C line **or** what was written differs,
+so a plan made right after a restore still lists its steps, as before.
+
+### The room checks (Block 6)
+
+The room checks left a room out while any write to it was open,
+one reported as not confirmed too,
+until a newer write replaced it, the device showed it or the server restarted.
+So one RT or WT that never took a change of its settings
+ended the protection of its room's setpoint.
+
+- The warning and the room's `confirmation` stay.
+- A room that differs is sent its state once more, once a day at most.
+- A device that follows a week programme its C line never shows
+  is reported as not following its own; nothing is sent for it.
+
+### The restore on the command line (Block 7)
+
+`massimo restore` reads the Cube, through the server's LAN proxy too,
+and knows no write the server has on its way:
+with one, it planned nothing where the server's own restore had a step,
+and said "nothing to do: the cube matches the backup".
+What it sends through the proxy the server does note,
+so the server's next write keeps it.
+
 ### Not in this plan
 
-- A restore compares its backup with what the Cube shows,
-  and may leave out a value that a pending write is about to change:
-  read in the code, not tested.
-- The room checks pause for a configuration write not confirmed
-  until a later write clears it, as before this plan.
+- `massimo restore` through the running server: AP HouseSettings (D9-D).
 
 ## Implementation Plan
 
@@ -140,8 +194,33 @@ and a copy that only repeats a pending change leaves it reported.
   `TestRepairEndsTheUnconfirmedOnceTaken`,
   `TestCopyLeavesTheSameChangeReported`, `TestShortDayReplacesALongOne`
 
+### Block 5: The restore
+
+- `backup.Current.Written`: the planner compares it beside the C line,
+  for RTs and WTs, the settings and the week programme
+- `restoreSender`: a step with radiograms takes `lockConfig`
+  and is held by `noteSent`
+- `docs/api-v1.md`: the plan, the restore's steps, "Writes confirmed by the devices"
+- **Verification:** `TestRestoreReplacesThePendingConfig`,
+  `TestConfigWriteKeepsTheRestored`, `TestRestoreWaitsItsTurn`,
+  `TestPlanComparesWhatIsWritten`
+
+### Block 6: The room checks beside a write not confirmed
+
+- `roomConfirming` in place of `roomConfirmation` in the room checks
+- `docs/api-v1.md`, "The room checks"
+- **Verification:** `TestUnconfirmedConfigDoesNotPause`,
+  `TestPendingConfigPauses`; `TestUnconfirmedRoomCommandResent` stays green
+
+### Block 7: The restore on the command line
+
+- `lateChangeNote`, before every plan `massimo restore` prints
+- `README.md`, "Command line"
+- the comment of `sentNote`, which named the room checks' old rule
+- **Verification:** `TestRestorePlanSaysWhatItMayMiss`
+
 A pull request into `maint/0.17` for Blocks 1 and 2,
-and one each for Blocks 3 and 4;
+and one each for Blocks 3, 4, 5, 6 and 7;
 the full suite is CI's.
 
 ## Proposed commit messages
@@ -150,9 +229,15 @@ the full suite is CI's.
 - `fix(api): A configuration write keeps the one still on its way`
 - `fix(api): A copy or repair of settings keeps the changes still on their way`
 - `fix(api): A repair or copy the device took ends the older write it replaced`
+- `fix(api): A restore counts the changes still on their way, and the next write keeps it`
+- `fix(server/drift): A settings change not confirmed no longer ends its room's checks`
+- `fix(cli): massimo restore says that a change of the last minutes may be missed`
 
 ## Change History
 
+- v1.5 (2026-12-25): Block 7 added with D9-D; Block 6 merged.
+- v1.4 (2026-12-25): Block 6 added with D8-A; Block 5 merged.
+- v1.3 (2026-12-25): Block 5 added with D6-A; Block 4 merged.
 - v1.2 (2026-12-25): Block 4 added; Block 3 merged.
 - v1.1 (2026-12-24): Block 3 added with D4-A and D5-A;
   Blocks 1 and 2 merged.

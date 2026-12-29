@@ -302,6 +302,17 @@ func (s *Server) settingsView(r *http.Request) (map[string]settingView, error) {
 	}
 	langs = strings.Join(foldLabelLanguages(strings.Split(langs, ",")), ",") // as /me gives it
 	out[store.LabelLanguagesKey] = settingView{Value: langs, Default: "", Set: langs != "", InEffect: langs, Applies: "now"}
+	// which form a new login name has (auth.user_names; AP Apartments v1.6,
+	// Block 14): any by default; it applies at once
+	names, err := st.UserNames(r.Context())
+	if err != nil {
+		return nil, fail(http.StatusInternalServerError, "%v", err)
+	}
+	namesSet, err := st.SettingString(r.Context(), store.UserNamesKey)
+	if err != nil {
+		return nil, fail(http.StatusInternalServerError, "%v", err)
+	}
+	out[store.UserNamesKey] = settingView{Value: names, Default: store.UserNamesAny, Set: namesSet != "", InEffect: names, Applies: "now"}
 	ann, err := st.SettingString(r.Context(), store.AnnounceKey)
 	if err != nil {
 		return nil, fail(http.StatusInternalServerError, "%v", err)
@@ -384,6 +395,19 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 			if json.Unmarshal(raw, &v) != nil || !slices.Contains(announceValues, v) {
 				choices := strings.Join(announceValues, ", ")
 				return refuseSaying(http.StatusBadRequest, fmt.Sprintf("%s: want one of %s, or null for auto", k, choices), codeSettingChoiceBad, k, choices)
+			}
+			writes = append(writes, write{key: k, name: &v})
+			continue
+		}
+		if k == store.UserNamesKey {
+			if isNull {
+				writes = append(writes, write{key: k, clear: true})
+				continue
+			}
+			var v string
+			if json.Unmarshal(raw, &v) != nil || !slices.Contains(store.UserNamesValues, v) {
+				choices := strings.Join(store.UserNamesValues, ", ")
+				return refuseSaying(http.StatusBadRequest, fmt.Sprintf("%s: want one of %s, or null for %s", k, choices, store.UserNamesAny), codeSettingChoiceBad, k, choices)
 			}
 			writes = append(writes, write{key: k, name: &v})
 			continue
@@ -573,7 +597,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	if alert < warn {
 		return refuse(http.StatusBadRequest, codeSettingAlertUnderWarning, fmtDuration(alert), fmtDuration(warn))
 	}
-	// A device clock's error comes above its warning (D9-A).
+	// A device clock's error comes above its warning (ClockWakeup.D9-A).
 	cwarn, cerr := s.clockLimits()
 	for _, wr := range writes {
 		lim := map[string]*time.Duration{store.ClockWarnKey: &cwarn, store.ClockErrorKey: &cerr}[wr.key]

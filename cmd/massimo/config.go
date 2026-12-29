@@ -124,7 +124,7 @@ func massimoNames() []string {
 }
 
 // configView is what massimo config shows, for GET /api/v1/config
-// (System settings → Maintenance): the settings file, the data
+// (☰ → System info): the settings file, the data
 // directory, the address serve listens on, its TLS mode, the log level
 // and every MASSIMO_* variable with where it came from, a hidden value
 // left out and marked as a secret's, which the web UI shows beside the
