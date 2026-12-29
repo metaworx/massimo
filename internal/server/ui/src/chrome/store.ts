@@ -13,5 +13,5 @@
 
 import { signal } from "@preact/signals";
 
-/** The log's open alerts: how many are unseen, how many open, and the tone of the worst open one, "" for none. */
-export const logSign = signal<{ unseen: number; open: number; tone: "" | "warn" | "bad" }>({ unseen: 0, open: 0, tone: "" });
+/** The log's open alerts: how many are unseen, how many open, the tone of the worst open one, "" for none, and whether there are more than counted. */
+export const logSign = signal<{ unseen: number; open: number; tone: "" | "warn" | "bad"; more: boolean }>({ unseen: 0, open: 0, tone: "", more: false });

@@ -12,10 +12,11 @@
  */
 
 /** LOG_MAX_LINES is how many lines live events may grow the log to before the oldest go, beyond the pages Older fetched. */
+import { LOG_PAGE } from "../shared/roomlog";
+
 export const LOG_MAX_LINES = 2000;
 
-/** LOG_PAGE is how many events a page asks for; a shorter page is the log's beginning. */
-export const LOG_PAGE = 200;
+export { LOG_PAGE };
 
 // LOG_KINDS are the kinds of event the server sends, in its order
 // (eventKinds in internal/server/log.go, which TestLogKinds compares).

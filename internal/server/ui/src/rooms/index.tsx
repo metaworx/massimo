@@ -28,7 +28,7 @@ import { Tile } from "./Tile";
 import { Unlisted } from "./Unlisted";
 import { useLook } from "../shared/look";
 import { roomDom, roomKey, route } from "./route";
-import { cfgFormKey, house, newUI, roomOf, takeOpening, vwtFormKey } from "./store";
+import { cfgFormKey, dropOpening, house, newUI, roomOf, takeOpening, vwtFormKey } from "./store";
 
 /** Rooms is a tile per room, kept by its Cube and its key (roomKey: its id, in an apartment's view its uid, since the Cubes' numbers repeat) for as long as the room is there. */
 function Rooms() {
@@ -129,6 +129,18 @@ const rooms = register("rooms", {
   closeHouse,
   /** dropHouse closes it and forgets what was filled in, as another Cube's rooms are drawn (app.js readRooms). */
   dropHouse,
+  /** forgetForms forgets the forms of a view's rooms, drawn or not. */
+  forgetForms(view: string): void {
+    forgetForms(roomFormKey(view));
+    loaded.delete(view);
+  },
+  /** forget forgets what is filled in for a view's rooms, which are not the caller's any more (app.js forgetView). */
+  forget(view: string): void {
+    rooms.forgetForms(view);
+    dropOpening();
+    dropHouse();
+    house.ticks = {};
+  },
 });
 
 /** MassimoParts.rooms, as index.ts declares it. */

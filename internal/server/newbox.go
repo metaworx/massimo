@@ -682,6 +682,7 @@ func (s *Server) restoreNewBox(w http.ResponseWriter, r *http.Request) error {
 		writeJSON(w, http.StatusConflict, body)
 		return nil
 	}
+	s.backfillAlertsSoon()
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
 	s.log.Info("a new box started from a backup", "scopes", strings.Join(res.Selection.Scopes, ","), "files", len(res.Files), "remote", s.clientIP(r))
 	s.unitStreamReset() // the units and integrations are the backup's now

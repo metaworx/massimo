@@ -212,6 +212,11 @@ func maintenanceOff(u *userCmd, args []string) error {
 		fmt.Fprintf(stdout, "maintenance mode was off already%s\n", u.where())
 		return nil
 	}
+	// The line settles the alert of the mode on, which only a store with
+	// the server's rules does as it writes.
+	if err := server.SettleAlertsIn(u.ctx, u.st); err != nil {
+		fmt.Fprintf(stderr, "warning: the maintenance alert stays open: %v\n", err)
+	}
 	if err := u.st.InsertEvent(u.ctx, server.CommandLineMaintenanceOff()); err != nil {
 		fmt.Fprintf(stderr, "warning: log line not written: %v\n", err)
 	}

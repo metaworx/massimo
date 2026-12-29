@@ -25,6 +25,8 @@ declare global {
   /** Keeps the step's id for the way back, or answers false; and takes (reads and removes) what is kept, null for none. */
   function keepStep(id: string): boolean;
   function takeStep(): string | null;
+  /** Forgets the pending step: signed in, left or gone (login.js). */
+  function forgetStep(): void;
   /** A link of the own account come back from a provider (oidcReturn), for My profile to show or say why there is none; null for none, set back to null once taken. */
   let oidcLinked: { confirm?: string; error?: string } | null;
   /** Whether the settings follow the one signed in: a user with the capability preferences. */

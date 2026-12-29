@@ -429,3 +429,34 @@ func TestScopedStreamReadsItsNamesAgain(t *testing.T) {
 		t.Errorf("after the check: %v", got)
 	}
 }
+
+// A device filter holds as the room's: only the rows of the reader's rooms
+// within its stays, and a device it may not read answers as one no Cube has
+// (the list of a device's menu in an apartment's view).
+func TestScopedLogSetpointsOfADevice(t *testing.T) {
+	t.Parallel()
+	p := startSetpointPeople(t)
+	now := p.clock.Now()
+	room1, room2 := p.roomRowID(t, "KEQ0000100", 1), p.roomRowID(t, "KEQ0000100", 2)
+	line := func(at time.Duration, room int64, device string) int64 {
+		return p.roomLine(t, "KEQ0000100", now.Add(at), room, 0, event{Kind: "state", Source: "device", Device: device, SetBy: setByDevice})
+	}
+	line(-2*time.Hour, room1, "0a0101") // before her stay
+	mine := line(-30*time.Minute, room1, "0a0101")
+	line(-20*time.Minute, room2, "0a0101") // the device in another's room
+	line(-10*time.Minute, room2, "0a0109") // another's device
+	read := func(q string) (int, string) {
+		return callAPI(t, p.ts, "GET", "/api/v1/log?setpoints=all"+q, p.ginaKey, "")
+	}
+	for _, room := range []string{"", "&room=" + p.room["KEQ0000100"][1]} {
+		if got := logIDsOf(t, p.ts, p.ginaKey, "?setpoints=all&device=0a0101"+room, nil); !slices.Equal(got, []int64{mine}) {
+			t.Errorf("her device%s: %v, want %v", room, got, mine)
+		}
+		for _, q := range []string{"", "&after=0", "&before=999999999"} {
+			_, unknown := read("&device=0a0f0f" + room + q)
+			if code, body := read("&device=0a0109" + room + q); code != 200 || body != unknown || strings.TrimSpace(body) != "[]" {
+				t.Errorf("another's device%s%s: %d %q, want %q", room, q, code, body, unknown)
+			}
+		}
+	}
+}

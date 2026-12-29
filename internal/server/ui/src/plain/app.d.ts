@@ -187,6 +187,10 @@ declare global {
   function showMessage(text: string, ok: boolean, state?: boolean): () => void;
   /** A Cube's rooms, their virtual wall thermostats apart, and its devices without a room or unlisted. */
   function fetchRooms(serial: string): Promise<{ rooms: PageRoom[]; unlisted: Device[] }>;
+  /** The apartment's rooms as its view reads them, each with the apartment it was read through. */
+  function fetchApartmentRooms(uid: string): Promise<{ rooms: PageRoom[]; unlisted: Device[] }>;
+  /** Whether the view (a Cube's serial, or "apt:<uid>") is not who is in's to see: nothing names it then. */
+  function lostView(view: string): boolean;
 }
 
 export {};

@@ -12,16 +12,18 @@
  * holiday; outside one the next switch point of the room's week programme
  * (useNextSwitch), with the clock. A choice closes the menu and sends it
  * (tiles.js sendPreset). An end within the next 24 hours is written as its
- * time of day alone, else with its date (soon). From a minute before an end
- * by the Cube's clock it has come (come): the holiday counts as over, and
- * the switch point's entry names no time. Until the switch point reads the
- * programme again first, and where the entry would name another time, it
- * follows and nothing is sent. For half a second after the box's entry is
+ * time of day alone, else with its date (soon), in the House panel too. From
+ * a minute before an end by the Cube's clock it has come (come): the holiday
+ * counts as over, and the switch point's entry names no time. Until the
+ * switch point reads the programme again first, and where the entry would
+ * name another time, it follows and nothing is sent. For half a second after the box's entry is
  * another or comes to mean another time, a press in it does nothing, and an
  * entry that goes leaves the focus on Eco or Comfort, so that a second press
  * sends nothing that was not read. The arrow keys move in the box, round at
  * its ends; Escape closes it alone, the focus back on its entry, and a tap
- * outside it or the focus moving out of it closes it too.
+ * outside it or the focus moving out of it closes it too. The House panel's
+ * Until {time} takes the next switch points from here too (House.tsx,
+ * Block 6).
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -40,11 +42,15 @@ export type PresetName = "eco" | "comfort";
  * Switch is what a read of the room's programme says of its next switch
  * point: next (next_switch) and now, the Cube's clock at the answer
  * (cube_now), both of that clock and "" where unknown, and read, the
- * browser's Date.now() as the answer came, 0 before one.
+ * browser's Date.now() as the answer came, 0 before one; failed where the
+ * read failed.
  */
-export type Switch = { next: string; now: string; read: number };
+export type Switch = { next: string; now: string; read: number; failed?: boolean };
 
 const UNREAD: Switch = { next: "", now: "", read: 0 };
+
+/** NONE is what useNextSwitches knows while closed or before its first answers. */
+const NONE: { of: string; at: Record<string, Switch> } = { of: "", at: {} };
 
 /** cubeMs is a time of the Cube's clock in milliseconds, for differences: read as UTC, whatever the browser's time zone. */
 const cubeMs = (time: string) => Date.parse(time.replace(" ", "T") + "Z");
@@ -60,53 +66,71 @@ export function come(time: string, s: Switch): boolean {
 }
 
 /**
- * useNextSwitch is when the week programme of the tile's room, of its Cube or
- * apartment whichever is chosen, next changes its temperature
- * (GET …/rooms/{id}/program), while open: read as it opens,
- * then every minute, and sooner where what the box says changes before: as
- * the switch point or end, the holiday's end ("" outside one), comes, and a
- * second after the switch point. UNREAD before the first answer; next and
- * now "" where the server does not know them and where the read fails. The
- * second value reads it now and gives what it says.
+ * useNextSwitches is, of each of the rooms by its roomKey, when its week
+ * programme next changes its temperature (GET …/rooms/{id}/program, of the
+ * room's own Cube or apartment, the tile's, whichever is chosen), while open: read as it
+ * opens, or as the rooms change, then every minute, and sooner where what is
+ * said of one changes before: as its switch point or one of ends, the
+ * holidays' ends ("" passed over), comes, and a second after its switch
+ * point. A room has none before the first answers; next and now "" where the
+ * server does not know them and where its read fails. Where the rooms asked
+ * for are others, all read before, those answers stand until the new ones.
+ * The second value reads them now and gives what they say.
  */
-export function useNextSwitch(room: PageRoom, open: boolean, end: string): [Switch, () => Promise<Switch>] {
-  const [seen, setSeen] = useState(UNREAD);
-  const isOpen = useRef(open);
-  isOpen.current = open;
-  const path = roomRoute(room) + "/program";
+export function useNextSwitches(rooms: PageRoom[], open: boolean, ends: string[] = []): [Record<string, Switch>, () => Promise<Record<string, Switch>>] {
+  const until = ends.filter(Boolean).join("|"); // the ends, for the timer below
+  const keys = rooms.map(roomKey);
+  const paths = rooms.map(roomRoute); // a room of two apartments has one key and two paths
+  const of = open ? paths.join(",") : "";
+  const [seen, setSeen] = useState(NONE);
+  const current = useRef(of);
+  current.current = of;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: of stands for the rooms and their paths.
   const read = useCallback(() => {
     const n = session();
-    return api<ProgramWithTag>("GET", path)
-      .then(
-        (p) => ({ next: p.next_switch || "", now: p.cube_now || "", read: Date.now() }),
-        () => ({ ...UNREAD, read: Date.now() }),
-      )
-      .then((s) => {
-        if (isOpen.current && stillSession(n)) setSeen(s);
-        return s;
-      });
-  }, [path]);
+    const reads = rooms.map((r) =>
+      api<ProgramWithTag>("GET", roomRoute(r) + "/program").then(
+        (p): Switch => ({ next: p.next_switch || "", now: p.cube_now || "", read: Date.now() }),
+        (): Switch => ({ ...UNREAD, read: Date.now(), failed: true }),
+      ),
+    );
+    return Promise.all(reads).then((all) => {
+      const at: Record<string, Switch> = Object.fromEntries(keys.map((key, i) => [key, all[i]]));
+      if (of && current.current === of && stillSession(n)) setSeen({ of, at });
+      return at;
+    });
+  }, [of]);
   useLayoutEffect(() => {
-    if (open) read();
-    else setSeen(UNREAD);
-  }, [open, read]);
+    if (of) read();
+    else setSeen(NONE);
+  }, [of, read]);
   useEffect(() => {
-    if (!open || !seen.read) return;
+    if (!of || seen.of !== of) return;
     const due = [60_000];
-    if (seen.now) {
-      const left = (time: string) => cubeMs(time) - cubeMs(seen.now) - (Date.now() - seen.read);
+    for (const s of Object.values(seen.at)) {
+      if (!s.now) continue;
+      const left = (time: string) => cubeMs(time) - cubeMs(s.now) - (Date.now() - s.read);
       // as it comes (come)
-      if (seen.next) due.push(left(seen.next) > 60_000 ? left(seen.next) - 60_000 : left(seen.next) + 1000);
-      if (end) due.push(left(end) - 60_000);
+      if (s.next) due.push(left(s.next) > 60_000 ? left(s.next) - 60_000 : left(s.next) + 1000);
+      if (until) due.push(...until.split("|").map((end) => left(end) - 60_000));
     }
     const timer = setTimeout(read, Math.min(...due.filter((ms) => ms > 0)));
     return () => clearTimeout(timer);
-  }, [open, seen, read, end]);
-  return [seen, read];
+  }, [of, seen, read, until]);
+  const answered = new Set(seen.of.split(",")); // the paths say whose answers: no other Cube's or apartment's stands
+  const stands = !!of && paths.every((path) => answered.has(path)) && keys.every((key) => key in seen.at);
+  return [stands ? seen.at : NONE.at, read];
 }
 
-/** named is the switch point the entry can name: "" where it is unknown, and once it has come (come), until a read gives the following one. */
-function named(s: Switch): string {
+/** useNextSwitch is useNextSwitches of one room: UNREAD before the first answer. */
+export function useNextSwitch(room: PageRoom, open: boolean, end: string): [Switch, () => Promise<Switch>] {
+  const key = roomKey(room);
+  const [seen, read] = useNextSwitches([room], open, [end]);
+  return [seen[key] || UNREAD, () => read().then((at) => at[key])];
+}
+
+/** named is the switch point an entry or a result line can name: "" where it is unknown, and once it has come (come), until a read gives the following one. */
+export function named(s: Switch): string {
   return s.next && come(s.next, s) ? "" : s.next;
 }
 
@@ -115,7 +139,7 @@ function named(s: Switch): string {
  * lies within the next 24 hours by that clock as s read it, moved on since;
  * "" where it lies further on, and where that clock is unknown.
  */
-function soon(until: string, s: Switch): string {
+export function soon(until: string, s: Switch): string {
   if (!s.now || cubeMs(until) - cubeMs(s.now) - (Date.now() - s.read) > 86_400_000) return "";
   return until.slice(11);
 }
@@ -124,6 +148,26 @@ function soon(until: string, s: Switch): string {
 function untilText(until: string, s: Switch): string {
   const time = soon(until, s);
   return time ? t("room.presetUntilTime", { time }) : t("room.presetUntilDate", { date: fmtUntil(until) });
+}
+
+/**
+ * untilSwitches is the text of the House panel's choice until the next
+ * switch point, over what its rooms' reads say: untilText where they name
+ * one time, else from the first to the last, each end written by the rule
+ * of the next 24 hours (soon), the words by the first; without a time where
+ * no room's is known, and where one that is known has come (named) or a
+ * room's read failed, as the others' times alone would not say when that
+ * room's ends. A programme that never changes has no switch point, and its
+ * room is passed over.
+ */
+export function untilSwitches(seen: Switch[]): string {
+  const known = seen.filter((s) => s.next).sort((a, b) => a.next.localeCompare(b.next));
+  if (!known.length || !known.every(named) || seen.some((s) => s.failed)) return t("room.presetUntilSwitch");
+  const first = known[0];
+  const last = known[known.length - 1];
+  if (first.next === last.next) return untilText(first.next, first);
+  const time = (soon(first.next, first) || fmtUntil(first.next)) + "–" + (soon(last.next, last) || fmtUntil(last.next));
+  return soon(first.next, first) ? t("room.presetUntilTime", { time }) : t("room.presetUntilDate", { date: time });
 }
 
 /** holidayStill is the toast's text after a write that kept the holiday to until, the time written as the entries write it. */

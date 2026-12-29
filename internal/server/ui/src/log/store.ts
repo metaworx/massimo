@@ -31,6 +31,7 @@ import { computed, signal } from "@preact/signals";
 import { can, me } from "../shared/me";
 import { setAddress } from "../shared/pages";
 import { session, stillSession } from "../shared/session";
+import { apartmentsLeft } from "../shared/roomlog";
 import { LOG_COUNT, LOG_COUNT_RANGE, LOG_LEVELS, LOG_MAX_LINES, LOG_OPEN, LOG_PAGE, LOG_POLL_MS, LOG_POLL_PAGES } from "./kinds";
 import { errorLine, type LogEvent, type LogLine, logLine } from "./lines";
 import { type CubeRooms, type LogUser, logAll, logState } from "./state";
@@ -764,9 +765,25 @@ function fallBack(): void {
  * the one before's. It loads the plain log where it is shown.
  */
 export function logApartmentChosen(): void {
+  apartmentsLeft.value = apartmentsLeft.peek() + 1; // a menu's box of an apartment's list closes
   if (!logState.setpoints) return;
   fallBack();
   if (logState.open) void loadLog();
+}
+
+/**
+ * logApartmentGone forgets the lines read and the device chosen, as a user
+ * limited to apartments has lost one (app.js forgetLost), and reads the log anew
+ * where it is shown.
+ */
+export function logApartmentGone(): void {
+  logApartmentChosen();
+  forgetLog();
+  logState.device = ""; // one of the view gone, by its radio address
+  if (!logState.open) return;
+  fillLogSelects();
+  setAddress(logHash(), "replace");
+  void loadLog();
 }
 
 /** chooseCubes takes the Cubes choice, all for All Cubes, and loads the log again: the devices of every Cube's, or the header's alone. */

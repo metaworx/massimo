@@ -122,6 +122,54 @@ func TestServerRestoreAPI(t *testing.T) {
 	call("/restore", body(map[string]any{"key_file": keyFile, "scopes": []string{"users"}}), 409)
 }
 
+// restoreHeld has the backfill of a server's alerts wait, once it is
+// through after the start, until release: a restore of the history, whose
+// rows it goes over again, is then seen to start it.
+func restoreHeld(t *testing.T, r *rig, gate *testkit.Gate) (release func()) {
+	t.Helper()
+	testkit.Eventually(t, "the backfill of the start through", r.st.AlertsSettled)
+	release = gate.Hold()
+	t.Cleanup(release)
+	return release
+}
+
+// A restore of the history brings the log without its alerts' state: the
+// route starts the backfill, with the alerts pending until it is through,
+// whether or not the restart that follows comes.
+func TestServerRestoreStartsTheBackfill(t *testing.T) {
+	t.Parallel()
+	o := storeOptions(t, t.TempDir(), "secret")
+	o.Restart = RestartOptions{By: "systemd", Restart: func() error { return nil }}
+	k, err := serverbackup.GenerateKey(serverbackup.KindX25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.Store.AddServerBackupKey(t.Context(), store.ServerBackupKey{Label: "laptop", Recipient: k.Recipient.Line, Fingerprint: k.Recipient.Fingerprint, Kind: string(k.Recipient.Kind)}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	var gate testkit.Gate
+	r := startServer(t, withOptions(o), beforeRun(func(s *Server) { s.beforeBackfill = gate.Pass }))
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", "")
+	var made struct {
+		Backup struct {
+			UUID string `json:"uuid"`
+		} `json:"backup"`
+	}
+	if err := json.Unmarshal([]byte(text), &made); code != 201 || err != nil {
+		t.Fatalf("a backup: %d %s (%v)", code, text, err)
+	}
+	release := restoreHeld(t, r, &gate)
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups/"+made.Backup.UUID+"/restore", "secret",
+		string(jsonBody(map[string]any{"key_file": string(k.File(time.Now())), "scopes": []string{store.ScopeHistory}}))); code != 200 {
+		t.Fatalf("the restore: %d %s", code, text)
+	}
+	if r.st.AlertsSettled() {
+		t.Error("the alerts are settled with the backfill held")
+	}
+	release()
+	testkit.Eventually(t, "the backfill after the restore through", r.st.AlertsSettled)
+}
+
 // A server that cannot restart itself refuses a restore of users and
 // sign-in, which takes the backup's opaque.key, and the plan says so; a
 // restore of the settings goes, and its answer says the restart is the

@@ -269,6 +269,7 @@ function typeName(type) {
 // no room's name), and the tile no longer says that the write is waiting;
 // what is under way is not said there.
 function showTileResult(at, text, ok, waiting) {
+  if (lostView(at.view)) return; // app.js: it would name what the user has lost
   if (MassimoParts.rooms.result(at, text, ok, waiting)) return;
   if (cubeShown(at.view)) {
     showMessage(text, ok, waiting);

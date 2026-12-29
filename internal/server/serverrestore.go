@@ -310,6 +310,7 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 			return restoreFail(err)
 		}
 	}
+	s.backfillAlertsSoon()
 	if slices.Contains(res.Selection.Scopes, store.ScopeUsers) || slices.Contains(res.Selection.Scopes, store.ScopeIntegrations) {
 		s.endRuns()
 	}

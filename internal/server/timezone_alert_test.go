@@ -50,6 +50,23 @@ func pruneLog(t *testing.T, r *rig) {
 	}
 }
 
+// loseLines takes the lines of a kind out of the log's file, as a crash
+// before the log's writer loses them: the prune spares an open one.
+func loseLines(t *testing.T, st *store.Store, kind string) {
+	t.Helper()
+	if err := st.FlushEvents(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(st.File())+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(t.Context(), `DELETE FROM log WHERE kind = ?`, kind); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func zoneRecord(t *testing.T, r *rig) zoneToldRecord {
 	t.Helper()
 	rec, ok, err := r.s.zoneTold(t.Context())
@@ -65,9 +82,9 @@ func zoneOptions(t *testing.T, dir, system string) Options {
 	return o
 }
 
-// A prune takes the line while the zone is still not named: the next read
-// tells it again, with the occasion it had; a hand-settled warning, pruned
-// too, stays quiet, across a restart.
+// The log loses the line while the zone is still not named: the next read
+// tells it again, with the occasion it had; a hand-settled warning, which
+// the prune takes, stays quiet, across a restart.
 func TestZoneAlertToldAgainWhereTheLogLostIt(t *testing.T) {
 	t.Parallel()
 	o := zoneOptions(t, t.TempDir(), "UTC")
@@ -75,14 +92,14 @@ func TestZoneAlertToldAgainWhereTheLogLostIt(t *testing.T) {
 	if got := zoneLines(t, r); len(got) != 1 {
 		t.Fatalf("the first start: %d lines", len(got))
 	}
-	pruneLog(t, r)
+	loseLines(t, r.st, kindTimeZone)
 	if got := zoneLines(t, r); len(got) != 0 {
-		t.Fatalf("the prune left %d lines", len(got))
+		t.Fatalf("%d lines left", len(got))
 	}
 	r.s.zoneAlert(t.Context())
 	got := zoneLines(t, r)
 	if len(got) != 1 || alertSummary(t, got[0])["occasion"] != "created" || len(zoneAlerts(t, r, "secret")) != 1 {
-		t.Fatalf("after the prune: %d lines, %d open", len(got), len(zoneAlerts(t, r, "secret")))
+		t.Fatalf("after the loss: %d lines, %d open", len(got), len(zoneAlerts(t, r, "secret")))
 	}
 	r.s.zoneAlert(t.Context())
 	if got := zoneLines(t, r); len(got) != 1 {
