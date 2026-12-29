@@ -3,6 +3,12 @@
 The web UI in brief, signing in, the first owner,
 and what becomes of a session.
 
+`massimo serve` serves the web UI at its listen address, by default
+<http://127.0.0.1:8099/>. A box installed with `massimo install` serves it
+on the address its `-listen` names.
+The page works on a phone as well as on a desktop,
+and follows the system's light or dark mode.
+
 ## The web UI in brief
 
 The web UI's settings and colour schemes follow a signed-in user with the
@@ -39,12 +45,6 @@ How to use it is on this page and in
 [web-system.md](web-system.md), [web-settings.md](web-settings.md)
 and [web-maintenance.md](web-maintenance.md).
 It is meant for the LAN.
-
-`massimo serve` serves the web UI at its listen address, by default
-<http://127.0.0.1:8099/>. A box installed with `massimo install` serves it
-on the address its `-listen` names.
-The page works on a phone as well as on a desktop,
-and follows the system's light or dark mode.
 
 ## Signing in
 
@@ -415,6 +415,9 @@ which goes back there too:
 with **Open at start** the card is the app's first page,
 where the back gesture closes the app.
 A browser has no Cancel.
+
+## The card alone on the page
+
 While it asks, the page shows the card alone, with the logo and,
 at its foot, the version, and no header,
 the card as far from the window's top as from its bottom
@@ -424,6 +427,9 @@ the header's logo and name alone,
 so that no button shows before the sign-in:
 Sign out forgets what the page loaded of the Cubes,
 so that the next to sign in sees nothing of the last session.
+
+## The password at the sign-in
+
 The password stays in the browser:
 the page signs in by OPAQUE (docs/api-v1.md, "The sign-in by OPAQUE"),
 running argon2id itself while the button turns,
@@ -623,6 +629,9 @@ While a request of the step runs, Back and the card's Select server are off,
 and Escape leaves nothing;
 a refusal that says the server has users now turns the card to the sign-in.
 The page behind the card is hidden as at a sign-in.
+
+### The start, and the new owner
+
 At the page's start and after a sign-out the start waits for the card:
 the Cubes, the rooms, the stream and the providers are read,
 and the poll starts, once it has closed,
@@ -654,6 +663,9 @@ the card becomes the sign-in's, the password's way chosen,
 with a line that says the owner exists now;
 a later sign-in on a server seen open with a store opens on the password's way too,
 on one without a store on the API key's (FirstOwner D42).
+
+### A server without an owner
+
 A server kept open on purpose (the setting `auth.keep_open`) and a server
 without a store do not ask.
 Until the owner exists everything is open,
@@ -670,6 +682,8 @@ from who is in or from a sign-in asked for (FirstOwner D45),
 so that a server open again shows its warning (FirstOwner D2).
 A server without a store keeps it as it is, without buttons (FirstOwner D39).
 ☰'s Create the owner… and System settings → Users open the card too.
+
+### The automatic update's question
 
 Under it, for a holder of `update`, the automatic update's question,
 on every page, where automatic updates are on and an update is due,
@@ -690,6 +704,9 @@ without a refusal, or where the read fails, it starts the update at once.
 The question goes in every other browser at the answer's line in the log,
 and a refused answer says why under the buttons.
 Everyone else sees nothing new.
+
+### The card on a running page
+
 Opened so on a running page, the card hides the page as at every opening,
 and the page stands still behind it, its poll stopped and its stream closed,
 a restart's end opening none meanwhile (FirstOwner D34, D35);
