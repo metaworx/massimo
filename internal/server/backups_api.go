@@ -441,7 +441,7 @@ func (s *Server) diffBackups(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "backup %d against %d: %v", id, against, err)
 	}
-	v := planView(p, cubelan.Budget{})
+	v := planView(nil, p)
 	writeJSON(w, http.StatusOK, backupDiff{Steps: v.Steps, Notes: v.Notes, RadioCommands: v.RadioCommands})
 	return nil
 }

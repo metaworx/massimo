@@ -230,7 +230,14 @@ the owner's session is shut out like every other.
 **keep the Cube proxies open** does what `-proxies keep` does.
 The page's switch changes nothing while the mode is on
 and switches nothing off.
-The server an app carries on a phone has no switch.
+The server an app carries on a phone has no switch on its page and no command line:
+the app's card of the server on the phone, in App settings,
+switches the mode on and off (docs/app.md, "The server on the phone";
+AP IncidentTools v1.2, Block 12).
+It writes the log's `maintenance` warning, as the page's switch does.
+No maintenance key is made there,
+the Cube proxies close with the mode,
+and the server's page says that the mode ends in the app's App settings.
 
 While it is on, every API request is answered `503` `maintenance`
 (docs/api-v1.md, "Maintenance mode", lists what is let in).

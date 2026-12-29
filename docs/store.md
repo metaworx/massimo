@@ -995,6 +995,15 @@ Notes on the tables:
   A row has no `uuid`, `version`, `deleted_at` or `origin`:
   the watch is this server's, is not replicated,
   and is deleted rather than marked.
+- `config_run_restores` and `config_run_steps` (migration 0304)
+  are what a Cube's restore, a row of `config_runs` of the kind `restore`, restores:
+  the backup as JSON, the plan's options and hash, the backup taken before it,
+  whether it was aborted and still has a move to finish (`aborting`),
+  and one row per step (kind, device, room, what the plan said, state, why, attempts,
+  and as JSON what the plan saw and what a judgement needs after a restart).
+  No command lines are kept: a step is planned again at its turn.
+  A restore of the store's users or integrations keeps such a run going,
+  and forgets who started it.
 - `config_runs` and `config_run_values` (migration 0301)
   are the server's settings runs, one per Cube, finished ones too
   until the next one takes its place, so that a run goes on after a restart:
@@ -1662,6 +1671,16 @@ It keeps `min_reader` 202: a binary for 202 or later reads the set like any othe
 Its down part changes nothing, taking the file back to 301:
 a set of `read` and `setpoint` may be one an owner narrowed,
 and a downgrade gives nobody a capability.
+
+`0304_config_run_steps.sql`, after 0303 (AP HouseSettings v1.16, Block 8),
+adds the tables `config_run_restores` and `config_run_steps`
+(section 5, "config_run_restores").
+It only adds, and keeps `min_reader` 303:
+a binary from before it finds a run of the kind `restore` without values
+and ends it without sending anything.
+Its down part, `0304_config_run_steps.down.sql`,
+drops both tables and deletes the runs of the kind `restore`,
+taking the file back to 303.
 
 `0303_log_settled.sql`, after 0302 (AP AlertsStored v1.3, Block 1, D1-A, D3-A),
 adds `log.settled_by_id`, the line that settled a warning or an error,
@@ -4053,7 +4072,7 @@ a table added later is placed there, or a restore would leave it out.
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms, Cube backups and their files, and its commands | – |
 | `history` | `audit`, `log`, the commands of no Cube; `log.settled` is deleted | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
-| never | `push.vapid_retired`, `push.renewals`, `log.settled`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs` and `config_run_values`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+| never | `push.vapid_retired`, `push.renewals`, `log.settled`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs`, `config_run_values`, `config_run_restores` and `config_run_steps`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
 
 ##### A backup older than an invalidation
 

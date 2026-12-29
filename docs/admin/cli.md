@@ -16,7 +16,7 @@ and `massimo help <command>`, or `-h` after a command, says what one takes.
 | [`cube status`](#massimo-cube-status) | Show every device of a Cube, its state and which rooms accept commands. |
 | [`cube watch`](#massimo-cube-watch) | Stay connected to a Cube and print state changes. |
 | [`cube backup`](#massimo-cube-backup) | Save a Cube's configuration to a JSON or YAML file. |
-| [`cube restore`](#massimo-cube-restore) | Write a backup back to a Cube, only the differences. |
+| [`cube restore`](#massimo-cube-restore) | Write a backup back to a Cube, only the differences, through the server here or with `-direct`. |
 | [`cube network`](#massimo-cube-network) | Show or set a Cube's network configuration, or restart the Cube. |
 | [`discover`](#massimo-discover) | List the Cubes and the Massimo servers on the local network. |
 
@@ -109,7 +109,9 @@ The examples on this page that open the store use the first of these forms:
 ## Which Cube
 
 `-addr` names the Cube, and `cube`, `cube send`, `status`, `watch`, `backup`
-and `restore` work without it: they then take the first of these.
+and `restore -direct` work without it: they then take the first of these.
+(`restore` without `-direct` asks the server on this computer,
+see [`cube restore`](#massimo-cube-restore).)
 The names with `<SN>` count only with a serial,
 from `-sn` or `MASSIMO_CUBE_SN`.
 The commands read the settings, from the environment and the settings file,
@@ -308,18 +310,19 @@ See also: [`cube restore`](#massimo-cube-restore);
 ### `massimo cube restore`
 
 <!-- BEGIN GENERATED command cube restore - do not edit; run "make cli-docs" -->
-Write a backup back to a Cube, only the differences.
+Write a backup back to a Cube, only the differences, through the server here or with `-direct`.
 
 ```text
-massimo cube restore [-addr <ip>] -from <file> [-dry-run] [-yes] [-portal] [-state] [-skip groups]
+massimo cube restore -from <file> [-sn <serial>] [-addr <ip>] [-dry-run] [-yes] [-portal] [-state] [-skip groups] [-direct] [-gap <pause>]
 ```
 
 | Flag | Value | Default | Meaning |
 |---|---|---|---|
 | `-addr` | `host[:port]` | see [Which Cube](#which-cube) | Cube address |
+| `-direct` | – | – | restore straight to the Cube, not through the server |
 | `-dry-run` | – | – | only print what would be sent |
 | `-from` | `file` | – | backup file (JSON or YAML) |
-| `-gap` | `duration` | `200ms` | pause between commands |
+| `-gap` | `duration` | `200ms` | pause between commands (with -direct; the server paces its own) |
 | `-portal` | – | – | also restore the portal URL and whether the Cube polls it |
 | `-skip` | `groups` | – | comma-separated groups to leave alone: names, settings, programs, clock |
 | `-sn` | `serial` | `MASSIMO_CUBE_SN` | serial number of the Cube to use |
@@ -328,15 +331,14 @@ massimo cube restore [-addr <ip>] -from <file> [-dry-run] [-yes] [-portal] [-sta
 <!-- END GENERATED -->
 
 ```bash
-massimo cube restore -addr <cube-ip> -from backup.yaml -dry-run
+massimo cube restore -from backup.yaml -dry-run
 ```
 
 #### What a restore writes
 
 `cube restore` compares a backup (which may be edited by hand) with the Cube
 and shows what would be written;
-without `-dry-run` it asks and then sends only the differences,
-respecting the radio duty cycle.
+without `-dry-run` it asks and then has only the differences sent.
 
 Each device's live state (mode, setpoint, measured temperature,
 valve) is in the file for information;
@@ -345,12 +347,51 @@ Pairing cannot be restored over the LAN:
 devices missing from the Cube are listed,
 and the restore can be repeated after they have been paired again.
 
+#### Through the server
+
+The server running on this computer does the restore, as the web UI does:
+it counts the changes it still has on their way,
+waits for the radio duty cycle and goes on by itself,
+and locks what the restore writes.
+The command finds it by the data directory (`-data`, `MASSIMO_DATA`),
+takes the Cube by `-sn`, by `-addr` (the Cube's address or its proxy's)
+or, with neither, the only one the server manages,
+and watches the restore with a line for each step and each wait.
+Ctrl-C ends only the watching; the restore goes on,
+and is aborted on the Cube's **Backup and restore** page or with
+`DELETE /api/v1/cubes/{sn}/restore`.
+It exits with a code other than 0 where the restore failed,
+was aborted or interrupted, or nothing was sent because of a refusal.
+
+The key shown to the server is `MASSIMO_API_TOKEN`,
+from the environment or the settings file:
+none on an open server, else an API key with the capability `restore`.
+`-gap` has no effect there, and `-show-hidden` none either:
+the server paces its commands and has its own list of hidden devices.
+
+#### Straight to the Cube
+
+`-direct` sends the restore straight to the Cube instead, without the server:
+
+```bash
+massimo cube restore -direct -addr <cube-ip> -from backup.yaml
+```
+
+It is needed where no server runs on this computer
+and for a Cube the server does not manage;
+without it the command is refused there and sends nothing.
+`-dry-run` works in both cases without `-direct`.
+Where the command cannot tell whether a server runs,
+because this user cannot read the data directory or the service keeps its own,
+it asks to be run [as the service user](#run-it-as-the-service-user);
+`-direct` there would write past a running server.
+
 #### When a change shows
 
 A device shows a changed setting or week program only minutes later,
-and the command does not know what a running server has on its way:
-after a change, run it again a few minutes later,
-or restore in the web UI, which counts such changes.
+and a command that goes straight to the Cube does not know
+what a server has on its way:
+after a change, run it again a few minutes later.
 
 See also: [`cube backup`](#massimo-cube-backup).
 

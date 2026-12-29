@@ -171,6 +171,32 @@ func (rt *runtime) sameCube() (found string, ok bool) {
 	return h.Serial, sn != "" && strings.EqualFold(h.Serial, sn)
 }
 
+// otherSerial refuses a run where the Cube that answers greets with another
+// serial than the one configured for it, which the run would wait for.
+// None connected, or no serial known, refuses nothing; the letters' case
+// does not count.
+func (rt *runtime) otherSerial() error {
+	found, ok := rt.sameCube()
+	if ok || found == "" || rt.cubeSerial() == "" {
+		return nil
+	}
+	return refuse(http.StatusConflict, codeCubeOtherSerial, found, rt.cubeSerial())
+}
+
+// otherCube reports whether the Cube connected is another than the one the
+// run is of: the runtime's, and for a restore the backup's. Where none is
+// connected it is not another. Nothing of a run is sent to such a Cube.
+func (rt *runtime) otherCube(run *configRun) bool {
+	found, ok := rt.sameCube()
+	if found == "" {
+		return false
+	}
+	if !ok && rt.cubeSerial() != "" {
+		return true
+	}
+	return run.restore != nil && run.restore.file != nil && !strings.EqualFold(run.restore.file.Cube.Serial, found)
+}
+
 // holdForReset keeps everything that rewrites the Cube out while it is
 // reset: it refuses while a restore or a settings run is going, and takes
 // the structure lock, then the configuration lock, which release gives
@@ -178,13 +204,14 @@ func (rt *runtime) sameCube() (found string, ok bool) {
 func (s *Server) holdForReset(ctx context.Context, rt *runtime) (release func(), err error) {
 	going := func() error {
 		// A run the store alone holds yet counts too.
-		if id, err := s.lockedBy(ctx, rt); err != nil {
+		id, err := s.lockedBy(ctx, rt)
+		switch {
+		case err != nil:
 			return storeFail(err)
-		} else if id != "" {
-			return refuse(http.StatusConflict, codeConfigRunRunning)
-		}
-		if rt.restoring() != nil {
+		case rt.restoring() != nil: // a restore is a run too
 			return refuse(http.StatusConflict, codeRestoreRunning)
+		case id != "":
+			return refuse(http.StatusConflict, codeConfigRunRunning)
 		}
 		return nil
 	}

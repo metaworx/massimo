@@ -18,7 +18,7 @@ import { holdClock, minuteTick, releaseClock } from "./shared/clock";
 import type { ClockKind } from "./shared/clock";
 import { signedOut as adminSignedOut } from "./admin";
 import type { UsersPart } from "./admin";
-import { signedOut as backupsSignedOut } from "./backups";
+import { serverEvent as backupsEvent, signedOut as backupsSignedOut } from "./backups";
 import type { BackupsPart } from "./backups";
 import "./chrome";
 import type { ChromePart } from "./chrome";
@@ -278,6 +278,7 @@ register("serverEvent", (ev: ServerEvent) => {
   maintenanceEvent(ev);
   serverBackupsEvent(ev);
   sysinfoEvent(ev);
+  backupsEvent(ev);
 });
 register("session", session);
 register("stillSession", stillSession);

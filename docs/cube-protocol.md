@@ -668,6 +668,26 @@ shown as 600 s on the device), each after a `z:` room wakeup;
 Budget per write: two memory slots while in flight,
 duty cycle +3 % for 0x11/0x12, +8 % for one day of 0x10.
 
+Two changes in a row, and a restore (2026-12-28, Cube firmware 1.1.3,
+one of the owner's Cubes, a radiator thermostat in manual 5.5 °C,
+through the web UI and the API of `serve`).
+A 0x11 carries all of a device's temperatures,
+so one built from a C line that does not show the last change yet
+takes that change back:
+
+- Comfort 21 → 21.5 °C, and about 2 s later eco 5.5 → 6 °C,
+  while the C line still showed 21 and 5.5:
+  the C line showed 21.5 °C 3 s after the first,
+  and both values about 16 s after the second.
+  Massimo builds the second 0x11 on what it sent last.
+- Both put back by one 0x11: in the C line after about 15 s.
+- Comfort 21.5 °C again, and a restore of the backup (21 °C)
+  while the C line still showed 21:
+  the server saw the change on its way and sent one 0x11,
+  where a comparison with the C line alone found nothing to do.
+  The restore ended 3 s after the change;
+  the C line never showed 21.5 °C, and still 21 °C at the last look, 107 s later.
+
 ### Pairing a device, as the original software does it
 
 Log of pairing a wall thermostat (NEQ…, rf 0a010e, fw 16) into room 4,

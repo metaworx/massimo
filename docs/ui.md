@@ -5658,8 +5658,13 @@ The server's sign, when it says an update is out, opens it at Software update.
   ⋯ turns while one of them is under way.
   **Restore from file…** (with `restore`) takes a backup file instead.
   A restore first shows its plan, the steps with the radio ones marked,
-  the notes and what the radio commands cost of the hourly budget,
-  and sends nothing until **Send N commands**, which asks first
+  the notes, what the radio commands cost of the hourly budget,
+  how much of it is used now and the ceiling the restore keeps under,
+  that past it the restore waits and goes on by itself,
+  also after a restart of the server,
+  and what is locked while it runs: names, rooms and pairing until the devices
+  are moved, the settings until the end; temperature and mode stay free.
+  It sends nothing until **Send N commands**, which asks first
   (AP Dropdowns v1.3, D35-A, Block 14), for a stored backup's plan and a file's alike:
   a warning under the button that the Cube's settings become the backup's or the file's,
   and, once the Cube's list is read and the server keeps backups of it,
@@ -5668,21 +5673,50 @@ The server's sign, when it says an update is out, opens it at Software update.
   Cancel, Escape, a tap outside and a change of page send nothing;
   Cancel and Escape give **Send N commands** the focus back.
   While the answer is sent **Send N commands** stays, off, and the question with it;
-  once the Cube has taken the restore both go and the plan's title has the focus,
+  once the server has taken the restore the plan gives way to its progress,
+  whose title has the focus,
   and where the server refuses it, the plan stays, the box says it was not sent,
   and **Send N commands** is back with the focus.
-  Then each step is marked as the Cube took it, and the end is said.
+- **A Cube's restore, going and over** (AP HouseSettings, Block 8),
+  in the Cube's box on both pages, above the list of backups
+  as the planned restore is, as the server keeps it (`GET …/restore`):
+  also one another user started, and after a reload.
+  Its title says the state in words with its mark:
+  running, waiting, done, aborted, interrupted or failed.
+  Under it, first and marked, one line for each device a move left in no room
+  (`no_room`), with that **Retry** puts it right; the line stands also
+  while the restore is closed.
+  Then when it started and by whom, what it waits for or how it ended
+  with the reason (`why`; an abort or an interruption that names a parted move
+  says both; a status a screen reader is told of),
+  how many steps are done,
+  while it runs the budget used, the ceiling and what is locked
+  (where the restore counts more than the Cube last reported, `counted_pct`,
+  it says that figure and why),
+  and every step with its state in words.
+  **Abort** asks first and says what stays on the Cube.
+  Once over, the box names the devices whose move is not done
+  and lists the steps not sent with why, the settings apart (`kind`),
+  all steps under a fold,
+  with **Retry** (the steps not done; a restore that did not end done)
+  and **Restore the backup from before**,
+  which opens that backup's plan like any restore
+  and is absent where none was taken.
+  **Abort**, **Retry** and the backup from before need `restore`;
+  the box itself is for those who have `backup`.
+  **Close** leaves one line with the state, whose **Show** opens it again;
+  a restore that is over when the page first sees it starts as that line.
+  The page reads it with the Cube's list, at the stream's events
+  (`restore_started`, `restore_step`, `restore_done`, a restore's `config_run`
+  and a resync) and every 5 s while it goes and its page is shown.
+  A plan shown is brought into view and its title has the focus;
+  a refused Send, Retry or Abort is said right under the restore.
   A Cube's boxes on both pages show the same restore, and a fold open,
   a deletion asking,
-  the format chosen and a restore shown stay while the lists are read again;
+  the format chosen and a restore planned stay while the lists are read again;
   while a restore runs,
   its Cube's **Restore…** and **Restore from file…** are off in both places,
-  so that it stays in sight,
-  and a stored backup's plan closes once the list no longer has the backup;
-  where the page's connection to the server was cut so long that the server
-  answers a resync,
-  a restore still running is shown as one whose end the page did not see,
-  the log saying how it ended, and the buttons are back.
+  and a stored backup's plan closes once the list no longer has the backup.
   A Cube that is not in the server's store (a run with `-addr`) has no list;
   its download and the restore from a file work as before.
   After the served Cubes' folds,
@@ -5734,6 +5768,10 @@ It says what the mode is, not since when,
 since nothing tells that without a sign-in,
 and holds a field for the **Maintenance key**, the card's ☰
 and, in the app, **Cancel** back to the servers.
+Where `/healthz` says `maintenance_key: false`,
+as the server on a phone does (AP IncidentTools v1.2, Block 12),
+the card has no field and no **Enter**,
+and says that the mode ends in the app's App settings.
 A wrong key or a lockout is said in the server's words.
 The page reads nothing behind the card but `/healthz`, every 5 s,
 and loads itself again once the mode has ended:
@@ -5775,6 +5813,12 @@ where the switch fails, the card comes then.
 The apps' connect page lists a server whose probe says `maintenance` as
 **in maintenance**, and its ⋯ then offers no sign-in and no page of the server;
 a tap opens it, to the card.
+
+The connect page's card of the server on the phone (`ui/src/connect/corecard.tsx`;
+docs/app.md, "The server on the phone") has a switch **Maintenance mode**,
+there where the status has `maintenance` and the server has an owner:
+on asks first, off does not,
+and its line of the state says **In maintenance.** while the mode is on.
 
 ## In the apps
 
