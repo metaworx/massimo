@@ -408,7 +408,7 @@ func (s *Server) putUnit(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	key := r.PathValue("id")
-	u, err := st.PutUnit(r.Context(), p.integration.ID, key, body, p.userID())
+	u, _, err := st.PutUnit(r.Context(), p.integration.ID, key, body, p.userID())
 	if err != nil {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}
@@ -450,7 +450,7 @@ func (s *Server) patchUnitState(w http.ResponseWriter, r *http.Request) error {
 	if _, err := dec.Token(); err != io.EOF {
 		return fail(http.StatusBadRequest, "bad body: more than one value")
 	}
-	u, err := st.PatchUnitState(r.Context(), p.integration.ID, key, req.Values, req.Available, p.userID())
+	u, _, err := st.PatchUnitState(r.Context(), p.integration.ID, key, req.Values, req.Available, p.userID())
 	if err != nil {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}

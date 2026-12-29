@@ -93,28 +93,29 @@ func scanUnit(row scanner) (Unit, error) {
 // changes nothing. A row whose stored text does not read is logged and takes
 // the description with an empty state. A source key or a description refused is
 // units.ErrInvalid; an integration that is not active ErrNoIntegration.
-func (s *Store) PutUnit(ctx context.Context, integrationID int64, sourceKey string, description []byte, by int64) (Unit, error) {
+// changed reports whether the put wrote anything, a new unit among them.
+func (s *Store) PutUnit(ctx context.Context, integrationID int64, sourceKey string, description []byte, by int64) (out Unit, changed bool, err error) {
 	if err := s.writable(); err != nil {
-		return Unit{}, err
+		return Unit{}, false, err
 	}
 	if !units.ValidKey(sourceKey) {
-		return Unit{}, fmt.Errorf("%w: source key %q", units.ErrInvalid, units.Cut(sourceKey, units.MaxEcho))
+		return Unit{}, false, fmt.Errorf("%w: source key %q", units.ErrInvalid, units.Cut(sourceKey, units.MaxEcho))
 	}
 	d, err := units.Parse(description, LabelLanguages)
 	if err != nil {
-		return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		return Unit{}, false, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
 	text, err := json.Marshal(d)
 	if err != nil {
-		return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		return Unit{}, false, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		return Unit{}, false, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
 	defer tx.Rollback()
 	if err := integrationActive(ctx, tx, integrationID); err != nil {
-		return Unit{}, err
+		return Unit{}, false, err
 	}
 	now := s.nowText()
 	have, err := unitByKey(ctx, tx, integrationID, sourceKey)
@@ -124,49 +125,57 @@ func (s *Store) PutUnit(ctx context.Context, integrationID int64, sourceKey stri
 		// write lock: two puts at once cannot both take the last place.
 		var n int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM units WHERE integration_id = ? AND deleted_at IS NULL`, integrationID).Scan(&n); err != nil {
-			return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+			return Unit{}, false, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 		}
 		if n >= units.MaxUnits {
-			return Unit{}, fmt.Errorf("%w: %d", ErrTooManyUnits, n)
+			return Unit{}, false, fmt.Errorf("%w: %d", ErrTooManyUnits, n)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO units (uuid, integration_id, source_key, kind, description, created_at, updated_at, updated_by, origin)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, newUUID(), integrationID, sourceKey, d.Kind, string(text), now, now, nullID(by), s.nodeID); err != nil {
-			return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+			return Unit{}, false, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 		}
 	case errors.Is(err, errUnitText):
 		s.log.Error("store: unit's stored text replaced by a put", "unit", have.UUID, "error", err)
 		if _, err := tx.ExecContext(ctx, `UPDATE units SET kind = ?, description = ?, state = '{}', updated_at = ?, updated_by = ?, origin = ?,
 			version = version + 1 WHERE id = ?`, d.Kind, string(text), now, nullID(by), s.nodeID, have.ID); err != nil {
-			return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+			return Unit{}, false, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 		}
 	case err != nil:
-		return Unit{}, err
+		return Unit{}, false, err
 	default:
 		was, err := json.Marshal(have.Description)
 		if err != nil {
-			return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+			return Unit{}, false, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 		}
 		if string(was) == string(text) {
-			return have, nil
+			return have, false, nil
 		}
 		maps.DeleteFunc(have.State, func(key string, x any) bool { return d.CheckValues(map[string]any{key: x}) != nil })
 		state, err := json.Marshal(have.State)
 		if err != nil {
-			return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+			return Unit{}, false, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE units SET kind = ?, description = ?, state = ?, updated_at = ?, updated_by = ?, origin = ?,
 			version = version + 1 WHERE id = ?`, d.Kind, string(text), string(state), now, nullID(by), s.nodeID, have.ID); err != nil {
-			return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+			return Unit{}, false, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 		}
 	}
-	out, err := unitByKey(ctx, tx, integrationID, sourceKey)
+	out, err = unitByKey(ctx, tx, integrationID, sourceKey)
 	if err != nil {
-		return Unit{}, err
+		return Unit{}, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		return Unit{}, false, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
-	return out, nil
+	return out, true, nil
+}
+
+// ModeChange is a patch's change of the unit's operating mode, the value of
+// the field with units.RoleMode.
+type ModeChange struct {
+	Key  string // the field's
+	From any    // nil where the state held none
+	To   any
 }
 
 // PatchUnitState writes the changed values of a unit's state and, where
@@ -174,25 +183,27 @@ func (s *Store) PutUnit(ctx context.Context, integrationID int64, sourceKey stri
 // description, or that its field does not allow, is units.ErrInvalid and
 // nothing is written. A unit the integration does not have is ErrNoUnit, an
 // integration that is not active ErrNoIntegration. A patch that changes
-// nothing writes nothing.
-func (s *Store) PatchUnitState(ctx context.Context, integrationID int64, sourceKey string, values map[string]any, available *bool, by int64) (Unit, error) {
+// nothing writes nothing. mode is not nil where this patch changed the
+// value of the unit's operating mode, the previous one read in the patch's
+// own transaction.
+func (s *Store) PatchUnitState(ctx context.Context, integrationID int64, sourceKey string, values map[string]any, available *bool, by int64) (out Unit, mode *ModeChange, err error) {
 	if err := s.writable(); err != nil {
-		return Unit{}, err
+		return Unit{}, nil, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		return Unit{}, nil, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
 	defer tx.Rollback()
 	if err := integrationActive(ctx, tx, integrationID); err != nil {
-		return Unit{}, err
+		return Unit{}, nil, err
 	}
 	u, err := unitByKey(ctx, tx, integrationID, sourceKey)
 	if err != nil {
-		return Unit{}, err
+		return Unit{}, nil, err
 	}
 	if err := u.Description.CheckValues(values); err != nil {
-		return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		return Unit{}, nil, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
 	changed := false
 	if u.State == nil {
@@ -202,30 +213,33 @@ func (s *Store) PatchUnitState(ctx context.Context, integrationID int64, sourceK
 		// the values are scalars, which CheckValues saw
 		if was, ok := u.State[key]; !ok || was != x {
 			u.State[key], changed = x, true
+			if f, _ := u.Description.Field(key); f.Role == units.RoleMode {
+				mode = &ModeChange{Key: key, From: was, To: x}
+			}
 		}
 	}
 	if available != nil && *available != u.Available {
 		u.Available, changed = *available, true
 	}
 	if !changed {
-		return u, nil
+		return u, nil, nil
 	}
 	state, err := json.Marshal(u.State)
 	if err != nil {
-		return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		return Unit{}, nil, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE units SET state = ?, available = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		string(state), u.Available, s.nowText(), nullID(by), s.nodeID, u.ID); err != nil {
-		return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		return Unit{}, nil, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
-	out, err := unitByKey(ctx, tx, integrationID, sourceKey)
+	out, err = unitByKey(ctx, tx, integrationID, sourceKey)
 	if err != nil {
-		return Unit{}, err
+		return Unit{}, nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		return Unit{}, fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		return Unit{}, nil, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
-	return out, nil
+	return out, mode, nil
 }
 
 // DeleteUnit marks the unit an integration has under sourceKey deleted,
