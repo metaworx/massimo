@@ -81,7 +81,7 @@ and programs that reach a Cube through the server are cut off.
 The heating goes on by its programmes.
 The card asks you first.
 Switch it off on the card to end it;
-there is no [maintenance key](app-servers.md#maintenance-mode),
+there is no [maintenance key](web-maintenance.md#maintenance-mode),
 and the server's own pages only say that the mode ends in the app.
 
 **Other devices may connect** (in both modes that run) opens the server to the LAN.

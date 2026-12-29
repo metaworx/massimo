@@ -1,7 +1,8 @@
 # User manual
 
 How to use Massimo, for the people who live with it rather than run it.
-The web UI's pages are described in [ui.md](ui.md),
+The web UI's pages are described in [web-start.md](use/web-start.md)
+and the pages beside it,
 and how the apps work inside in [app.md](app.md).
 The manual's chapters are pages of their own now:
 each heading below says where its text is.
@@ -85,15 +86,15 @@ Moved to [docs/use/app-servers.md](use/app-servers.md#moving-between-servers).
 
 ## Maintenance mode
 
-Moved to [docs/use/app-servers.md](use/app-servers.md#maintenance-mode).
+Moved to [docs/use/web-maintenance.md](use/web-maintenance.md#maintenance-mode).
 
 ## When all passwords were removed
 
-Moved to [docs/use/app-servers.md](use/app-servers.md#when-all-passwords-were-removed).
+Moved to [docs/use/web-start.md](use/web-start.md#when-all-passwords-were-removed).
 
 ## Restoring a Cube
 
-Moved to [docs/use/app-servers.md](use/app-servers.md#restoring-a-cube).
+Moved to [docs/use/web-system.md](use/web-system.md#restoring-a-cube).
 
 ## At home, in a browser
 
