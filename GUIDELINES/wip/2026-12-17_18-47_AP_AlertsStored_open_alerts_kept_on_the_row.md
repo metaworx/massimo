@@ -1,4 +1,4 @@
-# AP AlertsStored v1.16: Open alerts kept on the row
+# AP AlertsStored v1.17: Open alerts kept on the row
 
 ## TL;DR
 
@@ -28,9 +28,15 @@ and the list reads only the open rows.
   and so do failed and unconfirmed commands (D13-A)
 - one index of the open rows, by kind, visibility and level
 - floods of proxy alert rows: AP ProxyLimits' work, not this plan's (D10-D)
-- Blocks 1 and 2 merged (#1082, #1092); Block 3 built, its pull request next
-- open, a follow-up: a proxy client's repeated failed `command` rows counted
-  in one row (D14-A); the plan does not retire without it done or carried over
+- Blocks 1 to 3 merged (#1082, #1092, #1101)
+- Block 4, the follow-up of D14-A (the owner, 2026-12-30: "Build it"):
+  a proxy client's failed `command` lines → the first at once,
+  the equal ones of 5 minutes in one count line; equal = same device and key,
+  whatever the client's address, the error and the payload
+- open, D15: counting bounds the rows of 5 minutes, not of `log.keep_days`;
+  B recommended, and Block 4 is written for it:
+  a counted line settles the older ones like it → 3 open rows at most
+  that a room's command reads, however long a flood lasts
 - `massimo maintenance off` settles the maintenance warning too
   (`server.SettleAlertsIn`)
 - the Pi 1 pass mark (30 s) is not clearly met (28.7 to 34.1 s emulated,
@@ -41,6 +47,7 @@ and the list reads only the open rows.
 1. Store: the column, the index, the settle at write time, the backfill
 2. Alerts: the list reads the open rows, the scan limits go
 3. Docs: the store's and the API's text
+4. Commands: a proxy client's repeated failed commands are counted
 
 ## Discussion
 
@@ -368,6 +375,58 @@ The owner, 2026-12-25: D7-A and D8-A.
     The folding is built into Block 2.
   - C, not taken.
     Only commands to the address 000000 are refused, before a row is written.
+
+### Open rows across the windows, asked at v1.17
+
+- **D15.
+  What bounds the counted rows over the time the log is kept?**
+  D14-A counts as `proxyCounter` does: the first line at once,
+  the equal ones of 5 minutes in one count line.
+  That bounds the rows of one window, not their sum.
+  A client that keeps failing leaves a first row and a count row
+  each 5 minutes, and a third where it names more than ten devices:
+  576 to 864 open rows a day for a Cube, whatever it varies
+  (Analysis, "A proxy client's failed commands").
+  They stay open until `log.keep_days` takes them (D13-A),
+  and every acknowledged room command still reads them all.
+  The times are worked out from D14's table, about 21 µs a row,
+  and not measured; Block 4 measures them.
+
+  | | Open rows a room's command reads | One acknowledged takes |
+  |---|---|---|
+  | today, one address, after 30 days | 1 300 000 | about 27 s |
+  | A, after 30 days | 17 280 to 25 920 | about 0.35 to 0.55 s |
+  | B, at any time | 3 at most | as with none |
+  | C, after 30 days | 1 440 to 2 160 | about 0.03 to 0.05 s |
+
+  - A.
+    The windows alone, as D14-A is worded.
+    No rule of what settles what changes.
+    The rows grow with `log.keep_days`, and without end where it is 0.
+  - **B (recommended).**
+    A, and a counted line settles the older counted ones like it:
+    a proxy client's failed command that is written, or a count of them,
+    settles the open ones of the same device and key that proxy clients
+    caused before it; a count line leaves the line it counts open.
+    The newest failure and its count are the alert, as the newest `slots`,
+    `cube_clock` and `clock` line already is (`any`);
+    the older ones stay in the log, settled by the newer.
+    At most a first row, its count row and one row for the further devices
+    are open among those a room's command reads, at any time,
+    whatever `log.keep_days` is, and after a restart or a kill too,
+    since the store settles them and nothing is remembered for it.
+    Why: it is the one option whose bound does not grow with time,
+    and it costs one condition in the rule of `command`.
+    A failed command of a user, the API or a schedule is no counted line:
+    it settles nothing and is settled as today.
+  - C.
+    A, with a window of one hour for these lines.
+    No rule changes; a count comes up to an hour late,
+    and the rows still grow where `log.keep_days` is 0.
+
+  Block 4 is written for B.
+  Under A its part "The rule" and the tests of it fall away;
+  under C that part falls away and the window is a constant of its own.
 
 ### Asked at v1.0
 
@@ -855,6 +914,117 @@ kinds in place of `settlingLines`; `factorResetsOf` keeps `namedLines`.
 `settleLogAlert` reads its one row.
 `alertScan`, `settleScan` and `settlingLines` go; `flagScan` stays.
 
+### A proxy client's failed commands
+
+Read on `origin/main` of 2026-12-30, "merge:
+maint/0.20 into main, with the sent mode kept for a boost (#1131)",
+for Block 4.
+
+- **Where the rows come from.**
+  A line a proxy client passes on is a command of the queue
+  (`proxy.go`, `handle`): `Passthrough`, no `Key`,
+  its `Target` the address of an `s:` line and none for any other line,
+  its `Asked` the server's `askedBy` with `by` `proxy` and the client's
+  `remote` (`proxyCommand`, `server/proxylog.go`).
+  The queue's observer writes a line of the log for each state of its step
+  (`stepObserver.stepEvent`, `server/commands.go`):
+  `queued` and `sent` at debug, `acknowledged` at info,
+  and `retried`, `failed` and `dropped` at warn.
+  They go through `rt.emit`, not through `proxyCounter`,
+  whose lines are the proxy's own (`proxyEvent`).
+- **What fails at no cost.**
+  The Cube client refuses a line to radio address 000000 before it is
+  sent (`cube.CheckZero`, `cubelan/client.go`): the step fails,
+  and its line has no device, since the target is 0.
+  The proxy lets an address send 30 radio commands a minute
+  (`proxy/limits.go`), which is D14's 43 000 rows a day;
+  the limit is by address, so a client with several addresses,
+  as IPv6 gives it, writes that many times as much.
+  The other failures a client cannot have at will:
+  a Cube whose link is down, a reply that does not come.
+- **What the read costs.**
+  The rule of `command` has `device`, so the store reads the open rows of
+  the acknowledged line's device alone (`settleOpen`, `store/settle.go`).
+  A room's command has none, and reads every open row without one:
+  each is decoded, since the key that `sameCommand` compares is in the JSON.
+  The rows of a device are passed over in the index, not decoded.
+- **What is equal.**
+  The rule compares the device and the key, so two failed lines of proxy
+  clients are equal where their device and their key are: both are settled
+  by the same acknowledged command, and a count row that keeps them is
+  settled as the row it counts (D14-A).
+  The key of a proxy client's command is empty today.
+  Nothing else is compared:
+  - not the client's address: `proxyCounter` has it in its key,
+    and one program with many addresses would then be as many lines;
+  - not the error, the state (`failed`, `dropped`, `retried`) nor the
+    step: a client can vary the first, and the step differs with every
+    command;
+  - not the payload, which the step's line does not hold.
+
+  Reconnecting changes nothing: the counting is a Cube's, not a connection's.
+  What a client can still vary is the device, by commands that really fail:
+  ten devices are written in a window,
+  and the further ones counted in one line without a device, as
+  `proxyCounter` caps its differing lines.
+  So a window leaves 21 rows at most, of which 3 have no device
+  (a first, its count, the rest), whatever the client does.
+- **`before` is by kind, and would end every window.**
+  `rt.emit` asks `proxyLines.before(ev.Kind)`, which writes the pending
+  counts of every kind related to the line's and ends the window of a
+  kind that the line's kind settles.
+  `command` settles `command`, and every state of every command is a
+  `command` line, the `queued` of the next failing one among them:
+  asked by kind, each command would end the window, and nothing would be
+  counted.
+  For these lines it is asked of the line: only one that can settle
+  (`canSettle`: an acknowledged command) writes the pending counts,
+  and only those of its own device and key, whose counting it ends.
+- **The count line** is a `command` line of the source `queue` at warn,
+  with the device, the serial, the room, the key and the state of the line
+  it counts, `more` and `like`, and no step and no command row.
+  It is an alert of its own, settled as its kind is
+  (AP ProxyLimits, D3-A), and goes by its age (D13-A):
+  the prune and the alert list need nothing.
+  The page words a count line only for the kinds that begin with `proxy_`
+  (`ui/src/log/text.ts`), and the server's own log only for the source
+  `proxy` (`eventMessage`): both need the `command` count's words,
+  in the six languages.
+- **What is not lost.**
+  Every command of a proxy client keeps its row in `commands` with its
+  outcome and the client's address, counted or not;
+  a counted one has no outcome line in the log,
+  so `GET …/log?command=<id>` shows its `queued` and `sent` alone.
+- **What still grows.**
+  The `queued` and `sent` lines of each command, at debug,
+  and its two rows in `commands` are written before the outcome is known.
+  They are no alerts and nothing reads them to settle;
+  they go by their age.
+  The proxy's own text line, "proxy: command failed", is written for each too.
+  A limit on them is not this plan's (`docs/roadmap.md`, item 33).
+- **`unconfirmed` needs nothing.**
+  It is written for a write that the Cube took and a device does not show,
+  so each costs a radio command, which the duty cycle and the proxy's limit
+  bound; a newer write of a kind replaces the older one to the same device
+  (`confirm.go`), so a device has one open write of a kind at a time.
+  Its rule reads the open rows only for a re-send that every member shows,
+  which the server sends and a client cannot cause.
+- **The stop.**
+  The server closes `proxyLines` before the steps' worker is flushed
+  (`server.go`, `Run`), so the step lines of the commands drained at the
+  stop would come after the close.
+  The counting of commands closes after that flush and before the store's
+  writer stops; a line after it is written as it is.
+  A kill loses the counts of 5 minutes at most, as it does the proxy's;
+  the commands' rows are there all the same.
+- **The rule and its version** (D15-B).
+  `command` gets `any`, and its `when` and `match` let a counted line settle
+  counted ones.
+  No line of a log written before has the mark of a counted line,
+  so no line settles other alerts than before:
+  `settleVersion` stays 1, and `TestSettleVersion` gets the new sum.
+  There is no migration, and an older reader loses nothing.
+
 ## Implementation Plan
 
 The owner said `PLAN++` (Discussion, "The run"):
@@ -897,8 +1067,10 @@ merging it is the owner's (Discussion, "The run").
 - **The migration's number** is `<N>` below: 0303, `min_reader` 303
   ("The number and `main` at v1.10").
 - **What is built.**
-  Blocks 1 and 2 are merged (#1082, #1092);
-  Block 3 is built and committed locally (`claude/alertsstored-b3`).
+  Blocks 1 to 3 are merged (#1082, #1092, #1101).
+  Block 4 is not built; the owner said "Build it" on 2026-12-30,
+  and it is built on `claude/alertsstored-b4`, from `origin/main`,
+  for the option of D15 the owner takes, B where none is named.
   D9-A is built with
   the one index above, and `byAge` on the rules of `login_failed`,
   `proxy_discarded` and `proxy_delete_refused` (`settleRules`),
@@ -1111,6 +1283,123 @@ merging it is the owner's (Discussion, "The run").
 - **Commit:**
   `docs(store): Where an alert's state lives, and what the list reads`
 
+### Block 4: Commands
+
+- [ ] **Goal:** a proxy client's failed commands that repeat are one written
+  line and a count, and the open rows that an acknowledged command reads
+  stay few however long a client keeps failing (D14-A, D15-B).
+- **The counting** (`internal/server/`):
+  - `proxycount.go`: the counter is made general, not copied:
+    what makes two lines equal and what a count line is are the counter's
+    to be told.
+    The proxy's own lines keep theirs (`proxyKey`, the summary, the source
+    `proxy`), and their tests pass unchanged.
+    A Cube gets a second counter for its commands (`rt.commandLines`),
+    with the same window and cap (`proxyWindow`, `proxyDiffering`;
+    AP ProxyLimits, D1-A) and the same clock of the tests (`proxyAfter`).
+  - Equal are two lines of the same device and key (Analysis, "What is equal").
+    A window writes the lines of ten devices,
+    and counts the further ones in one line.
+  - A written line of the counter carries `summary.asked`, `proxy`,
+    the mark of a counted line, and `summary.remote`,
+    the client's address without its port.
+    A count line carries the device, the serial, the room, the key and the
+    state of the line it counts, `asked`, `more` and `like`,
+    and `remote` where every counted line had the first's.
+    The line of the further devices carries `asked`, `more`, `like` and
+    `rest`, and no device.
+  - `commands.go`, `stepEvent`: a line at warn of a command whose `Asked`
+    is a proxy client's goes to the counter in place of `rt.emit`;
+    every other line goes as today.
+    A counted line reaches neither the log, the stream nor the server's own
+    log, as the proxy's counted lines do not.
+  - `rt.emit`: before a `command` line that can settle (`canSettle`),
+    the pending counts of its device and key are written,
+    and their counting ends, so that the next failure is written at once
+    (Analysis, "`before` is by kind").
+    No other line writes or ends anything of the commands' counter.
+  - The counter closes at the Cube's removal as `proxyLines` does,
+    and at the server's stop after the steps' worker is flushed
+    (Analysis, "The stop").
+  - Before the change the builder looks for what reads a command's outcome
+    from its line of the log and not from its row in `commands`,
+    in `internal/server` and `ui/src`, since a counted command has no such
+    line, and names what it finds in the pull request.
+- **The rule** (D15-B; `logalerts.go`, `settler.go`):
+  - `command` gets `any`.
+    Its `when` holds for an acknowledged line, as today,
+    and for a counted one (`asked` is `proxy`, at warn).
+  - Its `match` is `sameCommand` and the same `rest`, and then:
+    the later line is acknowledged; or both are counted,
+    and the later one's `like` is not the alert.
+  - `settleVersion` stays 1; `TestSettleVersion` gets the new sum and the
+    names of the new functions.
+- **UI and texts:**
+  - `ui/src/log/text.ts`: a `command` line with `more` reads
+    "{n} more failed commands of proxy clients like #{like}",
+    without `like` "… like an earlier one",
+    and with `rest` "{n} more failed commands of proxy clients,
+    for other devices"; each in its forms of number,
+    in the six language files, as `log.sum.proxyMore` is.
+    The first line's words stay.
+  - `eventline.go`, `eventMessage`: the same for the server's own log.
+- **Tests:**
+  - the counter (`proxycount_test.go`, the fake clock):
+    lines that differ in address, error, state and step are one line and
+    one count; eleven devices in a window are ten lines and a rest;
+    an acknowledged command of the same device and key writes the count
+    before itself and ends the counting, one of another device does not,
+    and a `queued` or `sent` line does not;
+    the close writes what is pending, and a line after it is written;
+  - the flood, on the store: 100 000 failed commands of proxy clients to
+    radio address 000000, from changing addresses and with changing errors,
+    over 1 000 windows of the fake clock:
+    the open `command` rows without a device are 3 at most after each window
+    and at the end (under D15-A: 3 a window at most),
+    and the log has no more than 3 `command` rows at warn for each window;
+  - through the proxy and the fake Cube: a client's burst of `s:` lines to
+    000000 leaves one failed line at once and, the window over,
+    one count of the others; the commands' rows are all there, each failed;
+  - a counted failure and then an acknowledged command of the same device
+    and key: the alert list has neither the line nor its count;
+  - unchanged: a failed command of a user, of the API and of a schedule is
+    written each time, is not counted, settles nothing,
+    is not settled by a counted line, and is settled by its acknowledged
+    command and by a person as before; the tests of them pass untouched;
+  - the equivalence test's logs hold counted lines and counts,
+    and the stored state agrees with the oracle;
+  - a count row older than `log.keep_days` is pruned though open
+    (`TestOldAlertsAnybodyCausesArePruned` covers the kind);
+  - a UI test of the count line's words in the log and in the alert list
+    (`tools/ui-test/test_log.py`), in the four cases.
+- **Measurement:**
+  an acknowledged room command is timed as D14's table was:
+  the batch that writes its line, on the owner's workstation at `nice` 10,
+  with 0, 43 000 and 130 000 open failed room commands written as today's
+  code writes them, and after the same number of commands went through the
+  counter.
+  The owner is told before the run, since it loads the host for a while.
+  The pass mark: after the flood it takes no longer than with none,
+  within the spread of the runs.
+  The figures go into D14's text here and into the pull request.
+- **Documents:**
+  `docs/api-v1.md` (the events' text on count lines: a `command` line's
+  `asked`, `remote`, `more`, `like` and `rest`; "Alerts":
+  what settles a `command`), `docs/proxy.md` ("The log's repeated lines"),
+  `docs/store.md` (section 9 (d), where it names what settles a command),
+  `docs/ui.md` (the count line's words).
+- **CHANGELOG:**
+  `CHANGELOG.d/0.21/Fixed/claude-alertsstored-commands-counted.md`:
+  a LAN proxy client's repeated failed commands are counted in one line
+  of the log, so that they no longer slow every command down.
+- **Verification:**
+  the focused Go tests of `internal/server` and `internal/store` at
+  `nice -n 10`, `gofmt -l .`, `go vet` for the three platforms,
+  `go test ./tools/helpers/...`, `make ui-check`, the touched UI test file,
+  `GUIDELINES/shared/tools/check`; the suites are CI's.
+- **Commit:**
+  `fix(server): A proxy client's repeated failed commands are counted in one line`
+
 ### Build order and bases
 
 | Order | Block | Base |
@@ -1118,6 +1407,7 @@ merging it is the owner's (Discussion, "The run").
 | 1 | 1 | `claude/alertsstored-021` with `origin/main` |
 | 2 | 2 | Block 1's branch, then `origin/main` once Block 1 is merged |
 | 3 | 3 | Block 2's branch, then `origin/main` once Block 2 is merged |
+| 4 | 4 | `origin/main`, Blocks 1 to 3 being merged |
 
 No release is cut between Blocks 1 and 2 without the owner's word: Block 1
 raises `min_reader` (D3-A) and nothing reads the state until Block 2.
@@ -1135,19 +1425,27 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ### Open points
 
-- No decision is open.
-- **The follow-up of D14-A is not built, and must not be lost.**
-  Repeated failed `command` rows of a LAN proxy client become one counted row,
-  the first written at once and the equal ones of a window counted,
-  after AP ProxyLimits' D10-D and its `proxyCounter`,
-  which those rows do not pass today.
-  The counted row keeps the device and the key,
-  so that a later acknowledged command still settles it.
-  Whoever builds it measures an acknowledged room command again
-  (Discussion, D14).
+- **D15 is open** (Discussion, "Open rows across the windows"):
+  what bounds the counted rows over the time the log is kept.
+  B is recommended, and Block 4 is written for it.
+- **The follow-up of D14-A is Block 4, not built yet.**
   This plan retires only once it is built,
   or once another plan has taken it over and says so in its own text;
   the gate that offers the retirement names it.
+- **The times of D15's table are worked out, not measured**,
+  from D14's two figures; Block 4's measurement replaces them.
+- **How a line to radio address 000000 fails** is read off the code
+  (`cube.CheckZero`), with the fake Cube; no real Cube was asked.
+- **What a proxy client's flood still writes** after Block 4:
+  two debug lines and two rows of `commands` for each command,
+  and the proxy's text line (Analysis, "What still grows").
+  They slow no command down and go by their age;
+  a limit is for the plan of `docs/roadmap.md`, item 33, or AP ProxyLimits.
+- **Rows with a device** that proxy clients' failures leave are two a
+  device at most under D15-B, and ten new devices in 5 minutes at most.
+  A room's command passes over them in the index.
+  A client can cause them only while its commands really fail,
+  as with the Cube's link down; this is not bounded further.
 - **The Pi 1 pass mark** of the migration's statements (Analysis,
   "Measured in Block 1"), 30 s.
   Measured again on 2026-12-26 on 0302, 1,000,000 rows, `qemu-arm` arm1176,
@@ -1166,7 +1464,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.16`
+The plan: `chore(aps): +AlertsStored v1.17`
 
 Block 1:
 
@@ -1186,6 +1484,27 @@ Key changes:
   the open rows can be read by their index
 - internal/store/restore.go: a restore of history moves the ids a row
   names with the rows, and the state is worked out again
+
+Assisted-by: claude-code:claude-opus-5-6
+```
+
+Block 4:
+
+```text
+fix(server): A proxy client's repeated failed commands are counted in one line
+
+AP AlertsStored v1.17, Block 4, D14-A and D15-B: a client of the LAN proxy
+that repeats a command refused before the Cube wrote a warning each time,
+and every acknowledged room command read them all. The first is written at
+once and the equal ones of five minutes are counted in one line; a counted
+line settles the older ones like it.
+
+Key changes:
+- internal/server/proxycount.go: the counter is told what makes two lines
+  equal; a Cube's commands have one of their own, by device and key
+- internal/server/commands.go: a proxy client's failed step goes through it
+- internal/server/logalerts.go: a counted command settles the counted ones
+  of its device and key before it
 
 Assisted-by: claude-code:claude-opus-5-6
 ```
@@ -1284,3 +1603,10 @@ Assisted-by: claude-code:claude-opus-5-6
   Block 3's documents corrected after its review:
   what the prune takes, how the list, `/me` and a settle each read the open rows,
   and the three kinds that end by their time.
+- v1.17 (2026-12-30): Block 3 is merged (#1101).
+  Block 4 written, the follow-up of D14-A (the owner, 2026-12-30:
+  "Build it"): a proxy client's failed commands counted by device and key.
+  D15 asked: the counting bounds a window's rows, not their sum over
+  `log.keep_days`; B recommended, a counted line settles the older ones
+  like it, and Block 4 is written for it.
+  `unconfirmed` needs nothing.
