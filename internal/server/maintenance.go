@@ -117,6 +117,25 @@ func (s *Server) maintenance(r *http.Request) store.Maintenance {
 	return m
 }
 
+// healthMaintenance adds the mode to /healthz's answer h: maintenance is
+// there while the mode is on alone, and beside it maintenance_key, false,
+// where the mode of a phone's server has no key, which the app's App
+// settings end and no key does (AP IncidentTools v1.2, Block 12, P12). A
+// store that cannot be read says nothing of a key.
+func (s *Server) healthMaintenance(r *http.Request, h map[string]any) {
+	m, err := s.opts.Store.Maintenance(r.Context())
+	if err != nil {
+		logFailed(r.Context(), s.log, slog.LevelError, "api: maintenance mode not read; it counts as on", err)
+	}
+	if !m.On {
+		return
+	}
+	h["maintenance"] = true
+	if s.opts.NoMaintenanceSwitch && m.KeyHash == "" && (err == nil || errors.Is(err, store.ErrMaintenanceValue)) {
+		h["maintenance_key"] = false
+	}
+}
+
 // maintenanceShut reports whether the mode shuts the request on the route
 // pattern out. Where the request passes by its token alone, a session the
 // maintenance key opened or the settings file's key from the box itself,

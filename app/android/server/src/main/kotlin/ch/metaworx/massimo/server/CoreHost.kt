@@ -37,6 +37,12 @@ interface CoreHost {
 
     /** setPassword sets a user's password, with [secondFactorOff] takes the second factor away too, and answers the core's JSON. */
     fun setPassword(dataDir: String, name: String, password: String, secondFactorOff: Boolean): String
+
+    /** maintenance is the maintenance mode of [dataDir]'s store, JSON: `on`, and `since` while it is on. */
+    fun maintenance(dataDir: String): String
+
+    /** setMaintenance switches the maintenance mode, without a key, and answers as [maintenance]. */
+    fun setMaintenance(dataDir: String, on: Boolean): String
 }
 
 /** CoreEvents is what the core tells the add-on, as `core.Events` has it, JSON as text. */

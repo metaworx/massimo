@@ -68,6 +68,19 @@ class LinkEndpoint(
         return users { it.users() }
     }
 
+    // a switch the core did not make is a choice that could not be kept, in the app's words; the core's own go to the log
+    // by their class alone
+    fun setMaintenance(on: Boolean): String {
+        check()
+        val c = core ?: throw IllegalStateException(Link.CANNOT_RUN)
+        return try {
+            c.setMaintenance(on)
+        } catch (e: Exception) {
+            log.warn("link: the maintenance mode could not be switched: ${e.javaClass.simpleName}")
+            throw IllegalStateException(Link.NOT_KEPT)
+        }
+    }
+
     fun attach(listener: IMassimoServerListener?) {
         check()
         listener?.let(clients::attach)

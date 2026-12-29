@@ -32,6 +32,7 @@ paths:
                   started_at: {type: string, format: date-time, description: When the server process started.}
                   node_id: {type: string, format: uuid, description: "The box's node.id from its store, the same across restarts"}
                   maintenance: {type: boolean, description: "true while the maintenance mode is on, absent otherwise (docs/api-v1.md, Maintenance mode)."}
+                  maintenance_key: {type: boolean, description: "false where the mode of a server an app carries on a phone has no maintenance key, which the app's App settings end; absent otherwise."}
                   features:
                     type: object
                     description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, log_setpoints, key_proof; without a store idempotency, commands, proxy_virtual, integration and key_proof are left out. A name never changes meaning."

@@ -347,6 +347,15 @@ for the one-time code the card shows once.
 If that code is lost, set the password once more with the switch on:
 the card shows a new code, which replaces the lost one.
 
+**Maintenance mode** on the card shuts this phone's server to everybody,
+you included, for example after an incident:
+nobody can sign in, apps and integrations are shut out,
+and programs that reach a Cube through the server are cut off.
+The heating goes on by its programmes.
+The card asks you first.
+Switch it off on the card to end it; there is no maintenance key,
+and the server's own pages only say that the mode ends in the app.
+
 **Other devices may connect** (in both modes that run) opens the server to the LAN.
 It speaks TLS with this phone's own certificate authority:
 another phone adds it by its link,
@@ -378,6 +387,7 @@ What to know:
 - **Whoever holds your phone unlocked can reset any user's password**,
   yours among them, with **Forgot the password**,
   and turn that user's second factor off.
+  The same person can switch the **Maintenance mode** on and off.
   The app asks for no screen lock first.
 - **The phone's own server is plain HTTP** at `127.0.0.1:8099`,
   so the app keeps no login for it:
@@ -676,7 +686,8 @@ the mode is on, nobody holds the key,
 and it can only be ended on the server.
 Once it is ended there, the page loads itself anew and the key goes.
 Your sign-in, like everybody's, waits until the mode has ended.
-An app on a phone that runs its own server has no such switch.
+The server on a phone has no such switch on its pages:
+it is on the app's card (above, "The server on the phone").
 
 ## When all passwords were removed
 

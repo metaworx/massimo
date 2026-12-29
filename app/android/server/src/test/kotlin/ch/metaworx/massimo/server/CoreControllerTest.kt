@@ -3,6 +3,7 @@
 
 package ch.metaworx.massimo.server
 
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -614,9 +615,64 @@ class CoreControllerTest {
         c.appForeground(true)
         val s = c.status()
         assertEquals(
-            """{"mode":"foreground","lan":true,"boot":true,"running":true,"starting":false,"address":"[::]:8100","url":"http://127.0.0.1:8100/","version":"massimo v0.20.0-test","error":"","notifications":false,"battery":true,"needs_setup":false,"owner":true}""",
+            """{"mode":"foreground","lan":true,"boot":true,"running":true,"starting":false,"address":"[::]:8100","url":"http://127.0.0.1:8100/","version":"massimo v0.20.0-test","error":"","notifications":false,"battery":true,"needs_setup":false,"owner":true,"maintenance":false}""",
             JSONSorted.of(s.toJson()),
         )
+    }
+
+    // The mode is switched in the core while the server runs and while it does not; the status says it from the note,
+    // which a controller made anew reads without loading the library, and nothing is started or stopped for it.
+    @Test
+    fun theMaintenanceModeIsSwitchedAndNoted() {
+        val r = rig()
+        val c = r.controller
+        val told = mutableListOf<Boolean>()
+        c.listen { told.add(it.maintenance) }
+        assertEquals(false, c.status().maintenance)
+        assertEquals(true, JSONObject(c.setMaintenance(true)).getBoolean(Link.MAINTENANCE_ON))
+        assertEquals(true, c.status().maintenance)
+        assertEquals(true, c.status().toJson().getBoolean(Link.MAINTENANCE))
+        assertTrue(MaintenanceMark.isSet(r.dataDir))
+        assertEquals(false, JSONObject(c.setMaintenance(false)).getBoolean(Link.MAINTENANCE_ON))
+        assertEquals(false, c.status().maintenance)
+        assertFalse(MaintenanceMark.isSet(r.dataDir))
+        assertEquals(listOf(true, false), told)
+        assertEquals("neither starts nor stops the server", listOf("setMaintenance true", "setMaintenance false"), r.log)
+    }
+
+    // A switch the core did not make changes nothing of the note.
+    @Test
+    fun aSwitchThatFailsNotesNothing() {
+        val r = rig()
+        r.failMaintenance = IOException("core: the words of the core")
+        assertThrows(IOException::class.java) { r.controller.setMaintenance(true) }
+        assertEquals(false, r.controller.status().maintenance)
+        assertFalse(MaintenanceMark.isSet(r.dataDir))
+    }
+
+    // Each start reads the mode anew, so that a note that was lost or stale is set right.
+    @Test
+    fun aStartReadsTheModeAnew() {
+        for (on in listOf(true, false)) {
+            val r = rig(CoreSettings(CoreMode.FOREGROUND))
+            MaintenanceMark.set(r.dataDir, !on)
+            r.inMaintenance = on
+            r.controller.appForeground(true)
+            assertEquals("$on", true, r.controller.status().running)
+            assertEquals("$on", on, r.controller.status().maintenance)
+            assertEquals("$on", on, MaintenanceMark.isSet(r.dataDir))
+        }
+    }
+
+    // A read that fails at a start leaves the server running and the note as it was.
+    @Test
+    fun aModeThatCannotBeReadKeepsTheServerRunning() {
+        val r = rig(CoreSettings(CoreMode.FOREGROUND))
+        r.failMaintenance = IOException("core: the words of the core")
+        r.controller.appForeground(true)
+        assertEquals(true, r.controller.status().running)
+        assertEquals("", r.controller.status().error)
+        assertEquals(false, r.controller.status().maintenance)
     }
 
     // A caller is answered with `starting` where a start is asked, before the worker has made it.
@@ -715,7 +771,7 @@ class CoreControllerTest {
 /** JSONSorted writes a JSON object with its keys in the order its fields have in the status, which org.json's map does not keep. */
 private object JSONSorted {
     fun of(o: org.json.JSONObject): String {
-        val order = listOf("mode", "lan", "boot", "running", "starting", "address", "url", "version", "error", "notifications", "battery", "needs_setup", "owner")
+        val order = listOf("mode", "lan", "boot", "running", "starting", "address", "url", "version", "error", "notifications", "battery", "needs_setup", "owner", "maintenance")
         assertEquals(order.toSet(), o.keys().asSequence().toSet())
         return order.joinToString(",", "{", "}") { k -> "\"$k\":" + o.get(k).let { v -> if (v is String) org.json.JSONObject.quote(v) else v.toString() } }
     }

@@ -11,7 +11,7 @@ import contextlib
 
 from conftest import URL, api_call
 from helpers import (OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, axe_results, maintenance, own_page, remove_user,
-                     scaled_ms, show_view, sign_in, wait_rooms, wait_until)
+                     safe_route, scaled_ms, show_view, sign_in, wait_rooms, wait_until)
 
 KEPT = "localStorage.getItem('massimo.token')"
 MAINT = "sessionStorage.getItem('massimo.maintenance')"
@@ -164,6 +164,31 @@ def test_the_sign_in_card_comes_back(new_context, case, watch, guard):
     with mode_on():
         page.reload()
         card_shown(page)
+    page.locator("#login-form").wait_for(timeout=scaled_ms(CARD_SECONDS))
+
+
+def test_the_card_of_a_mode_without_a_key(new_context, case, watch, guard):
+    """Where /healthz says that the mode has no key, as a phone's server
+    does (the set's server is a box's, so its answer is given that here),
+    the card leaves the key's field and its button out and says that the
+    mode ends in the app's App settings (AP IncidentTools v1.2, Block 12)."""
+    def keyless(route):
+        answer = route.fetch()
+        body = answer.json()
+        if body.get("maintenance"):
+            body["maintenance_key"] = False
+        route.fulfill(response=answer, json=body)
+
+    page = signed_out(new_context, guard, watch)
+    safe_route(page, "**/healthz", keyless)
+    with mode_on():
+        page.reload()
+        card_shown(page)
+        assert wait_until(page, "document.querySelector('#maintenance-form p').textContent === t('maintMode.textApp')", 10)
+        assert page.locator("#maintenance-key").is_hidden(), "no field for a key that is none"
+        assert page.locator("#maintenance-form [type=submit]").is_hidden(), "nor its button"
+        results = axe_results(page)
+        assert results.violations_count == 0, results.generate_report()
     page.locator("#login-form").wait_for(timeout=scaled_ms(CARD_SECONDS))
 
 

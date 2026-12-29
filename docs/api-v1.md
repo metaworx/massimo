@@ -1737,6 +1737,10 @@ without a store (`serve -addr`) the features that need one are left out.
 What a key may do is not here but in `GET /api/v1/me`.
 `maintenance` is `true` while the maintenance mode is on ("Maintenance mode"),
 and absent otherwise.
+`maintenance_key` is `false` beside it
+where the mode of a server an app carries on a phone has no maintenance key,
+so that no key ends it (the app's App settings do),
+and absent otherwise.
 `node_id` is the box's identifier from its store (`node.id`,
 a UUID made at the first start, see docs/store.md);
 it stays the same across restarts and updates.

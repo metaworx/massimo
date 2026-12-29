@@ -1043,6 +1043,7 @@ the page sees only what follows.
 | `core.users()` | an array of names | the users of the phone's server (D206-C), an integration's not among them, none without one; read from the store alone, while the server runs or is off |
 | `core.createOwner(name, password)` | `{}`, or `{refused}` | makes the server's first owner, only while it has no user (D205-C), as `massimo user add` does on a box, by the store alone and by no HTTP request; the name and password rules are those of every user: `refused` is `bad_name`, `name_taken`, `owner_exists`, `too_short`, `too_long`, `common` or `context` |
 | `core.setPassword(name, password, secondFactorOff)` | `{}`, `{code, code_expires_at}` or `{refused}` | sets a user's password as `massimo user passwd` does, which ends the user's sessions, and, with `secondFactorOff` `true` and a second factor there, turns it off as `massimo user totp off` does: the next sign-in asks the one-time code answered here beside the password. With `secondFactorOff` `true` where there is no second factor and the sign-in still asks such a code, left by an earlier reset (lost maybe, expired or void), a new one is made, as `massimo user totp <name> code` does, and answered. `refused` is `no_user` or a rule of the password's. These three calls reject with `err_no_addon` where `addon` is not `ok`, with `err_bad_call` for an argument of another kind, and no password is kept, logged or put into an answer or an error. Where the add-on refuses a call of these, or a change of the mode or a switch, they reject in the app's words with the `code` `cannot_run` (this phone cannot run the server), `not_kept` (the choice could not be kept) or `users_failed` (a call on the users did not work; why is in the add-on's log alone) |
+| `core.setMaintenance(on)` | `{on}`, or `{on, since}` | switches the maintenance mode of the phone's server on or off (docs/server.md, "Maintenance mode"; AP IncidentTools v1.2, Block 12), by the store alone, while the server runs and while it does not; on makes no maintenance key and closes the Cube proxies, and changes nothing where the mode is on. It rejects with `err_bad_call` for an argument that is no boolean, with `err_no_addon` where `addon` is not `ok`, and with the `code` `not_kept` where the core did not make the switch. The page shows the switch only where the status has `maintenance`, and reads the status again after the call |
 | `core.install()` | `null` | opens the add-on's download page, the F-Droid repository of the app's flavour, in the browser; rejects where the flavour has no page (`play`) |
 | `core.setup()` | `null` | opens Massimo Server's setup, which asks for what **Always** needs: the notification permission (Android 13 and later), then the service's start, then the battery list; rejects with `err_no_addon` where `addon` is not `ok` |
 | `push` | | push to this phone (Block 8); absent where the app has none |
@@ -1113,6 +1114,7 @@ and the event `core`'s `status`:
 | `needs_setup` | `true` where `mode` is `permanent` and the add-on's service is not on |
 | `owner` | the server has a user, an owner: `core.createOwner` makes the first; without it no mode but `off` is taken and nothing runs. Massimo Server notes it beside the store (a file `owner`), and a server that finds no user there takes the note away |
 | `mode`, `lan`, `boot` | as `core.setMode`, `setLan` and `setBoot` kept them: `off` (the default), `foreground` or `permanent`, and two booleans; Massimo Server's, never the core's; `lan` counts under `foreground` and `permanent`, `boot` under `permanent` alone, and both are kept while the mode is `off`, with no effect |
+| `maintenance` | whether the server's maintenance mode is on (AP IncidentTools v1.2, Block 12), absent from an add-on that has no `setMaintenance`: Massimo Server notes it beside the store (a file `maintenance`), anew at each switch and each start, so that a status asks nothing of the library |
 | `running` | the core is up |
 | `starting` | `true` while a start is under way, or has been asked and has not answered |
 | `address`, `url`, `version` | the core's own: the address it listens on, the URL the page opens it at (`http://127.0.0.1:8099/`, and with `lan` on still the loopback one), the version it was given |
@@ -2944,7 +2946,7 @@ so that an app can carry it.
 The page does not call it; the add-on "Massimo Server" does,
 and the page asks the app, which asks the add-on
 (`core.status()`, `core.setMode()`, `core.setLan()`,
-`core.setBoot()` and the calls on the users, above).
+`core.setBoot()`, `core.setMaintenance()` and the calls on the users, above).
 This is the core's own API and how it is built;
 what the add-on does with it is in "The server on the phone", below.
 
@@ -2956,6 +2958,8 @@ SetEvents(Events)
 Users(dataDir string) (string, error)
 CreateOwner(dataDir, name, password string) (string, error)
 SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error)
+Maintenance(dataDir string) (string, error)
+SetMaintenance(dataDir string, on bool) (string, error)
 ```
 
 - `Start` opens the store in `dataDir`
@@ -3026,6 +3030,18 @@ SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error
   `{"code": …, "code_expires_at": …}`.
   No password goes to the log, an answer or an error.
   The audit records both as `massimo user` does, the writer "cli".
+- `Maintenance` and `SetMaintenance` read and switch the maintenance mode
+  of `dataDir`'s store the same way (docs/server.md, "Maintenance mode"),
+  and answer `{"on": false}` or `{"on": true, "since": "…"}`.
+  `Maintenance` makes no store where there is none.
+  On makes no maintenance key, keeps no proxy open,
+  and changes nothing where the mode is on;
+  off ends it.
+  Each change writes an audit row `maintenance.on` or `maintenance.off`,
+  the writer "cli" as above,
+  and off writes the log's line that settles the mode's alert.
+  A running server reads the mode at each request
+  and closes or opens its proxies within a few seconds.
 - `Status` is a JSON object: `running`, `address`, `url`, `version`,
   `cubes` (each `{serial, name, address, configured}`), and `error`
   where the last run ended by itself or the call met one.
@@ -3220,8 +3236,9 @@ The add-on's `LinkService` is exported, has no intent filter
 and is bound by its component name;
 its interface is `IMassimoServer` (`protocol`, `status`, `setMode`, `setLan`,
 `setBoot`, `attach`, `detach`, `foreground`, and, for the server's users,
-`createOwner`, `setPassword` and `users`, each answering JSON text)
-and the listener `IMassimoServerListener` (`onStatus`, one way).
+`createOwner`, `setPassword` and `users`, and `setMaintenance`,
+each answering JSON text) and the listener `IMassimoServerListener` (`onStatus`,
+one way).
 Because any app can bind an exported service, both sides check the other:
 
 - **The add-on, in every call:**
@@ -3246,6 +3263,10 @@ Because any app can bind an exported service, both sides check the other:
   one that speaks a higher one asks for the app's update (`update_app`),
   and nothing else is called.
   A key added to the status does not raise it.
+  Nor does `setMaintenance`, the last method of the interface:
+  an add-on that has it says `maintenance` in its status,
+  and the app offers the switch only there,
+  so that an add-on from before offers none (AP IncidentTools v1.2, P11).
 
 The status the page gets is the add-on's with `addon`
 (`ok`, `absent`, `untrusted`, `update_addon`, `update_app`, `unreachable`);
@@ -3455,6 +3476,17 @@ and can do nothing more. No extra changes a setting.
   The add-on notes that there is an owner in an empty file `owner`
   in the core's data directory, so that a status asks nothing of the library;
   a `Start` that finds no user takes the note away.
+- **The maintenance mode** is switched on the app's card (AP IncidentTools v1.2,
+  Block 12, D27-A), since a phone has no command line:
+  `core.setMaintenance`, shown where the server has an owner.
+  While it is on nobody is let in, the Cube proxies are closed,
+  and the server's own page says that the mode ends in the app's App settings,
+  with no field for a key, since there is none.
+  The server's page cannot switch it (`maintenance_not_here`),
+  and the call is the connect page's alone.
+  The add-on notes it in an empty file `maintenance` beside `owner`,
+  anew at each switch and at each start of the server,
+  and its status says it as `maintenance`.
 - A forgotten password is set in the app (D206-C, `core.setPassword`),
   and the user's second factor turned off there where asked:
   there is no mail and no other way on a phone.
@@ -3619,6 +3651,9 @@ of `lan`, of the app's being in front or of the service.
   with **Forgot the password** (D206-C);
   the app asks for no screen lock first.
   The card says so.
+  The same holds for the maintenance mode:
+  whoever holds the phone unlocked can switch it on, which shuts everybody out,
+  and off, which lets them in again.
 - **No kept login at the phone's own address.**
   The phone's own server is `http://127.0.0.1:8099/`, plain HTTP,
   and `Origins.keyAllowed` refuses the long-lived key to every plain address

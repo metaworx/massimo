@@ -94,6 +94,12 @@ class FakeAddon : IMassimoServer {
         return writes
     }
 
+    override fun setMaintenance(on: Boolean): String {
+        heard("setMaintenance $on")
+        says = JSONObject(says).put(ServerLink.MAINTENANCE, on).toString()
+        return JSONObject().put(ServerLink.MAINTENANCE_ON, on).toString()
+    }
+
     override fun attach(listener: IMassimoServerListener?) {
         heard("attach")
         this.listener = listener
