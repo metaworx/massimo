@@ -1868,6 +1868,7 @@ Every room has a tile:
   A temperature set this way keeps the room's mode:
   a room in Auto stays in Auto,
   holding it until the next switch point of its week programme,
+  at the latest midnight,
   and the result line says "until the next switch point";
   any other room gets it in Manual,
   which ends a holiday.
@@ -1972,8 +1973,12 @@ Every room has a tile:
     held until the next switch point of the room's week programme,
     read as MORE opens, every minute while it stays open
     and right after that time.
+    Midnight always counts as a switch point,
+    also where the temperature does not change there,
+    so a programme that holds one temperature all week names midnight;
+    within a day only a change of temperature counts.
     It says "Until the next switch point (then Auto)" where that is not known,
-    as for a programme that never changes its temperature.
+    as where the Cube's time is unknown.
     A press reads the switch point once more,
     and where the entry would then name another time,
     it follows and nothing is sent.
