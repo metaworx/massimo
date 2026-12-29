@@ -4130,16 +4130,24 @@ class AlertsStub:
     line (its event as GET /api/v1/log lists it) as the test gives them.
     A GET without seen=true leaves out the alerts seen and says seen of
     none; without lines=true no alert has its line; level is the worst
-    of those listed. A settle of an alert with settle takes it out of
-    alerts and answers {"ok": true}; one without settle answers 409, an
+    of all of them. With limit, a page holds that many, those before the
+    request's before, and says more and next_before where others follow;
+    with pending set to True the answer is the server's while it works the
+    alerts out, none and pending (AP AlertsStored, D4-A, D7-A); with
+    unread set to True the first page lists none and says that older ones
+    follow, as where the server read as far as it does without finding one.
+    An alert with a flag, a device's, is on the first page alone, beside
+    the limit, in its place by the id. A settle of an alert with settle
+    takes it out of alerts and answers {"ok": true}; one without settle answers 409, an
     id not listed 404, each with its code, its params and the server's
     English error, as the server refuses them (errcodes_cubes.go).
     The test changes alerts as it goes, and the page shows it at its
     next read (MassimoParts.log.loadAlerts(), the poll). asked keeps the
     GETs' URLs, settled the ids settled; off() takes the route away."""
 
-    def __init__(self, page, alerts):
-        self.page, self.alerts = page, alerts
+    def __init__(self, page, alerts, limit=None):
+        self.page, self.alerts, self.limit = page, alerts, limit
+        self.pending = self.unread = False
         self.asked = []
         self.settled = []
         self.routed = safe_route(page, LOG_ALERTS, self.answer)
@@ -4157,10 +4165,14 @@ class AlertsStub:
         self.asked.append(req.url)
         q = parse_qs(url.query, keep_blank_values=True)
         with_seen, with_lines = _query_flag(q, "seen"), _query_flag(q, "lines")
+        if self.pending:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"level": "", "alerts": [], "pending": True}))
+            return
+        before = int(q.get("before", ["0"])[0])
         out = []
         for a in self.alerts:
             seen = bool(a.get("seen"))
-            if seen and not with_seen:
+            if seen and not with_seen or before and (a["id"] >= before or a.get("flag")):
                 continue
             entry = {k: v for k, v in a.items() if k not in ("seen", "line")}
             if with_seen:
@@ -4168,8 +4180,14 @@ class AlertsStub:
             if with_lines and "line" in a:
                 entry["line"] = a["line"]
             out.append(entry)
-        level = "error" if any(a["level"] == "error" for a in out) else ("warn" if out else "")
-        route.fulfill(status=200, content_type="application/json", body=json.dumps({"level": level, "alerts": out}))
+        level = "error" if any(a["level"] == "error" for a in self.alerts) else ("warn" if self.alerts else "")
+        lines, flags = [a for a in out if not a.get("flag")], [a for a in out if a.get("flag")]
+        body = {"level": level, "alerts": sorted(lines[:self.limit] + flags, key=lambda a: -a["id"])}
+        if self.unread and not before:
+            body.update(alerts=[], more=True, next_before=max(a["id"] for a in self.alerts) + 1)
+        elif self.limit and len(lines) > self.limit:
+            body.update(more=True, next_before=lines[self.limit - 1]["id"])
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
     def _settle(self, route, id):
         a = next((x for x in self.alerts if x["id"] == id), None)
@@ -5475,6 +5493,23 @@ def config_tab(tile, tab):
     form = tile.locator(".config-body form").first
     form.wait_for(state="visible")
     return form
+
+
+def tell_next(page, reads, rid):
+    """The room's next switch point and the Cube's clock as the programme's
+    read tells them from now on, a list [next_switch, cube_now] that the
+    test sets: next_switch "" for none, the Cube's clock at first noon of
+    the browser's today."""
+    told = ["", page.evaluate("localDateTimeValue(new Date()).slice(0, 10)") + " 12:00:00"]
+
+    def with_next(body):
+        body.pop("next_switch", None)
+        if told[0]:
+            body["next_switch"] = told[0]
+        body["cube_now"] = told[1]
+        return body
+    reads.change("**/rooms/%d/program" % rid, with_next)
+    return told
 
 
 def first_thermostat_room(page):

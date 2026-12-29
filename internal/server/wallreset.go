@@ -84,5 +84,5 @@ func (rt *runtime) wallReset(dv view.Device, at time.Time) *event {
 // it was named, has none: a person's settle settles it (D16-A).
 func wallAgreed(alert, later *event) bool {
 	room := summaryText(alert, "room")
-	return room != "" && summaryText(later, "outcome") == "agree" && summaryText(later, "room") == room
+	return room != "" && summaryText(later, "room") == room
 }

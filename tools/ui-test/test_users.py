@@ -2170,7 +2170,7 @@ def test_a_factor_reset_leaves_the_list_though_the_read_fails(page, case, watch,
     refused (503): the entry is as the list would give it, without the
     factor and with the end of the code just shown, never the code, so that
     ⋯ offers no second reset and Prepare 2FA… asks before it replaces that
-    code. The test makes the user."""
+    code; the focus is on ⋯ once the code is kept. The test makes the user."""
     name = f"unreset-{case.width}-{case.lang}"
     factor_user(name)
     words = "the users are not to be read now"
@@ -2188,12 +2188,19 @@ def test_a_factor_reset_leaves_the_list_though_the_read_fails(page, case, watch,
         assert wait_until(page, "!document.querySelector(\".user-panel[data-name='%s'] .reset-second\")" % name, 5), \
             "no second reset offered"
         assert [name, False] in drawn_from(page, "second_factor"), "the entry without the factor"
+        assert_focus_on_dots(page, name)
         assert_code_in_the_entry(page, name)
         assert_replacing_asked(page, panel, name)
     finally:
         page.unroute(path)
         after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
+
+
+def assert_focus_on_dots(page, name):
+    """The focus is on ⋯ of the user name's panel."""
+    assert has_focus(page, f".user-panel[data-name='{name}'] > summary > details.dots > summary", 5), \
+        f"the focus on ⋯: {page.evaluate('document.activeElement && document.activeElement.outerHTML.slice(0, 120)')}"
 
 
 def assert_code_in_the_entry(page, name):
@@ -2961,7 +2968,8 @@ def test_one_time_codes(new_context, case, watch, guard, after_pages):
 def test_reset_second_factor(new_context, case, watch, guard, after_pages):
     """A user with a second factor has a badge in Users, and who manages
     it Reset 2FA…, which asks first, saying the user's sessions
-    end: Cancel leaves it, and Yes takes it away, badge and button with it. A
+    end: Cancel leaves it, and Yes takes it away, badge and button with it,
+    the focus on ⋯ once the new code's dialog is closed. A
     page signed in with an API key shows the badge and no button, since the
     server resets for a session alone."""
     name, boss = f"sfreset-{case.width}-{case.lang}", f"sfboss-{case.width}-{case.lang}"
@@ -3007,9 +3015,11 @@ def test_reset_second_factor(new_context, case, watch, guard, after_pages):
         assert page.locator(".new-code-text").inner_text() == says, "whose code it is"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the code"
         given = code.inner_text()
+        assert page.evaluate("!!document.activeElement.closest('.unlock-ask')"), "the focus in the code's dialog while it is open"
         page.locator(".new-code-kept").click()
         badge.wait_for(state="detached")
         assert not reset.count(), "no button without a factor"
+        assert_focus_on_dots(page, name)
         assert not [k for k in api_call("GET", f"api/v1/users/{name}/tokens") if k["label"] == "ui-test-wall-panel"], "the key removed"
         step = api_call("POST", "api/v1/login", {"user": name, "password": FACTOR_PASSWORD})
         assert step["second"] == "setup_code", "the password alone no longer signs in"

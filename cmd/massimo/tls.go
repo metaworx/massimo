@@ -55,6 +55,14 @@ func tlsCommand(args []string, w io.Writer) error {
 	}
 	switch args[0] {
 	case "show":
+		fs := flag.NewFlagSet("tls show", flag.ContinueOnError)
+		fs.Usage = usage
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if err := noLeftover(fs); err != nil {
+			return err
+		}
 		printTLS(w) // what massimo config prints of it
 	case "self-signed":
 		return tlsSelfSigned(args[1:], w, usage)
@@ -179,6 +187,9 @@ func tlsSelfSigned(args []string, w io.Writer, usage func()) error {
 	names := fs2.String("names", "", "names and addresses the certificate holds besides the box's own and those of the settings, comma-separated, kept for later issues in the place of those given before (-names \"\" takes them out; without -names they stay); what the box's CA may not sign goes into "+localNamesVar+" first")
 	fs2.Usage = usage
 	if err := fs2.Parse(args); err != nil {
+		return err
+	}
+	if err := noLeftover(fs2); err != nil {
 		return err
 	}
 	// Names given on the command line are asked for and kept; those of the

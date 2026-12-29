@@ -98,8 +98,8 @@ var logSources = []string{"device", "cube", "system", "config", "queue", "server
 type logQuery struct {
 	// after is the cursor of a page forward, with forward: the first
 	// limit events whose id is above it, oldest first; 0 is the start.
-	// Without forward, in storedLog alone, it bounds the walk from the
-	// newest: the newest limit events whose id is above it (settlingLines).
+	// Without forward, in storedRows alone, it bounds the walk from the
+	// newest: the newest limit events whose id is above it (openPage).
 	after    int64
 	forward  bool
 	beforeID int64
@@ -118,8 +118,6 @@ type logQuery struct {
 	setpoints, noProgram bool
 	room                 string // a room's uid
 	audit                bool   // the rows of the audit visibility too: the caller holds audit
-	minLevel             int
-	limit                int
 	// windows, where not nil, hold the page to the rows of a room within a
 	// window (store.EventQuery.Windows): a scoped principal's log (AP
 	// Apartments v1.5, Block 12).
@@ -127,6 +125,11 @@ type logQuery struct {
 	// setpointUsers are the users whose setpoint changes command= finds in a
 	// page of windows.
 	setpointUsers []int64
+	open          bool // the store's alone: the warnings and errors nothing has settled
+	// auditKinds, without audit, are kinds whose audit rows are read too.
+	auditKinds []string
+	minLevel   int
+	limit      int
 }
 
 // parseLogQuery reads after (an event's id, 0 for the start: the page
@@ -436,7 +439,7 @@ func (s *Server) ownLog(ctx context.Context, p *principal, lq logQuery, names na
 	if st == nil {
 		return []event{}, nil
 	}
-	own, err := s.scopedAlerts(ctx, st, p)
+	own, err := s.scopedAlerts(ctx, st, p, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -583,6 +586,19 @@ func (s *Server) logUser(ctx context.Context, lq *logQuery) error {
 // cubes: the server's events have no room, and another Cube's room none
 // here.
 func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64]string, lq logQuery) ([]event, error) {
+	rows, err := s.storedRows(ctx, st, cubes, lq)
+	if err != nil {
+		return nil, err
+	}
+	if !lq.forward {
+		slices.Reverse(rows)
+	}
+	return s.eventsOf(ctx, st, cubes, rows), nil
+}
+
+// storedRows are the rows of storedLog as the store gives them, a page
+// back newest first.
+func (s *Server) storedRows(ctx context.Context, st *store.Store, cubes map[int64]string, lq logQuery) ([]store.Event, error) {
 	if err := st.FlushEvents(ctx); err != nil {
 		s.log.Warn("api: the log's pending events not written", "error", err)
 	}
@@ -605,16 +621,19 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 	ids := slices.Sorted(maps.Keys(cubes))
 	rows, err := st.Events(ctx, store.EventQuery{CubeIDs: ids, Server: roomID == 0, AfterID: lq.after, Forward: lq.forward, BeforeID: lq.beforeID,
 		Before: lq.before, Since: lq.since, Kind: lq.kind, Source: lq.source, Device: lq.device, Serial: lq.serial, UserID: lq.userID,
-		CommandID: lq.command, RoomID: roomID, Setpoints: lq.setpoints, NoProgram: lq.noProgram, MinLevel: &minLevel, Audit: lq.audit, Windows: lq.windows, SetpointUsers: lq.setpointUsers, Limit: lq.limit})
+		CommandID: lq.command, RoomID: roomID, Setpoints: lq.setpoints, NoProgram: lq.noProgram, MinLevel: &minLevel, Audit: lq.audit, AuditKinds: lq.auditKinds, Open: lq.open, Windows: lq.windows, SetpointUsers: lq.setpointUsers, Limit: lq.limit})
 	if errors.Is(err, store.ErrBeyondNewest) {
 		return nil, afterBeyond(lq.after)
 	}
 	if err != nil {
 		return nil, fail(http.StatusInternalServerError, "%v", err)
 	}
-	if !lq.forward {
-		slices.Reverse(rows)
-	}
+	return rows, nil
+}
+
+// eventsOf are the events of rows, in their order, as GET …/log lists
+// them; a row that does not decode is left out.
+func (s *Server) eventsOf(ctx context.Context, st *store.Store, cubes map[int64]string, rows []store.Event) []event {
 	n := st.Namer()
 	ls := labelsOf(ctx)
 	out := make([]event, 0, len(rows))
@@ -626,7 +645,8 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 		}
 		ev.ID, ev.Source, ev.Level, ev.By, ev.EffectiveUser, ev.RealUser = rows[i].ID, rows[i].Source, store.LevelName(rows[i].Level), nil, nil, nil
 		ev.Command, ev.SetBy = rows[i].CommandID, rows[i].SetBy
-		ev.moved = lq.windows != nil && rows[i].ReadRoomID != rows[i].RoomID
+		// only a page of windows gives the room a row is read by
+		ev.moved = rows[i].ReadRoomID != 0 && rows[i].ReadRoomID != rows[i].RoomID
 		if ev.Serial == "" {
 			ev.Serial = rows[i].Serial
 		}
@@ -648,12 +668,12 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 		}
 		out = append(out, ev)
 	}
-	return out, nil
+	return out
 }
 
 // noLines is a page of the store's log that can hold no line: empty, but
 // 409 for a cursor beyond the newest line, as any page's (afterBeyond).
-func noLines(ctx context.Context, st *store.Store, lq logQuery) ([]event, error) {
+func noLines(ctx context.Context, st *store.Store, lq logQuery) ([]store.Event, error) {
 	if lq.forward {
 		newest, err := st.NewestEventID(ctx)
 		if err != nil {
@@ -663,7 +683,7 @@ func noLines(ctx context.Context, st *store.Store, lq logQuery) ([]event, error)
 			return nil, afterBeyond(lq.after)
 		}
 	}
-	return []event{}, nil
+	return nil, nil
 }
 
 // filterEvents is a page of the ring, its events in id order, oldest

@@ -1244,6 +1244,40 @@ func TestSetByNoLinkedDevice(t *testing.T) {
 		r.rt.asked.forget(nobodyRT)
 		isDevice(t, stateOf(t, r, "", nobodyRT, "", 21))
 	})
+	// A move by the metadata alone: the fake's C lines keep the old room,
+	// since no link command goes to a device, so that reading them again
+	// cannot change it.
+	for name, moved := range map[string]cube.RFAddress{
+		"partner moved away by the metadata": linkedRT,
+		"moved away by the metadata":         linkedWT,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, clock := linkedRig(t, switching())
+			isUnsent(t, stateOf(t, r, "", linkedRT, "", 21), setByProgram)
+			md := planCopy(r.rt.client.Snapshot())
+			for i := range md.Devices {
+				if md.Devices[i].RFAddress == moved {
+					md.Devices[i].RoomID = 2
+				}
+			}
+			if err := r.s.writeMetadata(t.Context(), r.rt, md); err != nil {
+				t.Fatal(err)
+			}
+			r.rt.pumpSync(t)
+			split := func() {
+				t.Helper()
+				c := r.rt.client.Snapshot().Config(moved)
+				if room := r.rt.deviceRoom(moved.String()); room != 2 || c == nil || c.RoomID != 1 {
+					t.Fatalf("%s: metadata room %d, C line %+v, want rooms 2 and 1", moved, room, c)
+				}
+			}
+			split()
+			clock.Add(time.Second)
+			isDevice(t, stateOf(t, r, "", linkedWT, "", 21))
+			split()
+		})
+	}
 	t.Run("asked for at the partner", func(t *testing.T) {
 		t.Parallel()
 		r, _ := linkedRig(t, switching())

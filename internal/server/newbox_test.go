@@ -104,7 +104,8 @@ func TestNewBoxFromBackup(t *testing.T) {
 	var restarts atomic.Int32
 	o.Restart = RestartOptions{By: "systemd", Restart: func() error { restarts.Add(1); return nil }}
 	st := o.Store
-	r := startServer(t, withOptions(o))
+	var gate testkit.Gate
+	r := startServer(t, withOptions(o), beforeRun(func(s *Server) { s.beforeBackfill = gate.Pass }))
 	post := func(path string, body []byte, want int) map[string]any {
 		t.Helper()
 		code, text := lanCall(t, r.ts.URL, "POST", path, "", body)
@@ -150,8 +151,14 @@ func TestNewBoxFromBackup(t *testing.T) {
 
 	// The units' streams of the open box end at the restore.
 	units := openEventStream(t, r.ts, unitStreamPath, "", nil)
+	release := restoreHeld(t, r, &gate)
 	v := post("/api/v1/setup/backup/restore", key, 200)
 	testkit.Eventually(t, "the end of the units' stream", units.Ended)
+	if st.AlertsSettled() {
+		t.Error("the alerts are settled with the backfill held")
+	}
+	release()
+	testkit.Eventually(t, "the backfill of the restored log through", st.AlertsSettled)
 	restart = v["restart"].(map[string]any)
 	if restart["started"] != true || restart["by"] != "systemd" || restarts.Load() != 1 || v["before_backup"] != nil || len(v["scopes"].([]any)) != 7 {
 		t.Fatalf("restore %v", v)

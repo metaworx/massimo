@@ -271,9 +271,7 @@ setWebHost({
     location.assign(url);
     return true;
   },
-  forgetStep: () => {
-    takeStep();
-  },
+  forgetStep: () => forgetStep(), // login.js
 });
 register("language", languageChanged);
 register("icons", iconsChanged);

@@ -29,7 +29,7 @@ import { logState } from "./state";
 import { completeEntries, foldSetpoints, readSetpoints, setpointRow, setpointSource, setpointText, setpointUntil } from "../shared/setpoints";
 import { leaveSetpoints } from "./setpointsStore";
 import {
-  apartmentEvent, apartmentResumed, appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logApartmentChosen, logCubeChanged, logCubesPolled, logLineMatches, logLoadCubeRooms, logLoadUsers, logOfChoices,
+  apartmentEvent, apartmentResumed, appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logApartmentChosen, logApartmentGone, logCubeChanged, logCubesPolled, logLineMatches, logLoadCubeRooms, logLoadUsers, logOfChoices,
   logPollSet, logWhoChanged, pollLog, pruneLogRange, renderLog,
 } from "./store";
 
@@ -111,6 +111,12 @@ const log = register("log", {
   cubeRooms: logLoadCubeRooms,
   cubeChanged: logCubeChanged,
   apartmentChosen: logApartmentChosen,
+  /** apartmentGone forgets the lines and the open alerts read, as a user limited to apartments has lost one (app.js forgetLost), and reads them anew. */
+  apartmentGone(): void {
+    forgetLogAlerts(); // an answer that the alerts are being worked out would keep those read before
+    logApartmentGone();
+    void loadLogAlerts();
+  },
   selects: fillLogSelects,
   choicesChanged: logChoicesChanged,
   loadAlerts: loadLogAlerts,

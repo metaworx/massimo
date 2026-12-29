@@ -611,10 +611,10 @@ func mismatchOf(ev *event) view.Mismatch {
 	return m
 }
 
-// sameMismatch: a later mismatch event that says the same finding
-// agrees again.
+// sameMismatch: a later mismatch event, a cleared one, of the same
+// finding.
 func sameMismatch(alert, later *event) bool {
-	return summaryText(later, "state") == "cleared" && mismatchOf(later).Key() == mismatchOf(alert).Key()
+	return mismatchOf(later).Key() == mismatchOf(alert).Key()
 }
 
 // seedMismatches takes, once, the findings the Cube's log holds

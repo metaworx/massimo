@@ -9,6 +9,8 @@ session is the operator's: the suite's token is the settings file's key,
 which the mode lets in from the box."""
 import contextlib
 
+import pytest
+
 from conftest import URL, api_call
 from helpers import (OPERATOR_PASSWORD, answer_ask, apartment_with_rooms, assert_login_card_centred, axe_results, choose_apartment, hold, key_of,
                      maintenance, own_page, remove_role, remove_user, scaled_ms, sent_requests, settled, show_view, sign_in, unhold, wait_held,
@@ -365,3 +367,85 @@ def test_a_confirm_code_not_sent_yet_goes_with_the_new_load(new_context, case, w
     again, n = settled(page, lambda: len(sent()), lambda n: n > 0, CARD_SECONDS)
     assert again, "the confirm code is sent by the new load"
     assert page.evaluate("location.hash") == "", "the address holds no fragment"
+
+
+def test_a_reload_refused_leaves_no_code_in_the_address(new_context, case, watch, guard):
+    """Where the person refuses the reload at the mode's end, the browser
+    asking about unsaved changes, the invitation goes out of the address
+    again and stays held in memory."""
+    page = own_page(new_context, guard, watch, token=False)
+    page.goto(URL + INVITE)
+    filled(page)
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+    with mode_on():
+        page.locator("#login-code-form [type=submit]").click()
+        card_shown(page)
+        page.locator("#maintenance-key").click()  # a person's act: the browser asks then
+        page.evaluate("() => { window.addEventListener('beforeunload', (e) => e.preventDefault()); }")
+    ok, seen = settled(page, lambda: (list(asked), page.evaluate("location.hash")), lambda got: got == (["beforeunload"], ""), CARD_SECONDS)
+    assert ok, f"asked, and the address stripped again: {seen}"
+    assert page.evaluate("!!(invited || carried.invited)"), "held in memory"
+    assert "ABCD" not in page.evaluate("JSON.stringify([location.href, localStorage, sessionStorage, history.state])")
+
+
+def test_a_reload_answered_late_still_has_the_invitation(new_context, case, watch, guard):
+    """A new document that comes later than the address is stripped again
+    still opens with the link's invitation."""
+    page = own_page(new_context, guard, watch, token=False)
+    page.goto(URL + INVITE)
+    filled(page)
+    held, sent = [], []
+    # the address is watched by its events: a page whose next document is on
+    # its way answers no look into it
+    try:
+        with page.expect_event("framenavigated", lambda f: "#" not in f.url, timeout=scaled_ms(CARD_SECONDS)):
+            with mode_on():
+                page.locator("#login-code-form [type=submit]").click()
+                card_shown(page)
+                hold(page, URL, "GET", held, sent)
+        assert len(held) == 1, "stripped while the reload's document is on its way"
+        held.pop(0).continue_()
+    finally:
+        unhold(page, URL, held)
+    filled(page)
+
+
+@pytest.mark.parametrize("reload", ["late", "refused"])
+def test_a_step_at_a_reload_that_is_late_or_refused(new_context, case, watch, guard, reload):
+    """A way back with an account to confirm, met by the mode: a new document
+    that comes late still finds the step's id, and a page whose reload is
+    refused leaves none in the tab's storage."""
+    page = own_page(new_context, guard, watch, token=False)
+    page.goto(URL)
+    page.locator("#login-form").wait_for(timeout=scaled_ms(CARD_SECONDS))
+    page.evaluate("sessionStorage.setItem('massimo-invite-step', 'a-step-of-the-test')")
+    seen = sent_requests(page, "POST", "**/api/v1/**")
+    sent = lambda: [r for r in seen if '"confirm":"a-code-of-the-test"' in (r.post_data or "")]
+    kept = "sessionStorage.getItem('massimo-invite-step')"
+    held, asked = [], []
+    try:
+        with mode_on():
+            page.goto("about:blank")
+            page.goto(URL + "#invite-back=a-code-of-the-test")
+            card_shown(page)
+            if reload == "late":
+                hold(page, URL, "GET", held, [])
+                # listens from here (the page loaded already strips no more); left once the mode is off, the new document held
+                stripped = page.expect_event("framenavigated", lambda f: "#" not in f.url, timeout=scaled_ms(CARD_SECONDS))
+                stripped.__enter__()
+            else:
+                page.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+                page.locator("#maintenance-key").click()  # a person's act: the browser asks then
+                page.evaluate("() => { window.addEventListener('beforeunload', (e) => e.preventDefault()); }")
+        if reload == "late":
+            stripped.__exit__(None, None, None)
+            assert len(held) == 1 and not sent(), "the new document is on its way"
+            held.pop(0).continue_()
+            ok, n = settled(page, lambda: len(sent()), lambda n: n > 0, CARD_SECONDS)
+            assert ok, "the confirm code is sent with the step"
+        else:
+            ok, got = settled(page, lambda: (list(asked), page.evaluate("location.hash"), page.evaluate(kept)), lambda got: got == (["beforeunload"], "", None), CARD_SECONDS)
+            assert ok, f"asked, and nothing left: {got}"
+    finally:
+        unhold(page, URL, held)

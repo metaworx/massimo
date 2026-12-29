@@ -254,6 +254,7 @@ document.addEventListener("DOMContentLoaded", () => $("boot-retry").addEventList
 function takeMe(me) {
   if (me && typeof me === "object" && me !== state.me && readWith.get(me) !== (state.token || "")) return false;
   meToken = state.token || "";
+  if (me && me !== state.me) refusedView = null; // app.js: read anew, not the one kept through a failed read
   state.me = me;
   if (state.me && state.me.mode === "none") sawOpen = true;
   applyCaps();
@@ -459,6 +460,13 @@ function takeInvited() {
 // from a provider and has signed nobody in with yet, in memory alone.
 let carried = {};
 
+// forgetStep forgets the pending step, in the tab's storage (boot.js) and as
+// a way back the card took: the step is signed in, left or gone.
+function forgetStep() {
+  takeStep(); // boot.js
+  if (carried.back) carried.back = null;
+}
+
 // keepForReload puts an invitation or a way back from a provider that the
 // page holds in memory alone back where the next load reads it, right before
 // the page loads anew at the end of the maintenance mode: the link's fragment
@@ -466,6 +474,8 @@ let carried = {};
 // strips at once (boot.js readInvite); of a way back the step's id where this
 // tab keeps it across a load (keepStep), with the address's word, unless its
 // confirm code has been sent already. Nothing held: the address is left.
+// Answers what takes both back, for a page that lives on (app.js), null for
+// nothing done; what is held in memory stays.
 function keepForReload() {
   const inv = invited || carried.invited;
   const back = providerBack || carried.back;
@@ -476,7 +486,21 @@ function keepForReload() {
     if (back.confirm) fragment = "invite-back=" + back.confirm;
     else if (back.error) fragment = "invite-back-error=" + back.error;
   }
+  const was = location.href;
   if (fragment) history.replaceState(history.state, "", location.pathname + location.search + "#" + fragment);
+  const stored = !inv && back && back.pending;
+  // a new page that comes late reads the id after it was taken back below: kept once more as this one goes, while it is still held
+  if (stored) {
+    window.addEventListener("pagehide", () => {
+      const held = providerBack || carried.back;
+      if (held && held.pending === back.pending) keepStep(back.pending);
+    }, { once: true });
+  }
+  if (!fragment && !stored) return null;
+  return () => {
+    if (fragment) history.replaceState(history.state, "", was);
+    if (stored) takeStep();
+  };
 }
 
 // invitationArrived acts on a link opened on a page that runs already (boot.js

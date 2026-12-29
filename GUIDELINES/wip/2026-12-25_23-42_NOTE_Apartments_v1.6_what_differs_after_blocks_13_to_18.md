@@ -35,6 +35,9 @@ D73-A and D74-A on 2026-12-26.
   A development store that ran our old 0300 to 0305 does not open any more
   ("table devices already exists"), and a downgrade does not help:
   it is made anew, or replaced by a copy from before them. No release had them.
+  The same holds for a store this branch made before main's `0303_log_settled`,
+  though it opens: the store skips every number below the one the file is at,
+  so that the columns of 0303 are missing and no line of the log can be written.
 - **A restore can limit a user** (Block 13):
   one whose role was a guest role before the restore, or in the backup, and is none after it,
   comes back with `users.scoped` set, owners excepted (as D56-A).
@@ -56,8 +59,33 @@ D73-A and D74-A on 2026-12-26.
   a write through the API leaves a `change` line, and `command` lines that name no device,
   a proxy's leaves `command` lines that name one.
   Another user's `command` and `unconfirmed` lines in a shared room carry a command id. No line says who.
-- **The short list of changes in a room's ⋯ is not there for a scoped user** (item 2):
-  it stands on AP SetpointHistory Block 7, which is not in main yet.
+- **The short list "Setpoint changes" stands in an apartment's view too** (item 2),
+  in the ⋯ of a room, an RT and a WT, read from the apartment's log,
+  for every role that reads it.
+- **`partner` of a `linked` change is told only for a device of the line's own room,**
+  as the server knows it when the line is read. Main no longer writes another room's device,
+  but lines from before that and a device that moved later can still name one.
+- **A Cube's accepted factory reset ends its rooms and devices in the store.**
+  Where the Cube lists them again all the same, they come back in no apartment,
+  and an owner puts them back: a guest never reads a new tenant's room by an old number.
+- **The maintenance mode covers apartments, guests and open invitations.**
+  `massimo maintenance on` makes no key for a user limited to apartments.
+  An open invitation, or a provider's step, outlives the mode with the page's own reload,
+  but not the sign-in with the maintenance key.
+- **A guest's alerts come from the open rows of AP AlertsStored,**
+  each read filtered by its rooms and stays in the store: the list, its level and its next page
+  speak of its own alerts alone.
+  Of the failed sign-ins the newest 1000 open ones of all names are read,
+  so that a flood on other names can hide an older one of its own.
+  The rooms of a Cube that is not served list no alerts, as for an owner.
+- **An alert of a device's flag goes with the device:**
+  a guest no longer reads it once the device is in another apartment's room.
+- **The shared-LAN and the time zone alert settle once their cause is gone, recorded or not:**
+  a restore can bring an open line back without the box's record of it.
+- **The panel for all rooms offers "until the next switch" in an apartment's view too,**
+  by the programme of each of the apartment's rooms, for a guest with `setpoint` as well.
+- `user added -since` lists `apartment.update`, `apartment.room_add`,
+  `apartment.stay_add` and `apartment.stay_update` too: each can widen what a user reaches.
 - **A settings run stops where its starter is limited to apartments meanwhile,**
   as where it loses the right to configure.
 - The lines of a settings run are not in a scoped log (AP HouseSettings Block 10: a resident sees its rooms' progress).

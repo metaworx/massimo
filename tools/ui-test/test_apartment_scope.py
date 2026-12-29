@@ -28,8 +28,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import CUBE, URL, api_call, api_open
-from helpers import (own_page, data_path, make_apartment, own_id, remove_user, answered, apartment_item, apartment_tile, choose_apartment, open_main_menu,
-                     page_text, pause_clock, safe_route, wait_toast, close_toasts, sent_requests, settled, show_view, sign_in, sign_out, wait_until)
+from helpers import (own_page, data_path, make_apartment, own_id, remove_user, answered, apartment_item, apartment_tile, choose_apartment, choose_dots, frames, open_main_menu,
+                     page_text, pause_clock, safe_route, wait_toast, close_toasts, sent_requests, settled, show_view, sign_in, sign_out, stub_me, remove_role, hold, unhold, wait_held, wait_until,
+                     apartment_with_rooms, DIALOG_OPEN, LEAVING_DIALOG)
 
 JSON = "application/json"
 GUEST_PASSWORD = "quiet-harbour-attempt"
@@ -84,7 +85,7 @@ class Set:
     """What a test sets up: apartments (each with a room of the set's Cube
     but the last), a guest and its stays."""
 
-    def __init__(self, case, after_pages, count=2):
+    def __init__(self, case, after_pages, count=2, role="guest"):
         rooms = [r for r in api_call("GET", f"api/v1/cubes/{CUBE}/rooms") or [] if r.get("room_uid")]
         assert len(rooms) >= count, f"the set's Cube has {count} rooms the server knows"
         self.rooms, self.apartments, self.stays = rooms, [], []
@@ -93,7 +94,7 @@ class Set:
             api_call("PUT", f"api/v1/apartments/{key}/rooms/{rooms[i]['room_uid']}")
             self.apartments.append((key, uid))
         self.name = "gst-" + own_id()[:12]
-        api_call("POST", "api/v1/users", {"name": self.name, "role": "guest", "password": GUEST_PASSWORD})
+        api_call("POST", "api/v1/users", {"name": self.name, "role": role, "password": GUEST_PASSWORD})
         after_pages(lambda: ([s.remove() for s in self.stays], remove_user(self.name)))
 
     def stay(self, i, starts=LONG_AGO, ends=None):
@@ -716,3 +717,523 @@ def test_the_setpoint_view_ends_with_the_guests_stay(new_context, guard, watch, 
     page.evaluate("() => { rereadScope(); }")
     assert wait_until(page, f"!state.apt && {count} === 0 && !location.hash.includes('setpoints')", 15), \
         "the view ended: " + page.evaluate("location.hash + ' ' + (document.querySelector('#sp-lines')?.innerText || '')")
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_a_guests_setpoint_changes_in_a_menu(page, new_context, guard, watch, case, after_pages):
+    """A guest's menu ⋯ lists the setpoint changes of its room: its own by its
+    name, the owner's as "Someone else", nothing of a room from before the
+    apartment took it in, and no log of a Cube is asked for. The box goes
+    with the stay, and nothing is read after it."""
+    s = Set(case, after_pages, 1)
+    room = s.rooms[0]
+    late = next(r for r in s.rooms[1:] if any(d["type"] in ("radiator_thermostat", "wall_thermostat") for d in r["devices"]))
+    shift = (case.width < 500) + 2 * (case.lang == "de")  # new ones for each case: the cases share the server
+
+    def put(r, temp):
+        api_call("PUT", f"api/v1/cubes/{CUBE}/rooms/{r['id']}/setpoint", {"temp": temp, "mode": "manual"})
+
+    def logged(r, temp):
+        def read():
+            api_call("POST", f"api/v1/cubes/{CUBE}/refresh")
+            return [e for e in api_call("GET", f"api/v1/cubes/{CUBE}/log?setpoints=all&limit=50&room={r['room_uid']}") or []
+                    if (e.get("changes") or {}).get("setpoint", {}).get("to") == temp]
+
+        ok, seen = settled(page, read, bool, 30)
+        assert ok, f"the change to {temp} is logged: {seen}"
+
+    put(late, 20.5 + shift)
+    logged(late, 20.5 + shift)
+    api_call("PUT", f"api/v1/apartments/{s.apartments[0][0]}/rooms/{late['room_uid']}")
+    stay = s.stay(0)
+    put(room, 12.5 + shift)
+    logged(room, 12.5 + shift)
+    token = guest_session(s.name)
+    req = urllib.request.Request(URL.rstrip("/") + f"/api/v1/apartments/{s.apartments[0][0]}/rooms/{room['room_uid']}/setpoint", method="PUT",
+                                 headers={"Content-Type": JSON, "Authorization": "Bearer " + token},
+                                 data=json.dumps({"temp": 23.5 + shift, "mode": "manual"}).encode())
+    with api_open(req, 20) as resp:
+        assert resp.status == 200, "the guest's own change"
+    logged(room, 23.5 + shift)
+    page = s.page(new_context, guard, watch)
+    assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.roomsOf === 'apt:' + state.apt.uid", 15), "in its apartment"
+    loaded = ".sp-box:not(.hidden) .sp-list[aria-busy=false]"
+
+    def open_list(r):
+        choose_dots(apartment_tile(page, r["room_uid"]).locator(".tile-head"), ".menu-setpoints")
+        assert wait_until(page, "!!document.querySelector(%r)" % loaded, 10), "the list"
+        return page.locator(loaded).inner_text()
+
+    text = open_list(room)
+    sources = page.locator(loaded + " .sp-source").all_inner_texts()
+    assert s.name in sources and page_text(page, "setpoints.by.other") in sources, sources
+    assert "operator" not in text, text
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    text = open_list(late)
+    assert page.locator(loaded + " .sp-entry").count() == 0 and page_text(page, "setpoints.none") in text, "from before it was the apartment's: " + text
+    cubes = [u for m, u in page.requests if "/api/v1/cubes/" in u and urlsplit(u).path.endswith("/log")]
+    assert not cubes, f"no log of a Cube: {cubes}"
+    stay.end()
+    page.evaluate("() => { rereadScope(); }")
+    assert wait_until(page, "!state.apt && !document.querySelector('.sp-box:not(.hidden)')", 15), "the box goes with the stay"
+    reads = len([u for m, u in page.requests if "setpoints=" in u])
+    frames(page)
+    assert len([u for m, u in page.requests if "setpoints=" in u]) == reads, "and nothing reads on"
+
+
+def nothing_of_the_apartment(page, room, after):
+    """The page of a user with no apartment left: no tile, nothing kept of one, and neither the apartment's name nor the room's."""
+    ok = wait_until(page, "!state.apt && !!document.querySelector('#stay-none') && !document.querySelector('#rooms .room')", 15)
+    assert ok, f"{after}: the tiles are gone"
+    assert page.evaluate("[state.rooms.length, state.unlisted.length, state.roomsOf, Object.keys(state.ui).length]") == [0, 0, None, 0], after
+    assert not page.locator(".sp-box:not(.hidden), details.dots[open], #rooms .config-body form").count(), f"{after}: nothing open"
+    said = page.evaluate("document.body.innerText + ' ' + document.title")
+    for name in ("Stay0", room["name"]):
+        assert name not in said, f"{after}: {name} is on the page"
+
+
+@pytest.mark.cases("390-en", "1100-de")
+@pytest.mark.parametrize("state", ["tiles", "settings", "menu", "log"])
+def test_nothing_of_the_apartment_stays_after_the_last_stay(new_context, guard, watch, case, after_pages, state):
+    """A guest's only stay ending takes the apartment off the page, whatever
+    was open of it; a stay that begins later shows its rooms again, nothing
+    open."""
+    role = "guest"
+    if state == "settings":  # a guest may not configure
+        role = "res-" + own_id()[:12]
+        api_call("POST", "api/v1/roles", {"key": role, "capabilities": ["read", "setpoint", "configure"]})
+    s = Set(case, after_pages, 1, role=role)
+    if state == "settings":
+        after_pages(lambda: remove_role(role))  # once its user is gone
+    stay = s.stay(0)
+    room = s.rooms[0]
+    page = s.page(new_context, guard, watch)
+    tile = apartment_tile(page, room["room_uid"])
+    tile.wait_for()
+    if state == "settings":
+        tile.locator(".tile-cog").click()
+        tile.locator(".config-body form").first.wait_for()
+    elif state == "menu":
+        choose_dots(tile.locator(".tile-head"), ".menu-setpoints")
+        page.locator(".sp-box:not(.hidden) .sp-list[aria-busy=false]").wait_for()
+    elif state == "log":
+        api_call("PUT", f"api/v1/cubes/{CUBE}/rooms/{room['id']}/setpoint", {"temp": 11.5 + (case.width < 500), "mode": "manual"})
+        page.evaluate("() => { location.hash = '#log'; }")
+        assert wait_until(page, "MassimoParts.log.state.lines.length > 0 || !!document.querySelector('#logview')", 10), "the log"
+    stay.end()
+    page.evaluate("() => { rereadScope(); }")
+    if state == "log":
+        assert wait_until(page, "!state.apt && !state.rooms.length", 15), "the rooms are forgotten"
+        assert wait_until(page, "!document.querySelector('#logview').innerText.includes(%s)" % json.dumps(room["name"]), 10), "no line of the room"
+        page.evaluate("() => { MassimoParts.pages.showView('tiles'); }")
+    nothing_of_the_apartment(page, room, "after the stay")
+    s.stay(0)
+    page.evaluate("() => { rereadScope(); }")
+    apartment_tile(page, room["room_uid"]).wait_for()
+    assert not page.locator("#rooms .config-body form, .sp-box:not(.hidden)").count(), "drawn anew"
+
+
+@pytest.mark.cases("390-en", "1100-de")
+@pytest.mark.clock
+def test_a_stepped_value_waiting_is_not_sent_after_the_stay(new_context, guard, watch, case, after_pages):
+    """A value stepped and still waiting for its time when the guest's stay
+    ends is dropped, not sent."""
+    s = Set(case, after_pages, 1)
+    stay = s.stay(0)
+    room = s.rooms[0]
+    page = s.page(new_context, guard, watch, clock=True)
+    tile = apartment_tile(page, room["room_uid"])
+    tile.wait_for()
+    pause_clock(page)
+    tile.locator(".step-plus").click()
+    assert page.evaluate("Object.values(state.ui).some((u) => u.timer)"), "a value waits"
+    stay.end()
+    page.evaluate("() => { rereadScope(); }")
+    nothing_of_the_apartment(page, room, "after the stay")
+    page.clock.run_for(5000)
+    frames_of = [u for m, u in page.requests if m == "PUT" and "/setpoint" in u]
+    assert not frames_of, f"nothing is sent: {frames_of}"
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_a_user_limited_meanwhile_loses_the_rooms_shown(page):
+    """A user bounded while the page shows a Cube, with no current stay,
+    keeps none of its rooms."""
+    wait_until(page, "state.rooms.length > 0", 10)
+    name = page.evaluate("state.rooms[0].name")
+    stub_me(page, ["read"], scope={"apartments": []})
+    ok = wait_until(page, "!!document.querySelector('#stay-none') && !document.querySelector('#rooms .room') && !state.rooms.length && !state.roomsOf", 15)
+    assert ok, "no room stays"
+    assert name not in page.evaluate("document.querySelector('main').innerText"), "nor its name"
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_a_write_out_in_an_apartment_that_ends_is_not_told(new_context, guard, watch, case, after_pages):
+    """A guest shows apartment B while a write in A is out, and A's stay ends:
+    its failure is not told, which would name A and its room; a failure in B
+    is."""
+    s = Set(case, after_pages)
+    ends = s.stay(0)
+    s.stay(1)
+    page = s.page(new_context, guard, watch)
+    held, sent = [], []
+    watch.expected.append(("/setpoint", 500))
+    url = "**/api/v1/apartments/*/rooms/*/setpoint"
+    hold(page, url, "PUT", held, sent)
+
+    def step(i):
+        choose_apartment(page, s.uid(i))
+        apartment_tile(page, s.rooms[i]["room_uid"]).locator(".step-plus").click()
+        assert wait_held(page, held, 10), "the write is out"
+
+    def refuse(word):
+        held.pop(0).fulfill(status=500, content_type=JSON, body=json.dumps({"error": word}))
+
+    try:
+        step(0)
+        choose_apartment(page, s.uid(1))
+        ends.end()
+        page.evaluate("() => { rereadScope(); }")
+        assert wait_until(page, "state.me.scope.apartments.length === 1", 10), "A has ended"
+        refuse("late-of-a")
+        step(1)
+        refuse("late-of-b")
+        assert wait_until(page, "document.body.innerText.includes('late-of-b')", 10), "B's own failure is told"
+        said = page.evaluate("document.body.innerText")
+        for gone in ("late-of-a", "Stay0"):
+            assert gone not in said, f"{gone} is told: {said}"
+    finally:
+        unhold(page, url, held)
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_the_log_forgets_its_lines_and_device_with_the_apartment(page, new_context, guard, watch, case, after_pages):
+    """The log's lines read and the device chosen in its filter go with a
+    guest's last stay, the log not shown."""
+    s = Set(case, after_pages, 1)
+    stay = s.stay(0)
+    room = s.rooms[0]
+    api_call("PUT", f"api/v1/cubes/{CUBE}/rooms/{room['id']}/setpoint", {"temp": 9.5 + (case.width < 500), "mode": "manual"})
+    temp = 9.5 + (case.width < 500)
+
+    def read():
+        api_call("POST", f"api/v1/cubes/{CUBE}/refresh")
+        return [e for e in api_call("GET", f"api/v1/cubes/{CUBE}/log?setpoints=all&limit=50&room={room['room_uid']}") or []
+                if (e.get("changes") or {}).get("setpoint", {}).get("to") == temp]
+
+    ok, seen = settled(page, read, bool, 30)
+    assert ok, f"the change is logged: {seen}"
+    page = s.page(new_context, guard, watch)
+    apartment_tile(page, room["room_uid"]).wait_for()
+    page.evaluate("() => { location.hash = '#log'; }")
+    assert wait_until(page, "MassimoParts.log.state.lines.length > 0 && !MassimoParts.log.state.loading", 15), "lines of the room"
+    # a device is chosen by an address: a guest's filter offers the sources alone
+    rf = page.evaluate("state.rooms[0].devices[0].rf_address")
+    page.evaluate("(rf) => { location.hash = '#log?device=' + rf; }", rf)
+    assert wait_until(page, "MassimoParts.log.state.device === %s && !MassimoParts.log.state.loading" % json.dumps(rf), 10), "a device chosen"
+    page.evaluate("() => { MassimoParts.pages.showView('tiles'); }")
+    stay.end()
+    page.evaluate("() => { rereadScope(); }")
+    assert wait_until(page, "!state.apt && MassimoParts.log.state.lines.length === 0 && MassimoParts.log.state.device === ''", 15), \
+        page.evaluate("JSON.stringify([MassimoParts.log.state.lines.length, MassimoParts.log.state.device])")
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_a_guests_drawn_apartment_goes_as_every_stay_ends_on_the_way_to_another(new_context, guard, watch, case, after_pages):
+    """B is drawn, A is chosen and its rooms not read yet, both stays end: B's
+    tiles do not stay."""
+    s = Set(case, after_pages)
+    stays = [s.stay(0), s.stay(1)]
+    page = s.page(new_context, guard, watch)
+    choose_apartment(page, s.uid(1))
+    apartment_tile(page, s.rooms[1]["room_uid"]).wait_for()
+    held, sent = [], []
+    url = f"**/api/v1/apartments/{s.uid(0)}/rooms?devices=all"
+    hold(page, url, "GET", held, sent)
+    try:
+        page.evaluate("(uid) => { selectApartment(uid, 'Stay0'); }", s.uid(0))
+        assert wait_held(page, held, 10), "A's rooms are being read"
+        for stay in stays:
+            stay.end()
+        page.evaluate("() => { rereadScope(); }")
+        nothing_of_the_apartment(page, s.rooms[1], "after both stays")
+    finally:
+        watch.expected.append(("/rooms?devices=all", 404))
+        unhold(page, url, held)
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_a_user_limited_meanwhile_loses_an_apartment_drawn_behind_a_cube(page, case, after_pages):
+    """An apartment is drawn, a Cube chosen and its rooms not read yet, and the
+    user is limited to no apartment: the apartment's tiles do not stay."""
+    key, uid, rooms = apartment_with_rooms(case, after_pages, "lim", "Stay9")
+    choose_apartment(page, uid)
+    apartment_tile(page, rooms[0]["room_uid"]).wait_for()
+    held, sent = [], []
+    url = f"**/api/v1/cubes/{CUBE}/rooms?devices=all"
+    hold(page, url, "GET", held, sent)
+    try:
+        page.evaluate("(sn) => { selectCube(sn); }", CUBE)
+        assert wait_held(page, held, 10), "the Cube's rooms are being read"
+        stub_me(page, ["read"], scope={"apartments": []})
+        ok = wait_until(page, "!!document.querySelector('#stay-none') && !document.querySelector('#rooms .room') && !state.rooms.length && !state.roomsOf", 15)
+        assert ok, "no room stays"
+    finally:
+        unhold(page, url, held)
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_a_refused_apartment_is_not_chosen_again_while_who_is_in_cannot_be_read(new_context, guard, watch, case, after_pages):
+    """The apartment answers 404 while who is in cannot be read: it is not
+    asked again and again, a write's failure for it is not told, and the page
+    goes on once who is in answers."""
+    s = Set(case, after_pages, 1)
+    stay = s.stay(0)
+    room = s.rooms[0]
+    page = s.page(new_context, guard, watch)
+    tile = apartment_tile(page, room["room_uid"])
+    tile.wait_for()
+    held, sent = [], []
+    watch.expected += [("/setpoint", 500), ("/rooms?devices=all", 404), ("/api/v1/me", 503), ("/events/ticket", 404)]
+    url = "**/api/v1/apartments/*/rooms/*/setpoint"
+    hold(page, url, "PUT", held, sent)
+    rooms_url = f"**/api/v1/apartments/{s.uid(0)}/rooms?devices=all"
+    try:
+        tile.locator(".step-plus").click()
+        assert wait_held(page, held, 10), "the write is out"
+        asked = sent_requests(page, "GET", rooms_url)
+        away = safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=503, content_type=JSON, body='{"error": "away"}'))
+        gone = safe_route(page, rooms_url, lambda route: route.fulfill(status=404, content_type=JSON, body='{"error": "no such apartment"}'))
+        page.evaluate("() => { loadRooms(); }")
+        assert wait_until(page, "!state.rooms.length && !document.querySelector('#rooms .room')", 10), "the tiles are gone"
+        settled(page, lambda: len(asked), lambda n: n >= 5, 3)
+        assert len(asked) < 5, f"asked {len(asked)} times"
+        held.pop(0).fulfill(status=500, content_type=JSON, body='{"error": "late-failure"}')
+        assert not wait_until(page, "document.body.innerText.includes('late-failure')", 2), "not told"
+        stay.end()
+        page.unroute("**/api/v1/me", away)
+        assert wait_until(page, "!!document.querySelector('#stay-none') && state.me.scope.apartments.length === 0", 20), "who is in was read again"
+        page.unroute(rooms_url, gone)
+        nothing_of_the_apartment(page, room, "once who is in is read")
+    finally:
+        unhold(page, url, held)
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_an_apartments_unsaved_form_goes_though_another_is_drawn(new_context, guard, watch, case, after_pages):
+    """A form changed in A and left, B drawn, A's stay ends: the form is no
+    longer kept, nor named as not saved."""
+    role = "res-" + own_id()[:12]
+    api_call("POST", "api/v1/roles", {"key": role, "capabilities": ["read", "setpoint", "configure"]})
+    s = Set(case, after_pages, role=role)
+    after_pages(lambda: remove_role(role))  # once its user is gone
+    ends = s.stay(0)
+    s.stay(1)
+    page = s.page(new_context, guard, watch)
+    choose_apartment(page, s.uid(0))
+    tile = apartment_tile(page, s.rooms[0]["room_uid"])
+    tile.locator(".tile-cog").click()
+    tile.locator(".config-body form input:visible").first.fill("17.5")
+    choose_apartment(page, s.uid(1))
+    apartment_tile(page, s.rooms[1]["room_uid"]).wait_for()
+    ends.end()
+    page.evaluate("() => { rereadScope(); }")
+    assert wait_until(page, "state.me.scope.apartments.length === 1", 10), "A has ended"
+    sign_out(page)
+    assert wait_until(page, "%s || !!document.querySelector(%s)?.open" % (DIALOG_OPEN, json.dumps(LEAVING_DIALOG)), 10), "signed out or asked"
+    assert page.evaluate(DIALOG_OPEN), "signed out without a question: no form is named as not saved"
+
+
+@pytest.mark.cases("390-en", "1100-de")
+@pytest.mark.clock
+def test_a_room_of_both_keeps_its_open_form_and_drops_the_value_of_the_ended(new_context, guard, watch, case, after_pages):
+    """A value stepped in A waits, B holds the room too and is drawn with its
+    holiday form open, A ends: the value is not sent, the form stays."""
+    s = Set(case, after_pages)
+    ends = s.stay(0)
+    s.stay(1)
+    room = s.rooms[0]["room_uid"]
+    api_call("PUT", f"api/v1/apartments/{s.apartments[1][0]}/rooms/{room}")
+    page = s.page(new_context, guard, watch, clock=True)
+    choose_apartment(page, s.uid(0))
+    tile = apartment_tile(page, room)
+    tile.wait_for()
+    pause_clock(page)
+    tile.locator(".step-plus").click()
+    page.evaluate("(uid) => { selectApartment(uid, 'Stay1'); }", s.uid(1))
+    assert wait_until(page, f"state.roomsOf === 'apt:{s.uid(1)}'", 10), "B is drawn"
+    drawn = apartment_tile(page, room)
+    drawn.locator(".more-sum").click()
+    drawn.locator(".menu-holiday").click()
+    drawn.locator(".vacation-panel").wait_for()
+    ends.end()
+    page.evaluate("() => { rereadScope(); }")
+    assert wait_until(page, "state.me.scope.apartments.length === 1", 10), "A has ended"
+    page.clock.run_for(5000)
+    sent = [u for m, u in page.requests if m == "PUT" and "/setpoint" in u]
+    assert not sent, f"nothing is sent: {sent}"
+    assert apartment_tile(page, room).locator(".vacation-panel").is_visible(), "the form stays open"
+
+
+# The House panel's "until the next switch" in an apartment's view (AP SetpointModes v1.3, Block 6, over AP Apartments v1.6): the
+# programmes, the rooms read again and the writes go by the apartment's routes.
+NEXT = {"next_switch": "2031-03-05 17:00", "cube_now": "2031-03-05 12:00:00"}
+PROGRAMS, SETPOINTS = "**/rooms/*/program", "**/rooms/*/setpoint"
+SEND = "#house-panel button[type=submit]"
+
+
+def stub_house(page):
+    """Programmes and writes answered by the test; the paths of each after
+    api/v1/ and the bodies written."""
+    asked, written = [], []
+
+    def program(route):
+        asked.append(route.request.url.split("/api/v1/", 1)[1])
+        route.fulfill(status=200, content_type=JSON, body=json.dumps(NEXT))
+
+    def write(route):
+        written.append((route.request.url.split("/api/v1/", 1)[1], route.request.post_data_json))
+        route.fulfill(status=200, content_type=JSON, body="{}")
+
+    safe_route(page, PROGRAMS, program)
+    safe_route(page, SETPOINTS, write)
+    return asked, written
+
+
+def press_eco_until_switch(page):
+    page.locator("#house-eco").click()
+    page.locator("#house-panel input[name=house-duration][value=switch]").check()
+    label = page.locator("#house-panel label:has(input[name=house-duration][value=switch]) span")
+    want = page.evaluate("t('room.presetUntilTime', {time: '17:00'})")
+    ok, got = settled(page, label.text_content, lambda g: g == want)
+    assert ok, f"the choice reads {want!r}: {got!r}"
+
+
+@pytest.mark.cases("390-en", "1100-de")
+@pytest.mark.parametrize("who", ["guest", "manager"])
+def test_house_until_the_next_switch_goes_by_the_apartments_routes(page, new_context, guard, watch, case, after_pages, who):
+    """Eco until the next switch in an apartment's view reads its rooms'
+    programmes and writes them by the apartment's routes."""
+    s = Set(case, after_pages, 1)
+    room = s.rooms[0]["room_uid"]
+    if who == "guest":
+        s.stay(0)
+        page = s.page(new_context, guard, watch)
+    else:
+        choose_apartment(page, s.uid(0))
+    apartment_tile(page, room).wait_for()
+    asked, written = stub_house(page)
+    press_eco_until_switch(page)
+    page.locator(SEND).click()
+    ok, got = settled(page, lambda: list(written), lambda g: len(g) == 1)
+    assert ok, f"one room is written: {got}, {page.locator('#house-panel').inner_text()!r}"
+    path = f"apartments/{s.uid(0)}/rooms/{room}"
+    assert [p.split("?")[0] for p, _ in written] == [path + "/setpoint"], written
+    body = written[0][1]
+    assert body["mode"] == "auto" and isinstance(body["temp"], (int, float)) and set(body) == {"mode", "temp"}, body
+    assert asked and set(asked) == {path + "/program"}, asked
+    result = page.locator("#house-panel .tile-result")
+    ok, text = settled(page, result.inner_text, lambda g: "17:00" in g)
+    assert ok, f"the result names the switch point: {text!r}"
+
+
+@pytest.mark.cases("390-en", "1100-de")
+@pytest.mark.parametrize("then", ["another", "gone"])
+def test_house_send_holds_to_its_apartment(new_context, guard, watch, case, after_pages, then):
+    """Another apartment chosen before Send, its rooms not yet there: the
+    rooms of the panel's are written. Its stay ending while Send reads:
+    nothing is written and nothing said of it."""
+    s = Set(case, after_pages)
+    stays = [s.stay(0), s.stay(1)]
+    page = s.page(new_context, guard, watch)
+    room = s.rooms[0]["room_uid"]
+    choose_apartment(page, s.uid(0))
+    apartment_tile(page, room).wait_for()
+    asked, written = stub_house(page)
+    press_eco_until_switch(page)
+    held, sent = [], []
+    away = f"**/api/v1/apartments/{s.uid(1 if then == 'another' else 0)}/rooms?devices=all"
+    hold(page, away, "GET", held, sent)
+    try:
+        if then == "another":
+            page.evaluate("(uid) => { selectApartment(uid, 'Stay1'); }", s.uid(1))
+            assert wait_held(page, held, 10), "B's rooms are being read"
+            title = page.locator(".house-title").text_content()
+            assert title == "Stay0", f"the panel is named after the rooms drawn: {title!r}"
+            page.locator(SEND).click()
+            ok, got = settled(page, lambda: list(written), lambda g: len(g) == 1)
+            assert ok and got[0][0].startswith(f"apartments/{s.uid(0)}/rooms/{room}/setpoint"), written
+        else:
+            page.locator(SEND).click()
+            assert wait_held(page, held, 10), "A's rooms are being read"
+            stays[0].end()
+            page.evaluate("() => { rereadScope(); }")
+            assert wait_until(page, "state.me.scope.apartments.length === 1", 10), "A has ended"
+            assert wait_until(page, f"state.roomsOf === 'apt:{s.uid(1)}'", 10), "B is shown"
+            watch.expected.append(("/rooms?devices=all", 404))
+            page.unroute(away)
+            while held:
+                held.pop(0).continue_()  # the server refuses A's rooms, and the press's reads are in
+            assert wait_until(page, "!document.querySelector('#house-panel button[type=submit]').classList.contains('busy')", 10), "the press is over"
+            assert not wait_until(page, "document.body.innerText.includes('Stay0')", 2), "nothing is said of A"
+            assert not written, written
+    finally:
+        watch.expected.append(("/rooms?devices=all", 404))
+        unhold(page, away, held)
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_the_open_alerts_of_an_apartment_go_while_they_are_worked_out(new_context, guard, watch, case, after_pages):
+    """A guest's last stay ends while the server works the open alerts out:
+    those read before do not stay."""
+    s = Set(case, after_pages, 1)
+    stay = s.stay(0)
+    pending = []
+
+    def alerts(route):
+        body = {"level": "", "alerts": [], "pending": True} if pending else {"level": "warn", "alerts": [
+            {"id": 1, "level": "warn", "kind": "battery", "time": "2031-03-05T12:00:00Z"}]}
+        route.fulfill(status=200, content_type=JSON, body=json.dumps(body))
+
+    page = s.page(new_context, guard, watch)
+    apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
+    safe_route(page, "**/api/v1/log/alerts?*", alerts)
+    page.evaluate("async () => { await MassimoParts.log.loadAlerts(); }")
+    badge = page.locator("summary .menu-count")
+    ok, got = settled(page, badge.count, lambda n: n == 1)
+    assert ok, "an open alert is counted"
+    pending.append(1)
+    stay.end()
+    page.evaluate("() => { rereadScope(); }")
+    ok, got = settled(page, badge.count, lambda n: n == 0)
+    assert ok, "the alert does not stay"
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_an_alerts_answer_on_its_way_as_an_apartment_is_lost_is_dropped(new_context, guard, watch, case, after_pages):
+    """The alerts asked before a guest's last stay ends, answered after it,
+    are not taken, though the next answer only says they are worked out."""
+    s = Set(case, after_pages, 1)
+    stay = s.stay(0)
+    held, sent = [], []
+    page = s.page(new_context, guard, watch)
+    apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
+    url = "**/api/v1/log/alerts?*"
+    hold(page, url, "GET", held, sent)
+
+    def answer(body):
+        held.pop(0).fulfill(status=200, content_type=JSON, body=json.dumps(body))
+
+    try:
+        page.evaluate("() => { MassimoParts.log.loadAlerts(); }")
+        assert wait_held(page, held, 10), "the alerts are asked"
+        stay.end()
+        page.evaluate("() => { rereadScope(); }")
+        assert wait_held(page, held, 10, 2), "asked again once the apartment is lost"
+        answer({"level": "warn", "alerts": [{"id": 1, "level": "warn", "kind": "battery", "time": "2031-03-05T12:00:00Z"}]})
+        answer({"level": "", "alerts": [], "pending": True})
+        frames(page)
+        assert not wait_until(page, "!!document.querySelector('summary .menu-count')", 2), "the old answer is not taken"
+    finally:
+        unhold(page, url, held)

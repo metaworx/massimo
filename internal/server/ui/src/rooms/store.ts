@@ -33,18 +33,19 @@ export function newUI(): RoomUI {
 
 /**
  * What the House tile's panel keeps, across its close too: open, the mode
- * chosen, permanently or until, the temperature and the end, whether the
- * user changed either (tempTyped since the panel opened, untilTyped while
- * the end typed is still to come at an open), so that a choice gives its
- * defaults to the others alone, whether Send refused the end as passed
- * (untilRefused, until it is changed), the rooms unticked (a room is
- * ticked until it is unticked; by its Cube and its number, roomKey), and
- * the result of the last Send.
+ * chosen, the duration (permanently, until a date, or until the next switch
+ * point), the temperature and the end, whether the user changed either
+ * (tempTyped since the panel opened, untilTyped while the end typed is
+ * still to come at an open), so that a choice gives its defaults to the
+ * others alone, whether Send refused the end as passed (untilRefused, until
+ * it is changed), the rooms unticked (a room is ticked until it is
+ * unticked; by its Cube and its number, roomKey), and the result of the
+ * last Send.
  */
 export const house = live({
   open: false,
   mode: "auto",
-  duration: "permanent" as "permanent" | "until",
+  duration: "permanent" as "permanent" | "until" | "switch",
   temp: "20",
   until: "",
   tempTyped: false,
@@ -82,6 +83,11 @@ export function cfgFormKey(serial: string, id: number, form?: string): string {
  * (closeOtherTiles), so the request waits for the load (takeOpening).
  */
 let opening: { view: string; key: string; then: (room: PageRoom) => void } | null = null;
+
+/** dropOpening drops the request still waiting, at a view that is left for good. */
+export function dropOpening(): void {
+  opening = null;
+}
 
 /** viewNow names what the page shows the rooms of: "apt:<uid>" where an apartment is chosen, else the Cube's serial. */
 function viewNow(): string {

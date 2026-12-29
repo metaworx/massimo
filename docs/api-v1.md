@@ -1688,6 +1688,7 @@ answers its code with `502`:
 | `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in or second factor's reset on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
 | `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that the caller made, being no owner, while `auth.reset_settle_by_other` is on; or the line is the time zone's warning (`time_zone`) or the shared-LAN alert (`proxy_apartments`) and the caller lacks `settings`; or the caller is scoped and the line is an alert of its rooms, listed to it without `settle`, of a kind a person settles (the house's to settle) |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
+| `alerts_pending` | 503 | – | `POST …/log/alerts/{id}/settle`: the server is working the log's alerts out, after an update or a restore of the history; `Retry-After` is 5 |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
 | `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
 | `integrations_lan_not_asked` | 502 | `reason` | `GET /api/v1/integrations/found?refresh=1`: the LAN was not asked, for `reason` |
@@ -2794,7 +2795,13 @@ with `audit` or without;
 a later sign-in settles none.
 Only a regular user signed in has them:
 the field is absent where there are none, through an integration,
-for an integration's user and outside users mode.
+for an integration's user and outside users mode,
+and while the server works the log's alerts out
+(`pending` of `GET /api/v1/log/alerts`), as `last_factor_reset` is then.
+They are looked for among the newest 1000 open failed sign-ins of all names;
+`"failed_sign_ins_more": true` says that older ones were not looked at;
+a scoped principal is never told it,
+since it speaks of others' failed sign-ins too.
 
 `factor_resets` lists the resets of the user's second factor since the user
 last set one up, settled or not, newest first, to the same callers (AP
@@ -7417,8 +7424,9 @@ the log gets a line `time_zone` at warn,
 `{"zone": "UTC", "occasion": "created"}` (or `"changed"`),
 once at the creation or at a change to such a value,
 not at each start; a line the log lost while the zone is still not named
-(its prune, or a crash before the log wrote it) is told again
-at a start and by the minute check.
+(a restore, or a crash before the log wrote it) is told again
+at a start and by the minute check,
+which also settles an open line, recorded or not, where the zone is named.
 It is a log alert (`GET /api/v1/log/alerts`)
 that a change to a named zone (an `Area/Location` name outside `Etc/`)
 settles itself, by a line `time_zone_ok`,
@@ -10485,7 +10493,7 @@ The server takes the first that fits:
 | `end` | a boost or a holiday ran out; in auto, to the week programme's temperature now | good; a boost switched off early at the device without turning the wheel, back to the mode it began in, reads so too |
 | `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back from it, to the setpoint from before or, in auto, to the week programme's | good with a contact; a turn up by hand from the window-open temperature just after a window closed looks the same |
 | `program` | in auto, or in a boost that began in auto, the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it; each switch point once | good; a turn at the device to that temperature at that time looks the same |
-| `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches, both in auto. Either that one came to it by its own week programme, or by following another's, whose switch is at most 5 minutes ago, and this one was not turned away since (it follows); or this device's own programme switched it away from that setpoint at most 5 minutes ago, and the other held it all the time, as its own programme says (it is set back) | good; a turn by hand to exactly the setpoint of a device with another programme within those 5 minutes looks the same |
+| `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches, both in auto; each one's configuration and the Cube's room and device list name the same room. Either that one came to it by its own week programme, or by following another's, whose switch is at most 5 minutes ago, and this one was not turned away since (it follows); or this device's own programme switched it away from that setpoint at most 5 minutes ago, and the other held it all the time, as its own programme says (it is set back) | good; a turn by hand to exactly the setpoint of a device with another programme within those 5 minutes looks the same |
 | `device` | none of the above, while the server watched | by elimination: the wheel or a button of this device or a linked one, or a cause the rules do not know |
 
 Two window cases read `device`: an RT that finds an open window by itself,
@@ -10498,6 +10506,7 @@ that mostly reads `linked`, and `summary.partner` is the radio address of the
 other device, the wall thermostat's where more than one fits.
 It reads `device` after an edit of the programme,
 within 5 minutes after a start of the server,
+after a move to another room until the Cube's configuration names that room too,
 and where a device that only followed is set back,
 or is set back after a loss of the connection.
 A turn by hand shows at both devices, and each of their rows reads `device`,
@@ -10604,14 +10613,16 @@ own account's lines ("The filtered routes", under "A scoped user").
 For a scoped principal `setpoints` and `room` hold inside its stays' windows,
 and a room outside them answers as one no Cube has.
 
-### GET /api/v1/log/alerts?after=&seen=&lines=
+### GET /api/v1/log/alerts?after=&before=&limit=&seen=&lines=
 
 The log's warnings and errors that nothing has settled yet,
 of every Cube and the server's own (`read`), newest first,
 and the worst of them, for the web UI's log button
 (for a scoped principal the failed sign-ins on its own name and the alerts of
 its rooms inside its stays' windows,
-"The filtered routes", under "A scoped user"):
+"The filtered routes", under "A scoped user").
+Whether one is open is kept with its line,
+so that it stays in the list however much is logged after it:
 
 ```json
 {
@@ -10639,9 +10650,10 @@ of the same Cube, or of the server for the server's own:
 | `proxy_warning`, a pairing not stopped or not started | `pairing_ended`; `pairing_started` or `proxy_pairing` |
 | `disagree`, a room's thermostats differing or its state not sent again | a `disagree` of the same `room` whose `outcome` is `agree` |
 | `drift`, a thermostat off its week programme | a `drift` of the same device whose `outcome` is `follows` or `left_auto` |
-| `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
+| `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below); it leaves the log after `log.keep_days` all the same |
 | `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
+| `config_run`, a settings run that ended with a room failed, partial or unknown | its own time: it has ended as it is written, and is never among the alerts |
 | `maintenance`, the maintenance mode switched on from the page, or on at a start | the mode going off, or the next start's line |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
@@ -10691,17 +10703,27 @@ which moves the stays' dates),
 and when a switch starts a listener, a Cube is added with one,
 or a Cube's proxy address changes.
 It is read again once a minute, since a stay's end passes with no write;
-a line the log lost (its prune took it, or a crash before the log wrote it)
+a line the log lost (a crash before the log wrote it, or a restore;
+the prune spares an open one)
 is raised again at the next read.
 When either part ends, the last stay ended or past, the user or
 the apartment removed, every listener stopped, the server settles the alert
-with a `settled` line of its own (no user) that names it, and clears the record.
+with a `settled` line of its own (no user) that names it, and clears the record;
+also an open line that no record speaks of, at the next read
+(a restore brought it back).
 A holder of `settings` may settle it by hand too
 (`POST /api/v1/log/alerts/{id}/settle`; anyone else is `403 alert_settle_forbidden`,
 and the alert's `settle` is left out for them);
 it then stays quiet while the condition holds, across a restart too,
 and a new line comes once the condition has ended and formed again.
-A failed sign-in stays open until someone who may settles it:
+
+An open alert that a person settles stays in the log past `log.keep_days`,
+until somebody settles it, except
+`login_failed`, `proxy_discarded`, `proxy_delete_refused`,
+`proxy_reset_refused`, `command` and `unconfirmed`:
+whoever reaches the server or its proxy can cause any number of them,
+so that they leave the log by their age, settled or not.
+Within that time a failed sign-in stays open until someone who may settles it:
 a later sign-in of the same name does not,
 since whoever signs in need not be who failed.
 Who may settle it goes by the name in the line's `user`:
@@ -10748,7 +10770,45 @@ without it no alert has `seen`.
 its event exactly as `GET /api/v1/log` lists it,
 so that a client draws the open alerts of every Cube from one answer,
 however old their lines are.
-`level` is the worst of the alerts listed, the marked ones with `seen=true`.
+`level` is the worst of all the caller's open alerts, `error`, `warn` or `""`,
+listed in this answer or not, marked seen or not.
+It is never `""` while an alert the caller may see is open:
+a request looks through the newest 10,000 open lines of a kind at most
+for one the caller may see that has not ended,
+and where it found none and older ones follow, `level` is `warn`,
+though none of them may be the caller's.
+That takes more than 10,000 open failed sign-ins,
+of a caller with `guests` and without `audit` or `users`,
+or as many holds, lockouts or settings runs that have ended.
+
+A scoped principal (AP Apartments v1.5, Block 12) has in `alerts`, `level`,
+`more` and `next_before` its own alone:
+the failed sign-ins on its name and, holding `guests`,
+on those of the users it made, and the alerts of its rooms inside its stays'
+windows with their devices' flags.
+The failed sign-ins of all names cannot be told apart in the store,
+so that each request reads the newest 1000 open ones before `before`;
+older ones of the principal's are left out, without a word of them.
+`level` of its rooms is read as above, over the lines of its windows alone.
+
+The answer is a page:
+the newest alerts, `limit` of the log's at most (1 to 1000, 1000 without it).
+Where older ones follow, it has `"more": true`
+and `next_before`, which the next request gives as `before`;
+both are absent at the end.
+The cursor is `next_before` alone, never an alert's `id`,
+and a page may hold fewer than `limit`, or none, and still have `more`.
+`after` and the marks apply before the page is cut.
+A device's flag, set now, is no line of the list:
+it comes with the page without `before`, beside its `limit`.
+
+`"pending": true` says that the server is working the alerts out,
+in the background after an update that brought the stored state,
+and after a restore of the history:
+`alerts` is empty then and `level` is `""`, and neither says that none is open.
+A client keeps what it showed and asks again.
+On a log of a million lines it takes minutes.
+
 A device's battery is an alert by its level, not by the Cube's flag,
 which flickers under the valve motor's load:
 its `battery` event at warn once the level is `low` (the table above);
@@ -10778,7 +10838,7 @@ but for the failed sign-ins and the resets of a second factor
 that a holder of `users` or `guests` may settle (above).
 A Cube without a row in the store yet adds nothing;
 without a store, there are none.
-`400` for a bad `after`, `seen` or `lines`;
+`400` for a bad `after`, `before`, `limit`, `seen` or `lines`;
 `seen` and `lines` take `true` or `false`, `1` or `0`, or no value for `true`.
 
 ### POST /api/v1/log/alerts/{id}/settle
@@ -10786,7 +10846,8 @@ without a store, there are none.
 Settles the open alert of that line, for everyone (`read`),
 where nothing else would or its counterpart may never come:
 its kind is one that no later event and no end settles,
-or a `command`, an `unconfirmed` or a `wall_reset` (the table above;
+or a `command`, an `unconfirmed`, a `wall_reset` or a `device_returned`
+(the table above;
 `"settle": true` in `GET /api/v1/log/alerts`).
 No body; it answers `{"ok": true}`.
 The server writes a `settled` line at `info`, source `system`,
@@ -10823,6 +10884,8 @@ that a person settles (the house's to settle);
 whose kind only something else settles (the table above),
 a disconnect by the next connect, a device's flag by its clearing:
 it stays open until that happens;
+`503` (`alerts_pending`) with `Retry-After`
+while the server works the alerts out (`pending`, above);
 `400` for an id that is not a number.
 Sends nothing to a Cube; it is a command (see "Commands and Idempotency-Key"),
 audited as `log.settle` with the target `line:<id>`.

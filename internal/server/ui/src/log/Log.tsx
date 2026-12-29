@@ -9,7 +9,8 @@
  * of Cubes, kind, source or device, level, who and how far back, Clear
  * and one button, Mark shown as seen or Show all alerts (AP OpenAlerts,
  * D5-A, D6-A); the lines, newest first; and Older events. Under Open
- * alerts the range choice and Older are hidden (D3-A), and under this
+ * alerts the range choice is hidden (D3-A), and so is Older but where older
+ * open alerts follow, which it then reads; and under this
  * Cube, while it leaves open alerts out, the Cubes choice is amber and,
  * where it has none to show, the lines give way to "Check all Cubes for
  * more alerts" with its button (D4-A). Drawn
@@ -24,6 +25,7 @@ import type { VNode } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { Select, TextField } from "../shared/field";
 import { blocks } from "./blocks";
+import { loadOlderAlerts, logAlerts } from "./alerts";
 import { clearOff, cubeOptions, cubesHidden, cubesMore, deviceOptions, deviceValue, kindOptions, levelOptions, rangeOptions, userOptions, usersHidden } from "./choices";
 import { LOG_COUNT_RANGE, LOG_LEVEL_CHOICES, LOG_OPEN, LOG_RANGES } from "./kinds";
 import { Line } from "./Line";
@@ -72,6 +74,17 @@ function CheckAll() {
   );
 }
 
+/** Pending says, under Open alerts, that the server is working them out, after an update or a restore: the page asks again as it polls (AP AlertsStored, D7-A). */
+function Pending() {
+  useLook();
+  if (logState.level !== LOG_OPEN || !logAlerts.pending) return null;
+  return (
+    <p id="log-pending" class="log-check-all" role="status">
+      {t("log.alertsPending")}
+    </p>
+  );
+}
+
 /** Lines are the lines drawn, newest first, in blocks, in the box whose scroll the store moves; under Open alerts with none of this Cube's, CheckAll. */
 function Lines() {
   const ref = useRef<HTMLDivElement>(null);
@@ -93,12 +106,21 @@ function Lines() {
   );
 }
 
-/** Older shows whether Older can page further back; the newest LOG_COUNT have no Older, nor has Open alerts, a time range pages back within it. */
+/** Older shows whether Older can page further back; the newest LOG_COUNT have no Older, a time range pages back within it. Under Open alerts it stands while older ones follow and reads them (AP AlertsStored, D4-A). */
 function Older() {
   useLook();
+  if (logState.level === LOG_OPEN) {
+    return (
+      <div class={"log-older" + (logAlerts.more ? "" : " hidden")}>
+        <button type="button" id="log-older" class="subtle" disabled={logState.loading} onClick={() => loadOlderAlerts()}>
+          {t("log.olderAlerts")}
+        </button>
+      </div>
+    );
+  }
   const can = logState.more && logState.cursor !== null;
   return (
-    <div class={"log-older" + (logState.range === LOG_COUNT_RANGE || logState.level === LOG_OPEN ? " hidden" : "")}>
+    <div class={"log-older" + (logState.range === LOG_COUNT_RANGE ? " hidden" : "")}>
       <button type="button" id="log-older" class="subtle" disabled={!can || logState.loading} onClick={() => loadOlder()}>
         {t(can ? "log.older" : "log.noOlder")}
       </button>
@@ -175,6 +197,7 @@ export function Log() {
   return (
     <>
       <Head />
+      <Pending />
       <Lines />
       <Older />
     </>
