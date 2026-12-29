@@ -145,11 +145,12 @@ func TestAuditOfEveryWrite(t *testing.T) {
 		if row.Action != want || row.Result != result || row.Remote != "127.0.0.1" {
 			t.Errorf("%s %s (%d): row %+v, want action %s result %s", r.method, r.path, code, row, want, result)
 		}
-		// The sign-ins, an integration's registration request, a revoke
-		// by code and a mailed link's redeem have no caller yet, whatever token they carry; the login
+		// The sign-ins, the maintenance key's entry, an integration's registration
+		// request, a revoke by code and a mailed link's redeem have no caller yet,
+		// whatever token they carry; the login
 		// by key is its key's user's.
 		anonymous := r.path == "/api/v1/login" || strings.HasPrefix(r.path, "/api/v1/login/") && r.path != "/api/v1/login/key" ||
-			strings.HasPrefix(r.path, "/api/v1/integrations/requests") || r.path == "/api/v1/tokens/revoke" || r.path == "/api/v1/mail-links/redeem" || r.path == "/api/v1/password-reset"
+			strings.HasPrefix(r.path, "/api/v1/integrations/requests") || r.path == "/api/v1/tokens/revoke" || r.path == "/api/v1/mail-links/redeem" || r.path == "/api/v1/password-reset" || r.path == "/api/v1/maintenance/enter"
 		if !anonymous && row.User != store.BootstrapUser || anonymous && row.User != "" {
 			t.Errorf("%s %s: user %q", r.method, r.path, row.User)
 		}

@@ -4,7 +4,7 @@
 package store
 
 // From when a password counts for the sensitive mail settings (migration
-// 0320; AP Mail v1.0, Block 11): which writes start a wait, and which never
+// 0611; AP Mail v1.0, Block 11): which writes start a wait, and which never
 // do.
 
 import (
@@ -670,12 +670,12 @@ func (b *waitBox) latch(t *testing.T, value string) {
 	}
 }
 
-// A backup from before migration 0320, which has no column, restores: an
+// A backup from before migration 0611, which has no column, restores: an
 // account it leaves as it was has no wait.
 func TestMailWaitRestoredFromBefore(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	old, err := Open(t.TempDir(), Options{Logger: quiet(), migrations: migrationsUpTo(t, 319), readerVersion: 319})
+	old, err := Open(t.TempDir(), Options{Logger: quiet(), migrations: migrationsUpTo(t, 610), readerVersion: 610})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -130,6 +130,14 @@ type pendingSecond struct {
 	// choice to stay with codes; neither is stored before the last step.
 	password  *store.NewPassword
 	keepCodes bool
+	// starts counts the sign-ins at a provider this step started, and flows
+	// numbers them, only rising; account is what the newest one's callback
+	// holds, and identity the account the
+	// user confirmed to link at the step's end (signin_provider.go).
+	starts   int
+	flows    int
+	account  *stepAccount
+	identity *stepAccount
 	// factorCode says that a code of the user's factor was entered in the
 	// sign-in, which the session it gives then counts as fresh
 	// (second_fresh.go).
@@ -141,8 +149,9 @@ type pendingSecond struct {
 	// (second_ask.go).
 	asked bool
 	// tries counts the wrong codes. It, asks, setup, code, password,
-	// keepCodes, factorCode, asked and login.locked change under
-	// Server.factorMu alone.
+	// keepCodes, starts, flows, account, identity, factorCode, asked and
+	// login.locked change under Server.factorMu alone, expires also under
+	// opaqueLogins.mu (extendSecond).
 	tries   int
 	expires time.Time
 }
@@ -177,7 +186,7 @@ func (s *Server) askSecond(w http.ResponseWriter, r *http.Request, u store.User,
 	case !ok: // reset since the user was read
 		return refuse(http.StatusUnauthorized, code2FANotStarted)
 	case f.SecretLost:
-		s.log.Warn("api: a second factor does not open with this opaque.key; reset it", "user", u.Name)
+		s.log.Warn("api: a second factor does not open with this identity.key; reset it", "user", u.Name)
 		return refuse(http.StatusForbidden, code2FAFactorLost)
 	}
 	left, err := st.RecoveryLeft(ctx, u.ID)
@@ -272,7 +281,10 @@ func (s *Server) countFailure(ctx context.Context, userKey, addrKey, ip string) 
 // the user's other sessions and API keys end (D23-A). The step that asks a
 // password takes NewCode, to stay with one-time codes; Request, the first
 // half of registering a password; Record with KSF, the second; or
-// Password, the password itself.
+// Password, the password itself; or, for an account at a provider in the
+// password's place (signin_provider.go), Provider with Redirect to start a
+// sign-in there, Resume to read the step again, and Confirm, with Link to
+// link the account.
 type loginSecondRequest struct {
 	Pending   string `json:"pending"`
 	Code      string `json:"code,omitempty"`
@@ -283,24 +295,30 @@ type loginSecondRequest struct {
 	Record    string `json:"record,omitempty"`
 	KSF       string `json:"ksf,omitempty"`
 	Password  string `json:"password,omitempty"`
+	Provider  string `json:"provider,omitempty"`
+	Redirect  string `json:"redirect,omitempty"`
+	Resume    bool   `json:"resume,omitempty"`
+	Confirm   string `json:"confirm,omitempty"`
+	Link      bool   `json:"link,omitempty"`
 }
 
 // valid reports whether the request names a step and answers it one way.
 func (r loginSecondRequest) valid() bool {
 	given := 0
-	for _, g := range []bool{r.Code != "", r.Skip, r.NewCode, r.Request != "", r.Record != "", r.Password != ""} {
+	for _, g := range []bool{r.Code != "", r.Skip, r.NewCode, r.Request != "", r.Record != "", r.Password != "",
+		r.Provider != "", r.Resume, r.Confirm != ""} {
 		if g {
 			given++
 		}
 	}
-	return r.Pending != "" && given == 1
+	return r.Pending != "" && given == 1 && (r.Redirect == "" || r.Provider != "") && (!r.Link || r.Confirm != "")
 }
 
 // fits reports whether the request answers what a step of asks waits for:
 // a password's step takes none of the codes, and the others take no
 // password; skip is a setup's alone.
 func (r loginSecondRequest) fits(asks stepAsks) bool {
-	ofPassword := r.NewCode || r.Request != "" || r.Record != "" || r.Password != ""
+	ofPassword := r.NewCode || r.Request != "" || r.Record != "" || r.Password != "" || r.Provider != "" || r.Resume || r.Confirm != ""
 	switch {
 	case asks == asksPassword:
 		return ofPassword
@@ -319,6 +337,8 @@ type secondPassed struct {
 	// next, where not nil, is the answer of the step that follows: nothing
 	// is given yet.
 	next map[string]any
+	// start, where not nil, is a sign-in at a provider to begin.
+	start *stepStart
 	// made, where not nil, is the session the store made with the end of a
 	// step that sets a factor up.
 	made *store.CodeSignedIn
@@ -339,8 +359,15 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var req loginSecondRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.valid() {
-		return fail(http.StatusBadRequest, "body must have \"pending\" and one answer: \"code\", \"skip\", \"new_code\", \"request\", \"record\" or \"password\"")
+	err := json.NewDecoder(r.Body).Decode(&req)
+	// A confirm code is nothing without the step it is held under: who
+	// followed a leaked way back has no step (AP Apartments v1.6, Block 18,
+	// D72-A).
+	if err == nil && req.Pending == "" && req.Confirm != "" {
+		return refuse(http.StatusNotFound, codeIdentityLinkUnknown)
+	}
+	if err != nil || !req.valid() {
+		return fail(http.StatusBadRequest, "body must have \"pending\" and one answer: \"code\", \"skip\", \"new_code\", \"request\", \"record\", \"password\", \"provider\", \"resume\" or \"confirm\"")
 	}
 	passed, err := s.passSecond(w, r, req)
 	if err != nil {
@@ -349,6 +376,9 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 	if passed.next != nil {
 		writeJSON(w, http.StatusOK, passed.next)
 		return nil
+	}
+	if st := passed.start; st != nil {
+		return s.beginAtStep(w, r, st)
 	}
 	p, u := passed.p, passed.u
 	in := signIn{by: bySecondFactor, password: p.state, label: p.label, attempt: &p.login, upgrade: p.upgrade, made: passed.made, factorCode: p.factorCode, second: passed.second, vouched: p.vouched}
@@ -414,6 +444,13 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		return none, refuse(http.StatusUnauthorized, code2FANotStarted)
 	}
 	auditTarget(r, "user:"+p.login.name)
+	// Before anything is written: every step of a session the maintenance
+	// key opened ends in a session the store makes, with a password or a
+	// linked account, before openSessionFrom could refuse it. A factor's
+	// code for a proof of the password alone goes on.
+	if s.fromMaintenance(r) && (p.login.purpose != purposeProof || p.asks != asksFactor || p.byCode) {
+		return none, refuse(http.StatusForbidden, codeMaintenanceSession)
+	}
 	if err := s.stepLockedOut(w, ctx, p); err != nil {
 		return none, err
 	}
@@ -485,7 +522,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 	if p.byCode {
 		// The factor passed, the password is next (D112-A).
 		p.asks, p.tries = asksPassword, 0
-		return secondPassed{next: passwordStep(req.Pending, p)}, nil
+		return secondPassed{next: s.passwordStep(r, req.Pending, p, u)}, nil
 	}
 	s.logins.endSecond(req.Pending)
 	return secondPassed{p: p, u: u, second: p.passedBy}, nil

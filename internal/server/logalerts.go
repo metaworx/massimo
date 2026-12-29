@@ -90,7 +90,8 @@ type settleRule struct {
 // settleRules are the kinds the server writes at warn or error, with
 // what settles each; one with neither by nor ends, or missing, is
 // settled by a person (bySettle), as proxy_discarded and
-// proxy_delete_refused are, which say what was refused once, and those
+// proxy_delete_refused and proxy_reset_refused are, which say what was
+// refused once, and those
 // of namedKinds, by who may (signInRights), and one with hand by a
 // person too, beside its counterpart. TestSettleRulesKnowTheirKinds
 // holds them to eventKinds.
@@ -120,6 +121,9 @@ var settleRules = map[string]settleRule{
 	"mismatch": {by: []string{"mismatch"}, match: sameMismatch},
 	// an automatic backup failed: the next one taken
 	"backup": {by: []string{"backup"}},
+	// a settings run that ended with failures: said once in the log, no
+	// alert (AP HouseSettings v1.5)
+	"config_run": {ends: func(line *event) time.Time { return line.Time }},
 	// a restore failed: the next one done
 	"restore_done": {by: []string{"restore_done"}},
 	// a server backup, or its copy to a target, that failed and is not
@@ -135,6 +139,8 @@ var settleRules = map[string]settleRule{
 	"proxy_warning":        {by: []string{"pairing_ended", "pairing_started", "proxy_pairing"}, match: pairingSettles},
 	"proxy_discarded":      {},
 	"proxy_delete_refused": {},
+	// a client's factory reset not passed on: until a person settles it
+	"proxy_reset_refused": {},
 	// what an open server left to its first regular user, said once
 	// (opensetup.go): until a person settles it
 	"open_setup": {},
@@ -168,6 +174,12 @@ var settleRules = map[string]settleRule{
 	// a password set by a mailed link: an owner's settle (AP Mail v1.0,
 	// Block 10, D26-A)
 	"password_reset": {},
+	// everybody's sessions, passwords or keys ended on the command line
+	// (invalidate.go of cmd/massimo): a person's settle
+	"invalidated": {},
+	// the maintenance mode on at a start: the line that says it went off,
+	// or the next start's, which is the alert then
+	"maintenance": {by: []string{"maintenance"}, any: true},
 	// the server's own: an update failed or rolled back, the log's file
 	// not rotated, an address locked out, a restart, a reboot or an
 	// update not started; a settings file read again whose
@@ -392,7 +404,7 @@ func alertOf(ev *event, level, flag string) logAlert {
 
 // belowWarn reports whether an event is below warn, as a counterpart is.
 func belowWarn(ev *event) bool {
-	l, _ := store.ParseLevel(ev.Level)
+	l, _ := store.ParseLevel(ev.Level) // an unknown name was said by eventLine
 	return l < store.LevelWarn
 }
 

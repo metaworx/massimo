@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""System settings → Maintenance, Announce on the LAN (AP AnnounceSetting
+"""☰ → Maintenance, Announce on the LAN (AP AnnounceSetting
 v1.0, Block 2), as the owner: the test server listens on the loopback
 without -announce, so the choice is Automatic and the server does not
 announce itself. On is stored and waits for the next restart; where
@@ -40,8 +40,8 @@ def test_announce_choice(page, case):
         assert setting("announce").get("in_effect") == "off", "in effect only at the next start"
         after = page.locator("#announce-text").inner_text()
         assert after != before, "the hint says the change waits for the restart"
-        named_buttons(page, "System settings → Maintenance")
-        assert scroll_width(page) <= case.width, "no horizontal scroll in System settings → Maintenance"
+        named_buttons(page, "☰ → Maintenance")
+        assert scroll_width(page) <= case.width, "no horizontal scroll in ☰ → Maintenance"
     finally:
         api_call("PUT", "api/v1/settings", {"announce": None})
         show_view(page, "tiles")
@@ -61,6 +61,30 @@ def test_announce_fixed(page, case, reads):
         show_view(page, "maint")
         # disabled before the settings' read too: the hint naming the variable is the read's
         assert fixed_read(page, "#announce-mode", "MASSIMO_ANNOUNCE"), "read-only where the variable decides, the hint naming it"
+    finally:
+        show_view(page, "tiles")
+        reads.clear("**/api/v1/settings")
+
+
+def test_announce_fixed_by_the_app(page, case, reads):
+    """Where the app that carries the server decides (app/core), the choice
+    is read-only and says so in a sentence of the page's language: the
+    API's "the app" is no flag or variable to name in it."""
+
+    def fixed(body):
+        if "announce" in body:
+            body["announce"]["fixed_by"] = "the app"
+            body["announce"]["in_effect"] = "off"
+        return body
+
+    reads.change("**/api/v1/settings", fixed)
+    try:
+        show_view(page, "maint")
+        want = page.evaluate("t('maint.announceFixedByApp') + ' ' + t('maint.announceNowOff')")
+        assert wait_until(page, "document.querySelector('#announce-text').textContent === %s" % json.dumps(want), 5), \
+            f"the sentence of the app: {page.locator('#announce-text').inner_text()}"
+        assert page.locator("#announce-mode").is_disabled(), "no choice"
+        assert case.lang == "en" or "the app" not in want, "no English words in another language"
     finally:
         show_view(page, "tiles")
         reads.clear("**/api/v1/settings")

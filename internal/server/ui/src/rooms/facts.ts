@@ -20,8 +20,10 @@
 import type { Device, Mismatch } from "../api";
 import { deviceEntry, deviceProblems, mismatchArgs, mismatchText, WINDOW_TONE, windowState } from "../model/device";
 import { unsavedItems } from "../shared/forms";
+import { can } from "../shared/me";
 import { kindsLabel, type Entry, type Item } from "../shared/problems";
 import { roomScope } from "./route";
+import { openForm } from "./configuration";
 import { cfgFormKey, vwtFormKey } from "./store";
 import { confirmItem, staleText } from "../model/room";
 
@@ -81,11 +83,20 @@ export function mismatchWords(m: Mismatch): string {
  * mismatchItem is a finding of the room's mismatches (docs/api-v1.md) as
  * an item, since when it holds: under its device, the words of the
  * device row's badge, the whole sentence its tooltip; under the room
- * (whole), the whole sentence, which names the device.
+ * (whole), the whole sentence, which names the device. An own week
+ * programme opens the room's week programme tab, which offers Make them
+ * match, for a user who may configure.
  */
 function mismatchItem(m: Mismatch, whole?: boolean): Item {
   const text = whole ? mismatchText(m) : mismatchWords(m);
-  return { kind: "mismatch", icon: "icon-sliders", tone: "warn", text, title: whole ? undefined : mismatchText(m), since: m.since };
+  const item: Item = { kind: "mismatch", icon: "icon-sliders", tone: "warn", text, title: whole ? undefined : mismatchText(m), since: m.since };
+  const room = m.room;
+  // not in an apartment's view, whose rooms are kept by their uid
+  if (m.finding === "programme" && room !== undefined && !state.apt && can("configure")) {
+    const serial = state.roomsOf || "";
+    item.action = () => openForm(serial, serial + ":" + room, "program", cfgFormKey(serial, room, "program"));
+  }
+  return item;
 }
 
 /** The item of a device whose values are old: not seen for how long. */

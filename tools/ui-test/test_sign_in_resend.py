@@ -33,8 +33,9 @@ import pytest
 
 from conftest import (URL, api_call, clear_preferences, server_holds_settings, token_user, clear_user, forget_rules, operator_key, server_ui,
                       wait_server)
-from helpers import (own_id, remove_user, AUTO_TILE, Refusal, choose_dots, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
+from helpers import (own_id, remove_user, AUTO_TILE, HIDE_PAGE, answered, Refusal, choose_dots, hold, message_line, released, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
                      sent_requests, settled, show_view, sign_out, start_pushed, started_again, stream_tickets, wait_held, wait_rooms, wait_until,
+                     held_proof_window, me_route,
                      sign_in, expire, sessions_of, own_page, STALE_ROW, flip_stale, notify_puts, notify_shown, save_state, wait_save, DIALOG_OPEN)
 
 NOT_SENT = {"en": "not sent, since you were signed out: do it again once signed in",
@@ -288,7 +289,8 @@ def test_a_refused_scheme_goes_back(page, case, watch, tmp_path, holds):
     server_holds_settings(holds)  # the page is signed out: no push of its own reaches the server before the sign-in
     sign_in(page, key=True, wait="started")
     # the sign-in read the settings and schemes before the stream opened (afterLogin): a server that held none is handed
-    # the browser's, a second later, the schemes first, the push the scheme could go with
+    # the browser's, a second later, the settings and then the schemes, the push the scheme could go with; no push
+    # waits once the last of them is taken (AP PageLeftovers, Block 9)
     assert wait_until(page, "!prefsSync.timer", 5), "no push of the settings waits"
     ok, prefs = settled(page, lambda: api_call("GET", "api/v1/me/preferences") or {}, lambda p: p.get("ui") is not None)
     assert ok, "the server holds the user's settings: kept, or handed over at the sign-in"
@@ -802,6 +804,377 @@ def test_a_kept_change_gives_way(new_context, case, watch, guard, how, why):
         clear_preferences()
 
 
+def test_a_change_held_from_a_read_is_judged_by_its_age(new_context, case, watch, guard):
+    """The poll changed while the page reads its settings, and that read
+    meets a 401: the sign-in card holds the change. The same user signs in
+    more than 12 hours later: the change is judged by its age, not laid
+    over the read's answer, so that the server's value stays and nothing
+    sends the change (AP PageLeftovers, Block 4)."""
+    page = own_page(new_context, guard, watch, **LEAVING)
+    try:
+        assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        before = json.dumps(api_call("GET", "api/v1/me/preferences"))
+        held, sent = [], []
+        hold(page, "**/api/v1/me/preferences", "GET", held, sent)
+        pushes = settings_pushes(page)
+        watch.expected.append(("/api/v1/me/preferences", 401))
+        pause_clock(page)
+        try:
+            page.evaluate("() => { loadPreferences(); }")
+            assert wait_held(page, held), "the settings asked for"
+            page.evaluate("setSetting('poll', 41)")
+            released(page, held[0], status=401, content_type="application/json", body='{"error": "unauthorized"}')
+            assert wait_until(page, DIALOG_OPEN, 5), "the read's 401 opens the sign-in"
+        finally:
+            page.clock.resume()
+        hours_later(page, 13)
+        sign_in(page, key=True, wait=None)
+        assert wait_held(page, held, n=3), "the read sent again, and the sign-in's own"
+        for route in held[1:]:
+            released(page, route, status=200, content_type="application/json", body=before)
+        ok, lines = settled(page, lambda: told_lines(page), lambda got: [line[1:3] for line in got] == [["poll", "dropped"]])
+        assert ok, f"the change told as dropped: {lines}"
+        assert page.evaluate("state.settings.poll === 10 && !prefsSync.timer"), "the server's value, and nothing waits to be sent"
+        assert [p.post_data_json.get("poll") for p in pushes if p.post_data_json.get("poll") != 10] == [], "no push carries the change"
+        assert (server_ui() or {}).get("poll") == 10, "the server's poll as it was"
+    finally:
+        page.context.close()
+        clear_preferences()
+
+
+@pytest.mark.parametrize("ending", ["signed-in", "superseded", "dismissed", "answered-after-dismissal"])
+def test_a_change_the_card_holds_survives_a_read_answered_meanwhile(new_context, case, watch, guard, ending):
+    """The poll and a colour scheme changed while the page reads its
+    settings, and another request meets a 401: the sign-in card takes both
+    pushes, and the read, sent while the token was good, answers while the
+    card is open, or after it is dismissed. It writes nothing over the two
+    changes: the same user's sign-in judges and sends them, or, where the
+    server holds other values by then, finds them superseded and says so;
+    a card dismissed sends the browser's values, which the server, without a
+    session, refuses and the page says were not sent (AP PageLeftovers
+    v1.2, Block 4)."""
+    name = f"Held {case.width}-{case.lang}"
+    page = own_page(new_context, guard, watch, **LEAVING)
+    try:
+        assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        assert start_pushed(page), "the page's start has pushed its settings"
+        before = api_call("GET", "api/v1/me/preferences")
+        before["schemes"] = {"format": "massimo-schemes/1", "schemes": []}
+        if ending == "superseded":  # changed on another device: the poll, and a scheme of the same name in other colours
+            other = page.evaluate("(n) => { const d = schemeDoc(schemeById('massimo')); return { name: n, light: { ...d.light, bg: '#123456' }, dark: d.dark }; }", name)
+            before = dict(before, ui=dict(before["ui"], poll=23), schemes=dict(before["schemes"], schemes=[other]))
+        answer = {"status": 200, "content_type": "application/json", "body": json.dumps(before)}
+        held, sent = [], []
+        hold(page, "**/api/v1/me/preferences", "GET", held, sent)
+        pushes = settings_pushes(page)
+        schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+
+        def kept_here(what):
+            assert page.evaluate("themeState.custom.map((c) => c.name)") == [name], f"{what}: the scheme"
+            assert page.evaluate("storedSettings().poll") == 41, f"{what}: the poll"
+
+        def dismiss():
+            watch.expected.extend([("/api/v1/me/preferences/ui", 401), ("/api/v1/me/preferences/schemes", 401)])
+            page.evaluate("() => { document.getElementById('login-dialog').close(); }")
+            assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "dismissed: the page is back"
+
+        pause_clock(page)
+        try:
+            page.evaluate("() => { loadPreferences(); }")
+            assert wait_held(page, held), "the settings asked for"
+            page.evaluate("setSetting('poll', 41)")
+            page.evaluate("(n) => { const d = schemeDoc(schemeById('massimo')); putCustomScheme(n, d.light, d.dark); }", name)
+            expire(page)  # another request's 401
+            assert page.evaluate("loginPromise.ask.held.prefs.slice().sort().join()") == "schemes,ui", "the card holds both pushes"
+            if ending != "answered-after-dismissal":
+                released(page, held[0], **answer)
+                kept_here("the card open")
+        finally:
+            page.clock.resume()
+        if ending == "signed-in":
+            sign_in(page, key=True, wait=None)
+            assert wait_held(page, held, n=2), "the sign-in's own read"
+            released(page, held[1], **answer)
+            ok, got = settled(page, server_ui, lambda ui: ui and ui.get("poll") == 41, 10)
+            assert ok, f"the held poll sent after the sign-in: {got}"
+            kept_here("after the sign-in")
+            stored = lambda: [c["name"] for c in ((api_call("GET", "api/v1/me/preferences") or {}).get("schemes") or {}).get("schemes") or []]
+            ok, got = settled(page, stored, lambda got: got == [name])
+            assert ok, f"the held scheme on the server: {got}"
+            return
+        if ending == "superseded":
+            sign_in(page, key=True, wait=None)
+            assert wait_held(page, held, n=2), "the sign-in's own read"
+            pause_clock(page)
+            try:
+                released(page, held[1], **answer)
+                page.locator(KEPT_NOTICE).wait_for(state="visible")
+                got = sorted(line[:3] for line in told_lines(page))
+                assert got == [["scheme", name, "superseded"], ["setting", "poll", "superseded"]], f"both told as superseded: {got}"
+                assert page.evaluate("state.settings.poll") == 23, "the newer poll stays"
+                assert page.evaluate("themeState.custom.map((c) => c.light.bg)") == ["#123456"], "and the newer scheme"
+                page.clock.run_for(2000)
+                answered(page, held=held)
+                assert not [p.post_data_json for p in pushes if p.post_data_json.get("poll") == 41] and not schemes, "neither change sent over the newer"
+            finally:
+                page.clock.resume()
+            return
+        dismiss()
+        if ending == "answered-after-dismissal":
+            released(page, held[0], **answer)
+        assert wait_held(page, pushes) and wait_held(page, schemes), "both changes sent once the card is dismissed"
+        assert pushes[0].post_data_json["poll"] == 41, f"the browser's poll: {pushes[0].post_data_json}"
+        assert [s["name"] for s in schemes[0].post_data_json["schemes"]] == [name], f"the browser's scheme: {schemes[0].post_data_json}"
+        said = f"document.getElementById('message').textContent.includes(t('prefs.saveFailed', {{ error: '' }}))"
+        assert wait_until(page, said, 5), f"the page says it was not saved: {message_line(page)!r}"
+    finally:
+        page.context.close()
+        clear_preferences()
+
+
+def test_a_held_change_a_read_is_judging_stays_with_the_card(new_context, case, watch, guard):
+    """A sign-in's read is out with the poll held from before it, which no
+    push waits for, and another request meets a 401. The read answers while
+    the card is open: the card holds the poll, and the same user's sign-in
+    sends it (AP PageLeftovers v1.2, Block 4)."""
+    page = own_page(new_context, guard, watch, **LEAVING)
+    try:
+        assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        before = api_call("GET", "api/v1/me/preferences")
+        answer = {"status": 200, "content_type": "application/json", "body": json.dumps(before)}
+        held, sent = [], []
+        hold(page, "**/api/v1/me/preferences", "GET", held, sent)
+        pause_clock(page)
+        try:
+            # what the sign-in before it leaves for this read (settleSignIn): the browser's poll, and the mark of it
+            page.evaluate("() => { noteHeld('ui'); storeUserSetting('poll', 41); applyStoredSettings();"
+                          " heldNow = { who: whoIs(state.me), ui: { poll: { from: 10, to: 41, at: Date.now() } } }; loadPreferences(); }")
+            assert wait_held(page, held), "the settings asked for"
+            expire(page)  # another request's 401
+            released(page, held[0], **answer)
+        finally:
+            page.clock.resume()
+        sign_in(page, key=True, wait=None)
+        assert wait_held(page, held, n=2), "the sign-in's own read"
+        released(page, held[1], **answer)
+        ok, got = settled(page, server_ui, lambda ui: ui and ui.get("poll") == 41, 10)
+        assert ok, f"the held poll sent after the sign-in: {got}"
+        assert page.evaluate("state.settings.poll") == 41, "and in the page"
+    finally:
+        page.context.close()
+        clear_preferences()
+
+
+@pytest.mark.parametrize("ending", ["signed-in", "dismissed"])
+def test_a_scheme_waiting_behind_a_refused_save_stays_with_the_card(new_context, case, watch, guard, ending):
+    """The settings' save meets a 401 while a colour scheme waits behind it:
+    the sign-in card holds the scheme, which is not sent. The same user's
+    sign-in sends it; a card dismissed sends it without a session, which
+    the server refuses and the page takes back (AP PageLeftovers, Block 9)."""
+    name = f"Behind {case.width}-{case.lang}"
+    page = own_page(new_context, guard, watch, **LEAVING)
+    try:
+        assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        assert start_pushed(page), "the page's start has pushed its settings"
+        Refusal(page, "**/api/v1/me/preferences/ui", "PUT", watch=watch)
+        schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+        page.evaluate("""(n) => { setSetting('poll', 41); const d = schemeDoc(schemeById('massimo'));
+          putCustomScheme(n, d.light, d.dark); }""", name)
+        assert wait_until(page, DIALOG_OPEN, 5), "the settings' 401 opens the sign-in"
+        assert page.evaluate("loginPromise.ask.held.prefs.join()") == "schemes", "the card holds the scheme's push"
+        assert not schemes, "the scheme is not sent"
+        assert page.evaluate("themeState.custom.map((c) => c.name)") == [name], "and stays in the page"
+        stored = lambda: [c["name"] for c in ((api_call("GET", "api/v1/me/preferences") or {}).get("schemes") or {}).get("schemes") or []]
+        if ending == "signed-in":
+            sign_in(page, key=True, wait="started")
+            ok, got = settled(page, stored, lambda got: got == [name])
+            assert ok, f"the held scheme on the server: {got}"
+            assert page.evaluate("themeState.custom.map((c) => c.name)") == [name], "and in the page"
+        else:
+            watch.expected.append(("/api/v1/me/preferences/schemes", 401))
+            page.evaluate("() => { document.getElementById('login-dialog').close(); }")
+            assert wait_held(page, schemes), "sent once the card is dismissed"
+            assert wait_until(page, "themeState.custom.length === 0", 5), "refused and taken back"
+            said = "document.getElementById('message').textContent.includes(t('prefs.saveFailed', { error: '' }))"
+            assert wait_until(page, said, 5), f"the page says it was not saved: {message_line(page)!r}"
+            assert stored() == [], "the server holds none"
+    finally:
+        page.context.close()
+        clear_preferences()
+
+
+def test_a_waiting_scheme_does_not_go_to_the_next_user(new_context, case, watch, guard):
+    """The operator's scheme waits behind their settings' save, still out,
+    when the page knows nobody any more and another request's 401 opens the
+    sign-in, at which the owner signs in: the owner's server and page keep
+    the owner's schemes (AP PageLeftovers, Block 9)."""
+    theirs, mine = f"Operators {case.width}-{case.lang}", f"Owners {case.width}-{case.lang}"
+    stored = lambda: [c["name"] for c in ((api_call("GET", "api/v1/me/preferences") or {}).get("schemes") or {}).get("schemes") or []]
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    try:
+        sign_in(page, "operator", OPERATOR_PASSWORD)
+        assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the operator's settings follow it"
+        assert start_pushed(page), "the page's start has pushed its settings"
+        doc = page.evaluate("(n) => Object.assign(schemeDoc(schemeById('massimo')), { name: n })", mine)
+        server_holds_settings(True, schemes=[doc])  # the owner's
+        held, sent = [], []
+        hold(page, "**/api/v1/me/preferences/ui", "PUT", held, sent)
+        schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+        page.evaluate("""(n) => { setSetting('poll', 41); const d = schemeDoc(schemeById('massimo'));
+          putCustomScheme(n, d.light, d.dark); }""", theirs)
+        assert wait_held(page, held), "the operator's settings' save is out, the scheme's waiting behind it"
+        page.evaluate("() => { takeMe(null); }")  # as a read of who is in that failed leaves it
+        expire(page)
+        sign_in(page, key=True, wait="started")
+        assert page.evaluate("state.me.user.name") == "owner", "the owner"
+        released(page, held[0], status=200, content_type="application/json", body="{}")  # the operator's settings stay as they were
+        ok, got = settled(page, lambda: page.evaluate("themeState.custom.map((c) => c.name)"), lambda got: got == [mine])
+        assert ok, f"the owner's schemes in the page: {got}"
+        assert wait_until(page, "!prefsSync.timer && !prefsSync.keys.size", 5), "nothing waits"
+        frames(page)
+        assert not schemes, f"the operator's scheme is not sent: {[p.post_data_json for p in schemes]}"
+        assert stored() == [mine], f"the owner's server keeps the owner's schemes: {stored()}"
+    finally:
+        page.context.close()
+        clear_preferences()
+
+
+# --- the save a hidden page sends, failing late (AP PageLeftovers, Block 9)
+
+PUT_SCHEME = "(n) => { const d = schemeDoc(schemeById('massimo')); putCustomScheme(n, d.light, d.dark); }"
+
+
+def scheme_names(token=None):
+    """The names of the user's colour schemes as the server holds them, the token's user or the suite's."""
+    kept = {"token": token} if token else {}
+    return [c["name"] for c in ((api_call("GET", "api/v1/me/preferences", **kept) or {}).get("schemes") or {}).get("schemes") or []]
+
+
+def flush_held(page, name):
+    """A colour scheme stored and the page hidden within the change's second:
+    the scheme's save, sent as the page is hidden, held on its way; the held
+    routes."""
+    held, sent = [], []
+    hold(page, "**/api/v1/me/preferences/schemes", "PUT", held, sent)
+    page.evaluate(PUT_SCHEME, name)
+    page.evaluate(HIDE_PAGE)
+    assert wait_held(page, held), "the scheme sent as the page is hidden"
+    return held
+
+
+def refused_late(page, route):
+    released(page, route, read=False, status=500, content_type="application/json", body='{"error": "disk full"}')
+
+
+@pytest.mark.parametrize("who", ["the-same", "another"])
+def test_a_save_of_a_hidden_page_failing_under_the_card_stays_with_it(new_context, case, watch, guard, who):
+    """A scheme's save sent as the page was hidden fails while the sign-in
+    card is open: the card holds the scheme, which does not go meanwhile.
+    The same user's sign-in sends it; another user's, whose /me is still out
+    a second on, drops it (AP PageLeftovers, Block 9)."""
+    name = f"Late {case.width}-{case.lang}"
+    page = own_page(new_context, guard, watch, **LEAVING)
+    theirs = None
+    try:
+        assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        assert start_pushed(page), "the page's start has pushed its settings"
+        saves = flush_held(page, name)
+        schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+        watch.expected.append(("/api/v1/me/preferences/schemes", 500))
+        expire(page)  # another request's 401
+        pause_clock(page)
+        refused_late(page, saves[0])
+        page.clock.run_for(2000)  # past the second a push would have waited
+        assert not schemes, "nothing goes while the card is open"
+        saves.clear()
+        page.unroute("**/api/v1/me/preferences/schemes")
+        page.clock.resume()
+        if who == "the-same":
+            sign_in(page, key=True, wait="started")
+            ok, got = settled(page, scheme_names, lambda got: got == [name])
+            assert ok, f"the scheme on the server after the sign-in: {got}"
+            return
+        reads, asked = [], []
+        hold(page, "**/api/v1/me", "GET", reads, asked)
+        sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)
+        assert wait_held(page, reads), "who is in, still out"
+        theirs = page.evaluate("state.token")
+        pause_clock(page)
+        page.clock.run_for(2000)
+        assert not schemes, f"the owner's scheme is not sent under the operator's sign-in: {[p.post_data_json for p in schemes]}"
+        page.clock.resume()
+        released(page, reads[0])
+        assert wait_until(page, "!!state.me && !!state.me.user && state.me.user.name === 'operator' && !prefsSync.keys.size", 10), "the operator is in"
+        assert name not in scheme_names(theirs), "the operator's server has nothing of the owner's"
+    finally:
+        page.context.close()
+        if theirs:
+            api_call("DELETE", "api/v1/me/preferences/schemes", token=theirs)
+        clear_preferences()
+
+
+@pytest.mark.parametrize("who", ["the-same", "another"])
+def test_a_log_out_past_a_failing_save_empties_nothing_on_the_server(new_context, case, watch, guard, who):
+    """A scheme's save sent as the page was hidden fails while a Log out is
+    under way: the Log out leaves nothing waiting, so that the same user's
+    next sign-in, the page hidden before the settings' read answers, does not
+    send an emptied list over the server's schemes. The page says the change
+    was not saved, to the same user and not to another (AP PageLeftovers,
+    Block 9)."""
+    old, new = f"Old {case.width}-{case.lang}", f"New {case.width}-{case.lang}"
+    page = own_page(new_context, guard, watch, clock=True)
+    page.goto(URL)
+    token = None
+    said = "document.getElementById('message').textContent.includes(t('prefs.saveFailed', { error: t('api.notSent') }))"
+    try:
+        sign_in(page, "operator", OPERATOR_PASSWORD)
+        assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the operator's settings follow it"
+        assert start_pushed(page), "the page's start has pushed its settings"
+        doc = page.evaluate("(n) => Object.assign(schemeDoc(schemeById('massimo')), { name: n })", old)
+        server_holds_settings(True, token=page.evaluate("state.token"), schemes=[doc])
+        page.reload()
+        wait_rooms(page)
+        saves = flush_held(page, new)
+        watch.expected.append(("/api/v1/me/preferences/schemes", 500))
+        logouts, asked = [], []
+        hold(page, "**/api/v1/logout", "POST", logouts, asked)
+        sign_out(page)
+        assert wait_held(page, logouts), "the Log out is under way"
+        pause_clock(page)  # what the failure schedules waits until the clock goes on
+        refused_late(page, saves[0])
+        released(page, logouts[0], read=False)
+        line = wait_until(page, said, 10)  # asserted below, after the server's schemes
+        saves.clear()
+        page.unroute("**/api/v1/me/preferences/schemes")
+        page.clock.resume()
+        if who == "another":
+            sign_in(page, key=True, wait="started")
+            assert line, "what the Log out leaves behind is said not saved"
+            assert not page.evaluate(said), "the owner does not read of the operator's change"
+            return
+        schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+        reads, sent = [], []
+        hold(page, "**/api/v1/me/preferences", "GET", reads, sent)
+        sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)
+        assert wait_held(page, reads), "the settings' read after the sign-in, still out"
+        token = page.evaluate("state.token")
+        pause_clock(page)
+        page.evaluate(HIDE_PAGE)
+        page.clock.run_for(2000)
+        assert not schemes, f"nothing of the schemes is sent: {[p.post_data_json for p in schemes]}"
+        assert scheme_names(token) == [old], f"the server keeps the schemes: {scheme_names(token)}"
+        assert line, "what the Log out leaves behind is said not saved"
+        assert page.evaluate(said), "the same user still reads it"
+        page.clock.resume()
+        released(page, reads[0])
+    finally:
+        page.context.close()
+        if token:
+            api_call("DELETE", "api/v1/me/preferences/schemes", token=token)
+        clear_preferences()
+
+
 # --- a colour scheme the sign-in card holds, and the page left (AP SteadyTests v2.5, Block 17)
 
 BG = "getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().toLowerCase()"
@@ -852,3 +1225,165 @@ def test_a_scheme_the_sign_in_holds_is_sent_after_it(new_context, case, watch, g
     finally:
         page.context.close()
         clear_preferences()
+
+
+# --- a request keeps its sign-in, and who is in its token (AP PageLeftovers, Block 11)
+
+# A write of the page's own, by api and by apiRaw: the route's pattern, the method, and the page's call.
+WRITES = {
+    "preference": ("**/api/v1/me/preferences/ui?late=1", "PUT", "api('PUT', 'api/v1/me/preferences/ui?late=1', { poll: 77 })"),
+    "upload": ("**/api/v1/cubes/*/restore/plan?late=1", "POST",
+               "apiRaw('POST', 'api/v1/cubes/%s/restore/plan?late=1', '{}', 'application/json')" % SERIAL),
+}
+# Why the request would be sent once more: its status and body, and the stub of the dialog that answers it, if any.
+AGAIN = {
+    "running": (409, {"error": "running", "code": "idempotency_running"}, None),
+    "password": (403, {"error": "password", "code": "password_needed", "params": {}}, "askPassword"),
+    "unlock": (403, {"error": "second factor", "code": "capability_needs_2fa", "params": {}}, "askUnlock"),
+}
+SAID = "window.got = null; %s.then(() => { window.got = 'made'; }, (e) => { window.got = e.status + ' ' + e.message; });"
+
+
+def refused_unsent(page, case, held, sent, running=False, count=1):
+    """The held write's end: never sent again after its count sendings, and
+    refused as not sent, or, running (the server had it and was doing it),
+    as maybe done all the same."""
+    ok, got = settled(page, lambda: (len(sent), page.evaluate("window.got")), lambda got: got[0] > count or got[1] is not None, 10)
+    assert ok and got[0] == count, f"not sent again, then refused: {got}"
+    if running:
+        assert got[1] == "0 " + page.evaluate("t('api.noAnswerWrite')"), f"said that it may have been done: {got[1]!r}"
+    else:
+        assert got[1].startswith("401 ") and NOT_SENT[case.lang] in got[1], f"said not sent: {got[1]!r}"
+
+
+@pytest.mark.parametrize("why", list(AGAIN))
+@pytest.mark.parametrize("write", list(WRITES))
+def test_a_request_is_not_sent_again_under_another_sign_in(new_context, case, watch, guard, write, why):
+    """A write of the operator's, a preference or a backup's upload, is out
+    when another request's 401 opens the sign-in and another user signs in;
+    then the server answers that its first sending still runs, or asks for
+    the password or the second factor, whose dialog is answered: the write
+    is not sent again under the new user's token. It fails as not sent, but
+    as maybe done where the server said that it was still running."""
+    pattern, method, call = WRITES[write]
+    status, body, dialog = AGAIN[why]
+    watch.expected.append((pattern.rsplit("/", 1)[1].split("?")[0], status))
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    held, sent = [], []
+    hold(page, pattern, method, held, sent)
+    page.evaluate("() => { %s }" % (SAID % call))
+    assert wait_held(page, held), "the operator's write is out"
+    expire(page)
+    sign_in(page, "viewer1", "still-pane-3")  # not the guest, who is limited to apartments and has no Cube stream
+    if dialog:
+        page.evaluate("(d) => { MassimoParts[d] = () => new Promise((done) => { window.answer = done; }); }", dialog)
+    released(page, held[0], status=status, content_type="application/json", body=json.dumps(body))
+    if dialog:
+        assert wait_until(page, "!!window.answer", 5), "the dialog is asked"
+        page.evaluate("() => { window.answer({ proof: 'p' }); }")
+    refused_unsent(page, case, held, sent, running=why == "running")
+
+
+def test_a_request_sent_without_a_token_does_not_take_one(new_context, case, watch, guard):
+    """A write sent while the page held no token is not sent again with the
+    token of the sign-in since; found still running, it may have been done."""
+    pattern, method, call = WRITES["preference"]
+    watch.expected.append(("ui", 409))
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    held, sent = [], []
+    hold(page, pattern, method, held, sent)
+    page.evaluate("() => { const token = state.token; setToken(null); %s setToken(token); }" % (SAID % call))
+    assert wait_held(page, held), "sent without a token"
+    assert "authorization" not in held[0].request.headers, "without one"
+    released(page, held[0], status=409, content_type="application/json", body=json.dumps(AGAIN["running"][1]))
+    refused_unsent(page, case, held, sent, running=True)
+
+
+@pytest.mark.parametrize("before", ["first", "after-running", "sent-on"])
+@pytest.mark.parametrize("write", list(WRITES))
+def test_a_clock_off_write_is_not_sent_again_under_another_token(new_context, case, watch, guard, write, before):
+    """A write of a login the app keeps bound to its phone, signed by it, is
+    out when the page's token changes; then the server finds the clock off:
+    the write is not signed and sent again with the new token. It fails as
+    not sent, but as maybe done where a sending before was found still
+    running. Sent on, a clock found off while the token is still the same
+    sends the write again, every sending under one Idempotency-Key."""
+    pattern, method, call = WRITES[write]
+    status = {"can": True, "user": "", "ask": "start", "plain": False}
+    page = own_page(new_context, guard, watch, app={"status": status}, more={"proofs": [{"w": "now", "s": "c2ln", "off": 0}]},
+                    fresh_preferences=True)
+    page.reload()
+    wait_rooms(page)
+    held, sent = [], []
+    hold(page, pattern, method, held, sent)
+    with held_proof_window(page):
+        page.evaluate("() => { %s }" % (SAID % call))
+        assert wait_held(page, held), "the write is out"
+        assert "x-massimo-key-proof" in held[0].request.headers, "signed by the phone"
+        running = {"status": 409, "content_type": "application/json", "body": json.dumps(AGAIN["running"][1])}
+        off = {"status": 401, "headers": {"Date": "Wed, 09 Dec 2026 12:00:00 GMT"}, "content_type": "application/json",
+               "body": '{"error": "off", "code": "clock_off", "params": {"offset": 90}}'}
+        if before != "first":
+            released(page, held[0], **running)
+            assert wait_held(page, held, n=2), "asked for again"
+        if before == "sent-on":
+            released(page, held[1], **off)
+            assert wait_held(page, held, n=3), "sent again with the clock corrected"
+            keys = [route.request.headers.get("idempotency-key") for route in held]
+            assert keys[0] and keys == keys[:1] * 3, f"one write, one key: {keys}"
+        page.evaluate("() => { setToken('another-session'); }")
+        released(page, held[-1], **(running if before == "sent-on" else off))
+        refused_unsent(page, case, held, sent, running=before != "first", count={"first": 1, "after-running": 2, "sent-on": 3}[before])
+
+
+def test_an_answer_of_who_is_in_that_is_no_object_is_read_once(new_context, case, watch, guard):
+    """An answer of who is in that is JSON but no object is taken as any
+    other, and not read for ever."""
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    me_route(page, lambda: "odd")
+    sent = sent_requests(page, "GET", "**/api/v1/me")
+    page.evaluate("() => { window.read = false; loadMe().then(() => { window.read = true; }); }")
+    assert wait_until(page, "window.read", 5), f"the read ends: {len(sent)} sent"
+    assert len(sent) == 1, f"read once: {len(sent)}"
+
+
+@pytest.mark.parametrize("answer", ["answered", "refused"])
+def test_a_late_read_of_who_is_in_is_not_taken_for_the_new_token(new_context, case, watch, guard, answer):
+    """The operator's read of who is in is still out when another request's
+    401 opens the sign-in and another user signs in; it answers, or is
+    refused, while the sign-in's own read is out: it is not taken for the new
+    token, the page reads again, once, and shows the new user."""
+    watch.expected.append(("/api/v1/me", 403))
+    watch.expected.append(("/preferences/ui", 401))
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    operators = page.evaluate("state.me")
+    Refusal(page, "**/api/v1/me/preferences/ui?late=1", "PUT")
+    held, sent = [], []
+    hold(page, "**/api/v1/me", "GET", held, sent)
+    page.evaluate("() => { loadMe(); }")
+    assert wait_held(page, held), "the operator's read of who is in is out"
+    page.evaluate("() => { %s }" % (SAID % WRITES["preference"][2]))  # its 401 asks for the sign-in
+    sign_in(page, "guest1", "visit-pass", wait=None)
+    assert wait_held(page, held, n=2), "the sign-in reads who is in"
+    token = page.evaluate("state.token")
+    if answer == "answered":
+        released(page, held[0], status=200, content_type="application/json", body=json.dumps(operators))
+    else:
+        released(page, held[0], status=403, content_type="application/json", body='{"error": "refused"}')
+    assert wait_held(page, held, n=3), "the page reads again"
+    assert not page.evaluate("userRead()"), "the operator is not taken for the new token"
+    assert held[2].request.headers["authorization"] == "Bearer " + token, "read with the new one"
+    released(page, held[2])
+    assert page.evaluate("[state.me.user.name, userRead()]") == ["guest1", True], "the new user, with their token"
+    released(page, held[1])
+    assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the sign-in closed"
+    ok, got = settled(page, lambda: (page.evaluate("state.me && state.me.user.name"), len(sent)), lambda got: got == ("guest1", 3))
+    assert ok, f"the new user, and no further read: {got}"

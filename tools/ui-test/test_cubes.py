@@ -9,7 +9,7 @@ the mouse and by the keys. Each test puts the server's store back as it was, sin
 case uses the same server; nothing is sent to the fake Cube."""
 import json
 
-from helpers import (CUBES, assert_busy, boxes, busy_state, choose_cube, choose_dots, click_aside, configured_only, cube_item, dots_button, has_focus, hold,
+from helpers import (ends_by_menu, CUBES, assert_busy, boxes, busy_state, choose_cube, choose_dots, click_aside, configured_only, cube_item, dots_button, has_focus, hold,
                      named_buttons, open_by_key, open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, unhold,
                      wait_held, wait_until)
 
@@ -95,9 +95,39 @@ def test_found_cube_added_and_removed(page):
     other.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, "!state.cubes.some((c) => c.serial === 'KEQ0000000') && state.found.some((c) => c.serial === 'KEQ0000000')", 5), \
         "Remove lists it as found again"
+    assert wait_until(page, "!!document.activeElement && document.activeElement.classList.contains('cube-dots-sum')", 5), \
+        "the focus handed on to another Cube's ⋯"
     assert wait_until(page, "state.found.some((c) => c.serial === 'KEQ0000000' && (c.removed || []).length === 1)", 5), "with its removed row"
     open_found(page)
     assert found.locator(".restore-cube").count() == 1 and found.locator(".add-cube").is_visible(), "Restore beside Add as new"
+    show_view(page, "tiles")
+
+
+def test_a_removal_on_cube_settings_asks_nothing_about_the_next_cube(page):
+    """The found Cube served, chosen and removed on Cube settings, whose
+    panel then shows the Cube chosen next: no question is left there, for
+    that Cube was not asked about, and the focus is handed to the header's
+    Cube choice. It is restored where an earlier case removed it, else
+    added, as above."""
+    if not page.evaluate("state.found.some((c) => c.serial === 'KEQ0000000')"):
+        choose_cube(page, "__discover")
+        assert wait_until(page, "!document.querySelector(\"#cube-menu button[data-value='__discover']\").disabled", 10), "the search done"
+    show_view(page, "system")
+    open_found(page)
+    found = page.locator(".cube-found-row[data-serial='KEQ0000000']")
+    restore = found.locator(".restore-cube")
+    (restore.first if restore.count() else found.locator(".add-cube")).click()
+    assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000000')", 5), "the found Cube is served"
+    choose_cube(page, "KEQ0000000")
+    show_view(page, "cube")
+    body = page.locator("#cube-page-body")
+    choose_dots(body.locator(".cube-panel[data-serial='KEQ0000000']"), ".remove-cube", own=True)
+    body.locator(".confirm-box .confirm-yes").click()
+    assert wait_until(page, "!state.cubes.some((c) => c.serial === 'KEQ0000000')", 5), "removed"
+    assert wait_until(page, "!!document.querySelector(\"#cube-page-body .cube-panel[data-serial='KEQ0000100'] .remove-cube\")", 5), \
+        "the next Cube's panel, with Remove in place"
+    assert body.locator(".confirm-box").count() == 0, "no question about the next Cube"
+    assert has_focus(page, "#cube-choice", 5), "the focus handed on to the Cube's choice"
     show_view(page, "tiles")
 
 
@@ -564,11 +594,11 @@ def test_cube_reboot(page, case, reads):
 
 def test_cube_head_pill_ends_the_names_box(page, case, reads):
     """A Cube's head with a long name: the cube, its name, serial and radio
-    budget wrap at the left, its pill is the last item of the same box, at
-    its right end (on a line of its own where it does not fit beside the
-    rest, AP Dropdowns v1.4, Block 15), led by the green sign where nothing
-    is wrong, the box left of the menu ⋯, and the source badge takes a line
-    of its own under them."""
+    budget wrap at the left, its pill is the last item of the same box,
+    beside the menu ⋯ or, where it does not fit beside the rest, under it
+    and ending where it does (AP HomePage v1.0, Block 2), led by the green
+    sign where nothing is wrong, and the source badge takes a line of its
+    own under them."""
     reads.cube("KEQ0000100", name="A Cube with a name long enough to wrap its head on a phone", problems=[])
     try:
         show_view(page, "system")
@@ -582,8 +612,7 @@ def test_cube_head_pill_ends_the_names_box(page, case, reads):
         }""", PANEL)
         assert b["pill"]["top"] >= b["who"]["top"] - 1 and b["pill"]["bottom"] <= b["who"]["bottom"] + 1 and b["pill"]["left"] >= b["who"]["left"] - 1, \
             f"the pill in the name's box: {b}"
-        assert abs(b["pill"]["right"] - b["who"]["right"]) <= 1, f"at the box's right end: {b}"
-        assert b["who"]["right"] <= b["dots"]["left"] + 1, f"the box, and the pill with it, left of ⋯: {b}"
+        ends_by_menu(page, page.locator(PANEL + " > summary .cube-head-who"), "the pill", under=True if case.width == 390 else None)
         assert b["badges"]["top"] >= b["who"]["bottom"] - 1, f"the source badge a line of its own under them: {b}"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
     finally:

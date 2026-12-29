@@ -8,9 +8,11 @@
 # the newest first. packaging/fdroid/publish.sh calls it, and the test calls
 # it with a table of tags.
 #
-# The list is the tags of the releases that carry the app, massimo-android.apk:
-# a release without an app is passed over by the caller, so that the rule
-# runs over the releases the repository can hold. A line that is no numbered
+# The list is the tags of the releases that carry one of the repository's
+# packages: the app, massimo-android.apk, or, run on its own, the add-on,
+# massimo-server-android.apk (beside the app). A release without the package is
+# passed over by the caller, so that the rule runs over the releases the
+# repository can hold. A line that is no numbered
 # release (v1.2, release/devel, release/nightly) is not a tag here.
 #
 # The rule, in the order versions have in semantic versioning (v0.18.0-alpha.3

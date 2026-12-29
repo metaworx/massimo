@@ -3,6 +3,17 @@
 
 package server
 
+// ownKeyTable is the exception to the 404 of a scoped user's own name under
+// /users/{name} (AP Apartments v1.6, Block 16, part 16c, D69-A), written out
+// by hand like modeTable: TestOwnKeyRoutes holds the server's list to it, and
+// the walk (TestRouteModes) calls every route under /users/{name} on the own
+// name, so that a route added to the exception fails both.
+var ownKeyTable = []string{
+	"GET /api/v1/users/{name}/tokens",
+	"POST /api/v1/users/{name}/tokens",
+	"DELETE /api/v1/users/{name}/tokens/{id}",
+}
+
 // modeTable is every /api route with the mode AP Apartments v1.5, Block 10
 // (part 10e) gives it, written out by hand from the plan's table and kept
 // apart from the registration, so that asserting a mode is not the
@@ -34,6 +45,7 @@ var modeTable = []struct {
 		"POST /api/v1/mail-links/open",
 		"POST /api/v1/mail-links/redeem",
 		"POST /api/v1/mail-links/register",
+		"POST /api/v1/maintenance/enter",
 		"GET /api/v1/password-reset",
 		"POST /api/v1/password-reset",
 		"POST /api/v1/server-proof",
@@ -91,6 +103,7 @@ var modeTable = []struct {
 		"DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}",
 		"PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}",
 		"GET /api/v1/users",
+		"POST /api/v1/invitations",
 		"POST /api/v1/users",
 		"DELETE /api/v1/users/{name}",
 		"GET /api/v1/users/{name}",
@@ -184,6 +197,11 @@ var modeTable = []struct {
 		"GET /api/v1/cubes/{sn}/backups/{id}",
 		"GET /api/v1/cubes/{sn}/backups/{id}/diff",
 		"POST /api/v1/cubes/{sn}/clock",
+		"GET /api/v1/cubes/{sn}/config",
+		"POST /api/v1/cubes/{sn}/config/plan",
+		"DELETE /api/v1/cubes/{sn}/config/run",
+		"GET /api/v1/cubes/{sn}/config/run",
+		"POST /api/v1/cubes/{sn}/config/run",
 		"GET /api/v1/cubes/{sn}/devices",
 		"DELETE /api/v1/cubes/{sn}/devices/{rf}",
 		"GET /api/v1/cubes/{sn}/devices/{rf}",
@@ -211,12 +229,16 @@ var modeTable = []struct {
 		"POST /api/v1/cubes/{sn}/devices/{rf}/repair/place",
 		"PUT /api/v1/cubes/{sn}/devices/{rf}/setpoint",
 		"POST /api/v1/cubes/{sn}/devices/{rf}/wakeup",
+		"POST /api/v1/cubes/{sn}/factory-reset",
 		"GET /api/v1/cubes/{sn}/events",
 		"POST /api/v1/cubes/{sn}/events/ticket",
 		"GET /api/v1/cubes/{sn}/log",
 		"DELETE /api/v1/cubes/{sn}/pairing",
 		"GET /api/v1/cubes/{sn}/pairing",
 		"POST /api/v1/cubes/{sn}/pairing",
+		"DELETE /api/v1/cubes/{sn}/proxy/reset-window",
+		"GET /api/v1/cubes/{sn}/proxy/reset-window",
+		"POST /api/v1/cubes/{sn}/proxy/reset-window",
 		"POST /api/v1/cubes/{sn}/reboot",
 		"POST /api/v1/cubes/{sn}/refresh",
 		"GET /api/v1/cubes/{sn}/repair/reset",
@@ -244,6 +266,8 @@ var modeTable = []struct {
 		"POST /api/v1/cubes/{sn}/rooms/{id}/repair/unlink-relink",
 		"PUT /api/v1/cubes/{sn}/rooms/{id}/setpoint",
 		"POST /api/v1/cubes/{sn}/rooms/{id}/wakeup",
+		"GET /api/v1/events",
+		"POST /api/v1/events/ticket",
 		"GET /api/v1/integrations",
 		"GET /api/v1/integrations/found",
 		"DELETE /api/v1/integrations/{uuid}",
@@ -253,6 +277,8 @@ var modeTable = []struct {
 		"POST /api/v1/integrations/{uuid}/approve",
 		"POST /api/v1/integrations/{uuid}/refuse",
 		"PUT /api/v1/integrations/{uuid}/users/{id}",
+		"POST /api/v1/maintenance/off",
+		"POST /api/v1/maintenance/on",
 		"GET /api/v1/providers",
 		"POST /api/v1/providers",
 		"DELETE /api/v1/providers/{key}",

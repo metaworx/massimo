@@ -89,13 +89,15 @@ function linkWord(c) {
 // --- version ----------------------------------------------------------
 
 // somethingOpen reports whether a reload would interrupt the user: a
-// panel, a dialog, a device list, a stepper value not yet sent, or a
+// panel, a dialog, a device list, a stepper value not yet sent, an
+// invitation's card with its code, or a
 // settings form with changes not saved, for which the browser would ask.
 function somethingOpen() {
   if (MassimoParts.leaving.changes()) return true; // ui/src/leaving/
   if (["me", "system", "maint", "cube"].some((v) => MassimoParts.pages.isShown(v))) return true;
   if (MassimoParts.rooms.houseOpen()) return true;
   if ($("login-dialog").open) return true;
+  if (MassimoParts.users.codeShown()) return true; // ui/src/admin/: an invitation's card
   for (const ui of Object.values(state.ui)) {
     if (ui.pending !== null || ui.vacation || ui.confirm || ui.open || ui.config) return true;
   }
@@ -139,6 +141,14 @@ async function checkVersion() {
     return;
   }
   serverReached(true);
+  if (h && h.maintenance && !state.maint) {
+    maintenanceShut(""); // app.js
+    return;
+  }
+  if (state.maint && !(h && h.maintenance)) {
+    leaveMaintenance(); // app.js: the mode has ended
+    return;
+  }
   updateDue();
   keepHandover();
   const v = h && h.version ? h.version : "";
@@ -249,7 +259,7 @@ function handoverSession() {
 // back and at each poll it answers.
 async function keepHandover() {
   const session = handoverSession();
-  if (handoverAsking || !state.homeAddress || appBridge() || !session || session === handoverRefusedFor || !hasCap("read")) return;
+  if (handoverAsking || !state.homeAddress || appBridge() || state.maint || !session || session === handoverRefusedFor || !hasCap("read")) return;
   const kept = keptHandover();
   if (kept && kept.session === session && !kept.used && Date.now() - kept.at < HANDOVER_RENEW_MS) return;
   handoverAsking = true;

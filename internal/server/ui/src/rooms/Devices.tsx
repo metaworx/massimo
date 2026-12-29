@@ -44,11 +44,12 @@ import { fmtSetpoint, type Preset, PresetMark, presetOf, TEMP_OFF } from "../sha
 import { deviceBadges, deviceItems, mismatchWords, problemsLabel, vwtItems } from "./facts";
 import { useLook } from "../shared/look";
 import { deviceCube, inApartment } from "./route";
+import { SetpointsItem } from "./SetpointList";
 import { openSettings, vwtFormKey } from "./store";
 import { fmtShortTime } from "../shared/time";
 
 /**
- * useDetail is a device's detail (deviceDetail of app.js, which keeps it in
+ * useDetail is the detail of a device of the Cube cube (deviceDetail of app.js, which keeps it in
  * state.details), where want says that its row shows some of it (a
  * thermostat's offset, the virtual thermostat's settings): asked for again
  * at every drawing of the row, so that the row follows once a write
@@ -58,18 +59,18 @@ import { fmtShortTime } from "../shared/time";
  * resolves once it is there; where it cannot be had, the detail known
  * takes the settings sent (sent), which the server took.
  */
-function useDetail(d: Device, want: boolean): {
+function useDetail(cube: string, d: Device, want: boolean): {
   detail: DeviceDetail | undefined;
   error: string;
   again: (sent: DeviceDetail["settings"]) => Promise<void>;
 } {
-  const [detail, setDetail] = useState<DeviceDetail | undefined>(state.details[d.rf_address]);
+  const [detail, setDetail] = useState<DeviceDetail | undefined>(state.details[devicePath(cube, d)]);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!want) return;
     let gone = false;
     const n = session(); // an answer after a sign-out is dropped as one for a row gone
-    deviceDetail(d).then((x) => {
+    deviceDetail(cube, d).then((x) => {
       if (gone || !stillSession(n)) return;
       setDetail(x);
       setError("");
@@ -79,10 +80,10 @@ function useDetail(d: Device, want: boolean): {
     return () => {
       gone = true;
     };
-  }, [want, d]); // read where it is wanted, again where the device reported (a write forgets the details), as each report drew the row again before
+  }, [want, cube, d]); // read where it is wanted, again where the device reported (a write forgets the details), as each report drew the row again before
   const again = (sent: DeviceDetail["settings"]) => {
     const n = session();
-    return deviceDetail(d).then((x) => {
+    return deviceDetail(cube, d).then((x) => {
       if (stillSession(n)) setDetail(x);
     }, () => {
       if (stillSession(n)) setDetail((x) => (x ? { ...x, settings: { ...x.settings, ...sent } } : x));
@@ -92,10 +93,9 @@ function useDetail(d: Device, want: boolean): {
 }
 
 /**
- * Cell is one cell of the values grid: label, number, unit, an icon and
+ * Cell is one cell of the values: label, number, unit, an icon and
  * the value's age after it. The number sits right-aligned in a fixed-width
- * span so the decimal points of a column line up; an empty label makes a
- * spacer. Temperatures (an icon given) are bold. A preset, where given,
+ * span so the decimal points of a column line up. Temperatures (an icon given) are bold. A preset, where given,
  * takes the icon's place with its mark (the setpoint at the device's eco
  * or comfort temperature, D18), so that it costs no width. A cell of the
  * right column carries the class end, by which its values end at the
@@ -124,11 +124,12 @@ function Cell({ label, value, unit, icon, preset, at, stale, end }: {
 }
 
 /** A cell's values, as Cell takes them. */
-type CellOf = { label: string; value: string; unit: string; icon?: string; preset?: Preset | null; at?: string; end?: boolean };
+type CellOf = { label: string; value: string; unit: string; icon?: string; preset?: Preset | null; at?: string };
 
 /**
- * Values is a thermostat's two-column grid: valve and offset on the left,
- * set and actual on the right, a holiday's end under them; shown is the
+ * Values is a thermostat's values in two columns: valve and offset on the
+ * left, set and actual on the right, which goes under the left one where
+ * the row is too narrow for both, a holiday's end under them; shown is the
  * device as its values are shown (an out-of-date one's last report). The
  * setpoint is OFF at 4.5 °C, without a unit, as the device shows it, and
  * marked in place of its gauge where it is the device's own eco or
@@ -144,16 +145,14 @@ function Values({ d, shown, offset }: { d: Device; shown: Device; offset?: numbe
       preset: presetOf(s.setpoint, shown.eco_temp, shown.comfort_temp) },
     { label: t("val.actual"), value: fmtTemp(s.actual_temp, ""), unit: "°C", icon: "icon-is", at: received(shown, "actual_temp") },
   ];
-  const rows = Math.max(left.length, right.length);
-  const empty: CellOf = { label: "", value: "", unit: "" };
-  const cells: CellOf[] = [];
-  for (let i = 0; i < rows; i++) cells.push(left[i] || empty, { ...(right[i] || empty), end: true });
-  const cls = "device-vals" + (d.reported ? "" : " out-of-date") + (rows === 0 ? " hidden" : "") + (shown.stale ? " stale" : "");
+  const col = "vals-col" + (left.length === right.length ? " level" : ""); // a WT's one value on the left has no line to be level with
+  const cls = "device-vals" + (d.reported ? "" : " out-of-date") + (shown.stale ? " stale" : "");
   return (
     <div class={cls}>
-      {cells.map((c, i) => <Cell key={i} {...c} stale={shown.stale} />)}
+      <span class={col}>{left.map((c) => <Cell key={c.label} {...c} stale={shown.stale} />)}</span>
+      <span class={col}>{right.map((c) => <Cell key={c.label} {...c} stale={shown.stale} end />)}</span>
       {s.until && (
-        // The vacation end spans the grid, under the temperatures.
+        // The vacation end spans the row, under the temperatures.
         <span class="cell wide">
           <span class="k">{t("val.until")}</span>
           <span>{fmtUntil(s.until)}</span>
@@ -209,15 +208,22 @@ interface BatteryAnswer {
  * The item and the badge go with the level's battery event, or with the next
  * device list, not with the answer.
  */
-function useNewBatteries(d: Device, say: (res: Outcome | null) => void) {
+function useNewBatteries(cube: string, d: Device, say: (res: Outcome | null) => void) {
   const own = useBusy();
   const send = async () => {
     const n = session();
+    // the row is gone with its Cube: the message line then says it, with the names as at the tap
+    const named = cubeName(cube);
+    const device = deviceName(d);
+    const out = (res: Outcome) => {
+      if (cubeShown(cube)) say(res);
+      else sayElsewhere(t("result.elsewhere", { cube: named, room: device, text: res.text }), res.ok);
+    };
     try {
-      const res = await api<BatteryAnswer>("POST", devicePath(d) + "/battery", { replaced: true });
-      if (stillSession(n)) say({ text: t(res?.changed === false ? "device.newBatteriesOk" : "device.newBatteriesDone"), ok: true });
+      const res = await api<BatteryAnswer>("POST", devicePath(cube, d) + "/battery", { replaced: true });
+      if (stillSession(n)) out({ text: t(res?.changed === false ? "device.newBatteriesOk" : "device.newBatteriesDone"), ok: true });
     } catch (e) {
-      if (stillSession(n)) say({ text: t("device.newBatteriesFailed", { error: (e as Error).message }), ok: false });
+      if (stillSession(n)) out({ text: t("device.newBatteriesFailed", { error: (e as Error).message }), ok: false });
     }
   };
   return { busy: own.busy, send: () => void own.run(send) };
@@ -268,7 +274,7 @@ function VirtualSettings({ v, room, serial, detail, error, saved }: {
     const sent = { temp_method: method.value as "median" | "mean", rf_address: rfNorm(addr.value) };
     form.save(() => runner.run(async () => {
       const n = session();
-      await api("PUT", devicePath(v) + "/config", sent);
+      await api("PUT", devicePath(serial, v) + "/config", sent);
       if (!stillSession(n)) return; // an answer after a sign-out: no detail read after it
       forgetDetails();
       await saved(sent); // its detail asked for again, before the drafts take it
@@ -279,7 +285,7 @@ function VirtualSettings({ v, room, serial, detail, error, saved }: {
     <form {...form.props} class="vwt-settings needs-configure" onSubmit={submit}>
       <Select label={t("vwt.method")} id={id("method")} hint={t("vwt.methodHint")} name="temp_method" draft={method} disabled={!ready}
         options={["median", "mean"].map((m) => [m, t("vwt." + m)])} />
-      <TextField label={t("vwt.address")} id={id("address")} hint={t("vwt.addressHint")} name="rf_address" wide={false} maxLength={6}
+      <TextField label={t("vwt.address")} id={id("address")} hint={t("vwt.addressHint")} name="rf_address" maxLength={6}
         pattern="[0-9a-fA-F]{6}" placeholder={v.rf_address} draft={addr} disabled={!ready} />
       <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!ready || !changed} />
       <ResultLine res={result || failed} cls="tile-result" />
@@ -322,9 +328,10 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   children?: ComponentChildren;
 }) {
   useLook();
+  const serial = state.roomsOf || ""; // the Cube the row is of, also while another one's load is on its way
   // New batteries' outcome, kept by the row while its item goes with the level
   const [battery, setBattery] = useState<Outcome | null>(null);
-  const batteries = useNewBatteries(d, setBattery);
+  const batteries = useNewBatteries(serial, d, setBattery);
   const lock = useLock(d, ui);
   const virtual = !!d.virtual;
   // a device of an apartment's view has the routes of its lock and setpoint alone: no detail, no battery, repair or life items (rooms/route.ts)
@@ -332,8 +339,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   const apt = room ? inApartment(room) : !!deviceCube(d);
   // An out-of-date device shows the values of its last report.
   const values = isThermostat(d) && !!(d.reported || (d.out_of_date && d.last_known));
-  const { detail, error, again } = useDetail(d, (values || virtual) && !apt);
-  const serial = state.roomsOf || "";
+  const { detail, error, again } = useDetail(serial, d, (values || virtual) && !apt);
   // the virtual thermostat's row is an expert's, but while its settings have changes not saved
   const expert = virtual && !(room && hasChanges(vwtFormKey(serial, room.id)));
   const type = virtual ? t("vwt.type") : typeName(d.type);
@@ -345,7 +351,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   const known = new Map((room?.devices || []).map((x) => [x.rf_address, x]));
   const from = virtual ? (d.sources?.actual_temp || []).map((rf) => known.get(rf)?.serial || rf) : [];
   const cfg = detail?.thermostat || detail?.wall_thermostat;
-  const scope = repairScope(state.roomsOf || "", "device", d.rf_address); // the Cube the row's rooms are of, also while another one's load is on its way
+  const scope = repairScope(serial, "device", d.rf_address); // the Cube the row's rooms are of, also while another one's load is on its way
   const row = useRef<HTMLDivElement>(null);
   const repairing = repairOpen(scope);
   const name = deviceName(d);
@@ -359,7 +365,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   // the life the store keeps of it: none for a device the Cube's list does not name (one without a room, as a device paired
   // and not put anywhere), where all three items are greyed; what the server offers it to replace (its Cube, its type family)
   // is read as the menu opens (lifeItemsRead), with the detail, and not before
-  const lived = detail || state.details[d.rf_address];
+  const lived = detail || state.details[devicePath(serial, d)];
   const life = lived?.life;
   const noLife = !virtual && lived && !life ? t("life.noLife", { device: name }) : "";
   const candidates = virtual ? undefined : candidatesOf(serial, d);
@@ -370,7 +376,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   const lifeItemsRead = (open: boolean) => {
     if (!open || virtual || apt) return;
     const n = session();
-    deviceDetail(d).then((x) => {
+    deviceDetail(serial, d).then((x) => {
       if (!stillSession(n)) return;
       void again({});
       if (x.life && can("structure")) void readCandidates(serial, d);
@@ -379,11 +385,11 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   return (
     <ListRow cls={virtual ? "device virtual" + (expert ? " expert-only" : "") : "device"} rootRef={row} rootProps={{ "data-rf": d.rf_address }}
       fallback={() => [row.current?.closest(".tile")?.querySelector<HTMLElement>(".tile-head details.dots > summary"), document.getElementById("cube-choice")]}
-      focusBack={repairing || replacing || restoring || historic} onMenu={lifeItemsRead} headCls="device-head" icon={virtual ? "icon-room" : deviceIcon(d)} iconCls="device-type-icon" iconLabel={type}
+      focusBack={repairing || replacing || restoring || historic} onMenu={lifeItemsRead} headCls="device-head head-row" icon={virtual ? "icon-room" : deviceIcon(d)} iconCls="device-type-icon" iconLabel={type}
       whoCls="device-who"
       title={<span class="device-name">{d.name || t("device.unnamed") + " · " + (d.serial || d.rf_address)}</span>}
       badges={(
-        <span class="device-badges">
+        <span class="device-badges head-end">
           <Problems entries={[deviceEntry(d, rowItems)]} label={problemsLabel(rowItems)} />
           {(d.mismatches || []).map((m, i) => (
             <Badge key={"m" + i} kind="warn mismatch-badge" text={mismatchWords(m)} title={mismatchText(m)} />
@@ -414,12 +420,14 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
           {isThermostat(d) && !virtual && can("lock") && (
             <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} onClick={lock.send} />
           )}
+          {/* a device of an apartment's view, and a user limited to apartments, have no log of a Cube to read the list from */}
+          {!apt && !state.apt && isThermostat(d) && !virtual && <SetpointsItem cube={serial} device={d.serial || d.rf_address} name={name} />}
           {!apt && !virtual && can("repair") && (
             // The device's repairs: its configuration for a thermostat, its
             // room by radio or in the list, under the name its room's
             // devices leave free.
             <MenuItem cls="repair-open" label={t("repair.open")} aria={t("repair.openLabel", { what: name })} current={repairing}
-              onClick={() => toggleRepair(scope, "device", devicePath(d), { skip: isThermostat(d) ? [] : ["config"], names: roomNames })} />
+              onClick={() => toggleRepair(scope, "device", devicePath(serial, d), { skip: isThermostat(d) ? [] : ["config"], names: roomNames })} />
           )}
           {!apt && !virtual && can("structure") && (
             <MenuItem cls="life-replace-open" label={t("life.replaceOpen")} aria={t("life.replaceOpenLabel", { device: name })} current={replacing}
@@ -437,9 +445,9 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
               greyed={noHistory.box ? noHistory.greyed : undefined}
               onClick={() => toggleLife(historyScope, "history", state.roomsOf || "", d)} />
           )}
-          {noReplace.box}
-          {noRestore.box}
-          {noHistory.box}
+          {!apt && !virtual && noReplace.box}
+          {!apt && !virtual && noRestore.box}
+          {!apt && !virtual && noHistory.box}
           {items}
         </>
       )}>

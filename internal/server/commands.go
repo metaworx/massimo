@@ -55,6 +55,9 @@ func commandOf(ctx context.Context) string {
 // context's command.
 func (rt *runtime) enqueue(ctx context.Context, cmd engine.Command) *engine.Ticket {
 	cmd.ID = commandOf(ctx)
+	if cmd.Asked == nil {
+		cmd.Asked = askedOf(ctx)
+	}
 	return rt.queue.Enqueue(cmd)
 }
 
@@ -93,7 +96,7 @@ func (rt *runtime) sendWrite(ctx context.Context, cmd engine.Command, reread ...
 // context's command.
 func (rt *runtime) writerOf(ctx context.Context) cubeio.Writer {
 	w := rt.writer()
-	w.ID = commandOf(ctx)
+	w.ID, w.Asked = commandOf(ctx), askedOf(ctx)
 	return w
 }
 
@@ -125,11 +128,15 @@ func (s *Server) newObserver(rt *runtime) engine.Observer {
 // stepEvent is the log's line of a step of the command parent, in a
 // state: the device it is for, the step's row and what it says.
 func (o *stepObserver) stepEvent(cmd engine.Command, parent, step int64, state, level string, summary map[string]any) {
+	if cmd.Quiet && state != store.StateAcknowledged {
+		return
+	}
 	if summary == nil {
 		summary = map[string]any{}
 	}
 	summary["state"], summary["step"], summary["key"] = state, step, cmd.Key
 	ev := event{Kind: "command", Source: "queue", Level: level, Time: time.Now(), Command: parent, Summary: summary}
+	ev.room = cmd.RoomID // a device's step too, for a device that has left (eventRoom)
 	if e, ok := summary["error"].(string); ok {
 		ev.Error = e
 		delete(summary, "error")
@@ -158,6 +165,9 @@ func (o *stepObserver) stepEvent(cmd engine.Command, parent, step int64, state, 
 				break
 			}
 		}
+	}
+	if ev.room == 0 {
+		ev.room = cmd.LogRoom
 	}
 	o.rt.emit(ev)
 }
@@ -412,7 +422,7 @@ func (s *Server) beginCommand(w http.ResponseWriter, r *http.Request, a *auditIn
 // laterRuns are the actions whose 202 is followed by a run that ends
 // the command (finishCommand); another 202, such as the update's, which
 // hands the work to the helper, is acknowledged with its answer.
-var laterRuns = map[string]bool{"restore.start": true}
+var laterRuns = map[string]bool{"restore.start": true, "config.run": true}
 
 // endCommand sets the parent's final state from the answer: 2xx is
 // acknowledged, 202 of a later run sent, 4xx and 503 dropped, the rest

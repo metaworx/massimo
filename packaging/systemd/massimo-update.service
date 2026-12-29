@@ -6,12 +6,12 @@
 # (keeping the old one as massimo.prev), restarts massimo.service and rolls
 # back unless /healthz then reports the new version. It runs as root
 # because massimo.service cannot write /usr/local/bin; it reads nothing
-# the massimo user can write except the request file, and in particular
+# the _massimo user can write except the request file, and in particular
 # not /etc/massimo/env.
 
 [Unit]
 Description=Massimo update helper
-Documentation=https://go.metaworx.ch/massimo
+Documentation=https://massimo.metaworx.ch/
 Wants=network-online.target
 After=network-online.target
 

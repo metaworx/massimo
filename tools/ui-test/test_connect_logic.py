@@ -187,7 +187,7 @@ def answer(url, **kw):
 
 def state(name, url, **kw):
     """probeState's answer for a server that answered at url."""
-    return {"state": name, "url": url, "send": url, "cert": None, "bind": False, "version": "", "reveal": False, "appMin": 0, "features": {}, **kw}
+    return {"state": name, "url": url, "send": url, "cert": None, "bind": False, "version": "", "reveal": False, "appMin": 0, "features": {}, "maintenance": False, **kw}
 
 
 def test_connect_logic_trust_probe(new_context, case, watch, guard):
@@ -225,6 +225,8 @@ def test_connect_logic_trust_probe(new_context, case, watch, guard):
         row("features null is empty", [saved(), [answer(LAN, features=None)]], state("lan", LAN)),
         row("features as text is empty", [saved(), [answer(LAN, features="x")]], state("lan", LAN)),
         row("features as a list are kept", [saved(), [answer(LAN, features=[])]], state("lan", LAN, features=[])),  # an array is an object to typeof
+        row("maintenance true", [saved(), [answer(LAN, maintenance=True)]], state("lan", LAN, maintenance=True)),
+        row("maintenance as text is not", [saved(), [answer(LAN, maintenance="true")]], state("lan", LAN)),
         # a certificate that is not the one trusted
         row("a changed certificate", [saved(), [{"url": REMOTE, "ok": False, "trusted": False, "fingerprint": FP}]],
             {"state": "cert", "url": REMOTE, "fingerprint": FP, "ca": "", "from": ""}),
@@ -274,7 +276,7 @@ def test_connect_logic_trust_rows(new_context, case, watch, guard):
     learned = {"en": "not proven to be the server's", "de": "nicht als das des Servers bewiesen"}[case.lang]
     probe = lambda url: {"s1": {"state": "lan", "url": url}}  # noqa: E731
     plain, tls = probe(LAN), probe(LAN_TLS)
-    menu = lambda **kw: {"as": False, "user": "", "how": "", "signOut": False, "forget": False, "capabilities": None, **kw}  # noqa: E731
+    menu = lambda **kw: {"as": False, "user": "", "how": "", "signOut": False, "forget": False, "capabilities": None, "maintenance": False, **kw}  # noqa: E731
     run_tables(page, {
         "rowMenuState while a sign-out runs": (SIGNING_OUT, [
             row("its own: no Sign out, the rest as it was", [{"id": "s1", "session": "alice", "login": "alice"}], menu(**{"as": True, "user": "alice", "forget": True})),
@@ -309,6 +311,10 @@ def test_connect_logic_trust_rows(new_context, case, watch, guard):
             row("an empty list of capabilities is kept", [{"id": "s1", "session": "alice", "opening": "open", "capabilities": []}],
                 menu(**{"as": True, "user": "alice", "how": "person", "signOut": True, "capabilities": []}), probes=tls),
             # AP AppPages v2.2, Block 32, D44-A: no Sign out while Sign out of all runs (a sign-out of the one server: the row below)
+            row("in maintenance mode", [{"id": "s1", "login": "alice", "opening": "open"}], menu(**{"as": True, "user": "alice", "how": "key", "forget": True, "maintenance": True}),
+                probes={"s1": {"state": "lan", "url": LAN_TLS, "maintenance": True}}),
+            row("a probe still running keeps the maintenance last found", [{"id": "s1"}], menu(maintenance=True),
+                probes={"s1": {"state": "probing", "last": {"state": "lan", "url": LAN_TLS, "maintenance": True}}}),
             row("Sign out of all runs: no Sign out", [{"id": "s1", "session": "alice", "opening": "open"}], menu(**{"as": True, "user": "alice", "how": "person"}), probes=tls,
                 signingOutAll=True),
         ]),

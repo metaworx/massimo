@@ -4,7 +4,8 @@
 /**
  * @file internal/server/ui/src/cubes/index.tsx
  *
- * The Cubes as a part (AP UiParts, Block 5): System settings → Cubes, the
+ * The Cubes as a part (AP UiParts, Block 5): System settings → Cubes, for
+ * cubes the button that searches for new Cubes (AP HomePage v1.0, D4-B), the
  * served Cubes each in its panel and the fold of those found, and Cube
  * settings, the chosen Cube's panel alone, open. A panel is drawn in one
  * place at a time, as its ids are its serial's. The plain code calls
@@ -29,6 +30,9 @@ import { isShown, onView } from "../shared/pages";
 import { useLook } from "../shared/look";
 import { effect } from "@preact/signals";
 import { type BadgeSpec, cardBadges } from "../shared/card";
+import { discoverCubes, discovery } from "../shared/discover";
+import { can } from "../shared/me";
+import { busyProps } from "../shared/question";
 import { lang } from "../shared/lang";
 import { type ServerEvent, settingsChanged } from "../model/event";
 
@@ -39,6 +43,13 @@ function List() {
   return (
     <>
       <ServerProxySwitch />
+      {can("cubes") && can("discover") && (
+        <p class="cubes-search">
+          <button type="button" {...busyProps("search-cubes", discovery.running)} onClick={() => void discoverCubes()}>
+            {t(discovery.running ? "discover.searching" : "discover.search")}
+          </button>
+        </p>
+      )}
       {!state.cubes.length && <p class="muted small">{t("cubes.none")}</p>}
       {state.cubes.map((c) => <Panel key={c.serial} c={c} page={false} />)}
       {state.found.length > 0 && <Found found={state.found} />}

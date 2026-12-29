@@ -55,7 +55,7 @@ func startViewRigWith(t *testing.T, clock *testkit.Clock, tweak func(*Options)) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { fc2.Close() })
+	testkit.Cleanup(t, func() { fc2.Close() })
 	ctx := t.Context()
 	now := time.Now
 	if clock != nil {
@@ -69,12 +69,12 @@ func startViewRigWith(t *testing.T, clock *testkit.Clock, tweak func(*Options)) 
 		tweak(&opts)
 	}
 	st := opts.Store
-	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000300", Configured: true, Address: addr2, Source: store.SourceEnv}); err != nil {
+	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000300", Configured: true, Address: addr2, Source: store.SourceEnv}, 0); err != nil {
 		t.Fatal(err)
 	}
 	// a third Cube that is served and never connects
 	const dark = "127.0.0.1:9"
-	darkRow, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000400", Configured: true, Address: dark, Source: store.SourceEnv})
+	darkRow, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000400", Configured: true, Address: dark, Source: store.SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestApartmentRooms(t *testing.T) {
 		t.Fatalf("rooms with room 3 hidden: %v", rooms)
 	}
 	// a Cube that is not served gives no rooms; the answer stays an array
-	away, err := v.st.AddCube(ctx, store.Cube{Serial: "KEQ0000500", Configured: true})
+	away, err := v.st.AddCube(ctx, store.Cube{Serial: "KEQ0000500", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +437,7 @@ func TestApartmentRoutesRefuse(t *testing.T) {
 	hiddenDev := v.lifeOf(t, v.rt, "0a0203").UUID // in a held room, hidden
 	held := v.lifeOf(t, v.rt, "0a0202")
 	// a lost room: its Cube is removed
-	gone, err := v.st.AddCube(ctx, store.Cube{Serial: "KEQ0000500", Configured: true})
+	gone, err := v.st.AddCube(ctx, store.Cube{Serial: "KEQ0000500", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

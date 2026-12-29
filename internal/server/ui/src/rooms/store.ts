@@ -27,8 +27,8 @@ import { isShown, showView } from "../shared/pages";
 
 /** newUI is what a room's tile keeps, live (rooms.js roomUI). */
 export function newUI(): RoomUI {
-  return live<RoomUI>({ open: false, pending: null, timer: null, vacation: false, confirm: false, config: false, sending: null, hold: false, result: null,
-    awaiting: null, awaitTimer: null });
+  return live<RoomUI>({ open: false, pending: null, timer: null, vacation: false, confirm: false, config: false, sending: null, result: null,
+    awaiting: null, awaitTimer: null, at: null, room: null });
 }
 
 /**
@@ -38,7 +38,8 @@ export function newUI(): RoomUI {
  * the end typed is still to come at an open), so that a choice gives its
  * defaults to the others alone, whether Send refused the end as passed
  * (untilRefused, until it is changed), the rooms unticked (a room is
- * ticked until it is unticked), and the result of the last Send.
+ * ticked until it is unticked; by its Cube and its number, roomKey), and
+ * the result of the last Send.
  */
 export const house = live({
   open: false,
@@ -49,8 +50,8 @@ export const house = live({
   tempTyped: false,
   untilTyped: false,
   untilRefused: false,
-  ticks: {} as Record<string | number, boolean>,
-  result: null as Outcome | null,
+  ticks: {} as Record<string, boolean>,
+  result: null as (Outcome & { cube: string | null }) | null, // cube: whose run it is
 });
 
 /**
@@ -76,11 +77,11 @@ export function cfgFormKey(serial: string, id: number, form?: string): string {
 /**
  * A room's form asked to be opened (openRoom), by its view (a Cube's
  * serial, or "apt:<uid>" for an apartment's) and its room's key (roomKey),
- * with what opens it, until that view's rooms have loaded: choosing a Cube
- * or an apartment empties the tiles' state (selectCube, selectApartment),
- * so the request waits for the load (takeOpening).
+ * with what opens it, until that view's rooms have loaded: what is open
+ * on the view's tiles is kept only once its rooms are drawn
+ * (closeOtherTiles), so the request waits for the load (takeOpening).
  */
-let opening: { view: string; key: string | number; then: (room: PageRoom) => void } | null = null;
+let opening: { view: string; key: string; then: (room: PageRoom) => void } | null = null;
 
 /** viewNow names what the page shows the rooms of: "apt:<uid>" where an apartment is chosen, else the Cube's serial. */
 function viewNow(): string {
@@ -93,7 +94,7 @@ function viewNow(): string {
  * once that view's rooms are there, then(room) opens it. What the choice
  * drops of an earlier request is dropped before this one is noted.
  */
-export function openRoom(view: string, key: string | number, then: (room: PageRoom) => void): void {
+export function openRoom(view: string, key: string, then: (room: PageRoom) => void): void {
   if (viewNow() !== view) {
     if (view.startsWith("apt:")) selectApartment(view.slice(4), "") // its name from the choice's list (app.js), never the apartment shown now's;
     else selectCube(view);
@@ -110,7 +111,7 @@ export function openRoom(view: string, key: string | number, then: (room: PageRo
  * put into the form (focusForm), which brings the row into view.
  */
 export function openSettings(serial: string, id: number): void {
-  openRoom(serial, id, (room) => {
+  openRoom(serial, serial + ":" + id, (room) => {
     if (!roomUI(room).open) toggleDevices(room, null);
     focusForm(vwtFormKey(serial, id));
   });
@@ -134,8 +135,8 @@ export function takeOpening(): void {
   if (room) o.then(room);
 }
 
-/** roomOf is the room of the key (roomKey: its id, in an apartment's view its uid) as the page has it now, undefined once it is gone. */
-export function roomOf(key: string | number): PageRoom | undefined {
+/** roomOf is the room of the key (roomKey: its Cube and id, in an apartment's view its uid) as the page has it now, undefined once it is gone. */
+export function roomOf(key: string): PageRoom | undefined {
   return state.rooms.find((r) => roomKey(r) === key);
 }
 

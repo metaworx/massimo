@@ -17,12 +17,12 @@ package server
 // greeting the watch takes its state from the store's newest cube_clock
 // event, as the slots' watch does (slots.go).
 //
-// POST /api/v1/cubes/{sn}/clock (capability cubes, D2-A) is the remedy: a
-// v: with the server's time and the Cube's own time-zone rules
+// POST /api/v1/cubes/{sn}/clock (capability cubes, ClockWakeup.D2-A) is the
+// remedy: a v: with the server's time and the Cube's own time-zone rules
 // (cube.CmdSetTime), which the Cube answered A: on the test Cube and then
 // pushed to its devices by radio on its own (docs/cube-protocol.md): 1
 // point of the duty cycle per device that answers and 3 per silent one
-// (D19-D). The queue holds the
+// (ClockWakeup.D19-D). The queue holds the
 // command, as radio traffic of its own (engine.Command.Radio), for its
 // normal holds alone, a duty cycle at its limit and too few memory slots,
 // not until the duty cycle has room for the estimate, which held the
@@ -57,8 +57,8 @@ const (
 	// clockPointsAnswering and clockPointsSilent are the duty cycle a v:
 	// with the time is expected to cost per device of the Cube, in points,
 	// for a device the Cube holds a valid state for and for one it does
-	// not (D19-D). Seven readings on the test Cube, firmware 1.1.3, put a
-	// device that answers at about 1 point and a silent one at about 2½
+	// not (ClockWakeup.D19-D). Seven readings on the test Cube, firmware 1.1.3,
+	// put a device that answers at about 1 point and a silent one at about 2½
 	// to 3 (docs/cube-protocol.md, "The Cube's clock pushed to its
 	// devices").
 	clockPointsAnswering = 1
@@ -113,7 +113,7 @@ func (s *Server) cubeClockNow() time.Time {
 
 // clockEstimate is what setting the clocks of a Cube is expected to cost
 // of its duty cycle, in points, from the devices that answer and the ones
-// that are silent (D19-D; view.Answers).
+// that are silent (ClockWakeup.D19-D; view.Answers).
 func clockEstimate(answering, silent int) int {
 	return answering*clockPointsAnswering + silent*clockPointsSilent
 }
@@ -262,10 +262,10 @@ func (rt *runtime) clockState() *clockOff {
 // setCubeClock handles POST /api/v1/cubes/{sn}/clock: 409 while the
 // Cube's serial or address is not known yet or it reboots, 503 before its
 // greeting brought its time-zone rules; else the v: with the server's
-// time through the queue, held for the queue's normal holds alone (D16-A),
-// and 200 with whether the Cube accepted it, the line sent, the
-// time it carries, the devices, how many answer and how many are silent,
-// and the estimate, and the budget the Cube
+// time through the queue, held for the queue's normal holds alone
+// (ClockWakeup.D16-A), and 200 with whether the Cube accepted it,
+// the line sent, the time it carries, the devices, how many answer and how many
+// are silent, and the estimate, and the budget the Cube
 // last reported (an A: carries none). The queue's error is the command's
 // (commandError).
 func (s *Server) setCubeClock(w http.ResponseWriter, r *http.Request) error {

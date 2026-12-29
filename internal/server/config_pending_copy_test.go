@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/backup"
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
@@ -16,8 +17,8 @@ import (
 )
 
 // The copy of a room's settings and the re-sent configuration beside
-// configuration writes still on their way (AP ConfigWrites v1.2, Blocks
-// 3 and 4).
+// configuration writes still on their way (AP ConfigWrites v1.3, Blocks
+// 3 to 5), and a restore's.
 
 // configLinesSince are the s: lines since from that configWant reads: a
 // copy sends its links and its 0x40 besides.
@@ -337,4 +338,83 @@ func TestShortDayReplacesALongOne(t *testing.T) {
 	if got := openConfig(r.rt, dev); !slices.Equal(got, []string{"program.monday"}) {
 		t.Errorf("on its way: %v, want the short day alone", got)
 	}
+}
+
+const restoredDev, restoredPath = cube.RFAddress(0x0a010d), "/devices/0a010d/config"
+
+// unread re-reads no C line within a test.
+var unread = editOptions(func(o *Options) {
+	o.FollowUpDelays, o.FollowUpReconnectGap = []time.Duration{time.Hour}, time.Hour
+})
+
+// restore sends f and waits for its end; it returns the plan's steps.
+func restore(t *testing.T, r *rig, f *backup.File) int {
+	t.Helper()
+	p := plan(t, r.ts, "?skip=clock", f)
+	n := len(p["steps"].([]any))
+	if code, out := postBackup(t, r.ts, restoreBase+"?skip=clock&plan="+p["plan"].(string), "application/json", marshal(t, f)); code != 202 {
+		t.Fatalf("restore: %d %v", code, out)
+	}
+	testkit.Eventually(t, "the restore", func() bool {
+		_, st := do(t, r.ts, "GET", restoreBase, "")
+		return st["state"] == "done"
+	})
+	return n
+}
+
+// A restore while a change is on its way: the backup's value is sent,
+// though the C line shows it still, and the next write keeps it.
+func TestRestoreReplacesThePendingConfig(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, unread)
+	f := backupOf(t, r.ts)
+	d, _ := f.Device(restoredDev)
+	comfort, monday := d.Thermostat.ComfortTemp, d.Thermostat.WeekProgram[cube.Monday]
+	t.Cleanup(r.fc.HoldApply())
+	putOnTheWay(t, r, restoredPath, `{"comfort_temp":23.5}`)
+	putOnTheWay(t, r, "/devices/0a010d/program", mondayBody)
+	from := r.lines.Mark()
+	if n := restore(t, r, f); n != 1 {
+		t.Errorf("the restore has %d steps, want the device's", n)
+	}
+	wantSent(t, sentConfig(t, configLinesSince(r.lines, from)), restoredDev, map[string]any{cfgComfort: comfort})
+	from = r.lines.Mark()
+	putOnTheWay(t, r, restoredPath, `{"temp_offset":1.5}`)
+	wantSent(t, sentConfig(t, configLinesSince(r.lines, from)), restoredDev, map[string]any{cfgComfort: comfort, cfgOffset: 1.5})
+	if got := r.rt.written(restoredDev).Thermostat.WeekProgram[cube.Monday]; !slices.Equal(got, monday) {
+		t.Errorf("Monday after the restore: %v, want the backup's %v", got, monday)
+	}
+}
+
+// A write soon after a restore keeps what the restore sent.
+func TestConfigWriteKeepsTheRestored(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, unread)
+	t.Cleanup(r.fc.HoldApply())
+	restore(t, r, backupWithEco(backupOf(t, r.ts), 17))
+	from := r.lines.Mark()
+	putOnTheWay(t, r, restoredPath, `{"comfort_temp":23.5}`)
+	wantSent(t, sentConfig(t, configLinesSince(r.lines, from)), restoredDev, map[string]any{cfgEco: 17.0, cfgComfort: 23.5})
+}
+
+// A restore's step waits for the configuration write under way.
+func TestRestoreWaitsItsTurn(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, unread)
+	f := backupWithEco(backupOf(t, r.ts), 17)
+	unlock, err := r.rt.lockConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := r.lines.Mark()
+	p := plan(t, r.ts, "?skip=clock", f)
+	if code, out := postBackup(t, r.ts, restoreBase+"?skip=clock&plan="+p["plan"].(string), "application/json", marshal(t, f)); code != 202 {
+		t.Fatalf("restore: %d %v", code, out)
+	}
+	time.Sleep(testkit.Scale(200 * time.Millisecond))
+	if got := configLinesSince(r.lines, from); len(got) != 0 {
+		t.Errorf("sent under another write's lock: %v", got)
+	}
+	unlock()
+	testkit.Eventually(t, "the restore", func() bool { return len(configLinesSince(r.lines, from)) == 1 })
 }

@@ -35,7 +35,7 @@ import { FileButton } from "../shared/file";
 import { useLook } from "../shared/look";
 import { BusyButton, busyProps, useBusy } from "../shared/question";
 import { closedOf } from "../shared/result";
-import { fmtWhen } from "../shared/time";
+import { fmtDate, fmtWhen } from "../shared/time";
 import {
   backToChoice, backToKey, blockedText, choiceList, chosenAny, closeRestore, confirmAccounts, cubeName, forgetKeyFile, hasKey, openBackup, planChoice, readKeyFile, restoreRestart, rs,
   runCheck, runRestore, SCOPES_AFTER_CUBES, SCOPES_BEFORE_CUBES, tick, tickFile, toCubeRestore,
@@ -75,6 +75,18 @@ function Refusal() {
         </>
       )}
     </div>
+  );
+}
+
+/** Invalidated says what of the backup stays out since it was removed for everybody after the backup was made; nothing for none. */
+function Invalidated({ report }: { report?: ServerRestoreReport }) {
+  const inv = report?.invalidated;
+  if (!inv) return null;
+  return (
+    <>
+      {inv.passwords && <Notice cls="sb-restore-no-old-passwords" role="note" text={t("serverbackup.restore.oldPasswords", { day: fmtDate(inv.passwords) })} />}
+      {inv.keys && <Notice cls="sb-restore-no-old-keys" role="note" text={t("serverbackup.restore.oldKeys", { day: fmtDate(inv.keys) })} />}
+    </>
   );
 }
 
@@ -324,6 +336,7 @@ function ConfirmStep({ focus }: { focus: Ref<HTMLElement> }) {
       <p class="small">{t(p.restricted ? "serverbackup.restore.restrictedReplaces" : "serverbackup.restore.replaces")}</p>
       <ul class="small sb-restore-what">{choiceList().map((w, i) => <li key={i}>{w}</li>)}</ul>
       {rs.identity && <Notice role="note" text={t("serverbackup.restore.identityWarn")} />}
+      <Invalidated report={rs.chosen?.report} />
       <p class="small">{t("serverbackup.restore.backupFirst")}</p>
       <p class="small">{restarts ? t("serverbackup.restore.restarts") : t("serverbackup.restore.restartByHand", { blocked: blockedText(p.restart) })}</p>
       <ResultLine id="sb-restore-msg" cls="small cubes-msg" role="alert" res={rs.said} />
@@ -360,6 +373,7 @@ function DoneStep({ focus }: { focus: Ref<HTMLElement> }) {
       <ul class="small sb-restore-what">{choiceList().map((w, i) => <li key={i}>{w}</li>)}</ul>
       {r.error && <ResultLine id="sb-restore-error" cls="small" res={outcomeOf(r, { text: t("serverbackup.restore.error", { error: refusalText(r) }), ok: false, from: HEADING })} />}
       {lost > 0 && <Notice role="note" text={tn("serverbackup.restore.secretsLost", lost)} />}
+      <Invalidated report={r.report} />
       {(r.report?.accounts_only?.accounts || []).length > 0 && <Notice id="sb-restore-no-passwords" role="note" text={t("serverbackup.restore.restrictedDone")} />}
       {r.before_backup_time && r.restored_at && (
         <p class="muted small sb-restore-gap">{t("serverbackup.restore.gap", { before: fmtWhen(r.before_backup_time), at: fmtWhen(r.restored_at) })}</p>

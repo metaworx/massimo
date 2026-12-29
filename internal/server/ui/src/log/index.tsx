@@ -26,8 +26,10 @@ import { LOG_KINDS } from "./kinds";
 import type { LogEvent, LogLine } from "./lines";
 import { Log } from "./Log";
 import { logState } from "./state";
+import { completeEntries, foldSetpoints, readSetpoints, setpointRow, setpointSource, setpointText, setpointUntil } from "../shared/setpoints";
+import { leaveSetpoints } from "./setpointsStore";
 import {
-  appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logCubeChanged, logCubesPolled, logLineMatches, logLoadCubeRooms, logLoadUsers, logOfChoices,
+  apartmentEvent, apartmentResumed, appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logApartmentChosen, logCubeChanged, logCubesPolled, logLineMatches, logLoadCubeRooms, logLoadUsers, logOfChoices,
   logPollSet, logWhoChanged, pollLog, pruneLogRange, renderLog,
 } from "./store";
 
@@ -70,6 +72,7 @@ ownAddress("log", {
   },
   shown: (on) => {
     logState.open = on;
+    if (!on) leaveSetpoints(); // the log opens plain again
     logPollSet();
   },
   opened: () => {
@@ -78,7 +81,7 @@ ownAddress("log", {
   },
 });
 
-/** The functions the plain code calls, MassimoParts.log; the UI tests read state, alerts, matches, ofChoices, rangeStart and upperFirst. */
+/** The functions the plain code calls, MassimoParts.log; the UI tests read state, alerts, matches, ofChoices, rangeStart, upperFirst and setpoints. */
 const log = register("log", {
   /** state is what the log keeps (log/state.ts). */
   state: logState,
@@ -96,6 +99,9 @@ const log = register("log", {
   event(ev: LogEvent): void {
     appendLogEvent(ev);
   },
+  /** apartmentEvent and apartmentResumed follow the apartment's stream (app.js connectAptEvents). */
+  apartmentEvent,
+  apartmentResumed,
   render: renderLog,
   load: loadLog,
   poll: pollLog,
@@ -104,6 +110,7 @@ const log = register("log", {
   /** cubeRooms reads the rooms of the Cube the log follows where the page's own are an apartment's (app.js readRooms), once. */
   cubeRooms: logLoadCubeRooms,
   cubeChanged: logCubeChanged,
+  apartmentChosen: logApartmentChosen,
   selects: fillLogSelects,
   choicesChanged: logChoicesChanged,
   loadAlerts: loadLogAlerts,
@@ -112,6 +119,8 @@ const log = register("log", {
   ofChoices: (line: LogLine) => logOfChoices(line),
   rangeStart: logRangeStart,
   upperFirst,
+  /** The setpoint changes' rows, entries and words (shared/setpoints.ts; the UI tests). */
+  setpoints: { row: setpointRow, fold: foldSetpoints, complete: completeEntries, text: setpointText, source: setpointSource, until: setpointUntil, read: readSetpoints },
 });
 
 /** MassimoParts.log, as index.ts declares it. */

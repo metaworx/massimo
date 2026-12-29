@@ -197,12 +197,12 @@ func TestRestoreUnitLabels(t *testing.T) {
 	}
 }
 
-// Migration 0308 is additive, and its down part drops the labels' table,
-// taking the file back to 307.
-func TestAdditiveMigration0308UnitLabels(t *testing.T) {
+// Migration 0502 is additive, and its down part drops the labels' table,
+// taking the file back to 501.
+func TestAdditiveMigration0502UnitLabels(t *testing.T) {
 	t.Parallel()
 	at := formatTime(fixedClock()())
-	additiveMigration(t, 307, 308, "0308_unit_labels", func(ctx context.Context, db *sql.DB) {
+	additiveMigration(t, 501, 502, "0502_unit_labels", func(ctx context.Context, db *sql.DB) {
 		for _, q := range []string{
 			`INSERT INTO integrations (uuid, kind, created_at, updated_at) VALUES ('i-1', 'homeassistant', '` + at + `', '` + at + `')`,
 			`INSERT INTO units (uuid, integration_id, source_key, kind, description, created_at, updated_at)

@@ -57,7 +57,7 @@ func startScope(t *testing.T) *scopeRig {
 	opts.scopeRead = sr.read
 	sr.rig = startServer(t, withOptions(opts))
 	st, ctx := sr.s.opts.Store, t.Context()
-	cube, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000200", Configured: true, Name: "second"})
+	cube, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000200", Configured: true, Name: "second"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -803,16 +803,8 @@ func TestScopedUserIsToldOnlyWhatItsScopeKeeps(t *testing.T) {
 	if n := bStream.Count(bmark, testkit.Kind("notification")); n != 1 {
 		t.Errorf("bob's stream got %d notifications, want the one", n)
 	}
-	aStream.Await(t, amark, "anna's kept notification", testkit.Kind("notification"))
-	// a keep-alive anna's stream must send comes after any notification sent
-	// before it, so the count below is read once they would have arrived
-	r.keepAlive("anna's stream after the deliveries", []eventStream{aStream, bStream}, nil)
-	var told []string
-	for _, e := range aStream.Since(amark, testkit.Kind("notification")) {
-		told = append(told, notificationOf(e).Kind)
-	}
-	if !slices.Equal(told, []string{offline, kept}) {
-		t.Errorf("anna's apartment stream was told %v, want the Cube's kind and the kept kind", told)
+	if told := kindsOf(r.toldOn(anna.ID, amark, aStream)[0]); told != offline+" "+kept {
+		t.Errorf("anna's apartment stream was told %q, want the Cube's kind and the kept kind", told)
 	}
 	if r.s.scopeToldTo(t.Context(), anna.ID, n(paired)) || !r.s.scopeToldTo(t.Context(), bob.ID, n(paired)) || !r.s.scopeToldTo(t.Context(), anna.ID, n(offline)) {
 		t.Error("a Cube's notification: anna is told a kind that is not hers, or bob is not, or anna is not told a Cube offline")
@@ -1012,7 +1004,7 @@ func TestStreamEndsWhenAScopeComesAndGoes(t *testing.T) {
 	if _, err := storekit.Raw(t, st).ExecContext(t.Context(), `DELETE FROM apartment_users WHERE uuid = ?`, now.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.ClearScoped(t.Context(), viewer.Name, 0); err != nil {
+	if _, err := st.ClearScoped(t.Context(), viewer.Name, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	r.keepAlive("vera went from scoped to unscoped", []eventStream{ovs}, []eventStream{as})

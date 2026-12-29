@@ -177,7 +177,7 @@ func TestReplaceOnAnUnservedCube(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, rooms(), stored())
 	ctx := context.Background()
-	row, err := r.st.AddCube(ctx, store.Cube{Serial: "KEQ0000300"})
+	row, err := r.st.AddCube(ctx, store.Cube{Serial: "KEQ0000300"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

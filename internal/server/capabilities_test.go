@@ -76,7 +76,7 @@ func storeOptionsAt(t *testing.T, dir, token string, now func() time.Time) Optio
 	// The fake Cube has a row, as a served Cube has in production, so
 	// that the audit can name it; the runtime itself comes from Cubes.
 	if _, ok, _ := st.Cube(t.Context(), "KEQ0000100"); !ok {
-		if _, err := st.AddCube(t.Context(), store.Cube{Serial: "KEQ0000100", Configured: true, Source: store.SourceEnv}); err != nil {
+		if _, err := st.AddCube(t.Context(), store.Cube{Serial: "KEQ0000100", Configured: true, Source: store.SourceEnv}, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -338,6 +338,11 @@ func TestRolesAgainstRoutes(t *testing.T) {
 			if strings.Contains(r.path, "/users/{name}/stays") {
 				// the stay routes are guests' for a scoped maker (TestRouteModes), and an
 				// unscoped caller needs apartments, as before a maker held them (9e)
+				want, missing = has["apartments"] || role == store.RoleOwner, "apartments"
+			}
+			if r.path == "/api/v1/invitations" && has["guests"] {
+				// an unscoped caller invites with apartments beside guests, as
+				// on the stay routes (stayCapability)
 				want, missing = has["apartments"] || role == store.RoleOwner, "apartments"
 			}
 			if r.capability == capOwner || r.capability == capMail {

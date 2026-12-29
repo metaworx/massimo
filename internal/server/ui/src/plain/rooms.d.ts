@@ -21,7 +21,7 @@ declare global {
    * open, a stepper value waiting to be sent and its timer, the holiday
    * form and the deletion's question shown, the configuration open
    * (rooms/Config.tsx, which keeps the rest itself), the write running,
-   * the Hold switch, the result line, and a setpoint written to the room
+   * the result line, and a setpoint written to the room
    * that its thermostats do not all show yet, with the timer that ends
    * its wait (awaitMembers).
    */
@@ -33,11 +33,38 @@ declare global {
     confirm: boolean;
     config: boolean;
     sending: string | null;
-    hold: boolean;
     result: { text: string; ok: boolean; state?: boolean } | null;
-    awaiting: { mode: string; setpoint?: number } | null;
+    awaiting: { mode: string; was: string[]; setpoint?: number; until?: string } | null;
     awaitTimer: number | null;
+    at: TileAt | null;
+    room: PageRoom | null;
   }
+  /** Where a write of a room's tile says how it went: its view and its room, with both names as at the tap. */
+  interface TileAt {
+    /** A Cube's serial, or "apt:<uid>". */
+    view: string;
+    /** The Cube's serial, "" for a room of an apartment's view. */
+    cube: string;
+    /** The room's key (roomKey), "" for a device in no room. */
+    key: string;
+    id: number;
+    name: string;
+    cubeName: string;
+  }
+  /** What a room's state is kept by: its Cube and its number, in an apartment's view its uid. */
+  function roomKey(room: PageRoom): string;
+  /** The room's place for a write's outcome (showTileResult), taken at the tap. */
+  function tileAt(room: PageRoom): TileAt;
+  /** The Cube's name, its serial number where it has none. */
+  function cubeName(serial: string): string;
+  /** Whether the view (a Cube's serial, or "apt:<uid>") is the one chosen and drawn. */
+  function cubeShown(view: string): boolean;
+  /** Adds an outcome for a Cube not shown to the page's message line, a line that names the Cube. */
+  function sayElsewhere(line: string, ok?: boolean): void;
+  /** What an outcome names a view by: the Cube's name, or the apartment's. */
+  function viewName(view: string): string;
+  /** Closes what is open on the tiles of every view but the one whose rooms are about to be drawn. */
+  function closeOtherTiles(view: string, rooms: PageRoom[]): void;
   /** A temperature step of the tile's chevrons and of a temperature's stepper, 0.5 °C. */
   const STEP: number;
   /** The lowest temperature a thermostat takes, 4.5 °C. */
@@ -70,17 +97,17 @@ declare global {
   function resultText(label: string, res: unknown): string;
   /** The result line of a write that failed, with the devices without a state where the server names them. */
   function errorText(label: string, e: Error): string;
-  /** Says how an action went on the room's tile, or on the page's message line where the tile is gone. */
-  function showTileResult(roomKey: string | number, text: string, ok?: boolean, state?: boolean): void;
+  /** Says how an action went on the room's tile, or on the page's message line where the tile is gone or the view is not the one shown; state marks what is under way, no result. */
+  function showTileResult(at: TileAt, text: string, ok?: boolean, state?: boolean): void;
   /** Steps the stepper's value waiting to be sent by delta, and sends it two seconds after the last step. */
   function stepSetpoint(room: PageRoom, delta: number): void;
-  /** Sends temp, chosen from SET's list or typed into its field, at once, as Save sends the stepper's value; nothing, and false, a stepped value dropped, where every thermostat of the room shows it in manual mode already and no write is open. */
+  /** Sends temp, chosen from SET's list or typed into its field, at once, as Save sends the stepper's value; nothing, and false, a stepped value dropped, where every thermostat of the room shows it already in the mode it would be sent in and no write is open. */
   function chooseSetpoint(room: PageRoom, temp: number): boolean;
   /** Drops the stepper's value waiting to be sent. */
   function cancelSetpoint(room: PageRoom): void;
   /** Sends the stepper's value waiting to be sent, now. */
   function flushSetpoint(room: PageRoom): Promise<void>;
-  /** Marks a setpoint the Cube took for the room (res its answer, body what was sent) as waiting until the room's thermostats show it, five minutes at most. */
+  /** Marks a setpoint the Cube took for the room (res its answer, body what was sent) as waiting until the room's thermostats show it, five minutes at most, its mode the one the next write keeps; a boost the Cube took ends the wait before it and starts none. */
   function awaitMembers(room: PageRoom, body: Record<string, unknown>, res: unknown): void;
   /** Sends a mode or a setpoint of the tile as the write key. */
   function sendRoomSetpoint(room: PageRoom, body: Record<string, unknown>, label: string, key: string): Promise<unknown>;

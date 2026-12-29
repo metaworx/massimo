@@ -640,3 +640,79 @@ def test_a_bounded_user_that_holds_guests_asks_for_no_update_without_settings_or
     assert wait_until(page, "MassimoParts.pages.shown() === 'maint'", 5)
     updates = [u for m, u in page.requests if urlsplit(u).path.endswith("/api/v1/update")]
     assert not updates, f"no read of the versions: {updates}"
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_a_guest_reads_who_changed_its_rooms(new_context, guard, watch, case, after_pages):
+    """A guest reads the setpoint changes of its apartment's rooms, live and
+    after a reload: its own by its name, anyone else's, the owner's among them,
+    as "Someone else"; a room of another apartment says it is not there."""
+    s = Set(case, after_pages)
+    s.stay(0)
+    page = s.page(new_context, guard, watch)
+    assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.roomsOf === 'apt:' + state.apt.uid && state.aptEventsOpen", 15), \
+        "the guest is in its apartment, its stream open"
+    room = s.rooms[0]
+    page.evaluate("(h) => { location.hash = h; }", "#log?setpoints=all&range=1h&room=" + room["room_uid"])
+    assert wait_until(page, "!!document.querySelector('#sp-lines[aria-busy=false]')", 10), "the view"
+    top = "document.querySelector('#sp-lines .sp-entry')?.innerText || ''"
+    other = page_text(page, "setpoints.by.other")
+
+    def shows(who):
+        def read():
+            api_call("POST", f"api/v1/cubes/{CUBE}/refresh")  # no poll: the server reads what the Cube holds
+            return page.evaluate(top)
+
+        ok, seen = settled(page, read, lambda got: who in got, 30)
+        assert ok, f"{who}: {seen}"
+
+    temp = 16.5 + (case.width < 500) + 2 * (case.lang == "de")  # new ones for each case: the cases share the server
+    api_call("PUT", f"api/v1/cubes/{CUBE}/rooms/{room['id']}/setpoint", {"temp": temp, "mode": "manual"})
+    shows(other)
+    assert page.locator("#sp-lines").inner_text().count("operator") == 0, "no name of the house's"
+    page.reload()
+    assert wait_until(page, "!!document.querySelector('#sp-lines[aria-busy=false]')", 30), "the view after a reload"
+    shows(other)
+    token = guest_session(s.name)
+    req = urllib.request.Request(URL.rstrip("/") + f"/api/v1/apartments/{s.apartments[0][0]}/rooms/{room['room_uid']}/setpoint", method="PUT",
+                                 headers={"Content-Type": JSON, "Authorization": "Bearer " + token}, data=json.dumps({"temp": temp + 4, "mode": "manual"}).encode())
+    with api_open(req, 20) as resp:
+        assert resp.status == 200, "the guest's own change"
+    shows(s.name)
+    page.reload()
+    assert wait_until(page, "!!document.querySelector('#sp-lines[aria-busy=false]')", 30), "the view after a reload"
+    shows(s.name)
+    page.evaluate("(h) => { location.hash = h; }", "#log?setpoints=all&room=" + s.rooms[1]["room_uid"])
+    gone = page_text(page, "setpoints.noRoomApartment")
+    assert wait_until(page, "document.querySelector('#sp-lines .sp-none')?.textContent === %s" % json.dumps(gone), 10), "another apartment's room"
+    assert page.locator("#sp-lines .sp-entry").count() == 0
+
+
+@pytest.mark.cases("390-en", "1100-de")
+@pytest.mark.parametrize("left", [0, 2])
+def test_the_setpoint_view_ends_with_the_guests_stay(new_context, guard, watch, case, after_pages, left):
+    """A stay that ends with the view open takes the view and its rows with
+    it, whether the guest has no apartment then or a choice of two."""
+    s = Set(case, after_pages, count=left + 1)
+    stays = [s.stay(i) for i in range(left + 1)]
+    page = s.page(new_context, guard, watch)
+    if left:
+        choose_apartment(page, s.uid(0))
+    assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.roomsOf === 'apt:' + state.apt.uid", 15), "in the apartment"
+    room = s.rooms[0]
+    temp = 14.5 + (case.width < 500) + 2 * (case.lang == "de") + left  # new ones for each case: the cases share the server
+    api_call("PUT", f"api/v1/cubes/{CUBE}/rooms/{room['id']}/setpoint", {"temp": temp, "mode": "manual"})
+    page.evaluate("(h) => { location.hash = h; }", "#log?setpoints=all&range=1h&room=" + room["room_uid"])
+    count = "document.querySelectorAll('#sp-lines .sp-entry').length"
+
+    def read():
+        api_call("POST", f"api/v1/cubes/{CUBE}/refresh")
+        page.evaluate("() => { MassimoParts.log.apartmentResumed(); }")
+        return page.evaluate(count)
+
+    ok, seen = settled(page, read, lambda got: got > 0, 30)
+    assert ok, f"the change: {seen}"
+    stays[0].end()
+    page.evaluate("() => { rereadScope(); }")
+    assert wait_until(page, f"!state.apt && {count} === 0 && !location.hash.includes('setpoints')", 15), \
+        "the view ended: " + page.evaluate("location.hash + ' ' + (document.querySelector('#sp-lines')?.innerText || '')")

@@ -21,6 +21,7 @@ import (
 var serialTests = map[string]string{
 	// A package variable swapped while the test runs.
 	"TestAddCommandUserCountsInItsTransaction": "sets commandStep",
+	"TestBackfillResumes":                      "sets backfillChunk, settlePage, backfillPage and backfillStep",
 	"TestCommandsPruneSoon":                    "sets commandsChunk and pruneStep",
 	"TestCommandsPrunedInChunks":               "sets commandsChunk to 2",
 	"TestCommandsWritePrunesAChunk":            "sets commandsChunk to 3",
@@ -28,6 +29,7 @@ var serialTests = map[string]string{
 	"TestEventsPruneStops":                     "sets pruneChunk and pruneStep",
 	"TestEventsPruneYields":                    "sets pruneChunk and pruneStep",
 	"TestEventsPruned":                         "sets pruneChunk to 7",
+	"TestPruneTakesByAgeWhatAnybodyWrites":     "sets pruneChunk to 7",
 	"TestNoHashForAKnownAnswer":                "swaps argonKey",
 	"TestWritesThatExpectThePassword":          "swaps argonKey",
 	"TestPasswordChecksBounded":                "swaps argonKey",

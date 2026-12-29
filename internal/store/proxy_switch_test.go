@@ -9,17 +9,17 @@ import (
 	"testing"
 )
 
-// Migration 0304 is additive, and its down part drops the Cubes' column
-// proxy_enabled, taking the file back to 303; a binary for 202 to 303
+// Migration 0404 is additive, and its down part drops the Cubes' column
+// proxy_enabled, taking the file back to 403; a binary for 303 to 403
 // reads the file. Every row the migration finds has the switch on.
-func TestAdditiveMigration0304ProxyEnabled(t *testing.T) {
+func TestAdditiveMigration0404ProxyEnabled(t *testing.T) {
 	t.Parallel()
 	at := formatTime(fixedClock()())
-	filled := additiveMigration(t, 303, 304, "0304_cubes_proxy_enabled", func(ctx context.Context, db *sql.DB) {
+	filled := additiveMigration(t, 403, 404, "0404_cubes_proxy_enabled", func(ctx context.Context, db *sql.DB) {
 		if _, err := db.ExecContext(ctx, `INSERT INTO cubes (uuid, serial, configured, created_at, updated_at, origin) VALUES (?, 'KEQ0000000', 0, ?, ?, '')`, newUUID(), at, at); err != nil {
 			t.Fatal(err)
 		}
-	}, nil, 202)
+	}, nil, 303)
 	s := open(t, filled)
 	c, ok, err := s.Cube(context.Background(), "KEQ0000000")
 	if err != nil || !ok || c.ProxyOff {
@@ -33,7 +33,7 @@ func TestCubeProxyEnabled(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	c, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil || c.ProxyOff {
 		t.Fatalf("a new Cube's switch: %+v %v", c, err)
 	}
@@ -54,19 +54,19 @@ func TestCubeProxyEnabled(t *testing.T) {
 	if _, err := s.RemoveCube(ctx, "KEQ0000001", 0); err != nil {
 		t.Fatal(err)
 	}
-	back, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true, ProxyOff: true, UUID: off.UUID})
+	back, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true, ProxyOff: true, UUID: off.UUID}, 0)
 	if err != nil || !back.ProxyOff {
 		t.Fatalf("a restored row: %+v %v", back, err)
 	}
 }
 
-// A file at 303, which has no column proxy_enabled, opened read-only (it
+// A file at 403, which has no column proxy_enabled, opened read-only (it
 // is not migrated: massimo config before the next start) shows its Cubes,
 // their proxy switch on.
-func TestReadOnlyCubesOfAFileBeforeMigration0304(t *testing.T) {
+func TestReadOnlyCubesOfAFileBeforeMigration0404(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	migrateOnly(t, dir, migrationsUpTo(t, 303), fixedClock())
+	migrateOnly(t, dir, migrationsUpTo(t, 403), fixedClock())
 	s := newStore(dir, Options{Logger: quiet(), Now: fixedClock()})
 	if err := s.open(false); err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestReadOnlyCubesOfAFileBeforeMigration0304(t *testing.T) {
 	ctx := context.Background()
 	rows, err := ro.Cubes(ctx)
 	if err != nil || len(rows) != 1 || rows[0].Serial != "KEQ0000001" || rows[0].ProxyOff {
-		t.Fatalf("the Cubes of a 303 file: %+v %v", rows, err)
+		t.Fatalf("the Cubes of a 403 file: %+v %v", rows, err)
 	}
 	if c, ok, err := ro.CubeByID(ctx, id); err != nil || !ok || c.ProxyOff {
 		t.Fatalf("by id: %+v %v %v", c, ok, err)

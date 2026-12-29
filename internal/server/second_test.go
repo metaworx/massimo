@@ -910,8 +910,8 @@ func TestSecondStepAudit(t *testing.T) {
 		return strings.Contains(text, "/api/v1/login/second") && strings.Contains(text, "login.failed")
 	})
 	_, log := callAPI(t, r.ts, "GET", "/api/v1/log?limit=200", "secret", "")
-	for what, secret := range map[string]string{"the pending step": step.Pending, "the recovery code": codes[0], "the session": a.Token, "the wrong code": `"` + wrong + `"`} {
-		if strings.Contains(text, secret) || strings.Contains(log, secret) {
+	for what, secret := range map[string]string{"the pending step": step.Pending, "the recovery code": codes[0], "the session": a.Token, "the wrong code": wrong} {
+		if testkit.HoldsSecret(text, secret) || testkit.HoldsSecret(log, secret) {
 			t.Errorf("%s is kept", what)
 		}
 	}
@@ -1223,7 +1223,7 @@ func TestSetUpAtSignInAudit(t *testing.T) {
 	})
 	got := jsonOf(lines[0])
 	for _, secret := range []string{step.Pending, code, strings.ReplaceAll(step.Secret, " ", ""), a.RecoveryCodes[0]} {
-		if strings.Contains(got, secret) {
+		if testkit.HoldsSecret(got, secret) {
 			t.Errorf("a secret in the line: %s", got)
 		}
 	}

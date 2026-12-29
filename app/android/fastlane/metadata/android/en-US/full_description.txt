@@ -2,7 +2,7 @@ Massimo is open-source, self-hosted software for eQ-3 MAX! heating systems (the 
 
 This app is that web UI in a native shell, a client of a Massimo server that you run yourself. It contains no server of its own, and it does nothing without one.
 
-What the shell adds to the web page: a list of your Massimo servers, with the servers it finds on your network; the sign-in kept on the phone, and a login by fingerprint where you turn it on; a server with a certificate of its own, trusted once you have compared its fingerprint; and the server you choose, opened when the app starts.
+What the shell adds to the web page: a list of your Massimo servers, with the servers it finds on your network; the sign-in kept on the phone, and a login by fingerprint where you turn it on; a server with a certificate of its own, confirmed as yours by your sign-in, its link or its fingerprint when you add it; and the server you choose, opened when the app starts.
 
 The app connects only to the servers you add to it. It keeps their addresses and your sign-in on your device, in the system's protected storage, and sends them nowhere else. It contains no analytics, no advertising and no tracking.
 

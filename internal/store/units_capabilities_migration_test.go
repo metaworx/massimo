@@ -13,22 +13,22 @@ import (
 	"testing"
 )
 
-// Migration 0307 gives units.read wherever read is and units.control
+// Migration 0501 gives units.read wherever read is and units.control
 // wherever setpoint is, a guest role excepted (AP HeatSource v1.3, Block 2,
 // D9-A): to the default roles and roles of the owner's alike, a custom
 // guest role among them, and to every integration's maximum, the list
 // sorted as the store writes it. A switch-off and a second-factor mark of
 // read come to units.read and of setpoint to units.control, with their time
 // and user, another capability's to neither (D17-A). No version or
-// updated_at changes, a binary for 305 opens the file, and the down part
+// updated_at changes, a binary for 405 opens the file, and the down part
 // takes every set, maximum, switch-off and mark back.
 func TestUnitsCapabilitiesMigration(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	clock := fixedClock()
-	at306 := t.TempDir()
-	migrateOnly(t, at306, migrationsUpTo(t, 306), clock)
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(at306)))
+	at500 := t.TempDir()
+	migrateOnly(t, at500, migrationsUpTo(t, 500), clock)
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(at500)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,9 +70,9 @@ func TestUnitsCapabilitiesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	dir := copyStore(t, at306)
-	migrateOnly(t, dir, migrationsUpTo(t, 307), clock)
-	before, after := rawDB(t, at306), rawDB(t, dir)
+	dir := copyStore(t, at500)
+	migrateOnly(t, dir, migrationsUpTo(t, 501), clock)
+	before, after := rawDB(t, at500), rawDB(t, dir)
 	sets, was := roleSetsIn(t, after), roleSetsIn(t, before)
 	both, seen, controlled := []string{"units.control", "units.read"}, []string{"units.read"}, []string{"units.control"}
 	for key, gains := range map[string][]string{
@@ -104,7 +104,7 @@ func TestUnitsCapabilitiesMigration(t *testing.T) {
 		`SELECT name, version || ' ' || updated_at FROM integrations`,
 	} {
 		if got, want := textsIn(t, after, q), textsIn(t, before, q); fmt.Sprint(got) != fmt.Sprint(want) {
-			t.Errorf("%s: %v, at 306 %v", q, got, want)
+			t.Errorf("%s: %v, at 500 %v", q, got, want)
 		}
 	}
 
@@ -118,16 +118,16 @@ func TestUnitsCapabilitiesMigration(t *testing.T) {
 		}
 	}
 
-	old, err := Open(copyStore(t, dir), Options{Logger: quiet(), migrations: migrationsUpTo(t, 305), readerVersion: 305})
+	old, err := Open(copyStore(t, dir), Options{Logger: quiet(), migrations: migrationsUpTo(t, 405), readerVersion: 405})
 	if err != nil {
-		t.Fatalf("a binary for 305: %v", err)
+		t.Fatalf("a binary for 405: %v", err)
 	}
-	if v, mr := old.SchemaVersion(); v != 307 || mr != 305 {
-		t.Errorf("a binary for 305 reads version %d, min_reader %d", v, mr)
+	if v, mr := old.SchemaVersion(); v != 501 || mr != 405 {
+		t.Errorf("a binary for 405 reads version %d, min_reader %d", v, mr)
 	}
 	old.Close()
 
-	sqlDown, err := fs.ReadFile(embeddedMigrations(), "0307_units_capabilities.down.sql")
+	sqlDown, err := fs.ReadFile(embeddedMigrations(), "0501_units_capabilities.down.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestUnitsCapabilitiesMigration(t *testing.T) {
 	}
 	exec(string(sqlDown))
 	// Block 1's down part follows, as a downgrade runs them: newest first.
-	unitsDown, err := fs.ReadFile(embeddedMigrations(), "0306_units.down.sql")
+	unitsDown, err := fs.ReadFile(embeddedMigrations(), "0500_units.down.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestUnitsCapabilitiesMigration(t *testing.T) {
 	}
 	down := rawDB(t, dir)
 	if got := roleSetsIn(t, down); fmt.Sprint(got) != fmt.Sprint(was) {
-		t.Errorf("the roles after the down part: %v, at 306 %v", got, was)
+		t.Errorf("the roles after the down part: %v, at 500 %v", got, was)
 	}
 	for _, q := range []string{
 		`SELECT name, max_caps FROM integrations`,
@@ -155,7 +155,7 @@ func TestUnitsCapabilitiesMigration(t *testing.T) {
 		`SELECT capability, set_at FROM capabilities_second_factor`,
 	} {
 		if got, want := textsIn(t, down, q), textsIn(t, before, q); fmt.Sprint(got) != fmt.Sprint(want) {
-			t.Errorf("%s after the down part: %v, at 306 %v", q, got, want)
+			t.Errorf("%s after the down part: %v, at 500 %v", q, got, want)
 		}
 	}
 }

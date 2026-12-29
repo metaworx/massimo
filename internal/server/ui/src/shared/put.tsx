@@ -9,9 +9,12 @@
  * joined while the Cube pairs, or one of the devices without a room. Its
  * name (with rename), offered by default for the room chosen until one is
  * typed (D200-A), one too long for the Cube marked on its field and not
- * sent (D201); the room, one of the rooms given; and for a thermostat the
- * switch that copies the room's state and settings (with configure, which
- * the copy needs as well), on by default; then PUT …/devices/{rf} and its
+ * sent (D201); the room, one of the rooms given or a new one by its name
+ * (RoomChoice), offered at once where there is no room, nothing to choose
+ * and a line saying so, while the rooms are not read; and for a
+ * thermostat put into a room that is, the switch that copies the room's
+ * state and settings (with configure, which the copy needs as well), on by
+ * default; then PUT …/devices/{rf} and its
  * outcome: the state the device took, or that the Cube did not take it
  * and whether it went to the room instead, and what of the settings was
  * copied, or why none (AP RoomMajority, Block 2).
@@ -24,11 +27,12 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { Device, Room } from "../api";
 import type { Outcome } from "./action";
 import { ResultLine } from "./badge";
-import { FormFooter, Select, Switch, TextField } from "./field";
+import { FormFooter, Switch, TextField } from "./field";
 import { useLang } from "./lang";
 import { live } from "./live";
 import { byteLength, defaultDeviceName, NAME_BYTES } from "./name";
 import { cubePath } from "./path";
+import { NEW_ROOM, RoomChoice, type RoomChosen, roomChosen, roomValid } from "./roomchoice";
 import { session, stillSession } from "./session";
 import { fmtSetpoint } from "./setpoint";
 import { can } from "./me";
@@ -38,8 +42,10 @@ export interface Put {
   /** The name typed; the one offered while typed is false. */
   name: string;
   typed: boolean;
-  /** The room chosen, undefined for the first of the rooms. */
-  room: number | undefined;
+  /** The room chosen, its id or NEW_ROOM; undefined for the first of the rooms. */
+  room: string | undefined;
+  /** The name typed for a new room. */
+  newName: string;
   copy: boolean;
   busy: boolean;
   result: Outcome | null;
@@ -48,7 +54,7 @@ export interface Put {
 
 /** newPut is a form's state before anything is typed, live, for the caller to keep. */
 export function newPut(): Put {
-  return live<Put>({ name: "", typed: false, room: undefined, copy: true, busy: false, result: null, done: false });
+  return live<Put>({ name: "", typed: false, room: undefined, newName: "", copy: true, busy: false, result: null, done: false });
 }
 
 /** The device as the form reads it: its type, radio address and serial, a device of a Cube's list or one that joined. */
@@ -95,14 +101,14 @@ function programmeText(days: number): string {
 }
 
 /** offered is the name the form offers in room: the room's name, the device type's word in the page's language and the lowest free number (defaultDeviceName). */
-function offered(dev: Joined, room: Room | undefined): string {
+function offered(dev: Joined, room: Pick<Room, "name" | "devices"> | undefined): string {
   if (!room) return "";
   return defaultDeviceName(room.name, typeName(dev.type), (room.devices || []).map((d) => d.name || ""));
 }
 
 /**
  * PutForm is the form for dev of the Cube serial: id is its fields' id's
- * beginning, rooms the Cube's rooms it offers, put what it keeps
+ * beginning, rooms the Cube's rooms it offers (undefined while not read), put what it keeps
  * (newPut); reload loads what the request changed, before onDone, once
  * the device is in its room, or onFail, after a refusal; onCancel, where
  * given, is its Cancel, and focus puts the focus into its first field
@@ -112,7 +118,7 @@ export function PutForm({ id, serial, dev, rooms, put, reload, onDone, onFail, o
   id: string;
   serial: string;
   dev: Joined;
-  rooms: Room[];
+  rooms: Room[] | undefined;
   put: Put;
   reload: () => Promise<unknown>;
   onDone?: () => void;
@@ -129,24 +135,31 @@ export function PutForm({ id, serial, dev, rooms, put, reload, onDone, onFail, o
   }, [focus]);
   // The room is pinned at the first drawing, the first of the rooms, and
   // again where the one chosen is gone: a reload that brings the rooms in
-  // another order does not change it.
+  // another order does not change it. A new room stays chosen.
   useEffect(() => {
-    if (rooms.length && !rooms.some((r) => r.id === put.room)) put.room = rooms[0].id;
+    if (put.room !== NEW_ROOM && rooms?.length && !rooms.some((r) => String(r.id) === put.room)) put.room = String(rooms[0].id);
   }, [rooms, put.room, put]);
-  const room = rooms.find((r) => r.id === put.room) || rooms[0];
-  const name = put.typed ? put.name : offered(dev, room);
+  const room = rooms?.find((r) => String(r.id) === put.room) || rooms?.[0];
+  // no room to choose: a new one, once the rooms are read
+  const choice = put.room === NEW_ROOM || (rooms && !room) ? NEW_ROOM : String(room?.id ?? "");
+  const isNew = choice === NEW_ROOM;
+  const newName = put.newName.trim();
+  const valid = choice !== "" && roomValid(choice, put.newName);
+  // the room the name is offered for: a new one once it has a name
+  const into = !isNew ? room : newName ? { name: newName, devices: [] } : undefined;
+  const name = put.typed ? put.name : offered(dev, into);
   const long = byteLength(name.trim()) > NAME_BYTES;
   const thermostat = isThermostat(dev as Device);
-  const none: Outcome | null = rooms.length ? null : { text: t("put.noRooms"), ok: false, state: true };
   const submit = async (ev: Event) => {
     ev.preventDefault();
-    if (put.busy || !room) return;
+    if (put.busy || !valid) return;
     // Without rename the field is hidden: the server names the device by
     // its default.
     const nm = can("rename") ? name.trim() : "";
     const label = nm || deviceName(dev as Device);
-    const body: { room_id: number; copy?: boolean; name?: string } = { room_id: room.id };
-    if (thermostat) body.copy = can("configure") && put.copy;
+    const body: RoomChosen & { copy?: boolean; name?: string } = roomChosen(choice, put.newName);
+    const roomName = isNew ? newName : room?.name || "";
+    if (thermostat && !isNew) body.copy = can("configure") && put.copy;
     if (nm) {
       if (long) {
         nameRef.current?.focus(); // its field says why, as the pairing time's does
@@ -155,7 +168,7 @@ export function PutForm({ id, serial, dev, rooms, put, reload, onDone, onFail, o
       body.name = nm;
     }
     put.busy = true;
-    put.result = { text: t("put.putting", { device: label, room: room.name }), ok: true, state: true };
+    put.result = { text: t("put.putting", { device: label, room: roomName }), ok: true, state: true };
     const n = session();
     let res: Answer | null;
     try {
@@ -172,7 +185,7 @@ export function PutForm({ id, serial, dev, rooms, put, reload, onDone, onFail, o
       return;
     }
     if (!stillSession(n)) return;
-    let text = t("put.done", { device: label, room: room.name });
+    let text = t("put.done", { device: label, room: roomName });
     if (res?.copied) text += " " + copiedText(res.copied);
     if (res?.budget) text = t("result.budget", { text, duty: res.budget.duty_cycle_pct ?? 0, slots: res.budget.free_memory_slots ?? 0 });
     if (res?.confirmation === "pending") text += " " + t("result.structurePending");
@@ -191,18 +204,24 @@ export function PutForm({ id, serial, dev, rooms, put, reload, onDone, onFail, o
           put.typed = true;
         }}
         limit={{ text: t("name.long", { n: NAME_BYTES }), over: long, cls: "pair-name-long" }} />
-      <Select label={t("put.room")} id={id + "-room"} name="room" wide options={rooms.map((r) => [String(r.id), r.name])}
-        value={room ? String(room.id) : ""} onChange={(v) => {
-          put.room = Number(v);
+      <RoomChoice label={t("put.room")} id={id + "-room"} name="room" wide rooms={rooms?.map((r) => [String(r.id), r.name])}
+        value={choice} onChange={(v) => {
+          put.room = v;
+        }} newName={{
+          value: put.newName,
+          set: (v) => {
+            put.newName = v;
+            put.room = NEW_ROOM; // typed where there was no room: the choice stays when rooms come
+          },
         }} />
-      {thermostat && (
+      {thermostat && !isNew && (
         <Switch name="copy" label={t("put.copy")} rowCls="pair-copy needs-configure" help="putCopy" checked={put.copy}
           onChange={(on) => {
             put.copy = on;
           }} />
       )}
-      <ResultLine res={none || put.result} cls="small pair-result" role="status" />
-      <FormFooter submit={t("put.submit")} busy={put.busy} off={!rooms.length} cancel={onCancel} />
+      <ResultLine res={put.result || (rooms ? null : { text: t("put.roomsUnread"), ok: true, state: true })} cls="small pair-result" role="status" />
+      <FormFooter submit={t("put.submit")} busy={put.busy} off={!valid} cancel={onCancel} />
     </form>
   );
 }

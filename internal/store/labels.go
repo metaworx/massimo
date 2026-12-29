@@ -4,7 +4,7 @@
 package store
 
 // Labels (AP Apartments v1.4, Block 5; docs/store.md section 5, migration
-// 0303): a name for a room, a device, an apartment or a role in each of
+// 0403): a name for a room, a device, an apartment or a role in each of
 // the UI's languages, kept in one table per target type (D18-A), each row
 // bound to its target's row and gone with it (D17-A). The empty language
 // stands where no language is asked for or none has a label; the API

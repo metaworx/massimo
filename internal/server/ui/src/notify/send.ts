@@ -19,7 +19,7 @@
 
 import type { PushRenewal, PushSubscription } from "../api";
 import { session, stillSession } from "../shared/session";
-import { defaults, KINDS, notify, rulesOf, type Rule, type Rules, say } from "./store";
+import { defaults, forgetNotify, KINDS, notify, rulesOf, type Rule, type Rules, say } from "./store";
 import { can, me } from "../shared/me";
 
 /** How long a change waits for the next before it goes to the server, as My settings' do. */
@@ -38,6 +38,28 @@ let timer: ReturnType<typeof setTimeout> | null = null;
  */
 let held: Rules | null = null;
 let madeAt: Record<string, number> = {};
+
+/** Whose the rules shown are (whoIs of login.js), as they were taken (loadNotify, keepRules), so whose a waiting save is; "" for none. */
+let whose = "";
+
+/** rulesWhose says whose the rules are, for forgetSession (login.js) to name a save it drops. */
+export function rulesWhose(): string {
+  return whose;
+}
+
+/**
+ * dropAnothers drops the rules shown, and a save of them that waits, once
+ * another than whose they are is taken as who is in (sendWaiting of
+ * login.js), and reads that user's: sent, they would go over those. The
+ * card is off until that read has answered.
+ */
+export function dropAnothers(): void {
+  const who = whoIs(me.peek());
+  if (!who || !whose || who === whose) return;
+  dropSave();
+  forgetNotify();
+  loadNotify();
+}
 
 /** unavailable says why the signed-in user has no notifications, "" where it has: they are a user's, with the capability notifications (AP IntegrationLeftovers, D7-C). */
 export function unavailable(): string {
@@ -88,11 +110,16 @@ export function thisBrowser(): PushSubscription | null {
 /**
  * loadNotify reads the user's rules and subscriptions and this browser's
  * subscription, as the page is shown. Where a change of the rules waits
- * to be sent, the rules shown are kept: they are what it sends.
+ * to be sent, the rules shown are kept: they are what it sends. An answer
+ * that comes while nobody is known is taken, as the rules of who was in
+ * when they were asked, so that another's sign-in drops them. One that
+ * comes once another is in is dropped, and where none are shown yet they
+ * are asked anew, for the card not to stay off.
  */
 export async function loadNotify(): Promise<void> {
   if (unavailable()) return;
   const n = session();
+  const who = whoIs(me.peek());
   try {
     const [prefs, subs, sub] = await Promise.all([
       api<Record<string, unknown>>("GET", "api/v1/me/preferences"),
@@ -100,7 +127,12 @@ export async function loadNotify(): Promise<void> {
       browserSubscription(),
     ]);
     if (!stillSession(n)) return;
-    if (!timer) notify.rules = rulesOf((prefs || {}).notify);
+    const now = whoIs(me.peek());
+    if (now && now !== who) return notify.loaded ? undefined : loadNotify();
+    if (!timer) {
+      notify.rules = rulesOf((prefs || {}).notify);
+      whose = who;
+    }
     held = rulesOf((prefs || {}).notify);
     notify.loaded = true;
     notify.subs = subs || [];
@@ -139,6 +171,7 @@ export function saveRules(kind?: string): void {
   timer = setTimeout(async () => {
     timer = null;
     if (!stillSession(n)) return;
+    if (!userRead()) return saveRules(); // login.js: waits on, and goes once who is in is read
     const sent = rulesOf(notify.rules);
     try {
       await api("PUT", "api/v1/me/preferences/notify", sent);
@@ -311,6 +344,7 @@ export function keepRules(doc: unknown, changes: Record<string, unknown>, times:
   notify.rules = rules;
   madeAt = { ...madeAt, ...times };
   notify.ver++;
+  whose = whoIs(me.peek());
   if (Object.keys(changes).length) saveRules();
 }
 
@@ -393,7 +427,7 @@ export async function removeDevice(s: PushSubscription): Promise<void> {
  * refusal changes nothing; nothing waits, nothing is sent.
  */
 export async function sendNow(): Promise<void> {
-  if (!takeSave()) return;
+  if (!userRead() || !takeSave()) return; // one not taken is said not saved (forgetSession, login.js)
   await apiRequest("PUT", "api/v1/me/preferences/notify", notify.rules).catch(() => {});
 }
 
@@ -408,4 +442,5 @@ export function dropSave(): void {
   takeSave();
   held = null;
   madeAt = {};
+  whose = ""; // the rules are forgotten with it (forgetNotify): nobody's, so that the next sign-in's takeMe reads none needlessly (dropAnothers)
 }

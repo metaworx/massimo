@@ -297,7 +297,9 @@ func showing(t *testing.T, s *Server, public bool, st certs.Status) *httptest.Se
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.Handler().ServeHTTP(w, r.WithContext(certs.WithRecord(r.Context(), rec)))
 	}))
-	t.Cleanup(ts.Close)
+	// Not t.Cleanup: the finished test would keep ts, and the server behind
+	// it with its store, as long as the binary runs (testkit.Cleanup).
+	testkit.Cleanup(t, ts.Close)
 	return ts
 }
 

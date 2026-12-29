@@ -3,7 +3,7 @@
 
 // <massimo-week-program>: the week programme editor of a room, as the
 // web UI's configuration area shows it and as a Home Assistant card can
-// use it (AP HomeAssistant v1.0, Block 3; docs/ui.md, "Week programme").
+// use it (AP HomeAssistant v1.0, Block 3; docs/ui.md, "Rooms").
 //
 // The element owns the editor's behaviour: the day being edited, the
 // days edited together, "only this day", the switch points, the copy to

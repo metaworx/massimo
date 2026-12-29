@@ -163,8 +163,9 @@ type Store struct {
 	seenMu      sync.Mutex
 	seenWritten map[string]bool
 
-	// The events' writer, events.go.
-	ev eventWriter
+	// The events' writer, events.go, and what settles an alert, settle.go.
+	ev     eventWriter
+	settle settleState
 
 	// newKeyFinished says that this open finished a new key that had
 	// stopped half-way; newKeyStop lets a test stop one, newkey.go.

@@ -81,6 +81,8 @@ func main() {
 		err = runUser(rest)
 	case "mail":
 		err = runMail(rest)
+	case "maintenance":
+		err = runMaintenance(rest)
 	case "install":
 		err = runInstall(rest)
 	case "credits":
@@ -187,6 +189,7 @@ commands:
   link            print the link that adds this server to the Android app, with its QR code (see its -h)
   user            add, list, disable and enable the users of serve's store, set passwords, make API keys (see its usage)
   mail            switch account mail off on the box (mail off)
+  maintenance     shut serve's API but keep its Cubes (on), open it again (off), or say which (status) (see its usage)
   install         install massimo serve as a service (systemd), or update or -remove it
   update          install the newest signed release from GitHub (-check only looks)
   restart         restart the installed server (systemd, launchd, the Windows service)

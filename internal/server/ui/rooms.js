@@ -77,27 +77,77 @@ function received(d, field) {
   return d.received ? d.received[field] : undefined;
 }
 
+// A room number is one Cube's: what the page keeps of a room, and every
+// write to it, names the Cube too, from the room itself (cubeSerial,
+// fetchRooms of app.js), so that a write goes to the Cube of the tile it
+// was made on, whichever Cube is chosen by then.
+
+// roomKey is what a room's tile and its state are kept by: its Cube and its
+// number; in an apartment's view its uid, where the Cubes' room numbers
+// repeat (ui/src/rooms/route.ts roomKey).
+function roomKey(room) {
+  return MassimoParts.rooms.route.roomKey(room);
+}
+
+// tileAt is where a write of a room's tile says how it went
+// (showTileResult): the view and the room, with both names as they are
+// now, at the tap. An apartment's room has no Cube serial: it is said with
+// the apartment's name.
+function tileAt(room) {
+  const view = MassimoParts.rooms.route.roomView(room);
+  return { view, cube: room.cube ? "" : room.cubeSerial, key: roomKey(room), id: room.id, name: room.name, cubeName: viewName(view) };
+}
+
+// viewName is what an outcome names a view by: the Cube's name, or the
+// name of that apartment, whichever is chosen by then; its uid where
+// neither the choice nor its list has the name.
+function viewName(view) {
+  if (!view.startsWith("apt:")) return cubeName(view);
+  const uid = view.slice(4);
+  return (state.apt && state.apt.uid === uid && state.apt.name) || MassimoParts.header.apartmentName(uid) || uid;
+}
+
+// cubeName is the Cube's name, its serial number where it has none.
+function cubeName(serial) {
+  const cube = state.cubes.find((c) => c.serial === serial);
+  return (cube && cube.name) || serial;
+}
+
+// cubeShown says whether the view, a Cube's serial or "apt:<uid>", is the
+// one chosen and drawn.
+function cubeShown(view) {
+  return view === viewOf() && view === state.roomsOf;
+}
+
 // roomUI is what the room's tile keeps, made the first time it is asked
 // for: a live object (ui/src/rooms/store.ts newUI), whose properties the
 // plain actions set as before and the tile follows. open is its device
 // list, pending and timer a stepper value waiting to be sent, vacation
 // and confirm the holiday form and the deletion's question, config the
 // configuration open (ui/src/rooms/Config.tsx, which keeps the rest),
-// sending the write running (tileWrite), hold the Hold switch, result the
-// result line (showTileResult), awaiting and awaitTimer a setpoint
+// sending the write running (tileWrite), result the result line
+// (showTileResult), awaiting and awaitTimer a setpoint
 // written to the room that its thermostats do not all show yet
-// (awaitMembers).
+// (awaitMembers), at where a value waiting says how it went (tileAt) and
+// room the room it was chosen on (dropPendingSetpoints).
 function roomUI(room) {
-  const key = roomKeyOf(room);
+  const key = roomKey(room);
   if (!state.ui[key]) state.ui[key] = MassimoParts.rooms.ui();
   return state.ui[key];
 }
 
-// roomKeyOf is what a room's tile and its state are kept by: its id in a
-// Cube's view, its uid in an apartment's, where the Cubes' room numbers
-// repeat (ui/src/rooms/route.ts roomKey).
-function roomKeyOf(room) {
-  return MassimoParts.rooms.route.roomKey(room);
+// closeOtherTiles closes what is open on the tiles as the rooms of the view
+// (a Cube's serial, or "apt:<uid>") are about to be drawn (readRooms of
+// app.js): where another view's are drawn now, on every tile, else on the
+// tiles of other views alone; a value waiting with its timer, a write running
+// and a wait for the thermostats are kept, under their room.
+function closeOtherTiles(view, rooms) {
+  const drawn = new Set(rooms.map(roomKey));
+  for (const [key, ui] of Object.entries(state.ui)) {
+    // a room two apartments hold has one key in both: after a change of view nothing stays open
+    if (view === state.roomsOf && (key.startsWith(view + ":") || drawn.has(key))) continue;
+    Object.assign(ui, { open: false, vacation: false, confirm: false, config: false, hold: false, result: null });
+  }
 }
 
 function clampTemp(v) {
@@ -161,7 +211,7 @@ function updateDevice(d, cube) {
 }
 
 // updateBattery applies a battery event, a device's level that changed
-// (docs/api-v1.md, "battery"), as when new batteries were marked: the
+// (docs/api-v1.md, "GET /api/v1/cubes/{sn}/events"), as when new batteries were marked: the
 // device takes the event's level, its other values as the page has them,
 // so that its row's badge follows before the next device list. A device
 // without a state has no level.
@@ -210,12 +260,110 @@ function typeName(type) {
   return s === key ? type.replace(/_/g, " ") : s;
 }
 
-// showTileResult says how an action went on the room's tile (roomUI's
-// result, MassimoParts.rooms.result), or on the page's message line when
-// the tile is gone; state marks what is under way, "waiting", which is no
-// result yet.
-function showTileResult(roomKey, text, ok, state) {
-  if (!MassimoParts.rooms.result(roomKey, text, ok, state)) showMessage(text, ok, state);
+// showTileResult says how an action went on the room's tile (at, tileAt;
+// roomUI's result, MassimoParts.rooms.result), or on the page's message
+// line when the tile is gone; waiting marks what is under way, "waiting",
+// which is no result yet. For a view other than the one chosen and drawn
+// no tile is written: the outcome is said with the Cube (an apartment's
+// room: the apartment) and the room (sayElsewhere; a device in no room has
+// no room's name), and the tile no longer says that the write is waiting;
+// what is under way is not said there.
+function showTileResult(at, text, ok, waiting) {
+  if (MassimoParts.rooms.result(at, text, ok, waiting)) return;
+  if (cubeShown(at.view)) {
+    showMessage(text, ok, waiting);
+    return;
+  }
+  if (waiting) return;
+  const ui = state.ui[at.key];
+  if (ui) ui.result = null;
+  const key = at.name ? "result.elsewhere" : "result.elsewhereCube";
+  sayElsewhere(t(key, { cube: at.cubeName, room: at.name, text }), ok);
+}
+
+// --- outcomes for a Cube not shown ------------------------------------
+
+// They are said on the page's message line, a line each: the failures,
+// the latest ELSEWHERE_FAILURES, stay until another message takes the
+// line; a success goes by its time and takes no failure away; below them
+// read, the text of a read that failed (refresh, app.js), until a read
+// works. shown is the text the line was last given here: a line that says
+// something else, or is hidden (its ×, its time), is no longer theirs.
+const ELSEWHERE_FAILURES = 5;
+const elsewhere = { failures: [], success: "", read: "", timer: null, shown: "" };
+
+// sayElsewhere adds an outcome, a line that names the Cube.
+function sayElsewhere(line, ok) {
+  if (!elsewhereOnLine()) forgetElsewhere();
+  if (ok) {
+    elsewhere.success = line;
+    stopSuccessClock(); // a new success has its whole time
+    elsewhere.shown = ""; // and is a new line, the same words said twice too
+  } else {
+    elsewhere.failures = [...elsewhere.failures, line].slice(-ELSEWHERE_FAILURES);
+  }
+  drawElsewhere();
+}
+
+function stopSuccessClock() {
+  clearTimeout(elsewhere.timer);
+  elsewhere.timer = null;
+}
+
+function elsewhereOnLine() {
+  const el = $("message");
+  return !!elsewhere.shown && !el.classList.contains("hidden") && el.textContent === elsewhere.shown;
+}
+
+// drawElsewhere writes the line only where its text differs. A success has
+// one clock: alone, that of its line (showResult), which stands while the
+// line is not seen or is under the pointer; beside what stays, this one. A
+// failed read alone is a state, as refresh says it for the chosen Cube.
+function drawElsewhere() {
+  const { failures, success, read } = elsewhere;
+  if (!success || (!failures.length && !read)) stopSuccessClock();
+  else if (!elsewhere.timer) {
+    elsewhere.timer = setTimeout(() => {
+      elsewhere.timer = null;
+      elsewhere.success = "";
+      keepElsewhere();
+    }, RESULT_FADE_MS);
+  }
+  const text = [...failures, success, read].filter(Boolean).join("\n");
+  if (elsewhereOnLine() && text === elsewhere.shown) return;
+  elsewhere.shown = text;
+  showMessage(text, !failures.length && !read, !failures.length && !!read);
+}
+
+// keepElsewhere draws them again where the line is theirs and says
+// whether it is: a read does not hide them (refresh, app.js).
+function keepElsewhere() {
+  if (!elsewhereOnLine()) return false;
+  drawElsewhere();
+  return true;
+}
+
+// sayCannotLoad says a read that failed, below the outcomes there are.
+function sayCannotLoad(text) {
+  if (!elsewhereOnLine()) forgetElsewhere();
+  elsewhere.read = text;
+  drawElsewhere();
+}
+
+// readWorks takes the failed read's text back: a read went through.
+function readWorks() {
+  if (!elsewhere.read) return;
+  const ours = elsewhereOnLine();
+  elsewhere.read = "";
+  if (ours) keepElsewhere();
+}
+
+// forgetElsewhere drops them, and takes their line back: they name the
+// Cubes and rooms of the user who is gone (clearCubeData, app.js).
+function forgetElsewhere() {
+  if (elsewhereOnLine()) showMessage("");
+  stopSuccessClock();
+  Object.assign(elsewhere, { failures: [], success: "", read: "", shown: "" });
 }
 
 // --- actions ----------------------------------------------------------
@@ -225,8 +373,57 @@ function stepSetpoint(room, delta) {
   const s = roomState(room);
   const from = ui.pending !== null ? ui.pending : (s && s.setpoint !== undefined ? s.setpoint : DEFAULT_TEMP);
   ui.pending = clampTemp(from + delta);
+  ui.at = tileAt(room);
+  ui.room = room;
   if (ui.timer) clearTimeout(ui.timer);
   ui.timer = setTimeout(() => flushSetpoint(room), SEND_DELAY_MS);
+}
+
+// shownModes are the modes the room's thermostats show, each once, a
+// boost as itself.
+function shownModes(room) {
+  return [...new Set(room.devices.filter((d) => isThermostat(d) && d.state && d.state.mode).map((d) => d.state.mode))];
+}
+
+// modeBeforeBoost is the mode a write of the tile takes in a boost, which
+// it ends: auto where any boosting thermostat of the room was in auto
+// before it (mode_before_boost), else manual: where all were in manual or
+// on holiday, or the server saw none's boost begin (D16-C). All in the
+// boost are asked, not the room thermostat alone, as a boost can change
+// which one that is.
+function modeBeforeBoost(room) {
+  const auto = room.devices.some((d) => isThermostat(d) && d.state && d.state.mode === "boost" && d.mode_before_boost === "auto");
+  return auto ? "auto" : "manual";
+}
+
+// writeState is what a write of the tile keeps of the room, its mode and
+// a holiday's until: those of the tile's latest write the Cube took,
+// while its thermostats do not all show it yet (awaitMembers), as a
+// device's mode lags its setpoint; else the room thermostat's. A wait no
+// longer names them once every thermostat shows one mode that is neither
+// the one waited for nor one from before that write: another was set
+// since. In a boost the mode is the one from before it (modeBeforeBoost).
+function writeState(room) {
+  const want = roomUI(room).awaiting;
+  if (want) {
+    const modes = shownModes(room);
+    if (!(modes.length === 1 && modes[0] !== want.mode && !want.was.includes(modes[0]))) return want;
+  }
+  const s = roomState(room) || {};
+  return s.mode === "boost" ? { mode: modeBeforeBoost(room) } : s;
+}
+
+// stepperBody is the setpoint body of temp, the stepper's value or one
+// chosen in SET's list: in Auto, until the next switch point, where the
+// room is in Auto (writeState), else in Manual, which also ends a holiday.
+function stepperBody(room, temp) {
+  return { mode: writeState(room).mode === "auto" ? "auto" : "manual", temp };
+}
+
+// stepperLabel names the write of a stepperBody.
+function stepperLabel(body) {
+  const temp = fmtSetpoint(body.temp);
+  return body.mode === "auto" ? t("label.presetAuto", { label: temp }) : t("label.manual", { temp });
 }
 
 // chooseSetpoint sends temp, a temperature chosen from SET's list or
@@ -235,27 +432,34 @@ function stepSetpoint(room, delta) {
 // Where the room holds temp already it sends nothing, sparing the radio's
 // duty cycle, and says so (false): no write of the tile runs or waits
 // for the thermostats, every thermostat of the room with a state shows
-// manual mode (not a boost) at temp, and no write of a mode or a setpoint
-// is open on them or the room, pending or unconfirmed after its deadline
-// (confirmation); a stepped value waiting is dropped then. A room in
-// auto, on holiday or boosting, whose thermostats differ, or with such a
-// write open, is sent temp.
+// the mode it would be sent in (stepperBody) at temp, and no write of a
+// mode or a setpoint is open on them or the room, pending or unconfirmed
+// after its deadline (confirmation); a stepped value waiting is dropped
+// then. A room on holiday or boosting, whose thermostats differ, or with
+// such a write open, is sent temp.
 function chooseSetpoint(room, temp) {
   const ui = roomUI(room);
   const open = (c) => !!c && c.fields.some((f) => f === "mode" || f === "setpoint");
   const ths = room.devices.filter((d) => isThermostat(d) && d.state);
-  const held = (d) => d.state.mode === "manual" && d.state.setpoint === temp && !open(d.confirmation);
+  const { mode } = stepperBody(room, temp);
+  const held = (d) => d.state.mode === mode && d.state.setpoint === temp && !open(d.confirmation);
   if (!ui.sending && !ui.awaiting && !open(room.confirmation) && ths.length && ths.every(held)) {
     cancelSetpoint(room);
     return false;
   }
   ui.pending = temp;
+  ui.at = tileAt(room);
+  ui.room = room;
   flushSetpoint(room);
   return true;
 }
 
 function cancelSetpoint(room) {
-  const ui = roomUI(room);
+  dropValue(roomUI(room));
+}
+
+// dropValue drops a tile's value waiting to be sent.
+function dropValue(ui) {
   if (ui.timer) clearTimeout(ui.timer);
   ui.timer = null;
   ui.pending = null;
@@ -263,16 +467,17 @@ function cancelSetpoint(room) {
 
 // dropPendingSetpoints drops every tile's stepped setpoint that still
 // waits for its time to be sent, as the sign-in opens (askLogin,
-// login.js): sent after it, it would go out under whoever signs in. Its
-// tile says it was not sent, as a write that met the 401; one already on
-// its way gets its own answer.
+// login.js): sent after it, it would go out under whoever signs in; a
+// value of a Cube not shown too. Its tile says it was not sent, as a
+// write that met the 401; one already on its way gets its own answer.
 function dropPendingSetpoints() {
-  for (const room of state.rooms) {
-    const ui = state.ui[roomKeyOf(room)];
-    if (!ui || !ui.timer || ui.pending === null) continue;
-    const label = t("label.manual", { temp: fmtSetpoint(ui.pending) });
-    cancelSetpoint(room);
-    showTileResult(roomKeyOf(room), t("result.error", { label, error: notSentText() }), false); // app.js
+  for (const [key, ui] of Object.entries(state.ui)) {
+    if (!ui.timer || ui.pending === null) continue;
+    // the room as drawn now, else as at the tap, where its Cube is not shown
+    const room = state.rooms.find((r) => roomKey(r) === key) || ui.room;
+    const label = stepperLabel(stepperBody(room, ui.pending));
+    dropValue(ui);
+    showTileResult(ui.at, t("result.error", { label, error: notSentText() }), false); // app.js
   }
 }
 
@@ -290,8 +495,9 @@ async function flushSetpoint(room) {
   }
   const temp = ui.pending;
   await tileWrite(room, "setpoint", async () => {
+    const body = stepperBody(room, temp);
     try {
-      return await setpointRequest(room, { mode: "manual", temp }, t("label.manual", { temp: fmtSetpoint(temp) }));
+      return await setpointRequest(room, body, stepperLabel(body));
     } finally {
       ui.pending = null;
     }
@@ -300,25 +506,39 @@ async function flushSetpoint(room) {
 
 // awaitMembers marks a setpoint the Cube took for the room as waiting
 // for the room's thermostats to show it: res is the Cube's answer, body
-// what was sent, its mode and the temperature where one was given. The
-// tile does not show its members' setpoints meanwhile (Members of
-// ui/src/rooms/Tile.tsx), as a room command reaches the devices one by
-// one. Only a write the Cube took replaces a wait: one that failed, the
-// Cube discarded or that was never sent leaves an earlier wait as it
-// is, and a boost, which changes no setpoint the line shows, starts
-// none. The wait ends once every thermostat of the room shows it
-// (settleAwaiting), after AWAIT_MS, or with the room's next write. A
-// write with a temperature that every thermostat shows already ends at
-// once. One without, such as AUTO, records each thermostat's setpoint
-// and when the server received it (before): the thermostats show the
-// mode before they take its setpoints, so it ends at a later state event
-// alone, and only once they show setpoints taken since.
+// what was sent, its mode, the temperature where one was given and a
+// holiday's until. The tile does not show its members' setpoints
+// meanwhile (Members of ui/src/rooms/Tile.tsx), as a room command reaches
+// the devices one by one. Only a write the Cube took replaces a wait: one
+// that failed, the Cube discarded or that was never sent leaves an
+// earlier wait as it is. A boost, which changes no setpoint the line
+// shows, starts none, and one the Cube took ends the earlier wait, so
+// that its mode is not the next write's any more (writeState). The wait
+// keeps the modes the thermostats may still show from before it (was):
+// theirs at the answer and those of a wait it replaces. It ends once
+// every thermostat of the room shows it (settleAwaiting), after AWAIT_MS,
+// or with the room's next write. A write with a temperature that every
+// thermostat shows already ends at once. One without, such as AUTO, and
+// one that replaces a wait of another mode, which the thermostats may
+// still show before that other one reaches them, records each
+// thermostat's setpoint and when the server received it (before), as one
+// does that replaces such a wait: it ends at a later state event alone,
+// and only once the thermostats show setpoints taken since.
 function awaitMembers(room, body, res) {
-  if (!res || res.discarded || !body || !body.mode || body.mode === "boost") return;
+  if (!res || res.discarded || !body || !body.mode) return;
   const ui = roomUI(room);
   if (ui.awaitTimer) clearTimeout(ui.awaitTimer);
-  const want = typeof body.temp === "number" ? { mode: body.mode, setpoint: body.temp } : { mode: body.mode, before: {} };
-  if (want.before) {
+  const prev = ui.awaiting;
+  if (body.mode === "boost") {
+    ui.awaiting = null;
+    ui.awaitTimer = null;
+    return;
+  }
+  const want = { mode: body.mode, was: [...new Set([...shownModes(room), ...(prev ? [prev.mode, ...prev.was] : [])])] };
+  if (typeof body.temp === "number") want.setpoint = body.temp;
+  if (body.until) want.until = body.until;
+  if (want.setpoint === undefined || (prev && (prev.mode !== body.mode || prev.before))) {
+    want.before = {};
     for (const d of room.devices) {
       if (isThermostat(d) && d.state) want.before[d.rf_address] = { setpoint: d.state.setpoint, at: received(d, "setpoint") };
     }
@@ -329,25 +549,25 @@ function awaitMembers(room, body, res) {
     ui.awaiting = null;
     ui.awaitTimer = null;
   }, AWAIT_MS);
-  if (want.setpoint !== undefined) settleAwaiting(room, false);
+  if (!want.before) settleAwaiting(room, false);
 }
 
 // settleAwaiting ends the wait of a setpoint written to the room
 // (awaitMembers) once every thermostat of the room with a state shows
-// it: its mode and the temperature sent. A write without a temperature
-// ends at a state event alone (event), once the setpoints agree and they
-// are new since the write: at least one differs from its thermostat's
-// before it, or every one came later than its before (received); a state
-// event of another kind (a valve, a window contact, a configuration)
-// while they still show the setpoints from before ends nothing.
+// it: its mode and the temperature sent. A wait with before ends at a
+// state event alone (event), once the setpoints agree and they are new
+// since the write: at least one differs from its thermostat's before it,
+// or every one came later than its before (received); a state event of
+// another kind (a valve, a window contact, a configuration) while they
+// still show the setpoints from before ends nothing.
 function settleAwaiting(room, event) {
-  const ui = state.ui[roomKeyOf(room)];
+  const ui = state.ui[roomKey(room)];
   const want = ui && ui.awaiting;
   if (!want) return;
   const ths = room.devices.filter((d) => isThermostat(d) && d.state);
   if (!ths.every((d) => d.state.mode === want.mode)) return;
   if (want.setpoint !== undefined && !ths.every((d) => d.state.setpoint === want.setpoint)) return;
-  if (want.setpoint === undefined) {
+  if (want.before) {
     if (!event || new Set(ths.map((d) => d.state.setpoint)).size > 1) return;
     const was = (d) => want.before[d.rf_address];
     const changed = ths.some((d) => was(d) && d.state.setpoint !== was(d).setpoint);
@@ -369,38 +589,39 @@ function sendRoomSetpoint(room, body, label, key) {
 }
 
 async function setpointRequest(room, body, label) {
-  const key = roomKeyOf(room);
-  showTileResult(key, t("result.waiting", { label }), true, true);
+  const at = tileAt(room);
+  showTileResult(at, t("result.waiting", { label }), true, true);
   const n = MassimoParts.session();
   try {
     const res = await api("PUT", MassimoParts.rooms.route.roomRoute(room) + "/setpoint", body);
     if (!MassimoParts.stillSession(n)) return null; // answered after the session ended: no line on the next user's tile
     awaitMembers(room, body, res);
-    showTileResult(key, resultText(label, res), !(res && res.discarded));
+    showTileResult(at, resultText(label, res), !(res && res.discarded));
     return res;
   } catch (e) {
     if (!MassimoParts.stillSession(n)) return null;
-    showTileResult(key, errorText(label, e), false);
+    showTileResult(at, errorText(label, e), false);
     return null;
   } finally {
     if (MassimoParts.stillSession(n)) loadCubes().catch(() => {});
   }
 }
 
-// setLock locks or unlocks a device, its result on its room's tile (the
-// room it is in: its number alone would name the wrong one in an apartment).
-async function setLock(d, locked, room) {
+// setLock locks or unlocks a device (of the Cube cube, or of the apartment it
+// was read through); at is where its outcome is said (showTileResult): its
+// room's tile (tileAt), or, for a device in no room, the Cube alone.
+async function setLock(cube, d, locked, at) {
   const label = t(locked ? "label.lock" : "label.unlock", { name: deviceName(d) });
-  const roomId = room ? roomKeyOf(room) : d.room_id;
-  showTileResult(roomId, t("result.waiting", { label }), true, true);
+  const say = (text, ok, waiting) => showTileResult(at, text, ok, waiting);
+  say(t("result.waiting", { label }), true, true);
   const n = MassimoParts.session();
   try {
-    const res = await api("PUT", MassimoParts.rooms.route.deviceRoute(d) + "/lock", { locked });
+    const res = await api("PUT", MassimoParts.rooms.route.deviceRoute(cube, d) + "/lock", { locked });
     if (!MassimoParts.stillSession(n)) return false; // answered after the session ended
-    showTileResult(roomId, resultText(label, res), !(res && res.discarded));
+    say(resultText(label, res), !(res && res.discarded));
   } catch (e) {
     if (!MassimoParts.stillSession(n)) return false;
-    showTileResult(roomId, errorText(label, e), false);
+    say(errorText(label, e), false);
   }
   loadCubes().catch(() => {});
   return true;
@@ -408,9 +629,10 @@ async function setLock(d, locked, room) {
 
 async function lockRoom(room, locked, el) {
   closeMenu(el);
+  const at = tileAt(room);
   await tileWrite(room, locked ? "lock" : "unlock", async () => {
     for (const d of room.devices.filter(isThermostat)) {
-      if (!(await setLock(d, locked, room))) return; // the session ended: the next device is not written
+      if (!(await setLock(at.cube, d, locked, at))) return; // the session ended: the next device is not written
     }
   });
 }
@@ -424,18 +646,19 @@ async function wakeRoom(room, el) {
   closeMenu(el);
   await tileWrite(room, "wakeup", async () => {
     const label = t("label.wakeup", { name: room.name });
-    showTileResult(roomKeyOf(room), t("result.waiting", { label }), true, true);
+    const at = tileAt(room);
+    showTileResult(at, t("result.waiting", { label }), true, true);
     const n = MassimoParts.session();
     try {
-      const res = await api("POST", base() + "/rooms/" + room.id + "/wakeup");
+      const res = await api("POST", roomPath(room.cubeSerial, room.id) + "/wakeup");
       if (!MassimoParts.stillSession(n)) return; // answered after the session ended
       const ok = !(res && res.accepted === false);
       let text = ok ? t("result.roomAwake", { name: room.name }) : t("result.discarded", { label });
       if (ok && res && res.budget) text = t("result.budget", { text, duty: res.budget.duty_cycle_pct, slots: res.budget.free_memory_slots });
-      showTileResult(roomKeyOf(room), text, ok);
+      showTileResult(at, text, ok);
     } catch (e) {
       if (!MassimoParts.stillSession(n)) return;
-      showTileResult(roomKeyOf(room), errorText(label, e), false);
+      showTileResult(at, errorText(label, e), false);
     }
     loadCubes().catch(() => {});
   });
@@ -445,22 +668,32 @@ async function wakeRoom(room, el) {
 // its room's tile, or with its button busy for a device in no room.
 function lockDevice(d, locked, btn) {
   // by the radio address, which the Cubes of an apartment may share, with the device's own Cube
+  const cube = d.cube ? "" : state.roomsOf;
   const room = state.rooms.find((r) => (!d.cube || r.cube === d.cube) && r.devices.some((x) => x.rf_address === d.rf_address)) || state.rooms.find((r) => !d.cube && r.id === d.room_id);
-  if (room) return tileWrite(room, "device:" + d.rf_address, () => setLock(d, locked, room));
-  return whileBusy(btn, () => setLock(d, locked));
+  if (room) {
+    const at = tileAt(room);
+    return tileWrite(room, "device:" + d.rf_address, () => setLock(cube, d, locked, at));
+  }
+  const at = { view: cube, cube, key: "", id: null, name: "", cubeName: cubeName(cube) };
+  return whileBusy(btn, () => setLock(cube, d, locked, at));
 }
 
 async function deleteRoom(room) {
   const n = MassimoParts.session();
+  const at = tileAt(room);
+  const say = (text, ok) => {
+    if (cubeShown(at.view)) showMessage(text, ok);
+    else sayElsewhere(t("result.elsewhereCube", { cube: at.cubeName, text }), ok);
+  };
   try {
-    await api("DELETE", base() + "/rooms/" + room.id);
+    await api("DELETE", roomPath(room.cubeSerial, room.id));
     if (!MassimoParts.stillSession(n)) return;
-    showMessage(t("room.deleted", { name: room.name }), true);
+    say(t("room.deleted", { name: room.name }), true);
   } catch (e) {
     if (!MassimoParts.stillSession(n)) return;
-    showMessage(t("room.deleteFailed", { name: room.name, error: e.message }), false);
+    say(t("room.deleteFailed", { name: room.name, error: e.message }), false);
   }
-  await loadRooms();
+  await loadRooms().catch(() => {}); // what was said stands: the read, of the Cube chosen by now, is not the deletion's
 }
 
 // closePanels closes every inline panel (vacation, House), for the Escape
@@ -470,7 +703,7 @@ async function deleteRoom(room) {
 function closePanels() {
   if (MassimoParts.rooms.houseOpen()) MassimoParts.rooms.closeHouse();
   for (const room of state.rooms) {
-    const ui = state.ui[roomKeyOf(room)];
+    const ui = state.ui[roomKey(room)];
     if (ui && ui.vacation) ui.vacation = false;
   }
 }

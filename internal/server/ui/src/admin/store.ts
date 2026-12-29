@@ -44,6 +44,9 @@ export const resetSettle = signal<boolean | null>(null);
 /** The days an API key may stay unused before it ends (the setting auth.key_idle_days, 0 for off; AP KeyLife, Block 3), null before it is read. */
 export const keyIdleDays = signal<number | null>(null);
 
+/** Which form a new login name must have (the setting auth.user_names: any, email or email_mx; AP Apartments v1.6, Block 14), null before it is read. */
+export const userNames = signal<string | null>(null);
+
 /** Keeping the server open turned off in this showing of System settings, whose row stays in sight, off, until it is shown again (AP FirstOwner, D32). */
 export const keptOff = live({ showing: false });
 
@@ -57,7 +60,7 @@ export const roleUI = liveMap(() => ({ open: false, capsOpen: false }));
 export const providerUI = liveMap(() => ({ open: false }));
 
 /** The new item's form of each list, shown or not. */
-export const adding = live({ user: false, role: false, provider: false });
+export const adding = live({ user: false, invite: false, role: false, provider: false });
 
 /** The outcome each list's message line shows. */
 export const said = live({ users: null as Outcome | null, roles: null as Outcome | null, providers: null as Outcome | null });
@@ -115,11 +118,12 @@ export function forgetAdmin(): void {
   passwordReveal.value = null;
   resetSettle.value = null;
   keyIdleDays.value = null;
+  userNames.value = null;
   keptOff.showing = false;
   userUI.clear();
   identityUI.clear();
   roleUI.clear();
   providerUI.clear();
-  adding.user = adding.role = adding.provider = false;
+  adding.user = adding.invite = adding.role = adding.provider = false;
   said.users = said.roles = said.providers = null;
 }

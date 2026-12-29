@@ -36,7 +36,7 @@ func startApartments(t *testing.T) apartmentRig {
 	st := r.s.opts.Store
 	ctx := t.Context()
 	a := apartmentRig{rig: r, clock: clock}
-	cube, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000200", Configured: true, Name: "second"})
+	cube, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000200", Configured: true, Name: "second"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,5 +610,48 @@ func TestApartmentAnswersCarryNamesAndZone(t *testing.T) {
 	}
 	if !named {
 		t.Errorf("the served room's name %q is not in %+v", rooms[0].Name, one.Rooms)
+	}
+}
+
+// massimo user added lists what widens what somebody reaches among the
+// apartments: the action and the target, as the command prints them.
+func TestAddedSinceListsTheApartmentsWrites(t *testing.T) {
+	t.Parallel()
+	a := startApartments(t)
+	since := time.Now().Add(-time.Minute)
+	call := func(method, url, body string, want int) string {
+		t.Helper()
+		code, text := callAPI(t, a.ts, method, url, a.keeper, body)
+		if code != want {
+			t.Fatalf("%s %s: %d %s, want %d", method, url, code, text, want)
+		}
+		return text
+	}
+	call("POST", "/api/v1/apartments", `{"key":"casa"}`, 201)
+	call("PUT", "/api/v1/apartments/casa", `{"time_zone":"Europe/London"}`, 200)
+	call("PUT", "/api/v1/apartments/casa/rooms/"+a.rooms[0].UUID, "", 200)
+	var stay stayView
+	if err := json.Unmarshal([]byte(call("POST", stayURL("bob", ""), `{"starts_local":"`+a.local(1)+`"}`, 201)), &stay); err != nil {
+		t.Fatal(err)
+	}
+	call("PUT", stayURL("bob", stay.ID), `{"starts_local":"`+a.local(2)+`"}`, 200)
+	_, audit, err := a.s.opts.Store.AddedSince(t.Context(), since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range audit {
+		if strings.HasPrefix(e.Action, "apartment.") {
+			got = append(got, e.Action+" "+e.Target+" "+e.User+" "+e.Result)
+		}
+	}
+	want := []string{
+		"apartment.update apartment:casa kay ok",
+		"apartment.room_add apartment:casa kay ok",
+		"apartment.stay_add apartment:casa kay ok",
+		"apartment.stay_update apartment:casa kay ok",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("listed:\n%q\nwant\n%q", got, want)
 	}
 }

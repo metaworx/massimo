@@ -20,7 +20,7 @@
  */
 
 import type { Capability, Role } from "../api";
-import { actionRunner } from "../shared/action";
+import { actionRunner, taken } from "../shared/action";
 import type { Confirmed } from "../shared/affected";
 import { sharedReader } from "../shared/burst";
 import { capLabel } from "../model/cap";
@@ -91,9 +91,31 @@ function run(key: string, fn: () => Promise<unknown>, ok: string): Promise<boole
   return runner.run(fn, ok, (error) => t("roles.failed", { role: key, error }));
 }
 
+/**
+ * entryOf is a write's answer as the list holds the entry: without the
+ * caller's own one-time code, which the answer of a change that made one
+ * carries this once (withOwnCode) and which confirmed has shown.
+ */
+function entryOf<T extends object>(answer: T): T {
+  const { setup_code, setup_code_expires_at, ...entry } = answer as T & { setup_code?: string; setup_code_expires_at?: string };
+  return entry as T;
+}
+
+/** storeRole puts a role as a write answered it into the list. */
+function storeRole(answer: Role): void {
+  const now = entryOf(answer);
+  if (roles.list) roles.list = roles.list.map((r) => (r.key === now.key ? now : r));
+}
+
+/** storeCapability puts a capability as a write answered it into the list. */
+function storeCapability(answer: Capability): void {
+  const now = entryOf(answer);
+  roles.caps = roles.caps.map((c) => (c.key === now.key ? now : c));
+}
+
 /** saveRole sends a role's change, its name and its set where they differ (PUT). */
 export function saveRole(r: Role, body: Record<string, unknown>, confirmed: Confirmed): Promise<boolean> {
-  return run(r.key, () => confirmed((q) => api("PUT", rolePath(r.key) + q, body)), t("roles.saved", { role: r.key }));
+  return run(r.key, () => taken(confirmed((q) => api<Role>("PUT", rolePath(r.key) + q, body)), storeRole), t("roles.saved", { role: r.key }));
 }
 
 /**
@@ -103,7 +125,7 @@ export function saveRole(r: Role, body: Record<string, unknown>, confirmed: Conf
  * disabled elsewhere meanwhile is not enabled by its Yes.
  */
 export function disableRole(r: Role, confirmed: Confirmed, disabled = !r.disabled): Promise<boolean> {
-  return run(r.key, () => confirmed((q) => api("PUT", rolePath(r.key, "/disabled") + q, { disabled })),
+  return run(r.key, () => taken(confirmed((q) => api<Role>("PUT", rolePath(r.key, "/disabled") + q, { disabled })), storeRole),
     t(disabled ? "roles.disabledNow" : "roles.enabledNow", { role: r.key }));
 }
 
@@ -113,18 +135,18 @@ export function removeRole(r: Role): Promise<boolean> {
 }
 
 /** createRole adds a role (POST): its key, its set and, where given, its name. */
-export function createRole(body: { key: string; capabilities: string[]; name?: string }): Promise<boolean> {
+export function createRole(body: { key: string; capabilities: string[]; name?: string; guest?: boolean }): Promise<boolean> {
   return run(body.key, () => api("POST", "api/v1/roles", body), t("roles.created", { role: body.key }));
 }
 
 /** setCapability switches a capability on or off for every role but the owner (PUT /api/v1/capabilities/{key}). */
 export function setCapability(key: string, on: boolean, confirmed: Confirmed): Promise<boolean> {
-  return run(key, () => confirmed((q) => api("PUT", "api/v1/capabilities/" + encodeURIComponent(key) + q, { disabled: !on })),
+  return run(key, () => taken(confirmed((q) => api<Capability>("PUT", "api/v1/capabilities/" + encodeURIComponent(key) + q, { disabled: !on })), storeCapability),
     t(on ? "roles.capEnabled" : "roles.capDisabled", { cap: capLabel(key) }));
 }
 
 /** setCapabilityFactor marks a capability as needing a second factor, or takes the mark away (PUT …/second-factor). */
 export function setCapabilityFactor(key: string, required: boolean, confirmed: Confirmed): Promise<boolean> {
-  return run(key, () => confirmed((q) => api("PUT", "api/v1/capabilities/" + encodeURIComponent(key) + "/second-factor" + q, { required })),
+  return run(key, () => taken(confirmed((q) => api<Capability>("PUT", "api/v1/capabilities/" + encodeURIComponent(key) + "/second-factor" + q, { required })), storeCapability),
     t(required ? "roles.capNeeds" : "roles.capNeedsNot", { cap: capLabel(key) }));
 }

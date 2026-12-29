@@ -6,21 +6,25 @@ package server
 // Writes confirmed by the devices (AP RoomConfirm v1.0, Block 1). The
 // Cube answers a radio write once it has taken it, but a device's L entry
 // takes a new setpoint, mode, key lock or display mode only when the
-// device has acknowledged the radiogram (K1, docs/cube-protocol.md), and
-// the members of a room take a room command each at its own wakeup (T134,
-// T135). So a write is pending from the Cube's answer until every device
-// it is for shows what it set: checked at each state of theirs (the pump)
-// and at the deadline, confirmWithin after the answer. Then it is not
-// confirmed: an unconfirmed event names the devices that do not show it,
-// what they show, and their flags, and the devices and their room say so
-// in the API until the devices show it, a line then saying so, or a newer
-// write of the same kind to them replaces it. An entry the Cube marks out
-// of date confirms nothing until the device is heard again (T131). It is
-// all kept in memory, for the writes of the API and of the LAN proxy's
-// clients whose payload decodes (proxyWrote). A configuration write is
-// confirmed by the device's C line instead, at the follow-up's re-reads
-// (Block 2, confirm_config.go). A room setpoint of the API's that is not
-// confirmed is sent once more (AP RadioHealth v1.3, Block 8, resend.go).
+// device has acknowledged the radiogram (docs/cube-protocol.md), and
+// the members of a room take a room command each at its own wakeup
+// (docs/cube-protocol.md, 2026-11-15). So a write is pending from the Cube's
+// answer until every device it is for shows what it set:
+// checked at each state of theirs (the pump) and at the deadline,
+// confirmWithin after the answer. Then it is not confirmed:
+// an unconfirmed event names the devices that do not show it, what they show,
+// and their flags, and the devices and their room say so in the API until the
+// devices show it, a line then saying so, or a newer write of the same kind to
+// them replaces it. A temperature in auto lasts until the next switch point,
+// so from there on a device may show its programme's new one instead
+// (missingOf; AP SetpointModes v1.0, Block 1). An entry the Cube marks out of
+// date confirms nothing until the device is heard again (docs/cube-protocol.md,
+// 2026-11-15). It is all kept in memory, for the writes of the API and of the
+// LAN proxy's clients whose payload decodes (proxyWrote).
+// A configuration write is confirmed by the device's C line instead,
+// at the follow-up's re-reads (Block 2, confirm_config.go).
+// A room setpoint of the API's that is not confirmed is sent once more (AP
+// RadioHealth v1.3, Block 8, resend.go).
 
 import (
 	"context"
@@ -33,6 +37,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/roomorder"
 	"go.metaworx.ch/massimo/internal/view"
 )
 
@@ -99,6 +104,11 @@ type confirmWrite struct {
 	sent *roomSetpoint
 	// resend marks that re-send's own write: never sent again.
 	resend bool
+	// onProgram marks a re-send that asks for the week programme in place
+	// of the temperature sent in auto, a switch point having passed since:
+	// each device is to show its own programme's temperature too, as the
+	// mode alone it may have shown before.
+	onProgram bool
 }
 
 // confirmations are a Cube's writes not confirmed yet, in the order of
@@ -112,17 +122,53 @@ type confirmations struct {
 	// was last asked for, by the API or a client of the LAN proxy: a
 	// newer write that supersedes an older one's re-send (resend.go).
 	setAt map[uint8]time.Time
+	// underWay counts, per room, the writes on their way that are not in
+	// writes yet: the re-send of a late room setpoint (resend.go), from
+	// the moment the write is marked late until the re-send's own write is
+	// open or nothing is to be sent; and a LAN proxy client's setpoint,
+	// from before it is queued until its confirmation is registered
+	// (proxyWriting).
+	underWay map[uint8]int
+}
+
+// startUnderWay counts a write to room as under way.
+func (c *confirmations) startUnderWay(room uint8) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.startUnderWayLocked(room)
+}
+
+// startUnderWayLocked is startUnderWay with c.mu held.
+func (c *confirmations) startUnderWayLocked(room uint8) {
+	if c.underWay == nil {
+		c.underWay = map[uint8]int{}
+	}
+	c.underWay[room]++
+}
+
+// endUnderWay ends one write to room under way.
+func (c *confirmations) endUnderWay(room uint8) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.underWay[room]--; c.underWay[room] <= 0 {
+		delete(c.underWay, room)
+	}
 }
 
 // setpointWant is what a 0x40 write sets in the devices' L entries: the
-// mode, the setpoint in manual and vacation, and a vacation's end. In
-// auto the setpoint is the programme's, in boost the device keeps its
-// own, so neither is the write's.
+// mode, the setpoint in manual and vacation and, where the write names
+// one, in auto, and a vacation's end. In auto without one the setpoint is
+// the programme's, in boost the device keeps its own, so neither is the
+// write's.
 func setpointWant(st cube.SetTemperature) map[string]any {
 	want := map[string]any{fieldMode: st.Mode}
 	switch st.Mode {
 	case cube.ModeManual:
 		want[fieldSetpoint] = st.Setpoint
+	case cube.ModeAuto:
+		if st.Setpoint != 0 {
+			want[fieldSetpoint] = st.Setpoint
+		}
 	case cube.ModeVacation:
 		want[fieldSetpoint], want[fieldUntil] = st.Setpoint, st.Until
 	}
@@ -200,20 +246,77 @@ func wantView(want map[string]any) map[string]any {
 	return out
 }
 
+// cubeSpan is the Cube's clock at a write and now, where it is known.
+type cubeSpan struct {
+	then, now time.Time
+	known     bool
+}
+
+// spanSince is the Cube's clock at at, a moment of this host's, and now.
+func spanSince(snap *cubelan.Snapshot, at time.Time) cubeSpan {
+	now := time.Now()
+	cubeNow, ok := snap.CubeClock(now)
+	return cubeSpan{then: cubeNow.Add(at.Sub(now)), now: cubeNow, known: ok}
+}
+
+// programTemp is the temperature of rf's week programme at t, a time of
+// the Cube's clock; false where the Cube holds no programme of rf's.
+func programTemp(snap *cubelan.Snapshot, rf cube.RFAddress, t time.Time) (float64, bool) {
+	p := roomorder.Program(snap.Config(rf))
+	if p == nil {
+		return 0, false
+	}
+	return roomorder.ProgramTemp(p, t)
+}
+
+// holdsTemp reports whether w set a temperature in auto, which lasts
+// until the next switch point of the programme.
+func (w *confirmWrite) holdsTemp() bool {
+	return w.want[fieldMode] == cube.ModeAuto && w.want[fieldSetpoint] != nil
+}
+
 // missingOf are the fields of w's, or of fields where given, that rf does
-// not show: in its state, or for a configuration write in its C line.
-func (w *confirmWrite) missingOf(snap *cubelan.Snapshot, rf cube.RFAddress, fields []string) []string {
-	want := w.want
-	if fields != nil {
-		want = map[string]any{}
-		for _, f := range fields {
-			want[f] = w.want[f]
+// not show: in its state, or for a configuration write in its C line. at
+// is the Cube's clock at the write and now.
+//
+// Of a temperature in auto (holdsTemp) the mode and the setpoint count
+// together, whatever fields were open: a device may show one without the
+// write. Until the write's deadline, rf in auto shows the setpoint too
+// where a switch point has changed its programme's temperature since the
+// write and it shows the new one: it cannot be told from a device that
+// took the write and then switched. A re-send on the programme
+// (onProgram) is shown where rf is in auto at its own programme's
+// temperature now.
+func (w *confirmWrite) missingOf(snap *cubelan.Snapshot, rf cube.RFAddress, fields []string, at cubeSpan) []string {
+	want := maps.Clone(w.want)
+	st, ok := snap.State(rf)
+	if w.holdsTemp() || w.onProgram {
+		fields = nil
+	}
+	switch {
+	case w.onProgram:
+		// nil, which no entry shows, where the programme or the time is unknown
+		want[fieldSetpoint] = nil
+		if temp, has := programTemp(snap, rf, at.now); has && at.known {
+			want[fieldSetpoint] = temp
 		}
+	case w.holdsTemp() && !w.late && at.known && ok && st.Mode == cube.ModeAuto && st.Setpoint != nil:
+		// The Cube's clock has whole minutes and runs up to 59 s behind:
+		// a switch point within the minute after the write may have come
+		// before it.
+		then, had := programTemp(snap, rf, at.then)
+		soon, hasSoon := programTemp(snap, rf, at.then.Add(time.Minute))
+		now, has := programTemp(snap, rf, at.now)
+		if had && hasSoon && has && then != now && soon != now && *st.Setpoint == now {
+			want[fieldSetpoint] = now
+		}
+	}
+	if fields != nil {
+		maps.DeleteFunc(want, func(f string, _ any) bool { return !slices.Contains(fields, f) })
 	}
 	if w.byConfig {
 		return missingConfig(snap.Config(rf), want)
 	}
-	st, ok := snap.State(rf)
 	return missing(st, ok, want)
 }
 
@@ -249,7 +352,7 @@ func (rt *runtime) beginConfirm(w *confirmWrite, devices []cube.RFAddress) strin
 		}
 		w.devices = append(w.devices, rf)
 		c.replaceLocked(w, rf)
-		if m := w.missingOf(snap, rf, nil); len(m) > 0 {
+		if m := w.missingOf(snap, rf, nil, spanSince(snap, w.at)); len(m) > 0 {
 			w.open[rf] = m
 		} else {
 			w.shown++
@@ -357,10 +460,20 @@ func report(w *confirmWrite, devices ...cube.RFAddress) confirmReport {
 	return r
 }
 
+// ended reports whether w, a temperature in auto past its deadline, is
+// over for rf: a switch point has passed since, and rf is in auto at its
+// programme's temperature (switchedBack). Nothing is left to confirm then,
+// and the room checks may send to the room again (setpointUnshown).
+func (w *confirmWrite) ended(snap *cubelan.Snapshot, rf cube.RFAddress, at cubeSpan) bool {
+	st, ok := snap.State(rf)
+	return w.late && ok && st.Valid && switchedBack(snap, *w, rf, st, at)
+}
+
 // confirmState checks the open writes to rf against its state, at each
 // state event, and returns the lines of those it now shows after their
 // deadline, and of a re-send every device of which shows it in time
-// (resend.go).
+// (resend.go). A write a switch point has ended for rf (ended) is dropped
+// without a line.
 func (s *Server) confirmState(rt *runtime, rf cube.RFAddress) []event {
 	snap := rt.client.Snapshot()
 	if st, ok := snap.State(rf); !ok || !st.Valid {
@@ -374,7 +487,12 @@ func (s *Server) confirmState(rt *runtime, rf cube.RFAddress) []event {
 		if !open || w.byConfig {
 			return false
 		}
-		if m := w.missingOf(snap, rf, fields); len(m) > 0 {
+		at := spanSince(snap, w.at)
+		if m := w.missingOf(snap, rf, fields, at); len(m) > 0 {
+			if w.ended(snap, rf, at) {
+				delete(w.open, rf)
+				return len(w.open) == 0
+			}
 			w.open[rf] = m
 			return false
 		}
@@ -403,7 +521,8 @@ func (s *Server) confirmState(rt *runtime, rf cube.RFAddress) []event {
 // has come: what their devices show now, and an unconfirmed event for
 // each write that a device does not show yet, which for a room setpoint
 // of the API's is sent once more (resend.go); a re-send's own write has
-// its outcome instead.
+// its outcome instead. A device a switch point has ended the write for
+// (ended) is named in that event and then dropped.
 func (s *Server) confirmStep(ctx context.Context, rt *runtime) {
 	now := time.Now()
 	snap := rt.client.Snapshot()
@@ -416,7 +535,7 @@ func (s *Server) confirmStep(ctx context.Context, rt *runtime) {
 		}
 		var left []cube.RFAddress
 		for _, rf := range slices.Sorted(maps.Keys(w.open)) {
-			if m := w.missingOf(snap, rf, w.open[rf]); len(m) > 0 {
+			if m := w.missingOf(snap, rf, w.open[rf], spanSince(snap, w.at)); len(m) > 0 {
 				w.open[rf] = m
 				left = append(left, rf)
 				continue
@@ -431,8 +550,17 @@ func (s *Server) confirmStep(ctx context.Context, rt *runtime) {
 			return true
 		}
 		w.late = true
+		if w.sent != nil && !w.resend {
+			c.startUnderWayLocked(w.room) // counted with the mark: no check sees neither
+		}
 		due = append(due, report(w, left...))
-		return false
+		at := spanSince(snap, w.at)
+		for _, rf := range left {
+			if w.ended(snap, rf, at) {
+				delete(w.open, rf)
+			}
+		}
+		return len(w.open) == 0
 	})
 	c.mu.Unlock()
 	for _, r := range done {
@@ -469,8 +597,14 @@ func (s *Server) unconfirmed(rt *runtime, r confirmReport) event {
 	summary["outcome"], summary["confirmed"] = "not_confirmed", r.w.shown
 	summary["minutes"] = int(math.Round(time.Since(r.w.at).Minutes()))
 	var devices []map[string]any
+	var programmed []float64 // a re-send on the programme: what each is to show
 	for _, rf := range r.devices {
 		d := map[string]any{"rf_address": rf.String(), "fields": r.fields[rf]}
+		if r.w.onProgram {
+			if temp, ok := programTemp(snap, rf, spanSince(snap, r.w.at).now); ok {
+				d["expected"], programmed = map[string]any{fieldSetpoint: temp}, append(programmed, temp)
+			}
+		}
 		if sn := snap.Serial(rf); sn != "" {
 			d["serial"] = sn
 		}
@@ -485,6 +619,9 @@ func (s *Server) unconfirmed(rt *runtime, r confirmReport) event {
 		devices = append(devices, d)
 	}
 	summary["devices"] = devices
+	if len(programmed) == len(r.devices) && len(slices.Compact(programmed)) == 1 {
+		summary["expected"].(map[string]any)[fieldSetpoint] = programmed[0]
+	}
 	ev := event{Kind: "unconfirmed", Source: "device", Level: "warn", Time: time.Now(), Summary: summary, Command: s.commandRow(r.w.command)}
 	if len(r.devices) == 1 && (r.w.room == 0 || r.w.byConfig) {
 		ev.Device, ev.Serial = r.devices[0].String(), snap.Serial(r.devices[0])
@@ -577,6 +714,45 @@ func (rt *runtime) roomConfirmation(room uint8) *view.Confirmation {
 	return rt.confirms.room(append(radiators, walls...))
 }
 
+// roomConfirming reports whether a write keeps the room checks off the
+// room: one to a visible thermostat of it still pending, or one to it
+// under way, a re-send or a LAN proxy client's setpoint (underWay). A
+// write past its deadline does not
+// (setpointUnshown says what a late setpoint still stops).
+func (rt *runtime) roomConfirming(room uint8) bool {
+	radiators, walls := roomThermostats(rt, room)
+	members := append(radiators, walls...)
+	c := &rt.confirms
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.underWay[room] > 0 || slices.ContainsFunc(c.writes, func(w *confirmWrite) bool {
+		return !w.late && w.openFor(members)
+	})
+}
+
+// setpointUnshown reports whether a setpoint write, a re-send's own too,
+// is past its deadline and not shown by a visible thermostat of the room:
+// the room checks report the room then and send nothing to it, since the
+// write may still be on its way and be newer than what they would send.
+func (rt *runtime) setpointUnshown(room uint8) bool {
+	radiators, walls := roomThermostats(rt, room)
+	members := append(radiators, walls...)
+	c := &rt.confirms
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.ContainsFunc(c.writes, func(w *confirmWrite) bool {
+		return w.late && w.what == writeSetpoint && w.openFor(members)
+	})
+}
+
+// openFor reports whether one of devices has not shown w yet.
+func (w *confirmWrite) openFor(devices []cube.RFAddress) bool {
+	return slices.ContainsFunc(devices, func(rf cube.RFAddress) bool {
+		_, open := w.open[rf]
+		return open
+	})
+}
+
 // withConfirmations sets each device's confirmation, a virtual wall
 // thermostat's its room's, and returns devs.
 func (rt *runtime) withConfirmations(devs []view.Device) []view.Device {
@@ -610,7 +786,7 @@ func (rt *runtime) setpointConfirm(ctx context.Context, t cube.Target, device cu
 		devices = append(radiators, walls...)
 		w.target, w.room = roomTarget(t.RoomID), t.RoomID
 		if source == "api" && t.Room {
-			w.sent = &roomSetpoint{target: t, st: st}
+			w.sent = &roomSetpoint{target: t, st: st, asked: askedOf(ctx)}
 		}
 	} else {
 		w.target = "device:" + device.String()

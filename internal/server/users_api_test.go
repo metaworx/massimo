@@ -249,9 +249,11 @@ func TestUsersRoutes(t *testing.T) {
 // its user's token list and refused by id with 409, by itself and by
 // another owner, as DELETE /api/v1/me/token refuses it: the next start
 // could not add it back, its hash being taken (AP MobileApp v1.4,
-// D86-A). The mark is the file's token, not the label: a key given that
-// label by hand is not marked and is revoked; and the mark follows the
-// file's token when it changes.
+// D86-A). The API gives that label to no key made by hand (AP
+// IncidentTools v1.0, Block 4). The mark is the file's token, not the
+// label: a key that carries it all the same, made through the store, is
+// not marked and is revoked; and the mark follows the file's token when
+// it changes.
 func TestSettingsFileKey(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
@@ -285,12 +287,17 @@ func TestSettingsFileKey(t *testing.T) {
 		return ids
 	}
 	code, text := callAPI(t, ts, "POST", "/api/v1/users/owner/tokens", olga, `{"label":"`+store.BootstrapLabel+`"}`)
-	var byHand struct {
-		ID    int64  `json:"id"`
-		Token string `json:"token"`
+	if code != 400 || !strings.Contains(text, "token_label_reserved") {
+		t.Fatalf("a key labelled %s by hand: %d %s, want 400 token_label_reserved", store.BootstrapLabel, code, text)
 	}
-	if err := json.Unmarshal([]byte(text), &byHand); code != 201 || err != nil {
-		t.Fatalf("a key labelled %s by hand: %d %s", store.BootstrapLabel, code, text)
+	owner, _, err := s.opts.Store.User(ctx, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A row with the label, which the store itself does not refuse.
+	byHand, _, err := s.opts.Store.AddToken(ctx, owner.ID, store.TokenAPI, store.BootstrapLabel, time.Time{})
+	if err != nil {
+		t.Fatal(err)
 	}
 	file, ok, err := s.opts.Store.TokenByHash(ctx, store.HashToken("secret"))
 	if err != nil || !ok {
@@ -1510,10 +1517,10 @@ func TestPasswordChangedAtOnlyWithAPassword(t *testing.T) {
 	dated(false)
 }
 
-// A removed user keeps its history: its row stays, marked and renamed
-// <name>-del-<time>, so that the log and the audit still name it, while
+// A removed user keeps its history: its row stays, marked and under its
+// name, so that the log and the audit still name it, while
 // its keys and its push subscriptions go with it, and a new user under
-// the name starts with none of it (docs/store.md, "users").
+// the name starts with none of it (docs/store.md, "The commands").
 func TestRemovedUserKeepsItsHistory(t *testing.T) {
 	t.Parallel()
 	rg := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))

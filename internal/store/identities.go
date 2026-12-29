@@ -321,8 +321,11 @@ func (s *Store) BindIdentity(ctx context.Context, providerID int64, email, subje
 
 // AddIdentityUser creates a user for a provider's subject, a sign-in
 // without an identity at a provider that creates users: the name u
-// gives, or with -2, -3 … where it is taken, and the identity bound;
-// the setting KeepOpenKey goes in the same transaction.
+// gives, or with -2, -3 … where it is taken, and the identity bound.
+// Where auth.user_names asks for an e-mail address, the name is that
+// address or nothing: ErrNameNotEmail where it is none, ErrUserExists
+// where it is taken, since a suffix would leave no address; its domain
+// is not looked up. The setting KeepOpenKey goes in the same transaction.
 func (s *Store) AddIdentityUser(ctx context.Context, u User, providerID int64, subject, email string) (User, Identity, error) {
 	base, err := s.newUser(u)
 	if err != nil {
@@ -330,6 +333,13 @@ func (s *Store) AddIdentityUser(ctx context.Context, u User, providerID int64, s
 	}
 	if subject == "" {
 		return User{}, Identity{}, fmt.Errorf("%w: no subject", ErrBadProvider)
+	}
+	level, err := s.UserNames(ctx)
+	if err != nil {
+		return User{}, Identity{}, err
+	}
+	if NameRefused(level, base.Name) {
+		return User{}, Identity{}, fmt.Errorf("%w: %q", ErrNameNotEmail, base.Name)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -342,11 +352,11 @@ func (s *Store) AddIdentityUser(ctx context.Context, u User, providerID int64, s
 	}
 	name := base.Name
 	for n := 2; s.nameFree(ctx, tx, name) != nil; n++ {
-		if n > 99 {
+		if level != UserNamesAny || n > 99 {
 			return User{}, Identity{}, fmt.Errorf("%w: %s", ErrUserExists, base.Name)
 		}
 		suffix := "-" + strconv.Itoa(n)
-		name = base.Name[:min(len(base.Name), 64-len(suffix))] + suffix
+		name = base.Name[:min(len(base.Name), MaxUserName-len(suffix))] + suffix
 	}
 	now := s.nowText()
 	res, err := tx.ExecContext(ctx, `INSERT INTO users (uuid, name, display_name, role_id, created_at, updated_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -449,14 +459,36 @@ func (s *Store) LinkIdentity(ctx context.Context, userID, providerID int64, subj
 	if subject == "" {
 		return Identity{}, fmt.Errorf("%w: no subject", ErrBadProvider)
 	}
-	d = CleanDetails(d)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Identity{}, fmt.Errorf("store: link: %w", err)
 	}
 	defer tx.Rollback()
+	i, err := s.linkIdentity(ctx, tx, userID, providerID, subject, d, address...)
+	if err != nil {
+		return Identity{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Identity{}, fmt.Errorf("store: link: %w", err)
+	}
+	return i, nil
+}
+
+// IdentityLink is an account at a provider that the end of a sign-in links
+// to its user (CodeSignIn).
+type IdentityLink struct {
+	ProviderID int64
+	Subject    string
+	Details    IdentityDetails
+}
+
+// linkIdentity is what LinkIdentity writes, within tx: an address that
+// stands on a replaced identity is settled with it, as address says,
+// removed where it says nothing.
+func (s *Store) linkIdentity(ctx context.Context, tx *sql.Tx, userID, providerID int64, subject string, d IdentityDetails, address ...AddressFate) (Identity, error) {
+	d = CleanDetails(d)
 	var id, owner int64
-	err = tx.QueryRowContext(ctx, `SELECT id, effective_user_id FROM user_identities WHERE provider_id = ? AND subject = ? AND deleted_at IS NULL`, providerID, subject).Scan(&id, &owner)
+	err := tx.QueryRowContext(ctx, `SELECT id, effective_user_id FROM user_identities WHERE provider_id = ? AND subject = ? AND deleted_at IS NULL`, providerID, subject).Scan(&id, &owner)
 	switch {
 	case err == nil && owner != userID:
 		return Identity{}, ErrIdentityTaken
@@ -495,9 +527,6 @@ func (s *Store) LinkIdentity(ctx context.Context, userID, providerID int64, subj
 		if err := s.settleDistrusted(ctx, tx, 0, gone, askedOf(address, AddressRemove), userID); err != nil {
 			return Identity{}, err
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return Identity{}, fmt.Errorf("store: link: %w", err)
 	}
 	return i, nil
 }

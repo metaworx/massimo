@@ -40,31 +40,6 @@ var losses0024 = map[string]map[string]string{
 	"commands":     {"deleted_at": "L8"},
 }
 
-// giveBackGuestConfigure puts configure back into the built-in guest of the
-// file in dir, which a store taken up through 0305 and down again lacks:
-// 0305 takes it from the guest roles (D59-A, D60-B) and its down part does
-// not give it back (a guest with fewer capabilities, whose users are
-// disabled). Only where the built-in guest of the file in from, the one
-// compared with, held it: any other file is left as it is.
-func giveBackGuestConfigure(t *testing.T, from, dir string) {
-	t.Helper()
-	var held int
-	if err := rawDB(t, from).QueryRow(`SELECT count(*) FROM role_capabilities c JOIN roles r ON r.id = c.role_id WHERE r.key = 'guest' AND r.builtin = 1 AND c.capability = 'configure'`).Scan(&held); err != nil {
-		t.Fatal(err)
-	}
-	if held == 0 {
-		return
-	}
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.Exec(`INSERT OR IGNORE INTO role_capabilities (role_id, capability) SELECT id, 'configure' FROM roles WHERE key = 'guest' AND builtin = 1`); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // binaryMinReader is the min_reader of the binary's last migration,
 // which a file it made or migrated has.
 func binaryMinReader(t *testing.T) int {
@@ -78,7 +53,7 @@ func binaryMinReader(t *testing.T) int {
 
 // migrationsUpTo is the embedded migrations up to version, their down
 // parts with them: a binary built for version.
-func migrationsUpTo(t *testing.T, version int) fstest.MapFS {
+func migrationsUpTo(t testing.TB, version int) fstest.MapFS {
 	t.Helper()
 	m := fstest.MapFS{}
 	names, err := fs.Glob(embeddedMigrations(), "[0-9]*.sql")
@@ -103,7 +78,7 @@ func migrationsUpTo(t *testing.T, version int) fstest.MapFS {
 // the store in dir and closes it, with nothing else of Open: no node
 // identity, no OPAQUE keys, no sealing of secrets, which a binary for
 // another version would do its own way.
-func migrateOnly(t *testing.T, dir string, fsys fs.FS, now func() time.Time) {
+func migrateOnly(t testing.TB, dir string, fsys fs.FS, now func() time.Time) {
 	t.Helper()
 	s := newStore(dir, Options{Version: "test", Logger: quiet(), Now: now})
 	if err := s.open(false); err != nil {
@@ -252,6 +227,22 @@ func sameFile(t *testing.T, want, got string, ignore map[string]map[string]strin
 	}
 }
 
+// guestWithoutConfigure takes configure from the role guest of the store
+// in dir, as 0302 does, and 0405 for a set an owner changed: neither down
+// part gives it back, so a store taken down again is compared with one
+// without it.
+func guestWithoutConfigure(t *testing.T, dir string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`DELETE FROM role_capabilities WHERE capability = 'configure' AND role_id = (SELECT id FROM roles WHERE key = 'guest')`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // oldCube adds a configured Cube with SQL that every schema version
 // takes, for a store of an earlier version, whose columns this binary's
 // AddCube does not write; it returns the row's id.
@@ -334,7 +325,7 @@ func undoneFromNewest(t *testing.T) []int {
 // D14-A: each release's store, migrated to the newest version and
 // downgraded for its own release, equals the same store migrated only as
 // far as that downgrade stops, in sqlite_master and in every row, but
-// for losses0024. The migrations up to the stop are the same in both;
+// for losses0024 and the guest's configure (0302). The migrations up to the stop are the same in both;
 // they run once and the file is copied, so that the times the SQL of
 // earlier migrations writes (strftime('now'), 0021) are the same too.
 func TestReleasedStoresDownAgain(t *testing.T) {
@@ -381,7 +372,7 @@ func TestReleasedStoresDownAgain(t *testing.T) {
 			if d.To != stop {
 				t.Fatalf("downgraded to %d, want %d: %+v", d.To, stop, d)
 			}
-			giveBackGuestConfigure(t, below, down)
+			guestWithoutConfigure(t, below)
 			sameFile(t, below, down, losses0024)
 		})
 	}
@@ -604,10 +595,10 @@ func TestRaiseOfAFilledStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws.Close()
+	guestWithoutConfigure(t, filled)
 	// This build's record of the keys is the box's own and stays in a
 	// file an older build reads, which ignores it.
 	dropRecord(t, dir)
-	giveBackGuestConfigure(t, filled, dir)
 	sameFile(t, filled, dir, losses0024)
 	var updated string
 	if err := rawDB(t, dir).QueryRow(`SELECT updated_at FROM cube_options`).Scan(&updated); err != nil || updated == "2026-11-10T09:00:12.000Z" {
@@ -650,7 +641,7 @@ func TestRaiseDownLosses(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE cubes SET deleted_at = ? WHERE id = ?`, s.nowText(), old.ID); err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true})
+	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -778,7 +769,7 @@ func TestRaiseDownKeepsBothRowsOfASerial(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	old, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "Old", Configured: true})
+	old, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "Old", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -786,7 +777,7 @@ func TestRaiseDownKeepsBothRowsOfASerial(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE cubes SET deleted_at = ? WHERE id = ?`, s.nowText(), old.ID); err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "New", Configured: true})
+	fresh, err := s.AddCube(ctx, Cube{Serial: "KEQ0000001", Name: "New", Configured: true}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

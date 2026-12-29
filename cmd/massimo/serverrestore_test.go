@@ -326,7 +326,7 @@ func TestStoreRestoreNewBox(t *testing.T) {
 	cubed := t.TempDir()
 	storekit.Box(t, cubed).Close()
 	st = storekit.Open(t, cubed)
-	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000001", Configured: true, Source: store.SourceUI}); err != nil {
+	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000001", Configured: true, Source: store.SourceUI}, 0); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()
@@ -601,5 +601,51 @@ func TestStoreRestoreAfterNewKeyThroughServe(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "https://id.example.invalid") || !strings.Contains(out.String(), "massimo") {
 		t.Errorf("the provider is not listed:\n%s", out.String())
+	}
+}
+
+// On the store, a restore of a backup from before every password was
+// removed says so, in its plan and its outcome, and brings none back.
+func TestStoreRestoreAfterInvalidation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+	st := storekit.Open(t, dir)
+	k, err := serverbackup.GenerateKey(serverbackup.KindX25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddServerBackupKey(ctx, store.ServerBackupKey{Label: "laptop", Recipient: k.Recipient.Line, Fingerprint: k.Recipient.Fingerprint, Kind: string(k.Recipient.Kind)}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddUser(ctx, store.User{Name: "anna", Role: store.RoleOwner}, "anna's secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	keyFile := filepath.Join(t.TempDir(), "key.txt")
+	os.WriteFile(keyFile, k.File(time.Now()), 0o600)
+	var out bytes.Buffer
+	c := &backupCLI{dir: dir, out: &out, log: slog.New(slog.DiscardHandler)}
+	if err := c.make(ctx, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Fields(out.String())[1]
+	st = storekit.Open(t, dir)
+	if _, err := st.RemoveAllPasswords(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	for _, plan := range []bool{true, false} {
+		out.Reset()
+		if err := c.restore(ctx, id, restoreArgs{scopes: []string{"users"}, keyFile: keyFile, plan: plan}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "passwords from this backup are not restored") || strings.Contains(out.String(), "API keys from this backup") {
+			t.Fatalf("plan %v:\n%s", plan, out.String())
+		}
+	}
+	st = storekit.Open(t, dir)
+	if err := st.CheckPassword(ctx, "anna", "anna's secret"); err == nil {
+		t.Error("the password from before came back")
 	}
 }

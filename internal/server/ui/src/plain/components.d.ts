@@ -71,7 +71,7 @@ declare global {
   function whileBusy<T>(btn: HTMLElement | null, fn: () => Promise<T>): Promise<T | undefined>;
   /** Shows a message at the page's foot (shared/toast.ts), and returns its handle. */
   function showToast(text: MessageText, opts?: ToastOptions): ToastHandle;
-  /** Makes the calls of showToast and hideToast kept until the parts were there. */
+  /** Makes the calls of showToast and clearToasts kept until the parts were there. */
   function toastsReady(): void;
   /** Removes every child of an element. */
   function clear(el: Element): void;

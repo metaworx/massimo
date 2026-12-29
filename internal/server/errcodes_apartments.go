@@ -9,6 +9,7 @@ package server
 var (
 	codeApartmentUnknown        = errorCode("apartment_unknown", "no apartment %q", "apartment")
 	codeApartmentKeyTaken       = errorCode("apartment_key_taken", "an apartment with the key %q exists already", "key")
+	codeApartmentKeyReserved    = errorCode("apartment_key_reserved", "the key %q is reserved: choose another", "key")
 	codeApartmentRoomUnknown    = errorCode("apartment_room_unknown", "no room %q", "room")
 	codeApartmentRoomAbsent     = errorCode("apartment_room_absent", "the apartment holds no room %q", "room")
 	codeStayUnknown             = errorCode("stay_unknown", "no stay %q of %s in the apartment", "stay", "user")
@@ -21,5 +22,8 @@ var (
 	codeIntegrationUserUnscoped = errorCode("integration_user_unscoped", "an integration's user takes the scope of its linked user: give the stay to that user")
 	codeScopeChainTooDeep       = errorCode("scope_chain_too_deep", "the chain of who made whom is too long or broken (at most %d)", "limit")
 	codeStayOutsideYours        = errorCode("stay_outside_yours", "a stay is given to a user you made, in an apartment of yours, and within your own stay there")
+	codeCodeLifeBad             = errorCode("code_life_bad", "life is between %d and %d seconds", "min", "max")
+	codeInvitationRoleNotGuest  = errorCode("invitation_role_not_guest", "%q is no guest role", "role")
+	codeInvitationNotGuest      = errorCode("invitation_not_guest", "%s is no guest: add the stay on the apartment's card", "user")
 	codeUserFlagsClearOnly      = errorCode("user_flags_clear_only", "bound_by_maker and scoped are cleared with false, never set, and never at a user's creation")
 )

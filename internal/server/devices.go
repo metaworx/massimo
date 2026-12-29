@@ -4,7 +4,7 @@
 package server
 
 // The devices' lives (AP Apartments v1.1, Block 1; docs/store.md section
-// 5, migration 0300): the runtime keeps each device's life and room, by
+// 5, migration 0400): the runtime keeps each device's life and room, by
 // radio address, from the store (SyncDevices), in step with the Cube's
 // metadata, so that the log's room_id and device_id name the room and the
 // life of each row when it is written.
@@ -28,12 +28,17 @@ func (s *Server) syncDevices(ctx context.Context, rt *runtime) {
 	if md == nil {
 		return
 	}
+	s.keepDevices(ctx, rt, deviceInputs(md, rt.hidden()))
+}
+
+// keepDevices is syncDevices for the devices of in.
+func (s *Server) keepDevices(ctx context.Context, rt *runtime, in []store.DeviceInput) {
 	st, id := rt.store, rt.storeID.Load()
 	if st == nil || id == 0 {
 		return
 	}
 	rt.livesMu.Lock()
-	rows, back, err := st.SyncDevicesReturns(ctx, id, rt.cubeSerial(), deviceInputs(md, rt.hidden()))
+	rows, back, err := st.SyncDevicesReturns(ctx, id, rt.cubeSerial(), in)
 	if err != nil {
 		rt.livesMu.Unlock()
 		s.log.Error("devices not kept in step with the cube", "cube", rt.cubeSerial(), "error", err)
@@ -88,6 +93,15 @@ func (rt *runtime) withUIDs(devs []view.Device) []view.Device {
 		rt.setUID(&devs[i])
 	}
 	return devs
+}
+
+// forgetDevices empties the cache, for the sync after a restore. The moves
+// that failed stay, for their retry: the sync drops those whose life is
+// gone (pruneMoves).
+func (rt *runtime) forgetDevices() {
+	rt.devicesMu.Lock()
+	rt.devices = nil
+	rt.devicesMu.Unlock()
 }
 
 // deviceOf returns the device's life and room, by radio address, from the

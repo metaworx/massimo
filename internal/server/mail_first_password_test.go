@@ -31,8 +31,8 @@ type firstRig struct {
 const (
 	olafRoute    = "/api/v1/users/olaf"
 	olafPassword = "first placeholder 1"
-	// day is the wait, written out: the test holds the server to it
-	day = 24 * time.Hour
+	// mailWait is the wait, written out: the test holds the server to it
+	mailWait = 24 * time.Hour
 )
 
 func startFirstPassword(t *testing.T) *firstRig {
@@ -134,7 +134,7 @@ func TestMailFirstPasswordChangedAndGivenAgain(t *testing.T) {
 	if at := r.countsFrom(t); !at.After(first) {
 		t.Fatalf("given again: %v, not after %v", at, first)
 	}
-	r.askAt = r.countsFrom(t).Add(time.Hour - day)
+	r.askAt = r.countsFrom(t).Add(time.Hour - mailWait)
 	// the sessions ended with the removal
 	r.session = signedIn(t, r.st, "olaf")
 	r.refusedNew(t, "given again", "PUT", mailRoute, `{"host":"third.example.org"}`, proofFor(t, r.s, r.olaf.ID))

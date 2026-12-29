@@ -18,8 +18,10 @@ Block 4).
 import json
 import re
 
-from helpers import (ECO_BUTTON, OPEN, STALE, look_ms, named_buttons, open_details, safe_route, scroll_width, settled, wait_held, wait_until, Device,
-                     change_room, head_problem_icons, head_shows, open_problem_list, sign_icons)
+import pytest
+
+from helpers import (ECO_BUTTON, OPEN, STALE, boxes, ends_by_menu, expert, look_ms, named_buttons, open_details, open_vwt, safe_route, scroll_width, settled, vwt_room,
+                     wait_held, wait_until, Device, change_room, head_problem_icons, head_shows, open_problem_list, sign_icons)
 
 # The page's read of the chosen Cube's rooms (fetchRooms of app.js), which
 # the fixture reads answers with what a test puts in.
@@ -382,7 +384,8 @@ def test_stale_and_expert(page, case, reads):
 
 # A room's open device list as it is laid out, by each row shown with an
 # aged value (its radio address): where the row ends, where the last value
-# of its right column ends, where anything of its values does, and each
+# of its right column ends, where anything of its values does, whether the
+# right column is beside the left one, not under it, and each
 # cell with an age: its width, its age's text, whether that shows whole
 # inside the cell, and how far its exact time starts from its value, where
 # expert mode shows it.
@@ -394,10 +397,10 @@ AGED_ROWS = """(sel) => {
   for (const row of document.querySelectorAll(sel + ' .devices .device')) {
     const vals = row.querySelector('.device-vals');
     if (!box(row).width || !vals || !vals.querySelector('.cell.aged')) continue;
-    const cells = [...vals.querySelectorAll(':scope > .cell:not(.wide)')];
-    const right = cells.filter((c, i) => i % 2 === 1 && c.querySelector('.num').textContent !== '');
+    const right = [...vals.querySelectorAll('.cell.end')].filter((c) => c.querySelector('.num').textContent !== '');
     rows[row.dataset.rf] = { edge: r1(box(row).right), end: ends(right[right.length - 1]), out: ends(vals),
-      aged: [...vals.querySelectorAll(':scope > .cell.aged')].map((c) => {
+      beside: Math.abs(box(vals.children[0]).top - box(vals.children[1]).top) <= 1,
+      aged: [...vals.querySelectorAll('.cell.aged')].map((c) => {
         const a = c.querySelector('.age-text'), x = c.querySelector('.age-exact');
         return { width: r1(box(c).width), text: a.textContent,
                  whole: a.scrollWidth <= a.clientWidth + 1 && box(a).right <= box(c).right + 0.5,
@@ -424,9 +427,11 @@ def test_an_age_does_not_widen_its_cell(page, case, reads):
     open device list is as wide as with "now", the right column's values
     end at the row's edge, nothing of the values leaves the row, and each
     age shows whole inside its cell, under the value's name. In expert
-    mode, beside the exact time under the value, an age may take room the
-    row has to spare, and wraps where there is none: the values still end
-    at the row's edge and the age shows whole."""
+    mode, beside the exact time under the value, an age wraps where it is
+    longer than the name's column: the values still end at the row's edge
+    and the age shows whole. No age moves the right column under the left
+    one; where the font leaves no room for both, it is there at every
+    age, and nothing leaves the row."""
     rid = page.evaluate("state.rooms.find(roomThermostat).id")
     sel = '.room[data-id="%s"]' % rid
     tile = page.locator(sel)
@@ -435,7 +440,7 @@ def test_an_age_does_not_widen_its_cell(page, case, reads):
     try:
         for expert in (False, True):
             page.evaluate("(x) => { state.settings.expert = x; applySettings(); }", expert)
-            widths = None
+            widths = beside = None
             for seconds, already in AGES:
                 want = reads.age(rid, seconds, already)
                 ok, rows = settled(page, lambda: page.evaluate(AGED_ROWS, sel),
@@ -446,8 +451,11 @@ def test_an_age_does_not_widen_its_cell(page, case, reads):
                 assert expert or got.keys() == widths.keys() and all(
                     abs(a - b) <= 0.5 for rf in got for a, b in zip(got[rf], widths[rf])), \
                     f"{want!r} widens no cell: {got}, with {widths} as now"
+                now = {rf: r["beside"] for rf, r in rows.items()}
+                beside = beside or now
+                assert now == beside, f"expert {expert}: {want!r} moves no column: {now}, with {beside} as now"
                 for rf, r in rows.items():
-                    assert abs(r["edge"] - r["end"]) <= 2 and r["out"] <= r["edge"] + 2, \
+                    assert (not r["beside"] or abs(r["edge"] - r["end"]) <= 2) and r["out"] <= r["edge"] + 2, \
                         f"expert {expert}, {want!r}: the values of {rf} end at the row's edge: {r}"
                     assert all(c["whole"] for c in r["aged"]), f"expert {expert}: {want!r} whole in its cell: {r}"
                     assert all((c["under"] is not None and abs(c["under"]) <= 1) == expert for c in r["aged"]), \
@@ -455,6 +463,82 @@ def test_an_age_does_not_widen_its_cell(page, case, reads):
     finally:
         page.evaluate("() => { state.settings.expert = false; applySettings(); }")
         tile.locator(".room-name-btn").click()
+
+
+# A room's open device list in a narrow window, by each row shown (its
+# radio address): the texts of its values, how far any of them leaves the
+# row to the right or the left, whether the right column is beside the
+# left one, and how far apart their lines then are; and the page's width.
+NARROW_ROWS = """(sel) => {
+  const box = (el) => el.getBoundingClientRect();
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const rows = {};
+  for (const row of document.querySelectorAll(sel + ' .devices .device')) {
+    const vals = row.querySelector('.device-vals');
+    if (!vals || !box(vals).width) continue;
+    const all = [...vals.querySelectorAll('*')].map(box).filter((b) => b.width > 0);
+    const cells = [...vals.querySelectorAll('.cell:not(.wide)')].filter((c) => c.querySelector('.k').textContent !== '');
+    const left = cells.filter((c) => !c.classList.contains('end')), right = cells.filter((c) => c.classList.contains('end'));
+    const beside = box(right[0]).left > box(left[0]).left + 1;
+    rows[row.dataset.rf] = { values: cells.map((c) => c.querySelector('.num').textContent),
+      over: r1(Math.max(...all.map((b) => b.right)) - box(row).right), before: r1(box(row).left - Math.min(...all.map((b) => b.left))),
+      beside, level: beside ? r1(Math.max(...left.map((c, i) => Math.abs(box(c).top - box(right[i]).top)))) : 0 };
+  }
+  return { page: document.documentElement.scrollWidth, rows };
+}"""
+
+WALL_RF, WALL_SERIAL = "0a0ffd", "NEQ0000998"
+
+
+@pytest.mark.cases("390-en", "390-de")
+def test_the_values_stay_in_a_narrow_tile(page, case, reads):
+    """In a window of 320 or 340 px the right column of a device's values,
+    Set and Actual, left the row and the tile, and with a wide font the
+    page got wider than the window. An RT, a WT and, in expert mode, the
+    room's virtual WT with their longest values: at 320, 340, 360 and 390
+    px, in the page's own font and with its letters set wider, as a wide
+    font's are, no value leaves its row, the page does not scroll
+    sideways, and the two columns are level where they are beside each
+    other; at 320 px the right one is under the left."""
+    rid, rf, serial = page.evaluate("""(() => { const r = state.rooms.find(roomThermostat), d = r.devices.find((d) => isThermostat(d) && d.reported);
+      return [r.id, d.rf_address, d.serial]; })()""")
+
+    def offset(detail):
+        for kind in ("thermostat", "wall_thermostat"):
+            if detail.get(kind):
+                detail[kind]["temp_offset"] = -3.5
+        return detail
+
+    reads.change("**/devices/" + serial, offset)
+    safe_route(page, "**/devices/" + WALL_SERIAL, lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({"wall_thermostat": {"temp_offset": -3.5}, "settings": {}})))
+    longest = {"mode": "manual", "setpoint": 29.5, "actual_temp": 28.5}
+    reads.device(rf, state=dict(longest, valve_pct=100))
+    reads.device(WALL_RF, like=rf, serial=WALL_SERIAL, name="Wall", type="wall_thermostat", state=dict(longest, valve_pct=None))
+    page.evaluate("() => { forgetDetails(); loadRooms(); }")
+    reads.age(rid, 999.5 * 86400, already=True)
+    sel = '.room[data-id="%s"]' % rid
+    page.locator(sel + " .room-name-btn").click()
+    num = [v.replace(".", "," if case.lang == "de" else ".") for v in ("-3.5", "29.5", "28.5")]
+    want = {rf: ["100"] + num, WALL_RF: num}
+    try:
+        for on in (False, True):
+            expert(page, on)
+            for spacing in ("", "0.07em"):
+                page.evaluate("([sel, x]) => { document.querySelector(sel).style.letterSpacing = x; }", [sel, spacing])
+                for width in (320, 340, 360, 390):
+                    page.set_viewport_size({"width": width, "height": 844})
+                    what = f"{width} px, expert {on}, letters {spacing or 'as they are'}"
+                    ok, got = settled(page, lambda: page.evaluate(NARROW_ROWS, sel),
+                                      lambda g: all(sorted(g["rows"].get(k, {}).get("values", [])) == sorted(v) for k, v in want.items())
+                                      and (len(g["rows"]) > len(want)) == on)
+                    assert ok, f"{what}: the longest values of the RT and the WT, the virtual WT in expert mode: {got}"
+                    assert all(r["over"] <= 0.5 and r["before"] <= 0.5 for r in got["rows"].values()), f"{what}: a value leaves its row: {got}"
+                    assert got["page"] <= width, f"{what}: the page scrolls sideways: {got}"
+                    assert all(r["level"] <= 1 for r in got["rows"].values()), f"{what}: the columns are level: {got}"
+                    assert width > 320 or not any(r["beside"] for r in got["rows"].values()), f"{what}: the right column under the left: {got}"
+    finally:
+        expert(page, False)
 
 
 def test_eco_button(page, case):
@@ -566,6 +650,56 @@ def test_virtual_wall_thermostat(page, case):
     assert virtual.locator("input[name=rf_address]").get_attribute("placeholder") == room["vwt"]["rf_address"], "its address as the placeholder"
     named_buttons(page, "the virtual wall thermostat")
     page.evaluate("() => { state.settings.expert = false; applySettings(); }")
+
+
+def test_a_rows_badges_end_under_its_menu(page, case, reads):
+    """AP HomePage v1.0, Block 2, D15-A: a device's row with a long name
+    and badges. On a phone they do not fit beside the name and go under ⋯,
+    ending where ⋯ does; Tab goes from its problems to ⋯."""
+    dev = Device(page, reads)
+    reads.device(dev.rf, name="Radiator thermostat below the large window", stale=True,
+                 state={"error": False, "link_error": True, "battery_low": True, "panel_locked": True})
+    page.evaluate("loadRooms()")
+    dev.open()
+    head = dev.row.locator(".device-head")
+    assert wait_until(page, "!!document.querySelector('.room .device .device-badges .problems-sum')", 5), "the row's problems"
+    ends_by_menu(page, head, "the row's badges", under=True if case.width == 390 else None)
+    icon, name = boxes(page, head.locator(".list-row-icon"), head.locator(".device-name"))
+    assert name["x"] >= icon["x"] + icon["width"] - 0.5 and name["y"] < icon["y"] + icon["height"], f"the name beside its icon: {icon} {name}"
+    mids = head.evaluate("""(h) => {
+      const range = document.createRange();
+      range.selectNodeContents(h.querySelector('.device-name'));
+      const line = range.getClientRects()[0], icon = h.querySelector('.list-row-icon .ni').getBoundingClientRect();
+      return [(line.top + line.bottom) / 2, (icon.top + icon.bottom) / 2];
+    }""")
+    assert abs(mids[0] - mids[1]) <= 1.5, f"the icon on the middle of the name's first line: {mids}"
+    head.locator(".problems-sum").focus()
+    page.keyboard.press("Tab")
+    assert head.locator(":scope > details.dots > summary").evaluate("(s) => s === document.activeElement"), "Tab goes from the problems to ⋯"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    try:
+        for size in (24, 32):
+            page.evaluate("(s) => { document.documentElement.style.fontSize = s + 'px'; }", size)
+            ends_by_menu(page, head, f"the row's badges at {size} px")
+    finally:
+        page.evaluate("document.documentElement.style.fontSize = ''")
+
+
+def test_the_virtual_wts_address_field_stays_in_its_row(page):
+    """The virtual wall thermostat's radio address, a text field on a line
+    of its own under its label, starts where the label does and ends
+    within its form (AP PageLeftovers, Block 7): not wide, it wrapped
+    there and went to the right of its line."""
+    expert(page)
+    form = open_vwt(page, vwt_room(page))
+    field = form.locator(".field", has=page.locator("input[name=rf_address]"))
+
+    def placed(got):
+        entry, label, around = got
+        return abs(entry["x"] - label["x"]) <= 0.5 and entry["x"] + entry["width"] <= around["x"] + around["width"] + 0.5
+
+    ok, got = settled(page, lambda: boxes(page, field.locator("input"), field.locator("label"), form), placed)
+    assert ok, f"the input, its label and the form: {got}"
 
 
 def test_battery_levels(page, case, reads):
@@ -744,6 +878,104 @@ def test_mismatch_marks(page, case, reads):
     page.evaluate("loadRooms()")
     sliders.wait_for(state="detached")
     assert tile.locator(".device .mismatch-badge").count() == 0, "the device's badges gone with the findings"
+
+
+# The week programme of a room as the test tells it, its Monday the test's.
+def week(monday, **fields):
+    days = {day: [{"temp": 17, "until": "24:00"}] for day in ("tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")}
+    return dict(days, monday=monday, source="", etag="ptest", pending=False, **fields)
+
+
+SHOWN_MONDAY = [{"temp": 19, "until": "06:00"}, {"temp": 17, "until": "24:00"}]
+
+
+def test_make_them_match(page, case, reads):
+    """A room's own week programme in the problem list opens the week
+    programme tab, the temperatures' finding stays plain; where the
+    programme names days on which the thermostats differ (differing_days,
+    AP SetpointModes v1.0, Block 3) a notice there offers Make them match,
+    off while the editor holds a change; it writes those days of the
+    programme shown to the room, with its tag. The programme is loaded
+    again by the list's button where the tab is open already; the days
+    that differ are read again after Make them match and after a Send. The
+    programmes are the test's and the writes are stubbed; nothing reaches
+    the Cube."""
+    names = page.evaluate("""() => {
+      const r = state.rooms.find((r) => r.devices.some((d) => isThermostat(d) && !d.virtual));
+      const d = r.devices.find((d) => isThermostat(d) && !d.virtual);
+      const since = new Date(Date.now() - 600e3).toISOString();
+      const found = (finding) => ({ finding, device: d.rf_address, name: d.name, room: r.id, room_name: r.name, since });
+      return { id: r.id, rf: d.rf_address, findings: [found("programme"), found("temperatures")] };
+    }""")
+
+    def found(room):
+        room["mismatches"] = names["findings"]
+        for d in room.get("devices") or []:
+            if d.get("rf_address") == names["rf"]:
+                d["mismatches"] = names["findings"]
+
+    writes, differing, after_writes = [], [], [[], ["monday"]]
+
+    def room_program(route):
+        if route.request.method != "GET":
+            writes.append((route.request.post_data_json, route.request.headers.get("if-match")))
+            differing[:] = after_writes.pop(0)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True}))
+            return
+        answer = week(SHOWN_MONDAY, program_consistent=not differing, differing_days=list(differing))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+
+    reads.change(ROOMS, change_room(names["id"], found))
+    reads.keep(names["rf"])
+    room_route = safe_route(page, "**/rooms/*/program", room_program)
+    try:
+        page.evaluate("loadRooms()")
+        tile = page.locator(".room[data-id='%d']" % names["id"])
+        tile.locator(".room-problems .problems-sum use[href='#icon-sliders']").wait_for(state="attached")
+        words = page.evaluate("[t('mismatchBadge.programme'), t('mismatchBadge.temperatures'), t('prog.match'), t('prog.matchEdited')]")
+        actions = tile.locator(".room-problems .problems-list .problem-action")
+
+        def choose():
+            open_problem_list(tile, "(list) => list.querySelector('.problem-action') !== null", "the programme's finding is a button")
+            actions.first.click()
+
+        open_problem_list(tile, "(list) => list.querySelector('.problem-action') !== null", "the programme's finding is a button")
+        assert actions.count() == 1 and words[0] in actions.first.inner_text(), "one button, the programme's: the temperatures' stays plain"
+        assert words[1] in tile.locator(".room-problems .problems-list").inner_text(), "the temperatures' finding is listed"
+        named_buttons(page, "a problem list with a finding's button")
+        actions.first.click()
+        time_input = tile.locator(".prog-point input[type=time]").first
+        time_input.wait_for(state="visible")
+        notice = tile.locator(".config-body .prog-differs")
+        assert tile.locator(".config-tabs [role=tab][data-tab=program]").get_attribute("aria-selected") == "true", "on the week programme"
+        assert notice.count() == 0, "no notice where no day differs"
+        differing[:] = ["monday"]
+        choose()  # the configuration is open already
+        notice.wait_for(state="visible")
+        match = notice.locator(".prog-match")
+        assert match.inner_text() == words[2] and match.is_enabled(), "Make them match offered"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
+        time_input.focus()
+        page.keyboard.type("0115A")
+        assert match.is_disabled() and words[3] in notice.inner_text(), "off while the editor holds a change"
+        tile.locator(".prog-reset-all").click()
+        assert match.is_enabled() and words[3] not in notice.inner_text(), "on again once reset"
+        match.click()
+        notice.wait_for(state="detached")
+        assert writes == [({"monday": SHOWN_MONDAY}, '"ptest"')], f"the day that differs alone, with the programme's tag: {writes}"
+        label = page.evaluate("t('prog.label', {days: t('dayShort.monday')})")
+        result = tile.locator(".config-body .tile-result")
+        assert result.inner_text().startswith(label), f"the write said: {result.inner_text()!r}"
+        time_input.focus()
+        page.keyboard.type("0115A")
+        tile.locator(".config-body .cfg-form button[type=submit]").click()
+        notice.wait_for(state="visible")  # what differs read again after the Send
+        assert len(writes) == 2, f"the Send wrote: {writes}"
+        tile.locator(".config-tabs .close").click()
+    finally:
+        page.unroute("**/rooms/*/program", room_route)
+        reads.clear(ROOMS)
+        page.evaluate("loadRooms()")
 
 
 def test_an_age_moves_on_with_the_minute(page, case, reads):

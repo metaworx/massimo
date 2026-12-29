@@ -203,9 +203,11 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
  * attributes (the card a sections menu's item brings into view). greyed
  * (useTipOn, tip.tsx) makes it an item that cannot be used now, shown and
  * not hidden: aria-disabled, its reason as its description, and its click
- * showing the reason in a tip while the menu stays open.
+ * showing the reason in a tip while the menu stays open. buttonRef holds
+ * the button, and box is the floating box it opens (float.tsx), by its id
+ * and whether it is open, for an item with a box of its own.
  */
-export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, sub, subCls, cls, title, aria, describedBy, value, current, disabled, busy, keepOpen, greyed, onClick }: {
+export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, sub, subCls, cls, title, aria, describedBy, value, current, disabled, busy, keepOpen, greyed, buttonRef, box, onClick }: {
   id?: string;
   data?: Record<string, string>;
   icon?: ComponentChildren;
@@ -226,6 +228,8 @@ export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, 
   busy?: boolean;
   keepOpen?: boolean;
   greyed?: Greyed;
+  buttonRef?: Ref<HTMLButtonElement>;
+  box?: { id: string; open: boolean };
   onClick?: () => void;
 }) {
   const name = icons ? (
@@ -238,9 +242,10 @@ export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, 
   const attrs: Record<string, string> = {};
   for (const [k, v] of Object.entries(data || {})) attrs["data-" + k] = v;
   return (
-    <button type="button" id={id} {...attrs} class={b.class || undefined} title={title || undefined} aria-label={aria || undefined} aria-describedby={greyed ? greyed["aria-describedby"] : describedBy} data-value={value} disabled={b.disabled}
+    <button ref={buttonRef} type="button" id={id} {...attrs} class={b.class || undefined} title={title || undefined} aria-label={aria || undefined} aria-describedby={greyed ? greyed["aria-describedby"] : describedBy} data-value={value} disabled={b.disabled}
       aria-busy={b["aria-busy"]} aria-current={current === "page" ? "page" : current ? "true" : undefined} data-keep-open={keepOpen || greyed ? "" : undefined}
-      aria-disabled={greyed ? "true" : undefined} onClick={greyed ? greyed.onClick : onClick}>
+      aria-disabled={greyed ? "true" : undefined} aria-haspopup={box ? "dialog" : undefined} aria-expanded={box ? (box.open ? "true" : "false") : undefined}
+      aria-controls={box?.id} onClick={greyed ? greyed.onClick : onClick}>
       {icon || (blank && <span class="menu-icon-none" />)}
       {sub !== undefined ? <span class="menu-item-text">{name}<span class={subCls ? "menu-item-sub " + subCls : "menu-item-sub"}>{sub}</span></span> : name}
       {after}

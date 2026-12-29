@@ -254,7 +254,7 @@ func TestRestoreCancelsEveryMailWithALink(t *testing.T) {
 			b, bob := resetBox(t)
 			dir := backupDir(t, b.s)
 			queueReleaseTo(t, b.s, bob)
-			restoreScopes(t, b.s, dir, false, scope)
+			restoreMail(t, b.s, dir, false, scope)
 			var waiting, links int
 			if err := b.s.db.QueryRow(`SELECT count(*) FROM mail_outbox WHERE kind = ? AND state = ?`, LinkRelease, MailQueued).Scan(&waiting); err != nil {
 				t.Fatal(err)

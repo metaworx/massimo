@@ -167,7 +167,7 @@ func TestSyncDevices(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openFresh(t, t.TempDir())
-	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv})
+	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestDeviceKeyTenantMatch(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openFresh(t, t.TempDir())
-	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv})
+	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestSyncDevicesRefusesSecondSerial(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openFresh(t, t.TempDir())
-	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv})
+	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestSyncDevicesSkipsBadSerial(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openFresh(t, t.TempDir())
-	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv})
+	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +365,7 @@ func TestSyncDevicesRepairTwice(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openFresh(t, t.TempDir())
-	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv})
+	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +451,7 @@ func TestEventRoomAndDevice(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openFresh(t, t.TempDir())
-	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv})
+	cube, err := s.AddCube(ctx, Cube{Serial: "KEQ0000100", Configured: true, Source: SourceEnv}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

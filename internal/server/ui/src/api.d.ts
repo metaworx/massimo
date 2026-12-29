@@ -224,8 +224,15 @@ export interface AuditEntry {
 
 export interface UserCreate {
   /**
-   * The login name: 1 to 64 of letters, digits, '.', '_', '-' and '@', case
-   * does not matter
+   * The login name: 1 to 254 of letters a to z, digits, '.', '_', '-', '@', '+'
+   * and the apostrophe, starting with a letter or a digit, case does not matter
+   * (400 user_name_bad). Where the setting auth.user_names is email or
+   * email_mx, an e-mail address: ASCII, one @, a domain with a dot, an
+   * international domain in its punycode form (400 user_name_not_email); with
+   * email_mx the server looks up that domain, which the caller gives, in DNS:
+   * an MX, else an A or AAAA record (400 user_name_no_mail_domain for a null MX
+   * or neither; 503 user_name_lookup_unanswered with Retry-After where DNS does
+   * not answer within 3 s or too many lookups are asked)
    */
   name: string;
   display_name?: string;
@@ -260,6 +267,12 @@ export interface UserCreate {
    * password
    */
   one_time_code?: boolean;
+  /**
+   * With one_time_code: how long the code is good for, in seconds; 604800 (7
+   * days) when null or absent. The code ends with the account where that is
+   * sooner. Without one_time_code, 400
+   */
+  life?: number | null;
 }
 
 export interface UserChange {
@@ -349,7 +362,7 @@ export interface Role {
   /**
    * The guest flag: a user of the role is always scoped, and the role holds
    * only the capabilities of guest_capabilities in the roles list (no
-   * configure); the built-in guest has it. Read only here
+   * configure); the built-in guest has it
    */
   guest: boolean;
   /** The role's set, sorted; every capability for owner */
@@ -394,12 +407,16 @@ export interface RoleCreate {
   key: string;
   name?: string;
   capabilities?: string[];
+  /** Make it a guest role; false where left out */
+  guest?: boolean;
 }
 
 export interface RoleChange {
   name?: string;
   /** Replaces the set */
   capabilities?: string[];
+  /** The guest flag; absent leaves it as it is */
+  guest?: boolean;
 }
 
 export interface CapabilitySecondFactor {
@@ -533,7 +550,7 @@ export interface SecondCodeStep {
 
 /**
  * A sign-in by a one-time code in place of a password, waiting for a new
- * password or new_code.
+ * password, new_code or an account at a provider.
  */
 export interface SecondPasswordStep {
   /** A password is to be chosen */
@@ -541,10 +558,151 @@ export interface SecondPasswordStep {
   /** The pending step, for POST /api/v1/login/second alone; no token */
   pending: string;
   /**
-   * Five minutes after the code
+   * Five minutes after the code; eleven after the first start at a provider
    * @format date-time
    */
   expires_at: string;
+  /**
+   * The providers switched on, as GET /api/v1/login/providers lists them; may
+   * be empty
+   */
+  providers: LoginProvider[];
+  /**
+   * The user's login name; in the answer to resume and in step of
+   * SecondStepAccount alone
+   */
+  user?: string;
+  invitation?: SignInInvitation;
+}
+
+/**
+ * The account a provider's sign-in came back with, held under the step until
+ * confirm with link.
+ */
+export interface SecondStepAccount {
+  account: {
+    /** The provider's key */
+    provider: string;
+    provider_name: string;
+    /** As the provider says it; may be empty */
+    email: string;
+    /** As the provider says it; may be empty */
+    name: string;
+    /** The user name at the provider; may be empty */
+    username: string;
+    /** The user id at the provider */
+    subject: string;
+    /** The user's identities at the provider the link replaces */
+    replaces: Identity[];
+  };
+  step: SecondPasswordStep;
+}
+
+/**
+ * Who invited the user that signs in, and where to. Only where its role carries
+ * the guest flag and its maker still exists, and only the holder of the right
+ * code is answered it.
+ */
+export interface SignInInvitation {
+  /** The maker's display name, else its login name */
+  by: string;
+  /**
+   * The apartments of the user's current and coming stays, each once; may be
+   * empty
+   */
+  apartments: {
+    key: string;
+    /** As GET /api/v1/me/stays names it */
+    name: string;
+  }[];
+}
+
+export interface InvitationCreate {
+  /** The login name, as in POST /api/v1/users */
+  name: string;
+  /** For a new user alone */
+  display_name?: string;
+  /**
+   * A role with the guest flag that the caller may give; guest when absent. For
+   * a new user alone
+   */
+  role?: string;
+  /**
+   * How long the one-time code is good for, in seconds; 604800 (7 days) when
+   * null or absent. The code ends with the account where that is sooner
+   */
+  life?: number | null;
+  /**
+   * The account's end, as in POST /api/v1/users; for a new user alone
+   * @format date-time
+   */
+  expires_at?: string | null;
+  /**
+   * The stays to add, at least one and at most 50. One equal to a stay the user
+   * has already is that stay.
+   */
+  apartments: ({
+    /** The apartment's key or uid */
+    key: string;
+    /** As in StayWrite */
+    starts_local?: string | null;
+    /** As in StayWrite */
+    ends_local?: string | null;
+  })[];
+}
+
+/**
+ * The links of an invitation. link and link_bare are absent where the server
+ * has no CA of its own or no https address, direct and direct_bare where it has
+ * no address.
+ */
+export interface InvitationLinks {
+  /** The app link with invite=<code> and user=<name>; absent without a code */
+  link?: string;
+  /**
+   * The app link with invite= empty (the code comes another way) and
+   * user=<name>; with user alone, and no invite, for a user that signs in
+   * already (state existing)
+   */
+  link_bare?: string;
+  /**
+   * The server's first address with #invite=<code>&user=<name>; absent without
+   * a code
+   */
+  direct?: string;
+  /**
+   * The server's first address with #invite=&user=<name>, or #user=<name> for a
+   * user that signs in already (state existing)
+   */
+  direct_bare?: string;
+  /**
+   * That address has a certificate only the server's own CA signs, so a browser
+   * warns; absent without direct_bare
+   */
+  direct_own_ca?: boolean;
+  /**
+   * link as a QR code, else direct, else the bare one of either, as a data: URL
+   * of a PNG
+   */
+  qr?: string;
+}
+
+export interface InvitationMade extends InvitationLinks {
+  /**
+   * made: a new user; renewed: a user that never signed in, with a new code;
+   * existing: a user that signs in already, given the stays alone
+   */
+  state: "made" | "renewed" | "existing";
+  user: User;
+  /** The stays of the request, in its order */
+  stays: Stay[];
+  /** The one-time code, shown once; absent for existing */
+  setup_code?: string;
+  /**
+   * The code's end; absent for existing
+   * @format date-time
+   */
+  setup_code_expires_at?: string;
 }
 
 /** The answer to a registration request of a pending step; nothing is kept. */
@@ -589,7 +747,7 @@ export interface SecondSetupStep {
 
 /**
  * The pending step and one answer: code, skip, or after a code in place of the
- * password new_code, request, record or password.
+ * password new_code, request, record, password, provider, resume or confirm.
  */
 export interface LoginSecond {
   pending: string;
@@ -617,6 +775,16 @@ export interface LoginSecond {
    * password sign-in is off
    */
   password?: string;
+  /** At that step: the key of a provider to sign in at, with redirect */
+  provider?: string;
+  /** With provider: the page's address, as in OIDCStart */
+  redirect?: string;
+  /** At that step: answer it again, with the user's name */
+  resume?: boolean;
+  /** At that step: the code of #invite-back=…; answers the account held */
+  confirm?: string;
+  /** With confirm: link that account and end the step */
+  link?: boolean;
   /**
    * With the first code of a setup step: end the user's other sessions and API
    * keys
@@ -828,8 +996,8 @@ export interface Provider {
   /** The client secret is set; it is never answered */
   has_secret: boolean;
   /**
-   * The client secret is set and sealed, and the key of opaque.key does not
-   * open it: it is to be entered again
+   * The client secret is set and sealed, and the key derived from identity.key
+   * does not open it: it is to be entered again
    */
   secret_lost: boolean;
   scopes: string;
@@ -1226,6 +1394,11 @@ export interface User {
   display?: string;
   /** The role's key */
   role: string;
+  /**
+   * The role carries the guest flag: the user is always scoped, and a holder of
+   * guests reaches it
+   */
+  guest_role: boolean;
   disabled: boolean;
   /** False for a user with keys only */
   has_password: boolean;
@@ -1314,6 +1487,14 @@ export interface User {
    * unscoped holder of users clears it with PUT
    */
   bound_by_maker: boolean;
+  /**
+   * In the users routes' answers: true where the setting auth.user_names would
+   * refuse the name were it made now, by its form alone (nothing is looked up),
+   * so that a holder of users who may not read the settings sees it; absent
+   * where it would not, and for an integration's user and the bootstrap owner.
+   * The user signs in as before
+   */
+  name_refused?: boolean;
   /**
    * The user has held a stay and stays scoped where none remains (D56-A); an
    * unscoped holder of users clears it with PUT
@@ -1688,6 +1869,12 @@ export interface Me {
    */
   first_password?: boolean;
   /**
+   * The caller's session may switch the maintenance mode on (POST
+   * /api/v1/maintenance/on): an owner's own, on a server that has the switch,
+   * while the mode is off; absent where false
+   */
+  maintenance_switch?: boolean;
+  /**
    * The user signs in only through a provider, was never given a one-time code,
    * and may set a second factor up without one; absent where false
    */
@@ -1751,6 +1938,16 @@ export interface Me {
    * /me/stays name. Absent outside users mode
    */
   time_zone?: string;
+  /**
+   * For a holder of guests: the guest roles it may give a user, a disabled one
+   * left out, none as an empty list; absent for others, and from a sign-in's
+   * answer
+   */
+  guest_roles?: {
+    key: string;
+    /** The display name in the caller's language, else the key */
+    name: string;
+  }[];
   /**
    * The registered integration whose key it is; null for any other key, and on
    * an open server, which does not look at the key (mode open)
@@ -1870,7 +2067,10 @@ export interface RepairPlan {
   }[];
   /** The s: lines */
   radiograms: number;
-  /** About what they cost of the hourly radio budget, 1.25 % each */
+  /**
+   * About what they and the wakeups cost of the hourly radio budget, 1.25 % a
+   * radiogram and 3 % a wakeup: an estimate that errs high
+   */
   duty_cost_pct: number;
   /**
    * The memory slots they take, one each and a room radiogram one per member of
@@ -2037,8 +2237,9 @@ export interface RestorePlan {
   /** Radiograms of all steps */
   radio_commands: number;
   /**
-   * About what the radio commands will cost of the hourly radio budget, 1.25 %
-   * each
+   * About what the radio commands and their wakeups will cost of the hourly
+   * radio budget, 1.25 % a radiogram and 3 % a wakeup: an estimate that errs
+   * high
    */
   duty_cost_pct: number;
   budget: Budget;
@@ -2255,7 +2456,8 @@ export interface SystemInfo {
    * true where the server runs in Go's strict FIPS 140-3 mode
    * (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1
    * is used all the same, for the codes of authenticator apps and to look new
-   * passwords up in the list of common ones (README, SHA-1 under fips140=only).
+   * passwords up in the list of common ones (docs/admin/server.md, SHA-1 under
+   * fips140=only).
    */
   fips_only?: boolean;
   /**
@@ -2798,6 +3000,11 @@ export interface Budget {
   duty_cycle_pct?: number;
   /** Free slots for unacknowledged radiograms (about 50) */
   free_memory_slots?: number;
+  /**
+   * The most free memory slots this Cube has reported, at least 50: its
+   * capacity as far as it is known; absent until it has reported
+   */
+  max_memory_slots?: number;
   /** @format date-time */
   updated_at: string;
 }
@@ -3251,9 +3458,10 @@ export interface Setting {
   applies?: "now" | "restart";
   read_only?: boolean;
   /**
-   * What decides this run's value instead of the setting: -announce or
-   * MASSIMO_ANNOUNCE (announce), -poll, -refresh, -discover-interval or
-   * -stale-after (the intervals); -proxy (proxy.enabled)
+   * What decides this run's value instead of the setting: -announce,
+   * MASSIMO_ANNOUNCE or 'the app' that carries the server (announce), -poll,
+   * -refresh, -discover-interval or -stale-after (the intervals); -proxy
+   * (proxy.enabled)
    */
   fixed_by?: string;
 }
@@ -3740,6 +3948,15 @@ export interface Device {
   reported: boolean;
   state?: State;
   /**
+   * Read-only. A radiator or wall thermostat in a boost: the mode it had when
+   * the boost began. A device out of date right before the boost counts with
+   * its last report's mode. Present only where state.mode is boost and the
+   * server saw the boost begin; absent for a boost it saw first at a connect or
+   * after a held connection resumed, or with no state right before it, and for
+   * a virtual wall thermostat
+   */
+  mode_before_boost?: "auto" | "manual" | "vacation";
+  /**
    * The Cube marks the device's entry out of date, as after some minutes of
    * silence: reported is false and state absent, last_known holds its last
    * report. Present when true
@@ -3900,6 +4117,70 @@ export interface DeviceResult {
   params?: Record<string, unknown>;
 }
 
+export interface ConfigPlan {
+  plan: string;
+  cost_pct: number;
+  duty_cycle_pct: number;
+  ceiling_pct: number;
+  rooms_now: number;
+  backup: boolean;
+  rooms: {
+    room_id: number;
+    wakeups: number;
+    radiograms: number;
+    cost_pct: number;
+    warnings: "silent"[];
+    devices: {
+      rf_address: string;
+      changes: {
+        field: string;
+        /** The value written; null where the Cube does not say */
+        old: unknown;
+        new: unknown;
+      }[];
+    }[];
+  }[];
+  equal: {
+    rf_address: string;
+    field: string;
+  }[];
+  /** What a retry or an undo leaves alone, something else having changed it */
+  changed?: {
+    rf_address: string;
+    field: string;
+  }[];
+}
+
+export interface ConfigRun {
+  id?: string;
+  kind?: "send" | "undo";
+  state: "none" | "running" | "waiting" | "done" | "aborted" | "interrupted";
+  why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "idle" | "stopped" | "away" | "starter";
+  by?: string;
+  /** @format date-time */
+  started?: string;
+  ceiling_pct?: number;
+  budget?: Budget;
+  rooms?: {
+    room_id: number;
+    state: RunState;
+    why?: string;
+    devices: {
+      rf_address: string;
+      state: RunState;
+      why?: string;
+      changes: {
+        field: string;
+        old: unknown;
+        new: unknown;
+        state: RunState;
+      }[];
+    }[];
+  }[];
+}
+
+export type RunState = "waiting" | "sending" | "sent" | "confirmed" | "unconfirmed" | "partial" | "failed" | "skipped" | "unsent" | "unknown";
+
 export interface RoomConfig {
   id?: number;
   name?: string;
@@ -3928,6 +4209,95 @@ export interface RoomConfig {
     temp_offset?: number;
     display_actual?: boolean;
   }[];
+}
+
+export interface ConfigOverview {
+  budget: Budget;
+  rooms: OverviewRoom[];
+}
+
+export interface OverviewRoom {
+  id: number;
+  name: string;
+  /**
+   * The tag to send as If-Match with a write of the room's programme; absent
+   * for a room without a thermostat
+   */
+  program_etag?: string;
+  value?: OverviewValue;
+  /** The room's thermostats, radiator thermostats first */
+  devices: OverviewDevice[];
+}
+
+/**
+ * A room's value: the fields of GET …/rooms/{id}/config and the days of
+ * …/program, over the values written; absent for a room without a thermostat.
+ * A room without a radiator thermostat has no window_open_minutes, decalc_day,
+ * decalc_hour, max_valve_pct or valve_offset_pct
+ */
+export interface OverviewValue {
+  source?: string;
+  comfort_temp: number;
+  eco_temp: number;
+  max_setpoint: number;
+  min_setpoint: number;
+  window_open_temp: number;
+  window_open_minutes?: number;
+  boost_minutes: number;
+  boost_valve_pct: number;
+  decalc_day?: string;
+  decalc_hour?: number;
+  max_valve_pct?: number;
+  valve_offset_pct?: number;
+  program: WeekProgram;
+}
+
+export interface OverviewDevice {
+  rf_address: string;
+  name: string;
+  type: DeviceType;
+  /**
+   * The Cube holds no valid state for it: not reported since its restart, or
+   * out of date
+   */
+  silent: boolean;
+  /** The Cube has not heard it for some minutes; silent is then true too */
+  out_of_date: boolean;
+  config: OverviewConfig;
+  program: WeekProgram;
+  /**
+   * Fields of config and program.<day> on their way, whose new value is shown
+   */
+  pending: string[];
+  /** Fields past their write's deadline, shown as the device has them */
+  unconfirmed: string[];
+}
+
+/**
+ * A thermostat's own settings, those on their way counted; a wall thermostat
+ * has no window_open_minutes, decalc_day, decalc_hour, max_valve_pct or
+ * valve_offset_pct
+ */
+export interface OverviewConfig {
+  comfort_temp: number;
+  eco_temp: number;
+  max_setpoint: number;
+  min_setpoint: number;
+  temp_offset: number;
+  window_open_temp: number;
+  window_open_minutes?: number;
+  boost_minutes: number;
+  boost_valve_pct: number;
+  decalc_day?: string;
+  decalc_hour?: number;
+  max_valve_pct?: number;
+  valve_offset_pct?: number;
+  /**
+   * A wall thermostat's; absent without a valid state and no write bringing one
+   */
+  display_actual?: boolean;
+  /** The key lock; absent without a valid state and no write bringing one */
+  locked?: boolean;
 }
 
 export interface SwitchPoint {
@@ -3982,6 +4352,19 @@ export interface NewDevice {
   type: DeviceType;
   rf_address: string;
   serial: string;
+}
+
+export interface ResetWindow {
+  open: boolean;
+  /** Left, where open */
+  seconds?: number;
+  /**
+   * Where open
+   * @format date-time
+   */
+  until?: string;
+  /** An a is on its way to the Cube */
+  sending?: boolean;
 }
 
 export interface PairingState {
@@ -4103,6 +4486,27 @@ export interface ProgramWithTag extends WeekProgram {
   pending?: boolean;
   /** False while the room's thermostats have different programmes */
   program_consistent?: boolean;
+  /**
+   * Read-only. A room's programme alone, a virtual wall thermostat's among
+   * them: when its temperature next changes, a time of the Cube's clock,
+   * looking a week ahead. Omitted where the Cube's time is unknown or the
+   * programme never changes
+   */
+  next_switch?: string;
+  /**
+   * Read-only. A room's programme alone, as next_switch: the Cube's clock as
+   * the answer was made, from its greeting, which gives it to the minute, so up
+   * to a minute behind the Cube's own; next_switch and a holiday's end are told
+   * against it, whatever the client's clock and time zone. Omitted where
+   * unknown
+   */
+  cube_now?: string;
+  /**
+   * Read only. A room's alone: the days on which the thermostats the Cube holds
+   * a valid state for, by their C lines, have different programmes, a written
+   * one counted as written; empty where none differ
+   */
+  differing_days?: string[];
 }
 
 export interface DeviceDetail extends Device {
@@ -4542,6 +4946,24 @@ export interface ServerRestoreReport {
   mail_off?: {
     /** Mails that wait for mail to be switched on again */
     waiting?: number;
+  };
+  /**
+   * What of the backup stays out since it was removed for everybody after the
+   * backup was made (docs/store.md, "A backup older than an invalidation");
+   * absent for nothing
+   */
+  invalidated?: {
+    /**
+     * When every password was removed: none comes back from this backup, a
+     * password set here since stays
+     * @format date-time
+     */
+    passwords?: string;
+    /**
+     * When every API key was ended: none comes back from this backup
+     * @format date-time
+     */
+    keys?: string;
   };
   cubes?: ServerRestoreCube[];
   /**
