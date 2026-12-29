@@ -156,11 +156,13 @@ func TestSetByAutoDuringABoost(t *testing.T) {
 }
 
 // contactsIn puts the fixture's window contact into room 2, beside 0a0204
-// to 0a0206, and gives it a second one.
+// to 0a0206, and gives it a second one, both by their C lines and by the
+// metadata.
 func contactsIn(t *testing.T) startOpt {
 	return changeGreeting(func(g []cube.Message) []cube.Message {
 		out := slices.Clone(g)
 		var second cube.Message
+		var serial string
 		for i, m := range out {
 			rf, data, ok := strings.Cut(m.Data, ",")
 			if m.Type != 'C' || !ok || rf != nobodyContact.String() {
@@ -174,6 +176,7 @@ func contactsIn(t *testing.T) startOpt {
 			out[i] = cube.Message{Type: 'C', Data: rf + "," + base64.StdEncoding.EncodeToString(raw)}
 			other := slices.Clone(raw)
 			other[3], other[17] = 0x08, '8'
+			serial = string(other[8:18])
 			second = cube.Message{Type: 'C', Data: nobodyContact2.String() + "," + base64.StdEncoding.EncodeToString(other)}
 		}
 		last := len(out) - 1
@@ -191,6 +194,8 @@ func contactsIn(t *testing.T) startOpt {
 			}
 		}
 		out[last] = cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString(list)}
+		listIn(t, out, nobodyContact, cube.DeviceShutterContact, "", 2)
+		listIn(t, out, nobodyContact2, cube.DeviceShutterContact, serial, 2)
 		return slices.Insert(out, last, second)
 	})
 }
@@ -714,6 +719,40 @@ func TestSetByNoWindow(t *testing.T) {
 		window(t, r, nobodyContact, true)
 		isUnsent(t, stateOf(t, r, "", nobodyRT, "", windowTemp(t, r)), setByDevice)
 	})
+	// A move by the metadata alone: the C lines keep the old room, so the
+	// contact's window is not known to be the RT's.
+	for name, moved := range map[string]cube.RFAddress{
+		"the RT moved away by the metadata":      nobodyRT,
+		"the contact moved away by the metadata": nobodyContact,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := byRig(t, sbDevices, contactsIn(t))
+			temp := windowTemp(t, r)
+			stateOf(t, r, "", nobodyRT, "manual", 21)
+			md := planCopy(r.rt.client.Snapshot())
+			for i := range md.Devices {
+				if md.Devices[i].RFAddress == moved {
+					md.Devices[i].RoomID = 1
+				}
+			}
+			if err := r.s.writeMetadata(t.Context(), r.rt, md); err != nil {
+				t.Fatal(err)
+			}
+			r.rt.pumpSync(t)
+			split := func() {
+				t.Helper()
+				c := r.rt.client.Snapshot().Config(moved)
+				if room := r.rt.deviceRoom(moved.String()); room != 1 || c == nil || c.RoomID != 2 {
+					t.Fatalf("%s: metadata room %d, C line %+v, want rooms 1 and 2", moved, room, c)
+				}
+			}
+			split()
+			window(t, r, nobodyContact, true)
+			isUnsent(t, stateOf(t, r, "", nobodyRT, "", temp), setByDevice)
+			split()
+		})
+	}
 	t.Run("open at the first sight", func(t *testing.T) {
 		t.Parallel()
 		open := true
