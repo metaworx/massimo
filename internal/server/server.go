@@ -327,9 +327,9 @@ type Options struct {
 	StaleAfter, StaleAfterWall time.Duration
 	// NoMaintenanceSwitch says that the maintenance mode cannot be
 	// switched on from the page: the server an app carries on a phone,
-	// which has no command line to switch it off (POST
-	// /api/v1/maintenance/on is maintenance_not_here; AP IncidentTools
-	// v1.1, P2).
+	// which has no command line, and whose app switches the mode on and
+	// off with the store (POST /api/v1/maintenance/on is
+	// maintenance_not_here; AP IncidentTools v1.2, Block 12, D27-A).
 	NoMaintenanceSwitch bool
 	// maintenanceEvery is how often the running server reads the
 	// maintenance mode to close or open its proxies and end its event
@@ -1890,10 +1890,7 @@ func (s *Server) routes() {
 			h["node_id"] = s.opts.Store.NodeID()
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)
 			h["password_reveal"] = s.opts.Store.PasswordReveal(r.Context())
-			// there while the maintenance mode is on alone
-			if s.maintenance(r).On {
-				h["maintenance"] = true
-			}
+			s.healthMaintenance(r, h)
 		}
 		// not through a reverse proxy: the certificate shown there is the hop's
 		// from the proxy to the box, and its names are the box's (D36-B)

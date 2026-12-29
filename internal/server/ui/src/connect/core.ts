@@ -6,7 +6,7 @@
  *
  * The server on the phone on the apps' connect page (AP MobileApp v2.0, Block 7; on this structure of AP AppPages v2.1, Block 23):
  * what the card is drawn from (card), the status the app last gave, the value a call is saving, and the card's calls (the mode, the
- * two switches, the add-on's download and setup, the server's first owner, a forgotten password, and the way to its page), and
+ * two switches, the maintenance mode's, the add-on's download and setup, the server's first owner, a forgotten password, and the way to its page), and
  * who that server is, so that it is offered for adding under no other address (AP MobileApp v2.3; ownNode, ownServer, openOwn). The
  * card is a part, corecard.tsx; the two dialogs are parts of coredialogs.tsx.
  */
@@ -40,7 +40,7 @@ export const card = {
   /** Why the app did not give it, where its status could not be read. */
   failed: signal(""),
   /** The one value of the card a call is saving, shown meanwhile. */
-  own: signal<{ mode?: string; boot?: boolean; lan?: boolean }>({}),
+  own: signal<{ mode?: string; boot?: boolean; lan?: boolean; maintenance?: boolean }>({}),
   /** A change of the card is being sent (coreSet). */
   sending: signal(false),
   /** Counts the redraws asked for, so that a control the user changed where nothing else did is set back. */
@@ -272,6 +272,60 @@ export async function coreSet(field: "mode" | "boot" | "lan", value: string | bo
     say(t("connect.coreFailed", { error: e.message }), { kind: "error" });
   }
   return ok;
+}
+
+// sendMaintenance sends the maintenance mode's switch and reads the status
+// again, the switch showing the value chosen until then. A call that fails
+// says so in a message, and the switch shows the state as it is read.
+async function sendMaintenance(on: boolean) {
+  const core = coreCalls();
+  if (!core || card.sending.peek()) {
+    redraw();
+    return;
+  }
+  card.sending.value = true;
+  card.own.value = { maintenance: on };
+  try {
+    await core.setMaintenance(on);
+  } catch (e: any) {
+    say(t("connect.coreFailed", { error: e.message }), { kind: "error" });
+  }
+  await readCore(false);
+  card.sending.value = false;
+  card.own.value = {};
+  redraw();
+}
+
+/**
+ * onCoreMaintenance takes the maintenance mode's switch (AP IncidentTools v1.2, Block 12): on asks once, in the shared
+ * floating box, since it shuts everybody out, and leaves the switch off at any other answer; off is sent at once.
+ */
+export function onCoreMaintenance(input: HTMLInputElement) {
+  const on = input.checked;
+  if (card.sending.peek() || asking) {
+    redraw();
+    return;
+  }
+  if (!on) {
+    sendMaintenance(false);
+    return;
+  }
+  asking = true;
+  card.own.value = { maintenance: true };
+  redraw();
+  window.MassimoParts.confirm(input, {
+    text: t("connect.coreMaintenanceQuestion"),
+    yes: t("maintMode.on"),
+    onYes: async () => {
+      asking = false;
+      await sendMaintenance(true);
+    },
+    onNo: () => {
+      asking = false;
+      card.own.value = {};
+      redraw();
+    },
+  });
 }
 
 // makeOwner opens the dialog that makes the phone's server's first owner

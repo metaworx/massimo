@@ -1883,6 +1883,9 @@ Every room has a tile:
   where they were in Manual or on holiday,
   and where the server saw none's boost begin,
   as a server started during the boost did not.
+  In Auto before it counts a mode sent to a thermostat
+  that it did not show yet when the boost began
+  (`mode_before_boost`, [api-v1.md](api-v1.md)).
   The mode is that of the tile's latest write the Cube took
   while the room's thermostats do not all show it yet, for five minutes at most,
   else the room thermostat's,
@@ -5700,6 +5703,10 @@ It says what the mode is, not since when,
 since nothing tells that without a sign-in,
 and holds a field for the **Maintenance key**, the card's ☰
 and, in the app, **Cancel** back to the servers.
+Where `/healthz` says `maintenance_key: false`,
+as the server on a phone does (AP IncidentTools v1.2, Block 12),
+the card has no field and no **Enter**,
+and says that the mode ends in the app's App settings.
 A wrong key or a lockout is said in the server's words.
 The page reads nothing behind the card but `/healthz`, every 5 s,
 and loads itself again once the mode has ended:
@@ -5741,6 +5748,12 @@ where the switch fails, the card comes then.
 The apps' connect page lists a server whose probe says `maintenance` as
 **in maintenance**, and its ⋯ then offers no sign-in and no page of the server;
 a tap opens it, to the card.
+
+The connect page's card of the server on the phone (`ui/src/connect/corecard.tsx`;
+docs/app.md, "The server on the phone") has a switch **Maintenance mode**,
+there where the status has `maintenance` and the server has an owner:
+on asks first, off does not,
+and its line of the state says **In maintenance.** while the mode is on.
 
 ## In the apps
 

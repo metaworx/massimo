@@ -129,6 +129,10 @@ class OriginsTest {
             assertFalse(call, Origins.allowed(Caller.CONNECT, call))
             assertTrue(call, Origins.allowed(Caller.SERVER, call))
         }
+        // the switch of the phone's server's maintenance mode: the connect page's alone
+        assertTrue(Origins.allowed(Caller.CONNECT, "core.setMaintenance"))
+        assertFalse(Origins.allowed(Caller.SERVER, "core.setMaintenance"))
+        assertFalse(Origins.allowed(Caller.NONE, "core.setMaintenance"))
         assertTrue(Origins.allowed(Caller.CONNECT, "hello"))
         assertTrue(Origins.allowed(Caller.SERVER, "hello"))
         for (call in listOf("hello", "servers", "token", "anything")) assertFalse(call, Origins.allowed(Caller.NONE, call))

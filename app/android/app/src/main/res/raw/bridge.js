@@ -132,6 +132,7 @@
     // the status, each answering the status; the shell checks what each is given, so that a mode that is none or a switch that
     // is no boolean is refused as it is. users answers the names of the server's users, createOwner and setPassword the core's
     // answer (refused, or the one-time code of a second factor turned off): a password goes to the add-on and nowhere else.
+    // setMaintenance switches the server's maintenance mode and answers it, {on, since}
     // install opens the page to get the add-on from, setup the add-on's own screen for what the mode Always lacks; both
     // answer null
     if (hasCore === true) {
@@ -143,6 +144,7 @@
         users: () => call("core.users"),
         createOwner: (name, password) => call("core.createOwner", name, password),
         setPassword: (name, password, secondFactorOff) => call("core.setPassword", name, password, secondFactorOff),
+        setMaintenance: (on) => call("core.setMaintenance", on),
         install: () => call("core.install"),
         setup: () => call("core.setup"),
       });
