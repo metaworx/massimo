@@ -1570,6 +1570,9 @@ its answers' Date header among them,
 are replaced by fixed ones on the way to the page,
 the time zone is Europe/Zurich, the event stream is a stub that sends nothing,
 the first room's thermostat is made 30 hours old and stale,
+the log's rows stand in the order of the server's own times
+with the automatic backup left out,
+the page's own address is shown as `http://massimo.home.arpa:8099`,
 the version (in the log's line of the server's start too), the Software section,
 the fake Cube's address,
 System info's machine and a found Cube are fixed answers,
@@ -1581,6 +1584,9 @@ so a few shots of every run changed on the header's rounded buttons.
 Another machine's fonts give other pixels.
 Nothing is compared: a shot that cannot be taken fails the run,
 a changed picture does not.
+`tools/doccheck/links.py`, in CI's Guidelines job, holds every picture
+a document names to a committed file,
+and the committed PNGs to the names in `SETS`.
 
 `slideshow.sh` makes `docs/screenshots/slideshow.gif` from the main set (1100 px, light,
 English) in its order, which it takes from `screenshots.py --list`:

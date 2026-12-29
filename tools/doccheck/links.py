@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""Every relative link and anchor of the tracked documents resolves.
+"""Every relative link and anchor of the tracked documents resolves, every
+image one names is there, and the committed screenshots are the screenshot
+run's.
 
   links.py [--root DIR]   check the repository (exit 0 clean, 1 findings)
   links.py --self-test    check this script against a throwaway repository
@@ -38,11 +40,20 @@ parentheses, a label without a definition, a target with a space outside
 <...>, a site page's href in single quotes or none, its srcset, and
 packaging/app-host/, which is another host's site.
 A tracked .md or site page that is not UTF-8 text is a finding.
+
+Images: a target that ends in .png, .svg, .gif, .jpg, .jpeg or .webp is held
+like any link, and so is one behind GitHub's raw address of main
+(.../massimo/raw/main/PATH, raw.githubusercontent.com/metaworx/massimo/main/PATH).
+The PNGs of docs/screenshots/ are those tools/ui-test/screenshots.py takes
+(its SETS, read from the source, nothing of it run): one it takes that is not
+committed is a finding, and so is one committed that it does not take, which
+its next run would delete.
 Skipped: GUIDELINES/shared/ (the guidelines' own), GUIDELINES/wip/ (plans,
 which name what is to come), third_party/ and internal/server/ui/vendor/.
 """
 
 import argparse
+import ast
 import html
 import os
 import posixpath
@@ -64,6 +75,10 @@ ALLOWED = {
     ),
 }
 
+IMAGE = re.compile(r'\.(png|svg|gif|jpe?g|webp)$', re.I)
+RAW = re.compile(r'https://(?:github\.com/metaworx/massimo/raw|raw\.githubusercontent\.com/metaworx/massimo)/(?:refs/heads/)?(?:main|HEAD)/(.*)$')
+SHOTS = 'tools/ui-test/screenshots.py'
+SHOTS_DIR = 'docs/screenshots/'
 INLINE = re.compile(r'\]\(\s*(<[^<>\n]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)')
 REFERENCE = re.compile(r'^\s{0,3}\[(?!\^)[^\]]+\]:\s*(<[^<>]*>|\S+)')
 ATTR = re.compile(r'<[a-zA-Z][^<>]*?\s(?:href|src)="([^"]*)"')
@@ -166,7 +181,7 @@ def check_link(tree, source, target):
     link, _, anchor = target.partition('#')
     link = link.split('?', 1)[0]
     anchor = unquote(anchor)
-    m = re.match(re.escape(REPO) + r'/(?:blob|tree)/main/(.*)$', link)
+    m = re.match(re.escape(REPO) + r'/(?:blob|tree)/main/(.*)$', link) or RAW.match(link)
     if m:
         return tree.resolve(unquote(m.group(1)), anchor)
     if link.rstrip('/') == REPO:
@@ -199,6 +214,42 @@ def check_link(tree, source, target):
     return tree.resolve(path, anchor)
 
 
+def screenshot_set(text):
+    """The names screenshots.py takes and the line its SETS stands on, from
+    the assignments and the two functions that make them; None where the
+    source has no such set."""
+    wanted = {'HEADER', 'PAGES', 'WIDE', 'SETS', 'name', 'all_names'}
+    body, line = [], 0
+    for node in ast.parse(text).body:
+        names = ([node.name] if isinstance(node, ast.FunctionDef) else
+                 [t.id for t in node.targets if isinstance(t, ast.Name)] if isinstance(node, ast.Assign) else [])
+        if wanted.intersection(names):
+            body.append(node)
+            if 'SETS' in names:
+                line = node.lineno
+    if not line:
+        return None
+    scope = {}
+    exec(compile(ast.Module(body=body, type_ignores=[]), SHOTS, 'exec'), scope)
+    return scope['all_names'](), line
+
+
+def check_screenshots(tree):
+    """The committed pictures against the set the screenshot run takes."""
+    if SHOTS not in tree.files:
+        return []
+    got = screenshot_set(common.read(tree.root, SHOTS) or '')
+    if got is None:
+        return ['%s:1: no SETS of pictures; say in tools/doccheck/links.py where the set now stands' % SHOTS]
+    names, line = got
+    taken = {SHOTS_DIR + n for n in names}
+    committed = {p for p in tree.files if p.startswith(SHOTS_DIR) and p.endswith('.png')}
+    return (['%s:%d: the set takes %s, which is not committed: run `make ui-screenshots` and commit it' % (SHOTS, line, p)
+             for p in sorted(taken - committed)]
+            + ['%s:1: %s does not take this picture, and its next run deletes it: add it to SETS or remove the file'
+               % (p, SHOTS) for p in sorted(committed - taken)])
+
+
 def check(root):
     tree = Tree(root)
     findings, used = [], set()
@@ -216,7 +267,10 @@ def check(root):
         for line, target in links:
             why = check_link(tree, source, target)
             if why:
-                findings.append('%s:%d: %s: %s' % (source, line, target, why))
+                fix = ''
+                if IMAGE.search(target.split('#')[0].split('?')[0]):
+                    fix = ': commit the picture or correct the name; `make ui-screenshots` takes those of docs/screenshots/'
+                findings.append('%s:%d: %s: %s%s' % (source, line, target, why, fix))
         if source == LANDING or source.startswith('docs/fragments/'):
             for n, raw in enumerate(text.split('\n'), 1):
                 for url in MAIN_LINK.findall(raw):
@@ -224,6 +278,7 @@ def check(root):
                         used.add((source, url))
                     else:
                         findings.append('%s:%d: %s: a link to main, which a release\'s page would show' % (source, n, url))
+    findings += check_screenshots(tree)
     for source, urls in ALLOWED.items():
         for url in urls:
             if source in tree.files and (source, url) not in used:
@@ -246,6 +301,11 @@ def self_test():
                  '<a href="docs/x.html#one-two">p</a>\n'
                  + ''.join('<a href="%s">l</a>\n' % u for u in ALLOWED[LANDING]),
         'packaging/site/site.css': 'x\n',
+        'docs/screenshots/rooms-1100-light-en.png': 'x\n',
+        SHOTS: 'HEADER = "@header"\nPAGES = {"rooms": None}\nWIDE = list(PAGES)\n'
+               'SETS = [(1100, "light", "en", WIDE)]\n\n\n'
+               'def name(page, width, theme, lang):\n    return f"{page}-{width}-{theme}-{lang}.png"\n\n\n'
+               'def all_names():\n    return [name(p, w, t, g) for w, t, g, ps in SETS for p in ps]\n',
     }
     assert ok in ALLOWED[LANDING]
     broken = [
@@ -262,6 +322,9 @@ def self_test():
         ('docs/fragments/_f.md', '[x](%s/blob/main/docs/x.md)' % REPO, 'link to main'),
         ('docs/fragments/_f.md', '[x](%s/tree/main/docs)' % REPO, 'link to main'),
         ('docs/fragments/_f.md', '[x](%s/raw/HEAD/LICENSE)' % REPO, 'link to main'),
+        ('README.md', '![x](docs/screenshots/none.png)', 'commit the picture'),
+        ('README.md', '[x](%s/raw/main/docs/none.svg)' % REPO, 'commit the picture'),
+        ('docs/x.md', '<img src="https://raw.githubusercontent.com/metaworx/massimo/main/docs/none.gif">', 'commit the picture'),
         ('README.md', '```x``` is code\n[x](nowhere.md)', 'no such tracked file'),
         ('README.md', '```\n<a id="in-code"></a>\n```\n[x](#in-code)', 'no heading or id'),
     ]
@@ -289,11 +352,17 @@ def self_test():
         assert len(found) == 1 and 'take it out' in found[0], found
         with open(os.path.join(d, LANDING), 'w', encoding='utf-8') as f:
             f.write(good[LANDING])
+        shot = 'docs/screenshots/rooms-1100-light-en.png'
+        common.git(['-C', d, 'mv', shot, 'docs/screenshots/other.png'], check=True)
+        found = check(d)
+        assert any(f.startswith('%s:4: the set takes %s' % (SHOTS, shot)) for f in found), found
+        assert any(f.startswith('docs/screenshots/other.png:1: ') and 'remove the file' in f for f in found), found
+        common.git(['-C', d, 'mv', 'docs/screenshots/other.png', shot], check=True)
         with open(os.path.join(d, 'docs/x.md'), 'wb') as f:
             f.write(b'[x](nowhere.md) \xe9\n')
         found = check(d)
         assert any(f.startswith('docs/x.md:1: cannot be read') for f in found), found
-    print('links.py: self-test passed (%d planted faults)' % (len(broken) + 2))
+    print('links.py: self-test passed (%d planted faults)' % (len(broken) + 4))
     return 0
 
 

@@ -56,6 +56,23 @@ and `changelog.sh check` holds to the changelog's newest release
 and does none of it;
 `ASSISTED_BY=agent:model` gives an agent's release commit its `Assisted-by` trailer.
 
+**Before the cut, the screenshots.**
+A release's documentation shows the committed pictures of `docs/screenshots/`,
+so they are taken again from the branch the release is cut on:
+
+1. `make ui-screenshots`, then `tools/ui-test/slideshow.sh`
+   (`tools/ui-test/README.md`, "Screenshots",
+   says what each needs);
+2. look at the pictures that differ.
+   Another machine's fonts and a Chromium update change pixels with nothing
+   to see: commit those that show another page than before,
+   and `git checkout` the rest;
+3. commit them in a pull request of their own and merge it,
+   then run `make release`.
+
+`make release` takes no picture itself:
+whether a changed picture shows anything is for a reader to say.
+
 At a line's feature freeze, `make freeze <x.y>`
 (also `make freeze FREEZE=<x.y>`) cuts the maintenance branch `maint/<x.y>`.
 `main` moves on to the next line, `x.(y+1)`.

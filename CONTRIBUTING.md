@@ -46,6 +46,10 @@ so that no real hardware is reached.
 - A `massimo` command in a fenced block of any other document
   must name a command and flags the program has;
   `go test ./cmd/massimo/` names the file and line of one that does not.
+- A picture a document names is committed.
+  Those of `docs/screenshots/` are taken by `make ui-screenshots`
+  (`tools/ui-test/README.md`, "Screenshots");
+  `python3 tools/doccheck/links.py` says what is missing.
 - Documents move with the code: which document a change touches,
   the contract says ("Documents move with the code").
 
