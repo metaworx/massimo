@@ -43,6 +43,9 @@ so that no real hardware is reached.
   A new command also needs its entry in `cmd/massimo/commands.go`,
   and its heading, the two comments and its text in the page;
   `go test ./cmd/massimo/` says what is missing.
+- A `massimo` command in a fenced block of any other document
+  must name a command and flags the program has;
+  `go test ./cmd/massimo/` names the file and line of one that does not.
 - Documents move with the code: which document a change touches,
   the contract says ("Documents move with the code").
 

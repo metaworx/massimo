@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.125.2)
+# Massimo — CI Conventions (v1.126.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2050,6 +2050,16 @@ are what the program's commands and flags give,
 and its hand-written command lines name no command, subcommand or flag
 the program does not have;
 `make cli-docs` rewrites the regions.
+The same step runs `TestCommandReferenceDocuments` (AP ReaderDocs, Block 15),
+by its name's start:
+the `massimo` command lines in the fenced blocks of every other tracked document,
+`CHANGELOG.md`, `CHANGELOG.d/`, `docs/reports/`, the plans
+and vendored files aside,
+name commands, subcommands and flags the program has
+(`docs/testing.md`, "The suites").
+Its failure is annotated with the step's one message,
+which names `docs/admin/cli.md`;
+the test's own messages above it name the file and the line.
 It runs here because a change of documents alone runs no Vet and test,
 which runs the same tests where code changed.
 The program embeds the web UI's bundle,

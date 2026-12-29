@@ -68,6 +68,9 @@ A line is split at `|`, `&&`, `||`, `;`, `&` and `$(`,
 also inside quotes,
 and each part is read where it starts with `massimo`
 (also `./massimo`, a path that ends in it, `massimo.exe`,
+a release's binary such as `massimo-linux-arm64`,
+`massimo.failed` or `massimo.prev`, `go run ./cmd/massimo`,
+the path after `ExecStart=`,
 and behind a prompt such as `$` or `PS C:\>`,
 `sudo`, `env`, `time`, `nohup` or a variable's assignment),
 with a command's name, or with a flag;
@@ -80,6 +83,21 @@ and what stands behind `exec`, `if`, `!`, `doas` or `sudo --user <name>`.
 It writes nothing where a marker is missing, doubled or renamed,
 where an end marker stands so that a part holds what the program does not write,
 or where the page holds a conflict's markers.
+
+`TestCommandReferenceDocuments` holds the other documents to the program
+with the same reader (`cmd/massimo/docs_commands_test.go`):
+every tracked `.md` but `CHANGELOG.md`, `CHANGELOG.d/`, `docs/reports/`,
+`GUIDELINES/wip/`, `third_party/`, the UI's vendored files
+and the command line's page itself.
+It reads their fenced blocks alone,
+and in them only the lines that run `massimo`, in the forms above:
+a line that starts with a command's name or a flag may be another program's there.
+Not read, besides what the list above names:
+code spans, indented code blocks, the site's HTML pages,
+and a program named by a variable (`"$bin" serve`).
+A flag is looked up by its name; its value and the arguments are not checked.
+The failure names the file, the line and what to correct.
+`TestCommandReferenceDocumentsFaults` plants faults in a made-up document.
 
 CI on a branch needs no pull request:
 `gh workflow run ci.yml --ref <branch>` starts the suites on the branch's head,
