@@ -62,6 +62,13 @@ type StateTimes struct {
 	// began, which is then another (AP SetpointModes v1.0, Block 2; v1.4,
 	// Block 7). Outside a boost it says nothing.
 	ModeBeforeBoost string
+	// ReportedBeforeBoost is the mode the device's entry showed as the
+	// boost began, named as Fields' mode is. It differs from
+	// ModeBeforeBoost where a mode sent was not shown yet, and the device
+	// then began its boost in the one or the other: nothing tells whether
+	// it took the write (BoostBeganIn). It is "" where the entry said
+	// none, and where the snapshot did not see the boost begin.
+	ReportedBeforeBoost string
 
 	// sent is the mode last sent to the device that it may not show yet.
 	sent sentMode
@@ -83,6 +90,13 @@ type sentMode struct {
 	// of another one is a change made elsewhere. "" among them stands for
 	// the mode before the write, where its entry then had none.
 	known []string
+}
+
+// BoostBeganIn reports whether the device's boost may have begun in mode,
+// named as Fields' mode is and not "": the one its entry showed, or one
+// sent to it that it did not show yet.
+func (t StateTimes) BoostBeganIn(mode string) bool {
+	return mode == t.ModeBeforeBoost || mode == t.ReportedBeforeBoost
 }
 
 // openAt reports whether there is one, its window not over at now.
@@ -241,7 +255,7 @@ func (s *Snapshot) noteTimesLocked(old cube.DeviceState, had bool, st cube.Devic
 	// the snapshot did not see begin, the same bytes as before included.
 	unseen := s.greeting || s.held
 	if unseen && st.Mode == cube.ModeBoost && now.Sub(t.boostSeen) > longestBoost {
-		t.ModeBeforeBoost = ""
+		t.ModeBeforeBoost, t.ReportedBeforeBoost = "", ""
 	}
 	if had && ok && sameState(old, st) {
 		return
@@ -267,12 +281,12 @@ func (s *Snapshot) noteTimesLocked(old cube.DeviceState, had bool, st cube.Devic
 	// From before, not old.Mode: an invalid entry reads as auto there.
 	// A boost that goes on keeps what its beginning gave.
 	if st.Mode == cube.ModeBoost && before["mode"] != cube.ModeBoost.String() {
-		t.ModeBeforeBoost, t.boostSeen = before["mode"], now
+		t.ModeBeforeBoost, t.ReportedBeforeBoost, t.boostSeen = before["mode"], before["mode"], now
 		if t.sent.openAt(now) {
 			t.ModeBeforeBoost = t.sent.mode
 		}
 		if unseen {
-			t.ModeBeforeBoost = ""
+			t.ModeBeforeBoost, t.ReportedBeforeBoost = "", ""
 		}
 	}
 	t.sent.report(before["mode"], after["mode"])
@@ -295,7 +309,7 @@ func (s *Snapshot) Times(rf cube.RFAddress) (StateTimes, bool) {
 		return StateTimes{}, false
 	}
 	cp := StateTimes{Changed: t.Changed, Fields: make(map[string]time.Time, len(t.Fields)), Changes: make(map[string]bool, len(t.Changes)),
-		Ended: make(map[string]bool, len(t.Ended)), ModeBeforeBoost: t.ModeBeforeBoost}
+		Ended: make(map[string]bool, len(t.Ended)), ModeBeforeBoost: t.ModeBeforeBoost, ReportedBeforeBoost: t.ReportedBeforeBoost}
 	for k, v := range t.Fields {
 		cp.Fields[k] = v
 	}

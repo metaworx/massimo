@@ -598,6 +598,39 @@ func TestSetByABoostOverASwitch(t *testing.T) {
 	isUnsent(t, stateOf(t, later, "", nobodyRT, "", 21), setByDevice)
 }
 
+// A boost that begins while a mode sent is not shown yet began in that
+// mode or in the one shown, as the device took the write or not: an end in
+// either is the boost's, and a switch point during it is the programme's
+// where either is auto (AP SetpointModes v1.4, Block 7).
+func TestSetByABoostAfterAModeSent(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), cubeAt(19, 31))
+	// Deaf devices: the Cube takes each write, and no device does.
+	for _, rf := range sbDevices[:2] {
+		autoAt(t, r, rf, 17)
+		putAs(t, r, "", "/devices/"+rf.String()+"/setpoint", `{"mode":"manual","temp":22}`)
+	}
+	stateOf(t, r, "", 0x0a0206, "manual", 17)
+	putAs(t, r, "", "/devices/0a0206/setpoint", `{"mode":"auto"}`)
+	// What is judged here is what nobody asked for: a write is recorded for
+	// the room's other devices too.
+	for _, rf := range sbDevices {
+		r.rt.asked.forget(rf)
+		isUnsent(t, stateOf(t, r, "", rf, "boost", 0), setByDevice)
+		if d := confirmDevice(t, r.ts, rf.String()); d.ModeBeforeBoost == "" {
+			t.Fatalf("%s: no mode before the boost", rf)
+		}
+	}
+	// Never taken: back in auto, which it showed all along.
+	isUnsent(t, stateOf(t, r, "", 0x0a0204, "auto", 0), setByEnd)
+	// Never taken: the programme switches during the boost.
+	isUnsent(t, stateOf(t, r, "", 0x0a0205, "", 21), setByProgram)
+	isUnsent(t, stateOf(t, r, "", 0x0a0205, "auto", 0), setByEnd)
+	// Taken, and not shown before the boost: in auto, as sent.
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "", 21), setByProgram)
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "auto", 0), setByEnd)
+}
+
 // A holiday that reaches its end is the end's.
 func TestSetByAHolidaysEndingByItself(t *testing.T) {
 	t.Parallel()

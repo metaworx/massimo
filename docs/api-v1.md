@@ -8404,6 +8404,10 @@ The server takes the first that fits:
 | `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches, both in auto; each one's configuration and the Cube's room and device list name the same room. Either that one came to it by its own week programme, or by following another's, whose switch is at most 5 minutes ago, and this one was not turned away since (it follows); or this device's own programme switched it away from that setpoint at most 5 minutes ago, and the other held it all the time, as its own programme says (it is set back) | good; a turn by hand to exactly the setpoint of a device with another programme within those 5 minutes looks the same |
 | `device` | none of the above, while the server watched | by elimination: the wheel or a button of this device or a linked one, or a cause the rules do not know |
 
+A boost that began while a mode sent was not shown yet (`mode_before_boost`)
+began in that mode or in the one the device showed,
+since nothing tells whether it took the write:
+for `end`, `program` and `linked`, either of the two counts.
 Two window cases read `device`: an RT that finds an open window by itself,
 without a contact, cannot be told;
 and where a device's lower setpoint arrives before its contact's report,
