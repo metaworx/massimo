@@ -152,4 +152,7 @@ are not held to all of these limits.
 - [Installing](install/overview.md)
 - [Troubleshooting](troubleshooting.md)
 - [The web UI](ui.md),
-  and [the user manual](user-manual.md) for the app
+  and for the app [its list of servers](use/app-servers.md),
+  [how it knows a server](use/app-trust.md),
+  [the server on the phone](use/app-phone-server.md)
+  and [the login by fingerprint](use/app-fingerprint.md)
