@@ -114,7 +114,10 @@ Moved to [docs/use/web-basics.md](use/web-basics.md#the-app-is-older-than-the-se
 
 ## Maintenance mode
 
-Moved to [docs/use/web-maintenance.md](use/web-maintenance.md#maintenance-mode).
+Moved to [docs/use/web-start.md](use/web-start.md#the-maintenance-card),
+the card,
+and to [docs/use/web-maintenance.md](use/web-maintenance.md#maintenance-mode),
+the rest.
 
 ## In the apps
 

@@ -523,6 +523,57 @@ a backup made before that day restores no password.
 The warning goes once somebody settles its alert in the **Log**.
 Your RTs and WTs go on by their week programmes meanwhile.
 
+## The maintenance card
+
+Whoever runs the server can put it into maintenance mode,
+for example after an incident.
+The page then shows a **Maintenance mode** card instead of the sign-in:
+nobody can sign in, and no change is taken.
+The heating goes on by its programmes.
+Wait; the page returns by itself once the mode has ended,
+and you do not have to sign in again.
+
+The card takes the **maintenance key**,
+which the person who switched the mode on was shown once.
+With it you are in as the user it was made for,
+under a banner **Maintenance mode.**;
+**Switch off** on the banner ends the mode.
+
+While the server is in maintenance mode (docs/server.md, "Maintenance mode";
+AP IncidentTools v1.0, Block 3),
+the page shows one card in place of the sign-in card
+(`ui/src/signin/Maintenance.tsx`, the logic in `ui/app.js`,
+"the maintenance mode"):
+it comes at the first `503` `maintenance`,
+or a `/healthz` that says `maintenance: true`,
+so within seconds on a page whose stream is open.
+It says what the mode is, not since when,
+since nothing tells that without a sign-in,
+and holds a field for the **Maintenance key**, the card's ☰
+and, in the app, **Cancel** back to the servers.
+Where `/healthz` says `maintenance_key: false`,
+as the server on a phone does (AP IncidentTools v1.2, Block 12),
+the card has no field and no **Enter**,
+and says that the mode ends in the app's App settings.
+A wrong key or a lockout is said in the server's words.
+The page reads nothing behind the card but `/healthz`, every 5 s,
+and loads itself again once the mode has ended:
+the session it kept, or the sign-in card.
+A sign-in card that is open and untouched when the mode goes on
+turns into this card at its next request.
+
+A right key loads the page as the key's user.
+That session is kept in the tab alone (`sessionStorage`,
+`massimo.maintenance`);
+the token the page kept, in the browser or the app, is not written over,
+and is used again once the mode has ended or the session is refused.
+A banner above the page says **Maintenance mode.**,
+with **Switch off**, which asks first;
+it ends the mode and the key's sessions.
+
+How an owner switches the mode on is under
+[Maintenance mode](web-maintenance.md#maintenance-mode).
+
 ## The first owner
 
 A server without users asks whoever opens its page from the local network

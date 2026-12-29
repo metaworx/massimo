@@ -86,7 +86,10 @@ Moved to [docs/use/app-servers.md](use/app-servers.md#moving-between-servers).
 
 ## Maintenance mode
 
-Moved to [docs/use/web-maintenance.md](use/web-maintenance.md#maintenance-mode).
+Moved to [docs/use/web-start.md](use/web-start.md#the-maintenance-card),
+the card,
+and to [docs/use/web-maintenance.md](use/web-maintenance.md#maintenance-mode),
+the rest.
 
 ## When all passwords were removed
 
