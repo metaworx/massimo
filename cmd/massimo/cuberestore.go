@@ -30,6 +30,7 @@ import (
 	"go.metaworx.ch/massimo/internal/backup"
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/netif"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
@@ -326,7 +327,7 @@ func sameHost(a, b string) bool {
 
 // atThisComputer says whether host is this computer.
 func atThisComputer(host string) bool {
-	own, _ := net.InterfaceAddrs()
+	own, _ := netif.InterfaceAddrs()
 	for _, ip := range hostIPs(host) {
 		if ip.IsLoopback() {
 			return true

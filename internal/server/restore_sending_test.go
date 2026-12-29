@@ -415,7 +415,7 @@ func TestRestoreFailedNamesEndsTheRun(t *testing.T) {
 	md := *r.rt.client.Snapshot().Metadata()
 	md.Devices = slices.Clone(md.Devices)
 	for i := len(md.Devices); i < 255; i++ {
-		rf := cube.RFAddress(0x0b0000 + i)
+		rf := cube.RFAddress(0x0a1000 + i)
 		md.Devices = append(md.Devices, cube.DeviceMeta{Type: cube.DeviceShutterContact, RFAddress: rf, Serial: fmt.Sprintf("OEQ%07d", i), Name: "x", RoomID: 3})
 	}
 	cmd, err := cube.WriteMetadataCommands(&md)
