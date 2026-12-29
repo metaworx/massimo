@@ -1078,3 +1078,180 @@ def test_a_late_healthz_does_not_hold_the_page_back(page, cubes):
         assert is_open(page, FIRST), "the one card as the browser keeps it"
     finally:
         api_call("PUT", "api/v1/settings", {ONE_SETTING: None})
+
+
+def expect_no_programme(watch):
+    """ECO and COMFORT read the programmes: the added room is none of the server's, the second Cube not connected."""
+    watch.expected.append(("/program", 404))
+    watch.expected.append(("/program", 503))
+
+
+def with_an_end(page, serial, choice):
+    """The panel of a card with a choice that has an end: Holiday, or ECO or COMFORT until a date."""
+    press_house(card(page, serial), "holiday" if choice == "holiday" else "eco" if choice == "eco" else "comfort")
+    if choice != "holiday":
+        panel(page, serial).locator(".seg label:has(input[value=until])").click()
+
+
+def rooms_written(cubes, serial):
+    return sorted(w[1].split("/")[3] for w in cubes.writes if w[1].startswith(f"cubes/{serial}/") and w[1].endswith("/setpoint"))
+
+
+def says(page, serial, key):
+    return wait_until(page, f"(document.querySelector('.cube-card[data-cube=\"{serial}\"] .house-panel .tile-result') || {{}}).textContent === t('{key}')", 10)
+
+
+def refused_then_reaches_all(page, cubes, serial, choice):
+    """A room the page has not heard of: the first press sends nothing and shows it, the second reaches every room."""
+    rooms = cubes.first if serial == FIRST else cubes.second
+    with_an_end(page, serial, choice)
+    new = copy.deepcopy(rooms[0])
+    new.update(id=NEW_ROOM, name="New room")
+    rooms.append(new)
+    panel(page, serial).locator("button[type=submit]").click()
+    assert says(page, serial, "house.changed"), "what the panel showed has changed"
+    assert not cubes.writes, f"nothing sent: {cubes.writes}"
+    assert panel(page, serial).locator(f".checks input[value='{NEW_ROOM}']").is_checked(), "the room listed and ticked"
+    ticked = sorted(panel(page, serial).locator(".checks .check:not(.check-all) input:checked").evaluate_all("(all) => all.map((i) => i.value)"))
+    panel(page, serial).locator("button[type=submit]").click()
+    for _ in range(200):
+        if rooms_written(cubes, serial) == ticked:
+            break
+        frames(page)
+    assert str(NEW_ROOM) in ticked and rooms_written(cubes, serial) == ticked, f"all rooms: {ticked} {rooms_written(cubes, serial)}"
+
+
+@pytest.mark.parametrize("serial", [FIRST, SECOND], ids=["chosen", "other"])
+@pytest.mark.parametrize("choice", ["holiday", "eco"])
+def test_a_choice_with_an_end_is_checked_before_it_is_sent(page, cubes, watch, serial, choice):
+    expect_no_programme(watch)
+    connect_second(page)
+    open_card(page, serial)
+    refused_then_reaches_all(page, cubes, serial, choice)
+
+
+@pytest.mark.parametrize("choice", ["holiday", "comfort"])
+def test_one_cube_a_choice_with_an_end_is_checked(page, one, watch, choice):
+    expect_no_programme(watch)
+    switch_to(page, FIRST)
+    refused_then_reaches_all(page, one, FIRST, choice)
+
+
+def test_a_holiday_is_not_sent_where_the_rooms_cannot_be_read(page, cubes, watch):
+    watch.expected.append(("devices=all", 503))
+    with_an_end(page, FIRST, "holiday")
+    cubes.failing_first = 1
+    panel(page, FIRST).locator("button[type=submit]").click()
+    result = panel(page, FIRST).locator(".tile-result")
+    assert wait_until(page, "!!document.querySelector('.house-panel .tile-result.bad')", 10), result.inner_text()
+    assert not cubes.writes, cubes.writes
+
+
+def test_an_end_that_passes_while_the_rooms_are_read_is_refused(page, cubes):
+    with_an_end(page, FIRST, "holiday")
+    cubes.holding_first = True
+    panel(page, FIRST).locator("button[type=submit]").click()
+    assert wait_held(page, cubes.first_held), "the check's read"
+    page.evaluate("() => { const now = Date.now; Date.now = () => now() + 30 * 86400000; }")
+    cubes.release_first()
+    past = page.evaluate("t('house.untilPast')")
+    assert wait_until(page, f"document.querySelector('.house-panel').textContent.includes({json.dumps(past)})", 10), "said at the field"
+    frames(page)
+    assert not cubes.writes, cubes.writes
+
+
+def test_one_cube_a_stream_without_a_resume_leaves_a_closed_card_behind(page, one):
+    switch_to(page, FIRST)
+    fold(page, FIRST).click()
+    page.evaluate("() => { closeEvents(); eventsLast = null; }")
+    add_room(one)
+    page.evaluate("connectEvents()")
+    assert wait_until(page, f"state.eventsOpen && {QUIET}", 10)
+    show_view(page, "log")
+    assert wait_until(page, f"roomsOfCube('{FIRST}').some((r) => r.id === {NEW_ROOM})", 4), "read for the log"
+    show_view(page, "tiles")
+
+
+def test_one_cube_connected_with_the_card_closed_is_read_where_shown(page, one):
+    switch_to(page, FIRST)
+    fold(page, FIRST).click()
+    one.first[0]["name"] = "Renamed"
+    one.event("connected", {"kind": "connected", "cube_serial": FIRST})
+    frames(page)
+    show_view(page, "log")
+    assert wait_until(page, f"roomsOfCube('{FIRST}')[0].name === 'Renamed'", 4), "read as the log is shown"
+    show_view(page, "tiles")
+
+
+def test_one_cube_a_card_opened_again_reads_its_cube_once(page, one):
+    switch_to(page, SECOND)
+    switch_to(page, FIRST)
+    asked = asked_of(page)
+    switch_to(page, SECOND)
+    assert room_reads(asked, SECOND) == 1, f"read by the load that waits for the stream, not again as it opens: {asked}"
+
+
+def test_a_stream_that_never_opens_is_waited_for_once(page, cubes):
+    held = []
+    wait = ("async () => { const t = performance.now(); const w = openStream(); if (!w) return -1; await w; "
+            "return performance.now() - t; }")
+
+    def held_back():
+        return safe_route(page, "**/api/v1/events?*", held.append)
+
+    def let_open(routed):
+        page.unroute("**/api/v1/events?*", routed)
+        for route in held:
+            route.continue_()
+        held.clear()
+        page.evaluate("connectEvents()")
+        assert wait_until(page, "state.eventsOpen", 20)
+
+    routed = held_back()
+    page.evaluate("connectEvents()")
+    first = page.evaluate(wait)
+    assert 500 < first < 1900, f"the first load waits, a second at most: {first} ms"
+    assert page.evaluate(wait) == -1, "the next does not"
+    let_open(routed)
+    routed = held_back()
+    page.evaluate("connectEvents()")
+    assert page.evaluate(wait) != -1, "a stream has opened since: it is waited for again"
+    let_open(routed)
+
+
+def test_a_room_on_holiday_does_not_hold_a_new_holiday_back(page, cubes):
+    for d in cubes.first[0]["devices"]:
+        if d.get("state"):
+            d["state"].update(mode="vacation", until="2031-03-05 19:00")
+    page.evaluate(f"loadRooms('{FIRST}')")
+    with_an_end(page, FIRST, "holiday")
+    panel(page, FIRST).locator("button[type=submit]").click()
+    for _ in range(100):
+        if str(room_of(cubes)) in rooms_written(cubes, FIRST):
+            break
+        frames(page)
+    assert str(room_of(cubes)) in rooms_written(cubes, FIRST), "a choice with an end names no holiday: it is sent"
+
+
+def test_an_end_changed_while_the_rooms_are_read_drops_the_press(page, cubes):
+    with_an_end(page, FIRST, "holiday")
+    ticked = sorted(panel(page, FIRST).locator(".checks .check:not(.check-all) input:checked").evaluate_all("(all) => all.map((i) => i.value)"))
+    cubes.holding_first = True
+    panel(page, FIRST).locator("button[type=submit]").click()
+    assert wait_held(page, cubes.first_held), "the check's read"
+    end = panel(page, FIRST).locator("input[type=datetime-local]")
+    new = f"{int(end.input_value()[:4]) + 1}-03-05T19:00"
+    end.fill(new)
+    frames(page)
+    cubes.release_first()
+    for _ in range(30):
+        frames(page)
+    assert not cubes.writes, f"nothing sent with the old end: {cubes.writes}"
+    panel(page, FIRST).locator("button[type=submit]").click()
+    for _ in range(200):
+        if rooms_written(cubes, FIRST) == ticked:
+            break
+        frames(page)
+    assert rooms_written(cubes, FIRST) == ticked, f"all rooms: {ticked} {rooms_written(cubes, FIRST)}"
+    ends = {body["until"] for (_, path), body in zip(cubes.writes, cubes.bodies) if path.endswith("/setpoint")}
+    assert len(ends) == 1 and ends.pop().startswith(new[:10]), f"the new end: {cubes.bodies}"

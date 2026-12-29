@@ -20,13 +20,14 @@
  * then Auto, named with the ticked rooms' time or times, a time within the
  * next 24 hours alone, else with its date, and not from a minute before it
  * by the Cube's clock (AP SetpointModes v1.1, Block 6); and a room with a
- * thermostat each. Send refuses an end that has passed, and where it sends
- * auto or manual names the ticked rooms whose holiday it ends (D19-B), and
- * reads the programmes and the rooms again first, sending nothing where the
- * panel would then say another thing (useCheckedSend); else it sets one
- * room after another and says how each went, to the Cube of its card,
- * whichever Cube is chosen. Built once and updated in place, so that the
- * rooms ticked, the focus and what is typed stay when the rooms load again.
+ * thermostat each. Where Send sends auto or manual, the panel names the
+ * ticked rooms whose holiday that ends (D19-B). Send refuses an end that
+ * has passed, and of every choice reads the rooms again first, and the
+ * programmes it goes by, sending nothing where the panel would then say
+ * another thing (useCheckedSend); else it sets one room after another and
+ * says how each went, to the Cube of its card, whichever Cube is chosen.
+ * Built once and updated in place, so that the rooms ticked, the focus and
+ * what is typed stay when the rooms load again.
  */
 
 import { useLayoutEffect, useRef } from "preact/hooks";
@@ -374,15 +375,16 @@ function roomSet(rooms: PageRoom[]): string {
 }
 
 /**
- * useCheckedSend is the panel's Send where it sends auto or manual: it reads
- * the programmes (reread) and the rooms of the press's Cube again
+ * useCheckedSend is the panel's Send, of every choice: it reads the
+ * programmes it goes by (reread) and the rooms of the press's Cube again
  * (readAnew), and sends only where they say what the panel showed at the
  * press (changed), of the same rooms, each result line by the fresh answers.
- * Else nothing is sent, and that is said: a programme or a holiday may have
- * changed elsewhere, and a tab that slept has read nothing since; so where
- * the rooms cannot be read, with why. The rooms judged are those drawn as
- * the answers are in, so that a holiday a newer load or a state event
- * brought meanwhile counts (D19-B).
+ * Else nothing is sent, and that is said: a room, a programme or a holiday
+ * may have changed elsewhere, and a tab that slept has read nothing since;
+ * so where the rooms cannot be read, with why. An end that has passed while
+ * the reads were out is refused as at the press (refused). The rooms judged
+ * are those drawn as the answers are in, so that a holiday a newer load or a
+ * state event brought meanwhile counts (D19-B).
  *
  * Another Cube chosen meanwhile does not drop the press: it goes to the Cube
  * of the card it was made on (AP HomePage v1.1, Blocks 1 and 6). What is not
@@ -391,15 +393,15 @@ function roomSet(rooms: PageRoom[]): string {
  *
  * The press is dropped where the user changes what it was made for (chosen:
  * the panel open, the mode, the duration, the temperature where the mode
- * takes it (withTemp) and the ticks) while the reads are out, and by a
- * sign-out. For half a second after the choice until the next switch point
+ * takes it (withTemp), the end where the choice has one, and the ticks) while
+ * the reads are out, and by a sign-out. For half a second after the choice until the next switch point
  * (label, "" where not chosen) or the rooms whose holiday Send ends
  * (holidays) change by themselves, a press does nothing, as in MORE's boxes
  * (Presets.tsx): it was aimed at what was there before. The first time the
  * choice names a time is what it meant before.
  */
 function useCheckedSend(cube: string, chosen: string, label: string, holidays: string, reread: () => Promise<Record<string, Switch>>,
-  changed: (at: Record<string, Switch>, rooms: PageRoom[]) => boolean) {
+  changed: (at: Record<string, Switch>, rooms: PageRoom[]) => boolean, refused: () => boolean) {
   // the press whose reads are out, until the user changes what it was made for
   const asking = useRef<{ dropped: boolean } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: chosen is what a press is made for.
@@ -437,6 +439,11 @@ function useCheckedSend(cube: string, chosen: string, label: string, holidays: s
       return;
     }
     if (dropped()) return;
+    if (refused()) {
+      const house = houseOf(cube);
+      if (!house.open || !panelShown(cube)) sayElsewhere(t("result.elsewhereCube", { cube: asked.name, text: t("house.notSent", { error: t("house.untilPast") }) }), false);
+      return;
+    }
     const rooms = (cubeLoaded(cube) ? roomsOfCube(cube) : read).filter((r) => roomThermostat(r) && ticked(r));
     if (roomSet(rooms) === roomSet(asked.rooms) && !changed(at, rooms)) return houseRequests({ ...asked, rooms }, at);
     notSent({ text: t("house.changed"), state: true }, t("house.changed"));
@@ -575,12 +582,20 @@ export function HousePanel({ cube }: { cube: string }) {
   const keysOf = (list: Holiday[]) => list.map((h) => h.key).join(" ");
   const holidays = keysOf(ended);
   // changed says whether the panel would say another thing after the reads (at), of the rooms (now) just read
-  const changed = (at: Record<string, Switch>, now: PageRoom[]) => (switching && over(at) !== label) || keysOf(holidaysEnded(now, at)) !== holidays;
-  // the user's own choices alone: what the reads bring is judged (useCheckedSend)
-  const chosen = [house.open, mode, durationOf(house, mode), withTemp(mode) ? house.temp : "", JSON.stringify(house.ticks)].join(" ");
-  const sendChecked = useCheckedSend(cube, chosen, switching ? label : "", holidays, reread, changed);
-  const durationLabel = (d: Duration) => (d === "switch" ? label : t("house." + d));
+  // (a choice with an end names no holiday)
+  const changed = (at: Record<string, Switch>, now: PageRoom[]) => (switching && over(at) !== label) || (ends && keysOf(holidaysEnded(now, at)) !== holidays);
   const dated = mode !== "auto" && durationOf(house, mode) === "until";
+  // the user's own choices alone: what the reads bring is judged (useCheckedSend)
+  const chosen = [house.open, mode, durationOf(house, mode), withTemp(mode) ? house.temp : "", dated ? house.until : "", JSON.stringify(house.ticks)].join(" ");
+  // An end that has passed is sent to no room: the field says why, with the focus.
+  const refused = () => {
+    if (!dated || !passed(house.until)) return false;
+    house.untilRefused = true;
+    untilRef.current?.focus();
+    return true;
+  };
+  const sendChecked = useCheckedSend(cube, chosen, switching ? label : "", holidays, reread, changed, refused);
+  const durationLabel = (d: Duration) => (d === "switch" ? label : t("house." + d));
   const temp = "house-temp-" + cube;
   const until = "house-until-" + cube;
   useLayoutEffect(() => {
@@ -601,13 +616,8 @@ export function HousePanel({ cube }: { cube: string }) {
     <Float button={anchor} open={house.open && panelShown(cube)} onClose={() => closeHouse(cube)} held={house.sending} stays={house.changed} back={() => focusBack(cube)} keep cls="house-panel" label={name}>
       <form ref={panel} onSubmit={(ev) => {
         ev.preventDefault();
-        if (dated && passed(house.until)) {
-          // An end that has passed is sent to no room: the field says why, with the focus.
-          house.untilRefused = true;
-          untilRef.current?.focus();
-          return;
-        }
-        void send(ends ? sendChecked : () => houseRequests(askNow(cube), seen));
+        if (refused()) return;
+        void send(sendChecked);
       }}>
         <p class="house-panel-title">{name}</p>
         <div class="panel-row">

@@ -1789,7 +1789,7 @@ function takeBackStale() {
 }
 
 // STREAM_WAIT_MS is how long a load waits for the stream before it reads the rooms without it.
-const STREAM_WAIT_MS = 2000;
+const STREAM_WAIT_MS = 1000;
 
 // firstLook is the page's first read of /healthz, which the first load waits for, FIRST_LOOK_MS at most: without
 // its answer the page loads as "all", and moves over as the answer comes (takeCubesLoaded).
@@ -1995,6 +1995,7 @@ function closeEvents() {
 // eventsFor is what the stream open, or being opened, is of: a Cube's serial, "*" every Cube, "" none.
 let eventsFor = "";
 const streamWaits = new Set(); // the loads waiting for the stream to open
+let streamSilent = false; // a load waited in vain, and no stream has opened since
 
 // streamOf is the one Cube the stream is to follow, null for every Cube.
 function streamOf() {
@@ -2007,18 +2008,22 @@ function followStream() {
 }
 
 // openStream follows the stream and gives a wait for its opening, STREAM_WAIT_MS at most and no longer than until
-// it fails; null where there is nothing to wait for.
+// it fails; null where there is nothing to wait for, and after a wait in vain, as behind a proxy that holds the
+// stream back, until a stream has opened.
 function openStream() {
   const serves = () => eventsFor === (streamOf() || "*");
   if (!serves()) connectEvents();
-  if (!serves() || eventsTimer || state.eventsOpen) return null;
+  if (!serves() || eventsTimer || state.eventsOpen || streamSilent) return null;
   return new Promise((resolve) => {
     const done = () => {
       streamWaits.delete(done);
       resolve();
     };
     streamWaits.add(done);
-    setTimeout(done, STREAM_WAIT_MS);
+    setTimeout(() => {
+      if (streamWaits.has(done)) streamSilent = true;
+      done();
+    }, STREAM_WAIT_MS);
   });
 }
 
@@ -2080,6 +2085,7 @@ async function connectEvents() {
   es.onopen = () => {
     const awaited = streamWaits.size > 0;
     streamSettled();
+    streamSilent = false;
     state.eventsOpen = true;
     eventsRetry = EVENTS_RETRY_MS;
     readFailed.clear(); // the server answers again: a Cube whose read failed waits no longer
@@ -2090,13 +2096,14 @@ async function connectEvents() {
       return;
     }
     // without a resume nothing says what changed since a Cube was read: each is read again, the chosen one unless a
-    // load waits for this opening and reads it now
+    // load waits for this opening and reads it now; its card closed under "one", it is read where something shows it
     const others = pageCubes().filter((s) => s !== state.serial);
     for (const s of others) markStale(s);
     readCubes(others);
-    if (!awaited && pageCubes().includes(state.serial) && (cubeLoaded(state.serial) || roomsRuns.has(state.serial))) {
+    if (!awaited) {
+      const read = cubeLoaded(state.serial) || roomsRuns.has(state.serial);
       markStale(state.serial);
-      loadRooms().catch(() => {});
+      if (read && pageCubes().includes(state.serial)) loadRooms().catch(() => {});
     }
   };
   // ofPage says whether an event is of the chosen Cube or of the server:

@@ -1708,8 +1708,9 @@ a line on the card, open or closed, says so, muted while they are only missing,
 in the error colour with the error of a failed read.
 The page opens the event stream before it reads the rooms,
 so that what changes after a read is told;
-where the stream has not opened within 2 s, it reads them without it,
-and again once the stream opens.
+where the stream has not opened within 1 s, it reads them without it,
+and again once the stream opens;
+after such a wait in vain it does not wait again until a stream has opened.
 Where a card goes with the focus in it (its Cube no longer served),
 the focus goes to the next card's name, else to the page's title.
 
@@ -2473,12 +2474,11 @@ A screen reader is told of the line.
 A choice with an end, **Until** a date or **Holiday**,
 sends a holiday, which takes the place of the room's, and names none.
 
-With a choice that sends `auto` or `manual`,
-**Send** reads the rooms once more,
+With every choice **Send** reads the rooms once more,
 and the week programmes it goes by,
 those of its own Cube,
 and judges them by that Cube's clock.
-Where other rooms would then be on holiday,
+Where other rooms would then be on holiday, of those the line names,
 where the rooms ticked would be others,
 or where the choice until the next switch point, chosen, would read otherwise,
 as after a holiday or a programme changed elsewhere
@@ -2488,7 +2488,7 @@ Where the rooms cannot be read, nothing is sent either.
 Another Cube chosen in the header meanwhile drops nothing:
 the rooms of the card's Cube are written to, as **Send** was pressed.
 A press is dropped where the form is closed,
-or the mode, the duration, the rooms ticked
+or the mode, the duration, the end, the rooms ticked
 or the temperature, where the mode takes it, are changed,
 while those reads are out, and by a sign-out;
 and for half a second after that line's rooms,
@@ -2512,7 +2512,8 @@ and keeps those the user typed or stepped;
 the date and time are shown only with **Until**,
 never while **Permanently** is chosen,
 and a field hidden is no part of what is sent.
-An end that has passed is refused at **Send**, the field marked and saying why;
+An end that has passed is refused at **Send**, the field marked and saying why,
+and so is one that passes while the rooms are read;
 one the user typed that has passed by the next open is forgotten there,
 the choice's default instead.
 Holiday sends each room ticked its holiday,
@@ -6448,7 +6449,8 @@ under its serial (`state.data`; `roomsOfCube`, `unlistedOfCube`, `cubeLoaded`,
 A read of a Cube's rooms keeps the events of that Cube that come meanwhile
 (`duringRead`) and applies them to the answer.
 A load opens the stream where none serves the Cube chosen (`openStream`)
-and waits for it, 2 s at most (`STREAM_WAIT_MS`), or until it fails,
+and waits for it, 1 s at most (`STREAM_WAIT_MS`), or until it fails,
+and not again after a wait in vain until a stream has opened (`streamSilent`),
 then reads the chosen Cube's rooms, first and alone,
 and the other Cubes' (`pageCubes`) in turn.
 A stream that resumes nothing says nothing of what changed before it,

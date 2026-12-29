@@ -128,6 +128,8 @@ declare global {
   function releaseMaintenance(): void;
   /** Opens the chosen Cube's event stream again. */
   function connectEvents(): Promise<void>;
+  /** Opens the event stream where none that the page follows is open or on its way. */
+  function followStream(): void;
   /** Closes the page's event stream; connectEvents opens it again. */
   function closeEvents(): void;
   /** A request to the API with the page's token, headers added to its own; the answer's JSON, or an error as apiRequest throws it. */
