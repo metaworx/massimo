@@ -742,7 +742,7 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .page-link:hover { border-color: var(--accent); }
 .page-link.current { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); cursor: default; }
 .page-link > .ni { width: 18px; height: 18px; flex: none; }
-.page-link-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-link-label { min-width: 0; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 899px) {
   /* the sections menu's place kept on every page, and the page shown as
      wide on every page: the longest name (ui/src/chrome/Bar.tsx Switch);
@@ -2043,6 +2043,8 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 .cube-entry { flex: none; }
 .cube-entry.current { cursor: pointer; }
 .cube-entry.over { visibility: hidden; }
+/* the card in view has no room for its entry: the list's button says so */
+.cube-bar .sec-menu.marked > summary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .cube-toc .menu-item-label { overflow-wrap: anywhere; }
 @media (max-width: 600px) { .cube-entries { display: none; } }
 /* The chevron and the cube hang left of the padding, so that what wraps to a second line starts under the name. */
@@ -3674,8 +3676,11 @@ dialog .sheet-wait .toast-strip { transition: none; border-radius: 12px; box-sha
 }
 
 /* My settings' order of the cards (ui/src/prefs/Order.tsx): a row per card with its two buttons. */
-.order-list { margin: 0; padding: 0; list-style: none; }
-.order-list li { display: flex; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px solid var(--line); }
+.order-list { margin: 6px 0 0; padding: 0 0 6px; list-style: none; }
+.order-head > .group-title { padding-bottom: 6px; }
+.order-head > .col-cell { border-radius: 0 0 8px 8px; }
+.order-list li { display: flex; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px dotted var(--line); }
+.order-list li:last-child { border-bottom: 0; }
 .order-list li > .ni { flex: none; width: 18px; height: 18px; }
 .order-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .order-list button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 36px; padding: 0; }

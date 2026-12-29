@@ -22,6 +22,8 @@ and the list button at its right end holds all of them;
 on a phone the list button alone.
 Press one to open that card and bring it into view.
 The filled button is the card you are looking at.
+Where that card's button does not fit in the row,
+the list button is filled instead.
 
 You can put the cards in your own order:
 **⋯** on a card has **Move up** and **Move down**,

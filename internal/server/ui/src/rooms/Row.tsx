@@ -13,11 +13,12 @@
  * phone none is shown. An entry, of the row or of the menu, opens its
  * card and brings it into view (rooms part, showCard). The entry of the
  * card in view is filled: the last card whose top has passed under this
- * row, the first before any has, towards the page's end the ones that
- * cannot get that far, the last at the end (lineBelow), and the card asked
- * for, while it is in sight, until the person scrolls. Marking
- * scrolls nothing and changes no size. With one Cube the row is the title
- * alone, not kept at the top.
+ * row, the first before any has, as the settings pages' list marks, and
+ * the card asked for, while it is in sight, until the person scrolls.
+ * Where that card has no room for its entry in the row, the list's button
+ * is filled instead; on a phone, where the row never has entries, the list
+ * alone marks it. Marking scrolls nothing and changes no size. With one
+ * Cube the row is the title alone, not kept at the top.
  */
 
 import { signal } from "@preact/signals";
@@ -41,22 +42,6 @@ export function askCard(serial: string): void {
 /** What a person does that may scroll the page, after which the card asked for counts no longer. */
 const BY_HAND = ["wheel", "touchstart", "keydown", "pointerdown"];
 
-/**
- * lineBelow is the line a card's top must have passed to count, at first
- * just under the row (top). Over the last window's height of scrolling it
- * moves down to the window's foot, so that the cards that can never reach
- * the row each have their turn, the last one at the page's end; it moves
- * with the scrolling alone, and not where the page cannot scroll or stands
- * at its top.
- */
-function lineBelow(top: number): number {
-  const all = document.documentElement.scrollHeight - innerHeight;
-  const reach = Math.min(all, innerHeight - top);
-  if (reach <= 0) return top;
-  const gone = Math.max(0, reach - (all - scrollY));
-  return top + (gone / reach) * (innerHeight - top);
-}
-
 /** show opens the card and reads its rooms where it opens now, as its head's button does, brings it into view and gives its head the focus. */
 function show(serial: string): void {
   window.MassimoParts.rooms.showCard(serial, true);
@@ -72,6 +57,7 @@ export function Row() {
   const several = cubes.length > 1;
   const shown = page.value === "tiles";
   const [inView, setInView] = useState("");
+  const [elsewhere, setElsewhere] = useState(false);
   const want = asked.value;
 
   const mark = useRef(() => {});
@@ -81,7 +67,7 @@ export function Row() {
     const cards = [...document.querySelectorAll<HTMLElement>("#rooms .cube-card")];
     if (!cards.length) return;
     const under = bar.getBoundingClientRect().bottom;
-    const line = lineBelow(under + 24);
+    const line = under + 24;
     let best = cards[0];
     for (const card of cards) if (card.getBoundingClientRect().top <= line) best = card;
     const wanted = asked.peek();
@@ -92,13 +78,18 @@ export function Row() {
     }
     setInView(best.dataset.cube || "");
   };
-  // hidden: the entries that wrapped out of the row's one line
+  // hidden: the entries that wrapped out of the row's one line; elsewhere:
+  // the card in view is one of them
   const fit = useRef(() => {});
   fit.current = () => {
     const box = nav.current;
-    if (!box?.offsetParent) return;
+    if (!box?.offsetParent) {
+      setElsewhere(false);
+      return;
+    }
     const top = box.querySelector<HTMLElement>(".bar-strut")?.offsetTop ?? 0;
     for (const b of box.querySelectorAll<HTMLElement>(".cube-entry")) b.classList.toggle("over", b.offsetTop > top);
+    setElsewhere(!!box.querySelector(".cube-entry.current.over"));
   };
 
   useEffect(() => {
@@ -171,7 +162,7 @@ export function Row() {
         </nav>
       )}
       {several && (
-        <Dropdown cls="sec-menu" label={t("page.sections")} title={t("page.sectionsTitle")} icon summary={<Icon symbol="icon-list" cls="ni" />} arrows={MENU_BUTTONS}>
+        <Dropdown cls={"sec-menu" + (elsewhere ? " marked" : "")} label={t("home.title")} title={t("home.title")} icon summary={<Icon symbol="icon-list" cls="ni" />} arrows={MENU_BUTTONS}>
           {cubes.map((c) => (
             <MenuItem key={c.serial} cls="toc-link cube-toc" data={{ cube: c.serial }} current={inView === c.serial} icon={<CubeIcon />} label={nameOf(c)} onClick={() => show(c.serial)} />
           ))}

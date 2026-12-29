@@ -11,7 +11,7 @@ import pytest
 
 from conftest import api_call
 from helpers import (CUBES, NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER, choose_cube, choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames, has_focus, sign_off,
-                     press_house, safe_route, scroll_settled, sent_requests, show_view, stub_me, wait_held, wait_rooms,
+                     press_house, safe_route, shown_order, scroll_settled, sent_requests, show_view, stub_me, wait_held, wait_rooms,
                      wait_until)
 
 
@@ -1282,10 +1282,6 @@ def five_cubes(page, reads):
     assert wait_until(page, "document.querySelectorAll('.cube-card').length === 5", 10), "five cards"
 
 
-def shown_order(page):
-    return page.evaluate("[...document.querySelectorAll('#rooms .cube-card')].map((c) => c.dataset.cube)")
-
-
 def current_entry(page):
     return page.evaluate("[...document.querySelectorAll('.cube-toc[aria-current=true]')].map((e) => e.dataset.cube).join()")
 
@@ -1348,6 +1344,14 @@ def test_the_row_holds_the_entries_that_fit_and_the_menu_all(page, cubes, reads)
             box = page.locator("#rooms-bar .sec-menu .menu-items").bounding_box()
             assert box["x"] >= 0 and box["x"] + box["width"] <= width, f"{width}: the list in the window ({box})"
             page.keyboard.press("Escape")
+            menu = page.locator("#rooms-bar .sec-menu")
+            assert menu.locator("summary").get_attribute("aria-label") == page.evaluate("t('home.title')"), "the list of the Cubes, not of sections"
+            # the card in view without an entry: the list's button says it, but not on a phone, where no card has one
+            for serial, filled in ((EXTRA[-1], width >= 600), (FIRST, False)):
+                entry(page, serial).click()
+                assert wait_until(page, f"document.querySelector('.cube-toc[data-cube=\"{serial}\"]').getAttribute('aria-current') === 'true'", 10)
+                assert wait_until(page, f"document.querySelector('#rooms-bar .sec-menu').classList.contains('marked') === {str(filled).lower()}", 5), \
+                    f"{width}: {serial}, the list's button filled: {filled}"
     finally:
         page.set_viewport_size(size)
 
@@ -1387,23 +1391,52 @@ def test_the_filled_entry_follows_the_scrolling(page, cubes):
         at = page.evaluate("scrollY")
         frames(page)
         assert page.evaluate("scrollY") == at, "marking scrolls nothing"
-        # the last card, closed and short, never reaches the row: at the page's end it is the one
-        fold(page, SECOND).click()
+        # the last card, short, never reaches the row: at the page's end the one above it stays marked
         tall = page.evaluate(f"document.querySelector('.cube-card[data-cube=\"{SECOND}\"]').getBoundingClientRect().height")
         page.set_viewport_size({"width": size["width"], "height": int(tall) + 300})
         frames(page)
         assert page.evaluate("document.documentElement.scrollHeight > innerHeight + 200"), "the page scrolls"
         scroll_to(page, 100000)
-        assert wait_until(page, f"document.querySelector('.cube-toc[data-cube=\"{SECOND}\"]').getAttribute('aria-current') === 'true'", 5)
         assert page.evaluate(f"document.querySelector('.cube-card[data-cube=\"{SECOND}\"]').getBoundingClientRect().top"
                              " > document.querySelector('#rooms-bar .page-bar').getBoundingClientRect().bottom + 24"), "it did not reach the row"
+        assert current_entry(page) == FIRST
         # asked for, a card stays marked while it is in sight, until the person scrolls
-        entry(page, FIRST).click()
-        frames(page)
-        scroll_to(page, card_top(page, SECOND) - 60)
-        assert current_entry(page) == FIRST, "the card asked for is in sight"
-        page.mouse.wheel(0, 2000)
-        assert wait_until(page, f"document.querySelector('.cube-toc[data-cube=\"{SECOND}\"]').getAttribute('aria-current') === 'true'", 5), "scrolled by hand"
+        entry(page, SECOND).click()
+        assert wait_until(page, f"document.querySelector('.cube-toc[data-cube=\"{SECOND}\"]').getAttribute('aria-current') === 'true'", 5)
+        page.mouse.wheel(0, -20)
+        assert wait_until(page, f"document.querySelector('.cube-toc[data-cube=\"{FIRST}\"]').getAttribute('aria-current') === 'true'", 5), "scrolled by hand"
+    finally:
+        page.set_viewport_size(size)
+
+
+def test_a_card_that_changes_size_is_marked_anew_without_a_scroll(page, cubes):
+    open_card(page, FIRST)
+    scroll_to(page, 0)
+    assert wait_until(page, f"document.querySelector('.cube-toc[data-cube=\"{FIRST}\"]').getAttribute('aria-current') === 'true'", 5)
+    page.evaluate(f"""() => {{ const c = document.querySelector('.cube-card[data-cube="{FIRST}"]');
+      c.style.height = '0px'; c.style.overflow = 'hidden'; c.style.border = '0'; }}""")
+    assert wait_until(page, f"document.querySelector('.cube-toc[data-cube=\"{SECOND}\"]').getAttribute('aria-current') === 'true'", 5), \
+        "the next card stands where it was"
+    assert page.evaluate("scrollY") == 0
+
+
+def test_a_card_moved_out_of_sight_is_brought_into_view(page, cubes):
+    open_card(page, FIRST)
+    size = page.viewport_size
+    try:
+        page.set_viewport_size({"width": size["width"], "height": 500})
+        scroll_to(page, 0)
+        head = card(page, SECOND).locator(".cube-card-head")
+        dots_button(card(page, FIRST).locator(".cube-card-head")).click()
+        card(page, FIRST).locator(".card-down").click()  # the second card to the top, the tall one below
+        assert wait_until(page, f"document.querySelector('#rooms .cube-card').dataset.cube === '{SECOND}'", 5)
+        scroll_to(page, 0)
+        dots_button(head).click()
+        head.locator(".card-down").click()  # and below the tall one again, out of the window
+        assert wait_until(page, f"document.querySelector('#rooms .cube-card').dataset.cube === '{FIRST}'", 5)
+        assert wait_until(page, f"""(() => {{ const h = document.querySelector('.cube-card[data-cube="{SECOND}"] > header').getBoundingClientRect();
+          return h.top >= document.querySelector('#rooms-bar .page-bar').getBoundingClientRect().bottom - 1 && h.bottom <= innerHeight + 1; }})()""", 5), \
+            "its head is in view"
     finally:
         page.set_viewport_size(size)
 
@@ -1483,11 +1516,25 @@ def test_the_order_passes_over_unknown_serials_and_keeps_them(page, cubes, reads
 
 def test_one_cube_an_entry_closes_the_other_card_and_the_order_moves(page, one):
     switch_to(page, FIRST)
+    reads = sent_requests(page, "GET", f"**/api/v1/cubes/{SECOND}/rooms*")
     entry(page, SECOND).click()
     followed(page, SECOND)
+    assert len(reads) == 1, f"opening reads the Cube itself, once: {[r.url for r in reads]}"
     assert is_open(page, SECOND) and not is_open(page, FIRST)
     head = card(page, SECOND).locator(".cube-card-head")
     dots_button(head).click()
     head.locator(".card-up").click()
     assert wait_until(page, f"document.querySelector('#rooms .cube-card').dataset.cube === '{SECOND}'", 5)
     assert is_open(page, SECOND) and not is_open(page, FIRST)
+
+
+def test_to_top_gives_the_list_of_the_cards_the_focus(page, cubes):
+    size = page.viewport_size
+    open_card(page, FIRST)
+    try:
+        page.set_viewport_size({"width": size["width"], "height": 400})
+        scroll_to(page, 100000)
+        page.locator("#to-top").click()
+        assert has_focus(page, "#rooms-bar .sec-menu > summary", 5), "as on the settings pages"
+    finally:
+        page.set_viewport_size(size)

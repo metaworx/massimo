@@ -116,6 +116,11 @@ const rooms = register("rooms", {
     forgetGone(serial);
     takeOpening();
   },
+  /** forget drops what the row and the cards hold of whoever was signed in (login.js forgetSession): the last move in words and the card asked for. */
+  forget(): void {
+    moved.value = "";
+    askCard("");
+  },
   /** cardOpen says whether the Cube's card is open. */
   cardOpen,
   /** loads takes a changed page.cubes_loaded (app.js takeCubesLoaded). */

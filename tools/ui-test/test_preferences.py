@@ -12,7 +12,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, forget_rules, operator_key, server_holds_settings, wait_server
 from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
-                     Refusal, released, safe_route, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page,
+                     Refusal, released, safe_route, shown_order, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page,
                      TWO_FIRST, TWO_SECOND, dots_button, has_focus)
 
 
@@ -1073,3 +1073,30 @@ def test_a_guest_keeps_the_order_in_the_browser(new_context, case, watch, guard,
     wait_rooms(page, selector=".cube-card", state="attached")
     assert wait_until(page, f"document.querySelector('#rooms .cube-card').dataset.cube === '{TWO_SECOND}'", 10), "and after a reload"
     assert page.evaluate("prefsSync.timer === null && prefsSync.keys.size === 0") and not writes, writes
+    head = page.locator(f".cube-card[data-cube='{TWO_SECOND}'] .cube-card-head")
+    dots_button(head).click()
+    head.locator(".card-down").click()
+    assert wait_until(page, "document.querySelector('#rooms .order-moved').textContent !== ''", 5), "the move is said"
+    sign_out(page)
+    sign_in(page, "guest1", "visit-pass", wait=None)
+    wait_rooms(page, selector=".cube-card", state="attached")
+    assert wait_until(page, "document.querySelectorAll('.cube-card').length === 2", 10)
+    assert page.locator("#rooms .order-moved").text_content() == "", "nothing of the last sign-in is said, a Cube's name neither"
+
+
+def test_an_order_on_the_server_that_is_none_is_passed_over(page, cubes):
+    """A preference written by another client: only a list of serials is
+    taken, one of each; the other settings of the same document apply."""
+    assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page's own settings are there first"
+    page.evaluate(f"setSetting('order', ['{TWO_SECOND}', '{TWO_FIRST}'])")
+    assert wait_server(page, lambda ui: ui.get("order") == [TWO_SECOND, TWO_FIRST])
+    held = api_call("GET", "api/v1/me/preferences")["ui"]
+    for poll, wrong in enumerate(("text", {"a": 1}, [1, 2], ["", TWO_FIRST], None), start=20):
+        api_call("PUT", "api/v1/me/preferences/ui", dict(held, poll=poll, order=wrong))
+        page.evaluate("loadPreferences()")
+        assert wait_until(page, f"state.settings.poll === {poll}", 5), "read"
+        assert page.evaluate("state.settings.order") == [TWO_SECOND, TWO_FIRST], f"{wrong!r} is no order"
+        assert shown_order(page) == [TWO_SECOND, TWO_FIRST]
+    api_call("PUT", "api/v1/me/preferences/ui", dict(held, order=[TWO_FIRST, TWO_SECOND, TWO_FIRST]))
+    page.evaluate("loadPreferences()")
+    assert wait_until(page, f"JSON.stringify(state.settings.order) === JSON.stringify(['{TWO_FIRST}', '{TWO_SECOND}'])", 5), "each once"

@@ -1657,21 +1657,22 @@ with a button to System settings → Cubes for a role with `cubes`.
 
 **The row** under the header holds the page's title and, with several Cubes,
 an entry for each card with the cube and the Cube's name,
-and at its right end **Sections** (a bulleted list), whose menu holds every card.
+and at its right end the list's button (a bulleted list, called **Cubes**),
+whose menu holds every card.
 It stays at the top while the page scrolls, as the settings pages' rows do.
 The entries are those that fit on one line, the first ones in the order of the
 cards; the others are hidden, from the Tab key and a screen reader too,
-and are reached through **Sections**.
-On a screen up to 600 px wide the row has the title and **Sections** alone.
+and are reached through the list.
+On a screen up to 600 px wide the row has the title and the list's button alone.
 An entry, of the row or of the menu,
 opens its card, brings it under the row and gives its name the focus
 (under `page.cubes_loaded` `one` the other card closes).
 The entry of the card in view is filled: the last card whose top has passed
-under the row, the first before any has;
-towards the page's end the cards that cannot get that far have their turn,
-the last one at the end;
+under the row, the first before any has, as the settings pages' lists mark;
 and a card asked for stays marked while it is in sight,
 until you scroll, press a key or press elsewhere.
+Where that card's entry does not fit in the row, the list's button is filled instead;
+on a phone it stays plain, and the list marks the card.
 Marking scrolls nothing.
 With one Cube the row is the title alone and does not stay at the top.
 
