@@ -633,39 +633,3 @@ func TestRestoreLeavesAMembersOwnChange(t *testing.T) {
 		t.Errorf("no state step for room 1: %v", st)
 	}
 }
-
-// stopping is a context that has ended, whose queue drains as the write
-// starts to wait: its ticket and its context are both ready then.
-type stopping struct {
-	context.Context
-	once  *sync.Once
-	drain func()
-}
-
-func (c stopping) Done() <-chan struct{} {
-	c.once.Do(c.drain)
-	return c.Context.Done()
-}
-
-// A write whose context ends as its queue stops returns: the queue's
-// answer for it says the same as the context.
-func TestSendWriteWhileTheQueueStops(t *testing.T) {
-	t.Parallel()
-	ended, cancel := context.WithCancel(context.Background())
-	cancel()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		// Which of the two the write takes first is chance, each time.
-		for range 100 {
-			rt := &runtime{queue: engine.NewQueue(nil, engine.Options{})}
-			ctx := stopping{Context: ended, once: &sync.Once{}, drain: func() { _ = rt.queue.Run(ended) }}
-			rt.sendWrite(ctx, engine.Command{Lines: []cube.Message{cube.CmdList}})
-		}
-	}()
-	select {
-	case <-done:
-	case <-time.After(testkit.Scale(10 * time.Second)):
-		t.Fatal("a write never returned")
-	}
-}

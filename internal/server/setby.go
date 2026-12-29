@@ -465,11 +465,14 @@ func (s *Server) programBrings(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAd
 }
 
 // autoRules reports whether rf's week programme rules its setpoint: in
-// auto, and in a boost that began in auto.
+// auto, and in a boost that may have begun in auto (BoostBeganIn). Where
+// a mode sent was not shown before the boost, auto on either side counts:
+// a setpoint that moves to a switch point's temperature at its time, while
+// the boost goes on, is the programme's doing, since a hand ends a boost.
 func autoRules(snap *cubelan.Snapshot, rf cube.RFAddress, now view.State) bool {
 	if now.Mode == cube.ModeBoost {
 		t, ok := snap.Times(rf)
-		return ok && t.ModeBeforeBoost == cube.ModeAuto.String()
+		return ok && t.BoostBeganIn(cube.ModeAuto.String())
 	}
 	return now.Mode == cube.ModeAuto
 }
@@ -502,13 +505,14 @@ func rebase(ev *event, before, now view.State) {
 // new temperature, which is not the one from before: that is the end's
 // too, where the mode ended by itself. A boost returns to the mode it
 // began in: another one, where that is known, was set by a hand (Auto
-// pressed during a boost that began in manual).
+// pressed during a boost that began in manual). Where a mode sent was not
+// shown before the boost, it began in that one or in the one shown.
 func (rt *runtime) ended(snap *cubelan.Snapshot, rf cube.RFAddress, changed []string, before, now view.State) bool {
 	t, ok := snap.Times(rf)
 	if !ok {
 		return false
 	}
-	if before.Mode == cube.ModeBoost && t.ModeBeforeBoost != "" && now.Mode != cube.ModeBoost && now.Mode.String() != t.ModeBeforeBoost {
+	if before.Mode == cube.ModeBoost && t.ReportedBeforeBoost != "" && now.Mode != cube.ModeBoost && !t.BoostBeganIn(now.Mode.String()) {
 		return false
 	}
 	if slices.Contains(changed, fieldSetpoint) && !t.Ended[fieldSetpoint] {

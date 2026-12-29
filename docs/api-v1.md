@@ -5994,22 +5994,37 @@ shutter contacts carry `window_open`.
 A radiator or wall thermostat in a boost has, beside `state`,
 `mode_before_boost`, read-only:
 the mode it had when the boost began, `auto`, `manual` or `vacation`.
+As a device's mode lags, a mode sent to it
+by the API, the web page or a client of the LAN proxy
+is that mode where the boost begins while the device does not show it yet:
+within the five minutes the write has to be shown,
+until the device shows it,
+and unless it reports a third mode meanwhile, one set elsewhere;
+where the device had no mode when it was sent,
+the first other one reported counts as the one from before.
+A write the Cube refused or discarded is not used,
+and the commands of restores, pairing and the room checks are not noted.
+Where a boost is sent to a device that still reports an earlier one,
+a mode sent since and not shown is named from then on;
+the next read gives it, as no `state` event does.
 A device the Cube marked out of date right before the boost
 counts with its last report's mode.
 It is absent outside a boost,
 and where the server did not see the boost begin:
-it had no state of the device right before it,
+it had no state of the device right before it and no such mode sent,
 or saw the boost first at a connect,
 as a server started during a boost does,
 or after a lost connection it held resumed.
 It is dropped too where a connect or such a resumption finds a boost
-more than 60 minutes, the longest boost, after the one seen began.
+more than 60 minutes, the longest boost, after the one seen began,
+or after the last one sent while the device showed it.
 The server keeps it in memory alone.
-As a device's mode lags its setpoint,
-a boost started right after a change of mode,
-before the device reported that,
-can name the mode from before the change.
-So can a later boost after a held connection resumed,
+A change made at the device itself
+and not reported before the boost cannot be known:
+the mode from before the change is named then,
+or the one sent, where the device has not shown that yet.
+A later boost after a held connection resumed
+can name a mode from before a change too,
 where the first device list to arrive then was an old answer,
 made before the change.
 A virtual wall thermostat has none.
@@ -8395,6 +8410,10 @@ The server takes the first that fits:
 | `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches, both in auto; each one's configuration and the Cube's room and device list name the same room. Either that one came to it by its own week programme, or by following another's, whose switch is at most 5 minutes ago, and this one was not turned away since (it follows); or this device's own programme switched it away from that setpoint at most 5 minutes ago, and the other held it all the time, as its own programme says (it is set back) | good; a turn by hand to exactly the setpoint of a device with another programme within those 5 minutes looks the same |
 | `device` | none of the above, while the server watched | by elimination: the wheel or a button of this device or a linked one, or a cause the rules do not know |
 
+A boost that began while a mode sent was not shown yet (`mode_before_boost`)
+began in that mode or in the one the device showed,
+since nothing tells whether it took the write:
+for `end`, `program` and `linked`, either of the two counts.
 Two window cases read `device`: an RT that finds an open window by itself,
 without a contact, cannot be told;
 and where a device's lower setpoint arrives before its contact's report,
