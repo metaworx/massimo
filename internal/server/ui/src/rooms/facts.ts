@@ -91,7 +91,7 @@ function mismatchItem(m: Mismatch, whole?: boolean): Item {
   const item: Item = { kind: "mismatch", icon: "icon-sliders", tone: "warn", text, title: whole ? undefined : mismatchText(m), since: m.since };
   const room = m.room;
   if (m.finding === "programme" && room !== undefined && can("configure")) {
-    const serial = state.roomsOf || "";
+    const serial = state.drawn || "";
     item.action = () => openForm(serial, room, "program", cfgFormKey(serial, room, "program"));
   }
   return item;
@@ -120,7 +120,7 @@ function roomOwnItems(room: PageRoom): Item[] {
   if (room.stale && !room.devices.some((d) => d.stale)) items.push(staleItem(t("room.stale")));
   const own = new Set(room.devices.map((d) => d.rf_address));
   for (const m of room.mismatches || []) if (!m.device || !own.has(m.device)) items.push(mismatchItem(m, true));
-  items.push(...unsavedItems(cfgFormKey(state.roomsOf || "", room.id)));
+  items.push(...unsavedItems(cfgFormKey(room.cubeSerial, room.id)));
   return items;
 }
 
@@ -164,7 +164,7 @@ export function roomEntries(room: PageRoom): Entry[] {
  * the disk, whose click opens them.
  */
 export function vwtItems(room: PageRoom): Item[] {
-  return unsavedItems(vwtFormKey(state.roomsOf || "", room.id));
+  return unsavedItems(vwtFormKey(room.cubeSerial, room.id));
 }
 
 /** A badge of a device's row in words: its text, its kind, and the time of the value for its age. */

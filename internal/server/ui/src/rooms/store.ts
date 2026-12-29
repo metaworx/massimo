@@ -4,7 +4,7 @@
 /**
  * @file internal/server/ui/src/rooms/store.ts
  *
- * What the rooms' parts are drawn from beside the page's state.rooms,
+ * What the rooms' parts are drawn from beside the Cubes' rooms,
  * which stay the page's plain objects until the data become signals (AP
  * UiParts, Block 15): the load counter of every tile, a counter per room,
  * which a state event of one of its devices raises; what
@@ -19,7 +19,7 @@ import type { Outcome } from "../shared/action";
 import { focusForm } from "../shared/forms";
 import { effect } from "@preact/signals";
 import { clockTick, windowNow } from "../shared/clock";
-import { live } from "../shared/live";
+import { live, liveMap } from "../shared/live";
 import { windowState } from "../model/device";
 import { isShown, showView } from "../shared/pages";
 
@@ -41,7 +41,7 @@ export function newUI(): RoomUI {
  * unticked; by its Cube and its number, roomKey), and the result of the
  * last Send.
  */
-export const house = live({
+const newHouse = () => ({
   open: false,
   mode: "auto",
   duration: "permanent" as "permanent" | "until" | "switch",
@@ -51,8 +51,19 @@ export const house = live({
   untilTyped: false,
   untilRefused: false,
   ticks: {} as Record<string, boolean>,
-  result: null as (Outcome & { cube: string | null }) | null, // cube: whose run it is
+  result: null as Outcome | null,
+  sending: false, // a Send under way
 });
+
+/** What a Cube's House panel holds. */
+export type House = ReturnType<typeof newHouse>;
+
+const houses = liveMap(newHouse);
+
+/** houseOf is the House panel of the Cube, made as it is first asked for. */
+export function houseOf(cube: string): House {
+  return houses.of(cube);
+}
 
 /**
  * vwtFormKey is the key the settings of a room's virtual wall thermostat
@@ -119,15 +130,10 @@ export function takeOpening(): void {
     opening = null;
     return;
   }
-  if (state.roomsOf !== o.serial) return; // its rooms not loaded yet
+  if (state.drawn !== o.serial) return; // its rooms not shown yet
   opening = null;
-  const room = roomOf(o.id);
+  const room = roomOfCube(o.serial, o.id);
   if (room) o.then(room);
-}
-
-/** roomOf is the room of the id as the page has it now, undefined once it is gone. */
-export function roomOf(id: number): PageRoom | undefined {
-  return state.rooms.find((r) => r.id === id);
 }
 
 /** The timer of the next change of an open window's state by the clock alone. */
@@ -144,7 +150,7 @@ function planWindows(): void {
   windowTimer = null;
   const now = Date.now();
   let next = Infinity;
-  for (const r of state.rooms) {
+  for (const r of roomsOfCube(state.drawn)) {
     for (const d of r.devices) {
       if (!d.window || windowState(d) === "") continue;
       for (const at of [Date.parse(d.window.warn_at), Date.parse(d.window.alert_at)]) {

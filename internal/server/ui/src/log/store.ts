@@ -609,7 +609,7 @@ export function logPollSet(): void {
  */
 async function logLoadCubeRooms(): Promise<void> {
   if (logState.cubes !== "all") return;
-  const todo = state.cubes.filter((c) => !logState.cubeRooms.has(c.serial));
+  const todo = state.cubes.filter((c) => !cubeLoaded(c.serial) && !logState.cubeRooms.has(c.serial));
   if (!todo.length) return;
   const n = session();
   await Promise.all(

@@ -15,7 +15,7 @@ cancel(), is test_connect.py's; a sign-out taking away the owner's message
 is test_first_owner.py's too."""
 import pytest
 
-from helpers import (TOAST, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_toast as show, show_view, sign_out, slide_choice, toast_calm, toast_card, toast_look,
+from helpers import (TOAST, answer_invented_cube, clipboard_holds, grant_clipboard, has_focus, pause_clock, safe_route, show_toast as show, show_view, sign_out, slide_choice, toast_calm, toast_card, toast_look,
                      toast_cards as card, toast_counted, toast_gone, toasts_placed, wait_toast, wait_until)
 
 # The kinds, with the token of each one's colour at its card's edge.
@@ -406,6 +406,7 @@ def another_cube(page, listed):
         route.fulfill(response=answer, json=both)
 
     safe_route(page, "**/api/v1/cubes", cubes)
+    answer_invented_cube(page, "KEQ0000001")
 
 
 def read_cubes(page):

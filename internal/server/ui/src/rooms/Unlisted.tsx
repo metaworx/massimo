@@ -59,10 +59,10 @@ function sayOf(cube: string): (text: string, ok: boolean) => void {
  */
 function Put({ d, done, cancel }: { d: Device; done: () => void; cancel: () => void }) {
   const [put] = useState(newPut);
-  const cube = state.roomsOf || ""; // the Cube this form is of
+  const cube = state.drawn || ""; // the Cube this form is of
   const say = sayOf(cube);
   return (
-    <PutForm id={"pair-" + cube + "-" + d.rf_address} serial={cube} dev={d} rooms={state.rooms} put={put} reload={loadRooms}
+    <PutForm id={"pair-" + cube + "-" + d.rf_address} serial={cube} dev={d} rooms={roomsOfCube(cube)} put={put} reload={() => loadRooms(cube)}
       focus onCancel={cancel}
       onDone={() => {
         done();
@@ -70,7 +70,7 @@ function Put({ d, done, cancel }: { d: Device; done: () => void; cancel: () => v
       }}
       onFail={() => {
         // the form says its refusal where it is still seen
-        if ((!cubeShown(cube) || !state.unlisted.some((x) => x.rf_address === d.rf_address)) && put.result) say(put.result.text, false);
+        if ((!cubeShown(cube) || !unlistedOfCube(cube).some((x) => x.rf_address === d.rf_address)) && put.result) say(put.result.text, false);
       }} />
   );
 }
@@ -93,7 +93,7 @@ function UnlistedRow({ d }: { d: Device }) {
     ask.ref.current?.focus();
   }, [form, ask.ref]);
   const label = deviceName(d);
-  const cube = state.roomsOf || ""; // the Cube this row is of
+  const cube = state.drawn || ""; // the Cube this row is of
   const say = sayOf(cube);
   const items = !form && can("structure") && (
     <>
@@ -122,6 +122,6 @@ function UnlistedRow({ d }: { d: Device }) {
 
 /** Unlisted is the list of the devices without a room, in #unlisted-devices; its section is shown and hidden by rooms.js. */
 export function Unlisted() {
-  useLook(); // one of them reported: state.unlisted, a signal (shared/data.ts)
-  return <>{state.unlisted.map((d) => <UnlistedRow key={(state.roomsOf || "") + ":" + d.rf_address} d={d} />)}</>;
+  useLook(); // one of them reported: the Cube's list, a signal (shared/data.ts)
+  return <>{unlistedOfCube(state.drawn).map((d) => <UnlistedRow key={(state.drawn || "") + ":" + d.rf_address} d={d} />)}</>;
 }

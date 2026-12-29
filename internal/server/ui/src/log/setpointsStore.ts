@@ -36,13 +36,13 @@ let resync = false;
 
 /** roomWithUid is the header Cube's room the view's address names, undefined where it names none or the rooms are not loaded. */
 export function roomWithUid(uid: string): PageRoom | undefined {
-  return uid && state.roomsOf === state.serial ? state.rooms.find((r) => r.room_uid === uid) : undefined;
+  return uid ? roomsOfCube(state.serial).find((r) => r.room_uid === uid) : undefined;
 }
 
 /** roomsNow are the uid of each device's room on the header's Cube, by radio address; empty until its rooms are loaded. */
 function roomsNow(): Map<string, string> {
   const rooms = new Map<string, string>();
-  if (state.roomsOf === state.serial) for (const r of state.rooms) for (const d of r.devices) rooms.set(d.rf_address, r.room_uid || String(r.id));
+  for (const r of roomsOfCube(state.serial)) for (const d of r.devices) rooms.set(d.rf_address, r.room_uid || String(r.id));
   return rooms;
 }
 

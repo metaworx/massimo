@@ -102,7 +102,7 @@ function cubeName(serial) {
 
 // cubeShown says whether the Cube is the one chosen and drawn.
 function cubeShown(serial) {
-  return serial === state.serial && serial === state.roomsOf;
+  return serial === state.serial && serial === state.drawn;
 }
 
 // roomUI is what the room's tile keeps, made the first time it is asked
@@ -155,25 +155,33 @@ function fmtUntil(text) {
 // tile and the devices without a room are shown where they have
 // something.
 function renderRooms() {
-  for (const r of state.rooms) settleAwaiting(r, false);
+  const rooms = roomsOfCube(state.drawn);
+  for (const r of rooms) settleAwaiting(r, false);
   MassimoParts.rooms.render();
-  $("house").classList.toggle("hidden", !state.rooms.some(roomThermostat));
-  $("unlisted").classList.toggle("hidden", !state.unlisted.length);
+  $("house").classList.toggle("hidden", !rooms.some(roomThermostat));
+  $("unlisted").classList.toggle("hidden", !unlistedOfCube(state.drawn).length);
 }
 
-
-// updateDevice applies a state event to the room or the unlisted list:
+// updateDevice applies a state event to the room or the unlisted list of
+// its Cube (the shown one's where none is named), where that was read:
 // a room's fields are signals (ui/src/shared/data.ts), so that its tile
 // follows in place, its configuration with it, with the focus in it or
 // not; the list is written whole, and its row follows, the form under it
 // as it is.
-function updateDevice(d) {
+function updateDevice(d, cube = state.drawn) {
+  duringRead(cube, () => updateDevice(d, cube)); // app.js
+  applyDevice(d, cube);
+}
+
+// applyDevice puts the device's entry into what the page holds of its Cube.
+function applyDevice(d, cube) {
+  if (!cubeLoaded(cube)) return;
   if (d.virtual) {
-    const r = state.rooms.find((x) => x.id === d.room_id);
+    const r = roomOfCube(cube, d.room_id);
     if (r) r.vwt = d;
     return;
   }
-  for (const r of state.rooms) {
+  for (const r of roomsOfCube(cube)) {
     const i = r.devices.findIndex((x) => x.rf_address === d.rf_address);
     if (i >= 0) {
       r.devices = r.devices.map((x, k) => (k === i ? d : x));
@@ -183,8 +191,9 @@ function updateDevice(d) {
       return;
     }
   }
-  const j = state.unlisted.findIndex((x) => x.rf_address === d.rf_address);
-  if (j >= 0) state.unlisted = state.unlisted.map((x, k) => (k === j ? d : x));
+  const list = unlistedOfCube(cube);
+  const j = list.findIndex((x) => x.rf_address === d.rf_address);
+  if (j >= 0) cubeData(cube).unlisted = list.map((x, k) => (k === j ? d : x));
 }
 
 // updateBattery applies a battery event, a device's level that changed
@@ -192,12 +201,14 @@ function updateDevice(d) {
 // device takes the event's level, its other values as the page has them,
 // so that its row's badge follows before the next device list. A device
 // without a state has no level.
-function updateBattery(ev) {
+function updateBattery(ev, cube = state.drawn) {
+  duringRead(cube, () => updateBattery(ev, cube));
   const level = ev.summary && ev.summary.level;
   if (!ev.device || !level) return;
-  const all = state.rooms.flatMap((r) => r.devices).concat(state.unlisted);
+  const all = roomsOfCube(cube).flatMap((r) => r.devices).concat(unlistedOfCube(cube));
   const d = all.find((x) => x.rf_address === ev.device);
-  if (d && d.state && d.battery !== level) updateDevice({ ...d, battery: level });
+  // not updateDevice: a read under way gets the event again (above), not this copy of the device as held before it
+  if (d && d.state && d.battery !== level) applyDevice({ ...d, battery: level }, cube);
 }
 
 // --- results ----------------------------------------------------------
@@ -450,7 +461,7 @@ function dropPendingSetpoints() {
   for (const [key, ui] of Object.entries(state.ui)) {
     if (!ui.timer || ui.pending === null) continue;
     // the room as drawn now, else as at the tap, where its Cube is not shown
-    const room = state.rooms.find((r) => roomKey(r) === key) || ui.room;
+    const room = roomOfCube(ui.room.cubeSerial, ui.room.id) || ui.room;
     const label = stepperLabel(stepperBody(room, ui.pending));
     dropValue(ui);
     showTileResult(ui.at, t("result.error", { label, error: notSentText() }), false); // app.js
@@ -642,9 +653,8 @@ async function wakeRoom(room, el) {
 
 // lockDevice locks or unlocks one device from its row, as a write of
 // its room's tile, or with its button busy for a device in no room.
-function lockDevice(d, locked, btn) {
-  const cube = state.roomsOf;
-  const room = state.rooms.find((r) => r.id === d.room_id);
+function lockDevice(cube, d, locked, btn) {
+  const room = roomOfCube(cube, d.room_id);
   if (room) {
     const at = tileAt(room);
     return tileWrite(room, "device:" + d.rf_address, () => setLock(cube, d, locked, at));
@@ -668,7 +678,7 @@ async function deleteRoom(room) {
     if (!MassimoParts.stillSession(n)) return;
     say(t("room.deleteFailed", { name: room.name, error: e.message }), false);
   }
-  await loadRooms().catch(() => {}); // what was said stands: the read, of the Cube chosen by now, is not the deletion's
+  await loadRooms(room.cubeSerial).catch(() => {}); // what was said stands whether or not the Cube's read works
 }
 
 // closePanels closes every inline panel (vacation, House), for the Escape
@@ -677,7 +687,7 @@ async function deleteRoom(room) {
 // come here.
 function closePanels() {
   if (MassimoParts.rooms.houseOpen()) MassimoParts.rooms.closeHouse();
-  for (const room of state.rooms) {
+  for (const room of roomsOfCube(state.drawn)) {
     const ui = state.ui[roomKey(room)];
     if (ui && ui.vacation) ui.vacation = false;
   }
