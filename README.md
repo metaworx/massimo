@@ -50,7 +50,8 @@ every release is a pre-release on the `alpha` channel (see [Versions](#versions)
   and a device removed from the Cube again, with care:
   removal factory-resets the device,
   and a backup does not bring its pairing back
-  ([docs/use/web-settings.md](docs/use/web-settings.md)).
+  (pairing: [docs/use/web-settings.md](docs/use/web-settings.md),
+  removing: [docs/use/web-rooms.md](docs/use/web-rooms.md)).
 - **Backup and restore** of a Cube's configuration as YAML or JSON,
   from the command line and the API.
 - **The server as a Cube** for other clients, the original software included:
