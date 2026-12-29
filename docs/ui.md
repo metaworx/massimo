@@ -1704,7 +1704,10 @@ An open card's tiles stay drawn while it is closed,
 so that what is typed, ticked or open is kept.
 
 While a card's rooms are missing for more than 2 s, or their last read failed,
-a line on the card, open or closed, says so, with the error of a failed read.
+a line on the card, open or closed, says so, muted while they are only missing,
+in the error colour with the error of a failed read.
+Where the event stream has not opened 2 s after the page's load,
+the other Cubes' rooms are read without it.
 Where a card goes with the focus in it (its Cube no longer served),
 the focus goes to the next card's name, else to the page's title.
 
@@ -2383,10 +2386,17 @@ While nothing in it was changed since it opened,
 it closes as every floating box does, on Escape, a click outside and a change of page.
 Once something was changed, only **Cancel** and Escape close it
 (and the app's Back, which is Escape, and a sign-out);
-after a **Send** that reached every room it closes as before.
-It never closes while it sends.
+after a **Send** that reached every room it closes as before,
+unless something was changed while it was sent.
+Escape closes it on the Cubes page alone:
+left for another page, it is there as it was on the way back.
+A click outside and a change of page never close it while it sends,
+and a choice in the card's head on a changed panel takes that choice alone,
+what was typed staying.
+The menus of the cards' heads open above it.
 Whatever closes it forgets what was chosen in it,
-the temperature, the duration, the end and the rooms ticked alike.
+the temperature, the duration, the end and the rooms ticked alike,
+one closed while it sends as soon as the send has ended.
 The focus goes back to the control that opened it,
 to the one in its place where the window has crossed 900 px meanwhile,
 else to the card's name.

@@ -2054,6 +2054,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 .mode-btn[aria-disabled="true"], .mode-menu > summary[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .mode-menu > summary.mode-badge[aria-disabled="true"] { border-color: var(--muted); border-style: solid; }
 .mode-sign { display: inline-flex; align-items: center; }
+.cube-card.offline .mode-sign { color: var(--muted); border-color: var(--muted); }
 .mode-menu > summary.mode-badge { font-size: 0.85rem; line-height: 1.2; padding: 0 10px; }
 .mode-menu > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; }
 .mode-menu > summary::-webkit-details-marker { display: none; }
@@ -2065,6 +2066,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 }
 .card-updated { margin: 0; padding: 6px 12px; }
 .card-offline, .card-unread { margin: 0; padding: 8px 14px 0; color: var(--bad); }
+.card-unread.muted { color: var(--muted); } /* not read yet, as at any start: no failure */
 /* a card closed under "one" (page.cubes_loaded) has no room lines: its head is all, or the line "Not connected" below it */
 .cube-card.bare .card-offline { padding-bottom: 8px; }
 .cube-card.bare:not(.offline) > .cube-card-head { border-bottom-color: transparent; border-radius: 11px; }
@@ -2104,6 +2106,8 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 .card-rooms:empty { display: none; }
 .card-current > .unlisted { margin: 0 14px 14px; }
 .house-panel.float { width: min(560px, calc(100vw - 16px)); }
+/* under the menus of the cards' heads (.menu-items, 5), which open over a panel that stays */
+.house-panel.float { z-index: 4; }
 .house-panel-title { margin: 0 0 10px; font-weight: 600; overflow-wrap: anywhere; }
 /* A Cube not connected: its values in grey by their colours; a filter would make a layer of its own, over a neighbour's menu. */
 .cube-card.offline :is(.cube-lines, .card-rooms, .card-current > .house) { --fg: var(--muted); --accent: var(--muted); --ok: var(--muted); --warn: var(--muted); --warn-mark: var(--muted); --bad: var(--muted); --heat: var(--muted); --fill-ok: var(--muted); --fill-warn: var(--muted); --fill-bad: var(--muted); --fill-info: var(--muted); color: var(--muted); }

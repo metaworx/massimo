@@ -10,7 +10,7 @@ import pytest
 
 from conftest import api_call
 from helpers import (CUBES, NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER, choose_cube, choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames, has_focus,
-                     press_house, safe_route, scroll_settled, stub_me, wait_held, wait_rooms,
+                     press_house, safe_route, scroll_settled, show_view, stub_me, wait_held, wait_rooms,
                      wait_until)
 
 
@@ -319,9 +319,10 @@ def test_the_cube_chosen_by_the_page_keeps_the_cards_as_they_are(page, cubes):
     assert page.evaluate("localStorage.getItem('massimo.cards')") == kept, "and the browser keeps what it had"
 
 
-def test_a_form_opened_of_another_cube_is_in_sight(page, cubes):
+def test_a_form_opened_of_another_cube_is_in_sight(page, cubes, case):
     """A form opened from the pile for a room of a Cube not chosen: its card
     opens and the field with the focus is in the window."""
+    page.set_viewport_size({"width": case.width, "height": 420})  # so low that the card's head and the tile do not both fit
     room = cubes.rooms()[-1]["id"]  # the lowest tile, far below its card's head
     # the second Cube's room settings answered with the first's, which the test's server can read
     safe_route(page, f"**/api/v1/cubes/{SECOND}/rooms/**", lambda route: route.fulfill(
@@ -439,7 +440,7 @@ def test_the_rules_of_a_cube_are_asked_again_once_it_has_connected(page, cubes, 
     assert wait_held(page, asked), "asked as it has connected"
     page.evaluate(again)
     frames(page)
-    assert len(asked) == 1, f"once, as it has connected: {asked}"
+    assert asked, f"asked once it has connected: {asked}"
 
 
 def test_without_the_stream_a_failed_cube_waits(page, cubes, watch):
@@ -653,3 +654,170 @@ def test_the_setting_changes_over_while_the_page_is_open(page, cubes):
         assert not panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked()
     finally:
         api_call("PUT", "api/v1/settings", {ONE_SETTING: None})
+
+
+def held_send(page, cubes, choice="manu"):
+    """The first card's panel with its first RT room unticked, sent, the write (or with AUTO the check's read) held."""
+    room = room_of(cubes)
+    press_house(card(page, FIRST), choice)
+    panel(page, FIRST).locator(f".checks input[value='{room}']").uncheck()
+    cubes.holding, cubes.holding_first = True, choice == "auto"
+    panel(page, FIRST).locator("button[type=submit]").click()
+    if choice == "auto":
+        assert wait_held(page, cubes.first_held), "the check's read"
+    else:
+        cubes.wrote(1)
+    return room
+
+
+@pytest.mark.parametrize("end", ["sent", "refused", "checking"])
+def test_a_panel_closed_while_it_sends_forgets_once_the_send_ends(page, cubes, case, watch, end):
+    room = held_send(page, cubes, "auto" if end == "checking" else "manu")
+    panel(page, FIRST).locator(".form-cancel").click()
+    assert panel(page, FIRST).is_hidden()
+    cubes.holding = False
+    if end == "checking":
+        cubes.release_first()
+    elif end == "refused":
+        watch.expected.append(("/setpoint", 409))
+        cubes.refuse()
+    while cubes.held:
+        cubes.release()
+    assert wait_until(page, f"{QUIET} && !MassimoParts.rooms.houseOpen()", 10)
+    for _ in range(20):
+        while cubes.held:
+            cubes.release()
+        frames(page)
+    press_house(card(page, FIRST), "manu")
+    assert panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked(), "no room left out of the next command"
+    if end == "checking":
+        assert not cubes.writes, "nothing was sent"
+
+
+def test_all_sent_a_click_outside_closes_again(page, cubes):
+    press_house(card(page, FIRST), "manu")
+    panel(page, FIRST).locator("input[type=number]").fill("23.5")
+    panel(page, FIRST).locator("button[type=submit]").click()
+    assert wait_until(page, "!!document.querySelector('.house-panel .tile-result.ok')", 10), "all sent"
+    page.locator("#rooms-title").click()
+    assert panel(page, FIRST).is_hidden()
+
+
+def test_a_change_made_while_it_sends_is_not_sent(page, cubes):
+    held_send(page, cubes)
+    panel(page, FIRST).locator("input[type=number]").fill("24.5")
+    cubes.holding = False
+    for _ in range(20):
+        while cubes.held:
+            cubes.release()
+        frames(page)
+    assert wait_until(page, "!!document.querySelector('.house-panel .tile-result.ok')", 10), "all sent"
+    page.locator("#rooms-title").click()
+    assert panel(page, FIRST).is_visible(), "what was changed meanwhile keeps the panel"
+    panel(page, FIRST).locator(".form-cancel").click()
+
+
+def on_top(item):
+    """Whether nothing lies over the middle of the element."""
+    item.scroll_into_view_if_needed()
+    return item.evaluate("(e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }")
+
+
+def test_the_menus_of_a_head_open_above_a_changed_panel(page, cubes, case):
+    press_house(card(page, FIRST), "manu")
+    panel(page, FIRST).locator("input[type=number]").fill("23.5")
+    card(page, FIRST).locator(".card-dots > summary").click()
+    assert on_top(card(page, FIRST).locator(".card-dots .card-settings")), "⋯ above the panel"
+    page.keyboard.press("Escape")
+    if case.width < 900:
+        card(page, FIRST).locator(".mode-menu > summary").click()
+        assert on_top(card(page, FIRST).locator(".mode-menu .choice-manu")), "the mode's menu above the panel"
+        card(page, FIRST).locator(".mode-menu .choice-manu").click()
+    else:
+        card(page, FIRST).locator(".mode-btn.mode-manu").click()
+    assert panel(page, FIRST).locator("input[type=number]").input_value() == "23.5", "the mode pressed again keeps what was typed"
+    panel(page, FIRST).locator(".form-cancel").click()
+
+
+def test_escape_on_another_page_leaves_the_panel_of_cubes(page, cubes):
+    press_house(card(page, FIRST), "manu")
+    field = panel(page, FIRST).locator("input[type=number]")
+    field.fill("23.5")
+    show_view(page, "log")
+    assert page.evaluate("MassimoParts.rooms.houseOpen()"), "changed: it counts while out of sight"
+    page.keyboard.press("Escape")
+    show_view(page, "tiles")
+    assert panel(page, FIRST).is_visible() and field.input_value() == "23.5", "as it was left"
+    panel(page, FIRST).locator(".form-cancel").click()
+
+
+def test_a_failed_read_of_a_connected_cubes_rules_is_asked_again(page, cubes, watch):
+    watch.expected.append((f"/cubes/{SECOND}", 503))
+    asked = []
+
+    def answer(route):
+        asked.append(1)
+        if len(asked) == 1:
+            route.fulfill(status=503, content_type="application/json", body='{"error": "no"}')
+        else:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({**api_call("GET", f"api/v1/cubes/{FIRST}"), "serial": SECOND}))
+
+    routed = safe_route(page, f"**/api/v1/cubes/{SECOND}", answer)
+    connect_second(page)
+    assert wait_until(page, f"{QUIET} && state.tz['{SECOND}'] === undefined", 10) and asked, "the first read failed"
+    page.evaluate("loadCubes()")
+    assert wait_until(page, f"state.tz['{SECOND}'] !== undefined", 10), f"asked again: {len(asked)}"
+    page.unroute(f"**/api/v1/cubes/{SECOND}", routed)
+
+
+def test_the_rules_are_asked_no_further_after_a_sign_out(page, cubes, reads, watch):
+    watch.expected.append((f"/cubes/{SECOND}", 503))
+    third = "KEQ0000720"
+    asked, held = [], []
+
+    def with_third(body):
+        return body + [{**body[-1], "serial": third, "name": "Third", "connected": True}]
+
+    def answer(route):
+        path = route.request.url.split("/api/v1/", 1)[1]
+        if "/" in path[len("cubes/"):]:  # its rooms and devices
+            route.fulfill(status=200, content_type="application/json", body="[]")
+            return
+        asked.append(path)
+        held.append(route)
+
+    second = safe_route(page, f"**/api/v1/cubes/{SECOND}", answer)
+    last = safe_route(page, f"**/api/v1/cubes/{third}**", answer)
+    reads.change("**/api/v1/cubes", with_third)
+    reads.cube(SECOND, connected=True)
+    page.evaluate("loadCubes()")
+    assert wait_held(page, held), "the second Cube's rules asked for"
+    page.evaluate("MassimoParts.signedOut()")
+    held.pop().fulfill(status=503, content_type="application/json", body='{"error": "no"}')
+    frames(page)
+    frames(page)
+    assert asked == [f"cubes/{SECOND}"], f"no further Cube asked: {asked}"
+    page.unroute(f"**/api/v1/cubes/{SECOND}", second)
+    page.unroute(f"**/api/v1/cubes/{third}**", last)
+
+
+def test_without_the_stream_the_other_cubes_are_read_soon(page, cubes):
+    held, asked = [], asked_of(page)
+    routed = safe_route(page, "**/api/v1/events?*", held.append)
+    page.reload()
+    wait_rooms(page, selector=".cube-card", state="attached")
+    assert wait_until(page, f"cubeLoaded('{SECOND}')", 6), "read without the stream"
+    assert not page.evaluate("state.eventsOpen") and room_reads(asked, SECOND) == 1
+    for route in held:
+        route.continue_()
+    page.unroute("**/api/v1/events?*", routed)
+    assert wait_until(page, "state.eventsOpen", 20)
+
+
+def test_a_viewers_mode_is_greyed_for_a_cube_not_connected(page, cubes):
+    stub_me(page, VIEWER["capabilities"])
+    page.evaluate("loadMeAndPreferences()")
+    sign = card(page, SECOND).locator(".mode-sign")
+    sign.wait_for()
+    colour = "(e) => getComputedStyle(e).color"
+    assert sign.evaluate(colour) != card(page, FIRST).locator(".mode-sign").evaluate(colour), "greyed"

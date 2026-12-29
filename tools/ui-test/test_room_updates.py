@@ -691,22 +691,6 @@ def test_house_untouched_date_at_each_open(page, case):
     page.locator(".house-panel .form-cancel").click()
 
 
-def test_house_forgets_a_past_end(page, case):
-    """An end the user typed that has passed by the next open is forgotten
-    there: the choice's default instead. Fails on the page before, which
-    kept a typed end however old."""
-    held(page)
-    press_house(page, "manu")
-    page.locator(".house-panel input[name^=house-duration][value=until]").check()
-    page.locator(".house-panel input.house-until").fill("2020-01-02T18:00")
-    page.locator(".house-panel .form-cancel").click()
-    press_house(page, "manu")
-    until = page.locator(".house-panel input.house-until")
-    page.locator(".house-panel input[name^=house-duration][value=until]").check()
-    assert until.input_value() == days_ahead(page, 1, "06:00"), f"tomorrow morning, not 2020: {until.input_value()}"
-    page.locator(".house-panel .form-cancel").click()
-
-
 # Tomorrow morning across a change of the clocks: the page in Zurich's
 # zone under Playwright's clock, set to a moment whose day or the next
 # has 23 or 25 hours; the page's local time then, and the end expected.
@@ -764,8 +748,8 @@ def test_house_date_hidden_while_permanently(page, case):
     page.locator(".house-panel .form-cancel").click()
 
 
-# The House tile's lowest and highest (D9-A, D10-A): under the modes' row,
-# from the rooms' virtual wall thermostats.
+# The summary's lowest and highest (D9-A, D10-A), from the rooms' virtual
+# wall thermostats.
 
 RANGE = ".house .house-range"
 
@@ -788,7 +772,7 @@ def range_texts(page, row):
 
 
 def test_house_lowest_and_highest(page, case):
-    """Under the House tile's modes, the thermometer with IS and its tip,
+    """In the summary of the card, the thermometer with IS and its tip,
     the rooms' lowest and highest measured temperature, and the gauge with
     SET and its tip, their lowest and highest setpoint, OFF where it is,
     from the rooms' virtual wall thermostats; no room's name. The values

@@ -1827,13 +1827,15 @@ def test_a_line_of_every_cubes_log_names_devices_by_its_own_cube(page, cubes):
     now = time.time()
     lines = [{"id": 1, "kind": "structure", "time": iso(now - 20), "cube_serial": TWO_SECOND,
               "summary": {"action": "add", "outcome": "done", "free_slots": 40, "minutes": 1, "flagged": [rf]}},
-             {"id": 2, "kind": "mismatch", "time": iso(now - 10), "cube_serial": TWO_SECOND, "summary": {"finding": "no_config", "device": rf, "list_room": 1}}]
+             {"id": 2, "kind": "mismatch", "time": iso(now - 10), "cube_serial": TWO_SECOND, "summary": {"finding": "no_config", "device": rf, "list_room": 1}},
+             {"id": 3, "kind": "structure", "time": iso(now - 5), "cube_serial": TWO_SECOND,
+              "summary": {"action": "add", "outcome": "done", "free_slots": 40, "minutes": 1, "link_error": [rf]}}]
     show_view(page, "log")
     safe_route(page, every_cubes_log, lambda route: answer_log(route, lines, []))
     try:
-        open_every_cubes_log(page, "cubes=all", "MassimoParts.log.state.lines.some((l) => l.id === 2)")
+        open_every_cubes_log(page, "cubes=all", "MassimoParts.log.state.lines.some((l) => l.id === 3)")
         said = page.locator("#logview .log-line").all_inner_texts()
-        assert len(said) == 2 and all("Second's own" in line for line in said), said
+        assert len(said) == 3 and all("Second's own" in line for line in said), said
     finally:
         page.unroute(every_cubes_log)
         show_view(page, "tiles")

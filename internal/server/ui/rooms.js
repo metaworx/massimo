@@ -672,6 +672,8 @@ async function deleteRoom(room) {
 // question before a deletion among them (ui/src/shared/popup.ts), does not
 // come here.
 function closePanels() {
+  // on another page an Escape closes nothing of Cubes: what was left there stays
+  if (!MassimoParts.pages.isShown("tiles")) return;
   if (MassimoParts.rooms.houseOpen()) MassimoParts.rooms.closeHouse(undefined, true);
   // under "one" a closed card is out of sight and keeps what is open on it
   const cubes = state.cubes.map((c) => c.serial).filter((s) => !loadsOne() || MassimoParts.rooms.cardOpen(s));

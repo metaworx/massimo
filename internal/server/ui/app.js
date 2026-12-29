@@ -1609,19 +1609,17 @@ async function otherZones() {
     if (!MassimoParts.stillSession(n)) return; // signed out: the next user's load asks
     if (serial === state.serial || state.tz[serial] !== undefined) continue;
     const connected = !!(state.cubes.find((c) => c.serial === serial) || {}).connected;
-    // a Cube whose rules could not be given is asked again only once it has connected
-    if (zoneRefused.has(serial)) {
-      if (!connected) zoneRefused.set(serial, true);
-      if (!connected || !zoneRefused.get(serial)) continue;
-      zoneRefused.delete(serial);
-    }
+    // a Cube whose rules could not be given is left alone while it is not connected; a connected one, one whose
+    // read failed among them, is asked at each load
+    if (!connected && zoneRefused.has(serial)) continue;
+    zoneRefused.delete(serial);
     await loadTimeZone(serial);
-    if (MassimoParts.stillSession(n) && state.tz[serial] === undefined) zoneRefused.set(serial, !connected);
+    if (MassimoParts.stillSession(n) && state.tz[serial] === undefined) zoneRefused.add(serial);
   }
 }
 
-// zoneRefused holds the Cubes whose rules could not be given, each with whether it has been seen not connected since.
-const zoneRefused = new Map();
+// zoneRefused holds the Cubes whose rules could not be given, left alone while they are not connected.
+const zoneRefused = new Set();
 
 // timeOf is an API time as a Date, null for none (a zero time).
 function timeOf(iso) {
@@ -1773,6 +1771,9 @@ function takeBackStale() {
   else takeBackState(line);
 }
 
+// STREAM_WAIT_MS is how long the first load waits for the stream before it reads the other Cubes without it.
+const STREAM_WAIT_MS = 2000;
+
 // firstLook is the page's first read of /healthz, which the first load waits for.
 let firstLook = null;
 
@@ -1792,8 +1793,14 @@ async function readShown() {
     // under "one" with the chosen card closed no rooms are read: the cards are drawn all the same
     if (!pageCubes().includes(state.serial)) renderRooms(); // rooms.js
     else if (!(await loadRooms())) return false;
-    // the other cards', one after another; without the stream yet, its opening reads them
+    // the other cards', one after another; without the stream yet, its opening reads them, and where it has not
+    // opened soon they are read without it
     if (state.eventsOpen) readMissing();
+    else {
+      setTimeout(() => {
+        if (!state.eventsOpen && MassimoParts.stillSession(n)) readMissing();
+      }, STREAM_WAIT_MS);
+    }
     MassimoParts.log.loadAlerts(); // the log button's sign
     if (langError) showLanguageError();
     else {

@@ -12,8 +12,8 @@
  * with the last update, Cube settings and, while the Cube is not
  * connected, Search again. Closed, a line per room: flame, measured and set
  * temperature, name. Open: the notice of a Cube not connected, the note of
- * writes pending, the figures of expert mode, the summary with the commands
- * for the whole Cube (HouseSummary), a tile per room and the devices
+ * writes pending, the figures of expert mode, the summary of the Cube
+ * (HouseSummary), a tile per room and the devices
  * without a room. The open part is drawn from the first opening on and
  * stays, so that what is typed, ticked and open on its tiles is kept.
  * Everything a card does goes to its own Cube.
@@ -187,7 +187,7 @@ function Unread({ cube }: { cube: string }) {
     return () => clearTimeout(timer);
   }, [missing]);
   if (failed) return <p class="card-unread">{t("msg.cannotLoad", { error: failed })}</p>;
-  return missing && late ? <p class="card-unread">{t("card.notRead")}</p> : null;
+  return missing && late ? <p class="card-unread muted">{t("card.notRead")}</p> : null;
 }
 
 /** Card is one Cube's card, the Cube as the Cubes' list last gave it. */
