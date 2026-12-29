@@ -297,6 +297,8 @@ def test_cubes_loaded_at_once(page, case):
         assert sel.locator("option[value=auto]").inner_text() == want
         assert sel.get_attribute("aria-describedby") == "cubes-loaded-text"
         assert page.evaluate("state.cubesLoaded") == auto
+        gap = "(row) => Math.round(row.getBoundingClientRect().bottom - row.querySelector('.field-hint').getBoundingClientRect().bottom)"
+        assert page.locator(".cubes-loaded-row").evaluate(gap) == page.locator(".announce-row").evaluate(gap), "the room below the hint of its neighbours"
         for value, key in (("one", "maint.cubesOne"), ("all", "maint.cubesAll")):
             sel.select_option(value)
             said = saved_line(page, page.evaluate(f"t('{key}')"))

@@ -534,6 +534,9 @@ type Server struct {
 	// ring is the lock and the ids of the runtimes' rings, the log of a
 	// Cube without a row in the store (log.go).
 	ring logRing
+	// cubesLoadedUnread notes that page.cubes_loaded could not be read, so
+	// that the log says it once (cubesLoaded).
+	cubesLoadedUnread atomic.Bool
 	// notify runs the notification rules (push_api.go), nil without a
 	// store; vapidMu makes the VAPID key once; webPush delivers what the
 	// rules decide, and pushSlots bound the deliveries under way.

@@ -980,11 +980,12 @@ function afterLogin(read = true) {
       MassimoParts.notify.renew(); // ui/src/notify/
       startPolling(); // app.js: stopped where another user's sign-in forgot the session
       loadHomeAddress().then(keepHandover); // header.js
+      closeEvents(); // app.js: a stream left open is the session's before; the load opens this one's
       refresh().then((fresh) => {
         if (!fresh) return; // answered after the session ended: the next sign-in starts the data again
         store("massimo.serial", state.serial); // as the page's start does, which another user's sign-in may have cut short
         if (said && $("message").classList.contains("hidden")) showMessage(said, false);
-        return connectEvents();
+        return followStream();
       });
     });
 }
@@ -1043,7 +1044,7 @@ async function logout() {
   }
   await loadMeAndPreferences();
   startPolling();
-  refresh().then((fresh) => fresh && connectEvents());
+  refresh().then((fresh) => fresh && followStream());
 }
 
 // --- the user's settings on the server ---------------------------------

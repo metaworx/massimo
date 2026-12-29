@@ -169,7 +169,9 @@ function forget(house: Panel): void {
  */
 export function openHouse(cube: string, mode: string, from: HTMLElement): void {
   const house = houseOf(cube);
-  const kept = house.open && house.changed;
+  // what a panel held that was closed is gone, also while its Send is still under way (closeHouse)
+  if (!house.open) forget(house);
+  const kept = house.changed;
   if (!kept) house.tempTyped = false;
   choose(cube, mode);
   if (!kept) house.result = null;

@@ -1255,14 +1255,14 @@ def test_the_house_panels_ticks_and_send_are_their_cubes(page, case, cubes):
     cubes.holding = True
     card(page).locator(SEND).click()
     cubes.wrote(1)
-    card(page).locator(".house-panel .form-cancel").click()
     cubes.choose_second(held=False, fold=False)
     connect_second(page)
-    press_house(card(page, SECOND), "manu")
+    # the first panel stays, a changed one, and may lie over the second card's head: its control is pressed directly
+    mode = ".mode-menu .choice-manu" if case.width < 900 else ".mode-btn.mode-manu"
+    page.evaluate("(sel) => document.querySelector(sel).click()", f".cube-card[data-cube='{SECOND}'] {mode}")
     assert first_box(page, SECOND).is_checked(), "the second Cube's room of the same number is ticked"
     assert not busy(page, SECOND), "the second Cube's Send is not under way"
     card(page, SECOND).locator(".house-panel .form-cancel").click()
-    press_house(card(page), "manu")
     assert not first_box(page).is_checked(), "the first Cube's room is as unticked"
     assert busy(page, FIRST), "the first Cube's Send is still under way"
     cubes.holding = False

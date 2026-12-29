@@ -4,12 +4,16 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	goruntime "runtime"
+	"strings"
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // page.cubes_loaded's auto (AP HomePage, D18-C): one Cube at a time on an
@@ -103,5 +107,38 @@ func TestCubesLoadedSetting(t *testing.T) {
 	}
 	if code, body := put("secret", "null"); code != http.StatusOK || setting().Set || healthz(r) != auto {
 		t.Errorf("back to the default: %d %s", code, body)
+	}
+}
+
+// TestCubesLoadedUnreadSaidOnce: a setting that cannot be read is asked at
+// every look of every page, and the log says it once, and once that it is
+// read again.
+func TestCubesLoadedUnreadSaidOnce(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	good, bad := storekit.Open(t, ""), storekit.Open(t, "")
+	s := New(Options{Store: good, Logger: slog.New(slog.NewTextHandler(&buf, nil))})
+	if err := bad.Close(); err != nil {
+		t.Fatal(err)
+	}
+	auto := autoCubesLoaded(goruntime.GOARCH, goruntime.NumCPU())
+	ask := func(st *store.Store) {
+		t.Helper()
+		s.opts.Store = st
+		for range 3 {
+			if v := s.cubesLoaded(t.Context()); v != auto {
+				t.Fatalf("cubes loaded: %q", v)
+			}
+		}
+	}
+	for _, c := range []struct {
+		st            *store.Store
+		warns, agains int
+	}{{good, 0, 0}, {bad, 1, 0}, {good, 1, 1}, {bad, 2, 1}} {
+		ask(c.st)
+		out := buf.String()
+		if w, a := strings.Count(out, "not read; it stays automatic"), strings.Count(out, "read again"); w != c.warns || a != c.agains {
+			t.Fatalf("warned %d times, read again %d times, want %d and %d:\n%s", w, a, c.warns, c.agains, out)
+		}
 	}
 }

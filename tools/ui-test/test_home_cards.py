@@ -4,12 +4,13 @@
 test_room_cube.py, whose rooms carry the same numbers: the second never
 connects, so its card shows what the test answers for it, greyed. Every
 write is answered by the test: nothing reaches a Cube."""
+import copy
 import json
 
 import pytest
 
 from conftest import api_call
-from helpers import (CUBES, NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER, choose_cube, choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames, has_focus,
+from helpers import (CUBES, NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER, choose_cube, choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames, has_focus, sign_off,
                      press_house, safe_route, scroll_settled, show_view, stub_me, wait_held, wait_rooms,
                      wait_until)
 
@@ -440,7 +441,7 @@ def test_the_rules_of_a_cube_are_asked_again_once_it_has_connected(page, cubes, 
     assert wait_held(page, asked), "asked as it has connected"
     page.evaluate(again)
     frames(page)
-    assert asked, f"asked once it has connected: {asked}"
+    assert len(asked) == 1, f"once: a connected Cube's failed read is not asked again at every load: {asked}"
 
 
 def test_without_the_stream_a_failed_cube_waits(page, cubes, watch):
@@ -765,8 +766,33 @@ def test_a_failed_read_of_a_connected_cubes_rules_is_asked_again(page, cubes, wa
     routed = safe_route(page, f"**/api/v1/cubes/{SECOND}", answer)
     connect_second(page)
     assert wait_until(page, f"{QUIET} && state.tz['{SECOND}'] === undefined", 10) and asked, "the first read failed"
+    again = "async () => { await loadCubes(); await loadCubes(); await loadCubes(); }"
+    page.evaluate(again)
+    assert len(asked) == 1, f"left alone for a minute: {len(asked)}"
+    # a minute later
+    page.evaluate("() => { const now = Date.now; Date.now = () => now() + 61000; }")
     page.evaluate("loadCubes()")
-    assert wait_until(page, f"state.tz['{SECOND}'] !== undefined", 10), f"asked again: {len(asked)}"
+    assert wait_until(page, f"state.tz['{SECOND}'] !== undefined", 10) and len(asked) == 2, f"asked again: {len(asked)}"
+    page.unroute(f"**/api/v1/cubes/{SECOND}", routed)
+
+
+def test_a_reconnect_asks_for_the_rules_at_once(page, cubes, reads, watch):
+    watch.expected.append((f"/cubes/{SECOND}", 503))
+    asked = []
+
+    def answer(route):
+        asked.append(1)
+        route.fulfill(status=503, content_type="application/json", body='{"error": "no"}')
+
+    routed = safe_route(page, f"**/api/v1/cubes/{SECOND}", answer)
+    reads.cube(SECOND, connected=True)
+    page.evaluate("async () => { await loadCubes(); await loadCubes(); }")
+    assert wait_until(page, QUIET, 10) and len(asked) == 1, asked
+    reads.cube(SECOND, connected=False)
+    page.evaluate("async () => { await loadCubes(); }")
+    reads.cube(SECOND, connected=True)
+    page.evaluate("async () => { await loadCubes(); await loadCubes(); }")
+    assert wait_until(page, QUIET, 10) and len(asked) == 2, f"at once as it connects again, then left alone: {asked}"
     page.unroute(f"**/api/v1/cubes/{SECOND}", routed)
 
 
@@ -821,3 +847,234 @@ def test_a_viewers_mode_is_greyed_for_a_cube_not_connected(page, cubes):
     sign.wait_for()
     colour = "(e) => getComputedStyle(e).color"
     assert sign.evaluate(colour) != card(page, FIRST).locator(".mode-sign").evaluate(colour), "greyed"
+
+
+NEW_ROOM = 77
+
+
+def add_room(cubes):
+    """A room added to the first Cube, a copy of its first one."""
+    new = copy.deepcopy(cubes.first[0])
+    new.update(id=NEW_ROOM, name="New room")
+    cubes.first.append(new)
+
+
+def held_ticket(page, path):
+    """The stream's tickets of the path held back: the routes, and what lets them go."""
+    held = []
+    routed = safe_route(page, f"**/api/v1/{path}/ticket", held.append)
+
+    def release():
+        for route in held:
+            route.continue_()
+        page.unroute(f"**/api/v1/{path}/ticket", routed)
+
+    return held, release
+
+
+def shows_the_new_room_and_holiday_reaches_it(page, cubes):
+    assert wait_until(page, f"roomsOfCube('{FIRST}').some((r) => r.id === {NEW_ROOM})", 5), "added before the stream opened: read as it opens"
+    open_card(page, FIRST)
+    assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{FIRST}\"] .room[data-id=\"{NEW_ROOM}\"]')", 5)
+    press_house(card(page, FIRST), "holiday")
+    panel(page, FIRST).locator("button[type=submit]").click()
+    path = f"cubes/{FIRST}/rooms/{NEW_ROOM}/setpoint"
+    for _ in range(100):
+        if path in [w[1] for w in cubes.writes]:
+            break
+        frames(page)
+    assert path in [w[1] for w in cubes.writes], "the whole Cube"
+
+
+def test_one_cube_what_changes_before_the_stream_is_not_lost(page, one):
+    switch_to(page, SECOND)
+    held, release = held_ticket(page, f"cubes/{FIRST}/events")
+    fold(page, FIRST).click()
+    assert wait_until(page, f"cubeLoaded('{FIRST}') && !state.data['{FIRST}'].old && {QUIET}", 10), "read without the stream"
+    assert held
+    add_room(one)
+    release()
+    shows_the_new_room_and_holiday_reaches_it(page, one)
+
+
+def test_what_changes_before_the_stream_is_not_lost(page, cubes):
+    held, release = held_ticket(page, "events")
+    page.reload()
+    wait_rooms(page, selector=".cube-card", state="attached")
+    assert wait_until(page, f"cubeLoaded('{FIRST}') && {QUIET}", 10), "read without the stream"
+    assert held
+    add_room(cubes)
+    release()
+    shows_the_new_room_and_holiday_reaches_it(page, cubes)
+
+
+@pytest.mark.parametrize("view", ["log", "cube"])
+def test_one_cube_what_changes_while_the_card_is_closed_is_read(page, one, view):
+    page.reload()  # every card closed: nothing of the Cube's rooms read yet
+    wait_rooms(page, selector=".cube-card", state="attached")
+    assert wait_until(page, f"state.eventsOpen && {QUIET}", 20)
+    assert not page.evaluate(f"cubeLoaded('{FIRST}')")
+    show_view(page, view)
+    assert wait_until(page, f"cubeFresh('{FIRST}')", 4), "read as the page that shows it is, before any poll"
+    show_view(page, "tiles")
+    switch_to(page, FIRST)
+    fold(page, FIRST).click()
+    one.first[0]["name"] = "Renamed"
+    one.event("metadata", {"kind": "metadata", "cube_serial": FIRST})
+    frames(page)
+    show_view(page, view)
+    assert wait_until(page, f"roomsOfCube('{FIRST}')[0].name === 'Renamed'", 10), "read as the page that names it is shown"
+    show_view(page, "tiles")
+
+
+def test_the_setting_and_back_while_a_ticket_is_out(page, cubes):
+    held, release = held_ticket(page, "cubes/*/events")
+    asked = asked_of(page)
+    page.evaluate("takeCubesLoaded('one')")
+    assert wait_held(page, held), "the one Cube's ticket"
+    page.evaluate("takeCubesLoaded('all')")
+    release()
+    assert wait_until(page, "state.eventsOpen && state.eventsCube === null", 5), "every Cube's stream, not the one asked for before"
+    assert streams(asked) == [""], streams(asked)
+
+
+def test_one_cube_the_chosen_cube_goes(page, one, reads):
+    switch_to(page, FIRST)
+    reads.change("**/api/v1/cubes", lambda listed: [c for c in listed if c["serial"] != FIRST])
+    now = page.evaluate(f"async () => {{ await loadCubes(); await loadRooms('{SECOND}'); return [state.serial, state.eventsCube, cubeFresh('{SECOND}')]; }}")
+    assert now == [SECOND, FIRST, False], "the stream is another Cube's: nothing counts as current"
+    page.evaluate("async () => { await poll(); }")
+    assert wait_until(page, f"state.eventsOpen && state.eventsCube === '{SECOND}'", 10), "the poll moves the stream"
+
+
+def test_one_cube_a_ticket_of_a_cube_no_longer_chosen_is_dropped(page, one, reads):
+    switch_to(page, SECOND)
+    held, release = held_ticket(page, f"cubes/{FIRST}/events")
+    fold(page, FIRST).click()
+    assert wait_held(page, held)
+    reads.change("**/api/v1/cubes", lambda listed: [c for c in listed if c["serial"] != FIRST])
+    page.evaluate("async () => { await loadCubes(); }")
+    asked = asked_of(page)
+    release()
+    assert wait_until(page, f"state.eventsOpen && state.eventsCube === '{SECOND}'", 10)
+    assert FIRST not in streams(asked), streams(asked)
+
+
+def test_one_cube_the_stream_names_its_events_cube(page, one):
+    switch_to(page, FIRST)
+    room = one.first[0]
+    rt = next(d for d in room["devices"] if "thermostat" in d["type"] and d.get("state") and not d.get("virtual"))
+    was = rt["state"]["setpoint"]
+    rt["state"]["setpoint"] = 29.5
+    page.evaluate(f"loadRooms('{FIRST}')")
+    setpoint = f"roomsOfCube('{FIRST}')[0].devices.find((d) => d.rf_address === '{rt['rf_address']}').state.setpoint"
+    assert page.evaluate(setpoint) == 29.5
+    one.holding_first = True  # the read at the stream's opening: the burst alone can put it right
+    page.evaluate("() => { eventsLast = null; connectEvents(); }")
+    assert wait_until(page, f"{setpoint} !== 29.5", 10), f"the server's burst, of this Cube: {was}"
+    assert wait_held(page, one.first_held)
+    rt["state"]["setpoint"] = was
+    one.release_first()
+
+
+def test_one_cube_all_again_shows_nothing_old(page, one):
+    switch_to(page, FIRST)
+    switch_to(page, SECOND)
+    api_call("PUT", "api/v1/settings", {ONE_SETTING: None})
+    one.holding_first = True
+    page.evaluate("checkVersion()")
+    assert wait_held(page, one.first_held), "the Cube not followed until now is read"
+    assert card(page, FIRST).locator(".cube-lines").count() == 0, "nothing of before shown as current"
+    one.release_first()
+    assert wait_until(page, f"cubeFresh('{FIRST}')", 10)
+    assert card(page, FIRST).locator(".cube-lines").count() == 1
+
+
+def test_the_setting_on_cube_settings_keeps_the_cube(page, cubes):
+    choose_cube(page, FIRST)
+    fold(page, FIRST).click()  # chosen, its card closed: the other's is the open one
+    open_card(page, SECOND)
+    assert not is_open(page, FIRST) and page.evaluate("state.serial") == FIRST
+    show_view(page, "cube")
+    try:
+        api_call("PUT", "api/v1/settings", {ONE_SETTING: "one"})
+        page.evaluate("checkVersion()")
+        assert wait_until(page, "state.cubesLoaded === 'one'", 10)
+        assert page.evaluate("state.serial") == FIRST, "the Cube whose settings are shown"
+        show_view(page, "tiles")
+        assert not is_open(page, SECOND), "the other card closed"
+    finally:
+        api_call("PUT", "api/v1/settings", {ONE_SETTING: None})
+
+
+def test_a_room_unticked_before_cancel_is_ticked_again_while_it_sends(page, cubes):
+    room = held_send(page, cubes)
+    panel(page, FIRST).locator(".form-cancel").click()
+    press_house(card(page, FIRST), "manu")
+    assert panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked(), "no room left out of the next command"
+    cubes.holding = False
+    for _ in range(20):
+        while cubes.held:
+            cubes.release()
+        frames(page)
+    assert wait_until(page, "!!document.querySelector('.house-panel .tile-result.ok')", 10), "the send under way ends"
+    assert panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked()
+    assert f"cubes/{FIRST}/rooms/{room}/setpoint" not in [w[1] for w in cubes.writes], "sent as it was asked"
+
+
+def test_a_sign_out_while_it_sends_leaves_no_ticks_to_the_next(page, cubes, watch):
+    watch.expected.append(("/api/v1/me", 401))
+    room = held_send(page, cubes)
+    sign_off(page, "sign-out")
+    cubes.holding = False
+    wait_rooms(page, selector=".cube-card", state="attached")
+    open_card(page, FIRST)
+    press_house(card(page, FIRST), "manu")
+    assert panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked(), "the next user's panel starts anew"
+    while cubes.held:
+        cubes.release()
+    frames(page)
+
+
+def test_sent_while_on_another_page_holds_nothing_back(page, cubes):
+    held_send(page, cubes)
+    show_view(page, "log")
+    assert page.evaluate("MassimoParts.rooms.houseOpen()"), "a send under way counts"
+    cubes.holding = False
+    for _ in range(20):
+        while cubes.held:
+            cubes.release()
+        frames(page)
+    assert wait_until(page, f"!MassimoParts.rooms.houseOpen() && !somethingOpen() && {QUIET}", 10), "the page may load a new version"
+    show_view(page, "tiles")
+
+
+def test_one_cube_a_second_cube_added_leaves_the_card_open(page, one, reads):
+    reads.change("**/api/v1/cubes", without_second)
+    page.reload()
+    wait_rooms(page)
+    assert is_open(page, FIRST), "the one card starts open"
+    reads.clear("**/api/v1/cubes")
+    page.evaluate("loadCubes()")
+    card(page, SECOND).wait_for()
+    frames(page)
+    assert is_open(page, FIRST) and not is_open(page, SECOND)
+
+
+def test_a_late_healthz_does_not_hold_the_page_back(page, cubes):
+    held = []
+    api_call("PUT", "api/v1/settings", {ONE_SETTING: "one"})
+    try:
+        page.evaluate("() => { localStorage.removeItem('massimo.cards'); localStorage.setItem('massimo.card.one', 'open'); }")
+        routed = safe_route(page, "**/healthz", held.append)
+        page.reload()
+        wait_rooms(page, selector=".cube-card", state="attached")
+        assert wait_until(page, f"cubeLoaded('{SECOND}')", 8), "loaded as all"
+        assert held
+        for route in held:
+            route.continue_()
+        page.unroute("**/healthz", routed)
+        assert wait_until(page, f"state.cubesLoaded === 'one' && state.eventsCube === '{FIRST}' && {QUIET}", 20), "moved over"
+        assert is_open(page, FIRST), "the one card as the browser keeps it"
+    finally:
+        api_call("PUT", "api/v1/settings", {ONE_SETTING: None})

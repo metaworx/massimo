@@ -1706,8 +1706,10 @@ so that what is typed, ticked or open is kept.
 While a card's rooms are missing for more than 2 s, or their last read failed,
 a line on the card, open or closed, says so, muted while they are only missing,
 in the error colour with the error of a failed read.
-Where the event stream has not opened 2 s after the page's load,
-the other Cubes' rooms are read without it.
+The page opens the event stream before it reads the rooms,
+so that what changes after a read is told;
+where the stream has not opened within 2 s, it reads them without it,
+and again once the stream opens.
 Where a card goes with the focus in it (its Cube no longer served),
 the focus goes to the next card's name, else to the page's title.
 
@@ -1735,8 +1737,11 @@ it empties nothing on any card.
 The setting `page.cubes_loaded` says how many Cubes a page loads at once
 (System settings → Maintenance; `GET /healthz` `cubes_loaded`,
 read at the page's start and at each poll; missing, as `all`).
+The page's start waits 2 s for that answer at most,
+loads as `all` without it, and moves over as it comes.
 Under `one` the page shows every card all the same, one open at a time:
 opening one closes the other,
+a single card starts open and stays so as a Cube is added,
 and only the open card's rooms are read and only its Cube is followed.
 A closed card shows the name, the signs, **⋯** and, for a Cube not connected,
 that it is and when it was last read, as `GET /api/v1/cubes` says, at each poll;
@@ -1752,6 +1757,8 @@ With every card closed the stream of the Cube seen last stays,
 for the server's events and the notifications.
 A change of the setting is taken while the page is open, with no reload:
 to `one`, the chosen Cube's card stays open, else the first open one's.
+On a page other than Cubes the chosen Cube stays the chosen one,
+since what is shown is its own, and another Cube's open card closes.
 
 **A write goes to the Cube of the card it was made on**,
 whichever Cube the header has chosen by then:
@@ -2397,6 +2404,8 @@ The menus of the cards' heads open above it.
 Whatever closes it forgets what was chosen in it,
 the temperature, the duration, the end and the rooms ticked alike,
 one closed while it sends as soon as the send has ended.
+Opened again before that, it starts anew all the same,
+and the send under way goes on with what it was started with.
 The focus goes back to the control that opened it,
 to the one in its place where the window has crossed 900 px meanwhile,
 else to the card's name.
@@ -6250,7 +6259,7 @@ each of them (the table is of the web page's; `conn`'s are in `connect/`):
 | Field | Written by | A part reads it as |
 |---|---|---|
 | `state.cubes`, `state.found` | `loadCubes`, `addFound` (home.js, the stream's `cube_found`), `clearCubeData` | a signal: the header, the Cubes, Cube backups' folds, the log's choices, the cards |
-| `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `selectCube`; `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known; `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
+| `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `selectCube`; `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known, the chosen Cube's asked at each load until it has them, another card's connected Cube whose read failed asked again a minute later at the earliest and at once as it reconnects (`readZone`); `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
 | `state.data`, a record per Cube | `loadRooms` (`setCubeData`), `loadCubes` (a Cube gone), `clearCubeData`; a record's `rooms`, a room's `devices`, `vwt`, `ready`, `stale` and `unlisted` also by `updateDevice` (rooms.js) | the map a signal, and each record's `rooms`, `unlisted` and `loaded` their own; each room a `live` item, so that a state event draws its tile alone; a part reads it by `roomsOfCube` and its neighbours; a reader across all rooms (a card's panel, a room's copy, the log's names, `rfLabel`) reads the devices `untracked` and follows the list; a card's lowest and highest read each room's `vwt`, in a part of their own |
 | `state.settings` | `loadSettings` (at the start and at every applying of the settings), `setSetting` | a `live` object, a signal per setting |
 | `state.device` | `loadSettings` (as this browser keeps them), `storeDeviceOverrides` | the settings kept for this device alone, a signal |
@@ -6428,6 +6437,8 @@ opened anew where another Cube is chosen;
 `cubeFresh` holds only for the Cube followed,
 and what was held of a Cube not followed is marked old (`state.data[sn].old`)
 and drawn by no card until read anew.
+An event of the Cube followed, its card closed, marks what is held of it as behind,
+which the log, Cube settings and the card read where they show it.
 A part that needs the rooms of another Cube reads them on demand
 with `loadRooms(serial)`, which keeps them in `state.data`
 without following that Cube, so they are not current after the answer.
@@ -6436,10 +6447,17 @@ under its serial (`state.data`; `roomsOfCube`, `unlistedOfCube`, `cubeLoaded`,
 `roomOfCube`), and shows each Cube's in its card.
 A read of a Cube's rooms keeps the events of that Cube that come meanwhile
 (`duringRead`) and applies them to the answer.
-It reads the chosen Cube's at its load, first and alone,
-and the other Cubes' (`pageCubes`) once the stream opens,
-all of them again at a stream that resumes nothing,
-and a Cube the stream's cursor lacks, as one added, at its `resync`.
+A load opens the stream where none serves the Cube chosen (`openStream`)
+and waits for it, 2 s at most (`STREAM_WAIT_MS`), or until it fails,
+then reads the chosen Cube's rooms, first and alone,
+and the other Cubes' (`pageCubes`) in turn.
+A stream that resumes nothing says nothing of what changed before it,
+so as it opens every Cube read by then is read again,
+the chosen one among them, but where a load waits for that opening to read it.
+A Cube the stream's cursor lacks, as one added, is read at its `resync`.
+A ticket asked for one stream opens no other:
+where another is due once it comes, it is dropped,
+and the poll moves a stream that follows another than the page does.
 The other Cubes are read in turn (`readCubes`), one after another,
 each after a read of the chosen Cube under way;
 a Cube a person chooses does not wait for the others,

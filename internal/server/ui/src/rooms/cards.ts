@@ -13,6 +13,7 @@
  */
 
 import { signal } from "@preact/signals";
+import { isShown } from "../shared/pages";
 
 /** KEY is where the browser keeps the cards the user opened or closed. */
 const KEY = "massimo.cards";
@@ -42,6 +43,9 @@ const ONE = "massimo.card.one";
 /** Whether the chosen Cube's card is open under "one", undefined while the user has not said. */
 const one = signal<boolean | undefined>(({ open: true, closed: false } as Record<string, boolean>)[readStored(ONE) || ""]);
 
+/** How the one card started, decided once as for the cards (started). */
+let startedOne: boolean | undefined;
+
 function setOne(open: boolean): void {
   one.value = open;
   store(ONE, open ? "open" : "closed");
@@ -49,7 +53,12 @@ function setOne(open: boolean): void {
 
 /** cardOpen says whether the Cube's card is open. */
 export function cardOpen(serial: string): boolean {
-  if (state.cubesLoaded === "one") return serial === state.serial && (one.value ?? state.cubes.length === 1);
+  if (state.cubesLoaded === "one") {
+    if (serial !== state.serial) return false;
+    if (one.value !== undefined) return one.value;
+    if (startedOne === undefined && state.cubes.length) startedOne = state.cubes.length === 1;
+    return startedOne === true;
+  }
   const user = chosen.value[serial];
   if (typeof user === "boolean") return user;
   let first = started.get(serial);
@@ -79,16 +88,21 @@ export function setCardOpen(serial: string, open: boolean): void {
 /**
  * loads takes a changed page.cubes_loaded (app.js takeCubesLoaded): under
  * "one" the open card stays open, the chosen Cube's before another, whose
- * Cube is then chosen, and every other closes; under "all" again the cards
- * are as the browser keeps them, the one that was open among them.
+ * Cube is then chosen, and every other closes. Away from the page Cubes the
+ * chosen Cube stays chosen, since what is shown is its own. Under "all"
+ * again the cards are as the browser keeps them, the one that was open
+ * among them. late says that this is the first answer, come after the page
+ * loaded: with no card open, what the browser keeps for the one card stands.
  */
-export function loads(value: "all" | "one"): void {
+export function loads(value: "all" | "one", late?: boolean): void {
   const open = state.cubes.filter((c) => cardOpen(c.serial)).map((c) => c.serial);
   state.cubesLoaded = value;
   if (!state.cubes.length) return;
-  const kept = state.serial && open.includes(state.serial) ? state.serial : open[0];
+  const stays = state.serial && (open.includes(state.serial) || !isShown("tiles"));
+  const kept = stays ? state.serial : open[0];
   if (value === "one") {
-    setOne(!!kept);
+    const isOpen = !!kept && open.includes(kept);
+    if (isOpen || !late) setOne(isOpen);
     if (kept && kept !== state.serial) selectCube(kept);
-  } else if (kept) setCardOpen(kept, true);
+  } else if (kept && open.includes(kept)) setCardOpen(kept, true);
 }

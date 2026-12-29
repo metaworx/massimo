@@ -2910,7 +2910,7 @@ massimo-week-program { display: contents; }
 .settings .announce-row .field, .settings .cubes-loaded-row .field, .settings .interval-row .field, .settings .limit-row .field { margin-bottom: 0; } /* the result line's room below is the gap */
 /* a row's result line keeps one line while it is empty (useSetRow), so that no row below moves at a save, while it runs, or at its fade, 4px
    above it setting it apart from the hint; 1.45em where lh is unknown, the body's line height */
-.announce-row .cubes-msg, .interval-row .cubes-msg, .limit-row .cubes-msg { padding-top: 4px; min-height: calc(1.45em + 4px); min-height: calc(1lh + 4px); }
+.announce-row .cubes-msg, .cubes-loaded-row .cubes-msg, .interval-row .cubes-msg, .limit-row .cubes-msg { padding-top: 4px; min-height: calc(1.45em + 4px); min-height: calc(1lh + 4px); }
 .login-providers { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .login-provider-buttons { display: flex; flex-direction: column; gap: 8px; }
 .login-providers button { width: 100%; }

@@ -195,14 +195,20 @@ func autoCubesLoaded(arch string, cores int) string {
 
 // cubesLoaded is the value of page.cubes_loaded in effect, all or one; a
 // setting that cannot be read counts as auto, as does a value this
-// version does not know. A request that went away is no failure of the
-// store's and goes to no log.
+// version does not know. Every page asks at each look, so the log says a
+// read that fails, and that it works again, once each. A request that went
+// away is no failure of the store's and goes to no log.
 func (s *Server) cubesLoaded(ctx context.Context) string {
 	var v string
 	if st := s.opts.Store; st != nil {
 		var err error
-		if v, err = st.SettingString(ctx, store.CubesLoadedKey); err != nil && ctx.Err() == nil {
+		v, err = st.SettingString(ctx, store.CubesLoadedKey)
+		switch {
+		case ctx.Err() != nil:
+		case err != nil && s.cubesLoadedUnread.CompareAndSwap(false, true):
 			s.log.Warn("the setting of the Cubes loaded at once not read; it stays automatic", "error", err)
+		case err == nil && s.cubesLoadedUnread.CompareAndSwap(true, false):
+			s.log.Info("the setting of the Cubes loaded at once read again")
 		}
 	}
 	if v == store.CubesLoadedAll || v == store.CubesLoadedOne {
