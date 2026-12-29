@@ -672,12 +672,12 @@ whatever the role holds; an unscoped principal meets none of it.
 
 | Mode | Routes | A scoped principal gets |
 |------|--------|-------------------------|
-| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (17) | no principal is read; the route as for anyone |
+| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request, the mailed links, the password reset, the maintenance entry (24) | no principal is read; the route as for anyone |
 | `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (24 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (21, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
-| `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes, `POST /api/v1/invitations` (30) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker"); but the three key routes on its own name answer as their twins, with or without `guests` ("Your own profile") |
+| `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes, `POST /api/v1/invitations` (31) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker"); but the three key routes on its own name answer as their twins, with or without `guests` ("Your own profile") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
 | `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (5) | what its scope leaves of the answer ("The filtered routes") |
-| `unscoped` | every other route (175): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
+| `unscoped` | every other route (185): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
 
 The `404` of the mode is the mux's own answer for a path no route serves,
 the same status, headers and body, but for one header:
