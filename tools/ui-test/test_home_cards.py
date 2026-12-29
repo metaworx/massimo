@@ -699,7 +699,7 @@ def test_all_sent_a_click_outside_closes_again(page, cubes):
     press_house(card(page, FIRST), "manu")
     panel(page, FIRST).locator("input[type=number]").fill("23.5")
     panel(page, FIRST).locator("button[type=submit]").click()
-    assert wait_until(page, "!!document.querySelector('.house-panel .tile-result.ok')", 10), "all sent"
+    assert wait_until(page, "!!document.querySelector('.house-panel .tile-result.ok .result-x')", 10), "all sent"
     page.locator("#rooms-title").click()
     assert panel(page, FIRST).is_hidden()
 
@@ -712,7 +712,7 @@ def test_a_change_made_while_it_sends_is_not_sent(page, cubes):
         while cubes.held:
             cubes.release()
         frames(page)
-    assert wait_until(page, "!!document.querySelector('.house-panel .tile-result.ok')", 10), "all sent"
+    assert wait_until(page, "!!document.querySelector('.house-panel .tile-result.ok .result-x')", 10), "all sent"
     page.locator("#rooms-title").click()
     assert panel(page, FIRST).is_visible(), "what was changed meanwhile keeps the panel"
     panel(page, FIRST).locator(".form-cancel").click()
@@ -1017,7 +1017,7 @@ def test_a_room_unticked_before_cancel_is_ticked_again_while_it_sends(page, cube
         while cubes.held:
             cubes.release()
         frames(page)
-    assert wait_until(page, "!!document.querySelector('.house-panel .tile-result.ok')", 10), "the send under way ends"
+    assert wait_until(page, "!!document.querySelector('.house-panel .tile-result.ok .result-x')", 10), "the send under way ends"
     assert panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked()
     assert f"cubes/{FIRST}/rooms/{room}/setpoint" not in [w[1] for w in cubes.writes], "sent as it was asked"
 
