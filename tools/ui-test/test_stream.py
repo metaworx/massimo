@@ -63,15 +63,13 @@ def let_go(page, route):
 
 def test_a_ticket_across_a_cube_switch(page, watch, after_pages):
     """The stream's ticket asked for one Cube and answered once another is
-    shown: the page drops it, opens no stream with it, and asks for the
-    shown Cube's, whose stream it opens with its own (AP SteadyTests v1.2,
-    Block 20). The switch closes the streams first (selectCube, AP
-    Apartments v1.4, Block 7c), so the connect that asked the first ticket
-    is dropped at once; its ticket is held across the switch, and the
-    second Cube's rooms after it, so that the switch's own reconnect, which
-    waits for them (selectCube), comes last. Fails on a page that opened
-    the shown Cube's stream with the other Cube's ticket, a 401 in the
-    console."""
+    shown: the page drops it and asks for the shown Cube's, whose stream
+    it opens with it (AP SteadyTests v1.2, Block 20). The first ticket is
+    held across the switch, and the second Cube's rooms until the shown
+    Cube's stream is open, so that the switch's own reconnect, which
+    waits for them (selectCube), comes after. Fails on the page before,
+    which opened the shown Cube's stream with the other Cube's ticket,
+    a 401 in the console."""
     tickets, rooms = [], []
 
     def ticket(route):
@@ -95,9 +93,7 @@ def test_a_ticket_across_a_cube_switch(page, watch, after_pages):
         page.evaluate("(s) => { selectCube(s); }", SECOND)
         assert wait_held(page, rooms), "the second Cube shown, its rooms asked for and held"
         since = len(watch.streams)
-        let_go(page, tickets[0])  # the first Cube's ticket arrives after the switch: no stream opens with it
-        for route in rooms:
-            route.fallback()  # the switch's reads go on, and its reconnect asks the ticket of the Cube shown
+        let_go(page, tickets[0])
         assert wait_held(page, tickets, n=2), f"a ticket asked for again, the streams opened: {watch.streams[since:]}"
         assert SECOND in tickets[1].request.url, f"for the Cube shown: {tickets[1].request.url}"
         own = let_go(page, tickets[1])
