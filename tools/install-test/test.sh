@@ -5,8 +5,9 @@
 # packaging/deb/systemd-test.sh runs its cases. The blocks are read from
 # the pages, so a failure names the page and the line.
 #
-# A scenario's downloads and apt run with the network; before the first
-# line that runs massimo the container is taken off it, so that no server
+# A block's first lines that are downloads or preparations (blocks.py,
+# ONLINE) run with the network; before anything else the container is taken
+# off it, and the script stops where massimo runs by then, so that no server
 # of the test reaches a LAN, a Cube or GitHub.
 #
 # Needs Docker, python3, curl and the network. Not run by CI.
@@ -61,29 +62,6 @@ STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
 DOCKERFILE
 
-# prelude is what every part starts with: a failure names the page and line.
-cat >"$work/prelude.sh" <<'EOF'
-set -euo pipefail
-export DEBIAN_FRONTEND=noninteractive
-export APT_CONFIG=/apt.conf
-at=
-trap 'rc=$?; echo "FAIL $at: \"$BASH_COMMAND\" ended with $rc against the release '"$RELEASE"': correct the block on that line, or the release it describes" >&2; exit $rc' ERR
-wait_for() {
-	for _ in $(seq 1 60); do
-		if eval "$1" 2>/dev/null; then return 0; fi
-		sleep 0.5
-	done
-	echo "not reached: $1" >&2
-	return 1
-}
-# typed <command>: the command at a terminal, its password typed twice.
-typed() {
-	{ sleep 1; echo quiet-harbour-17; sleep 1; echo quiet-harbour-17; } |
-		script -q -e -c "$1" /dev/null >/dev/null
-}
-cd /root
-EOF
-
 failed=()
 for s in "${scenarios[@]}"; do
 	name="massimo-install-$s-$$"
@@ -110,6 +88,10 @@ for s in "${scenarios[@]}"; do
 	docker exec "$name" sh -c 'echo "APT::Get::Assume-Yes \"true\";" >/apt.conf; cp /test/want-version /want-version; apt-get -qq update'
 	ok=1
 	docker exec -e RELEASE="$RELEASE" "$name" bash -c "cat /test/prelude.sh /test/$s.online.sh | bash" || ok=
+	if ! docker exec "$name" bash /test/guard.sh; then
+		echo "install-test: stopped at $s: massimo ran with the network on" >&2
+		exit 1
+	fi
 	docker network disconnect bridge "$name"
 	if [ -n "$ok" ]; then
 		docker exec -e RELEASE="$RELEASE" "$name" bash -c "cat /test/prelude.sh /test/$s.offline.sh | bash" || ok=
