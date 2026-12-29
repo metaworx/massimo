@@ -616,13 +616,13 @@ func TestUnitCapAndDelete(t *testing.T) {
 	if err := put("boiler"); err != nil {
 		t.Errorf("a put of a key it has: %v", err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID+1, "boiler", 0); err == nil {
+	if _, err := s.DeleteUnit(ctx, i.ID+1, "boiler", 0, nil); err == nil {
 		t.Error("another integration removed the unit")
 	}
-	if id, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID); err != nil || id != u.UUID {
+	if id, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID, nil); err != nil || id != u.UUID {
 		t.Fatalf("delete: %s %v", id, err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID); !errors.Is(err, ErrNoUnit) {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID, nil); !errors.Is(err, ErrNoUnit) {
 		t.Errorf("a second delete: %v", err)
 	}
 	if err := put("new"); err != nil {
@@ -636,7 +636,7 @@ func TestDeletedUnitIDNotReused(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, i, u := unitBox(t)
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0); err != nil {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	next, _, err := s.PutUnit(ctx, i.ID, "other", []byte(boilerDescription), i.UserID)
@@ -667,7 +667,7 @@ func TestDeletedUnitKeptWhileNamed(t *testing.T) {
 		s.nowText(), u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID); err != nil {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID, nil); err != nil {
 		t.Fatal(err)
 	}
 	old, ok, err := s.HistoryUnit(ctx, u.ID)
@@ -682,7 +682,7 @@ func TestDeletedUnitKeptWhileNamed(t *testing.T) {
 		t.Fatalf("the key again: %+v %v", again, err)
 	}
 	for range 3 { // nothing names these: no row stays
-		if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0); err != nil {
+		if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), 0); err != nil {
@@ -723,7 +723,7 @@ func TestRestoreAndRemovalWithADeletedUnit(t *testing.T) {
 		s.nowText(), u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID); err != nil {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID, nil); err != nil {
 		t.Fatal(err)
 	}
 	other := open(t, t.TempDir())
@@ -773,7 +773,7 @@ func TestHistoryUnitBadRowAndPruneInAWrite(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `UPDATE commands SET unit_id = ?, finished_at = '2020-01-01T00:00:00Z' WHERE id = ?`, u.ID, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0); err != nil {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	if n := rows(t, s, "units"); n != 1 {
@@ -830,5 +830,121 @@ func TestPatchUnitStateReportsTheMode(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %+v %v, want %+v", c.name, got, err, c.want)
 		}
+	}
+}
+
+// A delete writes its line in its own transaction, so that the line names
+// the unit and keeps a row nothing else named; a line that fails undoes the
+// delete.
+func TestDeleteUnitWritesItsLine(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, u := unitBox(t)
+	failed := errors.New("no line")
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0, func(Unit) (Event, error) { return Event{}, failed }); !errors.Is(err, failed) {
+		t.Fatalf("a failing line: %v", err)
+	}
+	if len(shown(t, s)) != 1 || rows(t, s, "log") != 0 {
+		t.Fatal("the delete was not undone")
+	}
+	ref := &LogRef{}
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0, func(gone Unit) (Event, error) {
+		if gone.ID != u.ID || gone.UUID != u.UUID || !gone.Deleted || gone.Description.Labels["de"] != "Pelletsheizung" {
+			t.Errorf("the line's unit: %+v", gone)
+		}
+		return Event{Kind: "change", Data: json.RawMessage(`{}`), Visibility: VisibilityAudit, Ref: ref}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.Events(ctx, EventQuery{Audit: true})
+	if err != nil || len(page) != 1 || page[0].UnitID != u.ID || page[0].ID != ref.ID() {
+		t.Fatalf("the line: %+v %d %v", page, ref.ID(), err)
+	}
+	if _, ok, err := s.HistoryUnit(ctx, u.ID); err != nil || !ok {
+		t.Errorf("the unit the line names: %v %v", ok, err)
+	}
+}
+
+// At most units.MaxDeletedUnits deleted units of an integration are kept for
+// their log lines alone, the oldest deleted going first, with the unit of
+// their lines; one that a command or an open warning names stays beside the
+// bound (D33-A).
+func TestDeletedUnitsAreBounded(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	i := integrationOnly(t, s)
+	var made []Unit
+	gone := func(key string, level int, command bool) Unit {
+		t.Helper()
+		u, _, err := s.PutUnit(ctx, i.ID, key, []byte(boilerDescription), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if command {
+			if _, err := s.AddCommand(ctx, Command{UnitID: u.ID, Action: "unit.set"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.DeleteUnit(ctx, i.ID, key, 0, func(Unit) (Event, error) {
+			return Event{Kind: "unit_line", Level: level, Data: json.RawMessage(`{}`), Visibility: VisibilityAudit}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	commanded := gone("commanded", LevelInfo, true)
+	alerted := gone("alerted", LevelWarn, false)
+	settled := gone("settled", LevelWarn, false)
+	if _, err := s.db.ExecContext(ctx, `UPDATE log SET settled_by_id = id WHERE unit_id = ?`, settled.ID); err != nil {
+		t.Fatal(err)
+	}
+	for n := range units.MaxDeletedUnits {
+		made = append(made, gone(fmt.Sprintf("u%d", n), LevelInfo, false))
+	}
+	// 33 of the plain ones: the settled one, the oldest, has gone
+	kept := func(u Unit) bool {
+		t.Helper()
+		_, ok, err := s.HistoryUnit(ctx, u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if kept(settled) || !kept(commanded) || !kept(alerted) || !kept(made[0]) || rows(t, s, "units") != units.MaxDeletedUnits+2 {
+		t.Fatalf("settled %v, commanded %v, alerted %v, the first of the rest %v, %d rows", kept(settled), kept(commanded), kept(alerted), kept(made[0]), rows(t, s, "units"))
+	}
+	if n := rows(t, s, "log WHERE unit_id IS NULL"); n != 1 {
+		t.Errorf("%d lines without a unit, want the pruned one's", n)
+	}
+	last := gone("last", LevelInfo, false)
+	if kept(made[0]) || !kept(made[1]) || !kept(last) {
+		t.Error("the oldest did not go first")
+	}
+	// the other integration's own bound
+	all, err := s.HistoryUnits(ctx, i.ID)
+	if err != nil || len(all) != units.MaxDeletedUnits+2 {
+		t.Fatalf("history units: %d %v", len(all), err)
+	}
+	for _, u := range all {
+		if !u.Deleted || u.UUID == "" || u.IntegrationID != i.ID || len(u.Description.Fields) != 0 {
+			t.Fatalf("a history unit: %+v", u)
+		}
+	}
+	if none, err := s.HistoryUnits(ctx, i.ID+1); err != nil || len(none) != 0 {
+		t.Errorf("another integration's: %v %v", none, err)
+	}
+	if every, err := s.HistoryUnits(ctx, 0); err != nil || len(every) != len(all) {
+		t.Errorf("every integration's: %d %v", len(every), err)
+	}
+	if n, err := s.PruneUnits(ctx); err != nil || n != 0 {
+		t.Errorf("a prune within the bound: %d %v", n, err)
+	}
+	// once settled, the alerted unit counts too
+	if _, err := s.db.ExecContext(ctx, `UPDATE log SET settled_by_id = id WHERE unit_id = ?`, alerted.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.PruneUnits(ctx); err != nil || n != 1 || kept(alerted) {
+		t.Errorf("the settled alert's unit: %d %v", n, err)
 	}
 }

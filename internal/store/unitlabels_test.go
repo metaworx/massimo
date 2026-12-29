@@ -151,7 +151,7 @@ func TestUnitLabelsGoWithTheUnitsRow(t *testing.T) {
 		s.nowText(), u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0); err != nil {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.SetUnitLabel(ctx, u.ID, "", "", "x", 0); !errors.Is(err, ErrNoUnit) {

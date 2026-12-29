@@ -52,9 +52,44 @@ type Unit struct {
 // integrations g.
 const unitColumns = `n.id, n.uuid, n.integration_id, n.source_key, n.kind, n.description, n.state, (n.available AND g.state = '` + IntegrationActive + `'), n.created_at, n.updated_at, n.version, n.deleted_at IS NOT NULL`
 
+// unitRefColumns are the columns HistoryUnits reads.
+const unitRefColumns = `n.id, n.uuid, n.integration_id, n.source_key, n.kind, n.deleted_at IS NOT NULL`
+
 // unitsKept selects every unit kept of an integration that is not removed,
 // the deleted ones among them: for history alone (HistoryUnit).
 const unitsKept = `SELECT ` + unitColumns + ` FROM units n JOIN integrations g ON g.id = n.integration_id AND g.deleted_at IS NULL`
+
+// overflowUnits removes, of each integration's deleted units that no
+// command and no open warning or error names, all but the newest deleted
+// (D33-A); the argument is how many stay. What is left to name those it
+// removes is the log's other lines, whose unit_id the delete clears.
+var overflowUnits = `DELETE FROM units WHERE id IN (SELECT id FROM (
+	SELECT u.id, row_number() OVER (PARTITION BY u.integration_id ORDER BY u.deleted_at DESC, u.id DESC) AS n FROM units u
+	WHERE u.deleted_at IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM commands c WHERE c.unit_id = u.id)
+		AND NOT EXISTS (SELECT 1 FROM log WHERE log.unit_id = u.id AND ` + openTerm + `))
+	WHERE n > ?)`
+
+// pruneUnitRows removes the deleted units that nothing names and those
+// beyond the bound (unnamedUnits, overflowUnits), and returns how many.
+func pruneUnitRows(ctx context.Context, q execer) (int, error) {
+	total := 0
+	for _, del := range []struct {
+		query string
+		args  []any
+	}{{unnamedUnits, nil}, {overflowUnits, []any{units.MaxDeletedUnits}}} {
+		res, err := q.ExecContext(ctx, del.query, del.args...)
+		if err != nil {
+			return total, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return total, err
+		}
+		total += int(n)
+	}
+	return total, nil
+}
 
 // unnamedUnits removes the deleted units that no command and no log row
 // names any more.
@@ -249,8 +284,17 @@ func (s *Store) PatchUnitState(ctx context.Context, integrationID int64, sourceK
 // (HeatSource.D22-D): the command and log rows that name it go on naming it,
 // so that who sees them is still decided by its source and they still have
 // its name. The row is removed once no row names it (PruneUnits), at once
-// where none does.
-func (s *Store) DeleteUnit(ctx context.Context, integrationID int64, sourceKey string, by int64) (string, error) {
+// where none does, and where more than units.MaxDeletedUnits of the
+// integration are kept for log lines alone, the oldest (D33-A).
+//
+// line, where not nil, gives the delete's line of the log, written in the
+// same transaction with the unit's id as its UnitID, so that it names the
+// unit and keeps a row nothing else named; its Ref, where set, gets the
+// line's id. line is given the unit as it is deleted, its state emptied,
+// and must not call the Store, whose one connection the transaction holds.
+// An error of it undoes the delete. The line is not handed to the events'
+// writer and settles nothing.
+func (s *Store) DeleteUnit(ctx context.Context, integrationID int64, sourceKey string, by int64, line func(Unit) (Event, error)) (string, error) {
 	if err := s.writable(); err != nil {
 		return "", err
 	}
@@ -279,11 +323,33 @@ func (s *Store) DeleteUnit(ctx context.Context, integrationID int64, sourceKey s
 	case err != nil:
 		return "", fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
-	if _, err := tx.ExecContext(ctx, unnamedUnits); err != nil {
+	var ref *LogRef
+	var lineID int64
+	if line != nil {
+		u, err := scanUnit(tx.QueryRowContext(ctx, unitsKept+` WHERE n.uuid = ?`, uuid))
+		if errors.Is(err, errUnitText) {
+			u.Description, u.State = units.Description{}, nil
+		} else if err != nil {
+			return "", fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		}
+		e, err := line(u)
+		if err != nil {
+			return "", fmt.Errorf("store: unit %s: its line: %w", sourceKey, err)
+		}
+		ref, e.Ref, e.UnitID = e.Ref, &LogRef{}, u.ID
+		if err := s.writeEvent(ctx, tx, e); err != nil {
+			return "", fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		}
+		lineID = e.Ref.ID()
+	}
+	if _, err := pruneUnitRows(ctx, tx); err != nil {
 		return "", fmt.Errorf("store: units: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return "", fmt.Errorf("store: unit %s: %w", sourceKey, err)
+	}
+	if ref != nil {
+		ref.Set(lineID)
 	}
 	return uuid, nil
 }
@@ -312,19 +378,46 @@ func (s *Store) HistoryUnit(ctx context.Context, id int64) (Unit, bool, error) {
 	return u, true, nil
 }
 
+// HistoryUnits are the units kept of the integration, of every one for 0,
+// the deleted ones among them, the oldest first, as HistoryUnit returns
+// them but with neither Description nor State: what decides who sees a
+// unit's history lines (EventQuery.Units). A unit of a removed
+// integration is none (D6-C).
+func (s *Store) HistoryUnits(ctx context.Context, integrationID int64) ([]Unit, error) {
+	// No description and no state is read: up to 64 KiB a unit, which a
+	// page of the log would parse for nothing.
+	rows, err := s.db.QueryContext(ctx, `SELECT `+unitRefColumns+` FROM units n JOIN integrations g ON g.id = n.integration_id AND g.deleted_at IS NULL
+		WHERE ?1 = 0 OR n.integration_id = ?1 ORDER BY n.id`, integrationID)
+	if err != nil {
+		return nil, fmt.Errorf("store: units: %w", err)
+	}
+	defer rows.Close()
+	out := []Unit{}
+	for rows.Next() {
+		var u Unit
+		if err := rows.Scan(&u.ID, &u.UUID, &u.IntegrationID, &u.SourceKey, &u.Kind, &u.Deleted); err != nil {
+			return nil, fmt.Errorf("store: units: %w", err)
+		}
+		out = append(out, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: units: %w", err)
+	}
+	return out, nil
+}
+
 // PruneUnits removes the deleted units that no command and no log row names,
-// and returns how many. A delete does it, and each prune of the log and of
+// and those beyond units.MaxDeletedUnits (D33-A), and returns how many. A delete does it, and each prune of the log and of
 // the commands, which are what take the names away.
 func (s *Store) PruneUnits(ctx context.Context) (int, error) {
 	if err := s.writable(); err != nil {
 		return 0, err
 	}
-	res, err := s.db.ExecContext(ctx, unnamedUnits)
+	n, err := pruneUnitRows(ctx, s.db)
 	if err != nil {
-		return 0, fmt.Errorf("store: prune units: %w", err)
+		return n, fmt.Errorf("store: prune units: %w", err)
 	}
-	n, err := res.RowsAffected()
-	return int(n), err
+	return n, nil
 }
 
 // integrationActive checks that the integration may write its units.

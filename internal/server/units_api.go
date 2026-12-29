@@ -477,7 +477,7 @@ func (s *Server) deleteUnit(w http.ResponseWriter, r *http.Request) error {
 	if !units.ValidKey(key) {
 		return fail(http.StatusBadRequest, "%q is no source key", units.Cut(key, units.MaxEcho))
 	}
-	uuid, err := st.DeleteUnit(r.Context(), p.integration.ID, key, p.userID())
+	uuid, err := st.DeleteUnit(r.Context(), p.integration.ID, key, p.userID(), nil)
 	if err != nil {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}

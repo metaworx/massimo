@@ -697,13 +697,22 @@ func eventValues(e Event) []any {
 		sql.NullString{String: e.SetBy, Valid: e.SetBy != ""}}
 }
 
-// writeEvent writes one event by q, the transaction of the change it is of.
+// writeEvent writes one event by q, the transaction of the change it is of;
+// its Ref, where set, gets the row's id at once, committed or not.
 func (s *Store) writeEvent(ctx context.Context, q execer, e Event) error {
 	if len(e.Data) == 0 || !json.Valid(e.Data) {
 		return errors.New("store: an event without JSON")
 	}
-	if _, err := q.ExecContext(ctx, insertEvent, eventValues(s.eventDefaults(e))...); err != nil {
+	res, err := q.ExecContext(ctx, insertEvent, eventValues(s.eventDefaults(e))...)
+	if err != nil {
 		return fmt.Errorf("store: events: %w", err)
+	}
+	if e.Ref != nil {
+		id, err := res.LastInsertId()
+		if err != nil {
+			return fmt.Errorf("store: events: %w", err)
+		}
+		e.Ref.Set(id)
 	}
 	return nil
 }
