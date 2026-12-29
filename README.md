@@ -102,8 +102,15 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 - [docs/use/screenshots.md](docs/use/screenshots.md): the web UI in brief,
   and screenshots
-- [docs/user-manual.md](docs/user-manual.md): the user manual, its first
-  chapter the app's login by fingerprint
+- [docs/use/app-servers.md](docs/use/app-servers.md):
+  the app's list of servers, a server's settings,
+  and what a server's page shows you
+- [docs/use/app-trust.md](docs/use/app-trust.md):
+  how the app knows that a server is yours
+- [docs/use/app-phone-server.md](docs/use/app-phone-server.md):
+  the server on the phone
+- [docs/use/app-fingerprint.md](docs/use/app-fingerprint.md):
+  the app's login by fingerprint
 - [docs/ui.md](docs/ui.md): using the web UI
 
 ### Run
@@ -175,6 +182,8 @@ nor named in `packaging/site/site.py` as left unlisted.
   Cypress and Playwright compared, screenshots, the recommendation
 - [docs/app.md](docs/app.md): how the Android app is built: the connect page,
   the bridge, the server on the phone (installing it: docs/install/android.md)
+- [docs/user-manual.md](docs/user-manual.md):
+  the user manual's old address: where each of its chapters is now
 <!-- END GENERATED PARTIAL docs/fragments/_documents.md -->
 
 ## Installing
