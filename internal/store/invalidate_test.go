@@ -445,6 +445,13 @@ func TestAddedSince(t *testing.T) {
 		t.Fatal(err)
 	}
 	more := append([]string{"capability.disable", "capability.second_factor", "maintenance.enter", "maintenance.off", "pairing.start", "pairing.stop"}, AuditedActions...)
+	// a test mail and a request for a reset change neither an account nor
+	// the mail settings
+	for _, a := range []string{"mail.test", "password_reset.request"} {
+		if _, err := b.s.Audit(ctx, AuditEntry{Action: a, Target: "server"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, a := range more {
 		if _, err := b.s.Audit(ctx, AuditEntry{Action: a, Target: "server"}); err != nil {
 			t.Fatal(err)
@@ -467,6 +474,11 @@ func TestAddedSince(t *testing.T) {
 	}
 	if want := append([]string{"role.add"}, more...); !slices.Equal(actions, want) {
 		t.Errorf("audit: %+v", audit)
+	}
+	for _, a := range []string{"mail.update", "mail.dismiss", "mail_link.redeem", "password_reset.redeem"} {
+		if !slices.Contains(actions, a) {
+			t.Errorf("%s is not listed", a)
+		}
 	}
 	if rows, audit, err = b.s.AddedSince(ctx, time.Now().Add(time.Hour)); err != nil || len(rows)+len(audit) != 0 {
 		t.Errorf("after all: %v %v %v", rows, audit, err)

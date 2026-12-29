@@ -404,7 +404,9 @@ Each says what stops working and asks once (`-yes` skips the question),
 and the last two print a one-time code for each enabled owner
 (["Invalidating for all"](../server.md#invalidating-for-all)).
 `massimo user added -since <date or RFC 3339 time>` lists
-what was added or changed since then, and removes nothing;
+what was added or changed since then,
+changes of the e-mail settings and the use of mailed links among them,
+and removes nothing;
 ["An incident"](../server.md#an-incident) says in which order to use these.
 The audit records what it did with the remote `cli`,
 and the log a change line of each, by the command line (docs/ui.md, "Log").

@@ -38,7 +38,8 @@ var auditedSince = []string{"user.", "role.", "token.", "identity.", "second_fac
 
 // AuditedActions are the further actions that AddedSince lists, by their
 // whole names: by each an owner's session can leave a way in, widen one,
-// or weaken what the audit keeps.
+// or weaken what the audit keeps, and by a mailed link an account's address
+// or password changes.
 var AuditedActions = []string{
 	"settings.update", "update.start", "password.forget", "push.subscribe", "session.handover",
 	"cube.add", "cube.update", "restore.start",
@@ -48,6 +49,8 @@ var AuditedActions = []string{
 	// who reaches which rooms, and from when to when (a stay's times
 	// follow the apartment's time zone, which its update changes)
 	"apartment.update", "apartment.room_add", "apartment.stay_add", "apartment.stay_update",
+	// where account mail goes, and what a mailed link did to an account
+	"mail.update", "mail.dismiss", "mail_link.redeem", "password_reset.redeem",
 }
 
 // AddedSince lists what was added or changed at or after since: users, API

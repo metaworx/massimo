@@ -350,6 +350,8 @@ It takes a date, from its local midnight, or an RFC 3339 time
 second factors added or changed since,
 and the changes of who gets in from the audit log,
 those of settings, capabilities, server backups and pairing among them,
+a change of the e-mail settings or a held restore of them dismissed,
+a mailed link used and a password reset by one,
 and, of the apartments, a stay added or changed, a room put in,
 and an apartment changed (its stays' times follow its time zone).
 Audit rows older than `audit.keep_days` are gone, and the command says how long

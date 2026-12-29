@@ -129,10 +129,10 @@ func TestPasswordsRemovedHeader(t *testing.T) {
 }
 
 // Every action that massimo user added lists by its whole name is one the
-// audit writes.
+// audit writes: a route's, or one a handler renames its row to.
 func TestAuditedActionsAreActions(t *testing.T) {
 	t.Parallel()
-	written := slices.Collect(maps.Values(actions))
+	written := append(slices.Collect(maps.Values(actions)), renamedActions...)
 	for _, a := range store.AuditedActions {
 		if !slices.Contains(written, a) {
 			t.Errorf("%s is no action of a route", a)
