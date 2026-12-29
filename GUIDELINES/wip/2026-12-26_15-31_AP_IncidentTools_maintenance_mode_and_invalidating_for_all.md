@@ -1,24 +1,23 @@
-# AP IncidentTools v1.1: Maintenance mode, invalidating for all
+# AP IncidentTools v1.2: Maintenance mode, invalidating for all
 
 ## TL;DR
 
 A running server gets a maintenance mode that shuts every door but keeps its
 Cubes, and commands that end all sessions,
 remove all passwords and end all keys.
-Stage 1 is built; v1.1 adds the owner's button for the mode and closes two small
-gaps.
+Stage 1 and Blocks 10 and 11 are built;
+v1.2 adds the switch for the server on a phone.
 
 - mode: `massimo maintenance on|off|status`, kept in the store
 - API while on: `503 maintenance`; sessions and keys refused, not ended
-- proxies, discovery, streams: closed with the mode; `-proxies keep` leaves them
+- proxies, discovery, streams: closed with the mode, unless kept
 - let in: a maintenance key; the settings file's key from the box itself
+- on: command, or an owner's button with the password asked again
 - off: on the box, or by the key's holder
 - invalidating: three steps; one-time codes for owners
 - restore: a backup older than the invalidation brings no password
-- button (Block 10): command only → owner, password asked again
-- gaps (Block 11): app says "in maintenance";
-  warning after an invalidation
-- order: Block 11, then Block 10
+- phone's own server (Block 12): no switch → on and off in App settings,
+  no key
 - Stage 2 (after Mail): more buttons, notices, "confirm again"
 
 ### Blocks
@@ -32,8 +31,10 @@ gaps.
 7. Stage 2: the owner's buttons for invalidating.
 8. Stage 2: notices by mail; reset by mail as a way back.
 9. Stage 2: "confirm your address again", and its restore rule.
-10. The owner's button that switches maintenance mode on.
-11. Two gaps: the app's connect page, the warning after an invalidation.
+10. The owner's button that switches maintenance mode on (built).
+11. Two gaps: the app's connect page, the warning after an invalidation
+    (built).
+12. The switch in App settings for the server on a phone.
 
 ## Discussion
 
@@ -117,49 +118,71 @@ Taken by the owner since, 2026-12-26:
   Not taken: D20-B (into Stage 1's pull request);
   D20-C (left to the documents).
 
-The next free decision is D21.
+Taken by the owner since, 2026-12-26 to 2026-12-28:
+
+- **D21-A** (was P7):
+  only an owner's session switches the mode on;
+  an API key, the settings file's key and a maintenance session are refused.
+- **D22-A** (was P8):
+  the page shows the key once, and a button enters with it;
+  the owner's ordinary session is refused from then on.
+- **D23-B** (was P9):
+  a tick box beside the button keeps the Cube proxies open,
+  unticked by default.
+  Not taken: D23-A (no choice on the page).
+- **D24-A** (was P10):
+  the warning reads the open `invalidated` log alerts;
+  holders of `audit` see it.
+- **D25-A:**
+  a session the app made from a key counts as a session at the switch
+  and must give the password (as built).
+  Not taken: D25-B (refused outright).
+- **D26-A:**
+  a sign-in step answered from a maintenance session is refused before it
+  writes, fixed in a small pull request of its own into `main`,
+  with the lines AP Apartments wrote for the same fault, word for word.
+- **D27-A** (was P2):
+  the server on a phone gets a switch in App settings, for on and off,
+  with no maintenance key; the page's switch stays refused there (Block 12).
+  Not taken: D27-B (the page's switch allowed there too);
+  D27-C (the mode left out on a phone).
+
+The next free decision is D28.
 
 Open points, each with what the plan does until the owner says otherwise.
-P1, P5 and P6 are closed by D18-A, D19-A and D20-A.
+P1, P2 and P5 to P10 are closed by D18-A to D24-A and D27-A.
 
-- **P2, the phone's own server** has no command line.
-  The mode is left out there:
-  `massimo maintenance` is the only switch of Stage 1.
 - **P3, the three amendments of Mail's rules**
   (D11-A, D14-A, D15-A) are Stage 2 and are agreed with the session "E-mail"
   before Block 8.
 - **P4, an integration's key** ends with the keys' step as any key does.
-- **P7, an API key at the button**
-  (Block 10): may an owner's API key, with a proof of the password,
-  switch the mode on?
-  - A (recommended): no, a session alone,
-    as for the changes of one's own second factor.
-  - B: yes, as other routes that ask for the password take it.
+- **P11, the link's protocol**
+  (Block 12): the switch is a new call of the link between the two apps.
+  - A (recommended): the protocol stays 1.
+    The add-on's status carries `maintenance`,
+    and the app shows the switch only where the status has that key,
+    so an add-on from before simply offers none.
+  - B: the protocol rises to 2,
+    and an app and an add-on of different ages ask for the other's update
+    before anything else works.
 
   A builder takes A.
-- **P8, getting in after the switch**
-  (Block 10): the switch-on shuts the owner's own session out.
-  - A (recommended): the page holds the key on screen,
-    and a button enters with it, as anyone's key does.
-  - B: the server turns the owner's session into one of the maintenance key.
+- **P12, the phone's server's own card**
+  (Block 12): while the mode is on,
+  the server's page shows Block 3's card with a field for a key
+  that does not exist there.
+  - A (recommended): `/healthz` says that the mode has no key,
+    and the card then leaves the field out
+    and says that the mode ends in the app's App settings.
+  - B: the card stays as it is.
 
   A builder takes A.
-- **P9, the proxies at the button**
-  (Block 10).
-  - A (recommended): no choice on the page; the proxies close (D6-B),
-    and keeping them stays the command's `-proxies keep`.
-  - B: a tick box "keep the Cube proxies open", unticked.
-
-  A builder takes A.
-- **P10, what the warning reads**
-  (Block 11).
-  - A (recommended): the log's open `invalidated` alerts
-    of the steps that remove passwords;
-    the warning stands until a person settles the alert,
-    as Block 4 planned it, with no new route.
-  - B: the store's time of the last removal, `auth.invalidated_at`,
-    given out by the API;
-    the warning then stays for good and needs a rule of its own for its end.
+- **P13, while the server on the phone does not run**
+  (Block 12).
+  - A (recommended): the switch works then too, with the store alone,
+    as the forgotten password's does;
+    the server starts in the mode.
+  - B: the switch is offered only while the server runs.
 
   A builder takes A.
 
@@ -276,7 +299,7 @@ The page:
   Connect page: `ui/connect.html`, `ui/src/connect/probe.ts`.
 - The Android app's `Prober.kt` reads `/healthz`.
   `/healthz` keeps answering, so Stage 1 left the app as it was;
-  its connect page on a phone does not yet say "in maintenance" (Block 11).
+  its connect page on a phone says "in maintenance" since Block 11.
 
 Neighbours:
 
@@ -309,7 +332,7 @@ Blocks 10 and 11, read on Stage 1's branch:
   `maintenanceShut` (`ui/app.js`) puts the card in place of the page at the next
   `503`, which would take a key shown on the page away with it.
 - The phone's server is configured in `app/core/options.go`,
-  with no command line to switch the mode off.
+  with no command line to switch the mode off (Block 12).
 - The page's Maintenance card is `ui/src/maintenance/Maintenance.tsx`;
   its Server backups card is `ui/src/serverbackups/`.
 - The store's time of the last removal of passwords, `auth.invalidated_at`,
@@ -317,6 +340,35 @@ Blocks 10 and 11, read on Stage 1's branch:
   Each step writes an `invalidated` log line in its transaction, with its step,
   which is an open alert until a person settles it (`srv/logalerts.go`),
   read by `GET /api/v1/log/alerts` for a holder of `audit`.
+
+Block 12, read on `main`; `and/` is `app/android/`:
+
+- The app reaches the server on the phone without the server's API:
+  the calls on the users, `Users`, `CreateOwner` and `SetPassword`
+  (`app/core/owner.go`), work on the store alone (`withStore`,
+  with a `server.UserAdmin`), while the server runs and while it does not.
+- Such a call travels:
+  `ui/src/connect/core.ts` → `window.massimo.core.*`
+  (`and/app/src/main/res/raw/bridge.js`) → `Bridge.kt`, `CoreCalls.kt`,
+  `AddonClient.kt` → the link `IMassimoServer.aidl` (`and/link/`) →
+  the add-on's `LinkService.kt`, `LinkEndpoint.kt`, `CoreController.kt`,
+  `CoreHost.kt`, `CoreLib.kt` → the core.
+  `Origins.kt` lists the calls of the connect page alone.
+- The add-on checks its caller in every call (`CallerCheck`):
+  the app's package, signed as the add-on is.
+- The link's first call is `protocol()`, `Link.PROTOCOL`, 1 today;
+  a key added to the status does not raise it (`docs/app.md`,
+  "The link and its checks").
+- The status carries `owner`, which the add-on notes (`OwnerMark`)
+  without loading the library.
+- The card of the server on the phone is `ui/src/connect/corecard.tsx`;
+  its row for a forgotten password is the model of a row for an owner's
+  server.
+- The store's switch-on of Block 10, `SwitchMaintenanceOn`,
+  refuses where the mode is on;
+  a mode without a key exists already, for a server without users.
+- The server's options there set `NoMaintenanceSwitch`,
+  which refuses the page's switch with `maintenance_not_here`.
 
 ## Implementation Plan
 
@@ -328,20 +380,8 @@ The changelog line is the one `main` builds (`CHANGELOG.d/0.21/` today).
 
 ### Stage 1 as built
 
-Blocks 1 to 6 are built, with the fixes of the reviews of Blocks 1, 2, 4 and 5;
-a review's fixes sit on the next block's branch where that branch existed
-already.
-The six branches are pushed.
-The last one also carries four fixes of tests and types:
-
-- "fix(cli): The invalidation tests are on the serial list"
-- "fix(ui): The API types are current with the description again"
-- "fix(server): The settings key's test meets the reserved label"
-  (`MASSIMO_API_TOKEN`)
-- "fix(ui): The connect logic tables know the maintenance field"
-
-The whole CI was green on that branch in a run started by hand.
-Pull request #1039 into `main` is open, not merged.
+Blocks 1 to 6 are built and in `main`,
+with the fixes of the reviews of Blocks 1, 2, 4 and 5.
 
 Not tested: a real service on a box, and anything on hardware.
 Not seen in a browser: the sign-in card's line, the restore's notices,
@@ -592,13 +632,10 @@ stated with the block's revision.
 **Verification:**
 stated with the block's revision.
 
-Blocks 10 and 11 do not wait for AP Mail.
-Block 11 is built first,
-on `claude/incidenttools-block-11` from Stage 1's last branch;
-Block 10 on top of it, on `claude/incidenttools-block-10`.
-Each is a pull request of its own into `main`, after Stage 1's.
+Blocks 10 to 12 do not wait for AP Mail.
+Blocks 10 and 11 are built and in `main`.
 
-### Block 10: the owner's button for maintenance mode
+### Block 10: the owner's button for maintenance mode (built)
 
 D7-D and D18-A.
 The button switches the mode on alone:
@@ -662,6 +699,42 @@ never by an ordinary session.
     the changelog fragment under `CHANGELOG.d/0.21/`.
 11. A security review before its pull request.
 
+As built, beside the items above:
+
+- The route takes a field, `keep_proxies` (D23-B).
+- A second press while the mode is on gets the mode's `503` and no key,
+  while a second `massimo maintenance on` on the box replaces the key:
+  the box wins.
+- The switch spends the password mark:
+  one entry of the password switches on once.
+- A key of a mode ended on the box leaves the screen:
+  the page asks `/healthz` every 5 s while the key is shown.
+- A session the app made from a key must give the password (D25-A).
+- A sign-in step answered from a maintenance session is refused before it
+  writes (D26-A).
+
+Left as it is:
+
+- A reload, closed tab, dropped network or sign-out before the key is copied
+  leaves the mode on, with only the box to end it (in the documents).
+- Sessions are ended before the mode is switched off (in the documents).
+- The switch's event line carries `by` twice.
+- A stolen session with a fresh mark switches on once without the password
+  being typed: the standing rule of the mark (D7-D).
+- A wrong key at `maintenance/enter` counts against the address,
+  so clients behind one untrusted reverse proxy can lock each other out of the
+  entry.
+- The settings file's key used from the box is no maintenance session:
+  a sign-in step begun before the mode and answered with that key completes.
+- A provider's sign-in spends its code before the refusal,
+  and a refused sign-in by password leaves its failure counted.
+- The two sibling cases of D26-A's fix,
+  a factor's code used up and a factor's setup stored, have no test.
+
+Not tried: a real service, a phone, hardware,
+a press during a running restore, a real browser's clipboard,
+the Android WebView.
+
 **Verification:**
 `gofmt -l .` prints nothing;
 `go vet ./...`, also with `GOOS=windows` and `GOOS=darwin`;
@@ -673,7 +746,7 @@ with the table tests of item 9;
 `GUIDELINES/shared/tools/check`; the security review.
 The whole suite is CI's.
 
-### Block 11: two gaps of Stage 1
+### Block 11: two gaps of Stage 1 (built)
 
 The app's connect page (D19-A):
 
@@ -715,43 +788,133 @@ the touched UI test files with own ports;
 `go test -count=1 ./tools/ui-test/idioms ./tools/identifiers`;
 `GUIDELINES/shared/tools/check`.
 
+Left as it is:
+
+- A removal run on the command line may reach an open page only at the next
+  showing of Maintenance (not checked).
+- With an older removal alert still open after the newest is settled,
+  the warning shows the older day.
+- The FR, IT, NL and PL texts of Blocks 10 and 11 are machine-translated
+  and unreviewed.
+
+### Block 12: the switch in App settings
+
+D27-A.
+The server on a phone gets the mode with one switch, in the app's App settings,
+on the card of the server on the phone.
+Whoever holds the phone stands where the command line's user stands on a box:
+there is no maintenance key, and nobody is let in while the mode is on.
+The proxies close with the mode (D6-B); the card offers no choice.
+The page's switch stays refused there (`maintenance_not_here`).
+One branch, `claude/incidenttools-block-12`, from `main`,
+and one pull request into `main`.
+
+1. `app/core`, in a file of its own beside `owner.go`:
+   - `Maintenance(dataDir)`:
+     `{"on": false}`, or `{"on": true, "since": "…"}`;
+   - `SetMaintenance(dataDir, on)`:
+     on, the store's switch-on without a key, `By` the app,
+     which changes nothing where the mode is on;
+     off, the store's clearing, which ends nothing but the mode,
+     there being no key's sessions;
+     it answers what `Maintenance` answers;
+   - both with `withStore`, while the server runs and while it does not (P13);
+   - an audit row `maintenance.on` or `maintenance.off` for each change,
+     named as the core's writes of the users name themselves,
+     and the log line the command's `off` writes;
+   - the running server's tick (Block 2) closes and opens the proxies.
+2. `app/core/options.go`:
+   `NoMaintenanceSwitch` stays;
+   its comments name the app's switch as what ends the mode.
+3. `/healthz` and the server's card (P12):
+   `maintenance_key: false` beside `maintenance: true` where the mode has no
+   key; the card of Block 3 then leaves the key's field out
+   and says that the mode ends in the app's App settings.
+   The text in all six `ui/i18n` files.
+4. The link (`and/link/…/IMassimoServer.aidl`):
+   `setMaintenance(boolean on)`, answering the core's JSON text,
+   added after the last call; `Link.PROTOCOL` stays 1 (P11).
+   The add-on: `LinkService.kt`, `LinkEndpoint.kt`, `CoreController.kt`,
+   `CoreHost.kt`, `CoreLib.kt`, behind `CallerCheck` as every call.
+   The status gains `maintenance`, noted as `owner` is,
+   so that reading it loads no library;
+   it is noted anew after each switch and at each start of the server.
+5. The app: `AddonClient.kt`, `CoreCalls.kt`, `Bridge.kt`,
+   `core.setMaintenance(on)` in `bridge.js`,
+   listed in `Origins.kt` for the connect page alone.
+   Where the add-on is not `ok` the call is refused as a write of a user is
+   (`err_no_addon`).
+6. The card (`ui/src/connect/corecard.tsx`, `core.ts`, `types.ts`):
+   a row with a switch "Maintenance mode" and what it shuts,
+   shown where the status has `maintenance` and the server has an owner;
+   switching on asks once, switching off does not;
+   the state line says "in maintenance" while the mode is on.
+   The texts in all six `ui/i18n` files (FR, IT,
+   NL and PL machine-translated and marked as the files do it).
+7. Tests:
+   - `app/core`: on, off, on twice, while the server runs and while it does
+     not; the running server answers `503 maintenance` after the switch and
+     takes a session again after it; a proxy the options asked for closes and
+     comes back; the audit rows; a server without an owner;
+   - `internal/server`: `/healthz` with and without a key;
+   - the add-on: `LinkEndpointTest.kt`, `CoreControllerTest.kt`,
+     `CallerCheckTest.kt` (the new call is refused to a stranger);
+   - the app: `CoreCallsTest.kt`, `AddonClientTest.kt`, `OriginsTest.kt`
+     (a server's page cannot call it), a status without the key;
+   - UI tests in `tools/ui-test/test_connect.py`:
+     the row with and without the key in the status, on with its question,
+     off; in `tools/ui-test/test_maintenance.py`: the card without the field.
+8. Docs: `docs/app.md` ("The calls of the connect page", "The core",
+   "The link and its checks", "The store, the data and the owner", "Limits"),
+   `app/README.md`, `docs/api-v1.md` and `docs/api-v1-openapi.yaml`
+   (`/healthz`) with `make api-types`,
+   `docs/server.md` ("Maintenance mode": the phone), `docs/ui.md`,
+   the user manual;
+   the changelog fragment under the line `main` builds.
+9. A security review before its pull request:
+   the block adds a way to shut everyone out, and a call across two apps.
+
+**Verification:**
+`gofmt -l .` prints nothing; `go vet ./...`;
+`nice -n 10 env MASSIMO_ENV_FILE=/dev/null go test -count=1 -run '<new and touched>'`
+in `./app/core/ ./internal/server/ ./internal/store/`,
+with `TestErrorCodes`, `TestOpenAPICoversRoutes`, `TestUITranslations`
+and `TestParallelOrListed`;
+in `app/android`,
+`./gradlew :app:testFossDebugUnitTest :server:testDebugUnitTest :app:lintFossDebug`
+with the task names as the build has them (never `./gradlew --stop`);
+`make app-emulator-test` where KVM is open, else CI's job Android emulator;
+`make ui`, `make ui-check`; the touched UI test files with own ports;
+`go test -count=1 ./tools/ui-test/idioms ./tools/helpers ./tools/identifiers`;
+`GUIDELINES/shared/tools/check`; the security review.
+The whole suite is CI's.
+Not provable here: the switch on a real phone, which is the owner's check.
+
 ### After the blocks
 
 - Retirement at the owner's word, after Stage 2 or with it carried over.
 
 ## Proposed commit message
 
-For this revision:
+For this revision, in Block 12's commit or before it:
 
 ```
-chore(aps): +IncidentTools v1.1
+chore(aps): +IncidentTools v1.2
 
-AP IncidentTools v1.1 records Stage 1 as built, takes D17-A to D20-A and adds Block 10, the owner's button for maintenance mode, and Block 11, two gaps of Stage 1.
+AP IncidentTools v1.2 records Blocks 10 and 11 as built, takes D21-A to D27-A and adds Block 12, the switch for maintenance mode in the app's App settings.
 ```
 
-Block 11:
+Block 12:
 
 ```
-fix(app): The app and the page say what maintenance and invalidating did
+feat(app): The server on a phone gets maintenance mode, switched in App settings
 
-For AP IncidentTools v1.1, Block 11. A phone's connect page now says that a server is in maintenance mode, and the server backups' card warns that a backup older than a removal of all passwords restores none.
+For AP IncidentTools v1.2, Block 12 (D27-A). The card of the server on the phone switches the mode on and off; nobody is let in meanwhile, and no maintenance key is made.
 
 Key changes:
-- the Android prober passes /healthz's maintenance on
-- the warning stands while the invalidation's alert is open
-```
-
-Block 10:
-
-```
-feat(server): An owner switches maintenance mode on from the page
-
-For AP IncidentTools v1.1, Block 10. An owner who has just given their password switches the mode on and is shown the maintenance key once; the mode still ends only on the box or with that key.
-
-Key changes:
-- POST /api/v1/maintenance/on, for an owner's session alone
-- the page holds the key on screen until the owner enters with it
-- not offered on the phone's own server
+- the core switches the mode with the store alone, running or not
+- the link and the bridge carry the switch; a server's page cannot call it
+- the server's own card says where the mode ends, without a key's field
 ```
 
 ## Change History
@@ -763,3 +926,8 @@ Key changes:
   stage 1 as built" folded in; D17-A to D20-A recorded, P1, P5 and P6 closed,
   P7 to P10 opened; the mode's button moved from Block 7 to the new Block 10;
   Block 11 added.
+- v1.2 (2026-12-28): Blocks 10 and 11 recorded as built,
+  and "NOTE IncidentTools v1.1: blocks 10 and 11 as built" folded in;
+  D21-A to D27-A recorded (D23-B), P2 and P7 to P10 closed,
+  P11 to P13 opened; Block 12 added, the switch in App settings for the
+  server on a phone.

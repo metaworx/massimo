@@ -101,6 +101,32 @@ object OwnerMark {
 }
 
 /**
+ * MaintenanceMark is the add-on's note, beside the store, that the server is in maintenance mode: an empty file in the
+ * core's data directory, as [OwnerMark] is, so that a status asks nothing of the library. The add-on alone switches the
+ * mode on a phone ([CoreController.setMaintenance]); it notes what the core answers, and reads it anew at each start of
+ * the server.
+ */
+object MaintenanceMark {
+    fun file(dataDir: File): File = File(dataDir, "maintenance")
+
+    fun isSet(dataDir: File): Boolean = file(dataDir).isFile
+
+    /** set makes or removes the note; a note that cannot be written is left to the next switch or start. */
+    fun set(dataDir: File, on: Boolean) {
+        try {
+            if (on) {
+                dataDir.mkdirs()
+                file(dataDir).createNewFile()
+            } else {
+                file(dataDir).delete()
+            }
+        } catch (e: IOException) {
+            // the next switch or Start says it again
+        }
+    }
+}
+
+/**
  * StartPlan is what [CoreService] does at one start command ([CoreRule.startPlan]): [foreground], whether it calls
  * `startForeground` (always: the promise of `startForegroundService`, which a service that stops without keeping it ends
  * the app for); [keep], whether it stays, with its Wi-Fi lock, its listener and its notification, or takes the

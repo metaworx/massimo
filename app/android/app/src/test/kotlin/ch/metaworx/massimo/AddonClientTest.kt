@@ -265,6 +265,18 @@ class AddonClientTest {
         assertEquals(ServerLink.MODE_OFF, status.getString(ServerLink.MODE))
     }
 
+    // `maintenance` is there only where the add-on says it: the page offers the switch by it (an add-on from before the
+    // switch, and one that does not answer, have none).
+    @Test
+    fun aStatusWithoutTheModeStaysWithoutIt() {
+        val r = rig()
+        r.addon.says = "{}"
+        assertFalse(r.client.status().has(ServerLink.MAINTENANCE))
+        r.host.installed = false
+        assertFalse(r.client.status().has(ServerLink.MAINTENANCE))
+        assertThrows(BridgeException::class.java) { r.client.setMaintenance(true) }
+    }
+
     // A mode refused for want of an owner is `err_no_owner`, with the code the page reads; the link stands.
     @Test
     fun aModeThatNeedsAnOwnerIsRefusedAsSuch() {

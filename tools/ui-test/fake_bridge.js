@@ -101,7 +101,9 @@
 //            is open, so the app is in front), and permanent leaves
 //            notifications and battery as they are, the user's answers to the
 //            phone's dialogs being the test's to set. setLan and setBoot take a
-//            boolean alone. core.users() resolves cfg.coreUsers (["anna",
+//            boolean alone. core.setMaintenance(on) takes a boolean, sets the status's
+//            `maintenance` (there only where the test or a call set it) and
+//            resolves {on, since}. core.users() resolves cfg.coreUsers (["anna",
 //            "bert"]), none without an owner; core.createOwner(name, password)
 //            and core.setPassword(name, password, secondFactorOff) resolve
 //            cfg.coreAnswers.createOwner or .setPassword, read at each call ({}:
@@ -109,7 +111,7 @@
 //            gives the server its owner. core.install() (the add-on's download page) and
 //            core.setup() (Massimo Server's setup) resolve null, the status
 //            changing by an event of the test's alone. coreFails {status, setMode,
-//            setLan, setBoot, users, createOwner, setPassword, install, setup}: the message the
+//            setLan, setBoot, setMaintenance, users, createOwner, setPassword, install, setup}: the message the
 //            call rejects with, read at each call, also for status; holdCore true: the next
 //            setMode, setLan or setBoot answers only once the test calls
 //            window.__fakeBridge.answerCore(), the state set at once, so that a
@@ -1147,6 +1149,15 @@
         return change("setBoot", typeof on !== "boolean", () => {
           st.boot = on;
         });
+      },
+      setMaintenance(on) {
+        call("core.setMaintenance", on);
+        if (typeof on !== "boolean") return refused("The page asked the app for something it does not know.", "err_bad_call", {}, 20);
+        if (st.addon !== "ok") return noAddon();
+        const fail = (cfg.coreFails || {}).setMaintenance;
+        if (fail) return answerOf("error:" + fail, 20);
+        st.maintenance = on;
+        return later(on ? { on, since: "2026-11-01T12:00:00Z" } : { on }, 20);
       },
       users() {
         call("core.users");

@@ -252,6 +252,8 @@ export interface CoreStatus {
   /** "permanent" is chosen and the add-on does not run in the background yet. */
   needs_setup?: boolean;
   owner?: boolean;
+  /** The server on the phone is in maintenance mode; absent from an add-on that has no switch for it. */
+  maintenance?: boolean;
 }
 
 /** The server on the phone's calls, `massimo.core`, absent where the app has none (docs/app.md, "The bridge, window.massimo"). */
@@ -260,6 +262,7 @@ export interface CoreCalls {
   setMode(mode: string): Promise<CoreStatus>;
   setLan(on: boolean): Promise<CoreStatus>;
   setBoot(on: boolean): Promise<CoreStatus>;
+  setMaintenance(on: boolean): Promise<{ on: boolean; since?: string }>;
   install(): Promise<null>;
   setup(): Promise<null>;
   users(): Promise<string[]>;
