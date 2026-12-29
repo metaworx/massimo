@@ -111,6 +111,14 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the `ApiReads` of a page.
 - `page_defaults`:
   the defaults every page of a context gets, popups among them.
+- `control`:
+  asks the fake Cube's control, such as its radio budget or a dropped connection.
+- `budget_of`:
+  the fake Cube reports a share of its radio budget used, and the server has read it.
+- `plan_of`:
+  a stubbed plan of a settings run for some rooms.
+- `run_of`:
+  a stubbed settings run of some rooms in a state.
 - `answered`:
   waits until the page's reads have all answered and none starts.
   ("The page's reads all answered")

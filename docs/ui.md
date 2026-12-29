@@ -1667,7 +1667,8 @@ For a role with `cubes` its button opens System settings → Cubes.
 **A write goes to the Cube of the tile it was made on**,
 whichever Cube the header has chosen by then:
 a value stepped, a form opened before the choice,
-the House tile's Send and Copy to their last room.
+the House tile's Send to its last room,
+and a Copy to the Cube it was chosen on.
 A room number is one Cube's,
 so what a tile keeps and the House panel's unticked rooms are kept by Cube and room.
 Choosing another Cube closes what is open on the tiles as that Cube's rooms are drawn,
@@ -1675,7 +1676,7 @@ and keeps a value waiting to be sent, a write under way
 and a wait for the thermostats for the Cube they are of.
 Where a tile's setpoint, mode or lock, **Wake up**, **Delete room**, **New batteries**,
 a device's **Lock**, **Remove** or **Put into a room** without a room,
-**Make them match**, the House tile's Send or Copy
+**Make them match** or the House tile's Send
 is answered for a Cube that is not the one shown,
 the page's message line says how it went,
 with the Cube's name and, where there is one, the room's
@@ -2249,15 +2250,18 @@ Every room has a tile:
       (**Send** or reset them first) and while a write runs.
   - **Copy**:
     copies this room's stored settings (temperatures, week programme,
-    radiator settings) to other rooms.
+    radiator settings) to other rooms of its Cube.
     It copies what is stored, not changes that haven't been sent yet,
     and the week programme as the last **Send** of the Week programme tab left it.
+    What the room's stored settings lack is left out,
+    as is what a room without a radiator thermostat does not take.
     It is a command, as the House tile's panel is, and no settings form:
     what is chosen stays while the configuration is open and when it closes,
-    marks nothing unsaved, and a copy that went through clears the rooms chosen,
+    marks nothing unsaved, and a run started clears the rooms chosen,
     what is copied staying as it was set.
+    **Review…** opens the review (below, **Sending to many rooms**).
   - **Send** is off while nothing differs from what the Cube has,
-    or on the Copy tab while no room is ticked.
+    or on the Copy tab, whose button is **Review…**, while no room is ticked.
     While one of the configuration's writes runs, its **Send** turns
     and every other **Send** of the configuration is off.
   - A field that shows what is stored keeps what is typed,
@@ -2553,6 +2557,47 @@ every box is closed and forgotten with what it held.
   (RadioHealth.D201). **Show what it sends** reads the preview again with a name
   changed; **Wake up**, sent at once, as above.
 - In a Cube's panel: **Reset the communication errors** of every device.
+
+### Sending to many rooms
+
+The rooms' **Copy** sends through a run of the server
+(`POST …/config/plan`, `POST …/config/run`, `docs/api-v1.md`),
+in one dialog (`ui/src/house/`).
+
+The **review**, per Cube: its radio budget and the cost
+(the server's plan; the page estimates nothing),
+each device that loses a value of its own to a write to its room,
+the changes old → new, what is left out as already equal,
+silent and out-of-date devices, the backup and the cost of an Undo,
+and that past the run's ceiling it waits.
+**Send** starts it; a plan that changed meanwhile is made and shown again.
+
+The **progress**, per Cube: the budget, how many rooms are confirmed,
+each room with its state,
+**Abort**, which asks first and says what stays,
+and once it is over **Retry** per room with its values and cost,
+and **Undo** with its cost.
+A room not confirmed is never said to have failed or to have been sent.
+Closed, the run goes on; **Show progress** opens it again.
+A run that ends out of sight with rooms in trouble
+says so on the page's message line, naming the Cube.
+
+The **lock**: while a Cube's run or restore goes,
+the configuration's Sends of its rooms
+(**Make them match** and **Review…** among them)
+are dimmed (`aria-disabled`);
+pressing one says which Cube is being sent to, that temperature and mode stay free,
+and offers **Show progress**.
+A settings run leaves names free, a restore does not.
+The key lock of a tile, a virtual thermostat's settings and repairs
+are not marked: the server refuses them.
+
+The page reads each Cube's run when it knows the Cube,
+again at its events `config_run` and `config_run_room`, of any Cube,
+and at a resync;
+every 10 s while it goes and no event can come
+(the stream closed, or `cubes_loaded` of `GET /healthz` being `one`
+and the run another Cube's).
 
 ## Log
 
@@ -5861,6 +5906,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
 | the users, roles and providers | `admin/` | `#sys-users-body`, `#sys-roles-body`, `#sys-caps-body`, `#sys-providers-body` | `users.load` (My profile) |
 | the integrations | `integrations/` | `#sys-integrations-body` | — |
+| the house-wide settings: the review and the progress | `house/` | `#house-runs` | `house.runEvent`, `house.resynced` (app.js), `house.loaded` (header.js), `house.signInAsked` (login.js) |
 | the Cubes' backups: Cube backups, and Cube settings' Backup and restore | `backups/` | `#backups-cubes`, `#cube-backup-body` | `backups.cubeChanged`, `backups.restoreEvent`, `backups.resynced` (app.js) |
 | the log | `log/` | `#logview` | `log.mount`, `log.event`, `log.render`, `log.load`, `log.poll`, `log.prune`, `log.cubesPolled`, `log.cubeChanged`, `log.selects`, `log.choicesChanged`, `log.loadAlerts`, `log.sign`, `log.kinds` (app.js); `log.focusHead` (the sign-in's first owner's toast); `log.state`, `log.alerts`, `log.matches`, `log.ofChoices`, `log.rangeStart`, `log.upperFirst` (the UI tests) |
 | Software update | `software/` | `#sys-software-body` | `software.load` (header.js) |
@@ -7025,8 +7071,7 @@ the pairing's `cubeRooms` (`cubes/flow.ts`),
 the log's `logState.cubeRooms` and `fetchRooms` of `app.js`,
 which could be one store of them beside `state.data`;
 a room's write's outcome in words,
-built in three places (`House.tsx` `houseRequests`, `rooms.js` `resultText`,
-`configuration.ts` `sendCopy`);
+built in two places (`House.tsx` `houseRequests`, `rooms.js` `resultText`);
 a failed save's error with its unsaved form's item (its tooltip),
 which `actionRunner`'s `run` does not hand back:
 it says only whether the request was taken,

@@ -723,6 +723,31 @@ A device that a move may have left in no room is named first.
 and **Restore the backup from before** takes the Cube back towards
 how it was before the restore.
 
+## Copying a room's settings to other rooms
+
+Open a room's configuration (the cog) and its **Copy** tab,
+tick the rooms and what to copy, and press **Review…**.
+The review shows, before anything is sent,
+each value that would change and the old one,
+devices that lose a value of their own,
+devices that have not reported,
+and how much of the hour's radio budget it takes.
+**Send** starts it.
+
+The server sends the rooms one after another and goes on
+when you close the page.
+It uses at most 70 % of the budget of an hour;
+beyond that it waits and goes on by itself.
+The progress shows each room.
+*Confirmed* means that the device's configuration shows the new value;
+a room that is *not confirmed* may still have taken the change.
+**Abort** stops before the next room,
+**Retry** sends one room again
+and **Undo** sends the old values back.
+
+While a Cube is being sent to, its settings cannot be changed.
+Temperature and mode stay free.
+
 ## At home, in a browser
 
 A browser that shows the server at its public address may lose it,

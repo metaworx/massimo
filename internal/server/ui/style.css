@@ -3591,3 +3591,24 @@ dialog .sheet-wait .toast-strip { transition: none; border-radius: 12px; box-sha
 @media (forced-colors: active) {
   .slide-fill, .slide-choice:not(.measured) > .slide-opt.on { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
+
+/* the house-wide settings' dialog, review and progress (ui/src/house/) */
+dialog.house-dialog { width: min(94vw, 620px); max-height: calc(100% - 32px); overflow: auto; }
+.house-cube { margin-bottom: 14px; }
+.house-cube h4 { margin: 0 0 6px; }
+.house-cube p, .house-again p { margin: 0 0 6px; }
+.house-room { margin-bottom: 8px; }
+.house-room-name { font-weight: 600; overflow-wrap: anywhere; }
+.house-changes { margin: 2px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.house-rooms { list-style: none; margin: 0 0 8px; padding: 0; }
+.house-rooms li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.house-rooms .flag { white-space: normal; }
+.house-again button { white-space: normal; text-align: left; }
+.house-rooms .house-again { flex-basis: 100%; }
+.budget-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 6px; font-size: 0.85rem; }
+.budget-name { font-weight: 600; overflow-wrap: anywhere; }
+.budget-bar { flex: 1 1 120px; min-width: 80px; height: 10px; background: var(--line); border-radius: 3px; }
+.budget-used { fill: var(--accent); }
+.budget-add { fill: var(--accent); opacity: 0.45; }
+.budget-mark { fill: var(--fg); }
+.actions button[aria-disabled="true"], button.prog-match[aria-disabled="true"] { opacity: 0.5; cursor: default; }

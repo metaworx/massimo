@@ -25,6 +25,8 @@ import type { ChromePart } from "./chrome";
 import { signedOut as cubesSignedOut } from "./cubes";
 import type { CubesPart } from "./cubes";
 import "./header";
+import { signedOut as houseSignedOut } from "./house";
+import type { HousePart } from "./house";
 import type { HeaderPart } from "./header";
 import "./leaving";
 import type { LeavingPart } from "./leaving";
@@ -174,6 +176,8 @@ export interface MassimoParts {
   cubes: CubesPart;
   /** The header: the Cube choice, the problems, the age, the server's sign, the certificate's line, the home notice (header/). */
   header: HeaderPart;
+  /** The house-wide settings: each Cube's run, its events and the dialog of its review and progress (house/). */
+  house: HousePart;
   /** Leaving the page, and signing out, while a settings form has changes not saved: the dialog that lists them (leaving/). */
   leaving: LeavingPart;
   /** The log: its lines, its choices, its address and its open alerts (log/; app.js' loads, poll, stream and language call it, and the UI tests read its state, its alerts and its matches). */
@@ -294,6 +298,7 @@ register("signedOut", () => {
   adminSignedOut();
   integrationsSignedOut();
   backupsSignedOut();
+  houseSignedOut();
   softwareSignedOut();
   maintenanceSignedOut();
   serverBackupsSignedOut();
