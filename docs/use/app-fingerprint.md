@@ -53,7 +53,8 @@ the address the copy came from.
 - A key bound to its phone holds no list of addresses,
   cannot manage other users, and takes no new secret:
   the app renews it by keeping the login anew.
-- The server's settings in the app say **Bound to this phone** for such a login.
+- The [server's settings](app-servers.md#a-servers-settings) in the app
+  say **Bound to this phone** for such a login.
   A login kept before the app could bind says **Kept before binding:
   the next sign-in binds it**: the first time you open the server,
   the sign-in form asks for your password once, and keeps a new,

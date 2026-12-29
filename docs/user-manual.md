@@ -6,6 +6,11 @@ and how the apps work inside in [app.md](app.md).
 The manual's chapters are pages of their own now:
 each heading below says where its text is.
 
+<!-- For whoever resolves a later merge: text that a maintenance or feature
+     branch adds here belongs in the page under docs/use/
+     that its section moved to, a new section in the page its reader would open.
+     Move it there; never drop it. -->
+
 ## The list of servers in the app
 
 Moved to [docs/use/app-servers.md](use/app-servers.md#the-list-of-servers-in-the-app).

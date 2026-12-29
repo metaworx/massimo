@@ -80,13 +80,15 @@ nobody can sign in, apps and integrations are shut out,
 and programs that reach a Cube through the server are cut off.
 The heating goes on by its programmes.
 The card asks you first.
-Switch it off on the card to end it; there is no maintenance key,
+Switch it off on the card to end it;
+there is no [maintenance key](app-servers.md#maintenance-mode),
 and the server's own pages only say that the mode ends in the app.
 
 **Other devices may connect** (in both modes that run) opens the server to the LAN.
 It speaks TLS with this phone's own certificate authority:
 another phone adds it by its link,
-which is under **Info** in the settings of this phone's entry in the list
+which is under **Info**
+in [the settings](app-servers.md#a-servers-settings) of this phone's entry in the list
 (**Add to the Android app**), once you have signed in to the server there.
 Another phone's app can also find the server in its list under **On this network**,
 or take its address in the Add form.

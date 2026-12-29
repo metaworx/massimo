@@ -65,7 +65,8 @@ is not accepted by that key, and the app asks you nothing there:
 it says that the certificate is not proven to be the server's.
 Use the server's public address, or remove the server and add it again at its
 home-network address, where you confirm it as you do any new server,
-and add the public address under Connection in its settings.
+and add the public address
+under Connection in [its settings](app-servers.md#a-servers-settings).
 
 **At home and away.**
 For a server with a public address whose certificate authority the app has

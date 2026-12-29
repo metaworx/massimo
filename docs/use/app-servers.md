@@ -1,7 +1,7 @@
 # The list of servers in the app
 
-This page is for whoever uses the Massimo app for Android:
-its list of servers, and what a server shows them.
+The Massimo app's list of servers and a server's settings,
+then what a server's page shows you, in the app or in a browser.
 
 The Massimo app opens on its list of servers,
 or straight on the server you chose to open at start.
