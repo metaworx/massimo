@@ -1371,7 +1371,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   or it is gone; its tooltip adds the serial, the address and the link in words,
   and the pile shows the link's sign with its mark where it is not connected (see Signs,
   under How the page is built).
-  Open, each Cube has the cube, its name, its sign after it, always,
+  Open, the Cubes are in the order of their cards (see Rooms),
+  each with the cube, its name, its sign after it, always,
   then an icon for each kind of problem it has (the radio, a battery,
   a window open too long, a device's link and,
   for one who may change the settings, the cog,
@@ -1654,6 +1655,41 @@ and a Cube added later starts closed without closing the others.
 Without a Cube, a notice says that none is configured,
 with a button to System settings → Cubes for a role with `cubes`.
 
+**The row** under the header holds the page's title and, with several Cubes,
+an entry for each card with the cube and the Cube's name,
+and at its right end **Sections** (a bulleted list), whose menu holds every card.
+It stays at the top while the page scrolls, as the settings pages' rows do.
+The entries are those that fit on one line, the first ones in the order of the
+cards; the others are hidden, from the Tab key and a screen reader too,
+and are reached through **Sections**.
+On a screen up to 600 px wide the row has the title and **Sections** alone.
+An entry, of the row or of the menu,
+opens its card, brings it under the row and gives its name the focus
+(under `page.cubes_loaded` `one` the other card closes).
+The entry of the card in view is filled: the last card whose top has passed
+under the row, the first before any has;
+towards the page's end the cards that cannot get that far have their turn,
+the last one at the end;
+and a card asked for stays marked while it is in sight,
+until you scroll, press a key or press elsewhere.
+Marking scrolls nothing.
+With one Cube the row is the title alone and does not stay at the top.
+
+**The order of the cards** is yours.
+A card's **⋯** holds **Move up** and **Move down**
+(the first card has no Move up, the last no Move down),
+and My settings lists the cards with the same two buttons
+(see Personal settings).
+The row, the menu, the cards and the header's Cube choice all go by it.
+Cubes it does not name, such as one just added, come last,
+as the server lists them;
+a Cube that is gone keeps its place for when it is back.
+A card that moves is not drawn anew: what is typed, ticked or open on it,
+and a Send under way, stay, the focus stays with it,
+and a screen reader is told its new place.
+The order is the setting `order` of the `ui` preference
+(docs/api-v1.md, Preferences), kept as every setting is.
+
 **A card's head** has the button that opens and closes it,
 with the cube and the Cube's name, then the Cube's signs,
 the **mode in effect**, and **⋯**, on the shared head row (below).
@@ -1680,9 +1716,10 @@ and say "Not connected" where pressed.
 For a user who may not set temperatures the mode is a plain sign.
 
 **⋯** says when the Cube was last read, to everyone,
-and holds **Cube settings** (of this Cube, for `cubes` or `pair`)
-and, while the Cube is not connected, **Search again** (for `discover`),
-which searches the LAN and connects at once.
+and holds **Cube settings** (of this Cube, for `cubes` or `pair`),
+while the Cube is not connected, **Search again** (for `discover`),
+which searches the LAN and connects at once,
+and, with several Cubes, **Move up** and **Move down**.
 Where Search again goes while it has the focus, ⋯ takes it.
 
 **Closed**, a card has a line per room:
@@ -3567,7 +3604,7 @@ as on a phone's width or with a large text size,
 they take more rows, none cut.
 Beside each of **Poll every**, **Expert mode**, **Cube clock shown in**,
 **Language**, **Messages stay until closed**, **Reading speed**,
-**Shown in full**, **Mode**,
+**Shown in full**, **Order of the cards**, **Mode**,
 **Colour scheme**, **Blinking signs**,
 **Window icon**, **Radio icon** and **Second factor icon**,
 in a column of its own at the right headed **only on this device**,
@@ -3612,6 +3649,11 @@ without the switches.
   25, 40 (at first) or 60 %, the pile's front card and its bar included
   ("Toasts", "The limit"); texts that do not fit are shortened and scroll
   inside their cards, and a preview that has no room left goes into the pile.
+- **Order of the cards**, with several Cubes:
+  a row for each Cube in the order of the cards,
+  with **Move up** and **Move down**, off at the ends (see Rooms).
+  A move is saved at once.
+  Its switch for this device keeps an order of this browser's own.
 - **Appearance**:
   **Mode** is **Light**, **Dark** or **System**, as the system,
   which follows the device's setting and changes with it.
@@ -6799,7 +6841,8 @@ The product's name in the header is the page's `h1`.
 A page's title is the page bar's (`chrome/Bar.tsx`); the log's, which has
 a tile of its own, is the `h2` in its head; the app's page has Servers, an
 `h2` that only a screen reader meets.
-The home page's is **Cubes** (`h2#rooms-title`), shown with the page
+The home page's is **Cubes** (`h2#rooms-title`), the title of its row
+(`rooms/Row.tsx`), shown with the page
 and before the home notice that says why the page is empty,
 so that a screen reader that jumps to it passes no reason;
 the Cubes' cards under it are `h3`, and their rooms `h4`.

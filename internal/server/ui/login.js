@@ -1116,7 +1116,7 @@ function takeBackSettings(sent, held) {
   const now = storedSettings(); // app.js
   let back = false;
   for (const k of SETTING_KEYS) {
-    if (sent[k] !== held[k] && now[k] === sent[k]) {
+    if (!sameSetting(sent[k], held[k]) && sameSetting(now[k], sent[k])) {
       storeUserSetting(k, held[k]);
       back = true;
     }
@@ -1388,7 +1388,7 @@ async function takePreferences(read, { kept, who, sync, rules }) {
     const settings = judgeHeld(mark && mark.ui, (k) => {
       const v = ui ? validSetting(k, ui[k]) : undefined; // app.js
       return { known: v !== undefined, value: v };
-    }, (a, b) => a === b, now);
+    }, sameSetting, now);
     takeSettings(changeValues(settings.back, "from"));
     if (ui) {
       for (const k of SETTING_KEYS) {
@@ -1512,7 +1512,7 @@ function settingChanges() {
   const changes = {};
   if (!held) return changes;
   const now = storedSettings(); // app.js
-  for (const k of SETTING_KEYS) if (now[k] !== held[k]) changes[k] = { from: held[k], to: now[k], at: madeAt.ui[k] || Date.now() };
+  for (const k of SETTING_KEYS) if (!sameSetting(now[k], held[k])) changes[k] = { from: held[k], to: now[k], at: madeAt.ui[k] || Date.now() };
   return changes;
 }
 

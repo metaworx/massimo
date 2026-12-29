@@ -7,7 +7,8 @@
  * The rooms as parts (AP UiParts, Block 7; AP HomePage v1.1, Block 6): in
  * #rooms a card per Cube (Card.tsx), each with its rooms' tiles, its
  * commands for the whole Cube and its devices without a room, built once
- * and updated in place. The plain code calls MassimoParts.rooms (rooms.js
+ * and updated in place, in the user's order, with Home's row (Row.tsx;
+ * Block 7). The plain code calls MassimoParts.rooms (rooms.js
  * renderRooms, showTileResult, roomUI and closePanels, app.js loadRooms
  * and selectCube, header.js somethingOpen, login.js); the tile's actions
  * stay plain and set the tile's live state, which the tile follows. A
@@ -18,9 +19,12 @@
 
 
 import { roomFormKey } from "../model/cube";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { forgetForms } from "../shared/forms";
+import { moved, orderedCubes } from "../shared/order";
 import { mounter, register } from "../shared/region";
 import { Card } from "./Card";
+import { askCard, Row } from "./Row";
 import { cardOpen, loads, setCardOpen } from "./cards";
 import { closeHouse, houseOpen } from "./House";
 import { keepInView } from "../shared/card";
@@ -28,13 +32,35 @@ import { useLook } from "../shared/look";
 import { isShown } from "../shared/pages";
 import { cfgFormKey, newUI, takeOpening, vwtFormKey } from "./store";
 
-/** Cards is a card per Cube the server serves, loaded or not (pageCubes). */
+/**
+ * Cards is a card per Cube the server serves, loaded or not (pageCubes), in
+ * the user's order (shared/order.ts), and the line that tells a screen
+ * reader where a card was moved. A card that changes place is moved, not
+ * drawn anew, so that what is typed, ticked and open on it stays; the focus
+ * it held, which a browser without moveBefore drops as it moves, is given back.
+ */
 function Cards() {
   useLook();
-  return <>{state.cubes.map((c) => <Card key={c.serial} c={c} />)}</>;
+  const cubes = orderedCubes();
+  const order = cubes.map((c) => c.serial).join(" ");
+  const drawn = useRef(order);
+  const held = drawn.current !== order ? (document.activeElement as HTMLElement | null) : null;
+  useLayoutEffect(() => {
+    drawn.current = order;
+    if (held && held !== document.body && held.isConnected && document.activeElement !== held) held.focus({ preventScroll: true });
+  });
+  return (
+    <>
+      {cubes.map((c) => <Card key={c.serial} c={c} />)}
+      <p class="visually-hidden order-moved" role="status">{cubes.length > 1 ? moved.value : ""}</p>
+    </>
+  );
 }
 
 const mounts = [mounter("rooms", () => <Cards />)];
+
+// the title is there before the Cubes are read
+mounter("rooms-bar", () => <Row />)();
 
 /** What a load of a Cube's rooms gave of a room: whether it had its virtual wall thermostat, and its devices by their radio addresses. */
 interface Loaded {
@@ -94,13 +120,23 @@ const rooms = register("rooms", {
   cardOpen,
   /** loads takes a changed page.cubes_loaded (app.js takeCubesLoaded). */
   loads,
-  /** showCard opens a Cube's card and brings it into view (the header's Cube choice). */
-  showCard(serial: string): void {
+  /**
+   * showCard opens a Cube's card and brings it into view (the header's Cube
+   * choice, and an entry of Home's row, which gives its head the focus),
+   * its entry in the row filled from then on (Row.tsx).
+   */
+  showCard(serial: string, focus?: boolean): void {
+    const opens = !cardOpen(serial);
     setCardOpen(serial, true);
+    // an entry of the row chooses no Cube, so it reads what it opens; under
+    // "one" opening reads the Cube itself (followCube)
+    if (focus && opens && state.cubesLoaded !== "one") void loadRooms(serial).catch(() => {});
+    askCard(serial);
     requestAnimationFrame(() => {
       const card = document.querySelector('.cube-card[data-cube="' + serial + '"]');
       if (!card || !isShown("tiles")) return;
       card.scrollIntoView({ block: "start" });
+      if (focus) card.querySelector<HTMLElement>(".card-fold")?.focus({ preventScroll: true });
       keepInView(card, 2000);
     });
   },

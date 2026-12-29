@@ -17,6 +17,19 @@ the temperature measured, the temperature set, and the room's name.
 Open a card with its name to see its rooms in full
 and to change them.
 
+With several Cubes a row at the top holds a button for each card that fits,
+and the list button at its right end holds all of them;
+on a phone the list button alone.
+Press one to open that card and bring it into view.
+The filled button is the card you are looking at.
+
+You can put the cards in your own order:
+**⋯** on a card has **Move up** and **Move down**,
+and **☰** → **Personal settings** → **My settings** lists them under
+**Order of the cards**.
+The order follows you to your other browsers where your settings do;
+switch on **only on this device** there to keep this browser's own.
+
 With several Cubes on a small box, the page may load one Cube at a time:
 one card is open, opening another closes it,
 and a closed card shows no room lines and no mode.
