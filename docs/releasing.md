@@ -73,6 +73,19 @@ so they are taken again from the branch the release is cut on:
 `make release` takes no picture itself:
 whether a changed picture shows anything is for a reader to say.
 
+**After the release, the install test.**
+CI does not run it (`GUIDELINES/project/CI.md`, section 4),
+so it is a step of every release, once CI has published it:
+
+1. check out the release's tag, so that the pages are the released ones;
+2. `RELEASE=<tag> tools/install-test/test.sh`, with Docker;
+3. a `FAIL` names the page and line:
+   correct the page, or the release.
+
+The pages of `main` may name what only the next release has:
+run against the last one, the test then fails until that release is out.
+That is why it runs on the released commit's tree.
+
 At a line's feature freeze, `make freeze <x.y>`
 (also `make freeze FREEZE=<x.y>`) cuts the maintenance branch `maint/<x.y>`.
 `main` moves on to the next line, `x.(y+1)`.

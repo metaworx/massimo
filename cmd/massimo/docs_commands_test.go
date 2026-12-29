@@ -34,7 +34,7 @@ var shellBlocks = []string{"", "bash", "sh", "shell", "zsh", "console", "powersh
 
 // shellPrompt starts a command's line in a console block; its other lines
 // are what the command printed.
-var shellPrompt = regexp.MustCompile(`^(\$|>|%|PS [^>]*>|[A-Za-z]:\\[^>]*>|[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+:)`)
+var shellPrompt = regexp.MustCompile(`^(\$|PS [^>]*>|[A-Za-z]:\\[^>]*>|[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+:)`)
 
 // notCommandDocuments are the documents the check leaves out, with why:
 // a path, or with a final slash all below it.

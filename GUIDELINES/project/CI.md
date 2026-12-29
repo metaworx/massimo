@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.128.0)
+# Massimo — CI Conventions (v1.129.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2024,7 +2024,10 @@ and refuses a link to `main` in the landing page and `docs/fragments/`
 but for the links it lists,
 and it holds every picture a document names to a committed file,
 and the committed PNGs of `docs/screenshots/` to the names
-`tools/ui-test/screenshots.py` takes (AP ReaderDocs, Block 15);
+`tools/ui-test/screenshots.py` takes (AP ReaderDocs, Block 15),
+and it holds the blocks of commands of the Linux install pages
+to what `tools/install-test/blocks.py` classifies,
+with that script's self-test (the same block);
 `tools/doccheck/headings.py` holds every cited heading,
 `<document>.md, "Heading"`, in code and documents,
 to a heading of a tracked document.
@@ -2055,15 +2058,16 @@ the program does not have;
 `make cli-docs` rewrites the regions.
 The same step runs `TestCommandReferenceDocuments` (AP ReaderDocs, Block 15),
 by its name's start:
-the `massimo` command lines in the fenced blocks of every other tracked document,
+the `massimo` command lines in the shell blocks of every other tracked document,
 `CHANGELOG.md`, `CHANGELOG.d/`, `docs/reports/`, the plans
 and vendored files aside,
 name commands, subcommands and flags the program has
 (`docs/testing.md`, "The suites").
 Its failure is annotated with the step's one message,
 which names `docs/admin/cli.md`;
-the test's own messages above it name the file and the line.
-It runs here because a change of documents alone runs no Vet and test,
+the test's own messages above it name the file and the line,
+and the test annotates each of them itself.
+The step runs here because a change of documents alone runs no Vet and test,
 which runs the same tests where code changed.
 The program embeds the web UI's bundle,
 so the job runs `.github/actions/ui-bundle` before the step.
@@ -2073,18 +2077,6 @@ so that each failure names its own cause:
 only the run's says that the page differs, and names `make cli-docs`.
 The job keeps no Go cache,
 so the test's build of `cmd/massimo` is cold in every run.
-
-**The install pages against the last release** are not run by CI
-(AP ReaderDocs, Block 15).
-`tools/install-test/test.sh` runs the Linux blocks of the install pages
-in containers against the newest published release,
-by hand, before or after a release is cut
-(`docs/testing.md`, "The suites").
-A step of CI's for it would download from GitHub and the site
-without `packaging/net-retry.sh`,
-which `TestNetRetryJob` holds to the Debian job's `make packages` alone,
-and its verdict depends on what is published,
-not on the change under test.
 
 The three scripts are on `main` alone,
 so a wrong link, citation or missing row made on a maintenance line
@@ -2124,6 +2116,18 @@ The range is named rather than left out:
 without one the check reads every commit not on the remote's default branch
 wherever the checkout has an `origin/HEAD`,
 and on 2026-11-08 it read a Dependabot pull request's that way.
+
+**The install pages against the last release** are not run by CI
+(AP ReaderDocs, Block 15).
+`tools/install-test/test.sh` runs the Linux blocks of the install pages
+in containers against the newest published release,
+by hand, before or after a release is cut
+(`docs/testing.md`, "The suites").
+A step of CI's for it would download from GitHub and the site
+without `packaging/net-retry.sh`,
+which `TestNetRetryJob` holds to the Debian job's `make packages` alone,
+and its verdict depends on what is published,
+not on the change under test.
 
 ## 5. Secrets and Variables
 
