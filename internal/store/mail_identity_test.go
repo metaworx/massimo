@@ -279,3 +279,27 @@ func TestMailProviderAddressesBesideAnIntegration(t *testing.T) {
 		t.Errorf("counted beside %s: %v %v", ann.Name, n, err)
 	}
 }
+
+// A sign-in with a one-time code that links another account at the provider
+// takes the address the replaced identity vouched for, as a link of the
+// user's own does.
+func TestMailCodeSignInReplacingAnIdentityRemovesItsAddress(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	ann, _ := providerAddress(t, s, "ann")
+	p, ok, err := s.Provider(ctx, "idp")
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	_, c, err := s.GivePasswordCode(ctx, ann.ID, FromBox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := finish(t, s, CodeSignIn{UserID: ann.ID, Code: c.UUID, Identity: &IdentityLink{ProviderID: p.ID, Subject: "another"}}); err != nil {
+		t.Fatal(err)
+	}
+	if e := addressNow(t, s, ann.ID); e.Email != "" || e.Old != "ann@example.org" || !e.Removed || e.Identity != 0 || e.OldIdentity != 0 {
+		t.Errorf("after the link: %+v", e)
+	}
+}

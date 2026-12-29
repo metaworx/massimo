@@ -744,3 +744,16 @@ func TestMailFirstPasswordTimeRestricted(t *testing.T) {
 	}
 	b.is(t, "brought back", back.ID, time.Time{})
 }
+
+// The first owner the phone's own server makes is made on the box: its
+// password waits for nothing, also on a store that has had a way in.
+func TestMailNoWaitForTheFirstOwnerOfThePhone(t *testing.T) {
+	t.Parallel()
+	b := &waitBox{s: open(t, t.TempDir())}
+	b.latch(t, "true")
+	u, err := b.s.AddFirstCommandOwner(t.Context(), User{Name: "root"}, "a placeholder 0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.is(t, "the phone's first owner", u.ID, time.Time{})
+}
