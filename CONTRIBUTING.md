@@ -50,6 +50,11 @@ so that no real hardware is reached.
   Those of `docs/screenshots/` are taken by `make ui-screenshots`
   (`tools/ui-test/README.md`, "Screenshots");
   `python3 tools/doccheck/links.py` says what is missing.
+- The Linux install blocks are run against the last release
+  by `tools/install-test/test.sh`, with Docker;
+  a new or changed block of `docs/install/linux.md` or `debian.md`
+  has its entry in `tools/install-test/blocks.py`,
+  which `blocks.py --list` checks without Docker.
 - Documents move with the code: which document a change touches,
   the contract says ("Documents move with the code").
 

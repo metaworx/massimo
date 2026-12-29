@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.127.0)
+# Massimo — CI Conventions (v1.128.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2073,6 +2073,18 @@ so that each failure names its own cause:
 only the run's says that the page differs, and names `make cli-docs`.
 The job keeps no Go cache,
 so the test's build of `cmd/massimo` is cold in every run.
+
+**The install pages against the last release** are not run by CI
+(AP ReaderDocs, Block 15).
+`tools/install-test/test.sh` runs the Linux blocks of the install pages
+in containers against the newest published release,
+by hand, before or after a release is cut
+(`docs/testing.md`, "The suites").
+A step of CI's for it would download from GitHub and the site
+without `packaging/net-retry.sh`,
+which `TestNetRetryJob` holds to the Debian job's `make packages` alone,
+and its verdict depends on what is published,
+not on the change under test.
 
 The three scripts are on `main` alone,
 so a wrong link, citation or missing row made on a maintenance line
