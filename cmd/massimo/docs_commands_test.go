@@ -4,10 +4,11 @@
 package main
 
 // The command lines of the other documents against the program
-// (AP ReaderDocs, Block 15): every massimo command in a fenced block of a
-// tracked document names a command, a subcommand and flags the program
-// has, read as the command line's page is (reference_test.go, which holds
-// docs/admin/cli.md itself).
+// (AP ReaderDocs, Block 15): a massimo command in a shell's fenced block
+// of a tracked document, in the forms docs/testing.md lists, names a
+// command, a subcommand and flags the program has, read as the command
+// line's page is (reference_test.go, which holds docs/admin/cli.md
+// itself).
 
 import (
 	"errors"
@@ -15,14 +16,25 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// minDocumentCommands is what the documents held when the check was
-// written, rounded far down: fewer means the reader no longer reads them.
+// minDocumentCommands is what the reader parsed as massimo's commands when
+// the check was written, rounded far down: fewer means it no longer reads
+// them.
 const minDocumentCommands = 60
+
+// shellBlocks are the info strings of the fenced blocks that are read: a
+// shell's, and none. Every other block is data (text, json, yaml, mermaid,
+// a program's source), where a line that starts with massimo is no command.
+var shellBlocks = []string{"", "bash", "sh", "shell", "zsh", "console", "powershell", "pwsh", "ps1", "bat", "cmd"}
+
+// shellPrompt starts a command's line in a console block; its other lines
+// are what the command printed.
+var shellPrompt = regexp.MustCompile(`^(\$|>|%|PS [^>]*>|[A-Za-z]:\\[^>]*>|[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+:)`)
 
 // notCommandDocuments are the documents the check leaves out, with why:
 // a path, or with a final slash all below it.
@@ -42,24 +54,42 @@ func isCommandDocument(path string) bool {
 	})
 }
 
-// documentFaults are the command lines of a document's fenced blocks that
-// name what the program does not have, each with its file, its line and
-// what to do; commands is the number of code lines that run massimo.
-func documentFaults(r reference, path, text string) (faults []string, commands int) {
-	r.programOnly = true
+// documentFault is a command line of a document that names what the
+// program does not have.
+type documentFault struct {
+	path string
+	line int
+	text string
+}
+
+// String is the fault as the test reports it: the file, the line and what
+// to do.
+func (f documentFault) String() string {
+	return fmt.Sprintf("%s:%d: %s", f.path, f.line, f.text)
+}
+
+// annotation is the fault as GitHub's workflow command, which marks the
+// document's line in a run; a value's %, CR and LF are escaped.
+func (f documentFault) annotation() string {
+	esc := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
+	return fmt.Sprintf("::error file=%s,line=%d::%s", f.path, f.line, esc.Replace(f.text))
+}
+
+// documentFaults are the command lines of a document's shell blocks that
+// name what the program does not have; commands is the number of commands
+// of massimo's the reader parsed.
+func documentFaults(r reference, path, text string) (faults []documentFault, commands int) {
+	r.programOnly, r.parsed = true, &commands
 	for _, c := range codeLines(strings.ReplaceAll(text, "\r\n", "\n")) {
-		if !c.fenced {
-			// A code span is prose, which may name what is to come, and
-			// an indented block here holds data too (the signed
-			// statements of docs/api-v1.md).
+		// A code span is prose, which may name what is to come, and an
+		// indented block here holds data too (the signed statements of
+		// docs/api-v1.md).
+		if !c.fenced || !slices.Contains(shellBlocks, c.info) || c.info == "console" && !shellPrompt.MatchString(c.text) {
 			continue
 		}
-		if slices.ContainsFunc(strings.Fields(c.text), func(w string) bool { return isProgram(strings.Trim(w, "\"'`")) }) {
-			commands++
-		}
 		if err := r.commandLine(c.text); err != nil {
-			faults = append(faults, fmt.Sprintf("%s:%d: %q: %v; correct the line to what `massimo help` and the command's -h list (docs/admin/cli.md has both)",
-				path, c.line, c.text, err))
+			faults = append(faults, documentFault{path, c.line, fmt.Sprintf("%q: %v; correct the line to what `massimo help` and the command's -h list (docs/admin/cli.md has both)",
+				c.text, err)})
 		}
 	}
 	return faults, commands
@@ -81,7 +111,7 @@ func trackedDocuments(t *testing.T, root string) []string {
 	return docs
 }
 
-// Every massimo command in a fenced block of a document parses against the
+// The massimo commands of the documents' shell blocks parse against the
 // program's commands and flags.
 func TestCommandReferenceDocuments(t *testing.T) {
 	clearSettings(t)
@@ -100,11 +130,16 @@ func TestCommandReferenceDocuments(t *testing.T) {
 		total += n
 		for _, f := range faults {
 			t.Error(f)
+			// The workflow's step annotates the command line's page
+			// whatever failed; this marks the document.
+			if os.Getenv("GITHUB_ACTIONS") == "true" {
+				fmt.Println(f.annotation())
+			}
 		}
 	}
-	t.Logf("%d massimo command lines read", total)
+	t.Logf("%d massimo commands parsed", total)
 	if total < minDocumentCommands {
-		t.Errorf("the documents hold %d massimo command lines, fewer than %d: the check no longer reads them", total, minDocumentCommands)
+		t.Errorf("%d massimo commands parsed in the documents, fewer than %d: the check no longer reads them", total, minDocumentCommands)
 	}
 }
 
@@ -128,7 +163,7 @@ func TestCommandReferenceDocumentsFaults(t *testing.T) {
 	} {
 		for _, block := range []string{"```bash\n" + line + "\n```", "~~~\n" + line + "\n~~~", "> ```\n> " + strings.ReplaceAll(line, "\n", "\n> ") + "\n> ```"} {
 			faults, _ := documentFaults(r, "docs/x.md", "# X\n\nText.\n\n"+block+"\n")
-			if len(faults) != 1 || !strings.HasPrefix(faults[0], "docs/x.md:6: ") || !strings.Contains(faults[0], want) {
+			if len(faults) != 1 || !strings.HasPrefix(faults[0].String(), "docs/x.md:6: ") || !strings.Contains(faults[0].String(), want) {
 				t.Errorf("%q: want one fault at docs/x.md:6 with %q, got %q", block, want, faults)
 			}
 		}
@@ -140,10 +175,33 @@ func TestCommandReferenceDocumentsFaults(t *testing.T) {
 		"```\ninstall -d -m 0750 /etc/x\nstore shred\n-nosuch\njournalctl -u massimo -f\nbrew services start massimo-alpha\n```",
 		"`massimo frobnicate` is proposed.",
 		"Text:\n\n    massimo key statement v1",
+		"```text\nmassimo v0.20.0 (go1.26)\nmassimo amd64 0.20\nmassimo  (binary)\n```",
+		"```mermaid\nflowchart LR\n  massimo --> cube\n```",
+		"```json\nmassimo frobnicate\n```",
+		"```yaml\nmassimo frobnicate\n```",
+		"```console\n$ massimo version\nmassimo v0.20.0 (go1.26)\n```",
 	} {
 		if faults, _ := documentFaults(r, "docs/x.md", block+"\n"); len(faults) != 0 {
 			t.Errorf("%q: %q", block, faults)
 		}
+	}
+	// A shell's block, whatever its shell, and its prompts and keywords.
+	for _, block := range []string{
+		"```sh\nmassimo frobnicate\n```",
+		"```powershell\nmassimo frobnicate\n```",
+		"```console\n$ massimo frobnicate\n```",
+		"```\npi@pi:~ $ massimo frobnicate\n```",
+		"```\npi@pi:~$ massimo frobnicate\n```",
+		"```sh\nif ! massimo frobnicate; then echo; fi\n```",
+		"```sh\nfor x in a; do massimo frobnicate; done\n```",
+	} {
+		if faults, n := documentFaults(r, "docs/x.md", block+"\n"); len(faults) != 1 || n != 1 {
+			t.Errorf("%q: %d commands, %v", block, n, faults)
+		}
+	}
+	got := documentFault{"docs/x.md", 6, "100% wrong\nhere"}.annotation()
+	if want := "::error file=docs/x.md,line=6::100%25 wrong%0Ahere"; got != want {
+		t.Errorf("annotation %q, want %q", got, want)
 	}
 	for path, want := range map[string]bool{
 		"README.md": true, "docs/install/linux.md": true, "packaging/README.md": true,
