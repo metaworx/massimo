@@ -322,3 +322,60 @@ func TestRefusalAuditWindows(t *testing.T) {
 		t.Fatalf("over the limit: %+v, %d open", got, open())
 	}
 }
+
+// The server reads a field's name in any letter case, the long s for s
+// among them, and the audit's rows and the log keep a secret spelt so no
+// more than one spelt as documented.
+func TestASecretSpeltInOtherLettersIsKeptNowhere(t *testing.T) {
+	t.Parallel()
+	rg := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+	ts, st := rg.ts, rg.s.opts.Store
+	const added, changed, wrong = "placeholder-added-1", "placeholder-changed-2", "placeholder-wrong-3"
+	if code, text := callAPI(t, ts, "POST", "/api/v1/users", "secret", `{"name":"cara","role":"viewer","Password":"`+added+`"}`); code != 201 {
+		t.Fatalf("the user added: %d %s", code, text)
+	}
+	signIn := func(want int, field, password string) {
+		t.Helper()
+		if code, text := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"cara","`+field+`":"`+password+`"}`); code != want {
+			t.Fatalf("sign-in with %s: %d %s", field, code, text)
+		}
+	}
+	signIn(200, "pa\u017f\u017fword", added)
+	signIn(401, "PassWord", wrong)
+	if code, text := callAPI(t, ts, "PUT", "/api/v1/users/cara", "secret", `{"PASSWORD":"`+changed+`"}`); code != 200 {
+		t.Fatalf("the password changed: %d %s", code, text)
+	}
+	signIn(200, "PASSWORD", changed)
+	var audit string
+	testkit.Eventually(t, "the audit's rows", func() bool {
+		_, audit = callAPI(t, ts, "GET", "/api/v1/audit?limit=100", "secret", "")
+		return strings.Count(audit, `"/api/v1/login"`) >= 3 && strings.Contains(audit, `"/api/v1/users/cara"`)
+	})
+	if err := st.FlushEvents(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_, log := callAPI(t, ts, "GET", "/api/v1/log?limit=200", "secret", "")
+	everything := storeText(t, st)
+	for _, secret := range []string{added, changed, wrong} {
+		for where, text := range map[string]string{"the audit": audit, "the log": log, "the store": everything} {
+			if strings.Contains(text, secret) {
+				t.Errorf("%q is in %s", secret, where)
+			}
+		}
+	}
+}
+
+// A secret field's name is matched as encoding/json matches it to a field:
+// in any letter case, the long s for s and the Kelvin sign for k. A route's
+// own secret is one there alone.
+func TestRedactionMatchesNamesAsDecodingDoes(t *testing.T) {
+	t.Parallel()
+	body := []byte(`{"Password":"zz1","pa\u017f\u017fword":"zz2","to\u212aen":"zz3","a":[{"CLIENT_SECRET":"zz4"}],"endpoint":"kept1","auth":"kept2"}`)
+	if got := string(redacted(body)); strings.Contains(got, "zz") || !strings.Contains(got, "kept1") || !strings.Contains(got, "kept2") {
+		t.Errorf("redacted %s", got)
+	}
+	got := string(redacted([]byte(`{"ENDPOINT":"zz1","Keys":{"Auth":"zz2","P256DH":"zz3"}}`), routeSecrets["POST /api/v1/me/push"]...))
+	if strings.Contains(got, "zz") {
+		t.Errorf("a push subscription redacted %s", got)
+	}
+}

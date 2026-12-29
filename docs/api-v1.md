@@ -4694,8 +4694,12 @@ and `result` how it went: `ok` for a 2xx, `refused` for a `401`, `403` or `429`,
 `failed` otherwise.
 `detail` keeps the method, the path, the status, the milliseconds,
 the body's size and, when it is JSON of at most 4 KB, the body with `password`,
-`current_password`, `token`, `code` and `recovery` replaced by `…`
-(and the `pending` of the second step),
+`current_password`, `token`, `code`, `recovery` and every other field that
+holds a secret replaced by `…`, wherever it sits in the body
+(and on a route of their own the `pending` and `request` of the second step,
+and a push subscription's `endpoint`, `auth` and `p256dh`);
+a name is matched in any letter case the server itself reads it in,
+`Password` as `password`,
 and the error of a failed answer.
 A request refused for a known user (a capability it lacks,
 a disabled user or role) is a row with who was refused, without its body.

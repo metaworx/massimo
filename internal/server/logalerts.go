@@ -29,9 +29,12 @@ package server
 // whatever their reader may see, so that a settle holds for everyone
 // (D10-A). A reset of a user's second factor (second_factor_reset) is the
 // audit's line too, but a person with audit alone settles it, and neither
-// the user's own new factor nor users nor guests do; whoever made the reset
-// does not, an owner excepted, unless the setting says otherwise (AP
-// SecondFactor v1.20, Block 32; D59-A of AP Dropdowns). A person's mark of an alert seen hides it
+// the user's own new factor nor users nor guests do. A call through an
+// integration settles no reset, the user the line names never their own, and
+// while auth.reset_settle_by_other is on a reset that a user made is settled
+// by an owner alone, or by a caller that is no user of the store
+// (factorResetSettles; AP SecondFactor v1.20, Block 32; D59-A of AP
+// Dropdowns). A person's mark of an alert seen hides it
 // from that person alone, unless the alerts are asked for with the
 // marked ones (seen=true), every open alert and whether it is seen
 // (D2-B), each with its line on request (lines=true, D4-A). A device's
