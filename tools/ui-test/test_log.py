@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from conftest import api_call
-from helpers import (CHANGES, StubLog, answered, expert, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
+from helpers import (CHANGES, AlertsStub, StubLog, answered, expert, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
                      undo, wait_held, wait_log_live, wait_until)
 
 OLDER = {"en": "Older events", "de": "Ältere Ereignisse"}
@@ -1788,6 +1788,55 @@ def test_log_proxy_repeated_lines(page, case, reads):
     assert first.is_visible(), "the id in expert mode"
     expert(page, False)
     show_view(page, "tiles")
+
+
+COMMAND_MORE_SAYS = {
+    "en": {"first": "command failed", "one": "1 more failed command of proxy clients like #4731",
+           "more": "3 more failed commands of proxy clients like #4731",
+           "unknown": "2 more failed commands of proxy clients like an earlier one",
+           "rest": "7 more failed commands of proxy clients, for other devices"},
+    "de": {"first": "Befehl fehlgeschlagen", "one": "1 weiterer fehlgeschlagener Befehl von Proxy-Clients wie #4731",
+           "more": "3 weitere fehlgeschlagene Befehle von Proxy-Clients wie #4731",
+           "unknown": "2 weitere fehlgeschlagene Befehle von Proxy-Clients wie ein früherer",
+           "rest": "7 weitere fehlgeschlagene Befehle von Proxy-Clients, für andere Geräte"},
+}
+
+
+def test_log_counted_commands(page, case, reads):
+    """A line that counts a proxy's clients' failed commands says how many
+    more and like which line, or that they were for other devices, in the
+    log and among the open alerts; the first line's words are those of any
+    failed command (AP AlertsStored, Block 4)."""
+    show_view(page, "log")
+    isolate_log(page, reads)
+    wait_log_live(page)
+    says = COMMAND_MORE_SAYS[case.lang]
+    asked = {"asked": "proxy", "key": "", "state": "failed", "remote": "192.0.2.1"}
+    summaries = {4731: {**asked, "step": 9}, 4732: {**asked, "more": 1, "like": 4731}, 4733: {**asked, "more": 3, "like": 4731},
+                 4734: {**asked, "more": 2}, 4735: {"asked": "proxy", "more": 7, "like": 4731, "rest": True}}
+    now = datetime.now(timezone.utc)
+    events = [{"id": i, "kind": "command", "source": "queue", "level": "warn", "time": now.isoformat(), "summary": s} for i, s in summaries.items()]
+    want = [says[k] for k in ("rest", "unknown", "more", "one", "first")]
+    page.evaluate("(events) => { for (const e of events) state.events.dispatchEvent(new MessageEvent('command', { data: JSON.stringify(e) })); }", events)
+    texts = page.locator("#log-lines .log-line.kind-command .log-text")
+    drawn = "document.querySelectorAll('#log-lines .log-line.kind-command').length === 5"
+    assert wait_until(page, drawn, 5), "the five lines"
+    assert texts.all_inner_texts() == want, f"newest first: {texts.all_inner_texts()}"
+    assert page.evaluate("document.documentElement.scrollWidth") <= case.width, "no horizontal scroll"
+    cube = page.evaluate("state.serial")
+    stub = AlertsStub(page, [{"id": e["id"], "kind": "command", "level": "warn", "time": e["time"], "cube_serial": cube, "settle": True,
+                              "line": {**e, "cube_serial": cube}} for e in reversed(events)])
+    try:
+        page.locator("#log-level").select_option("open")
+        assert wait_until(page, "MassimoParts.log.state.level === 'open' && !MassimoParts.log.state.loading && " + drawn, 5), "the open alerts"
+        assert texts.all_inner_texts() == want, f"among the open alerts: {texts.all_inner_texts()}"
+        page.locator("#log-clear").click()
+        assert wait_until(page, "MassimoParts.log.state.level === 'info' && !MassimoParts.log.state.loading", 5), "Clear: info again"
+    finally:
+        stub.off()
+        page.evaluate("MassimoParts.log.loadAlerts()")
+    show_view(page, "tiles")
+
 
 PROXY_LIMIT_SAYS = {
     "en": ["client 192.0.2.1 turned away: its address has too many connections",

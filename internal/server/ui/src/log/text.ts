@@ -777,6 +777,7 @@ function logOwnText(line: LogLine): string {
   if (line.configChanges) return logConfigText(line.configChanges);
   if (line.listChanges) return logListText(line.listChanges);
   if (line.summary && line.summary.more !== undefined && line.kind.startsWith("proxy_")) return logProxyMoreText(line.summary);
+  if (line.summary && line.summary.more !== undefined && line.kind === "command") return logCommandMoreText(line.summary);
   if (line.summary) {
     const s = logSummaryText(line.kind, line.summary, line.cubeSerial);
     if (s) return s;
@@ -801,6 +802,17 @@ function signInWord(prefix: string, name: string | undefined): string {
  */
 function logProxyMoreText(s: Loose): string {
   return s.like ? tn("log.sum.proxyMore", s.more, { like: s.like }) : tn("log.sum.proxyMoreUnknown", s.more);
+}
+
+/**
+ * logCommandMoreText is the text of a line that counts the failed
+ * commands of a proxy's clients (AP AlertsStored, Block 4): how many
+ * more, and the line written that they are like, or that they were for
+ * further devices.
+ */
+function logCommandMoreText(s: Loose): string {
+  if (s.rest) return tn("log.sum.commandMoreRest", s.more);
+  return s.like ? tn("log.sum.commandMore", s.more, { like: s.like }) : tn("log.sum.commandMoreUnknown", s.more);
 }
 
 /** logKind is the event kind as shown; the class keeps the API's name. */

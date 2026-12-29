@@ -87,6 +87,19 @@ func eventMessage(ev event) string {
 		}
 		return text
 	}
+	if more, ok := ev.Summary["more"].(int); ok && ev.Kind == "command" {
+		text := fmt.Sprintf("%d more failed commands of proxy clients", more)
+		if more == 1 {
+			text = "1 more failed command of proxy clients"
+		}
+		if ev.Summary["rest"] == true {
+			return text + ", for other devices"
+		}
+		if like, ok := ev.Summary["like"].(int64); ok {
+			text += fmt.Sprintf(" like #%d", like)
+		}
+		return text
+	}
 	switch ev.Kind {
 	case "proxy_refused":
 		if ev.Summary["why"] == "connections" {

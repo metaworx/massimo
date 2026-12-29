@@ -8333,7 +8333,8 @@ The `state` rows of the RTs and WTs whose setpoint that user changed
 are among them (`set_by`, below).
 `command` keeps the events of one command,
 by its id (`GET /api/v1/commands/{id}`): its attempt, a discard and a retry,
-its outcome.
+its outcome, unless that is a proxy client's failure counted with others
+("GET /api/v1/cubes/{sn}/events").
 An event of a command names it in `command`,
 until `commands.keep_days` prunes the command.
 `setpoints=all` keeps the setpoint changes alone,
@@ -8545,7 +8546,7 @@ of the same Cube, or of the server for the server's own:
 | Kind | Settled by |
 |------|------------|
 | `disconnected`, also one the link held | the next `connected` |
-| `command` retried, failed or dropped | the same command key acknowledged for the same device, or a person's settle |
+| `command` retried, failed or dropped, and a line that counts a proxy client's | the same command key acknowledged for the same device, or a person's settle |
 | `hold` | its end: the duty cycle's reset, or the wait for free slots |
 | `backup`, `restore_done`, `update_result`, `log_rotated` failed | the next one of its kind below warn |
 | `settings_read` with a value the next start would refuse, a file that does not parse or is there but cannot be read, or a note on the file | the next `settings_read`, also one at `warn`, whose line holds all that its read found, so that the newest is the alert; or `server_started` (a start's own notes follow it, as a `settings_read` of their own) |
@@ -9044,6 +9045,26 @@ A count is written before the five minutes end
 where a line settles it or is settled by it (see "Alerts"),
 at the server's stop and at the Cube's removal.
 A count line is a line of its kind: it settles and is settled as one.
+The `failed` and `dropped` lines of the commands these clients pass on
+(`command`, source `queue`, below) are counted in the same way, for each Cube:
+two are equal where their `device` and their `key` are,
+whatever the client's address, the `error`, the `state` and the `step`.
+Such a line has `asked` `proxy` in its `summary`,
+with `remote`, the client's address without its port.
+The first is written at once, with its `command`;
+the count line has the first's `device`, `serial`, `key` and `state`, `asked`,
+`more` and `like`,
+`remote` where every line counted had the first's,
+and no `step`, `error` or `command`.
+Ten devices have lines of their own in five minutes, no device counting as one;
+the lines of the further ones are counted in one with `asked`, `rest` `true`,
+`more` and `like`, and no `device`.
+A command of the same `device` and `key` acknowledged writes their count
+before its own line and ends their counting,
+so that the next failure is written at once.
+A counted command has no line of its outcome in the log:
+its row says it (`GET /api/v1/commands/{id}`).
+The failed commands of users, of keys and of the server's own are written each.
 A line a proxy client passes on to the Cube is a command
 (`GET /api/v1/commands/{id}`) with no user, its `action` `proxy.radio`,
 `proxy.delete`, `proxy.metadata`, … and its `request` the client's `remote`

@@ -13,9 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/proxy"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // kitAfter is the counter's afterFunc by the kit's clock.
@@ -24,6 +27,19 @@ func kitAfter(clock *testkit.Clock) afterFunc {
 		t := clock.AfterFunc(d, f)
 		return func() { t.Stop() }
 	}
+}
+
+// pendingCount is how many lines a counter has counted and not written
+// yet.
+func pendingCount(c *proxyCounter) (n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, w := range c.windows {
+		for _, tally := range w.tallies() {
+			n += tally.n
+		}
+	}
+	return n
 }
 
 // counted is a proxyCounter on the kit's clock, and the lines it wrote,
@@ -38,6 +54,13 @@ type counted struct {
 func newCounted() *counted {
 	c := &counted{clock: testkit.NewClock(time.Unix(1_700_000_000, 0)), at: time.Unix(1_700_000_000, 0)}
 	c.proxyCounter = newProxyCounter(c.record, kitAfter(c.clock))
+	return c
+}
+
+// newCountedCommands is newCounted of the proxy's clients' commands.
+func newCountedCommands() *counted {
+	c := newCounted()
+	c.proxyCounter = newLineCounter(commandLineRules, c.record, kitAfter(c.clock))
 	return c
 }
 
@@ -60,6 +83,16 @@ func (c *counted) event(kind, level, remote string, summary map[string]any) {
 		summary["remote"] = remote
 	}
 	c.add(event{Kind: kind, Source: "proxy", Level: level, Time: c.at, Summary: summary})
+}
+
+// failed adds a line at warn of a command that the client at remote
+// passed on for device, "" for none, each a second after the one before.
+func (c *counted) failed(device, state, remote, why string, step int64) {
+	c.at = c.at.Add(time.Second)
+	ev := event{Kind: "command", Source: "queue", Level: "warn", Time: c.at, Device: device, Error: why,
+		Summary: map[string]any{"state": state, "step": step, "key": ""}}
+	markProxyCommand(&ev, remote)
+	c.add(ev)
 }
 
 // wrote is the lines written, each as its kind, remote, more and like.
@@ -255,17 +288,7 @@ func TestProxyRepeatedLinesInTheLog(t *testing.T) {
 		conn.Close()
 	}
 	// The clients' lines, all taken: one window each for two kinds.
-	counts := func() (n int) {
-		rg.rt.proxyLines.mu.Lock()
-		defer rg.rt.proxyLines.mu.Unlock()
-		for _, w := range rg.rt.proxyLines.windows {
-			for _, tally := range w.tallies() {
-				n += tally.n
-			}
-		}
-		return n
-	}
-	testkit.Eventually(t, "the clients' 38 counted lines", func() bool { return counts() == 38 })
+	testkit.Eventually(t, "the clients' 38 counted lines", func() bool { return pendingCount(rg.rt.proxyLines) == 38 })
 	if rows := proxyRows(t, rg.st); len(rows) != 2 {
 		t.Fatalf("%d rows at once, want the first connect and the first going", len(rows))
 	}
@@ -328,5 +351,276 @@ func TestProxyCountAtACubesRemoval(t *testing.T) {
 	rows := proxyRows(t, rg.st)
 	if len(rows) != 2 || !containsJSON(rows[1].Data, `"more":2,`) {
 		t.Fatalf("%d rows at the removal", len(rows))
+	}
+}
+
+// The failed commands of a proxy's clients are equal by their device and
+// key alone: the client's address, the error, the state and the step
+// differ as the client likes.
+func TestCommandCounterCountsByDeviceAndKey(t *testing.T) {
+	t.Parallel()
+	c := newCountedCommands()
+	c.failed("", "failed", "192.0.2.1:1000", "refused", 1)
+	c.failed("", "failed", "192.0.2.1:1001", "refused", 2)
+	c.failed("", "dropped", "[2001:db8::7]:1000", "too late", 3)
+	c.failed("0a0101", "failed", "192.0.2.1:1002", "refused", 4)
+	c.failed("0a0101", "failed", "192.0.2.1:1003", "no answer", 5)
+	wantCounted(t, c, "command remote=192.0.2.1", "command remote=192.0.2.1")
+	c.clock.Add(proxyWindow)
+	// The remote stays where every line counted has the first's.
+	wantCounted(t, c, "command remote=192.0.2.1", "command remote=192.0.2.1",
+		"command more=2 like=1", "command remote=192.0.2.1 more=1 like=2")
+	first, count := c.lines[1], c.lines[3]
+	if first.Summary["asked"] != setByProxy || first.Summary["step"] != int64(4) || first.Error != "refused" {
+		t.Errorf("the line written: %+v", first)
+	}
+	if count.Source != "queue" || count.Level != "warn" || count.Device != "0a0101" || count.Error != "" || count.Command != 0 ||
+		count.Summary["asked"] != setByProxy || count.Summary["state"] != "failed" || count.Summary["key"] != "" || count.Summary["step"] != nil {
+		t.Errorf("the count line: %+v", count)
+	}
+	c.failed("", "failed", "192.0.2.1:1004", "refused", 6)
+	if n := len(c.lines); n != 5 {
+		t.Fatalf("a failure after the window is not written at once: %q", c.wrote())
+	}
+}
+
+// A window writes the lines of ten devices, and one line counts those of
+// the further ones, of no device.
+func TestCommandCounterCapsDevices(t *testing.T) {
+	t.Parallel()
+	c := newCountedCommands()
+	for i := range proxyDiffering + 1 {
+		for range 2 {
+			c.failed(fmt.Sprintf("0a01%02x", i+1), "failed", "192.0.2.1:1", "no answer", 1)
+		}
+	}
+	if n := len(c.lines); n != proxyDiffering {
+		t.Fatalf("%d lines at once, want %d", n, proxyDiffering)
+	}
+	c.clock.Add(proxyWindow)
+	if n := len(c.lines); n != 2*proxyDiffering+1 {
+		t.Fatalf("%d lines after the window, want ten, their counts and the rest: %q", n, c.wrote())
+	}
+	rest := c.lines[len(c.lines)-1]
+	if want := map[string]any{"asked": setByProxy, "rest": true, "more": 2, "like": int64(1)}; rest.Device != "" || !maps.Equal(rest.Summary, want) {
+		t.Errorf("the further devices' line: %q %v, want %v", rest.Device, rest.Summary, want)
+	}
+}
+
+// A line that settles failed commands comes after what is counted of its
+// own device and key, whose next failure is written at once; the counts
+// of the others go on.
+func TestCommandCounterEndsByDeviceAndKey(t *testing.T) {
+	t.Parallel()
+	c := newCountedCommands()
+	for range 2 {
+		c.failed("", "failed", "192.0.2.1:1", "refused", 1)
+		c.failed("0a0101", "failed", "192.0.2.1:1", "no answer", 2)
+	}
+	acknowledged := func(device, key string) event {
+		return event{Kind: "command", Source: "queue", Level: "info", Device: device, Summary: map[string]any{"state": "acknowledged", "key": key}}
+	}
+	c.ended(acknowledged("0a0102", ""))
+	c.ended(acknowledged("0a0101", "temp:0a0101"))
+	if n := len(c.lines); n != 2 {
+		t.Fatalf("another device's and another key's command ended the counting: %q", c.wrote())
+	}
+	c.ended(acknowledged("0a0101", ""))
+	wantCounted(t, c, "command remote=192.0.2.1", "command remote=192.0.2.1", "command remote=192.0.2.1 more=1 like=2")
+	c.failed("0a0101", "failed", "192.0.2.1:1", "no answer", 3)
+	if n := len(c.lines); n != 4 {
+		t.Fatalf("the next failure of the device is not written at once: %q", c.wrote())
+	}
+	c.failed("", "failed", "192.0.2.1:1", "refused", 4)
+	c.close()
+	if got, want := c.wrote()[4:], []string{"command remote=192.0.2.1 more=2 like=1"}; !slices.Equal(got, want) {
+		t.Fatalf("at the close %q, want %q", got, want)
+	}
+	c.failed("", "failed", "192.0.2.1:1", "refused", 5)
+	c.failed("", "failed", "192.0.2.1:1", "refused", 6)
+	if n := len(c.lines); n != 7 {
+		t.Fatalf("after the close every line is written: %q", c.wrote())
+	}
+}
+
+// commandRows are a Cube's rows of kind command at level or above, oldest
+// first.
+func commandRows(t *testing.T, st *store.Store, cubeID int64, level int) []event {
+	t.Helper()
+	if err := st.FlushEvents(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var out []event
+	for after := int64(0); ; {
+		rows := storekit.Events(t, st, store.EventQuery{CubeIDs: []int64{cubeID}, Server: cubeID == 0, Kind: "command", MinLevel: &level, Forward: true, AfterID: after})
+		for _, row := range rows {
+			ev, err := rowEvent(row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ev.Command = row.CommandID
+			out, after = append(out, ev), row.ID
+		}
+		if len(rows) < store.MaxEventsPage {
+			return out
+		}
+	}
+}
+
+// However many commands a proxy's clients fail, from whatever addresses
+// and with whatever errors, a window leaves a first line, its count and
+// the further devices' line of those without a device.
+func TestCommandFloodLeavesFewLines(t *testing.T) {
+	t.Parallel()
+	const windows, each = 1000, 100
+	st := storekit.Open(t, "")
+	if err := st.SetSettler(t.Context(), alertSettler()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	writer := st.StartEvents(ctx)
+	t.Cleanup(func() { stop(); <-writer })
+	c := newCountedCommands()
+	c.write = func(ev event) { st.AddEvent(storedEvent(0, ev)) }
+	written := func() bool { return st.FlushEvents(t.Context()) == nil }
+	want := 0
+	for w := range windows {
+		for i := range each {
+			c.failed("", []string{"failed", "dropped"}[i%2], fmt.Sprintf("[2001:db8::%x]:1", w*each+i), fmt.Sprintf("why %d", i), int64(i))
+		}
+		want += 2
+		if w%100 == 0 { // the devices' too, more than a window writes
+			for i := range proxyDiffering + 3 {
+				c.failed(fmt.Sprintf("0a01%02x", i+1), "failed", "192.0.2.1:1", "no answer", 1)
+			}
+			want++
+		}
+		c.clock.Add(proxyWindow)
+		if w%10 == 9 {
+			testkit.Eventually(t, "the lines written", written)
+		}
+	}
+	noDevice, more := 0, 0
+	for _, ev := range commandRows(t, st, 0, store.LevelWarn) {
+		if ev.Device == "" {
+			noDevice++
+			if ev.Summary["rest"] == nil {
+				more += int(summaryID(&ev, "more"))
+			}
+		}
+	}
+	if noDevice != want || more != windows*(each-1) {
+		t.Errorf("%d lines without a device that count %d, want %d that count %d", noDevice, more, want, windows*(each-1))
+	}
+}
+
+// A proxy client's burst of commands to radio address 000000, which the
+// server refuses, is one failed line at once and one count of the others
+// after the window, with a row for each command; a command acknowledged
+// for no device settles the line and its count; and the server's stop
+// writes what is pending.
+func TestProxyCommandsRepeatedInTheLog(t *testing.T) {
+	t.Parallel()
+	const burst = 6
+	clock := testkit.NewClock(time.Now())
+	ports := &testkit.Ports{}
+	addr := ports.Hold(t)
+	rg := startServer(t, stored(), withOptions(Options{Proxy: []ProxyListener{{Addr: addr}}, proxyAfter: kitAfter(clock)}), listenOn(ports))
+	cubeID := rowID(t, rg.st, "KEQ0000100")
+	refused, err := cube.CmdSetTemperature(cube.Target{RFAddress: cube.ZeroAddress}, 21, cube.ModeManual, cube.Until{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, r := proxyClient(t, addr)
+	fail := func(n int) {
+		t.Helper()
+		for range n {
+			if _, err := fmt.Fprintf(conn, "%s\r\n", refused); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	fail(burst)
+	testkit.Eventually(t, "the burst counted", func() bool { return pendingCount(rg.rt.commandLines) == burst-1 })
+	rows := commandRows(t, rg.st, cubeID, store.LevelWarn)
+	if len(rows) != 1 || rows[0].Summary["state"] != "failed" || rows[0].Summary["asked"] != setByProxy || rows[0].Summary["remote"] != "127.0.0.1" || rows[0].Command == 0 {
+		t.Fatalf("at once: %+v", rows)
+	}
+	clock.Add(proxyWindow)
+	rows = commandRows(t, rg.st, cubeID, store.LevelWarn)
+	if len(rows) != 2 || summaryID(&rows[1], "more") != burst-1 || summaryID(&rows[1], "like") != rows[0].ID || rows[1].Command != 0 {
+		t.Fatalf("after the window: %+v", rows)
+	}
+	commands := map[int64]bool{}
+	for _, ev := range commandRows(t, rg.st, cubeID, store.LevelDebug) {
+		if ev.Summary["state"] == "queued" {
+			commands[ev.Command] = true
+		}
+	}
+	if len(commands) != burst {
+		t.Fatalf("%d commands queued, want %d", len(commands), burst)
+	}
+	for id := range commands {
+		testkit.Eventually(t, "the command's row failed", func() bool {
+			c, ok, err := rg.st.Command(t.Context(), id)
+			return err == nil && ok && c.State == store.StateFailed && len(c.Steps) == 1 && c.Steps[0].State == store.StateFailed
+		})
+	}
+
+	alerts := func() (n int) {
+		list, _ := alertsOf(t, rg.ts, "", "")
+		for _, a := range list {
+			if a.Kind == "command" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := alerts(); n != 2 {
+		t.Fatalf("%d alerts, want the line and its count", n)
+	}
+	fail(2) // written, and counted
+	testkit.Eventually(t, "the next one counted", func() bool { return pendingCount(rg.rt.commandLines) == 1 })
+	if _, err := fmt.Fprintf(conn, "%s\r\n", cube.CmdWakeup(30, cube.WakeupAll, "")); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := r.Read(); err != nil {
+		t.Fatalf("the wakeup answered %v, %v", m, err)
+	}
+	testkit.Eventually(t, "no alert left", func() bool { return rg.st.FlushEvents(t.Context()) == nil && alerts() == 0 })
+	if n := len(commandRows(t, rg.st, cubeID, store.LevelWarn)); n != 4 {
+		t.Errorf("%d warnings, want two lines and their counts", n)
+	}
+
+	fail(3)
+	testkit.Eventually(t, "two counted", func() bool { return pendingCount(rg.rt.commandLines) == 2 })
+	rg.stop()
+	rows = commandRows(t, rg.st, cubeID, store.LevelWarn)
+	if last := rows[len(rows)-1]; len(rows) != 6 || summaryID(&last, "more") != 2 {
+		t.Errorf("the stop left the count unwritten: %d warnings, the last %+v", len(rows), last)
+	}
+}
+
+// A failed command of a user, of the API and of the server's own, a
+// schedule's among them, is written each time, counted by nothing.
+func TestOnlyProxyCommandsAreCounted(t *testing.T) {
+	t.Parallel()
+	rg := startServer(t, stored())
+	cubeID := rowID(t, rg.st, "KEQ0000100")
+	o := rg.s.newObserver(rg.rt).(*stepObserver)
+	who := map[string]any{"a user": &askedBy{by: setByUser, userID: 1}, "the API's key": &askedBy{by: setByUser}, "the server": nil}
+	for _, asked := range who {
+		for range 3 {
+			o.stepEvent(engine.Command{Target: 0x0a0101, Asked: asked}, 0, 0, store.StateFailed, "warn", map[string]any{"error": "no answer"})
+		}
+	}
+	rows := commandRows(t, rg.st, cubeID, store.LevelWarn)
+	if len(rows) != 3*len(who) || pendingCount(rg.rt.commandLines) != 0 {
+		t.Fatalf("%d lines, want each of %d", len(rows), 3*len(who))
+	}
+	for _, ev := range rows {
+		if ev.Summary["asked"] != nil || ev.Summary["remote"] != nil {
+			t.Errorf("marked as a proxy client's: %v", ev.Summary)
+		}
 	}
 }

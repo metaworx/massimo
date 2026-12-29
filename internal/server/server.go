@@ -378,8 +378,8 @@ type Options struct {
 	// proxyRetry is the first and the longest wait between a proxy
 	// listener's tries, for the tests; zero for 1 s and 30 s.
 	proxyRetry [2]time.Duration
-	// proxyAfter times the windows of the proxy's counted lines
-	// (proxycount.go), for the tests; nil for the real time.
+	// proxyAfter times the windows of the proxy's and its clients'
+	// commands' counted lines (proxycount.go), for the tests; nil for the real time.
 	proxyAfter afterFunc
 	// ProxyListen opens a proxy listener in place of net.Listen: for a
 	// test that holds the proxy's port (testkit.Ports), so that no
@@ -711,6 +711,9 @@ type runtime struct {
 	// proxyLines counts the repeated lines of the proxy's clients
 	// (proxycount.go).
 	proxyLines *proxyCounter
+	// commandLines counts the repeated failures of the commands these
+	// clients pass on (proxycount.go).
+	commandLines *proxyCounter
 	// reset is the Cube's factory reset and its window for the proxy's
 	// clients (reset_window.go).
 	reset resetGate
@@ -1082,10 +1085,13 @@ func (rt *runtime) keepLocked(ev event) {
 
 // emit sends an event to the Cube's stream subscribers and remembers it
 // for the log, settled, after the counted proxy lines it settles or is
-// settled by.
+// settled by, and the counted commands it settles.
 func (rt *runtime) emit(ev event) {
 	ev.settle()
 	rt.proxyLines.before(ev.Kind)
+	if canSettle(settleRules["command"], &ev) {
+		rt.commandLines.ended(ev)
+	}
 	rt.write(ev)
 }
 
@@ -1338,6 +1344,9 @@ func (s *Server) Run(ctx context.Context) error {
 		rt.proxyLines.close()
 	}
 	s.steps.flush(5 * time.Second) // the drained commands' steps, before the store closes
+	for _, rt := range s.runtimes() {
+		rt.commandLines.close() // after the drained steps, which it counts
+	}
 	s.refusals.close()
 	s.codeRefusals.close()
 	stopWriter()

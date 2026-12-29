@@ -63,6 +63,19 @@ func randomLine(rnd *rand.Rand, cube, id int64, now time.Time) store.Event {
 		ev.Source = "proxy"
 		ev.Summary["more"], ev.Summary["like"] = 1+rnd.IntN(9), max(1, id-1-rnd.Int64N(12))
 	}
+	// Half the failed commands are a proxy client's, and of these some
+	// count more like an earlier one or for further devices (AP
+	// AlertsStored, Block 4).
+	if ev.Kind == "command" && ev.Level == "warn" && rnd.IntN(2) == 0 {
+		ev.Summary["asked"] = setByProxy
+		switch rnd.IntN(3) {
+		case 0:
+			ev.Summary["more"], ev.Summary["like"] = 1+rnd.IntN(9), max(1, id-1-rnd.Int64N(12))
+		case 1:
+			ev.Device, ev.Summary["more"], ev.Summary["rest"] = "", 1+rnd.IntN(9), true
+			delete(ev.Summary, "key")
+		}
+	}
 	return storedEvent(cube, ev)
 }
 

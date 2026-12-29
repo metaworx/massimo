@@ -263,6 +263,15 @@ Expert mode shows each line's id;
 a line that came in while the log was open shows it once the log is loaded again.
 The stream and the server's own log get the same lines.
 
+A client's commands that fail are counted too, by the device they were for:
+the first is written at once,
+and those of the next five minutes as "3 more failed commands of proxy clients like #4711",
+whatever address they came from and whatever their error.
+Ten devices have lines of their own in those five minutes;
+one line counts the commands to the others.
+Every command keeps its own row, with its outcome and the client's address
+(`GET /api/v1/commands/{id}`).
+
 ## Firewall
 
 On a host with ufw, the ports to open on the LAN interface: 62910/tcp (proxy),
