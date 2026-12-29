@@ -34,7 +34,7 @@ const (
 // nobody turns the reset on.
 func ownPassword(t *testing.T, a *addressRig) {
 	t.Helper()
-	if err := a.st.SetPassword(t.Context(), store.BootstrapUser, "the server's password 1", 0); err != nil {
+	if err := a.st.SetPassword(t.Context(), store.BootstrapUser, "the server's password 1", store.FromBox); err != nil {
 		t.Fatal(err)
 	}
 }

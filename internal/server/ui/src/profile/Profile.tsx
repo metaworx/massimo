@@ -31,7 +31,7 @@ import { Email } from "../shared/email";
 import { Identities } from "../shared/identities";
 import { useLang } from "../shared/lang";
 import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "../shared/password";
-import { can, factorMissing, limitedOf, me, needsCurrent, profileOf } from "../shared/me";
+import { can, factorMissing, limitedOf, me, needsCurrent, profileOf, mailWaitsOf } from "../shared/me";
 import { BusyButton } from "../shared/question";
 import { fmtDate, fmtWhen } from "../shared/time";
 import { Tokens } from "../shared/tokens";
@@ -189,6 +189,7 @@ function PasswordForm({ who }: { who: User }) {
   return (
     <Foldable id="me-password" open={profile.passwordOpen} onToggle={(o) => { profile.passwordOpen = o; if (!o) setEndOthers(true); }} summary={summary} summaryProps={{ id: "me-password-title" }}>
       <p id="me-password-hint" class={"muted small" + hid(hasPw)}>{t("me.setPasswordHint")}</p>
+      {!hasPw && who.role === "owner" && mailWaitsOf() && <p class="small first-password-waits">{t("users.firstPasswordMail")}</p>}
       <form {...form.props} id="me-password-form" onSubmit={submit}>
         <PasswordField label={t("users.currentPassword")} id="me-current" name="current_password" autocomplete="current-password"
           cls={"me-current-field" + hid(!hasPw)} reset={profile.passwordOpen} value={current} set={typed(setCurrent)} inputRef={currentRef} />

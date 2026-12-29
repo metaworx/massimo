@@ -4083,7 +4083,9 @@ paths:
         security notices off, lifting a restore's hold and the reset turned
         on or widened ask the password itself or a proof of it, never a
         session's mark (403 password_needed, or mail_needs_password for a
-        user without one).
+        user without one, or mail_password_too_new, with params.until, for
+        a password that does not count for these settings yet: docs/api-v1.md,
+        "Mail", "The wait").
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
@@ -4113,7 +4115,9 @@ paths:
         switched off as any other; PUT /api/v1/mail with on true ends it by
         switching on. Asks the password itself or a proof of it, never a
         session's mark (403 password_needed, or mail_needs_password for a
-        user without one). Nothing to dismiss changes nothing.
+        user without one, or mail_password_too_new, with params.until, for
+        a password that does not count for these settings yet). Nothing to
+        dismiss changes nothing.
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
@@ -10348,7 +10352,7 @@ components:
         per_day: {type: integer, description: "The server's mails per day, at most"}
         password: {type: string, description: "Stored sealed; \"\" removes it"}
         security_notices: {type: boolean, description: "Switch the security notices; the owners are mailed of either change"}
-        reset: {type: boolean, description: "Switch the password reset by mail; turning it on asks the password or a proof of it, never a session's mark (403 mail_needs_password for a user without one), and the owners are mailed of a change"}
+        reset: {type: boolean, description: "Switch the password reset by mail; turning it on asks the password or a proof of it, never a session's mark (403 mail_needs_password for a user without one, mail_password_too_new for one that does not count for it yet), and the owners are mailed of a change"}
         reset_excluded: {type: array, items: {type: string}, description: "The whole list of role keys left out of the reset; taking one out asks as turning the reset on. An unknown key is refused, that of a removed role dropped"}
     MailTest:
       type: object

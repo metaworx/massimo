@@ -121,7 +121,7 @@ func (r *outboxRig) put(t *testing.T, body string) {
 			// where mail goes is changed with a password alone, which the
 			// bootstrap user gets here where a test gave it none
 			if !owner.HasPassword {
-				if err := r.st.SetPassword(t.Context(), store.BootstrapUser, "the rig's password 1", 0); err != nil {
+				if err := r.st.SetPassword(t.Context(), store.BootstrapUser, "the rig's password 1", store.FromBox); err != nil {
 					t.Fatal(err)
 				}
 			}

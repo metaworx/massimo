@@ -66,7 +66,7 @@ func refusalBody(t *testing.T, err error) (int, string) {
 // API key of it, and the user.
 func keyWithPassword(t *testing.T, st *store.Store, name, role, password string) (string, store.User) {
 	t.Helper()
-	u, err := st.AddUser(t.Context(), store.User{Name: name, Role: role}, password, 0)
+	u, err := st.AddUser(t.Context(), store.User{Name: name, Role: role}, password, store.FromBox)
 	if err != nil {
 		t.Fatal(err)
 	}

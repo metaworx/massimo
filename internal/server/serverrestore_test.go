@@ -41,6 +41,10 @@ func TestServerRestoreAPI(t *testing.T) {
 	if _, err := st.AddServerBackupKey(t.Context(), store.ServerBackupKey{Label: "laptop", Recipient: k.Recipient.Line, Fingerprint: k.Recipient.Fingerprint, Kind: string(k.Recipient.Kind)}, "", 0); err != nil {
 		t.Fatal(err)
 	}
+	root, err := st.AddUser(t.Context(), store.User{Name: "root", Role: store.RoleOwner}, "a placeholder 1", store.FromBox)
+	if err != nil {
+		t.Fatal(err)
+	}
 	r := startServer(t, withOptions(o))
 	ctx := t.Context()
 	keyFile := string(k.File(at))
@@ -56,6 +60,11 @@ func TestServerRestoreAPI(t *testing.T) {
 	}
 	json.Unmarshal([]byte(text), &made)
 	id := made.Backup.UUID
+	// a password the restore changes back, over a route: it waits for the
+	// mail settings (AP Mail v1.0, Block 11)
+	if err := st.SetPassword(ctx, "root", "a placeholder 2", store.FromBox); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.AddUser(ctx, store.User{Name: "late", Role: store.RoleViewer}, "x", 0); err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +109,9 @@ func TestServerRestoreAPI(t *testing.T) {
 	}
 	if _, ok, _ := st.User(ctx, "late"); ok {
 		t.Error("a user added since the backup stayed")
+	}
+	if from, err := st.PasswordMailFrom(ctx, root.ID); err != nil || time.Until(from) < 23*time.Hour {
+		t.Errorf("a restore over the route: root's password counts from %v: %v", from, err)
 	}
 	if b, ok, _ := st.ServerBackup(ctx, v["before_backup"].(string)); !ok || b.Trigger != string(serverbackup.TriggerBeforeRestore) || b.PinnedUntil.IsZero() {
 		t.Errorf("the backup first %+v", b)

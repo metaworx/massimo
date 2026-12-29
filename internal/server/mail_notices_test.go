@@ -58,6 +58,14 @@ func (n *noticeRig) confirmedBy(t *testing.T, u store.User, identity int64, addr
 	if e.OldAt(n.clock.Now()) == "" {
 		return
 	}
+	n.releasesSent(t)
+}
+
+// releasesSent has the release mails that are due queued and every mail
+// sent: a change made outside told leaves them to the worker, and one sent
+// within told would be counted in the place of a notice.
+func (n *noticeRig) releasesSent(t *testing.T) {
+	t.Helper()
 	n.s.wakeMail()
 	testkit.Eventually(t, "the release mail sent", func() bool {
 		due, err := n.st.ReleaseDue(t.Context())
@@ -1396,6 +1404,8 @@ func TestMailNoticeAddressUntiedByARestore(t *testing.T) {
 	if err := n.st.DeleteIdentity(t.Context(), n.ann.ID, was.Identity, store.AddressRemove); err != nil {
 		t.Fatal(err)
 	}
+	// the release mail of that removal is not what told counts
+	n.releasesSent(t)
 	is := n.stored(t, n.ann)
 	r := httptest.NewRequest("POST", "/api/v1/server/restore", nil)
 	res := serverbackup.Restored{Committed: true, Report: store.RestoreReport{Untied: []store.Untied{{UserID: n.ann.ID, Was: was, Is: is}}}}

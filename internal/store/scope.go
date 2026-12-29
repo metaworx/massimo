@@ -460,7 +460,7 @@ func sortScope(sc *Scope) {
 // a chain that cannot be followed: a cycle, a maker row that is missing), and
 // a maker that is removed refuses it (ErrNoUser).
 func (s *Store) boundOnMake(ctx context.Context, q reader, by int64) (bool, error) {
-	if by == 0 {
+	if by <= 0 {
 		return false, nil
 	}
 	row, ok, err := scopeRowOf(ctx, q, by)

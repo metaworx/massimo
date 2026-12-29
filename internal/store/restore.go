@@ -363,6 +363,10 @@ type RestoreSelection struct {
 	// on purpose is refused (ErrKeyReplaced), whatever keys it names: who
 	// holds that key can sign what it likes.
 	SignedBy ed25519.PublicKey
+	// OnBox says that the restore is the command's on the box, into the
+	// store itself: it starts no wait for the sensitive mail settings (AP
+	// Mail v1.0, Block 11). Never set for a restore a request asked for.
+	OnBox bool
 	// MergeFormer says that the former keys of the backup's own record of
 	// the keys join this box's, with TakeKey: the caller proved the
 	// record, by the backup's signature under the signing key derived
@@ -565,8 +569,25 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 			return r.rep, fmt.Errorf("store: restore: %w", err)
 		}
 	}
+	// the accounts' waits for the mail settings, judged by what the
+	// restore changes; a restricted one brings accounts without a password
+	// and changes none
+	waits := !sel.Restricted && (scopes[ScopeUsers] || scopes[ScopeIntegrations])
+	// none starts where the command on the box restores, or the server,
+	// as it is before anything is replaced, never had a way in
+	exempt := sel.OnBox || !had
+	if waits {
+		if err := r.keepMailStanding(ctx); err != nil {
+			return r.rep, fmt.Errorf("store: restore: the mail settings' waits: %w", err)
+		}
+	}
 	if err := r.restore(ctx); err != nil {
 		return r.rep, err
+	}
+	if waits {
+		if err := r.noteMailWaits(ctx, exempt); err != nil {
+			return r.rep, fmt.Errorf("store: restore: the mail settings' waits: %w", err)
+		}
 	}
 	// A restore may take the backup's passwords, or give the store another
 	// key: no handover token of before outlives it.

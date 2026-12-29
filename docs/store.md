@@ -426,7 +426,8 @@ CREATE TABLE users (
     email_identity INTEGER,                      -- migration 0315: the identity that verified email; NULL for a link
     email_release_due INTEGER NOT NULL DEFAULT 0, -- migration 0317: 1, email_old is still to be mailed its release link
     email_old_identity INTEGER,                  -- migration 0318: the identity that verified email_old; NULL for a link
-    factor_asked_at TEXT                         -- migration 0319: when a reset of the factor was last asked for
+    factor_asked_at TEXT,                        -- migration 0319: when a reset of the factor was last asked for
+    password_mail_from TEXT                      -- migration 0320: from when the password counts for the sensitive mail settings
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -2466,6 +2467,21 @@ and keeps `min_reader` 305: a binary for 305 writes users without it.
 It is written with no new version of the row.
 Its down part drops the two columns.
 
+`0320_users_password_mail_from.sql` (AP Mail v1.0, Block 11) adds
+`users.password_mail_from`,
+from when the account's password counts for the sensitive mail settings;
+NULL where nothing waits, and for every password set before the migration.
+The writes that start a wait and those that never do are in
+docs/api-v1.md, "Mail: /api/v1/mail and /api/v1/mail/test", "The wait".
+The store notes it in the transaction of the write,
+the latch `auth.way_in` read and set there too.
+A write says that the command line makes it on the box
+by its `by`, `store.FromBox`; every other one counts as made over the network.
+A new wait never shortens one that runs.
+A value that cannot be read refuses what waits for it.
+It keeps `min_reader` 305: a binary for 305 writes users without it.
+Its down part drops the column.
+
 #### Two lines of releases
 
 A release may come from a fix line, `maint/<x.y>`, while `main` goes on,
@@ -3912,6 +3928,9 @@ The record holds the name it was registered under,
 the credential identifier from which the server derives the user's OPRF key,
 so `user rename` registers the password again under the new name
 and ends the user's sessions; its keys, preferences and audit stay with the row.
+A password these commands write waits for nothing,
+and one of `user passwd` or `user rename` ends a wait that runs
+(docs/api-v1.md, "Mail", "The wait").
 A removed user's row keeps its name, which is unique among the users not
 removed only (migration 0024, D10-A),
 so that the name is free and a user added under it is a row of its own.
@@ -4877,7 +4896,23 @@ Restore `units` with `integrations` to have the backup's units instead.
 `mail_outbox` belongs to no scope's replacement: the live queue stays as it is.
 A restore of the users cancels every waiting request to a manager
 (class 3; AP Mail v1.0, Block 8), which was judged against the accounts
-it replaces; `users.factor_asked_at` comes from the backup with its user.
+it replaces; `users.factor_asked_at` comes from the backup with its user,
+while `users.password_mail_from` is judged anew
+(`internal/store/restore_mailwait.go`):
+each account against the live one of its uuid before the restore replaces it,
+with the same stored password and no new role owner keeping the later
+of the two waits, every other one with a password or the role owner
+waiting from the restore.
+None starts where the command restores into the store itself
+(`RestoreSelection.OnBox`), or where the server, read before anything
+is replaced, never had a way in:
+every account then keeps the later of the two waits.
+Every time the restore brought is written as the store writes one;
+one that cannot be read, or lies more than 24 hours after the restore,
+becomes 24 hours from the restore.
+A restore that leaves a way in latches `auth.way_in`,
+whether or not the backup had the latch
+(docs/api-v1.md, "Mail", "The wait").
 A restore of `users` adds the backup's security notices that still wait
 (the owner's decision D27-C of AP Mail; `internal/store/restore_notices.go`),
 and asks nothing.
@@ -4934,6 +4969,14 @@ transaction, whether or not mail is set up:
   (the outbox is then held until the restart, and off by the restore after it);
 - after a restore of `users`, the waiting mails that carry a link cancelled:
   the restore removed the links.
+
+Ending the hold asks the password itself,
+so an owner whose password or role a restore through the server changed
+ends it only after the wait (docs/api-v1.md, "Mail", "The wait").
+No command on the box ends it:
+`massimo mail off` works at once and keeps mail off.
+The card and the restore's notice say so;
+the notice waits with the other mails while the hold stands.
 
 The restore also cancels every waiting mail to an address at which its
 restored user gets no security notices.
@@ -5148,6 +5191,9 @@ with the store held alone,
 which a `serve` that has it open refuses (`store.ErrInUse`);
 `-plan` prints what it would do and changes nothing,
 a file uploaded for it removed again where the server did not hold it.
+The restore on the store itself, and no other, starts no wait
+for the sensitive mail settings
+(`RestoreOptions.OnBox`, docs/api-v1.md, "Mail", "The wait").
 
 A new box starts from a backup in its first owner's window (AP ServerBackup,
 Block 11; docs/api-v1.md, "A new box from a backup"): every scope,

@@ -23,6 +23,7 @@ var (
 	codeEmailAlone           = errorCode("email_alone", "the e-mail address is changed in a request of its own")
 	codeEmailNeedsPassword   = errorCode("email_needs_password", "set a password first: your e-mail address is changed with your password alone")
 	codeMailNeedsPassword    = errorCode("mail_needs_password", "set a password first: where e-mail goes, switching it or its notices off, the password reset by mail and the warning after a restore are changed with your password alone")
+	codeMailPasswordTooNew   = errorCode("mail_password_too_new", "this password counts for these changes of the e-mail settings only from %s on", "until")
 	codeEmailIntegrationUser = errorCode("email_integration_user", "%s is an integration's user, which has no e-mail address", "user")
 	codeEmailNonePending     = errorCode("email_none_pending", "no e-mail address waits to be confirmed")
 	codeEmailPendingChanged  = errorCode("email_pending_changed", "another e-mail address waits by now, or none; nothing was dropped")

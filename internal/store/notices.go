@@ -64,6 +64,10 @@ const (
 	// NoticePasswordReset tells that the password was set anew by a mailed
 	// link (AP Mail v1.0, Block 10).
 	NoticePasswordReset = "notice_password_reset"
+	// NoticeOwnerWait tells the other owners that somebody else made an
+	// account an owner or gave an owner a way in, and what that means for the
+	// sensitive mail settings' wait (AP Mail v1.0, Block 11).
+	NoticeOwnerWait = "notice_owner_wait"
 	// NoticeMore says that further notices were dropped for a limit.
 	NoticeMore = "notice_more"
 )
@@ -77,7 +81,7 @@ func NoticeKinds() []string {
 		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeRestored, NoticeUserEndLater, NoticeScopeCleared,
 		NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched, NoticeMailChanged, NoticeUserDeleted,
 		NoticeNoticesOff, NoticeNoticesOn,
-		NoticeFactorAsked, NoticePasswordReset, NoticeMore}
+		NoticeFactorAsked, NoticePasswordReset, NoticeOwnerWait, NoticeMore}
 }
 
 // NoticeReserved reports whether a kind of notice tells of a takeover: it
@@ -89,7 +93,7 @@ func NoticeReserved(kind string) bool {
 		NoticeFactorOff, NoticeFactorReset, NoticeCodePassword, NoticeAccountLinked,
 		NoticeUserEnabled, NoticeRoleRaised, NoticeProviderFactorOff, NoticeKeyWidened, NoticeProviderChanged,
 		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched, NoticeMailChanged, NoticeUserDeleted,
-		NoticeNoticesOff, NoticeNoticesOn, NoticeFactorAsked, NoticePasswordReset:
+		NoticeNoticesOff, NoticeNoticesOn, NoticeFactorAsked, NoticePasswordReset, NoticeOwnerWait:
 		return true
 	}
 	return false

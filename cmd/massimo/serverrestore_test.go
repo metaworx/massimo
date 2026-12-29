@@ -102,6 +102,11 @@ func TestStoreRestoreOnTheStore(t *testing.T) {
 	}
 	s := reopen()
 	s.AddUser(ctx, store.User{Name: "late", Role: store.RoleViewer}, "x", 0)
+	// a password the restore changes back: the command's on the store
+	// starts no wait for the mail settings (AP Mail v1.0, Block 11)
+	if err := s.SetPassword(ctx, "anna", "y", store.FromBox); err != nil {
+		t.Fatal(err)
+	}
 	// a mail that waits
 	now := s.Now()
 	if _, err := s.NewMail(ctx, store.OutboxMail{MessageID: "<a@example.org>", Kind: store.NoticeKeyMade, Class: store.MailNotice, Recipient: "anna@example.org",
@@ -138,6 +143,9 @@ func TestStoreRestoreOnTheStore(t *testing.T) {
 	defer s.Close()
 	if _, ok, _ := s.User(ctx, "late"); ok {
 		t.Fatal("a user added since stayed")
+	}
+	if at, err := s.PasswordMailFrom(ctx, anna.ID); err != nil || !at.IsZero() {
+		t.Errorf("a restore on the box: anna's password counts from %v: %v", at, err)
 	}
 	// the command's restore switches mail off too
 	if off, err := s.MailRestore(ctx); err != nil || !off.Off || off.Logged {

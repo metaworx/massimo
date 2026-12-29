@@ -1564,6 +1564,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `email_integration_user` | 403 | `user` | an e-mail address for an integration's user, which has none |
 | `email_needs_password` | 403 | – | one's own e-mail address set or removed by a user without a password |
 | `mail_needs_password` | 403 | – | where mail goes or in whose name changed, mail or its notices switched off, a restore's hold ended, a limit lowered, or the reset turned on or widened, by a user without a password |
+| `mail_password_too_new` | 403 | `until` (an instant, RFC 3339) | a change that `mail_needs_password` refuses, by a user whose password does not count for it yet: "Mail", "The wait" |
 | `email_pending_changed` | 409 | – | `drop_pending` names an address that is not the one that waits |
 | `email_none_pending` | 409 | – | the confirmation mail asked again while no address waits |
 | `email_verify_limit` | 429 | `hour`, `day` | the account's confirmation mails of the hour or the day are used up (`Retry-After`) |
@@ -5647,6 +5648,96 @@ switching mail on over a restore's hold, and the reset turned on or widened
 ask for the password itself or a proof of it, never a session's mark,
 and a user without a password does none of them
 (`403 mail_needs_password`).
+**The wait.**
+A password does not count for these changes for 24 hours
+where it, or the account's right to make them, is new
+(`403 mail_password_too_new`, `params.until` the time from which it does;
+refused before any password or proof is looked at).
+The wait is the account's, and starts when
+
+- a user who had no password gets one, by any way
+  (their own, another's, a one-time code, a reset by mail);
+- another user sets or changes the account's password, typed or as a record;
+- another user adds the account with a password;
+- the account's role is raised to `owner`,
+  the only role that may change these settings;
+- a restore of users and sign-in through the running server
+  changes the account, as below.
+
+It never starts for
+
+- one's own change of a password one has,
+  which neither ends nor restarts a wait that runs;
+- a password written on the box (`massimo user add`, `massimo user passwd`,
+  `massimo user rename`), which also ends a wait that runs:
+  who reaches the box is trusted with everything;
+- anything written before the server has ever had a way in
+  (a password, or an account at a sign-in provider),
+  as the first owner's password on a new server.
+  Removing passwords, `massimo new-key` or a restore never brings this back.
+
+A restore judges each account against the one the server has
+just before it, of the same identity (its uuid), not merely the same name;
+who made or signed the backup plays no part.
+
+- An account that the server has with the very same stored password,
+  and that does not become an owner by the restore,
+  keeps the later of its own wait and the backup's.
+- Every other restored account that ends with a password, or as an owner,
+  waits 24 hours from the restore:
+  one the server does not have, or has removed,
+  one whose password the restore changes,
+  and one it makes an owner.
+- No time from a backup shortens the server's own wait.
+  One that cannot be read, or lies more than 24 hours after the restore,
+  counts as 24 hours from the restore.
+
+Two restores start no wait at all:
+
+- **`massimo store restore` on the box, into the store itself**,
+  with the server stopped: who reaches the box is trusted with everything.
+  The same command through a running server is a restore over the API,
+  and so is every route of the server: they wait.
+- **a restore on a server that has never had a way in**,
+  as that server is before anything of the backup is put in place.
+  A backup brings no such state, and takes none away:
+  after a restore that leaves a password or a provider's account,
+  the server has had its way in.
+
+Both keep a wait that runs, the server's or the backup's,
+to the later of the two.
+
+A restricted restore brings accounts back without a password
+and changes none that exists.
+
+**The other owners are told** (`notice_owner_wait`)
+when somebody else's write through the API makes an account an owner,
+or gives an owner a way in:
+
+- an owner added, with a password, without one or with a one-time code;
+- a role raised to `owner`;
+- an owner's password set or changed;
+- a one-time code made for an owner,
+  in place of its password or beside it;
+- an account at a sign-in provider linked to an owner,
+  or a linked one not yet used changed.
+
+The notice names the account and who did it.
+Where a password is set and a wait runs, it names the time
+from which the account may change the settings;
+else it says that no wait runs,
+and that a first password the account chooses will wait 24 hours.
+It goes to every owner's confirmed addresses, the writer's too,
+and not to the account itself, which has its own notices.
+No bound of a day holds it back, and it goes whatever
+`security_notices` says, as the notices of the mail settings do.
+One request tells once.
+Nothing is told of one's own hand, of a write on the box,
+or before the server's first way in.
+
+Of two waits the later end holds.
+`massimo mail off` on the box needs no password at all;
+it keeps mail off, and no command switches it on.
 A change of `host`, `port`, `mode`, `user` or `ca`
 removes the stored password unless the same request sends one,
 so a password is never sent to a server it was not entered for.
@@ -5676,7 +5767,8 @@ which the switch alone settles.
 `reply_to`, `per_hour`, `per_day`), where a smarthost and a sender were set up,
 is told every owner (`notice_mail_changed`),
 and so is the notices' own switch in the same request.
-These, and the notices of the switch, go whatever `security_notices` says.
+These, the notices of the switch and `notice_owner_wait` (above)
+go whatever `security_notices` says.
 Where mail was switched on, or the request lifts a restore's hold,
 these mails are sent by the settings of **before** the change,
 and one that does not go then is queued;
@@ -5706,7 +5798,8 @@ Nothing is sent and no waiting mail ages
 whatever a later restore of the settings brings.
 The log holds a `mail` warning of state `restored`.
 Two requests alone end the hold, each with the password itself or a proof
-(`403 mail_needs_password` for a user without one),
+(`403 mail_needs_password` for a user without one,
+`403 mail_password_too_new` while the wait above runs),
 and the owners are told:
 `PUT /api/v1/mail` with `"on": true` switches mail on again,
 `POST /api/v1/mail/dismiss` (audit `mail.dismiss`) leaves it off
@@ -5915,7 +6008,9 @@ Turning it on, or taking a role out of `reset_excluded`,
 asks for the password itself or a proof of it:
 a session that gave it a moment ago is not enough,
 and a user without a password, as one who signs in through a provider alone,
-does neither (`403 mail_needs_password`).
+does neither (`403 mail_needs_password`),
+nor one whose password does not count for it yet
+(`403 mail_password_too_new`, "The wait" above).
 Turning it off and leaving more roles out ask as any mail setting.
 Turning it on or off, or changing the roles left out,
 is told every owner (`notice_mail_changed`, a text of its own).

@@ -4507,6 +4507,16 @@ The switch **Password reset by mail** shows, while on, its warning
 and the roles left out of it; turning it on, or taking a role back in,
 by a user without a password is refused,
 and the form's line says to set one first (`mail_needs_password`).
+A password that is new, or an account newly an owner,
+counts for all of these only 24 hours later
+(docs/api-v1.md, "Mail", "The wait"):
+until then the form's line says from when it does, as a date and time
+(`mail_password_too_new`).
+Once the server has had a way in, it is said beforehand:
+to an owner without a password in **Set a password**,
+and in another owner's **Reset password…**,
+in **Add a user** with the role owner, other than Key only,
+and in a user's form where the role is raised to owner.
 The password's field is always empty: the line under it says none is stored,
 one is set, or the stored one can no longer be read,
 and, while the server's fields differ, that saving forgets it.
@@ -4524,6 +4534,11 @@ for that reason and how many mails wait, with **Dismiss**
 (mail stays off; it asks for the password);
 the switch **Send mail** reads off, and switching it on
 and saving sends what waited.
+The block says that after a restore through a server already in use
+an owner whose password or role it changed does either only 24 hours later,
+that a restore on the box with the server stopped starts no wait
+(docs/api-v1.md, "Mail", "The wait"),
+and that `massimo mail off` on the box keeps mail off at once.
 
 The **security notices** (AP Mail v1.0, Block 7; `internal/server/mail_notices.go`)
 have no part in the page but the owner's switch above: a user cannot turn them off.
@@ -4538,6 +4553,8 @@ the address changed or removed,
 a provider's account no longer vouching for an address (kept or removed),
 the user disabled or enabled, its end later, a limit of it lifted,
 its role or its role's rights changed,
+an owner added, or an account made an owner or given a way in,
+by somebody else (told the other owners),
 the second factor after a provider sign-in switched, a key widened,
 a provider's issuer or client changed, sessions ended by another or all by the user,
 the users restored from a backup,

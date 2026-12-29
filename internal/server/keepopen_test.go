@@ -201,15 +201,16 @@ func TestKeepOpenWithoutAStore(t *testing.T) {
 }
 
 // recordFrom runs a registration for a name through the route as a
-// caller on the local network, and returns the record to send.
-func recordFrom(t *testing.T, s *Server, name, password string) string {
+// caller on the local network, with the bearer where one is given, and
+// returns the record to send.
+func recordFrom(t *testing.T, s *Server, name, password string, bearer ...string) string {
 	t.Helper()
 	c := opaqueClient(t)
 	req, err := c.RegistrationInit([]byte(password))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := sendFrom(s, "POST", "/api/v1/users/"+name+"/register", "192.168.1.20:5000", "", `{"request":"`+opaqueB64.EncodeToString(req.Serialize())+`"}`)
+	rec := sendFrom(s, "POST", "/api/v1/users/"+name+"/register", "192.168.1.20:5000", strings.Join(bearer, ""), `{"request":"`+opaqueB64.EncodeToString(req.Serialize())+`"}`)
 	if rec.Code != 200 {
 		t.Fatalf("register %s: %d %s", name, rec.Code, rec.Body.String())
 	}
