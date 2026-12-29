@@ -58,9 +58,9 @@ export function come(time: string, s: Switch): boolean {
 }
 
 /**
- * useNextSwitch is when the week programme of the room roomId of the Cube
- * cube, the tile's, whichever is chosen, next changes its temperature
- * (GET …/rooms/{id}/program), while open: read as it opens,
+ * useNextSwitch is the next switch point of the week programme of the room
+ * roomId of the Cube cube, the tile's, whichever is chosen, midnight counted
+ * as one (GET …/rooms/{id}/program), while open: read as it opens,
  * then every minute, and sooner where what the box says changes before: as
  * the switch point or end, the holiday's end ("" outside one), comes, and a
  * second after the switch point. UNREAD before the first answer; next and
