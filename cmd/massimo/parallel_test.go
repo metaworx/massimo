@@ -80,6 +80,7 @@ var serialTests = map[string]string{
 
 	// The options kept in package variables.
 	"TestDirectAndNoDirect":                        "sets proxyMode and the selected Cube, and Cube variables",
+	"TestRestoreNotThroughServe":                   "reads and restores the Cube itself, which sets the selected Cube",
 	"TestGlobalOptionsSelectTheCube":               "sets the selected Cube and showHidden, and Cube variables",
 	"TestNetconfigAgainstTheFakeCube":              "sets the selected Cube (runNetconfigTest), as -sn does",
 	"TestNetconfigBroadcastRecovery":               "sets the selected Cube (runNetconfigTest), as -sn does",

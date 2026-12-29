@@ -33,6 +33,10 @@ type Server struct {
 	// DiscardIf, when set, makes the S reply to each s: or r: line it
 	// reports report the command as discarded.
 	DiscardIf func(cube.Message) bool
+	// MuteIf, when set, leaves each line it picks unanswered, on a
+	// connection that stays; the fake takes the line all the same. Set
+	// it before the first connection.
+	MuteIf func(cube.Message) bool
 	// Pair, when set, is a device that joins during inclusion mode and
 	// is one of the fake's devices from then on, until a t: deletes it.
 	Pair *Pairing
@@ -992,6 +996,9 @@ func (s *Server) serve(conn net.Conn) {
 			reply = "N:\r\n"
 		default:
 			reply = "A:\r\n"
+		}
+		if s.MuteIf != nil && s.MuteIf(m) {
+			continue
 		}
 		if err := write(reply); err != nil {
 			return

@@ -700,6 +700,29 @@ a backup made before that day restores no password.
 The warning goes once somebody settles its alert in the **Log**.
 Your RTs and WTs go on by their week programmes meanwhile.
 
+## Restoring a Cube
+
+A Cube's backup, one the server keeps or a file, is restored under
+**☰** → **Cube settings** → **Backup and restore**
+(**Restore…** in a backup's **⋯**, or **Restore from file…**).
+The page first shows what would be sent and what it costs of the Cube's
+hourly radio budget, and sends nothing until you say so.
+
+A restore may take a while.
+Where the budget runs short it waits and goes on by itself,
+also after a restart of the server, and you may leave the page.
+While it runs you cannot rename, change rooms or pair until the devices
+are moved, nor change settings until it ends;
+temperature and mode can still be changed.
+The box shows each step, and others who see the Cube's backups see it too.
+**Abort** stops it: what was sent stays on the Cube.
+Once it is over, the box says which devices are not in their planned room
+and what was not sent.
+A device that a move may have left in no room is named first.
+**Retry** sends the rest and puts such a device right,
+and **Restore the backup from before** takes the Cube back towards
+how it was before the restore.
+
 ## At home, in a browser
 
 A browser that shows the server at its public address may lose it,

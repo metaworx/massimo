@@ -133,13 +133,22 @@ func (e *apiError) Error() string { return e.text }
 // answer into out, nil to drop it; an answer not 2xx is an *apiError
 // with the API's own text.
 func (a *serveAPI) do(ctx context.Context, method, path string, body, out any) error {
+	if body == nil {
+		return a.send(ctx, method, path, "", nil, out)
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	return a.send(ctx, method, path, "application/json", b, out)
+}
+
+// send is do with a body that goes as it is, of the type contentType;
+// no body where contentType is "".
+func (a *serveAPI) send(ctx context.Context, method, path, contentType string, body []byte, out any) error {
 	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		rd = bytes.NewReader(b)
+	if contentType != "" {
+		rd = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, a.base+path, rd)
 	if err != nil {
@@ -148,8 +157,8 @@ func (a *serveAPI) do(ctx context.Context, method, path string, body, out any) e
 	if a.token != "" {
 		req.Header.Set("Authorization", "Bearer "+a.token)
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := a.client.Do(req)
 	if err != nil {
@@ -243,17 +252,24 @@ func (c *backupCLI) notes() io.Writer {
 // defaultLockWait is how long a command's job waits for the jobs' lock.
 const defaultLockWait = 30 * time.Second
 
+// listenSettings is where findServe looks for a serve that published no
+// address: MASSIMO_LISTEN, and whether it speaks TLS.
+func listenSettings() (listen string, tls bool) {
+	o := tlsSettings()
+	return cmp.Or(os.Getenv("MASSIMO_LISTEN"), defaultListen), serve.TLSMode(o.Mode, o.Cert, o.Key) != "off"
+}
+
 // newBackupCLI is the commands' setting: the data directory, a running
 // serve where one answers, and the settings' env and TLS files.
 func newBackupCLI(ctx context.Context, out io.Writer) *backupCLI {
 	dir := dataDir()
-	o := serve.TLS{Mode: os.Getenv(env.TLS), Cert: os.Getenv(env.TLSCert), Key: os.Getenv(env.TLSKey)}
+	o := tlsSettings()
 	log, err := newLogger(os.Stderr)
 	if err != nil {
 		log = slog.Default()
 	}
-	listen := cmp.Or(os.Getenv("MASSIMO_LISTEN"), defaultListen)
-	api, other := findServe(ctx, dir, listen, serve.TLSMode(o.Mode, o.Cert, o.Key) != "off", os.Getenv(tokenVar))
+	listen, tls := listenSettings()
+	api, other := findServe(ctx, dir, listen, tls, os.Getenv(tokenVar))
 	if other != "" {
 		fmt.Fprintf(os.Stderr, "a server answers at %s, but not the serve of %s: it gets no key, and the command acts on the store\n", other, dir)
 	}
