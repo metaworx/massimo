@@ -1344,6 +1344,7 @@ answers its code with `502`:
 | `server_restore_accounts_unconfirmed` | 409 | – | users and sign-in or integrations of a restricted backup without `accounts_confirm` ("A backup from before the box's key") |
 | `server_restore_accounts_changed` | 409 | – | `accounts_confirm` confirms another list than would come back now |
 | `server_restore_accounts_no_users` | 409 | – | a restricted backup's accounts, which have no password, for a server without a user |
+| `server_restore_accounts_role` | 409 | – | a restricted backup's role, missing here by its key, is one this box holds under another role key |
 | `server_restore_restricted` | 409 | – | the env file, the TLS files or the identity asked of a restricted backup |
 | `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |
 | `server_restore_no_env_place` | 502 | – | the server reads no env file the backup's could go into |
@@ -1359,7 +1360,7 @@ answers its code with `502`:
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
 | `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
-| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that the caller made, being no owner, while `auth.reset_settle_by_other` is on |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that a user made, the caller being no owner, while `auth.reset_settle_by_other` is on, one that names the caller, or any such reset where the call is through an integration |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `alerts_pending` | 503 | – | `POST …/log/alerts/{id}/settle`: the server is working the log's alerts out, after an update or a restore of the history; `Retry-After` is 5 |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
@@ -2339,8 +2340,9 @@ absent for a reset on the server's command line:
 
 They are the log's `second_factor_reset` lines of the user's name.
 The user does not settle them, and setting a factor up does not either:
-the finding is the audit's, settled by a holder of `audit` alone
-("GET /api/v1/log/alerts").
+the finding is the audit's, settled by a holder of `audit` alone,
+and, while `auth.reset_settle_by_other` is on, by an owner alone
+where a user made the reset ("GET /api/v1/log/alerts").
 The notice of them that the web UI shows is dismissed from its page alone,
 which it keeps as the preference `factor_resets.hidden`, `{"lines": [4780]}`,
 and settles nothing; the list ends with the user's next factor.
@@ -2740,7 +2742,7 @@ A password that matched does not always give what it was sent for
 |---|---|
 | has a second factor, a code of an authenticator app (docs/store.md section 6, "The second factor") | the factor's code (`second` `totp`) |
 | has none, and the factor was reset ("One-time codes") | the one-time code (`second` `setup_code`), whether or not the code is still good |
-| has none, needs one ("Needing a second factor"), has never signed in, and no one-time code was ever made for them | setting one up (`second` `enrol`) |
+| has none, needs one ("Needing a second factor"), has never signed in, no one-time code was ever made for them and no password of theirs removed | setting one up (`second` `enrol`) |
 | anyone else, one whose one-time code a manager made among them | none: the session, limited where the user needs a factor and has none |
 
 The password asked again (`"purpose": "proof"`) takes only the first row:
@@ -3189,7 +3191,8 @@ and `the role <key> lies beyond the maximum of its integration`.
 A `password` is held to the rule of `POST`,
 before anything of the request is written,
 and for an integration's user it is `403` before that, whatever its length;
-a password set by someone else ends the user's sessions;
+a password set by someone else ends the user's sessions, in the one write:
+where they cannot be ended, the password stays as it was;
 an empty password removes it.
 Every password stored, one's own or another's, a plain one or a record,
 also voids what was given or begun with the old one
@@ -3392,6 +3395,8 @@ No code is needed
   `GET /api/v1/me` says so.
   Such a user takes no code for later either, or whoever holds the provider
   sign-in could unlock everything with it.
+  A user whose password was removed, by themselves or another,
+  does not count as signing in only through a provider.
 
 An API key, and a session made from one, needs the code whatever its mark:
 a key and the password must not tie a phone to the account.
@@ -3556,7 +3561,8 @@ A reset (`resetSecondFactor`), `massimo user totp <name> off` and Key only
 where it takes a factor each write a `second_factor_reset` warning into the
 log, an open alert for a holder of `audit` ("GET /api/v1/log/alerts"):
 the user is told of it by `factor_resets` of `GET /api/v1/me`,
-and it stays open until a holder of `audit` settles it,
+and it stays open until someone who may settles it
+("GET /api/v1/log/alerts"),
 which the user's setting a factor up does not
 (AP SecondFactor v1.20, Block 32, Dropdowns.D59-A).
 Making a one-time code (`POST …/second-factor/code`) writes none.
@@ -5186,7 +5192,7 @@ the server reaches it only through a router, if at all.
 A Cube with DHCP on and no lease uses its fallback address,
 192.168.0.222/16 from the factory (docs/cube-protocol.md),
 and refuses a connection from another network;
-`massimo netconfig -sn <serial> -broadcast -static …` gives it a fixed address
+`massimo cube network -sn <serial> -broadcast -static …` gives it a fixed address
 (docs/admin/cli.md).
 The networks are read again at most every 30 seconds.
 
@@ -5619,8 +5625,8 @@ An integration approved and its users leave it as it is.
 With regular users, `in_effect` is `false`, and `true` is `409`;
 `false` and `null` are taken.
 `auth.reset_settle_by_other`, true by default, says that the finding of a reset
-of a second factor is settled by someone other than whoever made the reset,
-an owner excepted ("GET /api/v1/log/alerts"); it applies at once, and only a
+of a second factor that a user made is settled by an owner alone
+("GET /api/v1/log/alerts"); it applies at once, and only a
 user of the role owner writes it, a value or `null` (`403 setting_owner_only`);
 each change is a row of the audit, as every settings write is.
 `auth.password_reveal`, true by default,
@@ -5704,7 +5710,8 @@ The client's `link` is `rebooting` until the Cube's greeting,
 three minutes at most, and the server's log has no loss for it.
 `409` also comes while the Cube's serial or address is not known yet,
 `502` when `R` could not be sent.
-`massimo netconfig -reboot` sends the same request without the server (docs/admin/cli.md).
+`massimo cube network -reboot` sends the same request without the server
+(docs/admin/cli.md).
 
 ### POST /api/v1/cubes/{sn}/refresh
 
@@ -7684,7 +7691,7 @@ uses the same mode (proxy.md).
 
 ### GET /api/v1/cubes/{sn}/backup?format=yaml|json
 
-A backup file as `massimo backup` writes it: rooms,
+A backup file as `massimo cube backup` writes it: rooms,
 devices with configuration and state, Cube settings, NTP servers,
 plus the raw protocol lines.
 YAML comes as an attachment named `massimo-backup-<serial>-<time>.yaml`.
@@ -7832,7 +7839,7 @@ Capability `backup`.
 
 ### POST /api/v1/cubes/{sn}/restore/plan
 
-What restoring a backup would send, the dry run of `massimo restore`.
+What restoring a backup would send, the dry run of `massimo cube restore`.
 The body is the backup file, which may be edited by hand:
 JSON with `Content-Type: application/json`,
 YAML with `application/yaml` or `text/yaml`;
@@ -8571,17 +8578,26 @@ and a holder of `audit` alone has it among the alerts and settles it (AP
 SecondFactor v1.20, Block 32, Dropdowns.D59-A): not `users` or `guests`
 without `audit`, not the user of that name, and not the user's setting a
 factor up.
-Nor does the user who made the reset, the line's own user, unless the caller is
-an owner, who settles their own; nor the user the line names, whoever the
-caller is, nor a user whose role the maker's role outranks (the rank rule, as
-for setting a password), whom the maker could sign in as: a non-owner's
-finding is settled by an owner or by a holder of `audit` the maker cannot
-reach, and an owner's by another owner.
+Nor does the user the line names, whoever the caller is.
+A reset that a user made (the line's own user) an owner alone settles,
+their own among them, while `auth.reset_settle_by_other` is on,
+as it is by default:
+a holder of `audit` who is no owner settles none,
+since whoever made a reset could else have it made or settled
+by a user they made or know the password of.
+If the only owner left is the user the finding names,
+nobody settles it while the setting is on:
+turn the setting off or make a second owner.
 A reset on the server's command line (`via: "cli"`, no user) any holder of
 `audit` settles, but the user it names.
-That holds while `auth.reset_settle_by_other` is on, as it is by default;
-off, whoever made the reset settles it too, with `audit` all the same.
+With the setting off, whoever made the reset settles it too,
+and any other holder of `audit`, with `audit` all the same.
 Key only writes the same line and goes by the same rule.
+A call through an integration, its key or a key of one of its users,
+settles no such finding, whoever made the reset and whether
+`auth.reset_settle_by_other` is on or off:
+whoever made it could else settle it
+with the key of an integration they approved.
 A refused settle is `403 alert_settle_forbidden`.
 It is listed to its user in `factor_resets` (`GET /api/v1/me`), where
 dismissing it settles nothing.
@@ -9674,7 +9690,7 @@ so that a box on `beta` stays on it after installing a stable release;
 and the helper (started by `massimo-update.path` as root on Linux,
 by launchd's `ch.metaworx.massimo-update` on macOS,
 by the server itself as a detached process on Windows;
-see [packaging/README.md](../packaging/README.md)) downloads and verifies the release,
+see [docs/admin/updates.md](admin/updates.md)) downloads and verifies the release,
 test-runs it, replaces the binary,
 restarts the server and rolls back if the new version does not answer `/healthz`.
 Where `manager` is `apt`,
@@ -9682,10 +9698,10 @@ the Debian package's helper runs apt for the massimo source instead,
 having pointed the source at the channel's suite where it names another (and
 back where apt cannot fetch that suite), the package restarts the server,
 and nothing is rolled back:
-the helper's last run names the way back (packaging/README.md,
+the helper's last run names the way back (docs/install/debian.md,
 "Debian package").
 Where it is `brew`, the server starts a helper as its own user that runs
-`brew upgrade` and restarts the job (packaging/README.md, "Homebrew").
+`brew upgrade` and restarts the job (docs/install/macos.md, "Homebrew").
 The request names no version and no file,
 so the most the API can do is install the newest signed release,
 or what the box's package source has of it (`latest`).
@@ -9907,7 +9923,7 @@ It needs the owner's switch, `MASSIMO_REBOOT=on` in the settings file
 or `serve -allow-reboot` (docs/admin/server.md,
 "Restart, reboot and reload"),
 and on Linux and macOS the root helper that `massimo install -reboot-helper`
-installs (packaging/README.md, "Rebooting from the web UI");
+installs (docs/admin/updates.md, "Rebooting from the web UI");
 the Windows service reboots by itself.
 `serve` in a terminal, in Docker, as Homebrew's service
 or on Linux without systemd does not reboot.
@@ -10413,6 +10429,8 @@ without `accounts_confirm`, the `hash` of the list its plan showed,
 and `server_restore_accounts_changed` where the list is another now;
 `server_restore_accounts_no_users` where the server has no user
 and the accounts would be its only ones, without a password.
+`server_restore_accounts_role` refuses `users`, in the plan too,
+where a role the backup would add is one this server holds under another role key.
 
 #### A new box from a backup
 
@@ -10504,4 +10522,4 @@ A room is made only together with a device:
 by `room_name` of `PUT …/devices/{rf}`,
 or of the `list` repair (`…/devices/{rf}/repair/list`)
 for a room a device's C line names and the list lacks;
-`massimo restore` or `POST …/restore` from an edited backup covers the rest in bulk.
+`massimo cube restore` or `POST …/restore` from an edited backup covers the rest in bulk.

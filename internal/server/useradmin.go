@@ -56,16 +56,14 @@ func (a UserAdmin) AddFirstOwner(ctx context.Context, name, pw string) (store.Us
 	return created, nil
 }
 
-// SetPassword gives us a new password and ends the user's sessions, as
-// massimo user passwd does.
+// SetPassword gives us a new password and ends the user's sessions in the
+// same write, as massimo user passwd does: the password is not stored
+// unless they are ended with it.
 func (a UserAdmin) SetPassword(ctx context.Context, us store.User, pw string) error {
 	if err := CheckUserPassword(a.Host, pw, us.Name, us.DisplayName); err != nil {
 		return err
 	}
-	err := a.Store.SetPasswordOpaque(ctx, us.Name, pw, 0)
-	if err == nil {
-		err = a.Store.RevokeSessions(ctx, us.ID)
-	}
+	err := a.Store.SetPasswordOpaque(ctx, us.Name, pw, 0, store.EndSessions)
 	a.Audit(ctx, "user.update", "user:"+us.Name, map[string]any{"password": true}, err)
 	return err
 }

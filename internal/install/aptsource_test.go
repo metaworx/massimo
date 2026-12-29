@@ -12,7 +12,7 @@ import (
 
 // The snippet of packaging/apt/publish.sh, with its comment.
 const aptSnippet = `# The Massimo apt repository (https://massimo.metaworx.ch,
-# packaging/README.md, "The apt repository"): one suite per update channel (alpha); the key comes with the
+# docs/install/debian.md, "The apt repository"): one suite per update channel (alpha); the key comes with the
 # package massimo-archive-keyring.
 Types: deb
 URIs: https://massimo.metaworx.ch/apt

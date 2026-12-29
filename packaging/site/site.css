@@ -9,11 +9,16 @@ a { color: var(--link); }
 pre { overflow-x: auto; padding: .75rem; border-radius: 6px; background: var(--code); font-size: .875rem; line-height: 1.4; }
 code { font-family: ui-monospace, Menlo, Consolas, monospace; }
 p code, li code, td code { overflow-wrap: anywhere; }
+/* A table's names and values are broken between words alone, and a flag
+   that opens a row (site.py marks it) or a command that links from one
+   not at all. */
+td:nth-child(-n+2) code { overflow-wrap: normal; }
+td code.flag, td:first-child a > code { white-space: nowrap; }
 section + section { margin-top: 3rem; }
 footer { margin-top: 2rem; color: var(--muted); font-size: .875rem; }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; overflow-wrap: anywhere; }
 img { max-width: 100%; height: auto; }
-table { display: block; overflow-x: auto; border-collapse: collapse; }
+table { display: block; overflow-x: auto; border-collapse: collapse; margin: 1em 0; }
 th, td { padding: .25rem .5rem; border: 1px solid var(--line); text-align: left; vertical-align: top; }
 blockquote { margin: 0; padding-left: 1rem; border-left: 3px solid var(--line); color: var(--muted); }
 .doc-header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }

@@ -17,6 +17,25 @@ import type { ReadingSpeed } from "../shared/time";
 declare global {
   /** A room as the page keeps it: its virtual wall thermostat taken out of its devices (app.js splitVirtual), its Cube's serial added (fetchRooms). */
   type PageRoom = Room & { vwt: Device | null; cubeSerial: string };
+  /** What the page read of a Cube: its rooms, as the last load gave them and the state events since changed them, its devices in no room, whether it was read, and whether what is held may be behind. */
+  interface CubeData {
+    rooms: PageRoom[];
+    unlisted: Device[];
+    loaded: boolean;
+    stale: boolean;
+  }
+  /** Makes a Cube's record; shared/data.ts gives the one whose fields are signals. */
+  let makeCubeData: () => CubeData;
+  /** The Cube's rooms, none before it is read. */
+  function roomsOfCube(serial: string | null): PageRoom[];
+  /** The Cube's devices without a room or unlisted. */
+  function unlistedOfCube(serial: string | null): Device[];
+  /** Whether the Cube's rooms have been read. */
+  function cubeLoaded(serial: string): boolean;
+  /** Whether the Cube's data is current: read, with nothing lost since, and followed by the open stream. */
+  function cubeFresh(serial: string): boolean;
+  /** The Cube's room of the id, undefined where it has none. */
+  function roomOfCube(serial: string, id: number): PageRoom | undefined;
   /** What the page loaded, as far as a part reads it (app.js state); the fields shared/data.ts adopts are signals underneath, written whole. */
   const state: {
     /** The Cubes the server serves, as the last load of GET /api/v1/cubes gave them. */
@@ -25,12 +44,10 @@ declare global {
     found: FoundCube[];
     /** The Cube chosen in the header. */
     serial: string | null;
-    /** The chosen Cube's rooms, as the last load gave them and the state events since changed them. */
-    rooms: PageRoom[];
-    /** The chosen Cube's devices in no room. */
-    unlisted: Device[];
-    /** The Cube whose rooms and devices rooms and unlisted hold, once loaded. */
-    roomsOf: string | null;
+    /** What the page read of each Cube, by its serial: a part reads it by roomsOfCube and its neighbours. */
+    data: Record<string, CubeData | undefined>;
+    /** The Cube whose rooms and devices the page shows, which follows serial once they are read. */
+    drawn: string | null;
     /** A device's detail by its path (devicePath), fetched on demand (deviceDetail); forgotten after a write that changes one (forgetDetails). */
     details: Record<string, DeviceDetail | undefined>;
     /** What each room's tile keeps, by its Cube and its id (rooms.js roomKey). */
@@ -109,8 +126,12 @@ declare global {
   function refresh(): Promise<boolean>;
   /** Loads the Cubes' list into state.cubes and state.found and draws what shows them. */
   function loadCubes(): Promise<boolean>;
-  /** Loads the chosen Cube's rooms and its devices in no room, and draws them; one load at a time, one more waiting behind it for every call meanwhile. */
-  function loadRooms(): Promise<boolean>;
+  /** Loads a Cube's rooms and its devices in no room, the chosen one's without a serial, and draws those of the one chosen; one load of a Cube at a time, one more waiting behind it for every call meanwhile. */
+  function loadRooms(serial?: string | null): Promise<boolean>;
+  /** Keeps an event of a Cube that comes while its rooms are being read, to be applied again once the answer is kept. */
+  function duringRead(serial: string | null, apply: () => void): void;
+  /** Loads every Cube's rooms again, the chosen one's as the promise, the others in turn after it. */
+  function loadAllRooms(): Promise<boolean>;
   /** Asks the server for the current state now, the rooms too with rooms. */
   function poll(rooms?: boolean): Promise<void>;
   /** Chooses the Cube the page shows, by its serial, and loads it. */

@@ -348,9 +348,9 @@ func TestRestoreThroughServeWatches(t *testing.T) {
 		t.Errorf("the wait said %d times:\n%s", n, out)
 	}
 	for code, c := range map[string][2]string{
-		"":                    {"the Cube discarded it", "restore: the restore failed after 2 steps sent: the Cube discarded it"},
-		"restore_aborted":     {"the restore was aborted", "restore: the restore was aborted after 2 steps sent"},
-		"restore_interrupted": {"the restore was interrupted", "restore: the restore was interrupted after 2 steps sent"},
+		"":                    {"the Cube discarded it", "cube restore: the restore failed after 2 steps sent: the Cube discarded it"},
+		"restore_aborted":     {"the restore was aborted", "cube restore: the restore was aborted after 2 steps sent"},
+		"restore_interrupted": {"the restore was interrupted", "cube restore: the restore was interrupted after 2 steps sent"},
 	} {
 		r.set(func() {
 			r.gets, r.statuses = 0, []map[string]any{{"id": "r1", "state": "failed", "code": code, "error": c[0], "sent": 2,
@@ -384,8 +384,8 @@ func TestRestoreThroughServePartedMove(t *testing.T) {
 	parted := map[string]any{"what": "move one", "state": "unknown", "kind": "move", "device": "0a010a", "no_room": true}
 	const words = "the Cube did not take the move"
 	for why, want := range map[string]string{
-		"aborted": "restore: the restore was aborted after 0 steps sent: " + words,
-		"away":    "restore: the restore was interrupted (the server was off for more than a day) after 0 steps sent: " + words,
+		"aborted": "cube restore: the restore was aborted after 0 steps sent: " + words,
+		"away":    "cube restore: the restore was interrupted (the server was off for more than a day) after 0 steps sent: " + words,
 	} {
 		ended := map[string]any{"id": "r1", "state": "failed", "why": why, "code": "restore_move_failed", "error": words, "steps": []any{parted}}
 		r.set(func() {
@@ -548,7 +548,7 @@ func TestRestoreBesideAServerNotSeen(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s: no error\n%s", name, out.String())
 		}
-		contains(t, err.Error(), c.want, "run the command as the user the server runs as", "restore -from "+r.file, "only where none runs")
+		contains(t, err.Error(), c.want, "run the command as the user the server runs as", "cube restore -from "+r.file, "only where none runs")
 		if strings.Index(err.Error(), "-direct") < strings.Index(err.Error(), "run the command as") {
 			t.Errorf("%s: -direct before the server's user:\n%v", name, err)
 		}

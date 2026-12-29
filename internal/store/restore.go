@@ -885,6 +885,9 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.buildMaps(ctx); err != nil {
 		return err
 	}
+	if err := r.holdFactors(ctx); err != nil {
+		return err
+	}
 	if err := r.counts(ctx); err != nil {
 		return err
 	}
@@ -908,6 +911,9 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.logNames(ctx); err != nil {
 		return err
 	}
+	if err := r.keepFactors(ctx); err != nil {
+		return err
+	}
 	if err := r.reseal(ctx); err != nil {
 		return err
 	}
@@ -918,6 +924,9 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.withhold(ctx); err != nil {
+		return err
+	}
+	if err := r.keepBegun(ctx); err != nil {
 		return err
 	}
 	if err := r.repair(ctx, baseline); err != nil {
@@ -1218,8 +1227,8 @@ func (r *restorer) idBase(ctx context.Context, t string) (int64, error) {
 func (r *restorer) counts(ctx context.Context) error {
 	for _, e := range r.entries() {
 		qt := q(e.table)
-		bkSel := `SELECT rowid FROM bk.` + qt + ` WHERE ` + where(e, "bk")
-		liveSel := `SELECT rowid FROM main.` + qt + ` WHERE ` + where(e, "main") + ` AND NOT ` + r.keptLive(e.table)
+		bkSel := `SELECT rowid FROM bk.` + qt + ` WHERE ` + where(e, "bk") + ` AND ` + r.unheld(e.table, "bk")
+		liveSel := `SELECT rowid FROM main.` + qt + ` WHERE ` + where(e, "main") + ` AND NOT ` + r.keptLive(e.table) + ` AND ` + r.unheld(e.table, "main")
 		restored, err := r.count(ctx, `SELECT count(*) FROM (`+bkSel+`)`)
 		if err != nil {
 			return err

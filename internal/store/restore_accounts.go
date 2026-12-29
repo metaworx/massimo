@@ -54,6 +54,11 @@ var (
 	// without a user, which would then ask for a sign-in that nobody has.
 	ErrRestoreAccountsNoUsers = errors.New("store: the accounts would come back without a password, and this server has no user: " +
 		"it would ask for a sign-in that nobody has; add its owner first")
+	// ErrRestoreAccountsRole is a restricted backup whose role, missing
+	// here by its key, has the uuid of a role this store holds under
+	// another role key: to add it would rename that role.
+	ErrRestoreAccountsRole = errors.New("store: a role in this backup is one this box has under another role key: " +
+		"its accounts would change that role, so users and sign-in do not come back from it")
 )
 
 // restrictedSettings are the settings a restricted backup brings: how
@@ -266,7 +271,9 @@ type restoreRole struct {
 }
 
 // roleFor is this store's role of the key, a role that is missing added
-// without capabilities and listed.
+// without capabilities and listed. It never changes a role this store
+// holds: a missing one with the uuid of such a role, which write would
+// take for that role, refuses the restore (ErrRestoreAccountsRole).
 func (r *restorer) roleFor(ctx context.Context, key string, list *AccountsOnly, ids *[]string) (restoreRole, error) {
 	var here restoreRole
 	err := r.tx.QueryRowContext(ctx, `SELECT id, name FROM main.roles WHERE key = ? AND deleted_at IS NULL`, key).Scan(&here.id, &here.name)
@@ -289,6 +296,15 @@ func (r *restorer) roleFor(ctx context.Context, key string, list *AccountsOnly, 
 		uuid = removed
 	case !errors.Is(err, sql.ErrNoRows):
 		return restoreRole{}, fmt.Errorf("store: restore: role %s: %w", key, err)
+	default:
+		// none of the key here: no row may have the backup's uuid
+		var other string
+		switch err := r.tx.QueryRowContext(ctx, `SELECT key FROM main.roles WHERE uuid = ?`, uuid).Scan(&other); {
+		case err == nil:
+			return restoreRole{}, fmt.Errorf("%w: %s here, %s in the backup", ErrRestoreAccountsRole, other, key)
+		case !errors.Is(err, sql.ErrNoRows):
+			return restoreRole{}, fmt.Errorf("store: restore: role %s: %w", key, err)
+		}
 	}
 	now := r.s.nowText()
 	id, err := r.write(ctx, "roles", uuid, []string{"key", "name", "builtin", "disabled", "created_at", "updated_at", "updated_by", "origin"},
@@ -313,8 +329,13 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		accountRow
 		created string
 		expires sql.NullString
+		// begun is users.factor_begun of the account: it comes without its
+		// password, which counts as removed (passwordRemoved).
+		begun bool
 	}
-	rows, err := r.tx.QueryContext(ctx, `SELECT u.uuid, u.name, u.display_name, u.disabled, u.expires_at, u.created_at, r.key, r.name
+	rows, err := r.tx.QueryContext(ctx, `SELECT u.uuid, u.name, u.display_name, u.disabled, u.expires_at, u.created_at, r.key, r.name,
+			u.factor_begun = 1 OR u.password_hash <> '' OR u.opaque_record IS NOT NULL OR EXISTS (SELECT 1 FROM main.users m
+				WHERE m.uuid = u.uuid AND (m.factor_begun = 1 OR m.password_hash <> '' OR m.opaque_record IS NOT NULL))
 		FROM bk.users u JOIN bk.roles r ON r.id = u.role_id WHERE u.integration_id IS NULL AND u.deleted_at IS NULL ORDER BY u.name`)
 	if err != nil {
 		return fmt.Errorf("store: restore: %w", err)
@@ -322,7 +343,7 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 	var all []account
 	for rows.Next() {
 		var a account
-		if err := rows.Scan(&a.uuid, &a.Name, &a.DisplayName, &a.Disabled, &a.expires, &a.created, &a.Role, &a.RoleName); err != nil {
+		if err := rows.Scan(&a.uuid, &a.Name, &a.DisplayName, &a.Disabled, &a.expires, &a.created, &a.Role, &a.RoleName, &a.begun); err != nil {
 			rows.Close()
 			return fmt.Errorf("store: restore: %w", err)
 		}
@@ -347,6 +368,7 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		}
 		a.RoleName, a.NewRole, a.ExpiresAt = role.name, role.fresh, a.expires.String
 		cols, vals := noCredentials()
+		vals[slices.Index(cols, "factor_begun")] = a.begun
 		now := r.s.nowText()
 		cols = append(cols, "name", "display_name", "role_id", "integration_id", "disabled", "expires_at", "created_at", "updated_at", "updated_by", "origin")
 		vals = append(vals, a.Name, a.DisplayName, role.id, nil, a.Disabled, a.expires, a.created, now, nil, r.s.nodeID)

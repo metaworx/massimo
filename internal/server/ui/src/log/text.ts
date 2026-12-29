@@ -22,17 +22,17 @@ import { fmtSetpoint, TEMP_OFF } from "../shared/setpoint";
 
 /**
  * logRoomsOf are the rooms and the unlisted list loaded of a Cube, by its
- * S/N, the header's Cube for none: the page's own where they are that
+ * S/N, the header's Cube for none: the page's own where it has read that
  * Cube's, else those All Cubes loaded (logLoadCubeRooms); null while
- * there are none, as while a Cube switch has not brought the new Cube's,
+ * there are none, as before the first read of the Cube's,
  * since a radio address names a device on its own Cube only.
  */
 export function logRoomsOf(serial?: string | null): CubeRooms | null {
   const sn = serial || state.serial;
-  if (sn && sn === state.serial && state.roomsOf === sn) {
+  if (sn && cubeLoaded(sn)) {
     // the list followed, its rooms as they are now: a device's state event draws no line again
-    const rooms = state.rooms;
-    return { rooms: untracked(() => rooms.map((r) => ({ ...r }))), unlisted: state.unlisted };
+    const rooms = roomsOfCube(sn);
+    return { rooms: untracked(() => rooms.map((r) => ({ ...r }))), unlisted: unlistedOfCube(sn) };
   }
   return (sn && logState.cubeRooms.get(sn)) || null;
 }

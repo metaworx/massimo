@@ -3,8 +3,9 @@
 Which binary fits which box,
 what a download's checks prove and the first settings;
 each platform then has a page of its own:
-[Linux](linux.md), [Windows](windows.md), [macOS](macos.md),
-[Android](android.md) and [from source](source.md).
+[Linux](linux.md), [the Debian package](debian.md), [Windows](windows.md),
+[macOS](macos.md), [Android](android.md) and [from source](source.md).
+Updating an installed box: [Updating](../admin/updates.md).
 
 Massimo is one binary per platform with the web UI inside;
 there is nothing else to install.
@@ -26,10 +27,13 @@ and put its tag in place of `<tag>` on the platforms' pages.
 | `massimo-windows-amd64.exe` | Windows PC, 64-bit |
 | `massimo-darwin-arm64` | Mac with Apple silicon |
 | `massimo-darwin-amd64` | Mac with an Intel processor |
-| `massimo_<version>_<arch>.deb` | the Linux binary as a Debian package: `amd64`, `arm64`, `armhf` (every 32-bit Raspberry Pi OS), see [Linux](linux.md) |
-| `massimo-android.apk` | the Android app, Android 8.0 or later, a client of a server on your network ([app/README.md](../../app/README.md), and [Android](android.md) for F-Droid's app, which installs and updates it); the nightly build's is `massimo-android-nightly.apk`, an app of its own beside it |
+| `massimo_<version>_<arch>.deb` | the Linux binary as a Debian package: `amd64`, `arm64`, `armhf` (every 32-bit Raspberry Pi OS), see [Debian package](debian.md) |
+| `massimo-android.apk` | the Android app, Android 8.0 or later, a client of a server on your network ([app/README.md](../../app/README.md), and [Android](android.md) for F-Droid's app, which installs and updates it); the nightly build's is `massimo-android-nightly.apk`, an app of its own beside it, and the devel build's `massimo-android-devel.apk` |
 | `massimo-android-play.aab` | the same app as Google Play takes it, signed with the upload key; not for a phone |
 | `massimo-server-android.apk` | Massimo Server, the add-on to the app above that runs the server on the phone, for 64-bit ARM phones ([docs/user-manual.md](../user-manual.md#the-server-on-the-phone)); the nightly build's is `massimo-server-android-nightly.apk` and the devel build's `massimo-server-android-devel.apk`, beside the nightly app |
+
+The Android files are in a release only where the app's signing keys are set;
+the app and the add-on are signed with the app's key.
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_trust.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 **A binary is only as trustworthy as the place it came from.**
@@ -119,6 +123,14 @@ MASSIMO_CUBE_KEQ0000000_ADDRESS=192.168.1.10
 MASSIMO_API_TOKEN=choose-a-long-random-string
 ```
 <!-- END GENERATED PARTIAL docs/fragments/_first-settings.md -->
+
+Every service starts `serve` with `-env <settings file>`,
+so a line there reaches it without a change to its command line.
+`MASSIMO_LOG_LEVEL=debug` adds the Debug lines to the log from the service's next restart,
+such as every failed attempt to reach a lost Cube and every command the proxy
+passes on to it; the log then grows faster,
+so remove the line again after the diagnosis.
+The other levels and the log itself: [Logs](../admin/server.md#logs).
 
 Each Cube accepts a single TCP client,
 so close the original MAX! software and stop any other server before `serve` connects;

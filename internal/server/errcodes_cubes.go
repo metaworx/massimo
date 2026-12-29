@@ -123,7 +123,7 @@ var (
 	codeUpdateManaged     = errorCode("update_managed", "managed by a package manager")
 	codeUpdateOpen        = errorCode("update_open", "set MASSIMO_API_TOKEN or create a user to start updates from the API")
 	codeUpdateFromService = errorCode("update_from_service", "start updates from the installed service (massimo install)")
-	codeUpdateNoHelper    = errorCode("update_no_helper", "no update helper installed (see packaging/README.md)")
+	codeUpdateNoHelper    = errorCode("update_no_helper", "no update helper installed (see docs/admin/updates.md)")
 	codeUpdateHelperOff   = errorCode("update_helper_off", "the update helper is off: sudo massimo install turns it on")
 	codeUpdateUnstartable = errorCode("update_helper_unstartable", "this process cannot start an update helper that would outlive it")
 	codeUpdateJobObject   = errorCode("update_job_object", updateJobObject)

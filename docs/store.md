@@ -416,7 +416,7 @@ CREATE TABLE users (
     updated_by    INTEGER REFERENCES users (id),
     last_login_at TEXT,
     provider_2fa  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 where a sign-in through a provider asks the second factor
-    factor_begun  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 once a factor or a one-time code was made for the user
+    factor_begun  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 once a factor or one-time code was made, or a password removed
     password_changed_at TEXT                     -- migration 0203: when the password was last set; NULL for none, or one set before 0203
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
@@ -1787,7 +1787,7 @@ Rules:
   the newer one) as `store downgrade -to <N>`, else,
   after a failed health check, the binary put back,
   which is the one that ran the update and downgrades by the file's own down parts,
-  and says what it did in the update's status (packaging/README.md,
+  and says what it did in the update's status (docs/admin/updates.md,
   "The store").
   The update runs as root and opens no store itself:
   where root runs them, both binaries run as the owner of `massimo.db`.
@@ -3166,8 +3166,9 @@ migration 0201).
   migration 0202), marked once for all roles.
   A user needs a factor where their role holds a marked capability,
   includes counted; an integration's user never does.
-  One who needs a factor, has none, has never signed in and was never given
-  a one-time code sets it up inside the first password sign-in,
+  One who needs a factor, has none, has never signed in, was never given
+  a one-time code and had no password removed
+  sets it up inside the first password sign-in,
   before a session is made
   (docs/api-v1.md, "Setting a factor up at the sign-in").
   A session that gave none is limited:
@@ -3185,7 +3186,16 @@ migration 0201).
   asks the factor: set only while the user has one (`SetProviderFactor`),
   kept by a reset, 0 again where the user turns the factor off.
   `users.factor_begun` is 1 once a factor has been stored or a one-time code
-  made for the user, and nothing sets it back.
+  made for the user, or a password of theirs removed,
+  and nothing sets it back:
+  a restore of users keeps it for a user who is here before it
+  and in the backup under the same uuid,
+  and sets it where that user had a password here and ends without one;
+  a user new from the backup has the backup's value.
+  The removals that count include those for everybody
+  (`massimo user remove-passwords` and `end-keys`, a removed user's too)
+  and a password a restore leaves out
+  ("A backup older than an invalidation", "A backup from before the box's key").
   The tokens of before have 0.
   A user turning their own factor off takes the mark from every session of
   theirs; keys keep it.
@@ -3522,7 +3532,7 @@ Nothing in version 1 depends on it.
 
 ## 7. The commands and the store
 
-`status`, `backup`, `restore`, `watch`, `cube`, `discover`, `config`, `legacy`,
+The `cube` commands, `discover`, `config`, `legacy`,
 `install` and `update` keep reading `.env` through `internal/env` and talk to
 the Cube or to the proxy, as they do today; they do not open the store.
 That is why `_ADDRESS`,
@@ -3559,7 +3569,7 @@ which serve's jobs take as well, and waits up to 30 seconds for another job.
 They are the command line's first use of the API;
 the `-server <url>` mode below would widen it.
 
-A later mode `massimo -server <url> status` lets the commands use the server's
+A later mode `massimo -server <url> cube status` lets the commands use the server's
 API with a key instead of the Cube protocol,
 which gives them the server's names and hidden lists, the audit,
 and the no-direct-fallback behaviour the handover asks for.
@@ -4088,6 +4098,8 @@ A store that holds no such time restores as ever.
   a user whose name the restore changes,
   or every such user where it takes another key,
   comes without a password too.
+  Who had a password, in the backup or here, and comes without one
+  has it recorded as removed (`users.factor_begun`).
   As after every restore, no one-time code works, a live one included.
   Second factors, recovery codes, linked accounts and preferences come back
   as the backup holds them.
@@ -4136,6 +4148,12 @@ Of a restricted backup nothing that lets someone in is restored:
   without a password record, second factor, recovery code, one-time code,
   identity, API key or session,
   and a role of theirs that is missing comes without capabilities.
+  Who had a password, in the backup or in the row removed here
+  that the account takes, has it recorded as removed (`users.factor_begun`),
+  as has who had it recorded in that row or in the backup.
+  A missing role whose uuid a role here has, under another role key,
+  refuses the restore of users and sign-in:
+  no role keeps its uuid and changes its key, so the backup was altered.
   Sign-in providers that are missing come disabled, without their client secret,
   creating no accounts.
 - **Integrations** that are missing come disabled, without keys,
@@ -4178,6 +4196,51 @@ On a running box, `settings` takes from the backup only the server backup keys
 whose fingerprint the store holds now, and keeps those added since:
 a key deleted since stays deleted.
 A new box (one started from a backup) holds no key and takes the backup's.
+
+A restore of users and sign-in judges the second factor of each user
+who is there before it and in the backup under the same uuid,
+and not removed in the backup:
+
+- The same factor on both:
+  the higher last step of an app's code and the box's count of wrong codes stay.
+  Of one set of recovery codes, a code spent on either side is spent.
+  Of two sets nobody can say which is the newer, so every code is spent.
+- Wherever every recovery code is spent so, or by the last rule below,
+  the count of wrong codes starts at none,
+  so that the app's codes go on working, a factor closed to them too.
+- A reset's one-time code, on either side,
+  made after the other side's factor: the reset stands, with that code.
+- Two different factors: the newer one stays.
+  A factor on the box that the backup lacks stays, with its codes,
+  also where the backup's user was made key only.
+- No factor on the box, one in the backup: the backup's comes back.
+  Its recovery codes are spent where the box had a factor or a one-time code
+  for the user at some time, or had removed the user,
+  so the password alone is never left where the backup had a factor.
+
+A code kept from the box never stands in the place of a password
+that the user then has;
+it does where there is none and the backup's code did.
+Whether a sign-in through a provider asks a factor that both have
+is as the backup has it.
+Any other user's factor comes back as the backup has it,
+and a user removed in the backup has none.
+The report counts the rows the restore takes, not those the box keeps.
+
+What this leaves open:
+
+- After a restore over renewed recovery codes, on either side,
+  the user has none left and makes new ones;
+  one who has also lost the phone needs a reset.
+- A reset whose new factor was turned off again leaves no mark:
+  the backup's older factor comes back, its recovery codes spent;
+  where that happened in the backup and the box is behind,
+  the box's older factor stays, its codes good.
+- "Newer" and "after" compare times: a clock that went back misleads them.
+- A user who turned the factor off since the backup
+  and deleted the app's entry gets the factor back with every code spent,
+  and needs a reset; for an only owner that is
+  `massimo user totp <name> off` on the box.
 
 The env file and the TLS files are restored only where ticked, each on its own,
 since a new box's paths can differ:

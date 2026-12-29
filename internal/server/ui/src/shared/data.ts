@@ -18,6 +18,7 @@
 import { signal } from "@preact/signals";
 import { adopt } from "./adopt";
 import { live } from "./live";
+import type { Device } from "../api";
 import { me } from "./me";
 
 // The settings in effect, a signal per setting: app.js writes them by key
@@ -34,11 +35,14 @@ Object.defineProperty(state, "me", { enumerable: true, configurable: true, get: 
 // loads of app.js and the stream write them (loadCubes, selectCube,
 // addFound, loadTimeZone, serverReached, checkVersion).
 adopt(state, ["cubes", "found", "serial", "tz", "serverDown", "cannotSign", "newVersion"]);
-// The chosen Cube's rooms, each a live item, a signal per field: a state
-// event writes a room's devices (updateDevice), so that its tile alone is
-// drawn again, and a load writes the list whole (loadRooms), each room
-// made live as it comes; the devices in no room, written whole; and whose
-// rooms they are.
+// What was read of each Cube (app.js, "the Cubes' data"): the map, written
+// whole as a Cube is added or forgotten, and whose rooms the page shows.
+// A Cube's record has a signal for its rooms, its devices in no room and
+// whether it was read, so that a Cube's load draws again what reads that
+// Cube alone. Each room is a live item, a signal per field: a state event
+// writes a room's devices (updateDevice), so that its tile alone is drawn
+// again, and a load writes the list whole, each room made live as it
+// comes.
 const madeLive = new WeakSet<object>();
 const liveRoom = (r: PageRoom): PageRoom => {
   if (madeLive.has(r)) return r;
@@ -46,9 +50,16 @@ const liveRoom = (r: PageRoom): PageRoom => {
   madeLive.add(l);
   return l;
 };
-const rooms = signal<PageRoom[]>(state.rooms.map(liveRoom));
-Object.defineProperty(state, "rooms", { enumerable: true, configurable: true, get: () => rooms.value, set: (v: PageRoom[]) => { rooms.value = v.map(liveRoom); } });
-adopt(state, ["unlisted", "roomsOf"]);
+makeCubeData = () => {
+  const rooms = signal<PageRoom[]>([]);
+  const rest = live({ unlisted: [] as Device[], loaded: false });
+  return Object.defineProperties({ stale: false }, {
+    rooms: { enumerable: true, get: () => rooms.value, set: (v: PageRoom[]) => { rooms.value = v.map(liveRoom); } },
+    unlisted: { enumerable: true, get: () => rest.unlisted, set: (v: Device[]) => { rest.unlisted = v; } },
+    loaded: { enumerable: true, get: () => rest.loaded, set: (v: boolean) => { rest.loaded = v; } },
+  }) as CubeData;
+};
+adopt(state, ["data", "drawn"]);
 
 // The user's colour schemes, the editor's draft and the scheme it started
 // from (theme.js themeState), each written whole.

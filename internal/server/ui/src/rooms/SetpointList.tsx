@@ -52,8 +52,7 @@ async function readList(cube: string, query: string, stale: () => boolean): Prom
 
 /** found is the Cube cube's device of the radio address, as the page knows it while it shows that Cube's rooms. */
 function found(cube: string, rf: string) {
-  if (state.roomsOf !== cube) return undefined;
-  return state.rooms.flatMap((r) => r.devices).find((d) => d.rf_address === rf) || state.unlisted.find((d) => d.rf_address === rf);
+  return roomsOfCube(cube).flatMap((r) => r.devices).find((d) => d.rf_address === rf) || unlistedOfCube(cube).find((d) => d.rf_address === rf);
 }
 
 /** List is the box's content, drawn anew at each opening: it reads as it is drawn, and again at Try again. */

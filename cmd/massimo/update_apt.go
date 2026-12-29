@@ -16,7 +16,7 @@ package main
 // helper then waits until /healthz reports the version apt installed.
 // Nothing is downgraded when it does not: an older binary would run on a
 // store the newer one may have migrated, so the status names the way
-// back instead (packaging/README.md, "Debian package").
+// back instead (docs/install/debian.md, "Debian package").
 
 import (
 	"bufio"
@@ -90,7 +90,7 @@ func aptUpdate(ctx context.Context, status func(update.Status), channel, health 
 		return err
 	}
 	if _, err := os.Stat(aptSourcePath); err != nil {
-		return fail("", fmt.Errorf("no %s: the update helper upgrades massimo from that apt source only (packaging/README.md)", install.AptSource))
+		return fail("", fmt.Errorf("no %s: the update helper upgrades massimo from that apt source only (docs/install/debian.md)", install.AptSource))
 	}
 	before, err := dpkgVersion(ctx)
 	if err != nil {
@@ -200,7 +200,7 @@ func aptSwitch(channel string) (restore func() error, was string, err error) {
 	}
 	b, err := install.AptSwitch(old, channel, rolling)
 	if err != nil {
-		return none, "", fmt.Errorf("%s is not the source packaging/README.md sets up (%v): to follow %s, set its Suites: line to %s by hand", install.AptSource, err, channel, channel)
+		return none, "", fmt.Errorf("%s is not the source docs/install/debian.md sets up (%v): to follow %s, set its Suites: line to %s by hand", install.AptSource, err, channel, channel)
 	}
 	if err := safefile.Write(aptSourcePath, b, safefile.Options{}); err != nil {
 		return none, "", fmt.Errorf("switching %s to the suite %s: %w", install.AptSource, channel, err)

@@ -162,7 +162,7 @@ func TestNetconfigAgainstTheFakeCube(t *testing.T) {
 		!strings.Contains(out, "mode        static\n") || !strings.Contains(out, "in use      ip 127.0.0.1 gw 127.0.0.254 mask 255.0.0.0 dns 127.0.0.53\n") {
 		t.Fatalf("static: %v\n%s\n%s", err, out, errOut)
 	}
-	if !strings.Contains(errOut, "netconfig -sn KEQ0000000 -broadcast -dhcp") || !strings.Contains(errOut, "cube KEQ0000000?") {
+	if !strings.Contains(errOut, "cube network -sn KEQ0000000 -broadcast -dhcp") || !strings.Contains(errOut, "cube KEQ0000000?") {
 		t.Fatalf("warning and question:\n%s", errOut)
 	}
 	if fake.Reboots() != 1 {

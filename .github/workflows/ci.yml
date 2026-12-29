@@ -1779,9 +1779,9 @@ jobs:
       # The check for serials, MACs and radio addresses (tools/identifiers)
       # reads the project's documents and changelog too, which a change to
       # documents alone does not run Vet and test for (What to test).
-      # setup-go's cache off: the job builds one small package and ends
-      # early, and so saved setup-go's cache for every job, 13 MB of it
-      # (AP TestSpeed, D10-A).
+      # setup-go's cache off: the job builds little and ends early, and so
+      # saved setup-go's cache for every job, 13 MB of it (AP TestSpeed,
+      # D10-A).
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -1828,6 +1828,23 @@ jobs:
       - name: Checks, with the pull request's commit messages
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         run: GUIDELINES/shared/tools/check --commit-range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+      # The command line's page against the program (docs/admin/cli.md,
+      # make cli-docs): a Go test, since it reads the program's own commands
+      # and flags, and after the guidelines' checks, which are cheap. massimo
+      # embeds the web UI's bundle. The modules' download and the test's
+      # build are steps of their own, so that only a page that differs is
+      # reported as one.
+      - uses: ./.github/actions/ui-bundle
+      - name: Command line's page, modules
+        run: go mod download
+      - name: Command line's page, build
+        run: go test -c -o "$RUNNER_TEMP/cli.test" ./cmd/massimo/
+      - name: Command line's page
+        run: |
+          if ! MASSIMO_ENV_FILE=/dev/null go test -count=1 -run '^TestCommandReference' ./cmd/massimo/; then
+            echo "::error::docs/admin/cli.md does not match the program: run make cli-docs and commit what it writes (the test's messages above say what differs)"
+            exit 1
+          fi
 
   # The site's pages and the docs of the commit (packaging/site/build.sh;
   # packaging/README.md, "The site"), without the apt repository and the

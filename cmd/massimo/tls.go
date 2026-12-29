@@ -29,35 +29,30 @@ import (
 func runTLS(args []string) error { return tlsCommand(args, os.Stdout) }
 
 func tlsCommand(args []string, w io.Writer) error {
-	usage := func() {
-		fmt.Fprint(os.Stderr, `usage: massimo [-data <dir>] tls show | self-signed [-names <name,...>] | ca [-renew] [<file>]
+	// usage writes tls's usage to out.
+	usage := func(out io.Writer) {
+		fmt.Fprint(out, `usage: massimo [-data <dir>] tls show | self-signed [-names <name,...>] | ca [-renew] [<file>]
 
-  show         the certificates serve presents: the public one of MASSIMO_TLS (files, or for acme the one
-               cached for each name of MASSIMO_TLS_NAMES) and the box's own, their names, expiry and
-               fingerprint, the box's CA, its fingerprints and the names it may sign, and whom serve answers
-               in plain HTTP
-  self-signed  make a new server certificate for the box's names, signed by the box's CA, in <data>/tls/;
-               a running serve takes it up at the next connection, and a browser without
-               the CA installed asks once more; the CA signs the local names and addresses and those of
-               MASSIMO_LOCAL_NAMES (and of MASSIMO_TLS_NAMES with off and self-signed); a name the
-               public certificate covers is that one's; a host name the service listens on
-               (MASSIMO_LISTEN, set by its unit) goes in -names, which are kept for later
-               certificates until -names is given again
-  ca           write the box's CA certificate (PEM) to <file>, or print it, to install it in a browser
-  ca -renew    make the CA certificate again from the current settings alone, so that names taken
-               out of them go out of it, its short name kept, and write it to <file> where one is given
-
+`+subHelp("tls")+`
 `+dataDirUsage("tls", "show"))
 	}
 	if len(args) == 0 {
-		usage()
+		usage(os.Stderr)
 		return errors.New("tls: which command?")
+	}
+	if isHelp(args[0]) {
+		usage(os.Stdout)
+		return nil
+	}
+	if _, ok := lookup("tls " + args[0]); !ok {
+		usage(os.Stderr)
+		return fmt.Errorf("tls: unknown command %q", args[0])
 	}
 	switch args[0] {
 	case "show":
-		fs := flag.NewFlagSet("tls show", flag.ContinueOnError)
-		fs.Usage = usage
-		if err := fs.Parse(args[1:]); err != nil {
+		fs := newFlagSet("tls show")
+		fs.Usage = func() { subUsage(fs.Output(), fs.Name()) }
+		if err := parseFlags(fs, args[1:]); err != nil {
 			return err
 		}
 		if err := noLeftover(fs); err != nil {
@@ -65,11 +60,11 @@ func tlsCommand(args []string, w io.Writer) error {
 		}
 		printTLS(w) // what massimo config prints of it
 	case "self-signed":
-		return tlsSelfSigned(args[1:], w, usage)
+		return tlsSelfSigned(args[1:], w)
 	case "ca":
-		return tlsCA(args[1:], w, usage)
+		return tlsCA(args[1:], w)
 	default:
-		usage()
+		usage(os.Stderr)
 		return fmt.Errorf("tls: unknown command %q", args[0])
 	}
 	return nil
@@ -77,14 +72,14 @@ func tlsCommand(args []string, w io.Writer) error {
 
 // tlsCA is "massimo tls ca": the box's CA certificate, with -renew made
 // again first.
-func tlsCA(args []string, w io.Writer, usage func()) error {
-	fs2 := flag.NewFlagSet("tls ca", flag.ContinueOnError)
+func tlsCA(args []string, w io.Writer) error {
+	fs2 := newFlagSet("tls ca")
 	renew := fs2.Bool("renew", false, "make the CA certificate again from the current settings alone, narrowed to them")
-	fs2.Usage = usage
+	fs2.Usage = func() { subUsage(fs2.Output(), fs2.Name()) }
 	// The file may stand before -renew or after it.
 	var files []string
 	for {
-		if err := fs2.Parse(args); err != nil {
+		if err := parseFlags(fs2, args); err != nil {
 			return err
 		}
 		if fs2.NArg() == 0 {
@@ -93,7 +88,7 @@ func tlsCA(args []string, w io.Writer, usage func()) error {
 		files, args = append(files, fs2.Arg(0)), fs2.Args()[1:]
 	}
 	if len(files) > 1 {
-		usage()
+		subUsage(os.Stderr, "tls ca")
 		return errors.New("tls ca: at most one file")
 	}
 	file := ""
@@ -182,11 +177,11 @@ func boxCommand(w io.Writer) (certs.BoxOptions, error) {
 
 // tlsSelfSigned is "massimo tls self-signed": a new server certificate
 // under the box's CA, whose key derives from the key file.
-func tlsSelfSigned(args []string, w io.Writer, usage func()) error {
-	fs2 := flag.NewFlagSet("tls self-signed", flag.ContinueOnError)
+func tlsSelfSigned(args []string, w io.Writer) error {
+	fs2 := newFlagSet("tls self-signed")
 	names := fs2.String("names", "", "names and addresses the certificate holds besides the box's own and those of the settings, comma-separated, kept for later issues in the place of those given before (-names \"\" takes them out; without -names they stay); what the box's CA may not sign goes into "+localNamesVar+" first")
-	fs2.Usage = usage
-	if err := fs2.Parse(args); err != nil {
+	fs2.Usage = func() { subUsage(fs2.Output(), fs2.Name()) }
+	if err := parseFlags(fs2, args); err != nil {
 		return err
 	}
 	if err := noLeftover(fs2); err != nil {

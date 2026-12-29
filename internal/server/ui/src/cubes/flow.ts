@@ -90,7 +90,11 @@ export const cubeRooms = signal<Record<string, Room[]>>({});
  * rooms stay undefined, never the empty list of a Cube without rooms.
  */
 export async function loadCubeRooms(serial: string): Promise<void> {
-  if (serial === state.roomsOf) return; // the shown Cube's are the page's own, state.rooms (UiParts D216)
+  if (cubeLoaded(serial)) {
+    // the page holds them (app.js), UiParts D216; read again where what it holds may be behind
+    if (serial !== state.drawn && !cubeFresh(serial)) await loadRooms(serial).catch(() => {});
+    return;
+  }
   const n = session();
   let list: Room[];
   try {

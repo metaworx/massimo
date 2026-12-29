@@ -63,7 +63,7 @@ function TopLine({ c }: { c: Cube }) {
 
 /**
  * OtherNetwork is the notice that the Cube's address lies outside this
- * machine's networks, with the netconfig line that copies: plain
+ * machine's networks, with the cube network line that copies: plain
  * (home.js otherNetworkEls), filled into an element the part leaves to
  * it, again only where the language, the Cube or the address changed.
  */

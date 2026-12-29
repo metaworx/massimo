@@ -370,7 +370,7 @@ for a name that resolves only in the site's own DNS,
 so Let's Encrypt validates through the DNS provider's API (DNS-01)
 and the box needs no port open to the internet.
 
-1. Massimo from the apt repository (packaging/README.md, "The apt repository"),
+1. Massimo from the apt repository (docs/install/debian.md, "The apt repository"),
    nginx and acme.sh from Debian:
    `sudo apt install massimo nginx acme.sh`.
 2. Massimo on localhost only, trusting nginx's headers:

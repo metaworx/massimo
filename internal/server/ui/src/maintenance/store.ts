@@ -855,7 +855,7 @@ function pendingOf(ev: ServerEvent): void {
  * or elsewhere: the server gives each open window its times and each
  * thermostat its stale flag by them, and sends no state event for a
  * change of them, so the tiles' signs follow at once
- * (app.js loadRooms; AP ServerLimits, D5-A). While Maintenance is
+ * (app.js loadAllRooms; AP ServerLimits, D5-A). While Maintenance is
  * shown it reads again what an event of the stream says has changed:
  * everything the cards show at a resync of the stream, which is how the
  * page learns of a restart (the server's start is written before any
@@ -872,7 +872,7 @@ function pendingOf(ev: ServerEvent): void {
  */
 export function serverEvent(ev: ServerEvent): void {
   const set = settingsChanged(ev);
-  if (set.some((k) => ROOM_SETTINGS.includes(k))) loadRooms().catch(() => {}); // a failure is the next poll's or event's
+  if (set.some((k) => ROOM_SETTINGS.includes(k))) loadAllRooms().catch(() => {}); // a failure is the next poll's or event's
   if (!isShown("maint")) return;
   if (set.some((k) => SHOWN_SETTINGS.includes(k))) reader("settings");
   if (ev.kind === "resync") reader("settings", "restart", "reboot");

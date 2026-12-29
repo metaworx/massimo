@@ -3,7 +3,7 @@
 
 package main
 
-// massimo restore through this computer's running serve (AP
+// massimo cube restore through this computer's running serve (AP
 // HouseSettings, Block 8, item 13; D16-B, D17-A): the command reads no
 // write the server still has on its way and holds none of its locks, so
 // the server plans and restores, and the command shows the plan, asks
@@ -44,7 +44,7 @@ const (
 	restoreStartWait = 3 * time.Minute
 )
 
-// cubeRestoreArgs are massimo restore's options.
+// cubeRestoreArgs are massimo cube restore's options.
 type cubeRestoreArgs struct {
 	addr, from, skip string
 	sn               string // -sn or MASSIMO_CUBE_SN, "" for none
@@ -54,7 +54,7 @@ type cubeRestoreArgs struct {
 	opts             backup.PlanOptions // Portal, State and the skipped groups
 }
 
-// cubeRestoreCLI is what massimo restore runs with.
+// cubeRestoreCLI is what massimo cube restore runs with.
 type cubeRestoreCLI struct {
 	dir, listen string // where this computer's serve is looked for (findServe)
 	tls         bool
@@ -127,7 +127,7 @@ type apiRestore struct {
 	Code       string         `json:"code"`
 }
 
-// run is massimo restore.
+// run is massimo cube restore.
 func (c *cubeRestoreCLI) run(ctx context.Context, a cubeRestoreArgs) error {
 	f, err := backup.Load(a.from)
 	if err != nil {
@@ -193,7 +193,7 @@ func (c *cubeRestoreCLI) unseen() string {
 // it asks for the service's user before it names -direct, which would
 // write past that server.
 func (c *cubeRestoreCLI) notSeen(ctx context.Context, a cubeRestoreArgs, f *backup.File, why string) error {
-	args := []string{"restore"}
+	args := []string{"cube", "restore"}
 	for _, x := range c.again {
 		if strings.ContainsAny(x, " \t'\"$&;()") {
 			x = "'" + strings.ReplaceAll(x, "'", `'\''`) + "'"
@@ -205,7 +205,7 @@ func (c *cubeRestoreCLI) notSeen(ctx context.Context, a cubeRestoreArgs, f *back
 		fmt.Fprintf(c.errOut, "note: %s; %s\n", why, again)
 		return c.direct(ctx, a, f, why, "to restore, run the command as the user the server runs as")
 	}
-	return fmt.Errorf("restore: %s; nothing was sent to the Cube.\nTo restore, %s\n-direct writes past a running server: use it only where none runs", why, again)
+	return fmt.Errorf("cube restore: %s; nothing was sent to the Cube.\nTo restore, %s\n-direct writes past a running server: use it only where none runs", why, again)
 }
 
 // notRestored is the end where no server here restores the Cube: with
@@ -220,7 +220,7 @@ func (c *cubeRestoreCLI) notRestored(ctx context.Context, a cubeRestoreArgs, f *
 		}
 		return c.direct(ctx, a, f, why, "the restore itself needs -direct")
 	}
-	return fmt.Errorf("restore: %s%s; nothing was sent to the Cube. massimo restore -direct restores straight to the Cube", why, hint)
+	return fmt.Errorf("cube restore: %s%s; nothing was sent to the Cube. massimo cube restore -direct restores straight to the Cube", why, hint)
 }
 
 // cubeMeant is the Cube of cubes that the command means: by -addr, as the
@@ -257,7 +257,7 @@ func (c *cubeRestoreCLI) cubeMeant(a cubeRestoreArgs, cubes []apiCube) (cube *ap
 		for _, cb := range found {
 			sns = append(sns, cb.Serial)
 		}
-		return nil, "", fmt.Errorf("restore: the server manages %s; name one with -sn", strings.Join(sns, ", "))
+		return nil, "", fmt.Errorf("cube restore: the server manages %s; name one with -sn", strings.Join(sns, ", "))
 	case a.addr != "":
 		return nil, "manages no Cube at " + a.addr, nil
 	case len(served) == 0:
@@ -354,13 +354,13 @@ func refused(err error) error {
 	if errors.As(err, &ae) {
 		switch ae.Status {
 		case http.StatusUnauthorized:
-			return fmt.Errorf("restore: %w. Set %s, in the environment or the settings file, to an API key with the capability \"restore\", "+
+			return fmt.Errorf("cube restore: %w. Set %s, in the environment or the settings file, to an API key with the capability \"restore\", "+
 				"or restore straight to the Cube with -direct", err, tokenVar)
 		case http.StatusForbidden:
-			return fmt.Errorf("restore: %w. The key of %s needs the capability \"restore\"; -direct restores straight to the Cube", err, tokenVar)
+			return fmt.Errorf("cube restore: %w. The key of %s needs the capability \"restore\"; -direct restores straight to the Cube", err, tokenVar)
 		}
 	}
-	return fmt.Errorf("restore: %w", err)
+	return fmt.Errorf("cube restore: %w", err)
 }
 
 // apiCode is the code of the API's error answer, "" for none.
@@ -433,10 +433,10 @@ func (c *cubeRestoreCLI) throughServe(ctx context.Context, api *serveAPI, a cube
 		// -yes answers a changed plan once: a plan that changes again
 		// is not followed by itself.
 		if a.yes && changed > 1 {
-			return fmt.Errorf("restore: the plan changed again; nothing was sent")
+			return fmt.Errorf("cube restore: the plan changed again; nothing was sent")
 		}
 		if !a.yes && !c.confirmed() {
-			return fmt.Errorf("restore: cancelled")
+			return fmt.Errorf("cube restore: cancelled")
 		}
 		start := url.Values{"plan": {p.Plan}}
 		for k, v := range q {
@@ -461,7 +461,7 @@ func (c *cubeRestoreCLI) throughServe(ctx context.Context, api *serveAPI, a cube
 		case errors.As(err, &ae):
 			return refused(err)
 		default:
-			return fmt.Errorf("restore: %w. Whether the restore started is not known: look at the Cube's Backup and restore at %s", err, api.base)
+			return fmt.Errorf("cube restore: %w. Whether the restore started is not known: look at the Cube's Backup and restore at %s", err, api.base)
 		}
 	}
 }
@@ -471,7 +471,7 @@ func (c *cubeRestoreCLI) throughServe(ctx context.Context, api *serveAPI, a cube
 func (c *cubeRestoreCLI) follow(ctx context.Context, api *serveAPI, path, id string) error {
 	where := fmt.Sprintf("abort it at %s, on the Cube's Backup and restore, or with DELETE %s%s", api.base, api.base, path)
 	detached := func() error {
-		return fmt.Errorf("restore: no longer watching; the restore goes on on the server: %s", where)
+		return fmt.Errorf("cube restore: no longer watching; the restore goes on on the server: %s", where)
 	}
 	shown := map[int]string{}
 	parted := map[int]bool{}
@@ -482,10 +482,10 @@ func (c *cubeRestoreCLI) follow(ctx context.Context, api *serveAPI, path, id str
 			if ctx.Err() != nil {
 				return detached()
 			}
-			return fmt.Errorf("restore: %w. The restore may go on on the server: %s", err, where)
+			return fmt.Errorf("cube restore: %w. The restore may go on on the server: %s", err, where)
 		}
 		if r.ID != id {
-			return fmt.Errorf("restore: the server no longer shows this restore (%s); look at its log at %s", id, api.base)
+			return fmt.Errorf("cube restore: the server no longer shows this restore (%s); look at its log at %s", id, api.base)
 		}
 		for i, s := range r.Steps {
 			if s.NoRoom && !parted[i] {
@@ -545,11 +545,11 @@ func (c *cubeRestoreCLI) follow(ctx context.Context, api *serveAPI, path, id str
 			interrupted := !aborted && (r.Why != "" || r.Code == "restore_interrupted")
 			switch {
 			case !aborted && !interrupted:
-				return fmt.Errorf("restore: the restore failed after %d steps sent: %s", r.Sent, why)
+				return fmt.Errorf("cube restore: the restore failed after %d steps sent: %s", r.Sent, why)
 			case r.Code == "restore_aborted":
 				// The server's words for an abort and an interruption say
 				// it all.
-				return fmt.Errorf("restore: %s after %d steps sent", why, r.Sent)
+				return fmt.Errorf("cube restore: %s after %d steps sent", why, r.Sent)
 			}
 			end := "the restore was aborted"
 			if interrupted {
@@ -560,9 +560,9 @@ func (c *cubeRestoreCLI) follow(ctx context.Context, api *serveAPI, path, id str
 			}
 			// A parted move's words stand beside the end.
 			if r.Code != "" && r.Code != "restore_interrupted" {
-				return fmt.Errorf("restore: %s after %d steps sent: %s", end, r.Sent, why)
+				return fmt.Errorf("cube restore: %s after %d steps sent: %s", end, r.Sent, why)
 			}
-			return fmt.Errorf("restore: %s after %d steps sent", end, r.Sent)
+			return fmt.Errorf("cube restore: %s after %d steps sent", end, r.Sent)
 		}
 		select {
 		case <-ctx.Done():

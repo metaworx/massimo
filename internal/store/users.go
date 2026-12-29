@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -465,8 +466,8 @@ func (s *Store) addCommandUser(ctx context.Context, u User, c credential, by int
 }
 
 // SetPasswordOpaque sets a user's password of version 2, registered here
-// as AddUserOpaque does. Its sessions are the caller's to revoke.
-func (s *Store) SetPasswordOpaque(ctx context.Context, name, password string, by int64) error {
+// as AddUserOpaque does. Its sessions end only with EndSessions.
+func (s *Store) SetPasswordOpaque(ctx context.Context, name, password string, by int64, end ...SessionsEnd) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
@@ -481,7 +482,7 @@ func (s *Store) SetPasswordOpaque(ctx context.Context, name, password string, by
 	if err != nil {
 		return err
 	}
-	return s.SetOpaqueRecord(ctx, name, record, OpaqueKSF, by)
+	return s.SetOpaqueRecord(ctx, name, record, OpaqueKSF, by, end...)
 }
 
 // AddOpaqueUser adds a user as AddUser does, with a password of
@@ -622,10 +623,11 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 // empty, a record of version 2 with it. The date it was set
 // (password_changed_at) is now, or none where removed. A password set takes
 // away a one-time code that stood in its place (passwordSet). Its sessions
-// are the caller's to revoke (RevokeSessions). An integration's user gets
+// end only with EndSessions, which whoever sets another's password gives.
+// An integration's user gets
 // none (ErrIntegrationUser); one it holds may be removed.
-func (s *Store) SetPassword(ctx context.Context, name, password string, by int64) error {
-	_, err := s.SetPasswordIf(ctx, name, password, nil, by)
+func (s *Store) SetPassword(ctx context.Context, name, password string, by int64, end ...SessionsEnd) error {
+	_, err := s.SetPasswordIf(ctx, name, password, nil, by, end...)
 	return err
 }
 
@@ -634,7 +636,7 @@ func (s *Store) SetPassword(ctx context.Context, name, password string, by int64
 // own change, checked against the password it had. The hash is made
 // before the comparison, which is one with the write. It returns the
 // state of the password it wrote, read in the write's transaction.
-func (s *Store) SetPasswordIf(ctx context.Context, name, password string, expect *PasswordState, by int64) (PasswordState, error) {
+func (s *Store) SetPasswordIf(ctx context.Context, name, password string, expect *PasswordState, by int64, end ...SessionsEnd) (PasswordState, error) {
 	var none PasswordState
 	if err := s.writable(); err != nil {
 		return none, err
@@ -658,7 +660,7 @@ func (s *Store) SetPasswordIf(ctx context.Context, name, password string, expect
 		}
 	}
 	now := s.nowText()
-	return s.setCredential(ctx, name, expect, password != "", true,
+	return s.setCredential(ctx, name, expect, password != "", true, end,
 		`UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
 		hash, credential{hash: hash}.changedAt(now), now, nullID(by), s.nodeID, NormalName(name))
 }
@@ -775,6 +777,9 @@ func (s *Store) SetKeyOnly(ctx context.Context, name string, by int64, check fun
 		}
 	}
 	id := u.ID
+	if err := passwordRemoved(ctx, tx, "id = ?", id); err != nil {
+		return failed(err)
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = NULL, provider_2fa = 0, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		s.nowText(), nullID(by), s.nodeID, id); err != nil {
 		return failed(err)
@@ -992,11 +997,11 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 // the name: a
 // record of version 2 holds the name it was registered under (the
 // credential identifier, credentialID), so it is registered here again,
-// both halves, as AddUserOpaque does. Sessions are the caller's to
-// revoke, as with SetPassword; keys, preferences and push subscriptions
+// both halves, as AddUserOpaque does. Sessions end only with EndSessions,
+// in the rename's transaction, as with SetPassword; keys, preferences and push subscriptions
 // stay with the row. A name taken by a user that is not removed is
 // ErrUserExists.
-func (s *Store) RenameUser(ctx context.Context, from, to, password string, by int64) (User, error) {
+func (s *Store) RenameUser(ctx context.Context, from, to, password string, by int64, end ...SessionsEnd) (User, error) {
 	if err := s.writable(); err != nil {
 		return User{}, err
 	}
@@ -1036,12 +1041,22 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 		return User{}, err
 	}
 	now := s.nowText()
+	if password == "" {
+		if err := passwordRemoved(ctx, tx, "id = ?", u.ID); err != nil {
+			return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		to, c.record, c.ksf, c.authVersion(), c.changedAt(now), now, nullID(by), s.nodeID, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
 	if err := endHandovers(ctx, tx, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
+	}
+	if slices.Contains(end, EndSessions) {
+		if err := s.revokeSessions(ctx, tx, u.ID); err != nil {
+			return User{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)

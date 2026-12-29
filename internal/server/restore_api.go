@@ -4,9 +4,9 @@
 package server
 
 // Restore endpoints: a backup file is compared with the Cube and the
-// differences are written back, the way massimo restore does it from the
-// command line, in two requests. POST …/restore/plan answers what would be
-// sent, with the cost and a hash of the plan; POST …/restore with that
+// differences are written back, the way massimo cube restore does it from
+// the command line, in two requests. POST …/restore/plan answers what would
+// be sent, with the cost and a hash of the plan; POST …/restore with that
 // hash runs it as a Cube's run (restore_run.go), which GET shows and
 // DELETE aborts. The comparison and the commands are the planner's
 // (internal/backup); nothing here builds protocol bytes.
@@ -471,7 +471,7 @@ func isYAML(contentType string) bool {
 
 // restoreOptions reads the plan options from the query: portal and
 // state as flags, skip as a comma-separated list of groups, the same
-// as the flags of massimo restore.
+// as the flags of massimo cube restore.
 func restoreOptions(q url.Values) (backup.PlanOptions, error) {
 	var opts backup.PlanOptions
 	var err error

@@ -62,6 +62,7 @@ var serialTests = map[string]string{
 	"TestUserListChain":                     "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserPasswordRule":                  "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserPasswordNames":                 "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
+	"TestUserPasswdSessionsStay":            "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserRename":                        "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserSecondFactorOff":               "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserPasswordCode":                  "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
@@ -72,6 +73,10 @@ var serialTests = map[string]string{
 	"TestRollbackStoreByTheStoresDownParts": "sets MASSIMO_DATA and the run-main switch, swaps serviceStateDir and stopService",
 	"TestRollbackStoreRunsAsTheStoresOwner": "sets MASSIMO_DATA and the run-main switch, swaps serviceStateDir and stopService",
 	"TestRollbackStoreWithoutStore":         "sets MASSIMO_DATA and the run-main switch, swaps stopService",
+
+	// The environment and the program's streams.
+	"TestCommandReference":       "unsets every MASSIMO_ setting and sets them to probes (t.Setenv), swaps flagSetMade, os.Stdout and os.Stderr (recordFlags)",
+	"TestCommandReferenceFaults": "unsets every MASSIMO_ setting (t.Setenv), swaps flagSetMade, os.Stdout and os.Stderr (recordFlags)",
 
 	// The options kept in package variables.
 	"TestDirectAndNoDirect":                        "sets proxyMode and the selected Cube, and Cube variables",
