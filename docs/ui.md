@@ -1878,6 +1878,9 @@ Every room has a tile:
   where they were in Manual or on holiday,
   and where the server saw none's boost begin,
   as a server started during the boost did not.
+  In Auto before it counts a mode sent to a thermostat
+  that it did not show yet when the boost began
+  (`mode_before_boost`, [api-v1.md](api-v1.md)).
   The mode is that of the tile's latest write the Cube took
   while the room's thermostats do not all show it yet, for five minutes at most,
   else the room thermostat's,

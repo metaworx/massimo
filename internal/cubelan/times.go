@@ -5,6 +5,7 @@ package cubelan
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/protocol/cube"
@@ -42,15 +43,19 @@ type StateTimes struct {
 	// way.
 	Changes map[string]bool
 	// ModeBeforeBoost is the mode the device had when its boost began,
-	// named as Fields' mode is: auto, manual or vacation. The entry right
-	// before the boost gives it, one out of date too, with its last
-	// report's mode. It is "" where that entry had no state, or where the
-	// snapshot saw the boost first in a connection's greeting or after a
-	// hold, neither of which says when it began, and where one of those
-	// finds a boost longer than the longest after the one seen began,
-	// which is then another (AP SetpointModes v1.0, Block 2). Outside a
-	// boost it says nothing.
+	// named as Fields' mode is: auto, manual or vacation. A mode sent to
+	// the device that it does not show yet (NoteSentMode) is that mode;
+	// else the entry right before the boost gives it, one out of date
+	// too, with its last report's mode. It is "" where neither says one,
+	// or where the snapshot saw the boost first in a connection's greeting
+	// or after a hold, neither of which says when it began, and where one
+	// of those finds a boost longer than the longest after the one seen
+	// began, which is then another (AP SetpointModes v1.0, Block 2; v1.4,
+	// Block 7). Outside a boost it says nothing.
 	ModeBeforeBoost string
+
+	// sent is the mode last sent to the device that it may not show yet.
+	sent sentMode
 
 	// boostFrom is the setpoint from before the device's boost, as
 	// stateValues renders it, and boostKnown whether it is known.
@@ -58,6 +63,86 @@ type StateTimes struct {
 	boostKnown bool
 	// boostSeen is when the snapshot first saw the device's boost.
 	boostSeen time.Time
+}
+
+// sentMode is a mode a write sent to a device, kept while the device may
+// not show it yet: a device's mode lags the write. The zero value is none.
+type sentMode struct {
+	mode  string    // named as Fields' mode is
+	until time.Time // the end of the write's confirmation window
+	// known are the modes the device reported or was sent before: a report
+	// of another one is a change made elsewhere. "" among them stands for
+	// the mode before the write, where its entry then had none.
+	known []string
+}
+
+// openAt reports whether there is one, its window not over at now.
+func (m sentMode) openAt(now time.Time) bool { return m.mode != "" && !now.After(m.until) }
+
+// report drops m where the device's reported mode, was before and is now,
+// changes to the one sent, which it shows then, or to one not known,
+// which was set elsewhere; but the first such one, where the mode before
+// the write is still open, is that mode. A boost, and an entry without a
+// mode, say neither.
+func (m *sentMode) report(was, is string) {
+	if m.mode == "" || is == was || is == "" || is == cube.ModeBoost.String() {
+		return
+	}
+	open := slices.Index(m.known, "")
+	switch {
+	case is == m.mode:
+	case slices.Contains(m.known, is):
+		return
+	case open >= 0:
+		m.known[open] = is
+		return
+	}
+	*m = sentMode{}
+}
+
+// NoteSentMode notes that a write the Cube took at at sent rf mode, which
+// rf has until until, the end of the write's confirmation window, to show.
+// A boost that begins before it does keeps mode as the one before it
+// (StateTimes.ModeBeforeBoost). A boost sent keeps what was noted, and
+// where rf still reports an earlier boost, so that no entry will show this
+// one begin, it takes that mode at once, and the longest boost counts from
+// at (AP SetpointModes v1.4, Block 7). A device without an entry is passed
+// over.
+func (s *Snapshot) NoteSentMode(rf cube.RFAddress, mode cube.Mode, at, until time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.times[rf]
+	if !ok {
+		return
+	}
+	shows, open := stateValues(s.states[rf])["mode"], t.sent.openAt(at)
+	if mode == cube.ModeBoost {
+		if shows == cube.ModeBoost.String() {
+			t.boostSeen = at
+			if open {
+				t.ModeBeforeBoost = t.sent.mode
+			}
+		}
+		return
+	}
+	var known []string
+	switch {
+	case open:
+		known = append(slices.Clone(t.sent.known), t.sent.mode)
+		if shows != "" { // an entry without a mode adds nothing to these
+			known = append(known, shows)
+		}
+	case shows == mode.String(): // shown already
+		t.sent = sentMode{}
+		return
+	default:
+		known = []string{shows}
+	}
+	if shows == cube.ModeBoost.String() {
+		known = append(known, t.ModeBeforeBoost) // the boost ends in it
+	}
+	slices.Sort(known)
+	t.sent = sentMode{mode: mode.String(), until: until, known: slices.Compact(known)}
 }
 
 // holidayGrace is how far after the moment a holiday's end may lie for
@@ -172,10 +257,14 @@ func (s *Snapshot) noteTimesLocked(old cube.DeviceState, had bool, st cube.Devic
 	// A boost that goes on keeps what its beginning gave.
 	if st.Mode == cube.ModeBoost && before["mode"] != cube.ModeBoost.String() {
 		t.ModeBeforeBoost, t.boostSeen = before["mode"], now
+		if t.sent.openAt(now) {
+			t.ModeBeforeBoost = t.sent.mode
+		}
 		if unseen {
 			t.ModeBeforeBoost = ""
 		}
 	}
+	t.sent.report(before["mode"], after["mode"])
 	for k := range t.Fields {
 		if _, ok := after[k]; !ok {
 			delete(t.Fields, k)
