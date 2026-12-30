@@ -122,6 +122,8 @@ nor named in `packaging/site/site.py` as left unlisted.
   the home page, its Cubes' cards and rooms, and repairs
 - [docs/use/web-programmes.md](docs/use/web-programmes.md):
   the week programmes of all rooms
+- [docs/use/web-roomsettings.md](docs/use/web-roomsettings.md):
+  the settings of all rooms
 - [docs/use/web-log.md](docs/use/web-log.md): the log page
 - [docs/use/web-account.md](docs/use/web-account.md):
   personal settings, the profile and notifications

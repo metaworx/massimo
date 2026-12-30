@@ -723,6 +723,18 @@ choosing into the selection, `sheets.tsx` Copy to… and Set for all,
 `grid.ts` the one stop of Tab and the arrow keys,
 and `view.ts` what the user chose to see, forgotten at a sign-out.
 
+The second is **Settings** (`Settings.tsx`, `#roomsettings`, `?cube=`;
+no entry in ☰ yet).
+It reads through `overview.ts` as Week programmes does,
+and shares its selection, head, strip and foot.
+`values.ts` says what each setting is, what a thermostat has and will have,
+and puts a choice or a Reset into the selection,
+refusing what `shared/configrules.ts` or a minimum above the maximum rules out
+(the rooms' configuration takes its ranges there too);
+`badges.tsx` draws the value badges and the entries,
+`menubox.tsx` their menus, drawn while open.
+`view.ts` alone reads and chooses the Cube of a page that follows one.
+
 The page reads each Cube's run when it knows the Cube,
 again at its events `config_run` and `config_run_room`, of any Cube,
 and at a resync;
