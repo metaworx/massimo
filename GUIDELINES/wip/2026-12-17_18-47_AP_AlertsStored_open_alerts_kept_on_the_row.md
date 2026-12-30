@@ -1,4 +1,4 @@
-# AP AlertsStored v1.20: Open alerts kept on the row
+# AP AlertsStored v1.21: Open alerts kept on the row
 
 ## TL;DR
 
@@ -40,7 +40,11 @@ and the list reads only the open rows.
 - D16-B (the owner, 2026-12-30):
   a proxy client's command to radio address 000000, or that links a device to it
   → refused by the proxy, no command made, a proxy line of its own;
-  before, 5 760 open rows a day with devices of the client's choosing
+  before, 5 760 open rows a day with devices of the client's choosing;
+  the refusals' own lines still add up, as the proxy's other refusals do:
+  2 304 open rows a day from one address, about 6 000 a day for a Cube at most
+- open, D17: whether a newer refusal settles the older ones;
+  recommended, to leave it, as for `proxy_discarded`
 - open, D16-D: failed commands for made-up devices while the Cube is away;
   20 devices a loss at most; recommended, not to build it
 - `massimo maintenance off` settles the maintenance warning too
@@ -511,6 +515,40 @@ The owner, 2026-12-25: D7-A and D8-A.
     Against it: a device just paired, which the server does not list yet,
     would lose its name in the log, for a case that an outage alone opens.
     Recommended: not to build it, since B took what was free at any time.
+
+### Refusals that stay open, asked at v1.21
+
+- **D17.
+  What bounds the open lines of the refused commands over the time the log is kept?**
+  Each `proxy_command_refused` line, and each count of them,
+  is an open alert until a person settles it
+  or `log.keep_days` takes it (D16-B, `byAge`).
+  Two are equal where the client's address and the line's letter are.
+  One address that sends all four letters (`s:`, `t:`, `r:`, `z:`)
+  leaves 2 304 open rows a day, measured in the reviews of Block 4:
+  a line and a count for each letter, every 5 minutes.
+  Several addresses leave about 6 000 a day for a Cube at most,
+  worked out from the cap: ten lines, their counts and one for the rest,
+  every 5 minutes.
+  No acknowledged command reads them, since they are of another kind;
+  they are open alerts of the list and of its count.
+  - **A (recommended).**
+    It stays so, and this plan records it.
+    Why: `proxy_discarded` has the same limit,
+    and the owner left the proxy's refusals to their age (D9-A)
+    and their floods to AP ProxyLimits (D10-D);
+    one kind of refusal bounded otherwise than the others would need a reason
+    that the others do not have.
+  - B.
+    Each new `proxy_command_refused` line settles the older ones of its kind,
+    as D15-B has it for the counted commands,
+    so that the newest and its count are the alert.
+    The open rows then no longer grow with time.
+    Against it: a refusal from one address settles another's,
+    so that the alert list names the last client alone;
+    the older lines stay in the log.
+
+  Open; Block 4 is built as A has it.
 
 ### Asked at v1.0
 
@@ -1556,6 +1594,11 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 ### Open points
 
 - **D16-D is open** (Discussion, "Failures for devices of a client's choosing").
+- **D17 is open** (Discussion, "Refusals that stay open"):
+  `proxy_command_refused` leaves open alerts
+  until a person or `log.keep_days` settles them,
+  2 304 a day from one address that sends all four letters,
+  about 6 000 a day for a Cube at most from several.
 - **The follow-up of D14-A is Block 4, built and not merged.**
   This plan retires only once it is merged,
   or once another plan has taken it over and says so in its own text;
@@ -1590,7 +1633,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.20`
+The plan: `chore(aps): +AlertsStored v1.21`
 
 Block 1:
 
@@ -1742,3 +1785,6 @@ fix(proxy): A client's command to radio address 000000 is refused before a comma
   by a line of its own.
   D16-D asked: failed commands for devices the Cube does not know,
   which a client can still cause while the Cube is away, found by a trial.
+- v1.21 (2026-12-30): after the reviews of D16-B, which found no fault in the code.
+  D17 asked: the refusals' own lines stay open and add up over the days,
+  which the TL;DR did not say; A recommended, to leave it.
