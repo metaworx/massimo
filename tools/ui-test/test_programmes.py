@@ -560,18 +560,22 @@ def test_two_cubes_with_the_same_rooms_never_mix(page, case, two_cubes):
     assert page.locator(PAGE + " .budget-line").count() == 2, "a Cube with a choice keeps its line"
 
 
-def test_a_page_that_follows_one_cube_shows_the_headers(page, case, two_cubes):
-    """With cubes_loaded "one" (GET /healthz, stubbed) the page shows the
-    Cube of the header alone, the one its address names, and offers none."""
+def test_a_page_that_follows_one_cube_shows_the_cube_seen(page, case, two_cubes):
+    """With cubes_loaded "one" (GET /healthz, stubbed) the page shows one
+    Cube alone, the one seen last or its address names, and its choice has
+    the Cubes and no all Cubes."""
     health = dict(api_call("GET", "healthz"), cubes_loaded="one")
     safe_route(page, "**/healthz", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(health)))
     page.evaluate("async () => { await checkVersion(); }")
     opened(page)
     assert page.locator(PAGE + " .week-cube").count() == 1
-    assert page.locator(PAGE + " .house-filters select[name=cube]").count() == 0
+    choice = page.locator(PAGE + " .house-filters select[name=cube]")
+    assert choice.input_value() == SERIAL
+    assert choice.locator("option").evaluate_all("(os) => os.map((o) => o.value)") == [SERIAL, SECOND]
     assert page.evaluate("location.hash") == "#programmes?cube=" + SERIAL
-    page.evaluate(f"chooseCube('{SECOND}')")
+    choice.select_option(SECOND)
     page.locator(f"{ROOMS}[data-cube='{SECOND}']").first.wait_for()
+    assert page.evaluate("state.serial") == SECOND and choice.input_value() == SECOND
     assert page.locator(f"{ROOMS}[data-cube='{SERIAL}']").count() == 0
     assert page.evaluate("location.hash") == "#programmes?cube=" + SECOND
     page.evaluate(f"chooseCube('{SERIAL}')")

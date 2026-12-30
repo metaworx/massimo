@@ -28,7 +28,7 @@ import { overviewOf, Reader, VIEW } from "./overview";
 import { CopyWeek, Days, SetAll } from "./sheets";
 import { Room, type Shared } from "./Room";
 import { Tray } from "./tray";
-import { addressOf, asked, filter, narrow, type Sheet, sheet, shownDay, whole } from "./view";
+import { addressOf, asked, chooseOneCube, filter, narrow, oneModeCube, sheet, shownDay, type Sheet, whole } from "./view";
 import { type DayKey, days, differing, keyOfWeek, lettersOf, type Row, rowsOf } from "./weeks";
 
 /** How many rooms with the same week are named before the rest is counted. */
@@ -132,13 +132,13 @@ function Page() {
   useGrid(grid, loaded);
 
   // a page that follows one Cube chooses the one its address named; else the address says what is shown
-  const serial = state.serial;
+  const serial = oneModeCube();
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked again once the mode, the address' Cube or the Cubes change
   useEffect(() => {
     const cube = asked.peek();
     if (!oneCube.value || !cube || !state.cubes.some((c) => c.serial === cube)) return;
     asked.value = "";
-    if (cube !== state.serial) chooseCube(cube);
+    if (cube !== oneModeCube()) chooseOneCube(cube);
   }, [oneCube.value, asked.value, state.cubes]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: what addressOf reads
   useEffect(() => {

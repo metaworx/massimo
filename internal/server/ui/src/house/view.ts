@@ -7,7 +7,8 @@
  * What the page Week programmes shows, which its user chose (AP
  * HouseSettings, Block 6): the Cube and Only differences, the day or the
  * week of a narrow window, and the dialog open over it; the Cube in the
- * address (#programmes?cube=<serial>). A sign-out puts all of it back, so
+ * address (#programmes?cube=<serial>). Where the page follows one Cube at a
+ * time (cubes_loaded "one"), that Cube is the one seen last. A sign-out puts all of it back, so
  * that the next user starts from nothing of it.
  */
 
@@ -42,9 +43,19 @@ query.addEventListener("change", () => {
 /** The Cube an address named, for a page that follows one Cube at a time to choose. */
 export const asked = signal("");
 
+/** oneModeCube is the Cube the page shows where it follows one at a time: the one seen last, "" for none. */
+export function oneModeCube(): string {
+  return state.serial || "";
+}
+
+/** chooseOneCube makes serial that Cube, read and followed from now on (app.js). */
+export function chooseOneCube(serial: string): void {
+  chooseCube(serial);
+}
+
 /** addressOf is the page's address. */
 export function addressOf(): string {
-  const cube = oneCube.peek() ? state.serial || "" : filter.peek().cube;
+  const cube = oneCube.peek() ? oneModeCube() : filter.peek().cube;
   return "#" + VIEW + (cube ? "?cube=" + encodeURIComponent(cube) : "");
 }
 

@@ -779,8 +779,8 @@ function refusalText(obj, serial, fallback) {
 // refusalParams are a refusal's params as its text shows them: room, a
 // room's id, by the room's name, and so a parameter whose name ends in
 // _room, device, a radio address or a serial, by the device's
-// (deviceName), and each of devices so, where serial is the selected
-// Cube's and its rooms are loaded; a refusal that stopped this one (an
+// (deviceName), and each of devices so, where the rooms of serial, the
+// request's own Cube, are loaded; a refusal that stopped this one (an
 // object with its error, code and params, as reason) by its own text
 // (refusalText); every other value, and these of another Cube, as given,
 // a list joined by commas.
@@ -2219,11 +2219,6 @@ async function connectEvents() {
     const cube = data.cube_serial || "";
     burst(cube);
     markStale(cube); // until its rooms are read again
-    if (cube && cube !== state.serial) {
-      MassimoParts.house.resynced(cube);
-      later(cube);
-      return;
-    }
     MassimoParts.house.resynced(cube);
     MassimoParts.backups.resynced(); // a restore's end the stream lost
     MassimoParts.serverEvent({ kind: "resync" }); // the parts that follow the server read again what they show
@@ -2283,7 +2278,7 @@ async function connectEvents() {
   on("connected", logged((data) => {
     if (data.cube_serial && !pageCubes().includes(data.cube_serial)) markStale(data.cube_serial);
     if (data.cube_serial) MassimoParts.house.valuesChanged(data.cube_serial);
-    if (ofPage(data)) return refresh();
+    if (data.cube_serial === state.serial) return refresh();
     if (data.cube_serial) later(data.cube_serial);
     else loadCubes().catch(() => {});
     return null;
@@ -2340,10 +2335,10 @@ async function connectEvents() {
     "connected", "disconnected", "slots", "cube_clock", "clock", "clock_set", "mismatch", "config", "cube_found", "restore_step", "restore_done", "unconfirmed",
     "config_run", "config_run_room"]);
   // A run of settings, of any Cube: its progress and its lock follow it
-  // (ui/src/house/); the chosen Cube's event goes to the parts as before.
+  // (ui/src/house/); the event goes to the parts too, as every Cube's.
   const runEvent = logged((data) => {
     MassimoParts.house.runEvent(data);
-    if (ofPage(data)) MassimoParts.serverEvent(data);
+    MassimoParts.serverEvent(data);
   });
   on("config_run", runEvent);
   on("config_run_room", runEvent);

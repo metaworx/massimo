@@ -1662,6 +1662,14 @@ def test_one_cube_week_programmes_read_the_chosen_cubes_rooms(page, one):
     assert page.evaluate("state.serial") == SECOND
     assert room_reads(asked, SECOND) >= 1 and streams(asked) == [SECOND], asked
     assert wait_until(page, f"!!document.querySelector('#programmes .week-cube[data-cube=\"{SECOND}\"]')", 10)
+    # and the page's own choice of the Cube, its card closed: read and followed
+    del asked[:]
+    page.locator("#programmes .house-filters select[name=cube]").select_option(FIRST)
+    followed(page, FIRST)
+    assert page.evaluate("state.serial") == FIRST and streams(asked) == [FIRST], asked
+    assert room_reads(asked, FIRST) >= 1, asked
+    page.locator("#programmes .house-filters select[name=cube]").select_option(SECOND)
+    followed(page, SECOND)
     show_view(page, "tiles")
     assert card(page, SECOND).is_visible() and not is_open(page, SECOND) and not is_open(page, FIRST), "home as it was left: the cards closed"
 
