@@ -204,3 +204,29 @@ func TestAuditListSeenOfUnits(t *testing.T) {
 		t.Errorf("unjudged: %d rows, %v", len(all), err)
 	}
 }
+
+// A detail nested deeper than SQLite reads fails no query: its row is
+// listed where it has a target that is no unit's, and hidden where it has
+// none, since its path is not to be read.
+func TestAuditListSeenOfADeepDetail(t *testing.T) {
+	t.Parallel()
+	s, err := Open(copied(t), Options{Logger: quiet()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	deep := json.RawMessage(`{"path":"/api/v1/login","z":` + strings.Repeat("[", 1100) + strings.Repeat("]", 1100) + `}`)
+	for _, target := range []string{"user:x", "", "unit:u2"} {
+		if _, err := s.Audit(ctx, AuditEntry{Action: "login.failed", Target: target, Detail: deep}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := s.AuditListSeen(ctx, time.Time{}, 100, "", &AuditUnits{Visible: []string{"u1"}})
+	if err != nil || len(rows) != 1 || rows[0].Target != "user:x" {
+		t.Errorf("listed %+v, %v", rows, err)
+	}
+	if all, err := s.AuditListSeen(ctx, time.Time{}, 100, "", nil); err != nil || len(all) != 3 {
+		t.Errorf("unjudged: %d rows, %v", len(all), err)
+	}
+}

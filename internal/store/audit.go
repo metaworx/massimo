@@ -183,7 +183,13 @@ type AuditUnits struct {
 // the visible units, as JSON. The columns have a +, so that SQLite walks
 // the index it walks without the term, in its order, and reads the term
 // off each row: a page is full where the rows are there.
-const auditUnitTerm = `((substr(+a.target, 1, 5) <> 'unit:' AND substr(coalesce(json_extract(a.detail, '$.path'), ''), 1, 14) <> '/api/v1/units/')
+//
+// A detail nested deeper than SQLite reads (1,000; a request's body kept in
+// it may be deeper) is one json_valid refuses and json_extract fails the
+// whole query on, so CASE asks the first before the second is run: such a
+// row is listed only where it has a target that is no unit's.
+const auditUnitTerm = `((substr(+a.target, 1, 5) <> 'unit:' AND
+	CASE WHEN json_valid(+a.detail) THEN substr(coalesce(json_extract(+a.detail, '$.path'), ''), 1, 14) <> '/api/v1/units/' ELSE +a.target <> '' END)
 	OR +a.target IN (SELECT value FROM json_each(?)))`
 
 // AuditListSeen is AuditList with the rows of heating units judged by

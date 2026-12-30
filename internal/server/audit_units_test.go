@@ -6,6 +6,7 @@ package server
 // The audit's rows of heating units (AP HeatSource v1.3, Block 5, D38-A).
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -160,5 +161,24 @@ func TestUnitAuditRowsThroughAnIntegration(t *testing.T) {
 	}
 	if n := len(auditIDs(t, c, owner, all, ofUnit)); n < 6 {
 		t.Errorf("the owner is listed %d rows of the pruned unit", n)
+	}
+}
+
+// A request anyone can send, its body nested deeper than SQLite reads,
+// leaves the audit readable to a caller through an integration.
+func TestAuditOfAnIntegrationPastADeepBody(t *testing.T) {
+	t.Parallel()
+	r, _, _, _ := unitRig(t)
+	_, other := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
+	deep := `{"name":"x","password":"y","z":` + strings.Repeat("[", 1100) + strings.Repeat("]", 1100) + `}`
+	callAPI(t, r.ts, "POST", "/api/v1/login", "", deep)
+	if !slices.ContainsFunc(auditRows(t, r.ts, "secret", "?limit=1000"), func(a auditView) bool {
+		var kept bytes.Buffer
+		return json.Compact(&kept, a.Detail) == nil && strings.Contains(kept.String(), strings.Repeat("[", 1100))
+	}) {
+		t.Fatal("no row keeps the deep body")
+	}
+	if code, text := callAPI(t, r.ts, "GET", "/api/v1/audit?limit=1000", other, ""); code != 200 {
+		t.Errorf("the integration's audit: %d %s", code, text)
 	}
 }
