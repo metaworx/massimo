@@ -217,14 +217,14 @@ func (c cmdRig) toldConnected(t *testing.T, w eventStream, from testkit.Cursor, 
 }
 
 // signRig is a cmdRig with the source's stream open and a reader's, the
-// reader told that the unit is connected.
-func signRig(t *testing.T) (c cmdRig, reader eventStream, from testkit.Cursor) {
+// reader told that the unit is connected; cut ends the source's stream.
+func signRig(t *testing.T) (c cmdRig, reader eventStream, from testkit.Cursor, cut func()) {
 	t.Helper()
 	c = startCmdRig(t)
 	reader = openUnits(t, c.r, "", c.owner, nil)
 	_, _, from = unitEventOf(t, reader, 0, unitEvent, c.unit)
-	openSource(t, c)
-	return c, reader, c.toldConnected(t, reader, from, true)
+	_, cut = openSource(t, c)
+	return c, reader, c.toldConnected(t, reader, from, true), cut
 }
 
 // A source that makes no request for 90 s reads as not connected while its
@@ -232,7 +232,9 @@ func signRig(t *testing.T) (c cmdRig, reader eventStream, from testkit.Cursor) {
 // again; a reader is told both, and a caller without sight neither.
 func TestUnitSignOfLife(t *testing.T) {
 	t.Parallel()
-	c, reader, from := signRig(t)
+	c, reader, from, _ := signRig(t)
+	made := userToken(t, c.r.st, "made", store.RoleOwner)
+	asAnIntegrations(t, c.r.st, "made", c.i)
 	_, otherKey := registerHAAt(t, c.r.st, strings.Repeat("9", 32), integrationCeiling)
 	blind := openUnits(t, c.r, "", otherKey, nil)
 
@@ -240,14 +242,20 @@ func TestUnitSignOfLife(t *testing.T) {
 	if !c.connected(t) {
 		t.Error("not connected before the time is up")
 	}
-	// neither a call for a user nor a reader's request is the source's
+	// neither a call for a user, nor a key of a user the integration made,
+	// nor a reader's request is the source's
 	unitsOf(t, c.r, c.key, as(haAnna, LevelAdmin))
+	unitsOf(t, c.r, made, nil)
 	unitsOf(t, c.r, c.owner, nil)
 	c.clock.Add(time.Nanosecond)
 	if c.connected(t) {
 		t.Error("connected without a sign of life")
 	}
 	from = c.toldConnected(t, reader, from, false)
+	unitsOf(t, c.r, made, nil)
+	if c.connected(t) {
+		t.Error("connected by a key of a user it made")
+	}
 
 	// any request of the source's own key counts
 	if resp, text := callWith(t, c.r.ts, "GET", "/api/v1/unit-source-keys", c.key, "", nil); resp.StatusCode != 200 {
@@ -276,11 +284,24 @@ func TestUnitSignOfLife(t *testing.T) {
 // then the grace.
 func TestUnitCommandWithoutASignOfLife(t *testing.T) {
 	t.Parallel()
-	c, _, _ := signRig(t)
+	c, _, _, _ := signRig(t)
 	c.clock.Add(unitSignOfLife + unitSourceGrace)
 	c.setUnit(t, "eco", "true")
 	c.clock.Add(time.Nanosecond)
 	c.refusedAway(t, "without a sign of life")
 	c.heartbeat(t)
 	c.setUnit(t, "eco", "true")
+}
+
+// A stream that ends after its source's sign of life ran out gives no new
+// grace: the source is away since the time was up.
+func TestUnitCommandAfterALapsedStreamEnds(t *testing.T) {
+	t.Parallel()
+	c, _, _, cut := signRig(t)
+	c.clock.Add(unitSignOfLife + unitSourceGrace + time.Nanosecond)
+	c.refusedAway(t, "with the stream open")
+	cut()
+	// not disconnect, which the lapse satisfies already
+	testkit.Eventually(t, "the source's stream gone", func() bool { return c.sourceStreams() == 0 })
+	c.refusedAway(t, "after its stream ended")
 }
