@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
 )
@@ -152,6 +153,48 @@ func TestConfirmAddressesThenNoManagerMail(t *testing.T) {
 	a.drained(t)
 	if n := a.askMails(t); n != 0 {
 		t.Errorf("%d mails to managers", n)
+	}
+}
+
+// A request that waits for a manager whose verified address became the one
+// before is for nothing when it is to be sent.
+func TestConfirmAddressesDropsAQueuedAsk(t *testing.T) {
+	t.Parallel()
+	a := startAsk(t)
+	if _, err := a.st.SetEmail(t.Context(), a.olga.ID, "olga2@example.org", a.clock.Now(), a.olga.ID); err != nil {
+		t.Fatal(err)
+	}
+	factor, ok, err := a.st.Factor(t.Context(), a.ann.ID)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	now := a.clock.Now()
+	// due in an hour, so that the worker leaves it
+	if _, err := a.st.QueueAsk(t.Context(), factor.UUID, store.OutboxMail{MessageID: "<ask@example.org>", Kind: kindFactorAsk, Class: store.MailAsk,
+		Recipient: "olga@example.org", UserID: a.olga.ID, GiveUp: now.Add(2 * time.Hour), NextTry: now.Add(time.Hour), Created: now},
+		"body", now, func([]store.OutboxMail) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	moot := func() (store.OutboxMail, bool) {
+		t.Helper()
+		for _, m := range a.rows(t) {
+			if m.Kind == kindFactorAsk {
+				got, err := a.s.askMoot(t.Context(), m)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return m, got
+			}
+		}
+		t.Fatal("no request in the outbox")
+		return store.OutboxMail{}, false
+	}
+	if _, got := moot(); got {
+		t.Fatal("for nothing before the step")
+	}
+	a.confirmAgain(t)
+	if m, got := moot(); !got || m.State != store.MailQueued {
+		t.Errorf("after the step: moot %v, %s", got, m.State)
 	}
 }
 

@@ -383,8 +383,11 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 		e.Email, e.VerifiedAt, e.Identity = "", time.Time{}, 0
 	}
 	// A removal that leaves no address is remembered, and any address set
-	// again forgets it. Nothing to remove marks nothing.
+	// again forgets it. Nothing to remove marks nothing. The address that
+	// waits set again changes nothing of it: beside one it says that the
+	// link alone confirms it (unconfirm).
 	switch {
+	case again:
 	case address != "":
 		e.Removed = false
 	case e.Email != "" || e.Pending != "":

@@ -37,7 +37,8 @@ const StepAddresses = "addresses"
 //
 // A provider's address that its user set again waits for its link alone, and
 // still does: with the tie to the identity gone, Removed says it, as no
-// provider fills or verifies an address then (ProviderEmail).
+// provider fills or verifies an address then (ProviderEmail). Setting that
+// address again keeps the mark (setEmail).
 func (e *UserEmail) unconfirm(now time.Time) bool {
 	if e.Verified() == "" {
 		return false

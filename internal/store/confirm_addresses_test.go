@@ -164,6 +164,103 @@ func TestConfirmAddressesAgain(t *testing.T) {
 	}
 }
 
+// The address typed over the provider's waits for the link alone also after
+// it is set again, by its user or another; another address set ends that, and
+// a removal still holds against the provider until an address is set.
+func TestConfirmAddressesAgainKeepsTheMark(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newConfirmBox(t)
+	s := b.s
+	gil, fay := b.users["gil"].ID, b.users["fay"].ID
+	identity := mailIdentityOf(t, s, gil)
+	if _, err := s.ConfirmAddressesAgain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	set := func(id int64, address string, by int64) {
+		t.Helper()
+		if _, err := s.SetEmail(ctx, id, address, s.Now(), by); err != nil {
+			t.Fatal(err)
+		}
+	}
+	take := func(id, identity int64, address string) bool {
+		t.Helper()
+		took, err := s.ProviderEmail(ctx, id, identity, address, s.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return took
+	}
+	for what, by := range map[string]int64{"its user": gil, "another": b.users["ann"].ID} {
+		set(gil, "GIL@example.org", by)
+		if e := b.email(t, "gil"); !e.Removed || take(gil, identity, "gil@example.org") {
+			t.Errorf("set again by %s: %+v", what, e)
+		}
+	}
+	set(gil, "other@example.org", gil)
+	if e := b.email(t, "gil"); e.Removed || e.Pending != "other@example.org" {
+		t.Errorf("another address: %+v", e)
+	}
+	if !take(gil, identity, "other@example.org") {
+		t.Error("the other address is not the provider's to confirm")
+	}
+
+	// a removal (D29-A)
+	identity = mailIdentityOf(t, s, fay)
+	set(fay, "", fay)
+	set(fay, "", fay)
+	if e := b.email(t, "fay"); !e.Removed || take(fay, identity, "fay@example.org") {
+		t.Errorf("removed: %+v", e)
+	}
+	set(fay, "fay@example.org", fay)
+	if e := b.email(t, "fay"); e.Removed || !take(fay, identity, "fay@example.org") {
+		t.Errorf("set after the removal: %+v", e)
+	}
+}
+
+// A reset mail that waits is cancelled by the step, a waiting address beside
+// the verified one or not. A request to a manager is cancelled where the
+// address was set back to wait, and stays queued where it became the address
+// before, for the server to drop as it sends (askMoot).
+func TestConfirmAddressesAgainWaitingMails(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newConfirmBox(t)
+	s := b.s
+	queue := func(name, kind string, class MailClass) int64 {
+		t.Helper()
+		now := s.Now()
+		if _, err := s.NewMail(ctx, OutboxMail{MessageID: "<" + name + kind + "@example.org>", Kind: kind, Class: class,
+			Recipient: name + "@example.org", UserID: b.users[name].ID, GiveUp: now.Add(time.Hour), NextTry: now, Created: now},
+			"body", now, func([]OutboxMail) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		var id int64
+		if err := s.db.QueryRow(`SELECT max(id) FROM mail_outbox`).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	want := map[int64]string{
+		queue("ann", KindResetMail, MailReset): MailCancelled,
+		queue("bob", KindResetMail, MailReset): MailCancelled,
+		queue("ann", "factor_ask", MailAsk):    MailCancelled,
+		queue("bob", "factor_ask", MailAsk):    MailQueued,
+	}
+	if _, err := s.ConfirmAddressesAgain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mails, err := s.OutboxMails(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range mails {
+		if m.State != want[m.ID] {
+			t.Errorf("%s to %s: %s, want %s", m.Kind, m.Recipient, m.State, want[m.ID])
+		}
+	}
+}
+
 // Beside a waiting address the verified one gets no place where an older
 // address before still lasts, which keeps its own and its days (D28-D).
 func TestConfirmAddressesAgainKeepsTheOldest(t *testing.T) {
