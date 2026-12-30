@@ -2726,6 +2726,21 @@ which a sign-in without a second step does not;
 a sign-in waiting is no alert;
 a failed sign-in is also an open alert of a holder of `users` or `guests`
 who may settle it (below).
+Heating units have lines of their own,
+for those who may see the unit, with or without the audit:
+how a command ended, with the unit, the field or action,
+the value or parameters and who asked ("Boiler, Mode = Standby: done",
+"…: refused by its source: …", "…: no answer in time",
+"…: not delivered, or the answer was lost", "…: confirmed late, it was done",
+"…: ended without an answer, the unit was removed",
+"its integration was switched off" or "the server restarted");
+a change of the unit's operating mode (old → new;
+a mode that flaps is written at most 5 times in 10 minutes,
+and the next line says how many changes were not logged);
+a name of the unit or of a part of it set or removed;
+its description changed or its removal by its source;
+and its alert settled.
+A scoped user, a guest of an apartment among them, sees none of them.
 A line of a command has a button, **command 42**,
 which opens the command under the line: what was asked and its state, by whom,
 its steps with what the Cube made of them,
@@ -2822,7 +2837,11 @@ the newest read's line standing for the ones before it,
 a room whose thermostats disagree until they agree again,
 a thermostat off its week programme until it follows it again,
 a room's setpoint not confirmed until every thermostat shows its re-send,
-a wall thermostat reset until its room's thermostats agree again;
+a wall thermostat reset until its room's thermostats agree again,
+a heating unit's command without an answer
+until a later command of the same unit and field or action is done,
+or it is confirmed late
+(a command the source refused is no alert);
 a device's batteries low, at the line of its level,
 until its level is ok again, by new batteries marked or the server's rules;
 a device's communication error and link error while the device has them,
@@ -2834,7 +2853,7 @@ a command of a client of the LAN proxy discarded, a delete refused,
 a structure change not confirmed,
 or what was set up before the server's first regular user,
 has **Settle** on its line, for anyone who may read the log,
-and so have a failed command,
+and so have a failed command, a heating unit's command without an answer,
 a write not confirmed and a wall thermostat's mode reset,
 whose later line may never come:
 the server writes a **settled** line,
@@ -2843,7 +2862,8 @@ and that settles it for everyone;
 a lost connection,
 a device's flags and every other kind a later line settles have none,
 and a refusal is said on the message line.
-Unsettled, a failed command, a write not confirmed,
+Unsettled, a failed command, a heating unit's command without an answer,
+a write not confirmed,
 a failed sign-in and a refusal of the proxy still leave the log
 after the days it is kept.
 After a **Settle** the focus goes to the next line's Settle below it,
