@@ -15,8 +15,8 @@ import (
 // A store of v0.20 (schema 204), one of main's with 0300_log_setpoints, one
 // with 0301_config_runs and one with 0304_config_run_steps each go up to 0502
 // and back to where they were, with a log row that has a room, and from 301
-// a settings run: 0400 does not add the column and index 0300 has, and its down part leaves them (AP
-// Apartments v1.6, Block 19).
+// a settings run: 0400 does not add the column and index 0300 has, and its
+// down part leaves them (AP Apartments v1.6, Block 19).
 func TestRenumberedMigrationsFromEarlierStores(t *testing.T) {
 	t.Parallel()
 	for _, from := range []int{204, 300, 301, 304} {
