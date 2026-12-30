@@ -98,6 +98,7 @@ var actions = map[string]string{
 	"POST /api/v1/cubes/{sn}/devices/{rf}/wakeup":                "device.wakeup",
 	"POST /api/v1/cubes/{sn}/restore/plan":                       "restore.plan",
 	"POST /api/v1/cubes/{sn}/restore":                            "restore.start",
+	"DELETE /api/v1/cubes/{sn}/restore":                          "restore.abort",
 	"POST /api/v1/cubes/{sn}/config/plan":                        "config.plan",
 	"POST /api/v1/cubes/{sn}/config/run":                         "config.run",
 	"DELETE /api/v1/cubes/{sn}/config/run":                       "config.abort",
@@ -218,7 +219,7 @@ var changeLines = map[string]string{
 	// the sign-in's line, and the mode's own (maintenance.go)
 	"maintenance.enter": "", "maintenance.on": "system", "maintenance.off": "system",
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
-	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "config.run": "system", "config.abort": "system", "log.settle": "system",
+	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "restore.abort": "system", "config.run": "system", "config.abort": "system", "log.settle": "system",
 	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "cube.clock": "change", "settings.update": "change",
 	"cube.factory_reset": "change", "cube.reset_window.open": "change", "cube.reset_window.close": "change",
 	"setpoint": "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",

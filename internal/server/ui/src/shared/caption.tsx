@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/shared/caption.tsx
  *
  * The caption, the fourth level of the headers (AP UiCleanup, Block 8,
- * D70-A; docs/ui.md, "Headers and their levels"): the small title over a
+ * D70-A; docs/ui-internals.md, "Headers and their levels"): the small title over a
  * list or a set of fields, in a group, a panel, a form or a box: a room's
  * configuration's Radiator thermostats and Devices, the lists of the copy's
  * choices, the users inside an Integrations panel, a repair's name, the

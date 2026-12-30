@@ -32,7 +32,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from helpers import (press_house, choose_cube, choose_dots, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, config_tab, first_thermostat_room,
-                     in_tile, nothing_busy, unlisted_row, own_page)
+                     in_tile, nothing_busy, unlisted_row, own_page,
+                      plan_of)
 
 SERIAL = "KEQ0000100"
 WAYS = ("sign-out", "expired")
@@ -262,24 +263,31 @@ def test_the_device_put_into_a_room(new_context, case, watch, guard, way):
 
 @pytest.mark.parametrize("way", WAYS)
 def test_the_copy_to_rooms(new_context, case, watch, guard, way):
-    """A room's settings copied to two rooms (rooms/configuration.ts
-    sendCopy), the first room's write answered in the next user's session,
-    writes the second room no more. Fails on the page before: it went on
-    to write the second room under the next user's key."""
+    """A copy's run started (ui/src/house/), its start answered in the next
+    user's session, opens no progress and reads no run. Fails without the
+    check after the start. A session that expires with the review open
+    closes it, so that the sign-in can be used."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
     room = first_thermostat_room(page)
+    rooms = page.evaluate("state.rooms.filter((r) => roomThermostat(r)).map((r) => ({id: r.id, name: r.name, devices: r.devices}))")
+    target = next(r for r in rooms if r["id"] != room["id"])
+    safe_route(page, "**/api/v1/cubes/*/config/plan",
+               lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(plan_of(target))))
     config_tab(page.locator(in_tile(room)), "copy")
-    choices = page.locator(in_tile(room, ".config-body .choices"))
-    switches = choices.first.locator(".switch")
-    switches.nth(0).click()
-    switches.nth(1).click()
-    held, sent = [], []
-    hold(page, "**/api/v1/cubes/*/rooms/*/config", "PUT", held, sent)
+    page.locator(in_tile(room, ".config-body .choices")).first.get_by_text(target["name"], exact=True).click()
     page.locator(in_tile(room, ".config-body form button[type=submit]")).click()
-    assert wait_held(page, held), "the first room's write is on its way"
+    held, sent = [], []
+    hold(page, "**/api/v1/cubes/*/config/run?plan=*", "POST", held, sent)
+    page.locator("dialog.house-dialog[open] .house-send:enabled").click()
+    assert wait_held(page, held), "the run's start is on its way"
+    if way == "sign-out":  # the ☰ is behind the dialog
+        page.locator("dialog.house-dialog[open] .house-cancel").click()
     sign_off(page, way)
-    let_go(page, held, {"ok": True, "devices": []})
-    assert len(sent) == 1, f"no further room written: {sent}"
+    reads = requests_of(page, "GET", "/config/run")
+    let_go(page, held, {"id": "stubbed", "rooms": 1})
+    assert page.locator("dialog.house-dialog[open]").count() == 0, "no progress shown"
+    assert not reads, f"no run read: {reads}"
+    assert len(sent) == 1, f"one start: {sent}"
 
 
 @pytest.mark.parametrize("way", WAYS)

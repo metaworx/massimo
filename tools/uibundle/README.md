@@ -2,7 +2,7 @@
 
 `make ui` bundles the web UI's parts, TypeScript and TSX,
 into two classic scripts that the server embeds
-(`docs/ui.md`, "How the page is built"):
+(`docs/ui-internals.md`, "How the page is built"):
 
 | Bundle, in `internal/server/ui/` | Entry point, in `src/` | Loaded by |
 |---|---|---|

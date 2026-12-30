@@ -4,7 +4,7 @@
 /**
  * @file internal/server/ui/src/shared/repair.tsx
  *
- * The repairs of a Cube's rooms and devices as parts (docs/ui.md,
+ * The repairs of a Cube's rooms and devices as parts (docs/use/web-rooms.md,
  * "Repairs"; docs/api-v1.md, "Repairs"), for a role with repair, wherever
  * a Cube, a room or a device is shown: Repair…, and the box of the
  * repairs offered there. Each says what it would send and what that
@@ -19,7 +19,7 @@
  */
 
 import { signal } from "@preact/signals";
-import { useId, useRef } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import type { RepairPlan, RepairResult, WakeupResult } from "../api";
 import { type Outcome, outcomeOf } from "./action";
 import { ResultLine } from "./badge";
@@ -30,9 +30,11 @@ import { GroupTitle } from "./grouptitle";
 import { useLang } from "./lang";
 import { live } from "./live";
 import { defaultDeviceName, NAME_BYTES, nameFits } from "./name";
+import { useLock } from "./runlock";
 import { busyProps, type Kind, Question, useAsk } from "./question";
 import { session, stillSession } from "./session";
 import { can } from "./me";
+import { useOwnId } from "./ownid";
 
 /** What a box of repairs is for: the Cube, a room or a device of it. */
 export type RepairKind = "cube" | "room" | "device";
@@ -413,6 +415,8 @@ function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: Repa
     },
   });
   const cube = box.scope.split("|")[0];
+  const lock = useLock(cube);
+  const held = r.key === "config" && lock.locked; // it writes settings
   const lines: string[] = [];
   for (const st of p.steps) {
     if (st.room) lines.push("z:…,G," + String(st.room).padStart(2, "0"));
@@ -439,8 +443,10 @@ function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: Repa
       )}
       {p.refused ? <ResultLine cls="repair-refused" res={outcomeOf(p, { text: t("repair.refusedNow", { reason: whyText(box, p.refused, p) }), ok: false })} /> : (
         <div class="actions repair-actions">
-          <button ref={ask.ref} type="button" {...busyProps("repair-run", item.state === "running")} onClick={ask.ask}>{t("repair.run")}</button>
-          {ask.asking && (
+          <button ref={ask.ref} type="button" {...busyProps("repair-run", item.state === "running")} aria-disabled={held ? "true" : undefined}
+            onClick={(ev) => (held ? lock.press(ev.currentTarget) : ask.ask())}>{t("repair.run")}</button>
+          {lock.hint}
+          {ask.asking && !held && (
             <Question ask={ask} kind={r.confirm} step={item.ask} cls={warns ? "repair-warning" : undefined}
               text={warns ? t("repair.unlinkRelinkWarning", { cost: repairCost(p) })
                 : again ? t("repair.unlinkRelinkConfirm") : t("repair.confirm", { what: t("repair." + r.key), cost: repairCost(p) })}
@@ -458,7 +464,7 @@ function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: Repa
 /** RoomNameForm asks for the name of the room a listing makes, then reads the preview with it. */
 function RoomNameForm({ box, r, item }: { box: Box; r: Repair; item: Item }) {
   useLang(); // its texts follow the page's language
-  const id = useId();
+  const id = useOwnId();
   const value = item.roomTyped ?? item.roomName;
   return (
     <form class="repair-name-form" onSubmit={(ev) => {
@@ -489,7 +495,7 @@ function RoomNameForm({ box, r, item }: { box: Box; r: Repair; item: Item }) {
  */
 function DeviceNameForm({ box, r, item }: { box: Box; r: Repair; item: Item }) {
   useLang(); // its texts follow the page's language
-  const id = useId();
+  const id = useOwnId();
   const field = useRef<HTMLInputElement>(null);
   const value = item.devTyped ?? item.devName ?? "";
   const fits = nameFits(value);

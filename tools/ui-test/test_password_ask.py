@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """The password asked again (AP KeyLife v1.3, Block 9; docs/api-v1.md,
-"The password asked again"; docs/ui.md): a change that gives access, made
+"The password asked again"; docs/use/web-account.md): a change that gives access, made
 on a page signed in by a key, is refused 403 password_needed, and the
 page asks for the user's password in its dialog, a wrong one said there,
 the right one sending the change once more with its proof; the next

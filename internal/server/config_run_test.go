@@ -472,7 +472,7 @@ func TestConfigRunAndARestore(t *testing.T) {
 
 	restoring := startServer(t, rooms(), runTimesFor(nil))
 	plan := restoring.planned(body).Plan
-	restoring.rt.startRestore(&restoreRun{ID: "x", State: "running"})
+	fakeRestore(restoring.rt, "x")
 	if code, text := callAPI(t, restoring.ts, "POST", runPath+"?plan="+plan, "", body); code != 409 || !strings.Contains(text, "restore_running") {
 		t.Errorf("a run during a restore: %d %s", code, text)
 	}

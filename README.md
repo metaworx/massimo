@@ -16,6 +16,12 @@ and what it writes to your Cube.
 Status: early development;
 every release is a pre-release on the `alpha` channel (see [Versions](#versions)).
 
+This README describes the branch it stands on.
+The documentation of each release, per update channel,
+is at <https://massimo.metaworx.ch/docs/>.
+A feature that a release does not have yet is marked "(since x.y)",
+the release line that brings it.
+
 ## Contents
 
 - [Start here](docs/start.md) and [Troubleshooting](docs/troubleshooting.md)
@@ -26,7 +32,8 @@ every release is a pre-release on the `alpha` channel (see [Versions](#versions)
   [Android](docs/install/android.md), [From source](docs/install/source.md)
 - [Server](#server): [Running it](docs/admin/server.md),
   [HTTPS](docs/admin/https.md), [Backups and a new box](docs/admin/backup.md),
-  [The web UI and screenshots](docs/use/screenshots.md)
+  [The web UI](docs/use/web-start.md#the-web-ui-in-brief)
+  and [screenshots](docs/use/screenshots.md)
 - [Command line](#command-line): [The commands](docs/admin/cli.md),
   with the [Cube variables](#cube-variables) in
   [Configuration](docs/admin/configuration.md)
@@ -40,7 +47,8 @@ every release is a pre-release on the `alpha` channel (see [Versions](#versions)
   rooms as tiles with the measured and the set temperature, modes and setpoints,
   the House panel, the week programme editor, the device list and the log;
   light and dark, colour schemes of your own, six languages,
-  phone and desktop ([docs/ui.md](docs/ui.md)).
+  phone and desktop
+  ([docs/use/web-start.md](docs/use/web-start.md)).
 - **A JSON API** with an OpenAPI description, live events and a bearer token
   ([docs/api-v1.md](docs/api-v1.md)).
 - **Pairing** a new device from the web UI or the API,
@@ -48,7 +56,8 @@ every release is a pre-release on the `alpha` channel (see [Versions](#versions)
   and a device removed from the Cube again, with care:
   removal factory-resets the device,
   and a backup does not bring its pairing back
-  ([docs/ui.md](docs/ui.md)).
+  (pairing: [docs/use/web-settings.md](docs/use/web-settings.md),
+  removing: [docs/use/web-rooms.md](docs/use/web-rooms.md)).
 - **Backup and restore** of a Cube's configuration as YAML or JSON,
   from the command line and the API.
 - **The server as a Cube** for other clients, the original software included:
@@ -100,11 +109,32 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 ### Use
 
-- [docs/use/screenshots.md](docs/use/screenshots.md): the web UI in brief,
-  and screenshots
-- [docs/user-manual.md](docs/user-manual.md): the user manual, its first
-  chapter the app's login by fingerprint
-- [docs/ui.md](docs/ui.md): using the web UI
+- [docs/use/screenshots.md](docs/use/screenshots.md):
+  screenshots of the web UI
+- [docs/use/web-start.md](docs/use/web-start.md):
+  the web UI in brief, signing in and the first owner
+- [docs/use/web-basics.md](docs/use/web-basics.md):
+  the web UI's menus, messages and header
+- [docs/use/web-rooms.md](docs/use/web-rooms.md):
+  the home page, its Cubes' cards and rooms, and repairs
+- [docs/use/web-log.md](docs/use/web-log.md): the log page
+- [docs/use/web-account.md](docs/use/web-account.md):
+  personal settings, the profile and notifications
+- [docs/use/web-system.md](docs/use/web-system.md):
+  Cube settings, restoring a Cube and System info
+- [docs/use/web-settings.md](docs/use/web-settings.md):
+  System settings
+- [docs/use/web-maintenance.md](docs/use/web-maintenance.md):
+  Maintenance and the maintenance mode
+- [docs/use/app-servers.md](docs/use/app-servers.md):
+  the app's list of servers, a server's settings,
+  and moving between servers
+- [docs/use/app-trust.md](docs/use/app-trust.md):
+  how the app knows that a server is yours
+- [docs/use/app-phone-server.md](docs/use/app-phone-server.md):
+  the server on the phone
+- [docs/use/app-fingerprint.md](docs/use/app-fingerprint.md):
+  the app's login by fingerprint
 
 ### Run
 
@@ -175,6 +205,14 @@ nor named in `packaging/site/site.py` as left unlisted.
   Cypress and Playwright compared, screenshots, the recommendation
 - [docs/app.md](docs/app.md): how the Android app is built: the connect page,
   the bridge, the server on the phone (installing it: docs/install/android.md)
+- [docs/ui-internals.md](docs/ui-internals.md): how the web UI is built,
+  for those who change it
+- [docs/ui.md](docs/ui.md):
+  the old address of "Using the web UI": where each of its sections is now
+  <!-- site: not listed -->
+- [docs/user-manual.md](docs/user-manual.md):
+  the user manual's old address: where each of its chapters is now
+  <!-- site: not listed -->
 <!-- END GENERATED PARTIAL docs/fragments/_documents.md -->
 
 ## Installing
@@ -223,7 +261,8 @@ Moved to [docs/install/source.md](docs/install/source.md).
 
 <!-- For whoever resolves a later merge: text that a maintenance or feature
      branch adds below here belongs in the page under docs/admin/
-     (or docs/releasing.md, docs/use/screenshots.md) that holds its section.
+     (or docs/releasing.md, docs/use/screenshots.md, docs/use/web-start.md)
+     that holds its section.
      Move it there; never drop it. -->
 
 ## Server
@@ -232,7 +271,8 @@ Moved to [docs/install/source.md](docs/install/source.md).
 [docs/admin/server.md](docs/admin/server.md) says what it does,
 [docs/admin/https.md](docs/admin/https.md) how it listens,
 [docs/admin/backup.md](docs/admin/backup.md) what to keep safe,
-and [docs/use/screenshots.md](docs/use/screenshots.md) what the web UI shows.
+and [docs/use/web-start.md](docs/use/web-start.md#the-web-ui-in-brief)
+what the web UI shows.
 
 ### SHA-1 under `fips140=only`
 

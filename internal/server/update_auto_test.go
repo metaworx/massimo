@@ -245,14 +245,9 @@ func TestNightWaitsForTheRadio(t *testing.T) {
 			}
 		},
 		"restore": func(rt *runtime) func() {
-			rt.restoreMu.Lock()
-			rt.restore = &restoreRun{State: "running"}
-			rt.restoreMu.Unlock()
-			return func() {
-				rt.restoreMu.Lock()
-				rt.restore.State = "done"
-				rt.restoreMu.Unlock()
-			}
+			run := fakeRestore(rt, "x")
+			run.setSending(true)
+			return func() { run.setSending(false) }
 		},
 		"pairing": func(rt *runtime) func() {
 			if err := rt.client.StartInclusion(time.Hour); err != nil {

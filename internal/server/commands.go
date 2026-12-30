@@ -79,9 +79,17 @@ func writeContext(r *http.Request, limit time.Duration) (context.Context, contex
 // their C lines read back once it succeeded.
 func (rt *runtime) sendWrite(ctx context.Context, cmd engine.Command, reread ...cube.RFAddress) engine.Result {
 	t := rt.enqueue(ctx, cmd)
-	res := t.Wait(ctx)
-	if ctx.Err() != nil && errors.Is(res.Err, ctx.Err()) && !rt.queue.Withdraw(t, res.Err) {
-		res = <-t.Done()
+	// Not Ticket.Wait, whose context error does not say whether the
+	// ticket's result was taken: a queue that stops gives the same error
+	// as a context that ended with it.
+	var res engine.Result
+	select {
+	case res = <-t.Done():
+	case <-ctx.Done():
+		res = engine.Result{Err: ctx.Err()}
+		if !rt.queue.Withdraw(t, res.Err) {
+			res = <-t.Done()
+		}
 	}
 	if res.Err == nil {
 		for _, rf := range reread {

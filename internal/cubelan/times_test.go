@@ -427,3 +427,98 @@ func TestModeBeforeAnotherBoost(t *testing.T) {
 		}
 	}
 }
+
+// A mode sent to a device that it does not show yet is the one a boost
+// beginning meanwhile keeps (NoteSentMode), until the write's window is
+// over, the device shows it, or a report shows a mode neither reported
+// nor sent before; a boost sent while the device still reports an earlier
+// one takes it at once. The rules of a greeting and a hold stand (AP
+// SetpointModes v1.4, Block 7).
+func TestModeBeforeBoostSent(t *testing.T) {
+	t.Parallel()
+	const rf cube.RFAddress = 0x0a010d
+	const window = 5 * time.Minute
+	lines := cubewatch.Greeting(t)
+	t0 := time.Date(2026, 11, 5, 8, 0, 0, 0, time.UTC)
+	auto, manual := entryIn(cube.ModeAuto, 21, 0, 0), entryIn(cube.ModeManual, 21, 0, 0)
+	holiday, boost := entryIn(cube.ModeVacation, 21, 0, 0), entryIn(cube.ModeBoost, 21, 80, 0)
+	invalid := entryOf(0, cube.ModeAuto, 0, 0, 0)
+	const (
+		list    = iota // a device list of the connection
+		greeted        // a new connection's greeting
+		held           // the first device list after a hold began
+		sent           // a mode sent
+	)
+	type step struct {
+		how   int
+		at    time.Duration
+		entry cube.Message
+		mode  cube.Mode
+	}
+	seen := func(e cube.Message) step { return step{how: list, entry: e} }
+	send := func(m cube.Mode) step { return step{how: sent, mode: m} }
+	late := func(d time.Duration, st step) step { st.at = d; return st }
+	toManual, toAuto, toBoost := send(cube.ModeManual), send(cube.ModeAuto), send(cube.ModeBoost)
+	greetedBoost := step{how: greeted, entry: boost}
+	for name, c := range map[string]struct {
+		steps []step
+		want  string
+	}{
+		"sent, not shown":                    {[]step{seen(auto), toManual, seen(boost)}, "manual"},
+		"a holiday sent":                     {[]step{seen(auto), send(cube.ModeVacation), seen(boost)}, "vacation"},
+		"a boost sent keeps it":              {[]step{seen(auto), toManual, toBoost, seen(boost)}, "manual"},
+		"an invalid entry between":           {[]step{seen(auto), toManual, seen(invalid), seen(auto), seen(boost)}, "manual"},
+		"an invalid entry right before":      {[]step{seen(auto), toManual, seen(invalid), seen(boost)}, "manual"},
+		"at the window's end":                {[]step{seen(auto), toManual, late(window, seen(boost))}, "manual"},
+		"past the window":                    {[]step{seen(auto), toManual, late(window+time.Second, seen(boost))}, "auto"},
+		"a third mode reported":              {[]step{seen(auto), toManual, seen(holiday), seen(boost)}, "vacation"},
+		"the old mode after a third":         {[]step{seen(auto), toManual, seen(holiday), seen(auto), seen(boost)}, "auto"},
+		"shown, then the old one":            {[]step{seen(auto), toManual, seen(manual), seen(auto), seen(boost)}, "auto"},
+		"shown already":                      {[]step{seen(auto), toAuto, seen(manual), seen(boost)}, "manual"},
+		"the second of two, neither shown":   {[]step{seen(holiday), toManual, toAuto, seen(boost)}, "auto"},
+		"two, the first shown":               {[]step{seen(auto), toManual, toAuto, seen(manual), seen(boost)}, "auto"},
+		"two, both shown, then set":          {[]step{seen(auto), toManual, toAuto, seen(manual), seen(auto), seen(manual), seen(boost)}, "manual"},
+		"two, the first's window over":       {[]step{seen(auto), toManual, late(window+time.Minute, toAuto), late(window+time.Minute, seen(manual)), late(window+time.Minute, seen(boost))}, "manual"},
+		"a boost sent in a boost":            {[]step{seen(auto), seen(boost), toManual, toBoost}, "manual"},
+		"a mode sent in a boost alone":       {[]step{seen(auto), seen(boost), toManual}, "auto"},
+		"a mode sent in a boost that ends":   {[]step{seen(auto), seen(boost), toManual, seen(auto), seen(boost)}, "manual"},
+		"a boost sent in a boost, too late":  {[]step{seen(auto), seen(boost), toManual, late(window+time.Second, toBoost)}, "auto"},
+		"a boost seen first in a greeting":   {[]step{seen(auto), toManual, {how: greeted, entry: boost}}, ""},
+		"a boost seen first after a hold":    {[]step{seen(auto), toManual, {how: held, entry: boost}}, ""},
+		"sent to a device not heard of yet":  {[]step{toManual, seen(auto), seen(boost)}, "auto"},
+		"a later boost takes what was shown": {[]step{seen(auto), toManual, seen(boost), seen(manual), seen(auto), seen(boost)}, "auto"},
+		// The 60 minutes count from the latest boost sent in the one shown.
+		"sent and boosted again, greeted": {[]step{seen(auto), seen(boost), late(50*time.Minute, toManual), late(50*time.Minute, toBoost), late(62*time.Minute, greetedBoost)}, "manual"},
+		"boosted again, greeted":          {[]step{seen(auto), seen(boost), late(50*time.Minute, toBoost), late(62*time.Minute, greetedBoost)}, "auto"},
+		"boosted again, greeted too late": {[]step{seen(auto), seen(boost), late(50*time.Minute, toBoost), late(111*time.Minute, greetedBoost)}, ""},
+		// No mode before the write: the first other one reported is it.
+		"sent with no state, the old one":  {[]step{seen(auto), seen(invalid), toManual, seen(auto), seen(boost)}, "manual"},
+		"sent with no state, then a third": {[]step{seen(auto), seen(invalid), toManual, seen(auto), seen(holiday), seen(boost)}, "vacation"},
+		"sent with no state, shown":        {[]step{seen(auto), seen(invalid), toManual, seen(manual), seen(auto), seen(boost)}, "auto"},
+	} {
+		s := newSnapshot()
+		for _, st := range c.steps {
+			at := t0.Add(st.at)
+			if st.how == sent {
+				s.NoteSentMode(rf, st.mode, at, at.Add(window))
+				continue
+			}
+			msgs := []cube.Message{listedFirst(lines[len(lines)-1], st.entry)}
+			switch st.how {
+			case greeted:
+				s.beginGreeting()
+				msgs = append(append([]cube.Message(nil), lines[:len(lines)-1]...), msgs...)
+			case held:
+				s.noteHold()
+			}
+			for _, m := range msgs {
+				if err := s.Apply(m, at); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+			}
+		}
+		if tm, ok := s.Times(rf); !ok || tm.ModeBeforeBoost != c.want {
+			t.Errorf("%s: %q before the boost, want %q (%v)", name, tm.ModeBeforeBoost, c.want, ok)
+		}
+	}
+}

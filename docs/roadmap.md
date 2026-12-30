@@ -160,7 +160,7 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     before Apartments:
     all Cubes on one home page (no plan yet), first;
     the week programmes and settings of all rooms (AP HouseSettings),
-    built after it;
+    built after it, and a Cube's restore that waits for the radio budget;
     the history of a room's setpoint changes (no plan yet).
 27. **v0.22** (the owner, 2026-12-25):
     apartments, their scopes and guests (AP Apartments),
@@ -186,3 +186,17 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     notices by mail, the command line's runs included;
     reset by mail as a way back for a user whose password a step removed;
     "Confirm your address again", with its restore rule.
+33. **What the LAN proxy does to a client's commands**
+    (no plan yet; the owner, 2026-12-28):
+    decide between a transparent mode, which only relays and logs,
+    rate-limited perhaps, and nothing else,
+    and a default mode, which applies every correction
+    Massimo applies to its own writes.
+    Today a client's command gets some of that handling and not all of it:
+    its radio writes, for one, do not take the lock
+    of the configuration writes.
+34. **Boost** (no plan yet; the owner, 2026-12-28):
+    show how long a boost still runs, in the room's head too.
+    It is an estimate, "about N min",
+    from when the server first saw the boost and the room's boost time;
+    a boost already running when the server connected has none.

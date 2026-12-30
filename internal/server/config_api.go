@@ -214,7 +214,7 @@ func (s *Server) renameRoom(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockStructure(ctx)
+	unlock, err := s.lockStructureFree(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -304,7 +304,7 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockStructure(ctx)
+	unlock, err := s.lockStructureFree(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -627,7 +627,7 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockStructure(ctx)
+	unlock, err := s.lockStructureFree(ctx, rt)
 	if err != nil {
 		return err
 	}

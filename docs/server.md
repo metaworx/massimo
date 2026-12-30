@@ -230,7 +230,14 @@ the owner's session is shut out like every other.
 **keep the Cube proxies open** does what `-proxies keep` does.
 The page's switch changes nothing while the mode is on
 and switches nothing off.
-The server an app carries on a phone has no switch.
+The server an app carries on a phone has no switch on its page and no command line:
+the app's card of the server on the phone, in App settings,
+switches the mode on and off (docs/app.md, "The server on the phone";
+AP IncidentTools v1.2, Block 12).
+It writes the log's `maintenance` warning, as the page's switch does.
+No maintenance key is made there,
+the Cube proxies close with the mode,
+and the server's page says that the mode ends in the app's App settings.
 
 While it is on, every API request is answered `503` `maintenance`
 (docs/api-v1.md, "Maintenance mode", lists what is let in).
@@ -517,7 +524,7 @@ where the home network's DNS answers the public name with the box's address:
 
 Without such a DNS entry a browser at home reaches the box by its own
 address while the public one cannot be reached:
-the page offers "Open at home address" (docs/ui.md),
+the page offers "Open at home address" (docs/use/web-basics.md),
 a new origin, which takes the page's session along after a question
 (docs/api-v1.md, "A session taken to the home address")
 or else asks for its own sign-in.
@@ -714,7 +721,7 @@ That works, with one condition:
 the verifier must be anchored outside the server,
 because a verifier that arrives from the server is replaced with the page.
 The page includes one module that is not the project's,
-the OPAQUE client in WebAssembly (`ui/vendor/opaque.js`, docs/ui.md),
+the OPAQUE client in WebAssembly (`ui/vendor/opaque.js`, docs/ui-internals.md),
 which comes from the server like the rest and which the anchors cover in the same way.
 Two anchors do it, and both are standard browser mechanics rather than a custom scheme:
 

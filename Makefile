@@ -269,7 +269,7 @@ freeze:
 
 all: test build
 
-# The web UI's parts (docs/ui.md, "How the page is built"): the TypeScript
+# The web UI's parts (docs/ui-internals.md, "How the page is built"): the TypeScript
 # under internal/server/ui/src/ bundled by esbuild, through its Go API at
 # the version tools/uibundle/go.mod pins, a module of its own, into
 # internal/server/ui/parts.js and, for the apps' connect page,

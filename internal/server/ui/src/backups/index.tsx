@@ -67,7 +67,10 @@ const mountPage = mounter("cube-backup-body", () => <Page />);
 
 /** quiet takes every box's message back, as a page is shown. */
 function quiet(): void {
-  for (const s of foldSerials()) for (const place of ["cube", "sys"]) boxUI.of(place + ":" + s).said = null;
+  for (const s of foldSerials()) for (const place of ["cube", "sys"]) {
+    const ui = boxUI.of(place + ":" + s);
+    ui.said = ui.restoreSaid = null;
+  }
 }
 
 /** showPage draws Cube settings' card and reads the chosen Cube's list again. */
@@ -90,6 +93,11 @@ const backups = register("backups", {
   /** resynced takes a resync of the stream, which lost what a restore said meanwhile (app.js connectEvents). */
   resynced,
 });
+
+/** serverEvent follows the other events of a restore, one started by another user and its waiting among them (index.ts). */
+export function serverEvent(ev: RestoreEvent): void {
+  if (ev.kind === "restore_started" || (ev.kind === "config_run" && ev.summary?.kind === "restore")) restoreEvent(ev);
+}
 
 /** MassimoParts.backups, as index.ts declares it. */
 export type BackupsPart = typeof backups;

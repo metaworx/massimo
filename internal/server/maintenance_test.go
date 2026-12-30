@@ -463,3 +463,40 @@ func TestMaintenanceStartAlert(t *testing.T) {
 		t.Errorf("alerts after off %v", got)
 	}
 }
+
+// /healthz says maintenance_key false for a mode without a key on a server
+// an app carries, which no key ends; a mode with one says nothing of a key
+// there, and a box, whose command line ends its mode, never does (AP
+// IncidentTools v1.2, Block 12).
+func TestMaintenanceHealthSaysNoKey(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		phone bool
+		user  string
+		want  bool
+	}{
+		{"a phone's mode without a key", true, "", true},
+		{"a phone's mode with a key", true, "anna", false},
+		{"a box's mode without a key", false, "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			o := storeOptions(t, t.TempDir(), "")
+			o.NoMaintenanceSwitch = c.phone
+			r := startServer(t, withOptions(o))
+			if c.user != "" {
+				userToken(t, r.s.opts.Store, c.user, store.RoleOwner)
+			}
+			maintenanceOn(t, r.s.opts.Store, c.user)
+			_, body := callAPI(t, r.ts, "GET", "/healthz", "", "")
+			var h map[string]any
+			if err := json.Unmarshal([]byte(body), &h); err != nil {
+				t.Fatal(err)
+			}
+			if got, there := h["maintenance_key"]; h["maintenance"] != true || there != c.want || there && got != false {
+				t.Errorf("healthz: %s", body)
+			}
+		})
+	}
+}

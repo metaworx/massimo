@@ -126,7 +126,7 @@ func TestOldAndNewNamesDoTheSame(t *testing.T) {
 		if saved[0] != saved[1] {
 			t.Errorf("backups differ:\n%s\n%s", saved[0], saved[1])
 		}
-		a, b := sameRun(t, "restore", cmdCubeRestore, "-addr", addr, "-from", files[0], "-dry-run", "-skip", "clock")
+		a, b := sameRun(t, "restore", cmdCubeRestore, "-addr", addr, "-from", files[0], "-direct", "-dry-run", "-skip", "clock")
 		if a != b || a == "" {
 			t.Errorf("restore: old\n%s\nnew\n%s", a, b)
 		}
