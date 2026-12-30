@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -677,6 +678,33 @@ func TestUnitCommandConfirmationAgainstTimer(t *testing.T) {
 		if ends[id] != 1 {
 			t.Errorf("command %d: %d lines of its end", id, ends[id])
 		}
+	}
+}
+
+// A source that repeats its late success costs no lock that the commands of
+// every unit wait at, and its line is written once, over a restart too.
+func TestUnitCommandLateRepeated(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	cmd := c.setUnit(t, "eco", "true")
+	c.clock.Add(unitCommandTimeout)
+	c.confirm(t, cmd, `{"ok":true}`)
+	c.r.s.unitCmds.order.Lock()
+	unlock := sync.OnceFunc(c.r.s.unitCmds.order.Unlock)
+	testkit.Cleanup(t, unlock)
+	again := c.confirmAside(cmd)
+	if !testkit.Within(testkit.Wait, func() bool { return len(again) > 0 }) {
+		t.Error("a repeated success waits for the commands' lock")
+	}
+	unlock()
+	if got := <-again; got != "200" {
+		t.Fatalf("the confirmation: %s", got)
+	}
+	c.r.stop()
+	c.r = startServer(t, withOptions(Options{Store: c.r.st, Token: "secret"}), quiet())
+	c.confirm(t, cmd, `{"ok":true}`)
+	if n := len(c.lines(t, "unit_late")); n != 1 {
+		t.Errorf("%d late lines", n)
 	}
 }
 

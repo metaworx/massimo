@@ -128,6 +128,12 @@ type unitDispatch struct {
 	// integration that goes leaves none behind.
 	order sync.Mutex
 
+	// late are the commands, by row id, known to have their late line, so
+	// that a source repeating its success costs no read of the log; at
+	// most maxTracked, then forgotten, and the log asked again.
+	lateMu sync.Mutex
+	late   map[int64]bool
+
 	mu      sync.Mutex
 	pending map[int64]*unitPending        // by command row id
 	streams map[int64][]*unitSourceStream // by integration id, the newest last
@@ -239,6 +245,28 @@ func (d *unitDispatch) sentTo(p *unitPending) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return p.sent
+}
+
+// firstLate marks the command as having its late line and reports whether
+// it was not marked yet.
+func (d *unitDispatch) firstLate(id int64) bool {
+	d.lateMu.Lock()
+	defer d.lateMu.Unlock()
+	if d.late[id] {
+		return false
+	}
+	if d.late == nil || len(d.late) >= maxTracked {
+		d.late = map[int64]bool{}
+	}
+	d.late[id] = true
+	return true
+}
+
+// forgetLate takes firstLate's mark back: the line was not written.
+func (d *unitDispatch) forgetLate(id int64) {
+	d.lateMu.Lock()
+	defer d.lateMu.Unlock()
+	delete(d.late, id)
 }
 
 // close stops every timer: the commands left are ended at the next start.
@@ -566,17 +594,27 @@ func (s *Server) endByConfirmation(ctx context.Context, c store.Command, state, 
 }
 
 // lateUnitCommand writes the line of a success confirmed after its command
-// ended unanswered, once per command: the log itself says whether it was
-// written.
-func (s *Server) lateUnitCommand(ctx context.Context, st *store.Store, c store.Command) error {
+// ended unanswered, once per command: the server remembers it, and after a
+// restart the log itself says whether it was written.
+func (s *Server) lateUnitCommand(ctx context.Context, st *store.Store, c store.Command) (err error) {
 	var res struct {
 		Code string `json:"code"`
 	}
 	if json.Unmarshal(c.Result, &res) != nil || res.Code != codeUnitTimeout.name && res.Code != codeUnitLost.name {
 		return nil
 	}
+	if !s.unitCmds.firstLate(c.ID) {
+		return nil
+	}
+	defer func() {
+		if err != nil {
+			s.unitCmds.forgetLate(c.ID)
+		}
+	}()
+	// Whoever ended the command holds order until its line is written, which
+	// is to stand before this one; the lock is not held over the read.
 	s.unitCmds.order.Lock()
-	defer s.unitCmds.order.Unlock()
+	s.unitCmds.order.Unlock()
 	if err := st.FlushEvents(ctx); err != nil {
 		return err
 	}
