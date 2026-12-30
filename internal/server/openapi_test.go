@@ -42,7 +42,7 @@ func registeredRoutes(t *testing.T) []route {
 		code += string(b)
 	}
 	var out []route
-	for _, m := range regexp.MustCompile(`api\("(GET|PUT|POST|DELETE) (/api/v1/[^"]+)", "([a-z.]+)"`).FindAllStringSubmatch(code, -1) {
+	for _, m := range regexp.MustCompile(`api\("(GET|PUT|PATCH|POST|DELETE) (/api/v1/[^"]+)", "([a-z.]+)"`).FindAllStringSubmatch(code, -1) {
 		out = append(out, route{method: m[1], path: m[2], capability: m[3]})
 	}
 	if len(out) == 0 {
@@ -139,7 +139,7 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 			op = ""
 		case strings.HasPrefix(line, "  /") || strings.HasPrefix(line, "components:"):
 			path, op = "", ""
-		case path != "" && regexp.MustCompile(`^    (get|put|post|delete):$`).MatchString(line):
+		case path != "" && regexp.MustCompile(`^    (get|put|patch|post|delete):$`).MatchString(line):
 			op = strings.ToUpper(strings.TrimSuffix(strings.TrimSpace(line), ":")) + " " + path
 			documented[op] = ""
 		case op != "" && strings.HasPrefix(line, "      x-capability: "):
@@ -174,8 +174,8 @@ const capabilityTableHeader = "| Capability | Allows | Routes |"
 // a method's code span, and any code span.
 var (
 	capabilityKey = regexp.MustCompile("^`([a-z.]+)`$")
-	routeMention  = regexp.MustCompile("((?:`(?:GET|PUT|POST|DELETE)`/)*)`(GET|PUT|POST|DELETE) ([^`]*)`")
-	routeMethod   = regexp.MustCompile("`(GET|PUT|POST|DELETE)`")
+	routeMention  = regexp.MustCompile("((?:`(?:GET|PUT|PATCH|POST|DELETE)`/)*)`(GET|PUT|PATCH|POST|DELETE) ([^`]*)`")
+	routeMethod   = regexp.MustCompile("`(GET|PUT|PATCH|POST|DELETE)`")
 	codeSpan      = regexp.MustCompile("`([^`]*)`")
 )
 

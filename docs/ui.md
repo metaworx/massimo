@@ -3257,6 +3257,12 @@ Once the server has your schemes, its list is the list:
 a scheme deleted in one browser goes from the others when they next load the page.
 A setting is saved as it is chosen, Poll every as its field is left,
 and a poll being typed stays when your settings arrive from the server.
+A browser tab saves only what you changed in it, a setting or a scheme,
+so that one left open does not put back what you changed elsewhere since;
+after a save it shows what the server then has.
+For the same setting, scheme or notification rule the later save wins.
+A change that could not be sent goes with the next save,
+also over one made elsewhere meanwhile.
 Beside each of **Poll every**, **Expert mode**, **Cube clock shown in**,
 **Language**, **Messages stay until closed**, **Reading speed**,
 **Shown in full**, **Mode**,
@@ -3387,7 +3393,8 @@ also while no page is open.
   without push, or with notifications blocked for the page, a line says so.
   On an iPhone or iPad the page has to be added to the Home Screen first.
 - **What notifies you**:
-  a switch per kind, with its delay or threshold, each with its help:
+  a switch per kind, with its delay or threshold, each with its help
+  (a change is saved for its kind alone, so that another browser's stay):
   a window open (after 30 min), frost (below 8 °C),
   "Batteries low, replace now" and "Batteries weak, replace soon",
   a device's communication error or link error,
