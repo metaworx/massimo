@@ -714,10 +714,14 @@ Both pages are entries of ☰ (`MENU_ENTRIES` of `shared/menupages.ts`)
 and of a Cube card's ⋯ (`rooms/Card.tsx`), which sets the address with `?cube=`:
 the page reads it as it does at a reload or at back and forward,
 so that the card calls nothing of `house/` and chooses no Cube itself.
-Arriving at an address that names a Cube, a page not shown before
-turns **Only differences** off (and Settings its value filters),
+From a card (`openAddress` of `shared/pages.ts`),
+and at an address that names another Cube than the page's,
+**Only differences** is turned off (and Settings' value filters),
 so that the Cube's rooms show;
-a Cube nobody has is dropped once the Cubes are listed.
+back, forward and ☰ to what the page showed keep them.
+A Cube nobody has is dropped once every Cube listed has its serial number:
+a Cube configured by its address has none until it answered,
+and an address naming it waits for that.
 `overview.ts` reads `GET /api/v1/cubes/{serial}/config` for the Cubes shown,
 when the page is opened, and again after the Cube's values change,
 after its run and at a resync, one read at a time, nothing while not shown.

@@ -16,7 +16,7 @@
 
 import { type Signal, signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
-import { isShown, ownAddress, setAddress } from "../shared/pages";
+import { ownAddress, setAddress } from "../shared/pages";
 import { oneCube } from "../shared/runs";
 import type { Filter } from "./filterbar";
 import { SETTINGS_VIEW, VIEW } from "./overview";
@@ -64,21 +64,26 @@ export function chooseCube(serial: string): void {
   if (serial !== shownCube()) selectCube(serial);
 }
 
-/** addressOf is a page's address: of the Cube a page that follows one shows, else of the filter's. */
+/**
+ * addressOf is a page's address: of the filter's Cube, on a page that
+ * follows one Cube at a time of the one shown, or of the one an address
+ * named that is still waited for.
+ */
 export function addressOf(view: string, f: Signal<Filter>): string {
-  const cube = oneCube.peek() ? shownCube() : f.peek().cube;
+  const cube = oneCube.peek() ? asked.peek() || shownCube() : f.peek().cube;
   return "#" + view + (cube ? "?cube=" + encodeURIComponent(cube) : "");
 }
 
 function ownCube(view: string, f: Signal<Filter>): void {
   ownAddress(view, {
-    read(hash) {
+    read(hash, followed) {
       const i = hash.indexOf("?");
       const cube = new URLSearchParams(i < 0 ? "" : hash.slice(i + 1)).get("cube") || "";
-      // arriving at a Cube the address names, nothing chosen before hides its rooms
-      const arriving = !!cube && !isShown(view);
-      f.value = { cube, differing: !arriving && f.peek().differing };
-      if (arriving && view === SETTINGS_VIEW) valueFilters.value = {};
+      // a card's link, or an address of another Cube than the page's: nothing chosen before hides that Cube's
+      // rooms; back, forward and ☰ to what the page showed keep it
+      const reset = !!followed || (!!cube && cube !== (oneCube.peek() ? shownCube() : f.peek().cube));
+      f.value = { cube, differing: !reset && f.peek().differing };
+      if (reset && view === SETTINGS_VIEW) valueFilters.value = {};
       asked.value = cube;
     },
     write: () => addressOf(view, f),
@@ -90,15 +95,21 @@ function ownCube(view: string, f: Signal<Filter>): void {
 ownCube(VIEW, filter);
 ownCube(SETTINGS_VIEW, settingsFilter);
 
+/** nobodys reports whether no Cube is, or may turn out to be, serial. */
+function nobodys(serial: string): boolean {
+  return !!state.cubes.length && state.cubes.every((c) => c.serial && c.serial !== serial);
+}
+
 /**
  * useCubeAddress keeps a shown page's Cube and its address: a page that
  * follows one Cube chooses the one its address named; else the address says
- * what is shown. A Cube nobody has is dropped once the Cubes are listed.
+ * what is shown. A Cube nobody has is dropped once every Cube listed has its
+ * serial number: one configured by its address has none until it answered.
  */
 export function useCubeAddress(view: string, f: Signal<Filter>): void {
   const serial = shownCube();
   const cube = f.value.cube;
-  const unknown = !!cube && !!state.cubes.length && !state.cubes.some((c) => c.serial === cube);
+  const unknown = !!cube && nobodys(cube);
   // biome-ignore lint/correctness/useExhaustiveDependencies: f is the page's one signal
   useEffect(() => {
     if (unknown) f.value = { ...f.peek(), cube: "" };
@@ -106,9 +117,11 @@ export function useCubeAddress(view: string, f: Signal<Filter>): void {
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked again once the mode, the address' Cube or the Cubes change
   useEffect(() => {
     const named = asked.peek();
-    if (!oneCube.value || !named || !state.cubes.length) return;
+    if (!oneCube.value || !named) return;
+    const listed = state.cubes.some((c) => c.serial === named);
+    if (!listed && !nobodys(named)) return; // asked again as the list changes
     asked.value = "";
-    if (state.cubes.some((c) => c.serial === named)) chooseCube(named);
+    if (listed) chooseCube(named);
   }, [oneCube.value, asked.value, state.cubes]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: what addressOf reads
   useEffect(() => {

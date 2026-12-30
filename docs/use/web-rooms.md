@@ -124,7 +124,8 @@ For a user who may not set temperatures the mode is a plain sign.
 and holds **Cube settings** (of this Cube, for `cubes` or `pair`),
 while the Cube is not connected, **Search again** (for `discover`),
 which searches the LAN and connects at once,
-for `configure`, [**Week programmes**](web-programmes.md)
+for `configure`, once the Cube has a serial number,
+[**Week programmes**](web-programmes.md)
 and [**Settings**](web-roomsettings.md),
 the pages of those names at this Cube's rooms alone
 (their address with `?cube=<serial number>`),
