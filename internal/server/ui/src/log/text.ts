@@ -348,7 +348,8 @@ function logUnitText(kind: string, s: Loose): string {
     case "unit_label_remove":
       return inLang(t("log.sum.unitLabelRemoved", { what, from: label.from || "–" }));
     case "unit_describe":
-      return leftOut(t("log.sum.unitDescribed", { unit }));
+      // the first description of a new unit
+      return leftOut(t(s.new ? "log.sum.unitAdded" : "log.sum.unitDescribed", { unit }));
     case "unit_delete":
       return leftOut(t("log.sum.unitRemoved", { unit }));
     case "unit_settled":

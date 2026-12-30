@@ -351,6 +351,10 @@ func TestUnitLinesWritten(t *testing.T) {
 	if n := count("unit_describe"); n != 2 {
 		t.Errorf("a changed put: %d describe lines", n)
 	}
+	// the new unit's line says it is one, the change's does not
+	if d := unitLines(t, r, owner, "&kind=unit_describe"); len(d) == 2 && (d[0].Summary["new"] != true || d[1].Summary["new"] != nil) {
+		t.Errorf("new: %v then %v", d[0].Summary["new"], d[1].Summary["new"])
+	}
 
 	label := "/api/v1/units/" + w.unit.UUID + "/items/field:mode/labels/de"
 	for range 2 {

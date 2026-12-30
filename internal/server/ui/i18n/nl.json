@@ -2131,6 +2131,7 @@
   "log.sum.unitLabel": "{what}: naam {from} → {to}",
   "log.sum.unitLabelRemoved": "{what}: naam {from} verwijderd",
   "log.sum.unitLabelLang": "{text} ({lang})",
+  "log.sum.unitAdded": "{unit}: toegevoegd door de bron",
   "log.sum.unitDescribed": "{unit}: beschrijving gewijzigd door de bron",
   "log.sum.unitRemoved": "{unit}: verwijderd door de bron",
   "log.sum.unitChanged": "{unit}: gewijzigd",

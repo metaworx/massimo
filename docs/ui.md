@@ -2742,7 +2742,7 @@ and its removals together are written at most 5 times in 10 minutes,
 the newest of the rest when they end,
 and that line says how many changes were not logged);
 a name of the unit or of a part of it set or removed;
-its description changed or its removal by its source;
+the unit added, its description changed or its removal by its source;
 and its alert settled.
 A scoped user, a guest of an apartment among them, sees none of them.
 A line of a command has a button, **command 42**,

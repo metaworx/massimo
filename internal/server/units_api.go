@@ -416,7 +416,11 @@ func (s *Server) putUnit(w http.ResponseWriter, r *http.Request) error {
 	auditTarget(r, "unit:"+u.UUID)
 	auditUnit(r, u.ID)
 	auditUnitKey(r, u.IntegrationID, u.SourceKey)
-	auditSubject(r, unitSummary(u, ""))
+	sum := unitSummary(u, "")
+	if changed && u.Version == 1 { // a new unit, which its line words so
+		sum["new"] = true
+	}
+	auditSubject(r, sum)
 	if !changed {
 		auditUnchanged(r)
 	}

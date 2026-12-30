@@ -2130,6 +2130,7 @@
   "log.sum.unitLabel": "{what}: Name {from} → {to}",
   "log.sum.unitLabelRemoved": "{what}: Name {from} entfernt",
   "log.sum.unitLabelLang": "{text} ({lang})",
+  "log.sum.unitAdded": "{unit}: von der Quelle neu angelegt",
   "log.sum.unitDescribed": "{unit}: Beschreibung von der Quelle geändert",
   "log.sum.unitRemoved": "{unit}: von der Quelle entfernt",
   "log.sum.unitChanged": "{unit}: geändert",

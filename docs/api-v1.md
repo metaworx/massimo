@@ -6852,7 +6852,8 @@ The `summary` has the `unit` (its id) and its `name`,
 where the line is of one part `item` and `item_name`,
 and, as the line has them, `value` or `params`, `from` and `to`,
 `value_name`, `from_name` and `to_name` of an option,
-`result`, `error` and `reason`.
+`result`, `error` and `reason`;
+a `unit_describe` of a new unit's first description has `new` `true`.
 The names are those of now, in the reader's language;
 a line of a unit that is no longer kept has the ones it was written with.
 **The lines that a source alone can cause**, `unit_mode`, `unit_describe`
