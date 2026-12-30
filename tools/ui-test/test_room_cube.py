@@ -11,8 +11,8 @@ import json
 import pytest
 
 from conftest import api_call
-from helpers import (StubLog, choose_cube, choose_dots, expert, frames, has_focus, held_poll, log_event, pause_clock,
-                     question_box, safe_route, settled, show_view, wait_held, wait_until)
+from helpers import (StubLog, choose_cube, choose_dots, expert, frames, has_focus, held_poll, log_event, pause_clock, plan_of,
+                     question_box, run_of, safe_route, settled, show_view, stream_event, wait_held, wait_until)
 
 FIRST = "KEQ0000100"
 SECOND = "KEQ0000710"
@@ -130,7 +130,7 @@ class Cubes:
 
     def event(self, kind, data):
         """An event of the open stream, as the server would send it."""
-        self.page.evaluate("([kind, data]) => state.events.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data)}))", [kind, data])
+        stream_event(self.page, kind, data)
 
     def release_first(self):
         """Lets the held read of the first Cube's rooms be answered."""
@@ -310,24 +310,6 @@ def test_house_tile_keeps_its_cube(page, case, cubes):
     cubes.release()
     cubes.wrote(n)
     cubes.all_first()
-
-
-def test_copy_keeps_its_cube(page, case, cubes):
-    """Copy, its first write held while the second Cube is chosen and
-    shown, writes every room of the first Cube."""
-    source, one, two = cubes.rooms()[:3]
-    open_tab(page, source, "copy")
-    for room in (one, two):
-        tile(page, source, ".config-body form").get_by_text(room["name"], exact=True).click()
-    cubes.holding = True
-    tile(page, source, ".config-body button[type=submit]").click()
-    cubes.wrote(1)
-    cubes.choose_second(held=False)
-    cubes.holding = False
-    cubes.release()
-    cubes.wrote(2)
-    cubes.all_first()
-    assert [p for _, p in cubes.writes] == [f"cubes/{FIRST}/rooms/{r['id']}/config" for r in (one, two)], cubes.writes
 
 
 def test_no_tile_takes_over_another_cubes_state(page, case, cubes):
@@ -582,22 +564,107 @@ def test_lock_of_a_device_without_a_room_names_its_cube(page, case, cubes, watch
     assert says(page, f"{name}: "), page.locator("#message").text_content()
 
 
-def test_copy_refused_after_the_choice_is_said(page, case, cubes, watch):
-    watch.expected.append(("/config", 409))
+class Run:
+    """The first Cube's settings run as the test answers it: its plan, its
+    start, kept in held while holding, and what GET says of it."""
+
+    def __init__(self, page, rooms):
+        self.page = page
+        self.rooms = rooms
+        self.plans = []
+        self.starts = []
+        self.held = []
+        self.run = {"state": "none"}
+        self.reads = 0
+        safe_route(page, f"**/api/v1/cubes/{FIRST}/config/**", self.handle)
+
+    def handle(self, route):
+        request = route.request
+        if request.url.endswith("/config/plan"):
+            self.plans.append(request.post_data_json)
+            Cubes.json(route, plan_of(*self.rooms))
+        elif request.method == "POST":
+            self.starts.append(request.url.split("/api/v1/", 1)[1])
+            self.held.append(route)
+        else:
+            self.reads += 1
+            Cubes.json(route, self.run)
+
+    def start(self):
+        """Lets the held start be answered, the run going."""
+        self.run = run_of("running", self.rooms, "sending")
+        self.held.pop(0).fulfill(status=202, content_type="application/json", body=json.dumps({"id": "stubbed", "rooms": len(self.rooms)}))
+
+
+def held_eco(page, room):
+    """Whether the Temperatures tab's Send of the room is held, its field changed."""
+    open_tab(page, room, "temps")
+    tile(page, room, ".config-body input[name=eco_temp]").fill("14.5")
+    held = tile(page, room, ".config-body button[type=submit]").get_attribute("aria-disabled") == "true"
+    tile(page, room, ".config-body .form-cancel").click()
+    return held
+
+
+def test_a_copy_its_lock_and_its_failure_stay_with_their_cube(page, case, cubes):
+    """A copy planned and started on the first Cube, the second chosen while
+    the start is on its way: the run is the first Cube's, the second's rooms
+    of the same numbers stay free, and its failure is said naming the first
+    Cube. Back on it, its settings are held while it runs."""
     source, one, two = cubes.rooms()[:3]
     name = cubes.name()
+    run = Run(page, (one, two))
+    # the second Cube never connects: its room of the same number is answered as the first's
+    for part in ("config", "program"):
+        answer = api_call("GET", f"api/v1/cubes/{FIRST}/rooms/{one['id']}/{part}")
+        safe_route(page, f"**/api/v1/cubes/{SECOND}/rooms/{one['id']}/{part}", lambda route, body=answer: Cubes.json(route, body))
     open_tab(page, source, "copy")
     for room in (one, two):
         tile(page, source, ".config-body form").get_by_text(room["name"], exact=True).click()
-    cubes.holding = True
     tile(page, source, ".config-body button[type=submit]").click()
-    cubes.wrote(1)
+    page.locator("dialog.house-dialog[open] .house-send:enabled").click()
+    assert wait_held(page, run.held), "the run's start is on its way"
+    assert [c["room_id"] for c in run.plans[0]["changes"]] == [one["id"], two["id"]], run.plans
+    page.locator("dialog.house-dialog[open] .house-cancel").click()
     cubes.choose_second(held=False)
-    cubes.holding = False
-    cubes.refuse()
-    cubes.wrote(2)
-    assert says(page, f"{name}: {one['name']}: "), page.locator("#message").text_content()
-    assert two["name"] not in page.locator("#message").text_content(), "the failure alone"
+    run.start()
+    assert run.starts == [f"cubes/{FIRST}/config/run?plan=stubbed"], run.starts
+    assert not held_eco(page, one), "the second Cube's settings are free"
+    assert page.locator("dialog.house-dialog[open]").count() == 0, "a dialog closed stays closed"
+    choose_cube(page, FIRST)
+    assert wait_until(page, f"state.roomsOf === '{FIRST}'", 5)
+    assert held_eco(page, one), "the first Cube's settings are held"
+    cubes.choose_second(held=False)
+    run.run = run_of("done", (one, two), "failed")
+    cubes.event("config_run", {"cube_serial": FIRST, "id": "stubbed", "state": "done"})
+    assert says(page, f"{name}: "), page.locator("#message").text_content()
+    cubes.all_first()
+
+
+def test_one_cube_followed_reads_another_cubes_run_on_a_timer(page, case, cubes):
+    """With cubes_loaded "one" (GET /healthz, stubbed: the server has no such
+    field yet), the first Cube's run, seen going while the second is shown, is
+    read again without any event, and its end is said."""
+    one = cubes.rooms()[1]
+    name = cubes.name()
+    health = api_call("GET", "healthz")
+    stub = {**health, "cubes_loaded": "one"}
+    safe_route(page, "**/healthz", lambda route: Cubes.json(route, stub))
+    run = Run(page, (one,))
+    run.run = run_of("running", (one,), "sending")
+    cubes.choose_second(held=False)
+    page.evaluate("async () => { await checkVersion(); }")
+    cubes.event("config_run", {"cube_serial": FIRST})
+    assert wait_until(page, "!!document.querySelector('.room')", 5)
+    run.run = run_of("done", (one,), "failed")
+    assert wait_until(page, f"document.getElementById('message').textContent.startsWith({json.dumps(name + ': ')})", 30), \
+        page.locator("#message").text_content()
+    # over, a room still sent: its confirmation cannot come as an event, so the run is read again
+    seen = run.reads
+    run.run = run_of("done", (one,), "sent")
+    cubes.event("config_run", {"cube_serial": FIRST})
+    assert wait_until(page, "true", 1)
+    held, last = settled(page, lambda: run.reads, lambda n: n >= seen + 3, 40)
+    assert held, f"read again without an event while a room is sent: {last - seen} reads"
 
 
 def test_new_batteries_refused_after_the_choice_is_said(page, case, cubes, watch):

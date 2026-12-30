@@ -22,7 +22,8 @@ For a role with `cubes` its button opens System settings → Cubes.
 **A write goes to the Cube of the tile it was made on**,
 whichever Cube the header has chosen by then:
 a value stepped, a form opened before the choice,
-the House tile's Send and Copy to their last room.
+the House tile's Send to its last room,
+and a Copy to the Cube it was chosen on.
 A room number is one Cube's,
 so what a tile keeps and the House panel's unticked rooms are kept by Cube and room.
 Choosing another Cube closes what is open on the tiles as that Cube's rooms are drawn,
@@ -30,7 +31,7 @@ and keeps a value waiting to be sent, a write under way
 and a wait for the thermostats for the Cube they are of.
 Where a tile's setpoint, mode or lock, **Wake up**, **Delete room**, **New batteries**,
 a device's **Lock**, **Remove** or **Put into a room** without a room,
-**Make them match**, the House tile's Send or Copy
+**Make them match** or the House tile's Send
 is answered for a Cube that is not the one shown,
 the page's message line says how it went,
 with the Cube's name and, where there is one, the room's
@@ -608,15 +609,18 @@ Every room has a tile:
       (**Send** or reset them first) and while a write runs.
   - **Copy**:
     copies this room's stored settings (temperatures, week programme,
-    radiator settings) to other rooms.
+    radiator settings) to other rooms of its Cube.
     It copies what is stored, not changes that haven't been sent yet,
     and the week programme as the last **Send** of the Week programme tab left it.
+    What the room's stored settings lack is left out,
+    as is what a room without a radiator thermostat does not take.
     It is a command, as the House tile's panel is, and no settings form:
     what is chosen stays while the configuration is open and when it closes,
-    marks nothing unsaved, and a copy that went through clears the rooms chosen,
+    marks nothing unsaved, and a run started clears the rooms chosen,
     what is copied staying as it was set.
+    **Review…** opens the review (below, **Sending to many rooms**).
   - **Send** is off while nothing differs from what the Cube has,
-    or on the Copy tab while no room is ticked.
+    or on the Copy tab, whose button is **Review…**, while no room is ticked.
     While one of the configuration's writes runs, its **Send** turns
     and every other **Send** of the configuration is off.
   - A field that shows what is stored keeps what is typed,
@@ -912,3 +916,79 @@ every box is closed and forgotten with what it held.
   (RadioHealth.D201). **Show what it sends** reads the preview again with a name
   changed; **Wake up**, sent at once, as above.
 - In a Cube's panel: **Reset the communication errors** of every device.
+
+### Copying a room's settings to other rooms
+
+Open a room's configuration (the cog) and its **Copy** tab,
+tick the rooms and what to copy, and press **Review…**.
+The review shows, before anything is sent,
+each value that would change and the old one,
+devices that lose a value of their own,
+devices that have not reported,
+and how much of the hour's radio budget it takes.
+**Send** starts it.
+
+The server sends the rooms one after another and goes on
+when you close the page.
+It uses at most 70 % of the budget of an hour;
+beyond that it waits and goes on by itself.
+The progress shows each room.
+*Confirmed* means that the device's configuration shows the new value;
+a room that is *not confirmed* may still have taken the change.
+**Abort** stops before the next room,
+**Retry** sends one room again
+and **Undo** sends the old values back.
+The Copy tab opens the progress or the result again.
+
+While a Cube is being sent to, its settings cannot be changed.
+Temperature and mode stay free.
+
+### Sending to many rooms
+
+The rooms' **Copy** sends through a run of the server
+(`POST …/config/plan`, `POST …/config/run`, `docs/api-v1.md`),
+in one dialog (`ui/src/house/`).
+
+The **review**, per Cube: its radio budget and the cost
+(the server's plan; the page estimates nothing),
+each device that loses a value of its own, nobody chose it, to a write to its room,
+the changes by room (a device's name above its own where the room has several):
+a setting as old → new, days with the same old and new week programme joined,
+their times as "17 °C until 06:30", present and new on lines of their own;
+what is left out as already equal,
+silent and out-of-date devices, the backup and the cost of an Undo,
+and that past the run's ceiling it waits.
+**Send** starts it; a plan that changed meanwhile is made and shown again.
+**Cancel** and **Send** stay in view over a long list.
+A request past what the server reads (64 KB) says to send less at once;
+a value chosen alike for every thermostat of a room is written once, for the room.
+
+The **progress**, per Cube: the budget, how many rooms are confirmed,
+each room with its state,
+**Abort**, which asks first and says what stays,
+and once it is over **Retry** per room, above it what its plan sends
+(under each device where they differ, folded past four lines),
+and **Undo**, each with its cost.
+Neither shows where the server plans nothing to send.
+Undo is asked for every ended run of **Send**:
+a room not sent after an aborted **Retry** may have got the first send.
+A plan that cannot be made says why, with **Ask again**.
+A room not confirmed is never said to have failed or to have been sent.
+Closed, the run goes on;
+the Copy tab opens it again (**Show progress**, then **Result**)
+while the server holds it.
+A run that ends out of sight with rooms in trouble
+says so on the page's message line, naming the Cube.
+
+The **lock**: while a Cube's run or restore goes,
+the configuration's Sends of its rooms
+(**Make them match** and **Review…** among them)
+are dimmed (`aria-disabled`);
+pressing one says which Cube is being sent to, that temperature and mode stay free,
+and offers **Show progress**.
+A settings run leaves names free, a restore does not.
+A thermostat's key lock and the repair **Re-send the configuration**
+are held the same way.
+A virtual thermostat's temperature method and radio address stay free;
+its other settings and the other repairs are not marked:
+the server refuses them.

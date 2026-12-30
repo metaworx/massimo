@@ -945,6 +945,32 @@ func TestRegionsKnowNoOtherRegion(t *testing.T) {
 	}
 }
 
+// No part takes an id from Preact's useId, which starts again in each root
+// the page draws, so that a dialog could be named by another root's
+// element; shared/ownid.ts counts over the whole page.
+func TestPartsTakeNoIDFromPreact(t *testing.T) {
+	t.Parallel()
+	err := fs.WalkDir(os.DirFS("ui/src"), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !(strings.HasSuffix(name, ".ts") || strings.HasSuffix(name, ".tsx")) {
+			return err
+		}
+		b, err := os.ReadFile(path.Join("ui/src", name))
+		if err != nil {
+			return err
+		}
+		if preactUseID.Match(b) {
+			t.Errorf("ui/src/%s imports useId of Preact: take useOwnId of shared/ownid.ts", name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// preactUseID finds an import of useId from Preact's hooks.
+var preactUseID = regexp.MustCompile(`import \{[^}]*\buseId\b[^}]*\} from "preact/hooks"`)
+
 // partsImportOnly holds the TypeScript files under dir, a directory of
 // ui/src/, to their imports: from dir itself, from the directories of
 // ui/src/ named in also, from Preact and its signals, and from the API's

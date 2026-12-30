@@ -1,4 +1,4 @@
-# AP HouseSettings v1.17: Programmes and settings of all rooms
+# AP HouseSettings v1.18: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -14,10 +14,10 @@ and send what was chosen in one run on the server per Cube.
 - the Cube being sent to: its settings locked; temperature and mode free
 - a Cube's restore is a run too: names, moves one by one, settings, states
 
-Blocks 1 to 4, the server part, and Block 8 are in main, for 0.21.
-Block 5 starts after Block 6a of AP HomePage; Block 10 is for 0.22.
+Blocks 1 to 5 and 8 are in main, for 0.21: the server part and Copy.
+Block 6 is next; Block 10 is for 0.22.
 Radio figures are estimates; nothing has been tried on a real device.
-No decision is open; Blocks 5 to 7, 9 and 10 wait for the owner's go.
+No decision is open; Blocks 7, 9 and 10 wait for the owner's go.
 
 ### Blocks
 
@@ -110,6 +110,30 @@ and the server filters what a user may see.
 - The LAN proxy asks for the lock without holding it: a client's line
   passed on at the very moment a run registers goes before the run's first
   command, which then judges by what the device shows.
+
+### Chosen while building Block 5 (the builder's, for the owner to see)
+
+- Days with the same old and the same new week stand as one line ("Mon–Fr"),
+  and the present and the new week each on a line of its own.
+- **Send** and **Cancel** stay in view over a long review.
+- The Copy tab opens the progress, later the result, again
+  while the server holds the run; closing the dialog loses nothing.
+- **Undo** is asked for every ended run: a room "not sent" after an aborted
+  Retry may have got the first send. Where nothing can have arrived
+  the server plans nothing, and no button shows.
+- A thermostat's key lock and **Re-send the configuration** are held as well
+  while the Cube is being sent to.
+- Wall thermostats take the boost settings of a Copy, as the server allows;
+  a room is left out only where nothing chosen applies to it.
+- A value chosen alike for every thermostat of a room is written once,
+  for the room.
+- What is chosen and not sent belongs to the login name:
+  another user in the same tab, or a sign-out, forgets it.
+- A chosen device that has left its room is named, left out,
+  and can be removed from the choices alone.
+- The selection, the head, the budget strip and the foot are built;
+  the first page to show them, and their lasting tests, come with Block 6.
+- The texts in French, Italian, Dutch and Polish are machine translations.
 
 ### Chosen while building Block 8 (the builder's, for the owner to see)
 
@@ -949,9 +973,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.17, Block 8 as built
+    chore(aps): HouseSettings v1.18, Block 5 as built
 
-    A Cube's restore is a stored run, on the page and through massimo restore; the choices made while building it are listed.
+    A room's Copy sends through a reviewed run on the server; the choices made while building it are listed.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -1000,3 +1024,5 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.17** (2026-12-28): Block 8 as built, before Blocks 5 to 7 by the owner's order:
   migration 0304, a progress view of its own in the backup card,
   and the choices made while building it.
+- **v1.18** (2026-12-30): Block 5 as built: the review, the progress,
+  the lock and the Copy tab, and the choices made while building it.

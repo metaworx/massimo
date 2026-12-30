@@ -83,6 +83,7 @@ import threading
 import time
 import urllib.error
 import urllib.parse
+import urllib.request
 import weakref
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -740,6 +741,52 @@ def answer_invented_cube(page, serial):
 
     safe_route(page, "**/api/v1/cubes/%s/rooms?devices=all" % serial, empty)
     safe_route(page, "**/api/v1/cubes/%s/devices?devices=real" % serial, empty)
+    safe_route(page, "**/api/v1/cubes/%s/config/run" % serial,
+               lambda route: route.fulfill(status=200, content_type="application/json", body='{"state":"none"}'))
+
+
+def control(method, path, body=None):
+    """Asks the set's fake Cube's control (conftest.CONTROL): /duty, /drop."""
+    from conftest import CONTROL, api_open  # conftest imports this file
+    req = urllib.request.Request(CONTROL.rstrip("/") + path, data=None if body is None else json.dumps(body).encode(), method=method)
+    with api_open(req) as resp:
+        assert resp.status == 204, f"the fake Cube's {method} {path}: {resp.status}"
+
+
+def budget_of(page, pct):
+    """The fake Cube reports pct of its radio budget used, and the server,
+    connected to it again, has read that."""
+    from conftest import cube_entry  # conftest imports this file
+    control("PUT", "/duty", {"duty": pct})
+    control("POST", "/drop")
+
+    def read(entry):
+        return (entry.get("connected") and (entry.get("budget") or {}).get("duty_cycle_pct") == pct
+                and (entry.get("link") or {}).get("state") == "connected")
+    held, last = settled(page, cube_entry, read, 30)
+    assert held, f"the server reads {pct} % used: {last}"
+
+
+def plan_of(*rooms):
+    """A plan of the settings run as POST …/config/plan answers it, stubbed:
+    the eco temperature of each room's first thermostat changed."""
+    def first(room):
+        return next(d["rf_address"] for d in room["devices"] if d["type"].endswith("thermostat") or d["type"].endswith("plus"))
+    return {"plan": "stubbed", "cost_pct": 4, "duty_cycle_pct": 3, "ceiling_pct": 70, "rooms_now": len(rooms), "backup": True, "equal": [],
+            "rooms": [{"room_id": r["id"], "wakeups": 1, "radiograms": 1, "cost_pct": 2, "warnings": [],
+                       "devices": [{"rf_address": first(r), "changes": [{"field": "eco_temp", "old": 17, "new": 16}]}]} for r in rooms]}
+
+
+def run_of(state, rooms, room_state):
+    """A run as GET …/config/run answers it, stubbed."""
+    return {"id": "stubbed", "kind": "send", "state": state, "by": "owner", "started": "2026-01-01T00:00:00Z", "ceiling_pct": 70,
+            "budget": {"duty_cycle_pct": 3, "free_memory_slots": 50, "updated_at": "2026-01-01T00:00:00Z"},
+            "rooms": [{"room_id": r["id"], "state": room_state, "devices": []} for r in rooms]}
+
+
+def stream_event(page, kind, data):
+    """An event of the open stream, as the server would send it."""
+    page.evaluate("([kind, data]) => state.events.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data)}))", [kind, data])
 
 
 def answered(page, held=(), seconds=5):

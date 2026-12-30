@@ -98,6 +98,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
 | the users, roles and providers | `admin/` | `#sys-users-body`, `#sys-roles-body`, `#sys-caps-body`, `#sys-providers-body` | `users.load` (My profile) |
 | the integrations | `integrations/` | `#sys-integrations-body` | — |
+| the house-wide settings: the review and the progress | `house/` | `#house-runs` | `house.runEvent`, `house.resynced` (app.js), `house.loaded` (header.js), `house.signInAsked` (login.js) |
 | the Cubes' backups: Cube backups, and Cube settings' Backup and restore | `backups/` | `#backups-cubes`, `#cube-backup-body` | `backups.cubeChanged`, `backups.restoreEvent`, `backups.resynced` (app.js) |
 | the log | `log/` | `#logview` | `log.mount`, `log.event`, `log.render`, `log.load`, `log.poll`, `log.prune`, `log.cubesPolled`, `log.cubeChanged`, `log.selects`, `log.choicesChanged`, `log.loadAlerts`, `log.sign`, `log.kinds` (app.js); `log.focusHead` (the sign-in's first owner's toast); `log.state`, `log.alerts`, `log.matches`, `log.ofChoices`, `log.rangeStart`, `log.upperFirst` (the UI tests) |
 | Software update | `software/` | `#sys-software-body` | `software.load` (header.js) |
@@ -657,6 +658,42 @@ and they are current.
 An event's read of a thing waits for the page's own request for it to end,
 and reads once (`burstReader` of `shared/burst.ts`).
 
+### The settings runs
+
+The Cubes' runs (`runs.ts`), what a run costs (`runcost.ts`),
+the selection (`runselection.ts`) and the lock (`runlock.tsx`)
+are shared parts, since the rooms' configuration and the repairs read them too;
+the review and the progress are the region `ui/src/house/`.
+
+The coming pages of all rooms share further pieces, which no page shows yet.
+The **selection** (`runselection.ts`) keeps what is chosen and not sent,
+per Cube, device and setting, in the tab's `sessionStorage`:
+choosing the device's value takes the choice away,
+what a run sends cannot be changed until it ends,
+what it did not send stays chosen,
+and a sign-out, or another user in the tab, forgets all.
+A choice for a device that has left its room is not sent:
+the foot and the review name it and offer to remove it.
+A room whose choice changed since a run offers no **Retry** for it.
+The **head** (`filterbar.tsx`) chooses all Cubes or one,
+no choice where `cubes_loaded` is `one`, and only what differs.
+The **budget strip** (`budget.tsx`) stays under the header and the page's row,
+a line per Cube shown, with a choice or with a run.
+The **foot** (`tray.tsx`) holds the runs,
+with **Abort**, **Undo…** and **Dismiss** for a result, in this browser,
+and the selection with its share of the budget,
+how many devices the filter hides, **Reset** and **Review…**.
+The share is planned again once a run of the Cube ends
+or a device's configuration changes; a failed plan offers **Ask again**.
+
+The page reads each Cube's run when it knows the Cube,
+again at its events `config_run` and `config_run_room`, of any Cube,
+and at a resync;
+every 10 s while it goes, or has a room still sent (30 reads at most),
+and no event can come
+(the stream closed, or `cubes_loaded` of `GET /healthz` being `one`
+and the run another Cube's).
+
 ### Signs, texts and buttons
 
 A state is a sign, a colour and a mark, so that it reads without its colour:
@@ -899,6 +936,11 @@ of the writes to it (`confirmItem`, `confirmFieldsText`, `confirmFieldName`);
 a value's age it takes from `received` of `rooms.js`, as the rooms do;
 `opensetup.ts` what an open server left to its first owner in words (`openSetupText`),
 for the first owner's toast and the log's `open_setup` line.
+
+An element's id made by a part (what `aria-labelledby` names)
+comes from `useOwnId` (`shared/ownid.ts`), never from Preact's `useId`,
+which starts again in each root:
+two regions' dialogs would have the same id, and one the other's name.
 
 ### The head row
 
@@ -1263,8 +1305,7 @@ the pairing's `cubeRooms` (`cubes/flow.ts`),
 the log's `logState.cubeRooms` and `fetchRooms` of `app.js`,
 which could be one store of them beside `state.data`;
 a room's write's outcome in words,
-built in three places (`House.tsx` `houseRequests`, `rooms.js` `resultText`,
-`configuration.ts` `sendCopy`);
+built in two places (`House.tsx` `houseRequests`, `rooms.js` `resultText`);
 a failed save's error with its unsaved form's item (its tooltip),
 which `actionRunner`'s `run` does not hand back:
 it says only whether the request was taken,
