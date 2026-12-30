@@ -899,7 +899,7 @@ massimo [-data <dir>] user <command> [options] [args]
 `massimo user` manages the users of the store from the box
 (docs/api-v1.md, "Authentication").
 The audit records what a `user` command did with the remote `cli`,
-and the log a change line of each, by the command line (docs/ui.md, "Log").
+and the log a change line of each, by the command line (docs/use/web-log.md, "Log").
 
 ### The first owner
 

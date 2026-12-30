@@ -10,7 +10,7 @@
  * as an entry of the shared problem list, with the label that names their
  * kinds, and the keys its settings form and its rooms' forms are kept
  * by (shared/forms.ts), whose unsaved changes the entry lists. Like all of ui/src/model/
- * (docs/ui.md, "How the page is built"), it knows the API's data and no
+ * (docs/ui-internals.md, "How the page is built"), it knows the API's data and no
  * region, holds no state and no part with
  * hooks of its own, and may put shared parts together into a small piece
  * of that data, as the sign is.

@@ -823,7 +823,7 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .section-head { flex-wrap: wrap; gap: 4px 8px; padding: 8px 10px 8px 12px; }
 .section-head h3 { flex: 1 1 11em; min-width: 0; margin: 0; font-size: 1.08rem; }
 .section-head .help-text { flex-basis: 100%; }
-/* The levels of the headers (AP UiCleanup, Block 8, D70-A; docs/ui.md
+/* The levels of the headers (AP UiCleanup, Block 8, D70-A; docs/ui-internals.md
    "Headers and their levels"): the page's title h2 (.page-bar), the card's
    h3 (.section-head h3, a tile's title: .tile-head), the group's h4
    (.group-title) and the caption (.caption), an h4, an h5 inside a group.

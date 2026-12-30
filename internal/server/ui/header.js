@@ -11,7 +11,7 @@
 // age, the server's sign, every Cube's problems, Refresh now), the Cube
 // choice and the certificate's line, built once and updated in place,
 // so that what is open in the header stays open and follows the data
-// (docs/ui.md, "Header").
+// (docs/use/web-basics.md, "Header").
 "use strict";
 
 // --- header -----------------------------------------------------------

@@ -2989,7 +2989,7 @@ def lacking_tooltip(page, where):
 
 # The headings the page shows now, in the order of the page, each with the
 # level its element has, the kind of title it is by the model of the
-# headers (AP UiCleanup, Block 8; docs/ui.md "Headers and their levels")
+# headers (AP UiCleanup, Block 8; docs/ui-internals.md "Headers and their levels")
 # and, for a caption, whether it stands inside a group (a box of groupBoxes),
 # and its look as the style gives it (font size, weight and the line above):
 # the product's name (h1, the header's), a page's title (h2: the page bar's,
