@@ -22,7 +22,6 @@ package server
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -124,7 +123,7 @@ type unitSourceStream struct {
 // unitDispatch holds the waiting commands and the sources' streams. The
 // zero value is ready.
 type unitDispatch struct {
-	// order is held where a command is made or many are ended, so that the
+	// order is held where a command is made, claimed or ended, so that the
 	// cap on a unit's open commands counts them all, and a unit or an
 	// integration that goes leaves none behind.
 	order sync.Mutex
@@ -202,44 +201,37 @@ func (d *unitDispatch) take(id int64) *unitPending {
 	return p
 }
 
-// claim marks as written the unsent commands of st's integration, the
-// oldest first, and returns them; none where st is not the newest.
-func (d *unitDispatch) claim(st *unitSourceStream) []*unitPending {
+// claim marks as written the oldest unsent command of st's integration
+// whose time is not up at now, and returns it; nil where none is left or st
+// is not the newest. A command is claimed directly before its own write, so
+// that one behind a write that stalls is not taken for written, and one
+// that ended meanwhile is not there to claim.
+func (d *unitDispatch) claim(st *unitSourceStream, now time.Time) *unitPending {
+	d.order.Lock() // not while commands are being ended
+	defer d.order.Unlock()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if l := d.streams[st.integration]; len(l) == 0 || l[len(l)-1] != st {
 		return nil
 	}
-	var out []*unitPending
+	var next *unitPending
 	for _, p := range d.pending {
-		if p.integration == st.integration && p.sent == unitNotSent {
-			p.sent = unitSentOut
-			out = append(out, p)
+		if p.integration == st.integration && p.sent == unitNotSent && now.Before(p.deadline) && (next == nil || p.id < next.id) {
+			next = p
 		}
 	}
-	slices.SortFunc(out, func(a, b *unitPending) int { return cmp.Compare(a.id, b.id) })
-	return out
+	if next != nil {
+		next.sent = unitSentOut
+	}
+	return next
 }
 
-// unclaim sets how far claimed commands got, and wakes the source's newest
-// stream for those still unsent.
-func (d *unitDispatch) unclaim(integration int64, list []*unitPending, sent int) {
+// writeFailed keeps that the write of a claimed command failed: it is never
+// written again.
+func (d *unitDispatch) writeFailed(p *unitPending) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, p := range list {
-		p.sent = sent
-	}
-	if sent == unitNotSent && len(list) > 0 {
-		d.wakeNewest(integration)
-	}
-}
-
-// hold marks a claimed command unsent without waking a stream for it: its
-// time is up.
-func (d *unitDispatch) hold(p *unitPending) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	p.sent = unitNotSent
+	p.sent = unitSendFailed
 }
 
 // sentTo is how far the command got.
@@ -260,23 +252,21 @@ func (d *unitDispatch) close() {
 	d.pending = nil
 }
 
-// writeUnitCommands writes to st what waits for its source, each once;
-// false ends the stream, a write having failed.
+// writeUnitCommands writes to st what waits for its source, each once, one
+// after the other; false ends the stream, a write having failed.
 func (s *Server) writeUnitCommands(ctx context.Context, w http.ResponseWriter, st *unitSourceStream) bool {
-	list := s.unitCmds.claim(st)
 	rc := http.NewResponseController(w)
-	for i, p := range list {
+	for {
 		if ctx.Err() != nil {
-			s.unitCmds.unclaim(st.integration, list[i:], unitNotSent)
 			return false
 		}
-		ev := p.event
-		left := p.deadline.Sub(s.clock().Now())
-		if left <= 0 { // its timer is due
-			s.unitCmds.hold(p)
-			continue
+		now := s.clock().Now()
+		p := s.unitCmds.claim(st, now)
+		if p == nil {
+			return true
 		}
-		ev.ExpiresIn = int(math.Ceil(left.Seconds()))
+		ev := p.event
+		ev.ExpiresIn = int(math.Ceil(p.deadline.Sub(now).Seconds()))
 		raw, err := json.Marshal(ev)
 		if err == nil {
 			// No id: the event is no change of the ring, and a resume is
@@ -288,12 +278,10 @@ func (s *Server) writeUnitCommands(ctx context.Context, w http.ResponseWriter, s
 		}
 		if err != nil {
 			s.log.Warn("units stream ended: a command not written", "command", ev.Command, "error", err)
-			s.unitCmds.unclaim(st.integration, []*unitPending{p}, unitSendFailed)
-			s.unitCmds.unclaim(st.integration, list[i+1:], unitNotSent)
+			s.unitCmds.writeFailed(p)
 			return false
 		}
 	}
-	return true
 }
 
 // ownSourceKey reports whether p is an integration's own key, acting for

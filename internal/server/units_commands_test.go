@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -283,33 +284,117 @@ func TestUnitCommandDelivery(t *testing.T) {
 	one.HasNot(t, at, "a command beside the newest stream", isCommandEvent)
 }
 
-// The newest stream of a source alone takes its commands, in their order;
-// the next newest takes over, and what was taken is not taken again.
+// The newest stream of a source alone takes its commands, one at a time in
+// their order; the next newest takes over, and what was taken is not taken
+// again, nor is one whose time is up.
 func TestUnitDispatchClaim(t *testing.T) {
 	t.Parallel()
 	var d unitDispatch
-	clock := kitClock{testkit.NewClock(time.Now())}
+	now := time.Now()
+	clock := kitClock{testkit.NewClock(now)}
 	old, newest := d.join(1), d.join(1)
 	for _, id := range []int64{2, 1, 3} {
-		d.add(&unitPending{id: id, integration: 1}, clock, func(int64) {})
+		d.add(&unitPending{id: id, integration: 1, deadline: now.Add(unitCommandTimeout)}, clock, func(int64) {})
 	}
-	d.add(&unitPending{id: 4, integration: 2}, clock, func(int64) {})
-	if got := d.claim(old); got != nil {
+	d.add(&unitPending{id: 4, integration: 2, deadline: now.Add(unitCommandTimeout)}, clock, func(int64) {})
+	if got := d.claim(old, now); got != nil {
 		t.Fatalf("the older stream takes %v", got)
 	}
-	got := d.claim(newest)
-	if len(got) != 3 || got[0].id != 1 || got[1].id != 2 || got[2].id != 3 || d.claim(newest) != nil {
-		t.Fatalf("the newest takes %v", got)
+	taken := func(st *unitSourceStream, at time.Time) (id int64) {
+		if p := d.claim(st, at); p != nil {
+			return p.id
+		}
+		return 0
 	}
-	d.unclaim(1, got[2:], unitNotSent)
+	if one, two := taken(newest, now), taken(newest, now); one != 1 || two != 2 {
+		t.Fatalf("the newest takes %d and %d", one, two)
+	}
 	d.leave(newest)
-	if rest := d.claim(old); len(rest) != 1 || rest[0].id != 3 {
-		t.Errorf("the next takes %v", rest)
+	if id := taken(old, now.Add(unitCommandTimeout)); id != 0 {
+		t.Errorf("taken after its time: %d", id)
+	}
+	if one, two := taken(old, now), taken(old, now); one != 3 || two != 0 {
+		t.Errorf("the next takes %d and %d", one, two)
 	}
 	d.take(1)
 	d.close()
 	if clock.Pending() != 0 {
 		t.Errorf("%d timers after the close", clock.Pending())
+	}
+}
+
+// stalledWriter keeps what is written to it, each write once the gate lets
+// it through.
+type stalledWriter struct {
+	gate   *testkit.Gate
+	answer *httptest.ResponseRecorder
+}
+
+func (w stalledWriter) Header() http.Header  { return w.answer.Header() }
+func (w stalledWriter) WriteHeader(code int) { w.answer.WriteHeader(code) }
+func (w stalledWriter) Flush()               {}
+func (w stalledWriter) Write(b []byte) (int, error) {
+	w.gate.Pass()
+	return w.answer.Write(b)
+}
+
+// stall has a stream of the source write what waits and stall in the first
+// write; written lets it go and gives all it wrote.
+func (c cmdRig) stall(t *testing.T) (written func() string) {
+	t.Helper()
+	gate := &testkit.Gate{}
+	release := gate.Hold()
+	w := stalledWriter{gate: gate, answer: httptest.NewRecorder()}
+	st := c.r.s.unitCmds.join(c.i.ID)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.r.s.writeUnitCommands(context.Background(), w, st)
+	}()
+	testkit.Cleanup(t, release)
+	gate.Held(t, "the first command's write")
+	return func() string {
+		release()
+		<-done
+		return w.answer.Body.String()
+	}
+}
+
+// A command behind a write that stalls is not taken for written: the next
+// stream of the source is written it, and without one it ends as lost.
+func TestUnitCommandBehindAStalledWrite(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	first, second := c.setUnit(t, "eco", "true"), c.setUnit(t, "eco", "false")
+	written := c.stall(t)
+	c.clock.Add(unitCommandTimeout)
+	c.ended(t, first, store.StateFailed, "unit_timeout")
+	c.ended(t, second, store.StateDropped, "unit_lost")
+	if text := written(); !strings.Contains(text, first) || strings.Contains(text, second) {
+		t.Errorf("written: %s", text)
+	}
+
+	first, second = c.setUnit(t, "eco", "true"), c.setUnit(t, "eco", "false")
+	written = c.stall(t)
+	next := openUnits(t, c.r, "", c.key, nil)
+	if got, _ := commandEvent(t, next, 0); got["command"] != second {
+		t.Errorf("the next stream is written %v", got)
+	}
+	if text := written(); strings.Contains(text, second) {
+		t.Errorf("written twice: %s", text)
+	}
+}
+
+// A command ended while a write before it stalls is not written.
+func TestUnitCommandCancelledBehindAStalledWrite(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	first, second := c.setUnit(t, "eco", "true"), c.setUnit(t, "eco", "false")
+	written := c.stall(t)
+	deleteUnit(t, c.r, unitPath, c.key)
+	c.ended(t, second, store.StateDropped, "unit_deleted")
+	if text := written(); !strings.Contains(text, first) || strings.Contains(text, second) {
+		t.Errorf("written: %s", text)
 	}
 }
 
@@ -327,7 +412,7 @@ func TestUnitCommandWriteFails(t *testing.T) {
 	if c.r.s.writeUnitCommands(context.Background(), brokenWriter{}, st) {
 		t.Fatal("the stream goes on")
 	}
-	if again := c.r.s.unitCmds.claim(st); again != nil {
+	if again := c.r.s.unitCmds.claim(st, c.clock.Now()); again != nil {
 		t.Errorf("taken again: %v", again)
 	}
 	c.clock.Add(unitCommandTimeout)
