@@ -9,13 +9,13 @@
 <link rel="stylesheet" href="/site.css">
 <script src="/docs.js" defer></script>
 </head>
-<body class="doc">
+<body class="{{CLASS}}">
 <a class="skip" href="#content">Skip to content</a>
 <header class="doc-header">
 <a class="home" href="/">Massimo</a>
 <nav aria-label="Site">
 {{NAV}}
-<a class="to-documents" href="#documents">All documents</a>
+<a class="to-documents" href="{{DOCUMENTS}}">All documents</a>
 </nav>
 <label class="channel">Channel
 <select id="channel" data-channel="{{CHANNEL}}" data-page="{{PAGE}}">

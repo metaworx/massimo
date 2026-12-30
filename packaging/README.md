@@ -892,7 +892,8 @@ It holds:
   Each page has a header, a sidebar of the documents by the list's groups
   (one group for a list without them), the current page marked, and, from
   its headings, "on this page"; both are `details` elements and need no
-  script, and in a narrow window the sidebar follows the text.
+  script, and in a narrow window the sidebar follows the text; the landing
+  page, which lists the documents itself, has no sidebar there.
   Each channel's `docs/<channel>/index.html` is its landing page:
   the home of that build's own `site/index.html`, with its title and
   description, the install routes as that build has them and the suites

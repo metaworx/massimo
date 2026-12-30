@@ -180,7 +180,8 @@ func TestSitePages(t *testing.T) {
 		"<title>The home's title</title>", `<meta name="description" content="The home's description.">`,
 		"Suites: devel\nSigned-By: /usr/share/keyrings/massimo-rolling-archive-keyring.gpg",
 		`href="`+blob+`LICENSE"`, `href="`+blob+`README.md#what"`, `href="#settings"`,
-		`<h2 id="features">Features</h2>`, `<a href="#features">Features</a>`,
+		`<h2 id="features">Features</h2>`, `<body class="doc landing">`, `href="#documentation">All documents`,
+		"</ul>\n</details>\n</nav>\n<h2 id=\"features\">", `<a href="#features">Features</a>`,
 		`<h2 id="documentation">Documentation</h2>`, `<h3 id="run">Run</h3>`,
 		`<li><a href="docs/debian.html">Debian</a></li>`, `<p>Footer.</p>`)
 	lacks("docs/devel/index.html", "{{")

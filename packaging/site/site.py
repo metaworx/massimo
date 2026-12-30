@@ -306,8 +306,8 @@ def on_this_page(body):
 
 
 def after_title(body, block):
-    """body with block behind its first heading of the first level, or,
-    on the landing page, behind the first paragraph after it."""
+    """body with block behind its first heading of the first level and the
+    paragraph right after it."""
     m = re.search(r'</h1>\s*(<p>.*?</p>\s*)?', body, re.S)
     if m is None:
         return block + body
@@ -409,7 +409,7 @@ def docs(a):
     if a.channel == 'main':
         ahead = ' What is merged into main and not yet released, so ahead of every channel.'
 
-    def write(rel_html, source_md, head, body, footer=''):
+    def write(rel_html, source_md, head, body, footer='', landing=False):
         depth = rel_html.count('/')
         up = '../' * depth
         here = source_md if source_md.endswith('.md') and source_md != LIST else ''
@@ -420,6 +420,10 @@ def docs(a):
         nav.append(('GitHub', 'https://github.com/%s' % a.repo))
         values = {
             'HEAD': head,
+            # The landing page lists the documents itself: in a narrow window
+            # its sidebar is left out (site.css).
+            'CLASS': 'doc landing' if landing else 'doc',
+            'DOCUMENTS': '#documentation' if landing else '#documents',
             'NAV': '\n'.join('<a href="%s">%s</a>' % (html.escape(link), label) for label, link in nav),
             'SIDEBAR': sidebar(groups, titles, here, depth, blob) if groups else '',
             'CHANNEL': html.escape(a.channel),
@@ -432,7 +436,11 @@ def docs(a):
         if here:
             body = anchors_to_home(body, ids, up + 'index.html')
         toc = on_this_page(body)
-        body = after_title(body, toc)
+        if landing:
+            # Behind the opening paragraphs and the picture, not between them.
+            body = re.sub(r'(?=<h2\b)', lambda _: toc, body, count=1)
+        else:
+            body = after_title(body, toc)
         page = fill(template, values).replace('{{FOOTER}}', footer).replace('{{BODY}}', body)
         target = os.path.join(base, rel_html)
         os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -478,7 +486,7 @@ def docs(a):
         body = with_ids(into_channel(body, a.repo, a.commit, pages))
         footer = into_channel(home['footer'].strip(), a.repo, a.commit, pages)
         write('index.html', 'packaging/site/index.html', head, body,
-              footer='<footer>\n' + footer + '\n</footer>\n')
+              footer='<footer>\n' + footer + '\n</footer>\n', landing=True)
 
     for d in ('docs/images', 'docs/screenshots'):
         if os.path.isdir(os.path.join(a.tree, d)):
