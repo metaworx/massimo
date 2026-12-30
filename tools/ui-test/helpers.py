@@ -1505,13 +1505,14 @@ def held_stream(page):
 # The one place where a test reads or writes the rooms and the devices of
 # the Cube chosen: once the page's scripts are in, state.rooms and
 # state.unlisted are that Cube's (state.serial), and state.roomsOf its
-# serial. The page itself keeps them per Cube (app.js roomsOfCube).
+# serial once its rooms are read, null before. The page itself keeps them
+# per Cube (app.js roomsOfCube).
 STATE_ACCESS = """document.addEventListener("DOMContentLoaded", () => {
   if (typeof state === "undefined" || typeof roomsOfCube !== "function") return;
   Object.defineProperties(state, {
     rooms: { configurable: true, get: () => roomsOfCube(state.serial), set: (v) => { cubeData(state.serial).rooms = v; } },
     unlisted: { configurable: true, get: () => unlistedOfCube(state.serial), set: (v) => { cubeData(state.serial).unlisted = v; } },
-    roomsOf: { configurable: true, get: () => state.serial },
+    roomsOf: { configurable: true, get: () => (cubeLoaded(state.serial) ? state.serial : null) },
   });
 });"""
 
