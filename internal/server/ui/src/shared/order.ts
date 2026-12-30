@@ -29,6 +29,13 @@ export function orderedCubes(): Cube[] {
   return [...state.cubes].sort((a, b) => place(a) - place(b));
 }
 
+/** inOrder are serials in the order of the cards; one of no Cube served comes last. */
+export function inOrder(serials: string[]): string[] {
+  const order = orderedCubes().map((c) => c.serial);
+  const place = (s: string) => (order.includes(s) ? order.indexOf(s) : order.length);
+  return [...serials].sort((a, b) => place(a) - place(b));
+}
+
 /**
  * moveCube moves the Cube's card one place up (by -1) or down (1) among
  * the cards shown, and says where it is now (moved); nothing at an end.

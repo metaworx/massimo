@@ -36,6 +36,7 @@ and each of them where no value is the most common.
 A value is marked in words where it is **out of date**, **not reported**,
 **on its way**, **not confirmed** or **unknown**.
 
+The Cubes stand in the order of their cards on Home.
 **Cube** and **Only differences** narrow what is shown.
 The **Week programmes** card leads to that page.
 
@@ -76,6 +77,8 @@ Where only such a Cube would change, the choice says why it cannot.
 A Cube shown whose values are not read yet is named as left out too.
 A key lock chosen is not sent once the capability `lock` is gone;
 the foot says so and offers to remove the choice.
+It counts for nothing in the values once sent,
+and its entry offers **Reset to …** alone.
 
 With the keyboard, a badge opens with Enter or the down arrow;
 the arrow keys, Home and End move in its menu, Escape closes it.

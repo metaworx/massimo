@@ -4258,5 +4258,7 @@
   "roomsettings.setRooms.one": "Imposta {n} stanza su {value}",
   "roomsettings.setRooms.other": "Imposta {n} stanze su {value}",
   "house.lockNotSent.one": "Il blocco tasti di {n} dispositivo non viene inviato: non puoi più cambiarlo.",
-  "house.lockNotSent.other": "Il blocco tasti di {n} dispositivi non viene inviato: non puoi più cambiarlo."
+  "house.lockNotSent.other": "Il blocco tasti di {n} dispositivi non viene inviato: non puoi più cambiarlo.",
+  "roomsettings.aboveMax": "{value} supera il massimo {other} di {device}",
+  "roomsettings.belowMin": "{value} è sotto il minimo {other} di {device}"
 }

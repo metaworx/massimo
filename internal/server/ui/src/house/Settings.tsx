@@ -18,12 +18,12 @@ import { useLook } from "../shared/look";
 import { Icon } from "../shared/icon";
 import { page } from "../shared/pages";
 import { useOwnId } from "../shared/ownid";
-import { type Choice, choices, gone, isSending } from "../shared/runselection";
+import { barred, type Choice, choices, gone, isSending } from "../shared/runselection";
 import { BudgetStrip } from "./budget";
 import { type Card, Entry, HeadBadge } from "./badges";
 import { cubesShown, FilterBar } from "./filterbar";
 import { overviewOf, Reader, SETTINGS_VIEW, VIEW } from "./overview";
-import { chosen, type Dev, differs, holds, idOf, inUse, listed, next, now, nowValues, roomsRead, sending, type Setting, SETTINGS, type SettingsRoom } from "./values";
+import { chosen, type Dev, differs, dropped, holds, idOf, inUse, listed, next, now, nowValues, roomsRead, sending, type Setting, SETTINGS, type SettingsRoom } from "./values";
 import { Tray } from "./tray";
 import { addressOf, folds, narrow, openCard, settingsFilter, useCubeAddress, valueFilters } from "./view";
 
@@ -51,7 +51,7 @@ function RoomLine({ card, room }: { card: Card; room: SettingsRoom }) {
   }
   const fold = s.id + "|" + room.key;
   // unfolded where their values differ, one of them is unknown or one is chosen, as long as nobody folded it
-  const open = folds.value[fold] ?? (listed(devs, s, next).length > 1 || listed(devs, s, now).length > 1 || devs.some((d) => chosen(d, s) || sending(d, s)));
+  const open = folds.value[fold] ?? (listed(devs, s, next).length > 1 || listed(devs, s, now).length > 1 || devs.some((d) => chosen(d, s) || dropped(d, s) || sending(d, s)));
   return (
     <li class={"sd-room" + (open ? " is-open" : "")} data-cube={room.serial} data-room={room.id}>
       <Entry card={card} e={{ kind: "room", id, name: room.name, devs }} />
@@ -87,11 +87,11 @@ function CubeBlock({ card, cube }: { card: Card; cube: CubeRead }) {
 /** choicesOf are the choices of a setting, of any Cube. */
 const choicesOf = (s: Setting): Choice[] => choices.value.filter((c) => s.fields.includes(c.field));
 
-/** Pill counts what is chosen of a setting, choices of devices that left their room aside: not sent yet, being sent, and hidden by the filter. */
+/** Pill counts what is chosen of a setting, choices of devices that left their room and those that cannot be sent aside: not sent yet, being sent, and hidden by the filter. */
 function Pill({ setting, shown }: { setting: Setting; shown: string[] }) {
   useLook();
   const left = [...new Set(choicesOf(setting).map((c) => c.serial))].flatMap(gone);
-  const all = choicesOf(setting).filter((c) => !left.includes(c));
+  const all = choicesOf(setting).filter((c) => !left.includes(c) && (isSending(c) || !barred(c)));
   if (!all.length) return null;
   const devices = (list: Choice[]) => new Set(list.map((c) => c.serial + " " + c.rf)).size;
   const going = all.filter(isSending);

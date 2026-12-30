@@ -4255,5 +4255,7 @@
   "roomsettings.setRooms.one": "Set {n} room to {value}",
   "roomsettings.setRooms.other": "Set {n} rooms to {value}",
   "house.lockNotSent.one": "The key lock of {n} device is not sent: you may no longer change it.",
-  "house.lockNotSent.other": "The key lock of {n} devices is not sent: you may no longer change it."
+  "house.lockNotSent.other": "The key lock of {n} devices is not sent: you may no longer change it.",
+  "roomsettings.aboveMax": "{value} is above the maximum {other} of {device}",
+  "roomsettings.belowMin": "{value} is below the minimum {other} of {device}"
 }

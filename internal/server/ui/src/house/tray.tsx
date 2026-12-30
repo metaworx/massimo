@@ -17,6 +17,7 @@ import type { ConfigRun } from "../api";
 import { useLook } from "../shared/look";
 import { can } from "../shared/me";
 import { StateLine } from "../shared/badge";
+import { inOrder, orderedCubes } from "../shared/order";
 import { useRef, useState } from "preact/hooks";
 import { replan, useSharedPlan } from "../shared/runcost";
 import { dismiss, dismissed } from "./dismissed";
@@ -99,7 +100,7 @@ function Draft({ hides, back }: { hides: (c: Choice) => boolean; back: () => voi
   useLook();
   const all = unsent();
   if (!all.length) return null;
-  const serials = [...new Set(all.map((c) => c.serial))];
+  const serials = inOrder([...new Set(all.map((c) => c.serial))]);
   const stale = serials.flatMap(gone);
   const noRight = all.filter((c) => barred(c) && !stale.includes(c));
   const waiting = all.filter((c) => !stale.includes(c) && !barred(c));
@@ -151,7 +152,7 @@ function Draft({ hides, back }: { hides: (c: Choice) => boolean; back: () => voi
 /** Tray is the foot, hides saying of a choice whether the page's filter hides it, back taking a focus left with nothing; nothing where there is nothing to say. */
 export function Tray({ narrow, hides, back }: { narrow: boolean; hides: (c: Choice) => boolean; back: () => void }) {
   useLook();
-  const jobs = state.cubes.flatMap((c) => {
+  const jobs = orderedCubes().flatMap((c) => {
     const run = runOf(c.serial);
     // a restore that is over is told where it was started (backups/)
     return run && (isLive(run) || (run.kind !== "restore" && run.id && !dismissed.value.includes(run.id))) ? [{ serial: c.serial, run }] : [];

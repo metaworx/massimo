@@ -4428,5 +4428,7 @@
   "house.lockNotSent.one": "Blokada {n} urządzenia nie zostanie wysłana: nie możesz jej już zmieniać.",
   "house.lockNotSent.few": "Blokada {n} urządzeń nie zostanie wysłana: nie możesz jej już zmieniać.",
   "house.lockNotSent.many": "Blokada {n} urządzeń nie zostanie wysłana: nie możesz jej już zmieniać.",
-  "house.lockNotSent.other": "Blokada {n} urządzenia nie zostanie wysłana: nie możesz jej już zmieniać."
+  "house.lockNotSent.other": "Blokada {n} urządzenia nie zostanie wysłana: nie możesz jej już zmieniać.",
+  "roomsettings.aboveMax": "{value} przekracza maksimum {other} urządzenia {device}",
+  "roomsettings.belowMin": "{value} jest poniżej minimum {other} urządzenia {device}"
 }

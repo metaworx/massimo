@@ -13,7 +13,7 @@
  */
 
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ruleOf } from "../shared/configrules";
 import { Icon } from "../shared/icon";
 import { MenuItem } from "../shared/menu";
@@ -21,7 +21,7 @@ import { lockOf } from "../shared/runs";
 import { useLook } from "../shared/look";
 import { MenuBox, type Opened } from "./menubox";
 import {
-  apply, chosen, crossing, type Dev, free, idOf, inUse, listed, marks, mayChoose, next, nextValues, now, rangeText, reset, same, sending,
+  apply, chosen, crossing, type Dev, dropped, free, idOf, inUse, listed, marks, mayChoose, next, nextValues, now, rangeText, reset, same, sending,
   type Setting, single, text, type Value,
 } from "./values";
 import { valueFilters } from "./view";
@@ -80,14 +80,19 @@ const joined = (parts: string[]) => parts.filter(Boolean).join(" · ") || undefi
 /** A choice from a menu: taken, the menu closed; refused, the reason said in it. */
 function useChoice(menu: Opened) {
   const [refused, setRefused] = useState("");
+  const said = useRef<HTMLParagraphElement>(null);
+  // at the menu's end, which a narrow window scrolls: brought into sight, once
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as the refusal's words change
+  useLayoutEffect(() => {
+    said.current?.scrollIntoView({ block: "nearest" });
+  }, [refused]);
   return {
     refused,
     take(why: string) {
       setRefused(why);
       if (!why) menu.done();
     },
-    // at the menu's end, which a narrow window scrolls: brought into sight
-    say: refused ? <p class="notice sd-refused" role="alert" ref={(el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" })}>{refused}</p> : null,
+    say: refused ? <p ref={said} class="notice sd-refused" role="alert">{refused}</p> : null,
   };
 }
 
@@ -201,8 +206,8 @@ function EntryContent({ card, e }: { card: Card; e: EntryOf }) {
   const said = [...new Set(e.devs.flatMap((d) => marks(d, s)))].map((x) => t("programmes.mark." + x));
   if (unknown && mixed) said.push(t("roomsettings.unknown"));
   // a choice whose right is gone, and one that a change from elsewhere put across the other bound
-  if (unsent.length && !mayChoose(s)) said.push(t("roomsettings.noLockRight"));
-  const across = crossing(unsent, s, (d) => next(d, s));
+  if (e.devs.some((d) => dropped(d, s))) said.push(t("roomsettings.noLockRight"));
+  const across = crossing(unsent, s, (d) => next(d, s), ["roomsettings.aboveMax", "roomsettings.belowMin"]);
   return (
     <>
       {m && m !== "none" && <span class={"sd-match sd-match-" + m} aria-hidden="true">{m === "full" && <Icon symbol="icon-check" cls="ni" />}</span>}
@@ -276,7 +281,7 @@ function Other({ menu, card, e, choose }: { menu: Opened; card: Card; e: EntryOf
   );
 }
 
-/** EntryMenu is what an entry offers. */
+/** EntryMenu is what an entry offers; without the right to choose, Reset alone. */
 function EntryMenu({ menu, card, e }: { menu: Opened; card: Card; e: EntryOf }) {
   useLook();
   const choice = useChoice(menu);
@@ -289,7 +294,7 @@ function EntryMenu({ menu, card, e }: { menu: Opened; card: Card; e: EntryOf }) 
     return choice.take(apply(taken, s, v, () => ownOf));
   };
   const heldFor = (devs: Dev[], v: Value) => holder(devs.filter((d) => !same(next(d, s), v)));
-  const picked = e.devs.filter((d) => chosen(d, s));
+  const picked = e.devs.filter((d) => chosen(d, s) || dropped(d, s));
   const like = one === undefined || s.perDevice ? [] : levels(card, e).flatMap(([key, devs]) => {
     const differs = (d: Dev) => !same(next(d, s), one);
     const change = pool(devs, differs).filter(differs);
@@ -302,30 +307,34 @@ function EntryMenu({ menu, card, e }: { menu: Opened; card: Card; e: EntryOf }) 
         <Item menu={menu} cls="sd-reset" label={t("roomsettings.resetTo", { value: listed(picked, s, now).join(", ") })} sub={t("roomsettings.resetSub")}
           held={holder(picked)} onClick={() => choice.take(reset(picked, s))} />
       )}
-      {!!like.length && (
+      {mayChoose(s) && (
         <>
-          <p class="menu-group">{t("roomsettings.likeThis")}</p>
-          {like.map((l) => (
-            <Item key={l.key} menu={menu} cls="sd-like" held={holder(l.change)}
-              label={t(l.key === "house.allCubes" && card.unread.length ? "roomsettings.cubesRead" : l.key)}
-              sub={joined([tn("roomsettings.devicesChange", l.change.length, { value: text(s, one) }), card.narrowed ? t("roomsettings.onlyShown") : "",
-                leftOut(l.devs, l.change, pool(l.devs, (d) => !same(next(d, s), one))), l.key === "roomsettings.thisRoom" || l.key === "roomsettings.thisCube" ? "" : unreadWords(card)])}
-              onClick={() => taking(l.devs, one as Value, false)} />
+          {!!like.length && (
+            <>
+              <p class="menu-group">{t("roomsettings.likeThis")}</p>
+              {like.map((l) => (
+                <Item key={l.key} menu={menu} cls="sd-like" held={holder(l.change)}
+                  label={t(l.key === "house.allCubes" && card.unread.length ? "roomsettings.cubesRead" : l.key)}
+                  sub={joined([tn("roomsettings.devicesChange", l.change.length, { value: text(s, one) }), card.narrowed ? t("roomsettings.onlyShown") : "",
+                    leftOut(l.devs, l.change, pool(l.devs, (d) => !same(next(d, s), one))), l.key === "roomsettings.thisRoom" || l.key === "roomsettings.thisCube" ? "" : unreadWords(card)])}
+                  onClick={() => taking(l.devs, one as Value, false)} />
+              ))}
+            </>
+          )}
+          <p class="menu-group">{t("roomsettings.inUse")}</p>
+          {inUse(card.devs, s).map((v) => (
+            <Item key={idOf(v)} menu={menu} cls="sd-use" label={text(s, v)} sub={words(card, v)} current={same(one, v)}
+              held={heldFor(e.devs, v)} onClick={() => (same(one, v) ? menu.done() : taking(e.devs, v, own))} />
           ))}
+          <Other menu={menu} card={card} e={e} choose={(v) => taking(e.devs, v, own)} />
         </>
       )}
-      <p class="menu-group">{t("roomsettings.inUse")}</p>
-      {inUse(card.devs, s).map((v) => (
-        <Item key={idOf(v)} menu={menu} cls="sd-use" label={text(s, v)} sub={words(card, v)} current={same(one, v)}
-          held={heldFor(e.devs, v)} onClick={() => (same(one, v) ? menu.done() : taking(e.devs, v, own))} />
-      ))}
-      <Other menu={menu} card={card} e={e} choose={(v) => taking(e.devs, v, own)} />
       {choice.say}
     </>
   );
 }
 
-/** Entry is a Cube's, a room's or a device's badge: a button that opens its menu, or, where nothing can be chosen there, what it says alone. */
+/** Entry is a Cube's, a room's or a device's badge: a button that opens its menu, or, where nothing can be chosen or taken back there, what it says alone. */
 export function Entry({ card, e }: { card: Card; e: EntryOf }) {
   useLook();
   const s = card.setting;
@@ -333,8 +342,8 @@ export function Entry({ card, e }: { card: Card; e: EntryOf }) {
   const pending = e.devs.some((d) => chosen(d, s) || sending(d, s));
   const cls = "sd-entry sd-" + e.kind + (pending ? " pending" : "") + (m ? " sd-m-" + m : "");
   const content: ComponentChildren = <EntryContent card={card} e={e} />;
-  // the offset is each device's own, the key lock needs lock
-  if (!mayChoose(s) || (s.perDevice && e.devs.length > 1)) return <span class={cls + " sd-plain"} data-key={e.id}>{content}</span>;
+  // the offset is each device's own; the key lock needs lock, a choice of it made before can still be taken back
+  if ((!mayChoose(s) && !e.devs.some((d) => dropped(d, s))) || (s.perDevice && e.devs.length > 1)) return <span class={cls + " sd-plain"} data-key={e.id}>{content}</span>;
   return (
     <MenuBox id={e.id} card={s.id} cls={cls} summary={content}>
       {(menu) => <EntryMenu menu={menu} card={card} e={e} />}

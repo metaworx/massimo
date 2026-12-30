@@ -29,9 +29,14 @@ export interface Opened {
   held: (serial: string) => void;
 }
 
-/** refocus puts the focus on the button of key, else on the card's fold, else on the page's heading. */
-export function refocus(key: string, card: string): void {
+/**
+ * refocus puts the focus on the button of key, else on the card's fold, else
+ * on the page's heading; lost, only where the focus is on the page's body by
+ * then: where the user put it elsewhere, it stays.
+ */
+export function refocus(key: string, card: string, lost = false): void {
   window.setTimeout(() => {
+    if (lost && document.activeElement && document.activeElement !== document.body) return;
     const at = (selector: string) => document.querySelector<HTMLElement>("#roomsettings " + selector);
     (at(`[data-key="${CSS.escape(key)}"] summary`) || at(`[data-card="${card}"] .section-fold`) || at("h2"))?.focus();
   });
@@ -74,7 +79,7 @@ export function MenuBox({ id, card, cls, summary, children }: {
   // gone with its menu open, or the lock's box gone with the focus in it: the focus is not left on the body
   // biome-ignore lint/correctness/useExhaustiveDependencies: at the unmount alone
   useLayoutEffect(() => () => {
-    if (opening.current) refocus(id, card);
+    if (opening.current) refocus(id, card, true);
   }, []);
   useLayoutEffect(() => {
     if (said.current && !lock.hint && (!document.activeElement || document.activeElement === document.body)) refocus(id, card);

@@ -16,7 +16,7 @@ import type { ConfigOverview, OverviewDevice } from "../api";
 import { fits, ruleOf } from "../shared/configrules";
 import { can } from "../shared/me";
 import { lockOf } from "../shared/runs";
-import { type Choice, choiceOf, choose, discard, isSending, takes } from "../shared/runselection";
+import { type Choice, barred, choiceOf, choose, discard, isSending, takes } from "../shared/runselection";
 import { fmtSetpoint } from "../shared/setpoint";
 import type { Mark } from "./weeks";
 import { valueText } from "./words";
@@ -112,13 +112,20 @@ export function now(d: Dev, s: Setting): Value | undefined {
   return valueOf(s.fields.map((f) => present(d, f)));
 }
 
-/** next is the value the device will have once what is chosen is sent. */
+/** dead says whether a choice will never be sent: no run has it, and the user may no longer send it. */
+const dead = (c: Choice) => !isSending(c) && barred(c);
+
+/** next is the value the device will have once what is chosen is sent; a choice that cannot be sent counts for nothing. */
 export function next(d: Dev, s: Setting): Value | undefined {
-  return valueOf(s.fields.map((f) => choiceFor(d, f)?.value ?? present(d, f)));
+  return valueOf(s.fields.map((f) => {
+    const c = choiceFor(d, f);
+    return c && !dead(c) ? c.value : present(d, f);
+  }));
 }
 
-/** chosen says whether a choice of the setting is not sent yet, sending whether a run has one. */
-export const chosen = (d: Dev, s: Setting) => s.fields.some((f) => !!choiceFor(d, f) && !isSending(choiceFor(d, f) as Choice));
+/** chosen says whether a choice of the setting is not sent yet, dropped whether one is there that cannot be sent, sending whether a run has one. */
+export const chosen = (d: Dev, s: Setting) => s.fields.some((f) => !!choiceFor(d, f) && !isSending(choiceFor(d, f) as Choice) && !barred(choiceFor(d, f) as Choice));
+export const dropped = (d: Dev, s: Setting) => s.fields.some((f) => !!choiceFor(d, f) && dead(choiceFor(d, f) as Choice));
 export const sending = (d: Dev, s: Setting) => s.fields.some((f) => !!choiceFor(d, f) && isSending(choiceFor(d, f) as Choice));
 
 /** marks are what the server says of the device's value, in words. */
@@ -211,8 +218,9 @@ export function rangeText(field: string): string {
 /**
  * crossing is why a minimum or maximum cannot be what target says: once
  * sent, the minimum of a device would be above its maximum. "" where none.
+ * words are the keys that say it: those of a refusal by default.
  */
-export function crossing(devs: Dev[], s: Setting, target: (d: Dev) => Value | undefined): string {
+export function crossing(devs: Dev[], s: Setting, target: (d: Dev) => Value | undefined, words = ["roomsettings.minAbove", "roomsettings.maxBelow"]): string {
   const min = s.id === "min_setpoint";
   if (!min && s.id !== "max_setpoint") return "";
   const other = SETTINGS.find((x) => x.id === (min ? "max_setpoint" : "min_setpoint")) as Setting;
@@ -220,7 +228,7 @@ export function crossing(devs: Dev[], s: Setting, target: (d: Dev) => Value | un
     const v = target(d) as number | undefined;
     const o = next(d, other) as number | undefined;
     if (v === undefined || o === undefined || (min ? v <= o : v >= o)) continue;
-    return t(min ? "roomsettings.minAbove" : "roomsettings.maxBelow", { value: fmtSetpoint(v), other: fmtSetpoint(o), device: d.name });
+    return t(words[min ? 0 : 1], { value: fmtSetpoint(v), other: fmtSetpoint(o), device: d.name });
   }
   return "";
 }

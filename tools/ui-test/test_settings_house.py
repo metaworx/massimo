@@ -842,7 +842,7 @@ def test_a_change_from_elsewhere_across_the_bound_is_said_at_the_entry(page, cas
     top["max"] = 18.0
     reread(page)
     assert box(page, key).locator(".sd-across").inner_text().strip() == page_text(
-        page, "roomsettings.minAbove", value=fmt(page, 20), other=fmt(page, 18), device=one["devices"][0]["name"])
+        page, "roomsettings.aboveMax", value=fmt(page, 20), other=fmt(page, 18), device=one["devices"][0]["name"])
 
 
 def test_the_review_says_a_value_in_the_pages_words(page, case):
@@ -915,8 +915,112 @@ def test_a_key_lock_chosen_is_not_sent_once_the_right_is_gone(page, case):
     assert said_n(page, "house.lockNotSent", 1) in page.locator(PAGE + " .house-tray").inner_text()
     assert page_text(page, "roomsettings.noLockRight") in entry_text(page, key_of("locked", one))
     assert page.locator(PAGE + " .house-review-open").count() == 0, "nothing to send"
+    assert the_card(page, "locked").locator(".sd-pill").count() == 0
+    assert box(page, head("locked", True)).count() == 0, "not counted once sent"
+    assert box(page, head("locked", False)).locator(".sd-old").count() == 0, "no change on the badge"
+    assert page_text(page, "roomsettings.notSent") not in entry_text(page, key_of("locked", one))
     del asked[:]
     unfold(page, "comfort_temp")
     with planning(page):
         other(menu(page, key_of("comfort_temp", one)), 19)
     assert "locked" not in json.dumps(asked), asked
+    unfold(page, "locked")
+    items = menu(page, key_of("locked", one))
+    assert items.locator("button").count() == 1, "Reset alone"
+    items.locator(".sd-reset").click()
+    assert not {c for c in chosen(page) if c[3] == "locked"}
+
+
+def timers_run(page):
+    """The timers the page set until now have run."""
+    page.evaluate("new Promise((r) => setTimeout(r))")
+
+
+def badge_menu_of_the_wall(page):
+    """A wall thermostat alone at 17 degrees, its value's badge open with the focus in the menu; the value, as a dict."""
+    now = {"wall": 17.0}
+    with_wall(page, rooms()[0], change=lambda by_rf: by_rf[WALL]["config"].update(comfort_temp=now["wall"]))
+    opened(page, "comfort_temp")
+    menu(page, head("comfort_temp", 17)).locator("button").first.focus()
+    return now
+
+
+ECO = PAGE + " [data-card='eco_temp'] .section-fold"
+
+
+def test_another_cards_head_pressed_keeps_the_focus(page, case):
+    """The card with the open menu folds as the other one opens."""
+    opened(page, "comfort_temp")
+    menu(page, key_of("comfort_temp", rooms()[0])).locator("button").first.focus()
+    page.locator(ECO).press("Enter")  # the menu lies over it, so that a pointer cannot reach it
+    the_card(page, "comfort_temp").locator(".sd-body").wait_for(state="detached")
+    timers_run(page)
+    assert focus_awaited(page, ECO)
+
+
+def test_the_cube_chosen_in_the_filter_keeps_the_focus(page, case, two_cubes):
+    one = rooms()[0]
+    opened(page, "comfort_temp")
+    menu(page, key_of("comfort_temp", one))
+    cubes = page.locator(PAGE + " select[name=cube]")
+    cubes.focus()
+    cubes.select_option(SECOND)
+    box(page, key_of("comfort_temp", one)).wait_for(state="detached")
+    timers_run(page)
+    assert focus_awaited(page, PAGE + " select[name=cube]")
+
+
+def test_a_badge_that_a_read_takes_away_leaves_the_focus_on_another_card(page, case):
+    now = badge_menu_of_the_wall(page)
+    page.locator(ECO).focus()
+    now["wall"] = 18.0
+    reread(page)
+    box(page, head("comfort_temp", 17)).wait_for(state="detached")
+    timers_run(page)
+    assert focus_awaited(page, ECO)
+
+
+@pytest.mark.cases("390-en", "390-de")
+def test_a_refusal_is_scrolled_into_sight_once(page, case):
+    one = rooms()[0]
+    now = {"comfort": one["devices"][0]["config"]["comfort_temp"]}
+    with_wall(page, one, walls=(), change=lambda by_rf: by_rf[rt(one)]["config"].update(comfort_temp=now["comfort"]))
+    opened(page, "comfort_temp")
+    items = menu(page, key_of("comfort_temp", one))
+    other(items, "")
+    items.locator(".sd-refused").wait_for()
+    place = "(e) => [e.scrollTop, window.scrollY]"
+    away = items.evaluate("(e) => { e.scrollTop = 0; window.scrollTo(0, 0); return [e.scrollTop, window.scrollY]; }")
+    now["comfort"] = 18.0
+    reread(page)
+    assert fmt(page, 18) in entry_text(page, key_of("comfort_temp", one))
+    assert items.evaluate(place) == away
+
+
+def test_the_cubes_stand_in_the_users_order(page, case, two_cubes):
+    """The page's blocks, filter, budget and foot, and Week programmes."""
+    one = rooms()[0]
+    order = [SECOND, SERIAL]
+    page.evaluate("(o) => setSetting('order', o)", order)
+    plans(page, one)
+    opened(page, "comfort_temp")
+    box(page, key_of("comfort_temp", one, SECOND)).wait_for()
+    blocks = lambda at: page.evaluate("(q) => [...document.querySelectorAll(q)].map((e) => e.dataset.cube)", at)
+    options = lambda at: page.locator(at + " select[name=cube] option").evaluate_all("(all) => all.map((o) => o.value)")
+    names = page.evaluate("(o) => o.map(cubeName)", order)
+    assert blocks(PAGE + " .sd-cube-block") == order
+    assert options(PAGE) == ["", *order]
+    assert page.locator(PAGE + " .budget-name").all_inner_texts() == names
+    for serial in (SERIAL, SECOND):
+        other(menu(page, key_of("comfort_temp", one, serial)), 19)
+    costs = page.locator(PAGE + " .house-draft")
+    wait_until(page, f"document.querySelector('{PAGE} .house-draft').textContent.includes('{names[0]}')", 10)
+    said = costs.inner_text()
+    assert 0 <= said.find(names[0]) < said.find(names[1]), said
+    for serial in (SERIAL, SECOND):
+        running(page, serial)
+    assert blocks(PAGE + " .house-job") == order
+    page.evaluate("MassimoParts.pages.showView('programmes')")
+    page.locator("#programmes .week-cube").nth(1).wait_for()
+    assert blocks("#programmes .week-cube") == order
+    assert options("#programmes") == ["", *order]
