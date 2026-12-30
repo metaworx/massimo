@@ -6807,8 +6807,8 @@ goes to the next stream that connects, the oldest first,
 while its time lasts.
 
 **The confirmation** is `POST /api/v1/units/{id}/commands/{cmd}`
-with `{"ok": true}`, or `{"ok": false, "error": "…"}`
-(`error` optional, and only with `false`),
+with `{"ok": true}`, or `{"ok": false, "error": "…"}` (`error` optional,
+and only with `false`),
 and answers `200` `{"id": "<uuid>", "state": "…"}`, the state the command has.
 The own key of the integration that provides the unit alone sends it:
 every other caller, a call for one of its users among them,
