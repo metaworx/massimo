@@ -17,6 +17,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConfigOverview, ConfigPlan, OverviewDevice } from "../api";
 import { Notice, StateLine } from "../shared/badge";
+import { useLook } from "../shared/look";
 import { cubePath } from "../shared/path";
 import { busyProps } from "../shared/question";
 import { session, stillSession } from "../shared/session";
@@ -101,6 +102,7 @@ export function leftWords(of: Choice[]): string {
 
 /** CubePart is the review of one Cube. */
 function CubePart({ serial, r, chosen, left }: { serial: string; r: Read | undefined; chosen?: Set<string>; left: Choice[] }) {
+  useLook();
   const name = cubeName(serial);
   const locked = lockOf(serial);
   const body = () => {
@@ -173,6 +175,7 @@ function CubePart({ serial, r, chosen, left }: { serial: string; r: Read | undef
 
 /** Review is the dialog's content for v. */
 export function Review({ v }: { v: Extract<View, { kind: "review" }> }) {
+  useLook();
   const [read, setRead] = useState<Record<string, Read | undefined>>({});
   const [busy, setBusy] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);

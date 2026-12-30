@@ -14,6 +14,7 @@
  */
 
 import type { ConfigRun } from "../api";
+import { useLook } from "../shared/look";
 import { can } from "../shared/me";
 import { StateLine } from "../shared/badge";
 import { useRef, useState } from "preact/hooks";
@@ -47,6 +48,7 @@ function badEnd(run: ConfigRun): string {
  * in its dialog.
  */
 function RunLine({ serial, run, short, back }: { serial: string; run: ConfigRun; short: boolean; back: () => void }) {
+  useLook();
   const live = isLive(run);
   const name = cubeName(serial);
   const manage = can("configure") && run.kind !== "restore";
@@ -79,6 +81,7 @@ function RunLine({ serial, run, short, back }: { serial: string; run: ConfigRun;
 
 /** Cost is a Cube's share of the radio budget for what is chosen. */
 function Cost({ serial }: { serial: string }) {
+  useLook();
   const { plan, error } = useSharedPlan(serial, requestOf(serial));
   if (error) {
     return (
@@ -93,6 +96,7 @@ function Cost({ serial }: { serial: string }) {
 
 /** Draft is what is chosen and not sent yet, hides saying of a choice whether the page's filter hides it. */
 function Draft({ hides, back }: { hides: (c: Choice) => boolean; back: () => void }) {
+  useLook();
   const all = unsent();
   if (!all.length) return null;
   const serials = [...new Set(all.map((c) => c.serial))];
@@ -136,6 +140,7 @@ function Draft({ hides, back }: { hides: (c: Choice) => boolean; back: () => voi
 
 /** Tray is the foot, hides saying of a choice whether the page's filter hides it, back taking a focus left with nothing; nothing where there is nothing to say. */
 export function Tray({ narrow, hides, back }: { narrow: boolean; hides: (c: Choice) => boolean; back: () => void }) {
+  useLook();
   const jobs = state.cubes.flatMap((c) => {
     const run = runOf(c.serial);
     // a restore that is over is told where it was started (backups/)
