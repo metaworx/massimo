@@ -221,14 +221,25 @@ function loadCustomSchemes() {
 }
 
 // storeCustomSchemes keeps the page's schemes (themeState.custom) in the
-// browser and sends them to the server shortly, when they follow the
-// user. The schemes the browser kept until then are the ones that hold
-// where the page knows none (login.js noteHeld), and a push that meets a
-// 401 goes back to them (takeBack).
-function storeCustomSchemes() {
+// browser and marks the one of name, added, changed or removed, to be
+// sent to the server shortly, when they follow the user. The schemes the
+// browser kept until then are the ones that hold where the page knows
+// none (login.js noteHeld), and a push that meets a 401 goes back to them
+// (takeBack).
+function storeCustomSchemes(name) {
   noteHeld("schemes"); // login.js: the browser's schemes before the change
   store("massimo.schemes", themeState.custom.length ? JSON.stringify(themeState.custom) : null);
-  schedulePreferences("schemes"); // login.js: the user's schemes follow the user
+  const entry = schemesDocument().schemes.find((s) => s.name === name) || null;
+  schedulePreferences("schemes", name, entry); // login.js: the user's schemes follow the user
+}
+
+// withScheme is a list of schemes with entry in the place of the one of
+// name, or added; without that one where entry is null.
+function withScheme(list, name, entry) {
+  if (!entry) return list.filter((c) => c.name !== name);
+  const scheme = { name, light: { ...entry.light }, dark: { ...entry.dark } };
+  const i = list.findIndex((c) => c.name === name);
+  return i >= 0 ? list.map((c, j) => (j === i ? scheme : c)) : [...list, scheme];
 }
 
 // forgetCustomSchemes drops the user's schemes from the browser, and
@@ -244,6 +255,18 @@ function forgetCustomSchemes() {
 // given, else of the page's (themeState.custom), their colours copied.
 function schemesDocument(list = themeState.custom) {
   return { format: "massimo-schemes/1", schemes: list.map((c) => ({ format: SCHEME_FORMAT, name: c.name, light: { ...c.light }, dark: { ...c.dark } })) };
+}
+
+// takeStoredSchemes takes the server's list of schemes, doc, as the one
+// that holds and as the page's (takeSchemes), with what is marked here over
+// it (login.js marked). It returns whether the page's list changed.
+function takeStoredSchemes(doc) {
+  const before = JSON.stringify(themeState.custom);
+  takeSchemes(doc);
+  prefsSync.held.schemes = schemesDocument(); // login.js
+  for (const [name, entry] of marked("schemes")) themeState.custom = withScheme(themeState.custom, name, entry);
+  store("massimo.schemes", themeState.custom.length ? JSON.stringify(themeState.custom) : null);
+  return JSON.stringify(themeState.custom) !== before;
 }
 
 // takeBackSchemes takes back the schemes a push sent, sent, that met a
@@ -292,7 +315,7 @@ function putCustomScheme(name, light, dark) {
   const entry = { name, light: Object.assign({}, light), dark: Object.assign({}, dark) };
   const i = themeState.custom.findIndex((c) => c.name === name);
   themeState.custom = i >= 0 ? themeState.custom.map((c, j) => (j === i ? entry : c)) : [...themeState.custom, entry];
-  storeCustomSchemes();
+  storeCustomSchemes(name);
   return CUSTOM_PREFIX + name;
 }
 

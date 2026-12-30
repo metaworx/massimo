@@ -1618,6 +1618,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/me/preferences", "any", s.getPreferences)
 	api("GET /api/v1/me/preferences/{key}", "any", s.getPreference)
 	api("PUT /api/v1/me/preferences/{key}", "preferences", s.putPreference)
+	api("PATCH /api/v1/me/preferences/{key}", "preferences", s.patchPreference)
 	api("DELETE /api/v1/me/preferences/{key}", "preferences", s.deletePreference)
 	api("GET /api/v1/push/vapid", "read", s.getVAPID)
 	api("GET /api/v1/me/push", "preferences", s.listPush)
