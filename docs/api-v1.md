@@ -8606,7 +8606,7 @@ of the same Cube, or of the server for the server's own:
 | `wall_reset`, a wall thermostat back on another mode | a `disagree` of the same `room` whose `outcome` is `agree`, which the room checks write only after a `disagree` warning, or a person's settle: a room put right within 10 minutes, or a line without a `room`, by the settle alone |
 
 Any other, such as `proxy_discarded`, `proxy_delete_refused`,
-`proxy_reset_refused`, `open_setup`
+`proxy_reset_refused`, `proxy_command_refused`, `open_setup`
 and `structure`, is settled by a person's settle, for everyone:
 its alert carries `"settle": true`,
 and `POST /api/v1/log/alerts/{id}/settle` (below) writes the `settled` line
@@ -8621,7 +8621,7 @@ has no agreement that settles it.
 An open alert that a person settles stays in the log past `log.keep_days`,
 until somebody settles it, except
 `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
-`proxy_reset_refused`, `command` and `unconfirmed`:
+`proxy_reset_refused`, `proxy_command_refused`, `command` and `unconfirmed`:
 whoever reaches the server or its proxy can cause any number of them,
 so that they leave the log by their age, settled or not.
 Within that time a failed sign-in stays open until someone who may settles it:
@@ -9061,6 +9061,9 @@ no window is open, or `why`: `waiting`, another one is under way;
 `cube`, the Cube connected is not the listener's;
 `offline`, the Cube is not connected;
 `dropped`, it was not sent when its turn came),
+`proxy_command_refused` at `warn` (a client's command, its letter in `line`,
+that addresses radio address 000000 as a device, `why`: `zero_address`:
+not sent to the Cube, without a reply and without a row of the commands),
 `proxy_pairing` (`seconds`,
 with `asked` where a client asked for more,
 or `joined`) and `proxy_warning` at `warn` (`what`: `pairing_not_started`,

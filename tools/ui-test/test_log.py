@@ -1840,15 +1840,18 @@ def test_log_counted_commands(page, case, reads):
 
 PROXY_LIMIT_SAYS = {
     "en": ["client 192.0.2.1 turned away: its address has too many connections",
-           "a radio command of 192.0.2.1 answered as discarded, not sent: too many radio commands a minute"],
+           "a radio command of 192.0.2.1 answered as discarded, not sent: too many radio commands a minute",
+           "a command of 192.0.2.1 refused, not sent: radio address 000000 is no device"],
     "de": ["Client 192.0.2.1 abgewiesen: zu viele Verbindungen von seiner Adresse",
-           "ein Funkbefehl von 192.0.2.1 als verworfen beantwortet, nicht gesendet: zu viele Funkbefehle pro Minute"],
+           "ein Funkbefehl von 192.0.2.1 als verworfen beantwortet, nicht gesendet: zu viele Funkbefehle pro Minute",
+           "ein Befehl von 192.0.2.1 abgelehnt, nicht gesendet: die Funkadresse 000000 ist kein Gerät"],
 }
 
 
 def test_log_proxy_limit_lines(page, case, reads):
     """A connection refused and a radio command discarded for the address's
-    limit say so (AP ProxyLimits, Block 2)."""
+    limit say so (AP ProxyLimits, Block 2), and so does a command to radio
+    address 000000 refused (AP AlertsStored, D16-B)."""
     show_view(page, "log")
     isolate_log(page, reads)
     wait_log_live(page)
@@ -1857,8 +1860,9 @@ def test_log_proxy_limit_lines(page, case, reads):
         { kind, source: "proxy", level: "warn", time: new Date().toISOString(), id, summary }) }));
       send("proxy_refused", 4721, { remote: "192.0.2.1", why: "connections" });
       send("proxy_discarded", 4722, { remote: "192.0.2.1", line: "s", why: "rate" });
+      send("proxy_command_refused", 4723, { remote: "192.0.2.1", line: "s", why: "zero_address" });
     }""")
-    for kind, says in zip(("proxy_refused", "proxy_discarded"), PROXY_LIMIT_SAYS[case.lang]):
+    for kind, says in zip(("proxy_refused", "proxy_discarded", "proxy_command_refused"), PROXY_LIMIT_SAYS[case.lang]):
         line = page.locator(f"#log-lines .log-line.kind-{kind}")
         line.first.wait_for()
         assert line.first.locator(".log-text").inner_text() == says

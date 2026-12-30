@@ -447,12 +447,18 @@ func TestCommandCounterEndsByDeviceAndKey(t *testing.T) {
 // first.
 func commandRows(t *testing.T, st *store.Store, cubeID int64, level int) []event {
 	t.Helper()
+	return kindRows(t, st, cubeID, "command", level)
+}
+
+// kindRows are a Cube's rows of a kind at level or above, oldest first.
+func kindRows(t *testing.T, st *store.Store, cubeID int64, kind string, level int) []event {
+	t.Helper()
 	if err := st.FlushEvents(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	var out []event
 	for after := int64(0); ; {
-		rows := storekit.Events(t, st, store.EventQuery{CubeIDs: []int64{cubeID}, Server: cubeID == 0, Kind: "command", MinLevel: &level, Forward: true, AfterID: after})
+		rows := storekit.Events(t, st, store.EventQuery{CubeIDs: []int64{cubeID}, Server: cubeID == 0, Kind: kind, MinLevel: &level, Forward: true, AfterID: after})
 		for _, row := range rows {
 			ev, err := rowEvent(row)
 			if err != nil {
@@ -522,11 +528,10 @@ func TestCommandFloodLeavesFewLines(t *testing.T) {
 	}
 }
 
-// A proxy client's burst of commands to radio address 000000, which the
-// server refuses, is one failed line at once and one count of the others
-// after the window, with a row for each command; a command acknowledged
-// for no device settles the line and its count; and the server's stop
-// writes what is pending.
+// A proxy client's burst of commands while the Cube is away is one failed
+// line at once and one count of the others after the window, with a row
+// for each command; a command acknowledged for no device settles the line
+// and its count; and the server's stop writes what is pending.
 func TestProxyCommandsRepeatedInTheLog(t *testing.T) {
 	t.Parallel()
 	const burst = 6
@@ -535,19 +540,22 @@ func TestProxyCommandsRepeatedInTheLog(t *testing.T) {
 	addr := ports.Hold(t)
 	rg := startServer(t, stored(), withOptions(Options{Proxy: []ProxyListener{{Addr: addr}}, proxyAfter: kitAfter(clock)}), listenOn(ports))
 	cubeID := rowID(t, rg.st, "KEQ0000100")
-	refused, err := cube.CmdSetTemperature(cube.Target{RFAddress: cube.ZeroAddress}, 21, cube.ModeManual, cube.Until{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	wakeup := cube.CmdWakeup(30, cube.WakeupAll, "")
 	conn, r := proxyClient(t, addr)
+	away := func() {
+		t.Helper()
+		rg.fc.Pause()
+		testkit.Eventually(t, "the Cube away", func() bool { return !rg.rt.client.Connected() })
+	}
 	fail := func(n int) {
 		t.Helper()
 		for range n {
-			if _, err := fmt.Fprintf(conn, "%s\r\n", refused); err != nil {
+			if _, err := fmt.Fprintf(conn, "%s\r\n", wakeup); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
+	away()
 	fail(burst)
 	testkit.Eventually(t, "the burst counted", func() bool { return pendingCount(rg.rt.commandLines) == burst-1 })
 	rows := commandRows(t, rg.st, cubeID, store.LevelWarn)
@@ -589,7 +597,11 @@ func TestProxyCommandsRepeatedInTheLog(t *testing.T) {
 	}
 	fail(2) // written, and counted
 	testkit.Eventually(t, "the next one counted", func() bool { return pendingCount(rg.rt.commandLines) == 1 })
-	if _, err := fmt.Fprintf(conn, "%s\r\n", cube.CmdWakeup(30, cube.WakeupAll, "")); err != nil {
+	if err := rg.fc.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Eventually(t, "the Cube back", rg.rt.client.Connected)
+	if _, err := fmt.Fprintf(conn, "%s\r\n", wakeup); err != nil {
 		t.Fatal(err)
 	}
 	if m, err := r.Read(); err != nil {
@@ -600,12 +612,81 @@ func TestProxyCommandsRepeatedInTheLog(t *testing.T) {
 		t.Errorf("%d warnings, want two lines and their counts", n)
 	}
 
+	away()
 	fail(3)
 	testkit.Eventually(t, "two counted", func() bool { return pendingCount(rg.rt.commandLines) == 2 })
 	rg.stop()
 	rows = commandRows(t, rg.st, cubeID, store.LevelWarn)
 	if last := rows[len(rows)-1]; len(rows) != 6 || summaryID(&last, "more") != 2 {
 		t.Errorf("the stop left the count unwritten: %d warnings, the last %+v", len(rows), last)
+	}
+}
+
+// A proxy client's commands to radio address 000000, and those that link
+// a device to it, devices of its choosing among them, are one line of the
+// proxy's at once and one count of the others after the window; no
+// command and no row is made of them. Each line stays an alert until a
+// person settles it (AP AlertsStored, D16-B).
+func TestProxyZeroAddressInTheLog(t *testing.T) {
+	t.Parallel()
+	const devices = proxyDiffering + 5
+	clock := testkit.NewClock(time.Now())
+	ports := &testkit.Ports{}
+	addr := ports.Hold(t)
+	rg := startServer(t, stored(), withOptions(Options{Proxy: []ProxyListener{{Addr: addr}}, proxyAfter: kitAfter(clock)}), listenOn(ports))
+	cubeID := rowID(t, rg.st, "KEQ0000100")
+	anna := userToken(t, rg.st, "anna", store.RoleOwner)
+	conn, _ := proxyClient(t, addr)
+	direct, err := cube.CmdSetTemperature(cube.Target{RFAddress: cube.ZeroAddress}, 21, cube.ModeManual, cube.Until{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// row writes a row of the commands, the next by its id.
+	row := func() int64 {
+		t.Helper()
+		c, err := rg.st.AddCommand(t.Context(), store.Command{CubeID: cubeID, Action: "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.ID
+	}
+	before := row()
+	lines := []cube.Message{direct}
+	for i := range devices {
+		lines = append(lines, cube.CmdLinkPartner(cube.Target{RFAddress: cube.RFAddress(0x0b0000 + i)}, i%2 == 0, cube.ZeroAddress, cube.DeviceWallThermostat))
+	}
+	for _, m := range lines {
+		if _, err := conn.Write([]byte(m.Wire())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refusals := func() []event {
+		t.Helper()
+		return kindRows(t, rg.st, cubeID, "proxy_command_refused", store.LevelDebug)
+	}
+	testkit.Eventually(t, "the refusals counted", func() bool { return pendingCount(rg.rt.proxyLines) == devices })
+	if rows := refusals(); len(rows) != 1 || rows[0].Level != "warn" || rows[0].Source != "proxy" || rows[0].Device != "" || rows[0].Command != 0 ||
+		rows[0].Summary["line"] != "s" || rows[0].Summary["why"] != "zero_address" || rows[0].Summary["remote"] != conn.LocalAddr().String() {
+		t.Fatalf("at once: %+v", rows)
+	}
+	clock.Add(proxyWindow)
+	rows := refusals()
+	if len(rows) != 2 || summaryID(&rows[1], "more") != devices || summaryID(&rows[1], "like") != rows[0].ID {
+		t.Fatalf("after the window: %+v", rows)
+	}
+	if got := commandRows(t, rg.st, cubeID, store.LevelDebug); len(got) != 0 {
+		t.Errorf("lines of a command: %+v", got)
+	}
+	if n := row() - before; n != 1 {
+		t.Errorf("%d rows of the commands made", n-1)
+	}
+	for _, row := range rows {
+		if code, body := callAPI(t, rg.ts, "POST", fmt.Sprintf("/api/v1/log/alerts/%d/settle", row.ID), anna, ""); code != 200 {
+			t.Errorf("line %d settled by a person: %d %s", row.ID, code, body)
+		}
+	}
+	if left, _ := alertsOf(t, rg.ts, anna, ""); byKind(t, left)["proxy_command_refused"] != 0 {
+		t.Errorf("the alerts after the settles: %+v", left)
 	}
 }
 

@@ -80,7 +80,8 @@ then "sent once more, confirmed by every thermostat after 25 s",
 which settles the warning, or a warning "sent once more,
 still not confirmed after 5 min: Window (mode auto, setpoint 20.0)".
 The LAN proxy's clients have lines of their own: a client connected or gone,
-turned away, its deletes, a pairing for it and the proxy's warnings;
+turned away, its deletes, a command of it refused,
+a pairing for it and the proxy's warnings;
 a line a client passes on to the Cube is a command like the web UI's.
 The sign-ins, failed ones and lockouts are lines for those who may see the audit alone;
 a sign-in that waits for its second step is a **sign-in waiting** line
@@ -197,7 +198,7 @@ at the line that set them;
 a communication error's line names the radiogram that failed,
 "communication error: TimeInformation (0x03)", as the badge's tooltip does.
 One that no later line settles,
-a command of a client of the LAN proxy discarded, a delete refused,
+a command of a client of the LAN proxy discarded or refused, a delete refused,
 a structure change not confirmed,
 or what was set up before the server's first regular user,
 has **Settle** on its line, for anyone who may read the log,

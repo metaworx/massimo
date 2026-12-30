@@ -505,6 +505,8 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "proxy_reset_refused":
       return t({ waiting: "log.sum.proxyResetWaiting", busy: "log.sum.proxyResetBusy", cube: "log.sum.proxyResetWrongCube", dropped: "log.sum.proxyResetDropped", offline: "log.sum.proxyResetOffline" }[String(s.why)]
         || "log.sum.proxyResetRefused", { remote: s.remote || "–" });
+    case "proxy_command_refused":
+      return t("log.sum.proxyCommandRefused", { remote: s.remote || "–" });
     case "proxy_pairing":
       if (s.joined) return t("log.sum.proxyJoined", { remote: s.remote || "–" });
       return t("log.sum.proxyPairing", { remote: s.remote || "–", seconds: num(s.seconds) });

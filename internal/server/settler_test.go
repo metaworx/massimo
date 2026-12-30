@@ -340,7 +340,7 @@ func settleSource(t *testing.T) (string, []string) {
 // and writes the new sum here.
 func TestSettleVersion(t *testing.T) {
 	t.Parallel()
-	const version, sum = 1, "0df07dbdb4cef69d"
+	const version, sum = 1, "f2621d87f7756605"
 	source, names := settleSource(t)
 	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "commandSettles", "commandSettled", "acknowledged", "countedCommand", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
 		if !slices.Contains(names, name) {
@@ -447,7 +447,7 @@ func TestOldAlertsAnybodyCausesArePruned(t *testing.T) {
 		}
 	}
 	insertLine(t, r.st, 0, event{Kind: "login_failed", Source: "server", Level: "warn", audit: true, Summary: map[string]any{"user": "gast"}})
-	for _, kind := range []string{"proxy_discarded", "proxy_delete_refused", "proxy_reset_refused", "command", "unconfirmed"} {
+	for _, kind := range []string{"proxy_discarded", "proxy_delete_refused", "proxy_reset_refused", "proxy_command_refused", "command", "unconfirmed"} {
 		if !slices.Contains(aged, kind) {
 			t.Errorf("%s is not settled by a person", kind)
 		}

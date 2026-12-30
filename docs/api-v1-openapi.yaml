@@ -5024,8 +5024,8 @@ paths:
         settle it, which a later sign-in of the name does not do. An open
         alert that a person settles stays in the log past log.keep_days,
         but a login_failed, a proxy_discarded, a proxy_delete_refused, a
-        proxy_reset_refused, a command and an unconfirmed, which leave it
-        by their age. A reset
+        proxy_reset_refused, a proxy_command_refused, a command and an
+        unconfirmed, which leave it by their age. A reset
         of a user's second factor (second_factor_reset) goes as a failed
         sign-in does in the audit's lines, but only a holder of audit has it
         and settles it, not the user, not users or guests, and not the
@@ -5200,7 +5200,8 @@ paths:
         the LAN
         proxy's, source proxy: proxy_connected, proxy_disconnected,
         proxy_refused, proxy_discarded, proxy_deleted, proxy_delete_refused,
-        proxy_pairing, proxy_warning, proxy_reset_refused. A state
+        proxy_pairing, proxy_warning, proxy_reset_refused,
+        proxy_command_refused. A state
         event after a device's first one has "changes": per changed value
         of state, {"from": …, "to": …} (null for a value the device did not
         have), and "reported" when the Cube gained or lost its state. A

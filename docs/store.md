@@ -4738,9 +4738,9 @@ and one whose settling line was pruned stays settled.
   so that those of a busy box do not stay among the open ones.
 - The prune spares the open rows of the kinds a person settles, however old,
   until somebody settles them (D8-A); it takes every other row by its age.
-  Among these are six kinds a person settles (D9-A, D13-A):
+  Among these are seven kinds a person settles (D9-A, D13-A, D16-B):
   `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
-  `proxy_reset_refused`, `command` and `unconfirmed`,
+  `proxy_reset_refused`, `proxy_command_refused`, `command` and `unconfirmed`,
   which whoever reaches the server or its proxy can have written,
   so that a flood of them does not fill the store for good.
 - `BackfillSettled` brings the rows from before migration 0303,
