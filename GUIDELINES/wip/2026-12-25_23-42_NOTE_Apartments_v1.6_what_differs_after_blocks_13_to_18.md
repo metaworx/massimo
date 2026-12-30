@@ -111,6 +111,20 @@ D73-A and D74-A on 2026-12-26.
   Where the user becomes limited to apartments while the page is open,
   all of it goes, and an answer that comes later is dropped.
   An apartment's rooms are held only while it is chosen or shown.
+- **The page Week programmes and a room's reviewed Copy are not for who is limited to apartments,**
+  whatever its role allows: `#programmes` shows the rooms, and the page asks for no run and no overview
+  (D73-A: AP HouseSettings Block 10 builds the settings of all rooms for a resident).
+  Who becomes limited while the page is open loses it at once,
+  with its choices, reviews and runs, the tab's stored choices among them.
+- **In an apartment's view a run holds the settings of the tiles of its own Cube alone,**
+  for who reads Cubes. A guest reads no run: its page learns of one by the refusal.
+- **Midnight counts as a switch point for a guest too:**
+  a week of one temperature has a `next_switch`, so "until the next switch" names a time there.
+- **A row of a move tells the guest of the room the device left no window either:**
+  since main takes a contact of the device's new room alone, `window` reads `other` there, as `linked` does.
+- **The texts for users that the plan puts into `docs/ui.md` and `docs/user-manual.md`
+  are in `docs/use/`:** main split both. Ours are in `web-apartments.md` and `web-devices.md`,
+  and in the page each other section moved to; what says how the page is built is in `docs/ui-internals.md`.
 - A room the server makes takes over no deleted room's row, and so none of its apartments.
   A number that another program deletes and uses again before the server reads the list
   keeps its row: the list holds the number, the name and the master address alone,
