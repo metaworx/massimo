@@ -81,7 +81,7 @@ function DayChoice({ day }: { day: DayKey }) {
       {!whole.value && (
         <div class="week-days" role="group" aria-label={t("programmes.dayShown")}>
           {days().map((d) => (
-            <button key={d} type="button" data-day={d} aria-pressed={d === day} aria-label={t("day." + d)} onClick={() => {
+            <button key={d} type="button" data-day={d} aria-pressed={d === day} title={t("day." + d)} onClick={() => {
               shownDay.value = d;
             }}>{t("dayShort." + d)}</button>
           ))}

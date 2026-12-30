@@ -62,6 +62,11 @@ def cell(page, room, day, serial=SERIAL):
     return room_at(page, room, serial).locator(f".week-row td[data-day='{day}'] button.week-cell")
 
 
+def told(day):
+    """What a day's cell tells a screen reader: its hidden text."""
+    return day.locator(".visually-hidden").text_content()
+
+
 def t(page, key, **values):
     return page.evaluate("([k, v]) => t(k, v)", [key, values])
 
@@ -164,7 +169,7 @@ def test_the_table_shows_the_servers_weeks_and_letters(page, case, watch):
     try:
         opened(page)
         assert page.locator(ROOMS).count() == len(shown_rooms()), "every room with a thermostat"
-        name = cell(page, one, "monday").get_attribute("aria-label")
+        name = told(cell(page, one, "monday"))
         assert one["name"] in name and one["value"]["program"]["monday"][0]["until"] in name, name
         letters = [room_at(page, r).locator(".week-letter").inner_text() for r in (one, two)]
         assert letters[0] == letters[1], f"equal weeks, one letter: {letters}"
@@ -194,7 +199,7 @@ def test_a_choice_is_reviewed_sent_and_read_back(page, case):
         choose_day(page, one, "monday", temp)
         row = room_at(page, one).locator(".week-row")
         assert cell(page, one, "monday").evaluate("(e) => e.classList.contains('changed')"), "the day is marked"
-        assert t(page, "programmes.notSent") in row.inner_text(), "in words"
+        assert t(page, "programmes.notSent") in row.locator(".week-pending").inner_text(), "in words"
         assert "\u2192" in row.locator(".week-letter").inner_text(), "the letter it has and the one it gets"
         assert overview()["rooms"][0]["devices"][0]["program"]["monday"][0]["temp"] != temp, "nothing is sent yet"
         tray = page.locator(PAGE + " .house-tray")
@@ -208,7 +213,7 @@ def test_a_choice_is_reviewed_sent_and_read_back(page, case):
         assert held, f"the run is done: {last}"
         dialog.locator(".house-close").click()
         assert focus_awaited(page, "#programmes [data-nav], #programmes [data-nav] *, #programmes button, #programmes h2"), "the focus stays on the page"
-        held, last = settled(page, lambda: cell(page, one, "monday").get_attribute("aria-label"),
+        held, last = settled(page, lambda: told(cell(page, one, "monday")),
                              lambda name: f"{temp:.1f}".replace(".", "," if case.lang == "de" else ".") in name
                              and t(page, "programmes.notSent") not in name, 30)
         assert held, f"the page reads what the run set: {last}"
@@ -440,7 +445,7 @@ def test_an_older_answer_never_draws_over_a_newer(page, case):
     assert wait_held(page, held), "the first read is on its way"
     stream_event(page, "config", {"cube_serial": SERIAL})
     released(page, held[0], status=200, content_type="application/json", body=old)
-    name = lambda: cell(page, one, "monday").get_attribute("aria-label").replace(",", ".")
+    name = lambda: told(cell(page, one, "monday")).replace(",", ".")
     held_newer, last = settled(page, name, lambda got: "28.5" in got, 20)
     assert held_newer, f"the newer answer stays: {last}"
     answered(page)
@@ -448,6 +453,9 @@ def test_an_older_answer_never_draws_over_a_newer(page, case):
 
 
 def test_nothing_is_read_while_the_page_is_not_shown(page, case):
+    """Events read nothing while another page is shown; the showing reads
+    once, and once more at most for each event the server itself sent
+    meanwhile (a test before may have changed a value)."""
     opened(page)
     answered(page)
     page.evaluate("MassimoParts.pages.showView('tiles')")
@@ -457,9 +465,17 @@ def test_nothing_is_read_while_the_page_is_not_shown(page, case):
     stream_event(page, "metadata", {"cube_serial": SERIAL})
     answered(page)
     assert not reads, reads
+    page.evaluate("""() => {
+        const house = MassimoParts.house;
+        window.__told = 0;
+        for (const f of ["valuesChanged", "resynced"]) {
+            const was = house[f];
+            house[f] = (...a) => { window.__told++; return was(...a); };
+        }
+    }""")
     opened(page)
     answered(page)
-    assert len(reads) == 1, f"read as it is shown: {reads}"
+    assert 1 <= len(reads) <= 1 + page.evaluate("window.__told"), f"read as it is shown: {reads}"
 
 
 @pytest.mark.parametrize("way", ("sign-out", "expired"))
@@ -530,8 +546,8 @@ def test_two_cubes_with_the_same_rooms_never_mix(page, case, two_cubes):
     stub_plan(page, (one,), asked)
     opened(page)
     page.locator(f"{ROOMS}[data-cube='{SECOND}']").first.wait_for()
-    assert "9.5" not in cell(page, one, "monday").get_attribute("aria-label").replace(",", ".")
-    assert "9.5" in cell(page, one, "monday", SECOND).get_attribute("aria-label").replace(",", ".")
+    assert "9.5" not in told(cell(page, one, "monday")).replace(",", ".")
+    assert "9.5" in told(cell(page, one, "monday", SECOND)).replace(",", ".")
     choose_day(page, one, "monday", 14.5)
     assert room_at(page, one).locator(".week-pending").count() == 1
     assert room_at(page, one, SECOND).locator(".week-pending").count() == 0, "the other Cube's room of that number has no choice"
@@ -586,7 +602,7 @@ def test_copy_to_chooses_the_ticked_days_for_the_ticked_rooms(page, case):
     add.click()
     assert page.locator(DIALOG).count() == 0
     assert chosen(page) == {(two["id"], two["devices"][0]["rf_address"], "monday")}
-    assert t(page, "programmes.notSent") in room_at(page, two).inner_text()
+    assert t(page, "programmes.notSent") in room_at(page, two).locator(".week-pending").first.inner_text()
     assert focus_awaited(page, f".week-room[data-room='{one['id']}'] *"), "back at the room"
     assert api_call("GET", CUBE + "/config/run").get("state") not in ("running", "waiting"), "nothing sent"
 
@@ -899,7 +915,7 @@ def test_a_week_is_marked_with_what_the_server_says(page, case, flags, mark, oth
     assert t(page, "programmes.mark." + mark) in words, words
     assert not [o for o in others if t(page, "programmes.mark." + o) in words], words
     assert t(page, "house.state.failed") not in words
-    name = cell(page, one, "monday").get_attribute("aria-label").replace(",", ".")
+    name = told(cell(page, one, "monday")).replace(",", ".")
     assert str(shown[0]["temp"]) in name, name
 
 
@@ -915,7 +931,7 @@ def test_a_day_off_reads_off_on_its_bar_and_in_words(page, case):
     off = t(page, "temp.off")
     day = cell(page, one, "monday")
     assert day.locator("text").text_content() == off
-    assert off in day.get_attribute("aria-label") and "4" not in day.get_attribute("aria-label").split(":", 1)[1].split("24")[0]
+    assert off in told(day) and "4" not in told(day).split(":", 1)[1].split("24")[0]
 
 
 def test_a_room_gone_at_add_keeps_the_dialog_and_says_so(page, case):

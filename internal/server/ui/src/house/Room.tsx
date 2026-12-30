@@ -66,11 +66,12 @@ function cellWords(who: string, day: DayKey, week: Week, next: Week, sending: bo
   return t(sending ? "programmes.cellInRun" : "programmes.cellChange", { ...at, old: dayText(week[day]), value: dayText(next[day]) });
 }
 
-/** Bars are a day's bar, or the one it has and the one it gets. */
-function Bars({ week, next, day, named }: { week: Week; next: Week; day: DayKey; named: boolean }) {
+/** Bars are a day's bar, or the one it has and the one it gets; words is what a screen reader is told in their place. */
+function Bars({ words, week, next, day, named }: { words: string; week: Week; next: Week; day: DayKey; named: boolean }) {
   const chosen = !equal(week[day], next[day]);
   return (
     <>
+      <span class="visually-hidden">{words}</span>
       {named && <span class="week-day-name" aria-hidden="true">{t("dayShort." + day)}</span>}
       <span class="week-bars">
         <DayBar points={week[day]} cls={chosen ? "week-old" : undefined} />
@@ -131,9 +132,9 @@ function RoomRow({ row, shared, lock }: { row: Row; shared: Shared; lock: Lock }
           <td role="gridcell" key={day} data-day={day}>
             {week && next ? (
               <button type="button" class={equal(week[day], next[day]) ? "week-cell" : "week-cell changed"} data-nav="day" data-col={col}
-                aria-label={cellWords(row.name, day, week, next, row.sending)} aria-disabled={held(lock)}
+                aria-disabled={held(lock)}
                 onClick={(ev) => act(ev.currentTarget, () => open(day))}>
-                <Bars week={week} next={next} day={day} named={shared.named} />
+                <Bars words={cellWords(row.name, day, week, next, row.sending)} week={week} next={next} day={day} named={shared.named} />
               </button>
             ) : <span class="muted small" data-nav="day" data-col={col}>–</span>}
           </td>
@@ -178,9 +179,8 @@ function DeviceRow({ row, device, shared, lock }: { row: Row; device: Thermo; sh
         </div>
       </th>
       {shared.cols.map((day) => (
-        <td role="gridcell" key={day} data-day={day} class={on.includes(day) ? "week-own" : "week-as-room"} data-nav="day" data-col={days().indexOf(day) + 1}
-          aria-label={cellWords(who, day, device.week, device.next, device.sending)}>
-          <Bars week={device.week} next={device.next} day={day} named={shared.named} />
+        <td role="gridcell" key={day} data-day={day} class={on.includes(day) ? "week-own" : "week-as-room"} data-nav="day" data-col={days().indexOf(day) + 1}>
+          <Bars words={cellWords(who, day, device.week, device.next, device.sending)} week={device.week} next={device.next} day={day} named={shared.named} />
         </td>
       ))}
     </tr>
