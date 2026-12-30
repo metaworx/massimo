@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,5 +128,79 @@ func TestAuditPagesListEveryRowOnce(t *testing.T) {
 		if len(wrong) > 0 {
 			t.Errorf("limit %d: %d of %d rows not listed once: %s", limit, len(wrong), len(ids), strings.Join(wrong, ", "))
 		}
+	}
+}
+
+// With AuditUnits a unit's row is listed only where its unit is visible, by
+// its target or, for a refusal that names none, by its path; a row of no
+// unit is listed as before; every page is full, at each size (D38-A).
+func TestAuditListSeenOfUnits(t *testing.T) {
+	t.Parallel()
+	clock := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	s, err := Open(copied(t), Options{Logger: quiet(), Now: func() time.Time { return clock }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	anna, _ := s.AddUser(ctx, User{Name: "anna", Role: RoleOperator}, "pw", 0)
+	// Three times over: a shown row, then what is hidden between it and the
+	// next. The action says which is listed.
+	rows := []struct{ action, target, path string }{
+		{"shown", "unit:u1", "/api/v1/units/u1/set"},
+		{"hidden", "unit:u2", "/api/v1/units/u2/set"},
+		{"hidden", "unit:nothing", "/api/v1/units/nothing/set"},
+		{"shown", "room:3", "/api/v1/cubes/KEQ0000001/rooms/3/setpoint"},
+		{"hidden", "unit:u10", "/api/v1/units/u10/actions"},
+		{"hidden", "", "/api/v1/units/u1/set"},
+		{"shown", "", ""},
+	}
+	var want []int64
+	for range 3 {
+		for _, r := range rows {
+			clock = clock.Add(time.Second)
+			detail, _ := json.Marshal(map[string]string{"path": r.path})
+			id, err := s.Audit(ctx, AuditEntry{EffectiveUserID: anna.ID, Action: r.action, Target: r.target, Detail: detail})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.action == "shown" {
+				want = append([]int64{id}, want...)
+			}
+		}
+	}
+	seen := &AuditUnits{Visible: []string{"u1"}}
+	for _, user := range []string{"", "anna"} {
+		for _, limit := range []int{1, 2, 4} {
+			var got []int64
+			var before time.Time
+			for {
+				page, err := s.AuditListSeen(ctx, before, limit, user, seen)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(page) == 0 {
+					break
+				}
+				if len(page) != min(limit, len(want)-len(got)) {
+					t.Fatalf("%q, limit %d: a page of %d after %d", user, limit, len(page), len(got))
+				}
+				for _, e := range page {
+					got = append(got, e.ID)
+				}
+				before = page[len(page)-1].Time
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%q, limit %d: listed %v, want %v", user, limit, got, want)
+			}
+		}
+	}
+	none, err := s.AuditListSeen(ctx, time.Time{}, 100, "", &AuditUnits{})
+	if err != nil || len(none) != 6 {
+		t.Errorf("no unit seen: %d rows, %v", len(none), err)
+	}
+	all, err := s.AuditListSeen(ctx, time.Time{}, 100, "", nil)
+	if err != nil || len(all) != 3*len(rows) {
+		t.Errorf("unjudged: %d rows, %v", len(all), err)
 	}
 }
