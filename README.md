@@ -1,5 +1,6 @@
 # Massimo
 
+<!-- BEGIN GENERATED PARTIAL docs/fragments/_opening.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 Open-source successor software for eQ-3 MAX! heating systems (MAX!
 Cube LAN gateway, radiator and wall thermostats, window contacts;
 eco switches are shown and kept, not operated) after the vendor's end of life.
@@ -11,10 +12,12 @@ It runs on your own hardware, with no account and no cloud.
 [Start here](docs/start.md): what it needs, what is supported
 and what it writes to your Cube.
 
-![The Rooms page](docs/screenshots/rooms-1100-light-en.png)
-
 Status: early development;
-every release is a pre-release on the `alpha` channel (see [Versions](#versions)).
+every release is a pre-release on the `alpha` channel (see
+[Updating](docs/admin/updates.md)).
+<!-- END GENERATED PARTIAL docs/fragments/_opening.md -->
+
+![The Rooms page](docs/screenshots/rooms-1100-light-en.png)
 
 This README describes the branch it stands on.
 The documentation of each release, per update channel,

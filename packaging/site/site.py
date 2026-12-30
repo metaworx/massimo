@@ -14,7 +14,9 @@ and put in doc.html.in at the same path under OUT/docs/<channel>/, .md
 become .html. Each page has a header, a sidebar of the documents by the
 list's groups (one group where the list has none) and, from its headings,
 "on this page"; the suite in a page's generated block of
-docs/fragments/_apt-sources.md is the channel's own. That channel's index.html is its landing page: the home of
+docs/fragments/_apt-sources.md is the channel's own, and a line holding
+<!-- site: suites --> alone becomes the sentence that names the suites (LIST),
+or nothing where there are none. That channel's index.html is its landing page: the home of
 the same commit's packaging/site/index.html, the suites (LIST) in place of
 its placeholder, the channel's own suite in its apt sources (the rolling
 key's file in Signed-By for devel and nightly), its block between
@@ -22,8 +24,9 @@ BEGIN FDROID and END FDROID, the link to the page /fdroid/, kept with
 --fdroid, where the site has that page, and else left out, then the documents
 by title; its title and description are that file's. A link of it to main on
 GitHub, or with {{REF}} in place of the branch, goes to the channel's own page
-or commit, and a link of any page to an anchor of the site's root goes to that
-anchor on the channel's landing page. And
+or commit, its relative link to a listed .md file to that file's page, and a
+link of any page to an anchor of the site's root goes to that anchor on the
+channel's landing page. And
 docs/images/ and docs/screenshots/ are copied as they are. A link to any
 other file of the repository goes to GitHub at that commit; one to a file
 the commit does not have fails. --strict fails where a document under
@@ -147,6 +150,17 @@ ROLLING_KEYRING = '/usr/share/keyrings/massimo-rolling-archive-keyring.gpg'
 
 
 FDROID_BLOCK = re.compile(r'<!-- BEGIN FDROID.*?<!-- END FDROID[^>]*-->\n?', re.S)
+
+
+# The mark in a document for the published suites: a comment on a line of its
+# own, which GitHub does not show.
+SUITES_MARK = re.compile(r'^<!-- site: suites -->$', re.M)
+
+
+def published(suites):
+    """The sentence that names the apt repository's suites, "" where the
+    build has none."""
+    return '' if suites in ('', 'none') else 'One suite per update channel: %s.' % suites
 
 
 APT_BLOCK = re.compile(r'<!-- BEGIN GENERATED PARTIAL docs/fragments/_apt-sources\.md.*?'
@@ -326,7 +340,8 @@ def anchors_to_home(page, ids, home_link):
 def into_channel(page, repo, commit, pages):
     """The landing page's links to main on GitHub, and those written with
     {{REF}}, go to the channel: a listed document to its page, anything else
-    to the channel's commit."""
+    to the channel's commit. A relative link to a listed .md file, as a
+    fragment's partial writes it, goes to the file's page."""
     base = 'https://github.com/' + repo
 
     def into(m):
@@ -335,6 +350,11 @@ def into_channel(page, repo, commit, pages):
             return 'href="%s.html%s"' % (path[:-3], anchor)
         return 'href="%s/%s/%s/%s%s"' % (base, kind, commit, path, anchor)
 
+    def to_page(m):
+        path = m.group(1)
+        return 'href="%s.html%s"' % (path[:-3], m.group(2) or '') if path in pages else m.group(0)
+
+    page = re.sub(r'href="([^"#:]+\.md)(#[^"]*)?"', to_page, page)
     page = re.sub(r'href="%s/(blob|tree|raw)/(?:main|HEAD|\{\{REF\}\})/([^"#]*)(#[^"]*)?"' % re.escape(base),
                   into, page)
     return re.sub(r'href="%s/?(#[^"]*)"' % re.escape(base),
@@ -459,6 +479,7 @@ def docs(a):
     for p in pages:
         with open(os.path.join(a.tree, p), encoding='utf-8') as f:
             raw = f.read()
+        raw = SUITES_MARK.sub(lambda _: published(a.suites), raw)
         text = without_comments(APT_BLOCK.sub(lambda m: own_suite(m.group(0), a.channel), raw))
         body = convert(a.md_html, p, text, pages, a.pin, a.repo, a.commit)
         write(p[:-3] + '.html', p, '<title>%s · Massimo</title>' % html.escape(title_of(text, p)), body)

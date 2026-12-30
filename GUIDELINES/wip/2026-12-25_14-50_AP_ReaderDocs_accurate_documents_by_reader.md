@@ -1,4 +1,4 @@
-# AP ReaderDocs v1.4: Accurate documents by reader
+# AP ReaderDocs v1.5: Accurate documents by reader
 
 ## TL;DR
 
@@ -19,7 +19,9 @@ and orders the names of the commands they describe.
 - printed API token, ignored arguments → fixed on the release lines
 - Cube commands → `massimo cube …` in 0.21; the rest noun first in 0.22,
   the server's backups → `massimo server …`
-- Blocks 1 to 10 merged; next: Blocks 17, 11, 18, 16
+- home page → what Massimo is, from the README's opening;
+  install text in the install pages only (2026-12-30)
+- Blocks 1 to 18 merged; next: Block 20; Block 19 waits for 0.22
 - open: none of the decisions since v1.0
 
 ### Blocks
@@ -43,13 +45,14 @@ and orders the names of the commands they describe.
 17. A printed API token and ignored arguments, on the release lines
 18. Renaming, step one: the Cube commands form a group
 19. Renaming, step two: noun first
+20. The home page says what Massimo is
 
 ## Discussion
 
 ### Decisions
 
 Numbers up to D11 are those of the evaluation of 2026-12-25;
-D12 to D29 are this plan's.
+D12 to D32 are this plan's.
 The options of D17 to D21, and D23, are set out in the analysis of the names
 (Analysis, "The command names").
 
@@ -176,6 +179,24 @@ The options of D17 to D21, and D23, are set out in the analysis of the names
   On a hand-installed binary older than 0.22
   the hinted line fails as an unknown command.
   Not taken: A, the message names `install -remove` too, for such a binary.
+- **D30-A. The NOTE on Blocks 11, 16, 17 and 18
+  rode with Block 12's pull request** (the owner).
+- **D31-B. The Linux install test is run by hand after a release**
+  (the owner, 2026-12-30);
+  `docs/releasing.md` has the step, and no workflow runs it.
+  Nothing to build.
+  Not taken: A, nightly; C, in every pull request's CI;
+  D, a workflow of its own after a release.
+- **D32-B. The home page says what Massimo is,
+  and its top is built from the README's opening through a fragment**
+  (the owner, 2026-12-30),
+  so the two have one source.
+  The install text is in the install pages only;
+  the home page has one line per platform that links to its install page,
+  and its old anchors keep answering (Block 20).
+  It replaces what Block 14 took of D5-A for the landing page's install blocks.
+  Not taken: A, the same without the shared fragment;
+  C, keep the home page as it is.
 
 ### Open points
 
@@ -193,6 +214,65 @@ adding the F-Droid repository on a phone;
 app links opening on Android;
 I4 and I7 as run commands;
 S9 and S10 as run.
+
+### Left open by Blocks 11 to 18
+
+- **Block 18 freezes more than D19-A lists,** which Block 19 keeps:
+  `serve -log-process-format` and `serve -proxy`,
+  which the launchd job and the formula pass,
+  and the refusal text of a store that is too new, which a rollback reads.
+- **Block 11 keeps three installed files as they were:**
+  two systemd path units and the reboot job for launchd
+  still cite `packaging/README.md`,
+  whose cited headings keep their "Moved to" lines,
+  since `massimo install` compares installed units byte for byte.
+- **A new command** needs its entry in `cmd/massimo/commands.go`
+  and its section in `docs/admin/cli.md`.
+- **Seen in Block 17 and left:**
+  `config` and `tls show` print the TLS key's path in their `tls:` line;
+  `serve -token= <value>` repeats the typed value in its error;
+  `cube` sends a line before it refuses a later unknown flag.
+- **Documents:** long stretches stand under one heading
+  in the web UI's pages and `docs/ui-internals.md`;
+  maintenance mode and its card are said twice;
+  `docs/releasing.md` and `docs/admin/updates.md` both describe
+  the flavours and the channels;
+  "Through the running serve" and the paragraphs on passwords
+  in `docs/admin/cli.md` are long;
+  the API page's "on this page" lists second-level headings only.
+- **Block 14's choices, each the owner's to change:**
+  the sidebar is hidden on the landing page below 60rem;
+  lists show titles without descriptions;
+  the two old-address stubs are built and not listed;
+  two marks "(since 0.21)" stand, on the settings run
+  and on `massimo maintenance`.
+- **The command line page's check refuses** `{push,pull}`, `-- -x`
+  and a flag named alone that no command has.
+- **Checks:** the command line page's check does not read
+  backtick substitution, HTML, indented code in a list,
+  or what follows `exec`, `if`, `!`, `doas` or `sudo --user <name>`;
+  K4 does not read indented blocks, code spans
+  or a fence on a list item's own line;
+  CI builds only `main`'s tree with the real converter.
+- **The install test fails between releases**
+  where a page runs ahead of the last release,
+  as the Linux page's `massimo cube status` does;
+  arm64 and armv6 blocks run with the amd64 files.
+- **Other lines move text by hand** at their next merge of `main`:
+  the feature branches of mail, the heat source and the apartments
+  in `docs/ui.md`, `docs/user-manual.md` and `docs/app.md`,
+  and `maint/0.20` in six lines under "Rooms".
+- **Unverified,** for want of a platform or hardware:
+  the Windows service, its helpers and the launchd jobs after an update;
+  `sudo` with a real service user; Homebrew;
+  a screen reader, other browsers and a real phone;
+  the command line page as GitHub shows it;
+  the failure marks of K4 on a runner;
+  the apt line of the site with a real repository;
+  the macOS and Windows install blocks;
+  the pictures on another machine's fonts;
+  the French, Italian, Dutch and Polish label "the network line";
+  anything on a real Cube.
 
 ### Left open by Blocks 1 to 10
 
@@ -490,7 +570,7 @@ Read again for this revision, on `main`:
   Block 5 has a second pull request into `maint/0.20`.
 - The first step of each reads its findings again on the target line.
   Each pull request says which lines were checked.
-- Blocks 7 to 16, 18 and 19 are pull requests into `main`;
+- Blocks 7 to 16 and 18 to 20 are pull requests into `main`;
   Block 17 goes into release lines and is merged up.
   Block 8 starts when Blocks 1 to 6 have reached `main`.
 - The order of the open blocks:
@@ -503,6 +583,7 @@ Read again for this revision, on `main`:
   | 4 | Block 16, the command reference | Blocks 11 and 18 |
   | 5 | Block 15, the checks | Block 16 |
   | 6 | Block 19, renaming step two, for 0.22 | `main` on 0.22, Block 16 |
+  | - | Block 20, the home page | Block 14; not Block 19 |
 
   Blocks 12 to 14 run in that order among themselves,
   and neither wait for Blocks 15 to 19 nor hold them.
@@ -1380,20 +1461,53 @@ Unverified until run: rollback from 0.22 to 0.21 with units in place,
 the Windows service, launchd and Homebrew after an update,
 and the French, Italian, Dutch and Polish hints by a native speaker.
 
+### Block 20: The home page says what Massimo is
+
+Into `main`. Covers D32-B, P6.
+
+Steps:
+
+1. The README's opening (what Massimo is, "Start here", the status line)
+   becomes the fragment `docs/fragments/_opening.md`;
+   `sync-docs.sh` writes it into `README.md`
+   and into `packaging/site/index.html`,
+   and `site.py` leads the home page's `.md` links to the channel's pages.
+2. "Features", "Will it work with mine?" and "Is it safe?" stay.
+   "Install" becomes one line per platform, each to its install page;
+   the trust paragraph, the install commands and the first settings
+   leave the home page.
+   A sentence no install page holds moves to one first; nothing is dropped.
+3. Every `id` of a part that leaves stays on the line that links
+   to that part's page; a link to such an anchor in this repository
+   goes to the install page.
+4. The apt source's suite and the list of published suites
+   hold on the install page, per channel.
+
+The new home page reaches `/docs/main/` with the merge
+and the site's root with the next release of the first channel built,
+since `site.py index` makes the root from that channel's page.
+
+Verification: as Block 14's;
+`sync-docs.sh --check`;
+the site built with the two older tags beside `main`, and checked;
+`packaging/apt/test.sh` on CI, which builds the site without documents;
+a comparison of what left the home page with where it now stands.
+
 ## Proposed commit message
 
 For this revision:
 
 ```
-chore(aps): +ReaderDocs v1.4
+chore(aps): +ReaderDocs v1.5
 
-The owner took D29-B, so the package's hint names the new command alone.
+The owner took D31-B and D32-B, so the plan takes in a block for the home page and folds in the NOTEs on Blocks 11 to 18.
 
 Key changes:
-- D29-B recorded; no decision since v1.0 is open.
-- Block 19: the preinst message, its test, and what breaks for a hand-installed binary older than 0.22.
+- D30-A, D31-B and D32-B recorded.
+- Block 20: the home page says what Massimo is, and the install pages alone hold the install text.
+- What Blocks 11 to 18 left open is listed, and both NOTEs are removed.
 
-File-revision-v1: GUIDELINES/wip/2026-12-25_14-50_AP_ReaderDocs_accurate_documents_by_reader.md::v1.4::2026-12-28::TL;DR, Discussion, Analysis, Block 19::D29-B
+File-revision-v1: GUIDELINES/wip/2026-12-25_14-50_AP_ReaderDocs_accurate_documents_by_reader.md::v1.5::2026-12-30::TL;DR, Discussion, Block 20::D30 to D32 and Block 20
 Assisted-by: claude-code:claude-sonnet-5-6
 ```
 
@@ -1430,3 +1544,8 @@ Assisted-by: claude-code:claude-sonnet-5-6
   the `preinst` message names `massimo service remove` alone;
   Block 19 says what breaks by it.
   The analysis does not list D29 and is left as it is.
+- **v1.5** (2026-12-30): the owner's D30-A, D31-B and D32-B.
+  New: Block 20, the home page says what Massimo is.
+  Folded in: "NOTE ReaderDocs v1.4: blocks 11, 16, 17 and 18 as run"
+  and "NOTE ReaderDocs v1.4: blocks 12 to 15 as run":
+  the decisions and what is left open.
