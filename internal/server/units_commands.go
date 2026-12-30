@@ -461,6 +461,9 @@ func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, ite
 	if n >= maxUnitCommands {
 		return refuse(http.StatusConflict, codeUnitCommandLimit, maxUnitCommands)
 	}
+	if h := s.opts.unitCommandChecked; h != nil {
+		h()
+	}
 	if err := st.SetCommandUnit(context.WithoutCancel(ctx), a.commandID, u.ID, store.UnitRequest{Item: item, Value: value, Params: params}); err != nil {
 		return unitFail(err, units.Cut(id, units.MaxEcho))
 	}

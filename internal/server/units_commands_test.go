@@ -535,6 +535,99 @@ func TestUnitCommandCap(t *testing.T) {
 	c.setUnit(t, "eco", "false")
 }
 
+// aside sends a request from a goroutine of its own and gives the status
+// and the text it was answered.
+func (c cmdRig) aside(method, path, key, body string) <-chan string {
+	done := make(chan string, 1)
+	go func() {
+		resp, text, err := testkit.TryRequest(c.r.ts.URL, method, path, key, body)
+		if err != nil {
+			done <- err.Error()
+			return
+		}
+		done <- strconv.Itoa(resp.StatusCode) + " " + text
+	}()
+	return done
+}
+
+// gatedCmdRig is a cmdRig whose commands pass gate between their checks and
+// their row.
+func gatedCmdRig(t *testing.T) (cmdRig, *testkit.Gate) {
+	t.Helper()
+	gate := &testkit.Gate{}
+	return startCmdRig(t, func(o *Options) { o.unitCommandChecked = gate.Pass }), gate
+}
+
+// Of two sets at once for the last place one is taken: the count and the
+// row are one step.
+func TestUnitCommandCapAtOnce(t *testing.T) {
+	t.Parallel()
+	c, gate := gatedCmdRig(t)
+	for range maxUnitCommands - 1 {
+		c.setUnit(t, "eco", "true")
+	}
+	release := gate.Hold()
+	testkit.Cleanup(t, release)
+	set := "/api/v1/units/" + c.unit + "/set"
+	one := c.aside("POST", set, c.owner, `{"field":"eco","value":true}`)
+	gate.Held(t, "the first set")
+	two := c.aside("POST", set, c.owner, `{"field":"eco","value":false}`)
+	// a second set past the checks is there well within this
+	testkit.Within(time.Second, func() bool { return gate.Waiting() > 1 })
+	release()
+	got := []string{(<-one)[:3], (<-two)[:3]}
+	slices.Sort(got)
+	if n, err := c.r.st.OpenUnitCommands(t.Context(), 0); err != nil || len(n) != maxUnitCommands || !slices.Equal(got, []string{"202", "409"}) {
+		t.Errorf("%d open (%v), answered %v", len(n), err, got)
+	}
+}
+
+// A unit removed or its integration switched off while a set is between its
+// checks and its row leaves no command behind: the set is refused, or the
+// end waits for it and ends it.
+func TestUnitCommandAgainstDeleteAndDisable(t *testing.T) {
+	t.Parallel()
+	for name, x := range map[string]struct {
+		method, path, body, code string
+		source                   bool
+	}{
+		"deleted":  {"DELETE", unitPath, "", "unit_deleted", true},
+		"disabled": {"PUT", "/api/v1/integrations/", `{"state":"disabled"}`, "integration_disabled", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c, gate := gatedCmdRig(t)
+			release := gate.Hold()
+			testkit.Cleanup(t, release)
+			set := c.aside("POST", "/api/v1/units/"+c.unit+"/set", c.owner, `{"field":"eco","value":true}`)
+			gate.Held(t, "the set")
+			path, key := x.path+c.i.UUID, "secret"
+			if x.source {
+				path, key = x.path, c.key
+			}
+			ended := c.aside(x.method, path, key, x.body)
+			// without the wait it is done well within this
+			testkit.Within(time.Second, func() bool { return len(ended) > 0 })
+			release()
+			answer := <-set
+			if got := <-ended; !strings.HasPrefix(got, "200 ") {
+				t.Fatalf("%s: %s", name, got)
+			}
+			code, text, _ := strings.Cut(answer, " ")
+			var a unitAccepted
+			switch {
+			case code == "202" && json.Unmarshal([]byte(text), &a) == nil:
+				c.ended(t, a.ID, store.StateDropped, x.code)
+			case !x.source || code != "404": // only a unit removed first refuses it
+				t.Fatalf("the set: %s", answer)
+			}
+			if n, err := c.r.st.OpenUnitCommands(t.Context(), 0); err != nil || len(n) != 0 {
+				t.Errorf("%d left open, %v", len(n), err)
+			}
+		})
+	}
+}
+
 // A retry with the Idempotency-Key answers the first 202 while the command
 // waits and after it ended, and sends nothing; another request under the
 // key is refused, another action too.
