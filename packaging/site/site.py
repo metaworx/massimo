@@ -434,7 +434,7 @@ def docs(a):
     # The index: the build's home, then the documents by title, by group.
     listing = []
     for name, group in groups:
-        ident = 'documents-' + re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+        ident = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
         listing.append('<h3 id="%s">%s</h3>\n<ul>' % (ident, html.escape(name)))
         for p in group:
             link = p[:-3] + '.html' if p.endswith('.md') else blob + p

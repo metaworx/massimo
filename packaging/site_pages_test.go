@@ -179,7 +179,7 @@ func TestSitePages(t *testing.T) {
 		"Suites: devel\nSigned-By: /usr/share/keyrings/massimo-rolling-archive-keyring.gpg",
 		`href="`+blob+`LICENSE"`, `href="`+blob+`README.md#what"`, `href="#settings"`,
 		`<h2 id="features">Features</h2>`, `<a href="#features">Features</a>`,
-		`<h2 id="documentation">Documentation</h2>`, `<h3 id="documents-run">Run</h3>`,
+		`<h2 id="documentation">Documentation</h2>`, `<h3 id="run">Run</h3>`,
 		`<li><a href="docs/debian.html">Debian</a></li>`, `<p>Footer.</p>`)
 	lacks("docs/devel/index.html", "{{")
 	has("docs/alpha/index.html", "<summary>Documents</summary>", `<li><a href="README.html">README.md</a></li>`,
