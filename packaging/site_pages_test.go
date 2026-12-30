@@ -54,7 +54,7 @@ const siteHome = `<!DOCTYPE html>
 </head><body>
 <header>
 <h1>Massimo</h1>
-<p>One sentence.</p>
+<p>One sentence. <a href="docs/start.md#one">Start here</a></p>
 </header>
 <main>
 <p><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png"><img src="docs/screenshots/light.png" alt="x"></picture></p>
@@ -80,11 +80,47 @@ Signed-By: /usr/share/keyrings/massimo-archive-keyring.gpg
 <!-- END GENERATED PARTIAL docs/fragments/_apt-sources.md -->
 `
 
+// TestSiteHome holds the home page of this checkout to what TestSitePages'
+// made-up one cannot: the anchors of the install parts it once held, no
+// block of commands, and the opening it shares with the README.
+func TestSiteHome(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile(filepath.Join("site", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	for _, id := range []string{
+		"settings",
+		"debian-ubuntu-raspberry-pi-os-the-apt-repository",
+		"linux-and-macos-the-binary-as-a-service",
+		"macos-homebrew",
+		"windows-the-service",
+		"android-the-f-droid-repository",
+		"from-source",
+	} {
+		if !strings.Contains(page, ` id="`+id+`"`) {
+			t.Errorf("the home page has no id %q, which an old link names", id)
+		}
+	}
+	if strings.Contains(page, "<pre") {
+		t.Error("the home page has a block of commands: they are the install pages'")
+	}
+	opening := "docs/fragments/_opening.md"
+	for _, mark := range []string{"BEGIN", "END"} {
+		if !strings.Contains(page, "<!-- "+mark+" GENERATED PARTIAL "+opening+" ") {
+			t.Errorf("the home page lacks the %s mark of the opening's fragment", mark)
+		}
+	}
+}
+
 // TestSitePages: site.py gives every page a header, the documents by the
 // list's groups and "on this page", keeps the landing page's title and
-// description, leads its links into the channel and sets the channel's apt
-// suite on it and in the documents; a tree whose list has no groups and whose
-// home is the older one is built all the same, and check passes on both.
+// description, leads its links into the channel, those a fragment writes to
+// a .md file included, names the published suites where a document marks the
+// place, and sets the channel's apt suite on it and in the documents;
+// a tree whose list has no groups and whose home is the older one is built
+// all the same, and check passes on both.
 func TestSitePages(t *testing.T) {
 	t.Parallel()
 	python, err := exec.LookPath("python3")
@@ -109,7 +145,8 @@ func TestSitePages(t *testing.T) {
 			writeTreeFile(t, filepath.Join(tree, filepath.FromSlash(name)), []byte(body))
 		}
 		run("docs", "--tree", tree, "--out", site, "--channel", channel, "--commit", siteCommit,
-			"--version", "v0.0.0", "--pin", "pin", "--repo", "metaworx/massimo", "--md-html", stub)
+			"--version", "v0.0.0", "--pin", "pin", "--repo", "metaworx/massimo", "--md-html", stub,
+			"--suites", "alpha, devel")
 	}
 	build("devel", map[string]string{
 		"LICENSE":                   "x\n",
@@ -120,7 +157,7 @@ func TestSitePages(t *testing.T) {
 			"  [docs/api.yaml](docs/api.yaml): run\n",
 		"docs/old.md":                "# Old\n",
 		"docs/start.md":              "# Start here\n\n## One\n\n## Two\n\n[s](https://massimo.metaworx.ch/#settings)\n",
-		"docs/debian.md":             "# Debian (v1.2.3)\n\n" + siteAptBlock,
+		"docs/debian.md":             "# Debian (v1.2.3)\n\n<!-- site: suites -->\n\n" + siteAptBlock,
 		"docs/api.yaml":              "x\n",
 		"docs/screenshots/light.png": "x",
 		"docs/screenshots/dark.png":  "x",
@@ -175,7 +212,8 @@ func TestSitePages(t *testing.T) {
 		`<nav class="toc" aria-label="On this page">`, `<li class="level-1"><a href="#two">Two</a></li>`,
 		`href="../index.html#settings"`)
 	lacks("docs/devel/docs/debian.html", `aria-label="On this page"`)
-	has("docs/devel/docs/debian.html", "Suites: devel\nSigned-By: /usr/share/keyrings/massimo-rolling-archive-keyring.gpg")
+	has("docs/devel/docs/debian.html", "Suites: devel\nSigned-By: /usr/share/keyrings/massimo-rolling-archive-keyring.gpg",
+		"<p>One suite per update channel: alpha, devel.</p>")
 	has("docs/devel/index.html",
 		"<title>The home's title</title>", `<meta name="description" content="The home's description.">`,
 		"Suites: devel\nSigned-By: /usr/share/keyrings/massimo-rolling-archive-keyring.gpg",
@@ -184,6 +222,7 @@ func TestSitePages(t *testing.T) {
 		"</ul>\n</details>\n</nav>\n<h2 id=\"features\">", `<a href="#features">Features</a>`,
 		`<h2 id="documentation">Documentation</h2>`, `<h3 id="run">Run</h3>`,
 		`<li><a href="docs/debian.html">Debian</a></li>`, `<p>Footer.</p>`)
+	has("docs/devel/index.html", `<a href="docs/start.html#one">Start here</a>`)
 	lacks("docs/devel/index.html", "{{")
 	has("docs/alpha/index.html", "<summary>Documents</summary>", `<li><a href="README.html">What it is</a></li>`,
 		`<li><a href="docs/a.html">A page</a></li>`)

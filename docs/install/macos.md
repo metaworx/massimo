@@ -44,7 +44,8 @@ the settings `/etc/massimo/env` (the commented template,
 and the first start is then the owner's, as on [Linux](linux.md):
 `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`,
 then `sudo launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist`;
-with `-settings .env` on both lines, a copy of your `.env`),
+with `-settings .env` on both lines of a first install,
+a copy of your `.env`, and the service starts at once),
 the state `/var/lib/massimo`,
 the log `/var/log/massimo/serve.log` (JSON, rotated by `serve`,
 readable by the group `admin`),

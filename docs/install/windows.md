@@ -49,7 +49,8 @@ the settings as `C:\ProgramData\Massimo\env` (the commented template,
 and the first start is then the owner's, as on [Linux](linux.md):
 `& "C:\Program Files\Massimo\massimo.exe" -data "C:\ProgramData\Massimo" user add <name> -role owner`,
 then `sc.exe start massimo`;
-with `-settings .env` on both lines, a copy of your `.env`)
+with `-settings .env` on both lines of a first install,
+a copy of your `.env`, and the service starts at once)
 with the logs `serve.log` and `service.log` next to them,
 in a folder only SYSTEM and the Administrators can read,
 the service `massimo` ("Massimo" in the Services console: automatic start,

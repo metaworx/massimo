@@ -1,24 +1,23 @@
-# AP MobileApp v2.4: the Android and iOS apps
+# AP MobileApp v2.5: the Android and iOS apps
 
 ## TL;DR
 
 Roadmap items 16 and 17: the web UI in a thin native shell for Android and iOS,
 a client of a server or a server itself.
-v2.4 records Blocks 1 and 7 as done, and that the phone's own server is never
-offered for adding on its own phone (D211-D), with the card's button opening an
-entry of it made before (D211-A).
+v2.5 records D212-A: on 0.17 to 0.19, an interface that joins after the first
+is announced at the next two-minute round, and nothing is ported.
 
 - on `main`: the Android client, its login bound to the phone, a signed APK on every
   release, our own F-Droid repositories
 - in `v0.20.0-alpha.1`, with AP AppPages: the core (1) and the server on the
-  phone (7); AP Apartments in 0.22 (D210-D)
+  phone (7), D211 from `alpha.2`; AP Apartments in 0.22 (D210-D)
 - that server → an add-on app, "Massimo Server" (D204-J):
   off (default), while the app is open, or always
 - its owner made and passwords reset in the app (D205-C, D206-C)
 - its certificate follows the phone's LAN address (D207-A, D208-A)
 - now: that server is offered for adding on no phone of its own (D211-D), and
   the button opens an entry made before (D211-A)
-- next: the phone checks of Blocks 1 and 7
+- next: the phone checks of Blocks 1 and 7 and of D211-A
 - then: F-Droid's own (5), Play (6), push (11)
 - iOS (9): will be built, the server inside the app; needs the Mac and Apple's programme
 
@@ -87,6 +86,16 @@ GUIDELINES/shared/tools/plans.sh show MobileApp v1.7
 ```
 
 How the built app behaves is `docs/app.md`'s, not this plan's.
+
+### Decided with v2.5
+
+- **D212-A** (2026-12-28). On 0.17 to 0.19, an interface that joins after the
+  first is announced at the next two-minute round; 0.20 and `main` announce it
+  at once.
+  Nothing is ported.
+  Not taken: porting that into `maint/0.17` and merging it up (B).
+  The retry itself, for a server started before its network is up, is on every
+  line: #917 went into `maint/0.17` and is merged upward.
 
 ### Decided with v2.3
 
@@ -243,7 +252,7 @@ no limit of its minors but 99, which is what the size limit is for.
 
 A line for each decision that something outside this plan cites,
 with the rule as it holds today.
-The next free number is D212.
+The next free number is D213.
 Another plan's decision has that plan's name before it.
 
 #### The app and its stores
@@ -586,13 +595,14 @@ To do, each with its place:
   another device by the link and in a browser, at a new Wi-Fi address too;
   what Android calls the Wi-Fi and the mobile network (D207-A);
   a file picker under "While the app is open"; `logcat -b crash` for seccomp;
+- the phone check of D211-A, which no phone has run: the own server added by its
+  Wi-Fi address on `v0.20.0-alpha.1`, the app updated to `alpha.2`, Wi-Fi off,
+  and the card's button opens it with the sign-in kept;
 - the phone checks of the repositories: the link and the QR code,
   an update of a phone installed from GitHub, NeoStore and Droid-ify (Block 23),
   and the rolling repository (Block 24);
 - the privacy page's new paragraphs and the add-on's store texts are read by the
   owner before a release carries them;
-- whether the announcement's retry and its joining of a later interface,
-  fixes for a box too, go to `maint/0.18` as well;
 - whether a devel app at every push stays worth its minutes: about 2027-01-03.
 
 Not checked, since the phone rig cannot set it up, or skipped by agreement:
@@ -608,6 +618,9 @@ Known limits, left as they are:
   server no restart and puts no key file into backups (`docs/app.md`, "Limits");
   D206-C is the way back in (Block 7);
 - every app on the phone reaches `127.0.0.1:8099` and may try the login (Block 7);
+- discovery does not move an entry of the phone's own server, held at
+  `127.0.0.1:8099`, to the address it finds while another server answers on that
+  port (read by the review of #974, not tried);
 - where reading a renewed certificate fails once, the old one may be served until
   a restart (D208-A);
 - x86 and x86_64 are outside the seccomp work (Block 1);
@@ -675,12 +688,10 @@ and the owner's own server's audit after D101-A's Forget all.
 One pull request per block, a session for each or the session "Android app";
 a Sonnet builder, an Opus reader before the push, CI the test (the owner, 2026-12-10).
 
-- **Blocks 1 and 7** are built: Block 1 on `claude/mobile-core`,
-  both on `claude/mobile-local`.
-  Block 1's pull request goes into `main` for 0.20;
-  Block 7's follows it, with its card in TSX (D210-D).
-  The merge is the owner's.
-- **This revision's commit** rides with Block 1's pull request.
+- **Blocks 1 and 7** are merged, into `main` and `maint/0.20`: #905, #907,
+  and #974 for D211.
+- **This revision's commit** is pushed to `maint/0.20` by itself, the session
+  that wrote it ending with no code to take it.
 - **Blocks 5 and 6** wait on the owner's accounts; 5 uses Block 23's texts.
 - **Block 11** after 7, or before it without the core's own notifications.
 - **Block 9** on a Mac: the owner's is touched only on the owner's word.
@@ -1295,19 +1306,19 @@ with a key of its own, the nightly suggested and a devel app at every push to
 
 ## Proposed commit message
 
-The revision's registration, a commit of its own in the pull request of D211:
+The revision's registration, a commit of its own:
 
 ```
-chore(aps): +MobileApp v2.4
+chore(aps): +MobileApp v2.5
 
-AP MobileApp v2.4 records D211-A beside D211-D: the card's button also opens an entry of the phone's own server saved under its LAN address.
+AP MobileApp v2.5 records D212-A: on 0.17 to 0.19, an interface that joins after the first keeps waiting for the two-minute round.
 
 Key changes:
-- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.4: D211-A; Block 7's item 8; the question of it is no longer left open.
+- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.5: D212-A; the announcement's retry is no longer left open; D211-A's phone check and a known limit of #974 added; "Who runs it" brought up to date.
 
-D211-D prevents new entries of that kind, and v0.20.0-alpha.1 allowed making them.
+The retry went into maint/0.17 with #917 and is merged up to every line.
 
-File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.4::2026-12-25::TL;DR, Discussion, Implementation Plan, Proposed commit message, Change History::D211-A beside D211-D
+File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.5::2026-12-29::TL;DR, Discussion, Proposed commit message, Change History::D212-A, the announcement's retry no longer open
 Assisted-by: claude-code:claude-sonnet-5-6
 ```
 
@@ -1317,10 +1328,15 @@ The blocks' commits still to come:
 10. `docs(app): The apps' documents`
 11. `feat(app): Push through UnifiedPush`
 
-Blocks 1 and 7 are committed on their branches;
+Blocks 1 and 7 are merged;
 Blocks 5 and 6 commit nothing but `app/README.md`'s sections and Block 5's check.
 
 ## Change History
+
+- v2.5 (2026-12-29): after the owner's `D212-A: leave it` and
+  `EXEC update the plan`.
+  The announcement's retry is on every line and no longer left open.
+  No NOTE to fold.
 
 - v2.4 (2026-12-25): after the owner's `EXEC D211-A too`.
   The button also opens an entry made before D211-D. No NOTE to fold.

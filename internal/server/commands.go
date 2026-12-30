@@ -465,11 +465,11 @@ func withoutSecrets(answer []byte) []byte {
 	}
 	_, refusal := m["error"]
 	found := false
-	for _, k := range secretFields {
-		if k == "code" && refusal {
+	for k := range m {
+		if refusal && k == "code" {
 			continue
 		}
-		if _, ok := m[k]; ok {
+		if isSecret(k, secretFields) {
 			delete(m, k)
 			found = true
 		}
