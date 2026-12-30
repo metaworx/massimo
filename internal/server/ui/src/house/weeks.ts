@@ -26,13 +26,18 @@ export type Week = Partial<Record<DayKey, SwitchPoint[]>>;
 /** What a week is marked with, in words, never by colour alone. */
 export type Mark = "outOfDate" | "notReported" | "onItsWay" | "unconfirmed" | "notReread";
 
-/** A thermostat: the week the server says it has, and the one it will have; chosen says a choice is not sent yet, sending that a run has one. */
+/**
+ * A thermostat: the week the server says it has, and the one it will have;
+ * forRoom the days of it chosen for the room, not for this device alone;
+ * chosen says a choice is not sent yet, sending that a run has one.
+ */
 export interface Thermo {
   rf: string;
   name: string;
   wall: boolean;
   week: Week;
   next: Week;
+  forRoom: Week;
   chosen: boolean;
   sending: boolean;
   marks: Mark[];
@@ -81,6 +86,7 @@ function marksOf(d: OverviewDevice, awaited: boolean): Mark[] {
 
 function thermoOf(serial: string, room: number, d: OverviewDevice, name: string, awaited: boolean): Thermo {
   const next: Week = {};
+  const forRoom: Week = {};
   let chosen = false;
   let sending = false;
   for (const day of days()) {
@@ -89,8 +95,9 @@ function thermoOf(serial: string, room: number, d: OverviewDevice, name: string,
     const c = found?.room === room ? found : undefined;
     next[day] = c ? (c.value as SwitchPoint[]) : d.program[day];
     if (c) isSending(c) ? sending = true : chosen = true;
+    if (c && !c.own) forRoom[day] = next[day];
   }
-  return { rf: d.rf_address, name, wall: d.type === "wall_thermostat", week: d.program, next, chosen, sending, marks: marksOf(d, awaited) };
+  return { rf: d.rf_address, name, wall: d.type === "wall_thermostat", week: d.program, next, forRoom, chosen, sending, marks: marksOf(d, awaited) };
 }
 
 /** differsOn are the days on which a thermostat differs from its room, now or once sent. */
@@ -108,12 +115,16 @@ export function rowsOf(serial: string, overview: ConfigOverview, awaited: number
     });
     if (!devices.length) return [];
     const week: Week | null = r.value?.program || null;
-    // what the room has once sent: a day its thermostats all get alike, else what it has now
+    // what the room has once sent: a day chosen for the room, also with a
+    // thermostat taken out of that choice; else a day its thermostats all get
+    // alike, else what it has now
     const next: Week | null = week && { ...week };
     if (next) {
       for (const day of days()) {
+        const chosen = devices.find((d) => d.forRoom[day])?.forRoom[day];
         const first = devices[0].next[day];
-        if (devices.every((d) => same(d.next[day], first))) next[day] = first;
+        if (chosen) next[day] = chosen;
+        else if (devices.every((d) => same(d.next[day], first))) next[day] = first;
       }
     }
     const row: Row = {
@@ -180,7 +191,7 @@ export function takeBack(row: Row, rf?: string): void {
   for (const c of unsent().filter(mine)) discard(c);
 }
 
-/** takes says whether a thermostat could be chosen the room's week: no choice of its own, and not the room's once sent. */
+/** choosable says whether a thermostat could be chosen the room's week: no choice of its own, and not the room's once sent. */
 export function choosable(row: Row, d: Thermo): boolean {
   return !d.chosen && !d.sending && days().some((day) => !same(d.next[day], row.next?.[day]));
 }
@@ -198,6 +209,9 @@ export function losers(rows: Row[], week: Week | null, which: DayKey[]): number 
   }))).length;
 }
 
+/** naming says whether fields, as the server names them, hold the field: a long day's second radiogram is "<field>.2". */
+const naming = (fields: string[], field: string) => fields.some((f) => f === field || f.startsWith(field + "."));
+
 /**
  * settle takes away the choices whose device the read shows to have the
  * value already; none on a value that is old, unread or on its way.
@@ -205,7 +219,7 @@ export function losers(rows: Row[], week: Week | null, which: DayKey[]): number 
 export function settle(serial: string, overview: ConfigOverview): void {
   for (const c of unsent().filter((x) => x.serial === serial)) {
     const d = overview.rooms.find((r) => r.id === c.room)?.devices.find((x) => x.rf_address === c.rf);
-    if (!d || d.silent || d.out_of_date || d.pending.includes(c.field) || d.unconfirmed.includes(c.field)) continue;
+    if (!d || d.silent || d.out_of_date || naming(d.pending, c.field) || naming(d.unconfirmed, c.field)) continue;
     const day = c.field.startsWith("program.") ? c.field.slice("program.".length) as DayKey : null;
     const points = day && d.program[day];
     const present = day ? points && copyPoints(points) : (d.config as unknown as Record<string, unknown>)[c.field];

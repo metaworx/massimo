@@ -31,6 +31,16 @@ function lost(back: () => void): void {
   });
 }
 
+/** badEnd is a word for a run over that did not end well, "" for one that did. */
+function badEnd(run: ConfigRun): string {
+  // the word of a run's head, without its colon
+  if (run.state === "aborted" || run.state === "interrupted") return t("house.head." + run.state).replace(/\s*:$/, "");
+  const has = (state: string) => !!run.rooms?.some((r) => r.state === state);
+  const room = ["failed", "partial", "unsent", "unknown"].find(has);
+  if (room) return t("house.state." + room);
+  return has("unconfirmed") || has("sent") ? t("programmes.mark.unconfirmed") : "";
+}
+
 /**
  * RunLine is a Cube's run at the foot. short, a narrow window with
  * something chosen: a result is one line and one button, Undo and Dismiss
@@ -45,8 +55,9 @@ function RunLine({ serial, run, short, back }: { serial: string; run: ConfigRun;
   const open = useRef<HTMLButtonElement>(null);
   const brief = short && !live && run.kind !== "restore";
   const rooms = run.rooms || [];
+  const bad = brief ? badEnd(run) : "";
   const words = brief
-    ? t("house.tray.short", { cube: name, ok: rooms.filter((r) => r.state === "confirmed").length, n: rooms.length })
+    ? t("house.tray.short", { cube: name, ok: rooms.filter((r) => r.state === "confirmed").length, n: rooms.length }) + (bad && " · " + bad)
     : name + ": " + (run.kind === "restore" ? t("house.restoreElsewhere") : headText(run, aborting));
   return (
     <div class="house-job" data-cube={serial}>

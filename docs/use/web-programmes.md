@@ -35,8 +35,11 @@ and starts the run; the foot follows it.
 
 - A room's name, or one of its days, opens the week editor.
   The days you change are chosen for every thermostat of the room.
-- On a thermostat's own row, **Take the room's** chooses the room's week
-  for it, **Give it to the room** chooses its week for the others,
+  They stay the room's coming week when you take one of them back:
+  **Take the room's** then chooses that week for it.
+  What you chose with **Take the room's** is for that thermostat alone.
+- On a thermostat's own row, **Take the room's** chooses the week
+  the room will have for it, **Give it to the room** chooses its week for the others,
   and **Take back** drops that thermostat's choices.
   **Take back** on the room's row drops all of the room's.
 - **Copy to…**, in a room's ⋯, copies the days you tick
@@ -50,7 +53,8 @@ and starts the run; the foot follows it.
 After a send, a room is marked **not read again since the send**
 until its values have been read again.
 In a narrow window, while something is chosen,
-a finished result is one line with **Result**;
+a finished result is one line with **Result**,
+which says when the run did not end well;
 **Undo** and **Dismiss** are in its dialog.
 
 While a Cube is being sent to, its rooms cannot be changed;

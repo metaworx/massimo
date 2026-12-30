@@ -19,10 +19,12 @@ import type { ConfigPlan, ConfigRun, RunState } from "../api";
 import { Badge, Notice, StateLine } from "../shared/badge";
 import { Foldable } from "../shared/fold";
 import { can } from "../shared/me";
+import { isShown } from "../shared/pages";
 import { busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import { BudgetLine } from "./budget";
 import { dismiss, dismissed } from "./dismissed";
+import { VIEW } from "./overview";
 import { Changes } from "./changes";
 import { CEILING, type RunRequest, usedPct, usePlan } from "../shared/runcost";
 import { changedSince } from "../shared/runselection";
@@ -185,8 +187,14 @@ export function AbortButton({ serial, done }: { serial: string; done?: (error: s
   );
 }
 
+/** toShow says whether a Cube has a run going, or a result not put away. */
+function toShow(serial: string): boolean {
+  const run = runOf(serial);
+  return !!run && (isLive(run) || (run.kind !== "restore" && !!run.id && !dismissed.peek().includes(run.id)));
+}
+
 /** CubePart is one Cube's run. */
-function CubePart({ serial }: { serial: string }) {
+function CubePart({ serial, shown }: { serial: string; shown: string[] }) {
   const run = runOf(serial);
   const name = cubeName(serial);
   const head = useRef<HTMLParagraphElement>(null);
@@ -249,11 +257,14 @@ function CubePart({ serial }: { serial: string }) {
       {!live && manage && run.id && run.kind === "send" && (
         <Again serial={serial} stamp={stamp} cls="house-undo" request={{ of: run.id, action: "undo" }} label={(cost) => t("house.undo", { cost })} sent={headFocus} />
       )}
-      {!live && run.id && !dismissed.value.includes(run.id) && (
+      {/* on the page whose foot the result is put away from; elsewhere it would do nothing */}
+      {!live && isShown(VIEW) && run.id && !dismissed.value.includes(run.id) && (
         <div class="actions">
           <button type="button" class="house-result-dismiss" onClick={() => {
             dismiss(run.id || "");
-            closeView();
+            // a run going, or a result not put away, keeps the dialog
+            if (shown.some(toShow)) headFocus();
+            else closeView();
           }}>{t("house.tray.dismiss")}</button>
         </div>
       )}
@@ -278,7 +289,7 @@ export function Progress({ v }: { v: Extract<View, { kind: "progress" }> }) {
   }, [going, v]);
   return (
     <div class="house-progress">
-      {v.serials.map((s) => <CubePart key={s} serial={s} />)}
+      {v.serials.map((s) => <CubePart key={s} serial={s} shown={v.serials} />)}
       <p class="muted small">{t("house.confirmedMeans")}</p>
       <div class="actions house-foot">
         <button ref={close} type="button" class="house-close" onClick={closeView}>{t("action.close")}</button>

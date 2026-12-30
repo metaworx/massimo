@@ -161,7 +161,7 @@ function DeviceRow({ row, device, shared, lock }: { row: Row; device: Thermo; sh
         <div class="week-actions">
           {can && (
             <button type="button" class="week-take" data-nav="take" data-col="0" aria-disabled={held(lock)}
-              onClick={(ev) => act(ev.currentTarget, () => setDays(row, [device], row.week as Week, days(), true))}>{t("programmes.takeRooms")}</button>
+              onClick={(ev) => act(ev.currentTarget, () => setDays(row, [device], row.next as Week, days(), true))}>{t("programmes.takeRooms")}</button>
           )}
           {can && row.devices.length > 1 && (
             <button type="button" class="week-give" data-nav="give" data-col="0" aria-disabled={held(lock)}

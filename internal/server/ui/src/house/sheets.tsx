@@ -77,11 +77,13 @@ export function CopyWeek({ row, rows, close }: { row: () => Row | undefined; row
   const targets = free.filter((r) => rooms.has(r.key));
   const serials = [...new Set(others.map((r) => r.serial))];
   const ticked = days().filter((d) => which.has(d));
+  // the rooms ticked that are gone since, which the press names
+  const gone = () => row() ? [...rooms].filter((key) => !rows.some((r) => r.key === key)) : [from.key];
   const choose = () => {
-    const gone = row() ? [...rooms].filter((key) => !rows.some((r) => r.key === key)) : [from.key];
-    if (gone.length) {
-      setError(t("programmes.roomGone", { room: gone.map((key) => names.get(key) || from.name).join(", ") }));
-      return setRooms(new Set([...rooms].filter((key) => !gone.includes(key))));
+    const left = gone();
+    if (left.length) {
+      setError(t("programmes.roomGone", { room: left.map((key) => names.get(key) || from.name).join(", ") }));
+      return setRooms(new Set([...rooms].filter((key) => !left.includes(key))));
     }
     for (const r of targets) setDays(r, r.devices, week, ticked);
     close();
@@ -124,7 +126,8 @@ export function CopyWeek({ row, rows, close }: { row: () => Row | undefined; row
       </fieldset>
       <Losers n={losers(targets, week, ticked)} />
       <StateLine text={error} ok={false} cls="small" role="alert" />
-      <Foot off={!rooms.size || !which.size} choose={choose} close={close} />
+      {/* off too where every room ticked is of a Cube being sent to: nothing would be added */}
+      <Foot off={!which.size || (!targets.length && !(rooms.size && gone().length))} choose={choose} close={close} />
     </div>
   );
 }
@@ -189,9 +192,14 @@ export function SetAll({ rows, all, unread, close }: { rows: Row[]; all: Row[]; 
           <option value="">{t("programmes.all.new")}</option>
         </select>
       </label>
-      {pick ? <div class="week-preview"><Days week={pick} /></div> : <NewWeek made={(m) => {
-        made.model = m;
-      }} />}
+      {pick ? <div class="week-preview"><Days week={pick} /></div> : (
+        // the editor says each edit with a "change" event
+        <div onChange={() => setAgain(false)}>
+          <NewWeek made={(m) => {
+            made.model = m;
+          }} />
+        </div>
+      )}
       <p class="week-count">{tn("programmes.all.count", targets.length)}</p>
       <Losers n={losers(targets, pick, days())} />
       {!!left.length && <p class="small week-left-out">{t("programmes.all.left", { cubes: left.map(cubeName).join(", ") })}</p>}

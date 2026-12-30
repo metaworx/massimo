@@ -236,6 +236,7 @@ def test_the_result_stays_in_reach_and_the_focus_is_kept(page, case, watch):
     button.click()
     dialog = page.locator(DIALOG)
     head = dialog.locator(".house-head").inner_text()
+    assert dialog.locator(".house-result-dismiss").count() == 0, "no page's foot to put the result away from"
     for word in ("sent", "partial", "skipped"):
         assert page.evaluate("(k) => t(k, {n: 1})", "house.tally." + word) in head, f"the result line names the {word} room: {head}"
     assert dialog.inner_text().count("Fake Cube") == 1, "the Cube's name once"

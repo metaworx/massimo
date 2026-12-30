@@ -82,11 +82,12 @@ def other_temp(points):
     return 14.5 if points[0]["temp"] != 14.5 else 15.5
 
 
-def with_wall(page, room, week=None, serial=SERIAL, walls=(WALL,), virtual=False):
+def with_wall(page, room, week=None, serial=SERIAL, walls=(WALL,), virtual=False, change=None):
     """The reads of the rooms and their values answered with wall
     thermostats beside the room's radiator thermostat, their week the given
     one (another Monday by default); the room's virtual wall thermostat
-    left in with virtual. Of the dict returned, "now" set takes the wall
+    left in with virtual, and change(thermostats by radio address) run on the
+    room's values. Of the dict returned, "now" set takes the wall
     thermostats away, and "to" moves them to that room."""
     at = {}
 
@@ -107,6 +108,8 @@ def with_wall(page, room, week=None, serial=SERIAL, walls=(WALL,), virtual=False
             return wall
 
         placed(body["rooms"], make)
+        if change:
+            change({d["rf_address"]: d for r in body["rooms"] if r["id"] == room["id"] for d in r["devices"]})
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
     def rooms(route):
@@ -536,7 +539,7 @@ def test_two_cubes_with_the_same_rooms_never_mix(page, case, two_cubes):
     cube = page.locator(PAGE + " .house-filters select[name=cube]")
     cube.select_option(SECOND)
     assert page.locator(f"{ROOMS}[data-cube='{SERIAL}']").count() == 0
-    assert page.evaluate("location.hash") == "#programmes?cube=" + SECOND
+    assert wait_until(page, f"location.hash === '#programmes?cube={SECOND}'", 5), "the address follows the filter"
     assert page.evaluate("tn('house.tray.hidden', 1)") in page.locator(PAGE + " .house-tray").inner_text(), "what the filter hides is counted"
     assert page.locator(PAGE + " .budget-line").count() == 2, "a Cube with a choice keeps its line"
 
@@ -638,6 +641,28 @@ def test_set_for_all_leaves_out_a_cube_being_sent_to(page, case, two_cubes):
     assert page.locator(f"{ROOMS}[data-cube='{SECOND}'] .week-pending").count() == 0, "nothing chosen for it"
 
 
+def test_copy_to_adds_nothing_to_a_cube_locked_meanwhile(page, case, two_cubes):
+    """The Cube of the only room ticked gets a run while the dialog is open:
+    Add is off, the dialog says why and stays."""
+    one = shown_rooms()[0]
+    opened(page)
+    page.locator(f"{ROOMS}[data-cube='{SECOND}']").first.wait_for()
+    room_at(page, one).locator("details.week-menu summary").click()
+    room_at(page, one).locator(".week-copy").click()
+    dialog = page.locator(DIALOG)
+    box = dialog.locator(f".week-pick-cube[data-cube='{SECOND}'] input[name=room]").first
+    box.check()
+    assert dialog.locator(".week-choose").get_attribute("aria-disabled") is None
+    run = {"id": "stubbed", "kind": "send", "state": "running", "ceiling_pct": 70, "rooms": []}
+    safe_route(page, f"**/api/v1/cubes/{SECOND}/config/run",
+               lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(run)))
+    stream_event(page, "config_run", {"cube_serial": SECOND})
+    dialog.locator(".week-choose[aria-disabled=true]").wait_for()
+    assert t(page, "programmes.copy.locked") in dialog.locator(f".week-pick-cube[data-cube='{SECOND}']").inner_text()
+    dialog.locator(".week-choose").click(force=True)
+    assert page.locator(DIALOG).count() == 1 and not chosen(page)
+
+
 # --- after the review of the block ---------------------------------------
 
 WALL2 = "0a0998"
@@ -725,6 +750,13 @@ def test_a_new_week_nobody_edited_takes_a_second_press(page, case):
     dialog.locator(".prog-point").first.wait_for()
     dialog.locator(".week-choose").click()
     assert dialog.locator(".week-again").is_visible() and not chosen(page), "asked first"
+    point = dialog.locator(".prog-point input[type=number]").first
+    point.fill("14.5")
+    point.press("Tab")
+    dialog.locator(".week-again").wait_for(state="detached")
+    dialog.locator(".prog-reset-all").click()
+    dialog.locator(".week-choose").click()
+    assert dialog.locator(".week-again").is_visible() and not chosen(page), "asked again"
     dialog.locator(".week-choose").click()
     assert page.locator(DIALOG).count() == 0 and chosen(page)
 
@@ -760,10 +792,10 @@ def test_a_choice_the_device_has_goes_once_a_read_shows_it(page, case):
 
     values(page, change)
     for flags in ({"out_of_date": True, "silent": True}, {"silent": True}, {"pending": ["program.monday"]},
-                  {"unconfirmed": ["program.monday"]}):
+                  {"unconfirmed": ["program.monday"]}, {"pending": ["program.monday.2"]}, {"unconfirmed": ["program.monday.2"]}):
         flags = dict({"out_of_date": False, "silent": False, "pending": [], "unconfirmed": []}, **flags)
         reread(page)
-        assert chosen(page), f"kept: {flags}"
+        assert "monday" in {day for _, _, day in chosen(page)}, f"kept: {flags}"
     flags = {"out_of_date": False, "silent": False, "pending": [], "unconfirmed": []}
     reread(page)
     held, last = settled(page, lambda: {day for _, _, day in chosen(page)}, lambda days: "monday" not in days, 5)
@@ -823,13 +855,17 @@ def test_a_run_over_leaves_a_mark_until_the_values_are_read(page, case, watch):
     held = []
     watch.expected.append((f"/cubes/{SERIAL}/config", 503))
     safe_route(page, f"**/api/v1/cubes/{SERIAL}/config", lambda route: held.append(route))
+    stream_event(page, "config", {"cube_serial": SERIAL})
+    assert wait_held(page, held), "a read asked before the end"
     run.update(run_of("done", (one,), "confirmed"))
     stream_event(page, "config_run", {"cube_serial": SERIAL})
     mark = t(page, "programmes.mark.notReread")
     row = room_at(page, one)
     assert wait_until(page, f"document.querySelector('{PAGE} .week-room').textContent.includes({json.dumps(mark)})", 20)
-    assert wait_held(page, held), "the read is on its way"
-    released(page, held[0], status=503, content_type="application/json", body='{"error": "busy", "code": "store_failed"}')
+    released(page, held[0], status=200, content_type="application/json", body=json.dumps(api_call("GET", CUBE + "/config")))
+    assert wait_held(page, held, n=2), "the read of after the end is on its way"
+    assert mark in row.inner_text(), "an answer asked for before the end keeps it"
+    released(page, held[1], status=503, content_type="application/json", body='{"error": "busy", "code": "store_failed"}')
     page.locator(PAGE + " .week-error").wait_for()
     assert mark in row.inner_text(), "a failed read keeps it"
     safe_route(page, f"**/api/v1/cubes/{SERIAL}/config",
@@ -964,3 +1000,158 @@ def test_on_a_phone_a_result_is_one_line_while_something_is_chosen(page, case):
     assert page.locator(PAGE + " .house-job").count() == 0
     assert wait_until(page, "!!document.activeElement && document.activeElement !== document.body", 5), "the focus stays"
     run.clear()
+
+
+@pytest.mark.cases("390-en", "390-de")
+@pytest.mark.parametrize("state, room_state, key", (
+    ("done", "failed", "house.state.failed"),
+    ("done", "unconfirmed", "programmes.mark.unconfirmed"),
+    ("aborted", "unsent", "house.head.aborted"),
+    ("interrupted", "unsent", "house.head.interrupted"),
+    ("done", "confirmed", None),
+))
+def test_a_phones_short_line_says_that_a_run_did_not_end_well(page, case, state, room_state, key):
+    run_over(page, SERIAL)
+    one = shown_rooms()[0]
+    run = run_of(state, (one,), room_state)
+    safe_route(page, f"**/api/v1/cubes/{SERIAL}/config/run",
+               lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(run)))
+    stub_plan(page, (one,), [])
+    opened(page)
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    job = page.locator(PAGE + " .house-job")
+    job.locator(".house-dismiss").wait_for()
+    choose_day(page, one, "monday", other_temp(one["value"]["program"]["monday"]))
+    words = job.locator("[role=status]").inner_text()
+    short = page.evaluate("([ok]) => t('house.tray.short', {cube: cubeName('%s'), ok, n: 1})" % SERIAL, [int(room_state == "confirmed")])
+    said = t(page, key).rstrip(" :\u00a0\u202f") if key else ""
+    assert words == short + (" · " + said if said else ""), words
+    run.clear()
+
+
+def test_dismiss_in_the_dialog_leaves_a_running_cubes_progress_open(page, case, two_cubes):
+    run_over(page, SERIAL)
+    one = shown_rooms()[0]
+    ended = run_of("done", (one,), "confirmed")
+    going = dict(run_of("running", (one,), "sending"), id="going")
+    for serial, run in ((SERIAL, ended), (SECOND, going)):
+        safe_route(page, f"**/api/v1/cubes/{serial}/config/run",
+                   lambda route, run=run: route.fulfill(status=200, content_type="application/json", body=json.dumps(run)))
+    stub_plan(page, (one,), [])
+    opened(page)
+    for serial in (SERIAL, SECOND):
+        stream_event(page, "config_run", {"cube_serial": serial})
+    page.locator(f"{PAGE} .house-job[data-cube='{SECOND}'] .house-abort").wait_for()
+    page.locator(f"{PAGE} .house-job[data-cube='{SERIAL}'] .house-show").click()
+    dialog = page.locator(RUN)
+    dialog.locator(".house-abort").wait_for()
+    dialog.locator(".house-result-dismiss").click()
+    dialog.locator(".house-result-dismiss").wait_for(state="detached")
+    assert dialog.locator(".house-abort").count() == 1, "the run going stays in view"
+    assert wait_until(page, "!!document.activeElement && document.activeElement !== document.body", 5), "the focus stays"
+    assert page.locator(f"{PAGE} .house-job[data-cube='{SERIAL}']").count() == 0
+    going.clear()
+    ended.clear()
+
+
+def mondays(page, rf):
+    """The first temperature of the Monday chosen for the thermostat, None without a choice."""
+    kept = page.evaluate("JSON.parse(sessionStorage.getItem('massimo.house.selection') || '{}').choices || []")
+    return next((c["value"][0]["temp"] for c in kept if c["rf"] == rf and c["field"] == "program.monday"), None)
+
+
+def radiator(room):
+    return next(d["rf_address"] for d in room["devices"] if d["type"].startswith("radiator"))
+
+
+def thermostat(page, room, rf):
+    return page.locator(f"{ROOMS}[data-room='{room['id']}'] .week-device[data-rf='{rf}']")
+
+
+def letter(page, room):
+    return room_at(page, room).locator(".week-letter").inner_text()
+
+
+def test_a_week_chosen_for_the_room_stays_the_rooms_with_one_taken_out(page, case):
+    one = shown_rooms()[0]
+    temp = other_temp(one["value"]["program"]["monday"])
+    with_wall(page, one)
+    opened(page)
+    choose_day(page, one, "monday", temp)
+    thermostat(page, one, WALL).locator(".week-back").click()
+    assert mondays(page, WALL) is None and mondays(page, radiator(one)) == temp
+    assert "→" in letter(page, one), "the room still gets the new week"
+    cell(page, one, "monday").click()
+    assert float(page.locator(DIALOG + " .prog-point input[type=number]").first.input_value()) == temp, "the editor starts from it"
+    page.locator(DIALOG + " .week-cancel").click()
+    assert thermostat(page, one, radiator(one)).count() == 0
+    thermostat(page, one, WALL).locator(".week-take").click()
+    assert mondays(page, WALL) == temp, "the new Monday"
+    assert "→" in letter(page, one)
+    assert thermostat(page, one, WALL).count() == 1 and thermostat(page, one, radiator(one)).count() == 0
+
+
+def two_walls(change):
+    """change of two wall thermostats' values: the second's Monday its own."""
+    change[WALL2]["program"]["monday"] = [{"temp": 11.5, "until": "24:00"}]
+
+
+def test_a_week_given_to_the_room_stays_it_with_one_taken_back(page, case):
+    one = shown_rooms()[0]
+    rt = radiator(one)
+    with_wall(page, one, walls=(WALL, WALL2), change=two_walls)
+    opened(page)
+    thermostat(page, one, WALL).locator(".week-give").click()
+    thermostat(page, one, rt).wait_for(state="detached")
+    assert mondays(page, rt) == 9.5 and mondays(page, WALL2) == 9.5
+    cell(page, one, "monday").wait_for()
+    thermostat(page, one, WALL2).locator(".week-back").click()
+    assert "→" in letter(page, one)
+    thermostat(page, one, WALL2).locator(".week-take").click()
+    assert mondays(page, WALL2) == 9.5
+
+
+def test_one_thermostats_own_choice_is_not_the_rooms(page, case):
+    one = shown_rooms()[0]
+    with_wall(page, one, walls=(WALL, WALL2), change=two_walls)
+    opened(page)
+    for rf in (WALL, WALL2):
+        thermostat(page, one, rf).locator(".week-take").click()
+        assert "→" not in letter(page, one), "the room keeps its week"
+    assert thermostat(page, one, radiator(one)).count() == 0
+
+
+def sunday_of_the_radiator(rt):
+    def change(by_rf):
+        by_rf[rt]["program"]["sunday"] = [{"temp": 7.5, "until": "24:00"}]
+    return change
+
+
+def test_the_rooms_only_radiator_taken_back_gets_the_rooms_new_week(page, case):
+    one = shown_rooms()[0]
+    rt = radiator(one)
+    temp = other_temp(one["value"]["program"]["monday"])
+    with_wall(page, one, change=sunday_of_the_radiator(rt))
+    opened(page)
+    choose_day(page, one, "monday", temp)
+    thermostat(page, one, rt).locator(".week-back").click()
+    assert mondays(page, rt) is None and mondays(page, WALL) == temp
+    assert "→" in letter(page, one)
+    thermostat(page, one, rt).locator(".week-take").click()
+    assert mondays(page, rt) == temp
+
+
+def test_without_a_choice_for_the_room_left_its_week_is_the_present_one(page, case):
+    """The wall thermostat takes the new week for itself; with the radiator
+    thermostat taken back too, the room keeps its week."""
+    one = shown_rooms()[0]
+    rt = radiator(one)
+    temp = other_temp(one["value"]["program"]["monday"])
+    with_wall(page, one, change=sunday_of_the_radiator(rt))
+    opened(page)
+    choose_day(page, one, "monday", temp)
+    thermostat(page, one, WALL).locator(".week-back").click()
+    thermostat(page, one, WALL).locator(".week-take").click()
+    thermostat(page, one, rt).locator(".week-back").click()
+    assert mondays(page, WALL) == temp and mondays(page, rt) is None
+    assert "→" not in letter(page, one)
