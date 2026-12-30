@@ -250,9 +250,25 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   the grace is 15 seconds,
   counted from the end of the source's last stream or from the server's start.
   A source that loses power or the network without closing its stream
-  reads as connected, and its commands are accepted and end unanswered,
+  is not seen by the stream,
+  since the keep-alive's write into the kernel's buffer succeeds:
+  by D40-A alone its units read as connected
   until the operating system gives the connection up,
   about 15 minutes on Linux defaults,
-  since the keep-alive's write into the kernel's buffer succeeds;
-  behind a reverse proxy, for as long as the proxy holds its side.
-- The next free decision number is D42.
+  and behind a reverse proxy for as long as the proxy holds its side.
+  D42-B closes this.
+- **D42-B (Block 5)**, taken by the owner on 2026-12-30.
+  Asked: how is a source noticed that is lost without closing its stream?
+  Taken: a sign of life;
+  a unit is connected only while its source's stream is open
+  and the source has made a request with its own key within 90 seconds,
+  the 15-second grace of a command counting
+  from whichever cause ends the connection.
+  Rejected: A, a timeout of about 60 s on the source's connection
+  (`TCP_USER_TIMEOUT`), since it is Linux only
+  and no help behind a reverse proxy,
+  where the server's connection ends at the proxy;
+  C, both, which keeps A's limits for little gain;
+  D, leave it and name the 15 minutes,
+  since commands would go on being accepted and lost for that long.
+- The next free decision number is D43.
