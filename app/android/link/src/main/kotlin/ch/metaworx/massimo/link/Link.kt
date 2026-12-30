@@ -41,6 +41,11 @@ object Link {
     const val NEEDS_SETUP = "needs_setup"
     /** OWNER says whether the server has an owner: none, and no mode but off is taken. */
     const val OWNER = "owner"
+    /** MAINTENANCE says whether the server is in maintenance mode; an add-on without the switch leaves it out. */
+    const val MAINTENANCE = "maintenance"
+
+    /** MAINTENANCE_ON is the key of setMaintenance's answer that says whether the mode is on. */
+    const val MAINTENANCE_ON = "on"
 
     /** NO_OWNER is the message of the add-on's refusal of a mode that needs an owner (an IllegalStateException). */
     const val NO_OWNER = "no_owner"

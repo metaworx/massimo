@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -48,6 +49,14 @@ func TestRestoreKeepsAConfigRun(t *testing.T) {
 func TestConfigRunsMigrationAdditive(t *testing.T) {
 	t.Parallel()
 	dir := additiveMigration(t, 300, 301, "0301_config_runs", nil, 202)
+	open(t, dir)
+}
+
+// Migration 0304 is additive: a binary for 303 reads the file, and the
+// down part takes only the restores.
+func TestConfigRunStepsMigrationAdditive(t *testing.T) {
+	t.Parallel()
+	dir := additiveMigration(t, 303, 304, "0304_config_run_steps", nil)
 	open(t, dir)
 }
 
@@ -165,5 +174,37 @@ func TestRestoreScopesAndAConfigRun(t *testing.T) {
 				t.Errorf("run %s %s, ended %v", run.State, run.Why, run.Ended)
 			}
 		})
+	}
+}
+
+// A Cube's restore keeps its backup and steps, and a restore of the store's
+// users leaves it going, nobody's any more.
+func TestRestoreScopesAndACubesRestore(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newRestoreBox(t)
+	s := b.s
+	from := backupDir(t, s)
+	now := time.Now()
+	kept := &ConfigRunRestore{Backup: []byte(`{"version":1}`), Options: []byte(`{}`), Hash: "h", Plan: "p", RadioCommands: 3, BeforeBackupID: 7}
+	step := ConfigRunStep{Pos: 0, Kind: "move", Device: "0a0101", Room: 2, Text: "move", State: "waiting", Data: []byte(`{"key":"k"}`)}
+	id, err := s.ReplaceConfigRun(ctx, ConfigRun{UUID: "run", CubeID: b.cubes[0].ID, Kind: "restore", State: ConfigRunWaiting, Started: now, Alive: now,
+		Restore: kept, Steps: []ConfigRunStep{step}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step.State, step.Why, step.Attempts = "failed", "slots", 1
+	if err := s.UpdateConfigRun(ctx, id, ConfigRunUpdate{UUID: "run", State: ConfigRunRunning, Alive: now, Steps: []ConfigRunStep{step}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from, TakeKey: true}); err != nil {
+		t.Fatal(err)
+	}
+	run, ok, err := s.ConfigRunOf(ctx, b.cubes[0].ID)
+	if err != nil || !ok || !run.Live() || run.UserID != 0 || run.TokenID != 0 {
+		t.Fatalf("%v %v %+v", ok, err, run)
+	}
+	if !reflect.DeepEqual(run.Restore, kept) || len(run.Steps) != 1 || !reflect.DeepEqual(run.Steps[0], step) {
+		t.Errorf("%+v %+v", run.Restore, run.Steps)
 	}
 }

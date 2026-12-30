@@ -30,4 +30,7 @@ interface IMassimoServer {
     String createOwner(String name, String password);
     String setPassword(String name, String password, boolean secondFactorOff);
     String users();
+    // The maintenance mode of the server (the core's SetMaintenance, with the store alone): answers JSON text,
+    // {"on": false} or {"on": true, "since": "…"}. An add-on that has it says `maintenance` in its status.
+    String setMaintenance(boolean on);
 }

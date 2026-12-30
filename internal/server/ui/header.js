@@ -11,7 +11,7 @@
 // age, the server's sign, every Cube's problems, Refresh now), the Cube
 // choice and the certificate's line, built once and updated in place,
 // so that what is open in the header stays open and follows the data
-// (docs/ui.md, "Header").
+// (docs/use/web-basics.md, "Header").
 "use strict";
 
 // --- header -----------------------------------------------------------
@@ -85,7 +85,7 @@ function linkWord(c) {
 // settings form with changes not saved, for which the browser would ask.
 function somethingOpen() {
   if (MassimoParts.leaving.changes()) return true; // ui/src/leaving/
-  if (["me", "system", "maint", "cube"].some((v) => MassimoParts.pages.isShown(v))) return true;
+  if (["me", "system", "maint", "cube", "programmes"].some((v) => MassimoParts.pages.isShown(v))) return true;
   if (MassimoParts.rooms.houseOpen()) return true;
   if ($("login-dialog").open) return true;
   for (const ui of Object.values(state.ui)) {
@@ -151,6 +151,8 @@ async function checkVersion() {
   takeCubesLoaded(h && h.cubes_loaded === "one" ? "one" : "all");
   // the password fields' eye, as the server's setting auth.password_reveal says, read at each look (ui/src/shared/password.tsx)
   MassimoParts.chrome.reveal(!(h && h.password_reveal === false));
+  // whether the page follows one Cube (cubes_loaded "one"), so that another's run is read on a timer (ui/src/house/)
+  MassimoParts.house.loaded(h && h.cubes_loaded);
   // the lowest app contract number the page works with, read at each look: in the app a page older than it says so (ui/src/header/AppOld.tsx);
   // it only shows a message, the unsigned answer being no proof
   const min = h && h.app_contract ? h.app_contract.min : 0;

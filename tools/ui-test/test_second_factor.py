@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """The second factor (AP SecondFactor v1.14; docs/api-v1.md, "The second
-factor"; docs/ui.md): a user with one signs in by name and password, and
+factor"; docs/use/web-start.md): a user with one signs in by name and password, and
 the sign-in card then asks for the code of the authenticator app, or a
 recovery code, in one field in the password form's place, Back returning
 to it; the password's dialog asks for it after the password, and My

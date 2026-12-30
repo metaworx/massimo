@@ -383,11 +383,33 @@ func (s *Store) DeleteBackupPending(ctx context.Context, cubeID int64) error {
 	return nil
 }
 
+// backupsBeforeLiveRestores are the ids of the backups taken before the
+// Cubes' restores that are running or waiting.
+func (s *Store) backupsBeforeLiveRestores(ctx context.Context) (map[int64]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.before_backup_id FROM config_run_restores r JOIN config_runs c ON c.id = r.run_id
+		WHERE c.state IN (?, ?) AND r.before_backup_id IS NOT NULL`, ConfigRunRunning, ConfigRunWaiting)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // PruneBackups removes, per Cube, the backups past the newest
 // backups.keep_newest that are older than their reason's days
 // (backups.keep_days_auto for auto, backups.keep_days_manual for the
 // others; 0 keeps them), and tombstones older than
-// backups.keep_days_manual. It returns how many rows it removed.
+// backups.keep_days_manual. The backup taken before a Cube's restore that
+// is going is left, as the only way back from it. It returns how many rows
+// it removed.
 func (s *Store) PruneBackups(ctx context.Context, now time.Time) (int, error) {
 	if err := s.writable(); err != nil {
 		return 0, err
@@ -403,6 +425,10 @@ func (s *Store) PruneBackups(ctx context.Context, now time.Time) (int, error) {
 		return formatTime(now.Add(-time.Duration(days) * 24 * time.Hour))
 	}
 	auto, manual := cutoff(set.KeepDaysAuto), cutoff(set.KeepDaysManual)
+	spared, err := s.backupsBeforeLiveRestores(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("store: prune backups: %w", err)
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, cube_id, taken_at, reason FROM backups WHERE deleted_at IS NULL ORDER BY cube_id, taken_at DESC, id DESC`)
 	if err != nil {
 		return 0, fmt.Errorf("store: prune backups: %w", err)
@@ -424,7 +450,7 @@ func (s *Store) PruneBackups(ctx context.Context, now time.Time) (int, error) {
 		if reason == ReasonAuto {
 			limit = auto
 		}
-		if limit != "" && taken < limit {
+		if limit != "" && taken < limit && !spared[id] {
 			gone = append(gone, id)
 		}
 	}

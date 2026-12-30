@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""The settings that follow the user (docs/ui.md, "Personal settings"): the
+"""The settings that follow the user (docs/use/web-account.md, "Personal settings"): the
 token's user, the owner, keeps them on the server, and a fresh browser
 signed in with the same token takes them; a setting kept for this device
 only stays in its browser; a guest (run.sh creates guest1, password

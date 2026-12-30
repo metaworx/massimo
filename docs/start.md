@@ -38,11 +38,12 @@ Several Cubes are served.
 
 ## What it looks like
 
-![The Rooms page](screenshots/rooms-1100-light-en.png)
+![The home page, a card per Cube](screenshots/rooms-1100-light-en.png)
 
 ![A room's tile with its week programme](screenshots/config-week-1100-light-en.png)
 
-More in [the web UI in brief, and screenshots](use/screenshots.md).
+More in [the web UI in brief](use/web-start.md#the-web-ui-in-brief)
+and in the [screenshots](use/screenshots.md).
 
 ## What is written to your Cube
 
@@ -66,7 +67,7 @@ it reads what the Cube holds and then asks for the device list.
    After ten minutes the log warns;
    after ten more, one state is sent to the whole room.
    A room with an open window is left out.
-4. **A settings run that a restart cut off.**
+4. **A settings run that a restart cut off** (since 0.21).
    A settings run sends settings to several rooms, one room at a time.
    It is started through the API; the web UI has no screen for it.
    Where `serve` stops or is killed during one,
@@ -151,5 +152,8 @@ are not held to all of these limits.
 
 - [Installing](install/overview.md)
 - [Troubleshooting](troubleshooting.md)
-- [The web UI](ui.md),
-  and [the user manual](user-manual.md) for the app
+- [The web UI](use/web-start.md),
+  and for the app [its list of servers](use/app-servers.md),
+  [how it knows a server](use/app-trust.md),
+  [the server on the phone](use/app-phone-server.md)
+  and [the login by fingerprint](use/app-fingerprint.md)

@@ -123,7 +123,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
 - **the page links** in the Servers card's head (AP AppPages v1.1,
   Block 11): **Servers**, **Add server** and **Settings** (the app's own
   settings, where the app has `settings`), each with its icon and its name,
-  as the server page's settings pages (docs/ui.md, `PageLinks`), the icon
+  as the server page's settings pages (docs/ui-internals.md, `PageLinks`), the icon
   alone below 900 px but for the page shown.
   The page shown is filled and marked current; the first page is Servers
   once a server is saved, Add server while none is.
@@ -152,7 +152,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the focus on its first entry;
   the arrow keys move between its entries,
   and the version's copy text and icon are reached by Tab alone,
-  as in a server's ☰ (docs/ui.md; AP ServerLimits, D16-A).
+  as in a server's ☰ (docs/use/web-basics.md; AP ServerLimits, D16-A).
   It is the shared `Dropdown` (AP AppPages v1.1, Block 6; "The list's ☰"
   below): a floating box, closed by Escape, by a click outside and by Back;
   with no server and an app before contract version 7 it holds nothing and
@@ -176,8 +176,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and a tapped or scanned one opens the app at the same question,
   "Add this server?", with the name and the addresses as the link gives them
   ("The link that adds a server");
-- **the messages** at the page's foot, the web UI's (`showToast`, docs/ui.md,
-  "Toasts"; `MassimoParts.toast` of the apps' bundle),
+- **the messages** at the page's foot, the web UI's (`showToast`,
+  docs/use/web-basics.md, "Toasts"; `MassimoParts.toast` of the apps' bundle),
   saying what an action came to: a server added, saved or removed,
   one that does not answer, or at whose addresses another server answers,
   a certificate not trusted, a failure as an error;
@@ -186,10 +186,10 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and the others going once read, at the default reading speed, medium,
   since the app's page has no settings of its own,
   and over a box that is open, such as the fingerprint sheet,
-  where the column stands in the box (docs/ui.md, "Toasts");
+  where the column stands in the box (docs/use/web-basics.md, "Toasts");
   a tap or the keyboard opens the pile to show every message,
   a swipe to the right closes a card,
-  and "Clear all" asks which kinds to clear (docs/ui.md, "The open pile");
+  and "Clear all" asks which kinds to clear (docs/use/web-basics.md, "The open pile");
   one says that a server does not answer for each server,
   put again in its place when asked again,
   and a probe that finds the server takes it back.
@@ -197,7 +197,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   with neither × nor end that the next try takes back,
   and a server's open settings and App settings keep their own line
   (the web UI's result line, `MassimoParts.result`,
-  docs/ui.md, "Signs, texts and buttons"),
+  docs/ui-internals.md, "Signs, texts and buttons"),
   an error with a × that stays until it is closed
   or the settings are left;
   in App settings a save that works takes it back too,
@@ -241,7 +241,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     **Remove server…**, whose question says that the server leaves the list,
     and where it answers the phone is signed out there first,
     a kept login forgotten first as **Forget login…** does, and warns of
-    a key left; its toast names the keys still valid there;
+    a key or a session left;
+    its toast names the keys and sessions still valid there;
     **the take-on**, above the form and apart from it by a rule,
     while the last probe found another server at its addresses
     and the app has `takeNode` (version 9; AP MobileApp v1.7, D164-C, F50):
@@ -546,7 +547,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     server's users and their sign-ins are not restored from such a backup on
     a phone ("The server on the phone", Limits);
   - **the state**, under the notice, a line in the colours of its own classes,
-    neither green nor red, with no × and no end (`plain`, docs/ui.md, "Signs,
+    neither green nor red, with no × and no end (`plain`, docs/ui-internals.md, "Signs,
     texts and buttons"), like the search's state under "On this network":
     "Starting…" while `starting`, "Running at …" with the host of `url` while
     `running`, "Stopped: …" with `error`, else "Not running."; where
@@ -586,7 +587,7 @@ the language is the phone's, as `auto` is in a browser.
 
 The page's code is one bundle, `ui/connect-parts.js`:
 its own modules (`ui/src/connect/`) and the web UI's floating box and its
-confirmation (`ui/src/shared/`, docs/ui.md, "How the page is built"),
+confirmation (`ui/src/shared/`, docs/ui-internals.md, "How the page is built"),
 bundled by `make ui` from `ui/src/connect.tsx`, with no region of the web page,
 and by the app's Gradle build, which runs the bundler before it copies the files
 (AP Dropdowns v1.2, Block 6).
@@ -655,7 +656,7 @@ a box opens or goes and returns the function that stops it.
 
 One entry more, `takeOn`, draws the take-on of another server (AP AppPages v1.1, Block 7):
 `MassimoParts.takeOn(host, { n, node, onTake })` draws its form in `host`, an
-element of the page, the shared `TypedConfirm` (docs/ui.md): the warning, what
+element of the page, the shared `TypedConfirm` (docs/ui-internals.md): the warning, what
 taking it on means, `node`, the id of the server answering, as a text that
 copies itself, a field to enter it into, and Take on, off until the field holds
 that id, spaces at its ends aside, the line under the field saying where it
@@ -671,7 +672,7 @@ Drawn again with another `node` the form keeps what is typed;
 Another entry, `toast`, is the messages at the page's foot (`shared/toast.ts`;
 AP UiCleanup): the list is drawn into the page's `#toasts`,
 and the page's modules reach it through `showToast` of `components.js`
-(docs/ui.md, "Toasts").
+(docs/use/web-basics.md, "Toasts").
 
 Another entry, `askPassword`, is the password's dialog (AP AppPages v1.1,
 Block 5): `MassimoParts.askPassword(params, host)`, the shared dialog of a
@@ -700,7 +701,7 @@ eye, and the page calls it before each ask (AP AppPages v1.4, Block 18).
 `MassimoParts.menu(host, actions)` (AP AppPages v1.1, Block 6;
 `ui/src/connect/listmenu.tsx`) draws the list's ☰ into `host`, an element of the
 header at the logo's right (`#list-menu`), with the shared `Dropdown`,
-`MenuItem` and `VersionRow` (docs/ui.md), and returns a handle: `show(state)`
+`MenuItem` and `VersionRow` (docs/ui-internals.md), and returns a handle: `show(state)`
 says what it holds, `{version, signOutAll, forgetAll, exit}`, the app's
 version (`""` for none) and which entries do something now; the page tells
 it at each `renderMenu`, which `followMenu` calls as the version or the servers
@@ -785,7 +786,7 @@ the take-on (`takeOn`) and the link asked of the server (`askAppLink`).
 ### A server's row
 
 A server's row draws the shared list row's head (`RowHead` of
-`ui/src/shared/listrow.tsx`, AP Dropdowns v1.5, Block 19; docs/ui.md;
+`ui/src/shared/listrow.tsx`, AP Dropdowns v1.5, Block 19; docs/ui-internals.md;
 AP AppPages, Block 14, D27-D):
 `MassimoParts.serverHead(host, actions)` of `ui/src/connect/serverhead.tsx` draws
 `RowHead` with `main` `"button"` as elements, for
@@ -818,8 +819,8 @@ the missing features named).
 Only a server that answered says it, and a tap still opens the server: the
 message never blocks.
 The server's own page says it too, in the app alone, from the `min` of the
-`/healthz` answer it reads at each look (docs/ui.md, "The app is older than the
-server needs").
+`/healthz` answer it reads at each look (docs/use/web-basics.md, "The app is older than
+the server needs").
 
 **A signed-in server's ⋯ offers the server's pages** (AP AppPages v1.4,
 Block 20, F7, D32-A).
@@ -1018,7 +1019,7 @@ the page sees only what follows.
 | `discover(ms)` | `null`, when the search ends; an error where it cannot start (Android: the multicast lock refused, the system's service not to be had) | browses `_massimo._tcp` for `ms` milliseconds (Android `NsdManager`, its calls and the multicast lock's off the main thread, which a page's close does not wait for; iOS `NWBrowser`) and sends a `found` event for each server resolved |
 | `probe(urls, fp, id)` | an array of probe results, in the order of `urls` | `GET <url>healthz` of each in parallel, four seconds a request; `fp`, optional, is a certificate fingerprint it accepts beside those the system trusts; `id`, optional (version 11), a saved server's, whose own pin the adapter takes in `fp`'s place, its CA among it, and for which it follows the hand-over, a new key and a redirect ("The server's CA") |
 | `trust(id, fp, added)` | `null` | for a server that has no CA, confirmed or learned: pins the fingerprint for the server and notes when (`trusted_at`), and with it the box's CA where the probe saw it sign that certificate (version 11); a certificate trusted at a redirect's target is kept for that address beside the pinned one, unless `added` (version 11) says the server is being added, which takes it as its own too; one the server's pinned CA signed changes nothing, that CA being trusted for it within its dates and never outside them. A server without a CA is then accepted by that fingerprint in `probe` and in the WebView, and a self-signed one with another is refused. A server that has a CA, pinned or learned, refuses every other trust with the `code` `ca_kept` (version 11; D39-D): it replaces, drops, confirms or adds to nothing, and changes nothing ("**No question for a server with a CA**"); `save` refuses a changed `node` of such a server the same way, which only `takeNode` takes, and a new record with the `node` of one: the record for it is that server, which Remove and a new Add replace |
-| `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My profile"), or with the address of one of the six pages of the server's ☰, `#log`, `#cube`, `#system`, `#maintenance`, `#info` or `#me` (within version 12, AP AppPages v1.4, Block 20; the ⋯ of a server's row opens the server at them, docs/ui.md, "A server's pages in the row's ⋯"); another URL is refused. The server on this phone, at `http://127.0.0.1:8099/`, it opens only where the add-on says that server runs, and else rejects in the app's words (within version 13; "The server on the phone", Limits). For a server with a CA it first has the address show that it is the server's; an `http://` one it asks for its redirect alone, and loads the `https://` address that leads to, with the fragment; where there is none, or the address shows nothing, it rejects, nothing opened and no prompt shown ("The server's CA"). Where the address did not answer that check, it rejects with the `code` `unreached` (within version 11), on which the connect page does as after a page that failed to load: it probes the server again and says that it does not answer. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent ("Over plain HTTP") |
+| `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/use/web-account.md, "My profile"), or with the address of one of the six pages of the server's ☰, `#log`, `#cube`, `#system`, `#maintenance`, `#info` or `#me` (within version 12, AP AppPages v1.4, Block 20; the ⋯ of a server's row opens the server at them, docs/ui-internals.md, "A server's pages in the row's ⋯"); another URL is refused. The server on this phone, at `http://127.0.0.1:8099/`, it opens only where the add-on says that server runs, and else rejects in the app's words (within version 13; "The server on the phone", Limits). For a server with a CA it first has the address show that it is the server's; an `http://` one it asks for its redirect alone, and loads the `https://` address that leads to, with the fragment; where there is none, or the address shows nothing, it rejects, nothing opened and no prompt shown ("The server's CA"). Where the address did not answer that check, it rejects with the `code` `unreached` (within version 11), on which the connect page does as after a page that failed to load: it probes the server again and says that it does not answer. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent ("Over plain HTTP") |
 | `forget(id, url)` | `{revoked, left, refused, pending}` | forgets the server's login by fingerprint (Forget login) at `url`, an address of the server that answered, or, for `""`, and for a plain `url` of a server with a CA, at the one that answers now with its node, the LAN one first, never a plain one of such a server: revokes the kept key with the session the app holds there (`DELETE /api/v1/users/{name}/tokens/{id}`, the key's id kept beside it, or, for a login kept before version 3, the id of the key the session was made from, `GET /api/v1/me`), without a prompt; where it holds none, or the server refuses it, asks for the fingerprint once and revokes the key with the key itself (`DELETE /api/v1/me/token`, at a server older than that route, which answers `404` or `405`, by its user and id; where it answers `403`, a disabled user or a disabled role, the app posts the key's revoke code at once in a second request, `POST /api/v1/tokens/revoke`, which needs no token, and a `204` is a revoked key; AP MobileApp, D141-A; where it answers `401` the code is sent at once too, and the key stays refused, `refused` `true`: D160-A), never over plain HTTP, the private ranges included (AP ServerTrust, D26-A: at an `http://` address the key is left by its id with its revoke code, no prompt); then signs the session out and forgets the login. Where the prompt or the server fails it forgets both all the same, `revoked` `false`, the key, where its id is known, is left in the server's `unrevoked` first (`left` `true`), and the failure is in the phone's log, without any secret; where the server refuses the key's own revoke (`401`), `refused` is `true` and `revoked` `false` (AP MobileApp, D137-A), the key's id, where known, is left in `unrevoked` with no code (`left` `false`), and the page says what happened and no more (D142-A); `pending` (version 6): the key it left there carries its revoke code, the next contact ending it |
 | `forgetAll()` | `{revoked, left, local, pending, refused}` | forgets every kept login as `forget` does, one server after the other in the list's order, each at the address that answers with its node, the LAN one first (never a plain one of a server with a CA): the fingerprint asked once for every server where the app holds no session there (the app key), and once more for each login kept before it, never only for the forgetting; `revoked`, `left` and `local` are the ids of the servers whose key the server revoked, of those whose key was left in their `unrevoked`, and of those whose key was forgotten on the phone alone (no id known, or a login no longer the server's), still listed at the server under My profile; `pending` (version 6) the ids of those among `left` whose key carries its revoke code; `refused` (within version 7, AP MobileApp, D139-A, D142-A) the ids of those whose key the server refused (`401`), revoked, ended or given a new secret elsewhere, apart from `left` and `local` whether its id is noted or not; the page adds no sentence for them |
 | `session(id, url)` | a string, or `null` | the user of the session the app holds for the server, checked at `url`, an address of the server's that answered (`GET /api/v1/me`, over the probe's trust); `null` where it holds none, or the server refused it (`401`), which forgets it, so that it is not sent again; a server that cannot be asked leaves what the last check found. With the user known, and the session's id, which the app keeps beside it, it revokes the server's `unrevoked` keys and its `unended` sessions of that user with the session: an id only where the user's list (`GET /api/v1/users/{name}/tokens`) has it as an API key, or as a session, and never the token in use, nor a session whose sign-out is running in the app (D130-A), an id the list does not have so being dropped unasked (gone, or another token's after a store rolled back); a `404` drops one too, a `403` or a failure keeps it, a failure in the phone's log. A check whose session was replaced or forgotten while the server was asked sends no list or revoke and learns nothing of the login (D131-A); it answers what the last check found of the session held now, `null` till that one is checked, as does a check of such a session that the server refused (`401`) or failed (any other status, `5xx` first), which forgets or clears nothing of the session held now (D132-A). The same answer comes where the session was replaced or forgotten while the check's revoke ran, never the replaced session's user (D133-A). Once the list's Exit has come, a refusal or a failure forgets and clears nothing and answers `null` (D133-A). A login kept without its key's id takes the id of the key the session was made from, unless it was kept or forgotten meanwhile. Before the check it posts the server's revoke codes at `url` (version 6, "The revoke codes"), so that the check finds what they ended; at an `http://` `url` it posts and asks nothing and answers what the last check found, `null` for a session not checked yet ("Over plain HTTP") |
@@ -1043,6 +1044,7 @@ the page sees only what follows.
 | `core.users()` | an array of names | the users of the phone's server (D206-C), an integration's not among them, none without one; read from the store alone, while the server runs or is off |
 | `core.createOwner(name, password)` | `{}`, or `{refused}` | makes the server's first owner, only while it has no user (D205-C), as `massimo user add` does on a box, by the store alone and by no HTTP request; the name and password rules are those of every user: `refused` is `bad_name`, `name_taken`, `owner_exists`, `too_short`, `too_long`, `common` or `context` |
 | `core.setPassword(name, password, secondFactorOff)` | `{}`, `{code, code_expires_at}` or `{refused}` | sets a user's password as `massimo user passwd` does, which ends the user's sessions, and, with `secondFactorOff` `true` and a second factor there, turns it off as `massimo user totp off` does: the next sign-in asks the one-time code answered here beside the password. With `secondFactorOff` `true` where there is no second factor and the sign-in still asks such a code, left by an earlier reset (lost maybe, expired or void), a new one is made, as `massimo user totp <name> code` does, and answered. `refused` is `no_user` or a rule of the password's. These three calls reject with `err_no_addon` where `addon` is not `ok`, with `err_bad_call` for an argument of another kind, and no password is kept, logged or put into an answer or an error. Where the add-on refuses a call of these, or a change of the mode or a switch, they reject in the app's words with the `code` `cannot_run` (this phone cannot run the server), `not_kept` (the choice could not be kept) or `users_failed` (a call on the users did not work; why is in the add-on's log alone) |
+| `core.setMaintenance(on)` | `{on}`, or `{on, since}` | switches the maintenance mode of the phone's server on or off (docs/server.md, "Maintenance mode"; AP IncidentTools v1.2, Block 12), by the store alone, while the server runs and while it does not; on makes no maintenance key and closes the Cube proxies, and changes nothing where the mode is on. It rejects with `err_bad_call` for an argument that is no boolean, with `err_no_addon` where `addon` is not `ok`, and with the `code` `not_kept` where the core did not make the switch. The page shows the switch only where the status has `maintenance`, and reads the status again after the call |
 | `core.install()` | `null` | opens the add-on's download page, the F-Droid repository of the app's flavour, in the browser; rejects where the flavour has no page (`play`) |
 | `core.setup()` | `null` | opens Massimo Server's setup, which asks for what **Always** needs: the notification permission (Android 13 and later), then the service's start, then the battery list; rejects with `err_no_addon` where `addon` is not `ok` |
 | `push` | | push to this phone (Block 8); absent where the app has none |
@@ -1113,6 +1115,7 @@ and the event `core`'s `status`:
 | `needs_setup` | `true` where `mode` is `permanent` and the add-on's service is not on |
 | `owner` | the server has a user, an owner: `core.createOwner` makes the first; without it no mode but `off` is taken and nothing runs. Massimo Server notes it beside the store (a file `owner`), and a server that finds no user there takes the note away |
 | `mode`, `lan`, `boot` | as `core.setMode`, `setLan` and `setBoot` kept them: `off` (the default), `foreground` or `permanent`, and two booleans; Massimo Server's, never the core's; `lan` counts under `foreground` and `permanent`, `boot` under `permanent` alone, and both are kept while the mode is `off`, with no effect |
+| `maintenance` | whether the server's maintenance mode is on (AP IncidentTools v1.2, Block 12), absent from an add-on that has no `setMaintenance`: Massimo Server notes it beside the store (a file `maintenance`), anew at each switch and each start, so that a status asks nothing of the library |
 | `running` | the core is up |
 | `starting` | `true` while a start is under way, or has been asked and has not answered |
 | `address`, `url`, `version` | the core's own: the address it listens on, the URL the page opens it at (`http://127.0.0.1:8099/`, and with `lan` on still the loopback one), the version it was given |
@@ -2378,7 +2381,8 @@ but its sessions make no key.
   as does "Cancel" left of each form's "Sign in" and of "Create the owner";
   in the app the Cube choice ends with the same entry,
   and while the server cannot be reached the header's pile offers
-  **Back to the server list**, which calls `connect()` too (docs/ui.md, "Header").
+  **Back to the server list**, which calls `connect()` too
+  (docs/use/web-basics.md, "Header").
 - **When the fingerprint is asked** (`ask`,
   chosen per server on the connect page;
   a server without a kept login keeps its session sealed):
@@ -2944,7 +2948,7 @@ so that an app can carry it.
 The page does not call it; the add-on "Massimo Server" does,
 and the page asks the app, which asks the add-on
 (`core.status()`, `core.setMode()`, `core.setLan()`,
-`core.setBoot()` and the calls on the users, above).
+`core.setBoot()`, `core.setMaintenance()` and the calls on the users, above).
 This is the core's own API and how it is built;
 what the add-on does with it is in "The server on the phone", below.
 
@@ -2956,6 +2960,8 @@ SetEvents(Events)
 Users(dataDir string) (string, error)
 CreateOwner(dataDir, name, password string) (string, error)
 SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error)
+Maintenance(dataDir string) (string, error)
+SetMaintenance(dataDir string, on bool) (string, error)
 ```
 
 - `Start` opens the store in `dataDir`
@@ -3026,6 +3032,18 @@ SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error
   `{"code": …, "code_expires_at": …}`.
   No password goes to the log, an answer or an error.
   The audit records both as `massimo user` does, the writer "cli".
+- `Maintenance` and `SetMaintenance` read and switch the maintenance mode
+  of `dataDir`'s store the same way (docs/server.md, "Maintenance mode"),
+  and answer `{"on": false}` or `{"on": true, "since": "…"}`.
+  Neither makes a store where there is none: the mode is off there.
+  On makes no maintenance key, keeps no proxy open,
+  and changes nothing where the mode is on;
+  off ends it.
+  Each change writes an audit row `maintenance.on` or `maintenance.off`,
+  the writer "cli" as above, and a line of the log:
+  on the `maintenance` warning, an alert, and off the line that settles it.
+  A running server reads the mode at each request
+  and closes or opens its proxies within a few seconds.
 - `Status` is a JSON object: `running`, `address`, `url`, `version`,
   `cubes` (each `{serial, name, address, configured}`), and `error`
   where the last run ended by itself or the call met one.
@@ -3220,8 +3238,9 @@ The add-on's `LinkService` is exported, has no intent filter
 and is bound by its component name;
 its interface is `IMassimoServer` (`protocol`, `status`, `setMode`, `setLan`,
 `setBoot`, `attach`, `detach`, `foreground`, and, for the server's users,
-`createOwner`, `setPassword` and `users`, each answering JSON text)
-and the listener `IMassimoServerListener` (`onStatus`, one way).
+`createOwner`, `setPassword` and `users`, and `setMaintenance`,
+each answering JSON text) and the listener `IMassimoServerListener` (`onStatus`,
+one way).
 Because any app can bind an exported service, both sides check the other:
 
 - **The add-on, in every call:**
@@ -3246,6 +3265,10 @@ Because any app can bind an exported service, both sides check the other:
   one that speaks a higher one asks for the app's update (`update_app`),
   and nothing else is called.
   A key added to the status does not raise it.
+  Nor does `setMaintenance`, the last method of the interface:
+  an add-on that has it says `maintenance` in its status,
+  and the app offers the switch only there,
+  so that an add-on from before offers none (AP IncidentTools v1.2, P11).
 
 The status the page gets is the add-on's with `addon`
 (`ok`, `absent`, `untrusted`, `update_addon`, `update_app`, `unreachable`);
@@ -3455,6 +3478,17 @@ and can do nothing more. No extra changes a setting.
   The add-on notes that there is an owner in an empty file `owner`
   in the core's data directory, so that a status asks nothing of the library;
   a `Start` that finds no user takes the note away.
+- **The maintenance mode** is switched on the app's card (AP IncidentTools v1.2,
+  Block 12, D27-A), since a phone has no command line:
+  `core.setMaintenance`, shown where the server has an owner.
+  While it is on nobody is let in, the Cube proxies are closed,
+  and the server's own page says that the mode ends in the app's App settings,
+  with no field for a key, since there is none.
+  The server's page cannot switch it (`maintenance_not_here`),
+  and the call is the connect page's alone.
+  The add-on notes it in an empty file `maintenance` beside `owner`,
+  anew at each switch and at each start of the server,
+  and its status says it as `maintenance`.
 - A forgotten password is set in the app (D206-C, `core.setPassword`),
   and the user's second factor turned off there where asked:
   there is no mail and no other way on a phone.
@@ -3619,6 +3653,9 @@ of `lan`, of the app's being in front or of the service.
   with **Forgot the password** (D206-C);
   the app asks for no screen lock first.
   The card says so.
+  The same holds for the maintenance mode:
+  whoever holds the phone unlocked can switch it on, which shuts everybody out,
+  and off, which lets them in again.
 - **No kept login at the phone's own address.**
   The phone's own server is `http://127.0.0.1:8099/`, plain HTTP,
   and `Origins.keyAllowed` refuses the long-lived key to every plain address

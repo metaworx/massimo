@@ -591,14 +591,16 @@ function bringUp(box: HTMLElement, button: HTMLElement): void {
  * not, so that what comes into it later scrolls too.
  */
 function cap(box: HTMLElement, part: HTMLElement, room: number): void {
+  // whole pixels: a part's height with a fraction is rounded for what it
+  // scrolls by, which then ends short of its last entry
   if (part === box) {
-    box.style.maxHeight = Math.max(room, LEAST) + "px";
+    box.style.maxHeight = Math.floor(Math.max(room, LEAST)) + "px";
     return;
   }
   const over = box.getBoundingClientRect().height - room;
   if (over <= 0) return;
   const height = part.getBoundingClientRect().height;
-  part.style.maxHeight = Math.max(height - over, Math.min(height, LEAST)) + "px";
+  part.style.maxHeight = Math.floor(Math.max(height - over, Math.min(height, LEAST))) + "px";
 }
 
 /**

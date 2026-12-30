@@ -23,10 +23,10 @@
 
 import { effect, signal } from "@preact/signals";
 import { createRef } from "preact";
-import { useId } from "preact/hooks";
 import { Choices } from "./choices";
 import { Float } from "./float";
 import { useLang } from "./lang";
+import { useOwnId } from "./ownid";
 import { ToastSign } from "./toastsign";
 import { TOAST_KINDS, type ToastKind } from "./toastkinds";
 import { clearKinds, messages, pileOpen } from "./toaststore";
@@ -69,7 +69,7 @@ export function defaults(present: readonly ToastKind[]): ToastKind[] {
 export function ClearBox() {
   useLang();
   const open = clearOpen.value && pileOpen.value;
-  const id = useId();
+  const id = useOwnId();
   const counts = new Map<ToastKind, number>();
   if (open) for (const e of messages.value) counts.set(e.message.kind, (counts.get(e.message.kind) ?? 0) + 1);
   const present = TOAST_KINDS.filter((k) => counts.has(k));

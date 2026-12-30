@@ -358,6 +358,26 @@ and from serve's store on one of the owner's hosts (2026-11-11 to 14):
   its entry changes every 24 h, over a weekend after 48 h.
   Whether it follows the decalcification hour or noon itself is open.
   In auto mode it reports at the programme's switch points.
+- A temporary temperature, sent with `auto` and a temperature,
+  ended at a switch point of the week programme and at midnight
+  (2026-12-28 and 29, Cube firmware 1.1.3, one of the owner's Cubes,
+  a room of a wall thermostat and a radiator thermostat,
+  both holding one week programme:
+  17 °C until 06:00, 21 °C until 22:10, 17 °C until 24:00,
+  the next day starting at 17 °C too):
+  - Both reported `auto` with a temporary 6.0 °C at 22:07.
+    After the switch point at 22:10,
+    the radiator thermostat reported `auto` at 17.0 °C at 22:11:05,
+    the wall thermostat at 22:11:15.
+  - Sent `auto` with 6.0 °C again at about 22:12:30,
+    both reported it at 22:13:32, and still at 23:57.
+  - The server saw the wall thermostat at `auto` 17.0 °C at 00:01:05
+    and the radiator thermostat at 00:01:35,
+    nothing having been written to the room since 23:57.
+  - So midnight ended the temporary temperature
+    although the programme's temperature did not change there,
+    and both stayed in `auto`.
+  - Two adjacent periods of one temperature within a day were not observed.
 - A shutter contact reports only when the window moves.
 - How a setpoint shows in the L line
   (one of the owner's Cubes, firmware 1.1.3, read every 10 s;
@@ -668,6 +688,26 @@ shown as 600 s on the device), each after a `z:` room wakeup;
 Budget per write: two memory slots while in flight,
 duty cycle +3 % for 0x11/0x12, +8 % for one day of 0x10.
 
+Two changes in a row, and a restore (2026-12-28, Cube firmware 1.1.3,
+one of the owner's Cubes, a radiator thermostat in manual 5.5 °C,
+through the web UI and the API of `serve`).
+A 0x11 carries all of a device's temperatures,
+so one built from a C line that does not show the last change yet
+takes that change back:
+
+- Comfort 21 → 21.5 °C, and about 2 s later eco 5.5 → 6 °C,
+  while the C line still showed 21 and 5.5:
+  the C line showed 21.5 °C 3 s after the first,
+  and both values about 16 s after the second.
+  Massimo builds the second 0x11 on what it sent last.
+- Both put back by one 0x11: in the C line after about 15 s.
+- Comfort 21.5 °C again, and a restore of the backup (21 °C)
+  while the C line still showed 21:
+  the server saw the change on its way and sent one 0x11,
+  where a comparison with the C line alone found nothing to do.
+  The restore ended 3 s after the change;
+  the C line never showed 21.5 °C, and still 21 °C at the last look, 107 s later.
+
 ### Pairing a device, as the original software does it
 
 Log of pairing a wall thermostat (NEQ…, rf 0a010e, fw 16) into room 4,
@@ -901,6 +941,23 @@ valve 0 %, 31 minutes after the command;
 the wall thermostat's followed two minutes later, with its next report.
 Nothing else was sent: a boost ends by itself in the mode the devices had.
 One radio write, the duty cycle 18 % before and 21 % after.
+
+A setpoint write ends a boost at once (2026-12-28, Cube firmware 1.1.3,
+the owner's try):
+a room of four radiator thermostats and a wall thermostat was in a boost,
+its mode 3 first shown between 20:02:55 and 20:04:35.
+At 20:17:51, the boost still on,
+the web UI sent one room write of `auto` with 21.5 °C,
+and all five reported `auto` at 21.5 °C within 14 seconds.
+
+`auto` with a temperature keeps `auto` (2026-12-28, Cube firmware 1.1.3):
+a room of a wall thermostat and a radiator thermostat was in manual at 5.0 °C.
+At 18:53:39 it was sent `auto` without a temperature,
+and 8 seconds later both reported `auto` at 21.0 °C,
+the week programme's.
+At 18:54:20 it was sent `auto` with 6.0 °C,
+and 7 seconds later both reported `auto` at 6.0 °C.
+The valve stood at 0 % throughout.
 
 One wall thermostat per room (2026-11-12, the original software 1.4.6,
 Cube firmware not noted):

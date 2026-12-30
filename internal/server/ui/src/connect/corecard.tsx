@@ -6,7 +6,8 @@
  *
  * The server on the phone on the apps' connect page as a part (AP AppPages v2.1, Block 29; its card of AP MobileApp v2.0,
  * Block 7): its title and what it means for the Cube, the state of the server with the way to its page or to the add-on, the
- * setup that Always still needs, the three modes, each mode's switches and hints, and the server's owner. The card's section
+ * setup that Always still needs, the three modes, each mode's switches and hints, the maintenance mode's switch, and the
+ * server's owner. The card's section
  * stays in the skeleton, hidden until initCore shows it where the app has `core`; the part is drawn into it at the page's start
  * (mountCards, cards.ts) and follows what core.ts keeps (card): the status, the value a call is saving, the redraws asked. The
  * state line is set as the plain functions set it (plainState). The elements stay, hidden by the class "hidden" rather than
@@ -19,7 +20,7 @@ import { hid } from "../shared/cls";
 import { Switch } from "../shared/field";
 import { mounter } from "../shared/region";
 import { hostOf } from "./addresses";
-import { CORE_MODES, card, coreModeOf, coreOpenOnPhone, coreSet, forgotPassword, makeOwnerAsked, onCoreMode, openCore } from "./core";
+import { CORE_MODES, card, coreModeOf, coreOpenOnPhone, coreSet, forgotPassword, makeOwnerAsked, onCoreMaintenance, onCoreMode, openCore } from "./core";
 import { plainState } from "./found";
 import type { CoreStatus } from "./types";
 
@@ -43,8 +44,17 @@ const MODE_TEXTS: Record<string, { label: string; hint?: string }> = {
   permanent: { label: "connect.coreModeAlways", hint: "connect.coreModeAlwaysHint" },
 };
 
-/** coreText is what the state line says: nothing before the first status, why it was not read, or the server's state. */
+/**
+ * coreText is what the state line says: nothing before the first status, why it was not read, or the server's state, with
+ * "in maintenance" after it while the mode is on.
+ */
 function coreText(st: CoreStatus | null, why: string, addon: { text: string } | undefined): string {
+  const state = coreState(st, why, addon);
+  return st && !addon && st.maintenance === true ? t("connect.coreInMaintenance", { state }) : state;
+}
+
+/** coreState is the state line without the maintenance mode. */
+function coreState(st: CoreStatus | null, why: string, addon: { text: string } | undefined): string {
   if (!st) return why ? t("connect.coreUnread", { error: why }) : "";
   if (addon) return t(addon.text);
   if (st.starting === true) return t("connect.coreStarting");
@@ -120,6 +130,13 @@ function CoreCard() {
           <Switch row={false} id="core-lan" label={t("connect.coreLan")} describedBy="core-lan-hint" checked={(own.lan === undefined ? s.lan : own.lan) === true}
             disabled={!read} onChange={(on) => coreSet("lan", on)} />
           <p id="core-lan-hint" class="muted small field-hint">{t("connect.coreLanHint")}</p>
+        </div>
+        {/* the maintenance mode, where the add-on's status says it has one and the server has an owner */}
+        <div id="core-maintenance-row" class={"field" + hid(!(!addon && s.owner === true && typeof s.maintenance === "boolean"))}>
+          <Switch row={false} id="core-maintenance" label={t("maintMode.title")} describedBy="core-maintenance-hint"
+            checked={(own.maintenance === undefined ? s.maintenance : own.maintenance) === true} disabled={!read}
+            onChange={() => onCoreMaintenance(document.getElementById("core-maintenance") as HTMLInputElement)} />
+          <p id="core-maintenance-hint" class="muted small field-hint">{t("connect.coreMaintenanceHint")}</p>
         </div>
         {/* the server's owner: made before a mode runs (onCoreMode), its password set again where forgotten; the buttons not
             busy with whileBusy, since a button turned off loses the focus, which the dialog gives back to it */}

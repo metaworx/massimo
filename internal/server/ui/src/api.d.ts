@@ -1303,8 +1303,20 @@ export interface Me {
 
 /** One command of a restore plan */
 export interface RestoreStep {
+  state?: RunState;
+  /**
+   * Why, where the state has a reason (changed, gone, ended, silent,
+   * move_failed, slots, restart); absent in a plan
+   */
+  why?: string;
   /** The step as massimo cube restore prints it */
   what: string;
+  kind?: "clock" | "portal" | "names" | "move" | "device" | "state";
+  /**
+   * A move that ended parted: its device may be linked in neither room; present
+   * when true
+   */
+  no_room?: boolean;
   /**
    * Sends radio commands, which cost budget; false for a Cube command (names,
    * NTP, time zone)
@@ -1517,14 +1529,37 @@ export interface RestorePlan {
    */
   duty_cost_pct: number;
   budget: Budget;
+  /** The share of the hour's budget a restore keeps under */
+  ceiling_pct: number;
+  /**
+   * Whether the restore would wait for budget or memory slots before its end
+   */
+  waits: boolean;
 }
 
-/** The last restore of a Cube; only state for none */
+/** The restore of a Cube; only state for none */
 export interface RestoreState {
   id?: string;
   state?: "none" | "running" | "done" | "failed";
   /** The hash of the plan sent */
   plan?: string;
+  /** Why a running restore sends nothing now */
+  waiting?: "cube" | "budget" | "queue" | "reading" | "restart" | "update" | "store";
+  /**
+   * Why an aborted or interrupted restore ended: aborted, or the reason of the
+   * interruption, as GET …/config/run has it
+   */
+  why?: string;
+  by?: string;
+  /**
+   * What a restore waiting for the budget counts it at, where that may be more
+   * than duty_cycle_pct
+   */
+  counted_pct?: number;
+  /** The backup taken before the restore, left out once deleted */
+  before_backup_id?: number;
+  budget?: Budget;
+  ceiling_pct?: number;
   /** @format date-time */
   started?: string;
   /**
@@ -1532,10 +1567,7 @@ export interface RestoreState {
    * @format date-time
    */
   finished?: string;
-  /**
-   * The plan's steps, each with its result once it ran; a failed restore stops
-   * at the failed step
-   */
+  /** The restore's steps, each with its state and, once it ran, its result */
   steps?: RestoreStep[];
   /** Steps the Cube accepted */
   sent?: number;
@@ -3000,11 +3032,14 @@ export interface Device {
   state?: State;
   /**
    * Read-only. A radiator or wall thermostat in a boost: the mode it had when
-   * the boost began. A device out of date right before the boost counts with
-   * its last report's mode. Present only where state.mode is boost and the
-   * server saw the boost begin; absent for a boost it saw first at a connect or
-   * after a held connection resumed, or with no state right before it, and for
-   * a virtual wall thermostat
+   * the boost began, or the mode sent to it by the API or a LAN proxy client
+   * that it did not show yet (within the write's five minutes, and no third
+   * mode reported since; the commands of restores, pairing and the room checks
+   * are not noted). A device out of date right before the boost counts with its
+   * last report's mode. Present only where state.mode is boost and the server
+   * saw the boost begin; absent for a boost it saw first at a connect or after
+   * a held connection resumed, or with no state right before it and no such
+   * mode sent, and for a virtual wall thermostat
    */
   mode_before_boost?: "auto" | "manual" | "vacation";
   /**
@@ -3204,7 +3239,7 @@ export interface ConfigPlan {
 
 export interface ConfigRun {
   id?: string;
-  kind?: "send" | "undo";
+  kind?: "send" | "undo" | "restore";
   state: "none" | "running" | "waiting" | "done" | "aborted" | "interrupted";
   why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "idle" | "stopped" | "away" | "starter";
   by?: string;
@@ -3228,6 +3263,8 @@ export interface ConfigRun {
       }[];
     }[];
   }[];
+  /** In place of rooms for a run of the kind restore */
+  steps?: RestoreStep[];
 }
 
 export type RunState = "waiting" | "sending" | "sent" | "confirmed" | "unconfirmed" | "partial" | "failed" | "skipped" | "unsent" | "unknown";

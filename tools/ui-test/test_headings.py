@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""The levels of the headers (AP UiCleanup, Block 8; D70-A; docs/ui.md,
+"""The levels of the headers (AP UiCleanup, Block 8; D70-A; docs/ui-internals.md,
 "Headers and their levels"): a page's title is an h2, a card's (a section
 card's, a tile's) an h3, a group's (shared/grouptitle.tsx) an h4 and a
 caption (shared/caption.tsx, and the plain scripts' .caption) an h4, or

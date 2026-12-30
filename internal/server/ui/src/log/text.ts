@@ -373,6 +373,12 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "log_rotated":
       return t("log.sum.logRotated", { why: logWord("log.rotateWhy.", s.why), kept: num(s.kept) });
     case "config_run": {
+      if (s.kind === "restore") {
+        const restore = { state: logWord("log.runState.", s.state), sent: num(s.sent), steps: num(s.steps),
+          failed: num(s.failed), skipped: num(s.skipped), unsent: num(s.unsent), unknown: num(s.unknown) };
+        if (s.why) return t("log.sum.restoreRunWhy", { ...restore, why: logWord("log.runWhy.", s.why) });
+        return t("log.sum.restoreRun", restore);
+      }
       const run = { state: logWord("log.runState.", s.state), sent: num(s.sent), rooms: num(s.rooms),
         failed: num(s.failed), skipped: num(s.skipped), unsent: num(s.unsent), unknown: num(s.unknown) };
       if (s.why) return t("log.sum.configRunWhy", { ...run, why: logWord("log.runWhy.", s.why) });
@@ -472,6 +478,7 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "login_failed":
       return t("log.sum.loginFailed", { user: s.user || "–", remote: s.remote || "–" });
     case "maintenance":
+      if (s.via === "app") return t("log.viaApp", { text: t(s.on ? "log.sum.maintenanceOn" : "log.sum.maintenanceOff") });
       if (s.on) return s.by ? t("log.sum.maintenanceOnBy", { by: s.by }) : t("log.sum.maintenanceOn");
       if (s.via === "cli") return t("log.viaCli", { text: t("log.sum.maintenanceOff") });
       return t("log.sum.maintenanceOffBy", { by: s.by || "–" });

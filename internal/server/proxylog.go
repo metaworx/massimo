@@ -59,6 +59,13 @@ func (s *Server) proxyLocked(rt *runtime) bool {
 	return err != nil || id != ""
 }
 
+// proxyStructureLocked reports whether the Cube's names, rooms and links
+// are locked for the proxy's clients: by a restore that writes them, and
+// where the store cannot say whether there is one.
+func (s *Server) proxyStructureLocked(rt *runtime) bool {
+	return s.structureRefusal(context.Background(), rt) != nil
+}
+
 // proxyCommand is the proxy's Command for the Cube: who asks, the
 // client's address, and a commands row for the client's line, before it
 // is queued, with its outcome after; no row for a Cube without one in the
