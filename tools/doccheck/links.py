@@ -75,7 +75,7 @@ OTHER_CHANNEL = re.compile(
     r'[^\s"\'<>)\]]*')
 REF = '{{REF}}'
 LINE = 'packaging/line'
-SINCE = re.compile(r'\(since\s+v?(\d+)\.(\d+)(?:\.\d+)?\)')
+SINCE = re.compile(r'\(since\s+v?(\d+)\.(\d+)(?:\.\d+)?(?=[\s,;:)])[^()]*\)', re.I)
 
 INLINE = re.compile(r'\]\(\s*(<[^<>\n]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)')
 REFERENCE = re.compile(r'^\s{0,3}\[(?!\^)[^\]]+\]:\s*(<[^<>]*>|\S+)')
@@ -306,6 +306,8 @@ def self_test():
         (LANDING, '<p>(since 0.22)</p>', 'above this line'),
         ('docs/since.md', 'New (since 1.0).', 'above this line'),
         ('README.md', 'New (since\nv0.22.1).', 'above this line'),
+        ('README.md', 'New (Since 0.22).', 'above this line'),
+        ('README.md', 'New (since 0.22, alpha).', 'above this line'),
         ('docs/fragments/_f.md', '[x](%s/blob/main/docs/x.md)' % REPO, 'out of the channel'),
         ('docs/fragments/_f.md', '[x](%s/tree/main/docs)' % REPO, 'out of the channel'),
         ('docs/fragments/_f.md', '[x](%s/raw/HEAD/LICENSE)' % REPO, 'out of the channel'),
