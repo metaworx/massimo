@@ -6474,7 +6474,10 @@ in a short form ("The filtered routes", under "A scoped user").
   reads it only while it sees the unit, so never where the unit is unknown;
 - a scoped user reads none.
 
-Every other caller gets `404` `command_unknown`.
+Every other caller with `read` gets `404` `command_unknown`.
+A caller without `read` gets one answer for every command it may not read,
+a Cube's, a unit's and an id that no command has:
+`403`, the refusal that names `read` as missing.
 The command has no `cube` and no steps,
 its `target` is `unit:<uuid>`,
 and its `request` holds, beside the method, the path, the query and the hash,

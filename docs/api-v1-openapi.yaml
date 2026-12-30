@@ -1161,7 +1161,8 @@ paths:
         any other id as 404 command_unknown. A heating unit's command is
         read by its author, without read too, or by a holder of audit
         that sees the unit; through an integration only where the unit is
-        seen.
+        seen. A caller without read gets 403 for every command it may not
+        read, one that does not exist among them.
       parameters:
         - {name: id, in: path, required: true, description: "The command's id, a UUID, or its number, as the log's command and the audit's command_id name it", schema: {type: string, example: "42"}}
       responses:

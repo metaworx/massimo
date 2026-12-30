@@ -654,7 +654,10 @@ type stepView struct {
 // or by its number as the log names it, with its steps, and its audit
 // row for a caller with audit; a user without audit sees its own
 // commands only. A unit's command has its own rule
-// (unitCommandReadable), and its author reads it without read (D37-A).
+// (unitCommandReadable), and its author reads it without read (D37-A); a
+// caller without read is told of every command it may not read, a Cube's, a
+// unit's or none at all, the same, that read is missing, so that it cannot
+// count them.
 func (s *Server) getCommand(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -685,6 +688,10 @@ func (s *Server) getCommand(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if !seen {
+		if !p.has("read") {
+			refuseMissing(w, p, "read")
+			return nil
+		}
 		return refuse(http.StatusNotFound, codeCommandUnknown, id)
 	}
 	if p.scoped() {

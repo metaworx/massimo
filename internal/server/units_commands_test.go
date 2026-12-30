@@ -682,6 +682,48 @@ func TestUnitRefusedCommandRead(t *testing.T) {
 	}
 }
 
+// To a caller without read every command it may not read is one and the
+// same answer: a Cube's, a hidden unit's and one that is not there.
+func TestUnitCommandsNotCountedWithoutRead(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	if _, err := c.r.st.AddRole(t.Context(), store.Role{Key: "heating", Capabilities: []string{"units.read", "units.control"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	hans := userToken(t, c.r.st, "hans", "heating")
+	// an integration without read, to which the unit is not shown
+	_, other := registerHAAt(t, c.r.st, strings.Repeat("9", 32), []string{"units.read", "units.control"})
+	hidden := c.setUnit(t, "eco", "true")
+	if code, text := callAPI(t, c.r.ts, "POST", "/api/v1/roles", "secret", `{"key":"night"}`); code != 201 {
+		t.Fatal(code, text)
+	}
+	rows := auditRows(t, c.r.ts, "secret", "?limit=1000")
+	i := slices.IndexFunc(rows, func(a auditView) bool { return a.Action == "role.add" && a.CommandID != 0 })
+	if i < 0 {
+		t.Fatalf("no command of the role: %+v", rows)
+	}
+	for who, x := range map[string]struct {
+		key     string
+		headers map[string]string
+	}{
+		"a user":                     {key: hans},
+		"an integration":             {key: other},
+		"a user it acts for, hidden": {key: other, headers: as(haAnna, LevelControl)},
+	} {
+		var want string
+		for _, id := range []string{"nothing", strconv.FormatInt(rows[i].CommandID, 10), hidden, "999999"} {
+			resp, text := callWith(t, c.r.ts, "GET", "/api/v1/commands/"+id, x.key, "", x.headers)
+			got := strconv.Itoa(resp.StatusCode) + " " + text
+			if want == "" {
+				want = got
+			}
+			if resp.StatusCode != 403 || got != want {
+				t.Errorf("%s, command %s: %s, the first %s", who, id, got, want)
+			}
+		}
+	}
+}
+
 // A unit's command is read by its author, also without read, and by a
 // holder of audit who sees the unit; through an integration only where the
 // unit is seen; by no scoped caller. The audit record has neither the body
