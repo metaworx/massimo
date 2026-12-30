@@ -679,6 +679,7 @@
   "err.unit_body_too_large": "il contenuto per un impianto ha al massimo {max} byte",
   "err.unit_limit": "un'integrazione fornisce al massimo {max} impianti",
   "err.unit_unavailable": "l'impianto non è disponibile",
+  "err.unit_not_connected": "la sorgente dell'impianto non è connessa",
   "err.unit_no_control": "l'impianto non ha questo campo da impostare né questa azione da eseguire",
   "err.unit_value_invalid": "il valore di {key} è rifiutato ({reason})",
   "err.unit_param_unknown": "l'azione non ha questo parametro",

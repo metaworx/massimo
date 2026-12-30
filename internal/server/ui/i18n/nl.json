@@ -678,6 +678,7 @@
   "err.unit_body_too_large": "de inhoud voor een toestel is hoogstens {max} bytes",
   "err.unit_limit": "een integratie levert hoogstens {max} toestellen",
   "err.unit_unavailable": "het toestel is niet beschikbaar",
+  "err.unit_not_connected": "de bron van het toestel is niet verbonden",
   "err.unit_no_control": "het toestel heeft zo'n veld om in te stellen of zo'n actie niet",
   "err.unit_value_invalid": "de waarde van {key} wordt geweigerd ({reason})",
   "err.unit_param_unknown": "de actie heeft zo'n parameter niet",

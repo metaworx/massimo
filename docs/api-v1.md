@@ -1950,6 +1950,7 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 | `unit_body_too_large` | 413 | `max` | a body of a unit route over 64 KiB |
 | `unit_limit` | 409 | `max` | a new unit of an integration that has 32 |
 | `unit_unavailable` | 409 | – | a command to a unit that is not available |
+| `unit_not_connected` | 409 | – | a command to a unit whose source has had no units stream open for longer than 15 s |
 | `unit_no_control` | 422 | – | a set of a field the unit does not have or that is not writable, or a run of an action it does not have; `403` where the caller may not control it |
 | `unit_value_invalid` | 400 | `key`, `reason` | a value or an action's parameter that the description does not allow; `reason` is `type`, `option`, `min`, `max`, `step`, `control` or `missing` |
 | `unit_param_unknown` | 400 | – | an action's parameter that the action does not have |
@@ -6719,7 +6720,7 @@ and is available as any new unit is.
 - `GET /api/v1/units/{id}` is one of them; `{id}` is the uuid.
 
 ```json
-{"id": "<uuid>", "kind": "heat_source", "label": "Pelletsheizung", "available": true,
+{"id": "<uuid>", "kind": "heat_source", "label": "Pelletsheizung", "available": true, "connected": true,
  "updated_at": "2026-12-25T10:00:00Z",
  "groups": [{"key": "circuit", "label": "Heizkreis"}],
  "fields": [{"key": "mode", "label": "Betriebswahl", "type": "enum", "role": "mode", "group": "circuit",
@@ -6728,6 +6729,18 @@ and is available as any new unit is.
  "actions": [],
  "values": {"mode": "Standby"}}
 ```
+
+`available` is what the source last said of its unit,
+and `connected` what the server sees of the source:
+true while a units stream of the source's own key is open
+("GET /api/v1/units/events", below).
+Neither changes the other,
+so that a source that dies without saying so leaves `available` as it was
+and `connected` false.
+After a server start every unit reads as not connected
+until its source opens the stream.
+A connection that ends without being closed (a power cut at the source)
+reads as open until the server can no longer write to it.
 
 Every `label` is the owner's in the caller's language
 (the `ui` preference, else `Accept-Language`),
@@ -6792,6 +6805,7 @@ The refusals, none of which repeats a value or a parameter sent:
 | 400 | – | a body that is not the one above, an unknown member among them |
 | 404 | `unit_unknown` | no unit of that id, or one the caller does not see |
 | 409 | `unit_unavailable` | the unit is not available |
+| 409 | `unit_not_connected` | the unit's source has had no units stream open for longer than 15 s (after a server start, counted from it) |
 | 409 | `unit_command_limit` | 8 commands of the unit wait already (`max`) |
 | 413 | `unit_body_too_large` | a body over 64 KiB |
 | 422 | `unit_no_control` | no such field, a field that is not writable, or no such action |
@@ -7007,7 +7021,7 @@ data: {"id":"<uuid>"}
 | Event | Data | When |
 |-------|------|------|
 | `unit` | the unit, as `GET /api/v1/units/{id}` answers it | on connect; its description or labels changed; the caller sees it from now on |
-| `unit_state` | the unit, likewise | its values or availability changed |
+| `unit_state` | the unit, likewise | its values or availability changed, or its source connected or went away |
 | `unit_gone` | `{"id"}` | the source deleted it, or the caller sees it no more: the client takes it away |
 | `unit_command` | a command ("A command at the unit's source") | to the unit's source alone, without an `id` |
 

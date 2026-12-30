@@ -1332,7 +1332,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "No unit of that id that the caller sees (unit_unknown)"}
-        "409": {description: "The unit is not available (unit_unavailable), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
+        "409": {description: "The unit is not available (unit_unavailable), its source has had no units stream for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
         "429": {$ref: "#/components/responses/LockedOut"}
@@ -1368,7 +1368,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "No unit of that id that the caller sees (unit_unknown)"}
-        "409": {description: "The unit is not available (unit_unavailable), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
+        "409": {description: "The unit is not available (unit_unavailable), its source has had no units stream for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
         "429": {$ref: "#/components/responses/LockedOut"}
@@ -12136,12 +12136,13 @@ components:
     Unit:
       type: object
       description: "A heating unit as a consumer reads it, its names in the caller's language"
-      required: [id, kind, label, available, updated_at, groups, fields, actions, values]
+      required: [id, kind, label, available, connected, updated_at, groups, fields, actions, values]
       properties:
         id: {type: string}
         kind: {type: string}
         label: {type: string}
-        available: {type: boolean}
+        available: {type: boolean, description: "What the unit's source last said of it"}
+        connected: {type: boolean, description: "A units stream of the source's own key is open"}
         updated_at: {type: string, format: date-time}
         groups: {type: array, items: {$ref: "#/components/schemas/UnitGroup"}}
         fields: {type: array, items: {$ref: "#/components/schemas/UnitField"}}

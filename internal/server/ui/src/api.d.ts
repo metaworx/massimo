@@ -3483,7 +3483,10 @@ export interface Unit {
   id: string;
   kind: string;
   label: string;
+  /** What the unit's source last said of it */
   available: boolean;
+  /** A units stream of the source's own key is open */
+  connected: boolean;
   /** @format date-time */
   updated_at: string;
   groups: UnitGroup[];

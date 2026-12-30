@@ -28,6 +28,7 @@ var (
 // not allow, and the bounds; and the codes of a command's result.
 var (
 	codeUnitUnavailable  = errorCode("unit_unavailable", "the unit is not available")
+	codeUnitNotConnected = errorCode("unit_not_connected", "the unit's source is not connected")
 	codeUnitNoControl    = errorCode("unit_no_control", "the unit has no such field to set or action to run")
 	codeUnitValue        = errorCode("unit_value_invalid", "the value of %s is refused (%s)", "key", "reason")
 	codeUnitParamUnknown = errorCode("unit_param_unknown", "the action has no such parameter")

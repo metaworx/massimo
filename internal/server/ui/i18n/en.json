@@ -677,6 +677,7 @@
   "err.unit_body_too_large": "a unit's body holds at most {max} bytes",
   "err.unit_limit": "an integration provides at most {max} units",
   "err.unit_unavailable": "the unit is not available",
+  "err.unit_not_connected": "the unit's source is not connected",
   "err.unit_no_control": "the unit has no such field to set or action to run",
   "err.unit_value_invalid": "the value of {key} is refused ({reason})",
   "err.unit_param_unknown": "the action has no such parameter",

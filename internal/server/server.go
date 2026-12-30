@@ -1299,6 +1299,7 @@ func New(opts Options) *Server {
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
 		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1), backfillWake: make(chan struct{}, 1),
 		proofs: requestLimit{burst: proofBurst, window: proofWindow}, handoverRefusals: plainRefusals{every: handoverLogEvery}}
+	s.unitCmds.started = s.clock().Now() // no source is connected from now (units_commands.go)
 	if opts.Store != nil {
 		s.setAlertSettler(opts.Store)
 	}

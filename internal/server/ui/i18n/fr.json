@@ -679,6 +679,7 @@
   "err.unit_body_too_large": "le contenu pour un chauffage compte au plus {max} octets",
   "err.unit_limit": "une intégration fournit au plus {max} chauffages",
   "err.unit_unavailable": "le chauffage n'est pas disponible",
+  "err.unit_not_connected": "la source du chauffage n'est pas connectée",
   "err.unit_no_control": "le chauffage n'a pas ce champ à régler ni cette action à lancer",
   "err.unit_value_invalid": "la valeur de {key} est refusée ({reason})",
   "err.unit_param_unknown": "l'action n'a pas ce paramètre",

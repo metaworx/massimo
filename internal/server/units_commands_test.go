@@ -67,6 +67,13 @@ func (c cmdRig) post(t *testing.T, tail, key, body string, headers map[string]st
 	return callWith(t, c.r.ts, "POST", "/api/v1/units/"+c.unit+tail, key, body, headers)
 }
 
+// sourceJustLeft has a stream of the source open and end at the clock's
+// time, so that commands are taken for the grace from now (HeatSource.D40-A).
+func (c cmdRig) sourceJustLeft() {
+	d := &c.r.s.unitCmds
+	d.leave(d.join(c.i.ID), c.clock.Now())
+}
+
 // accepted is the command of a 202.
 func accepted(t *testing.T, resp *http.Response, text string) string {
 	t.Helper()
@@ -267,6 +274,7 @@ func TestUnitCommandDelivery(t *testing.T) {
 		t.Fatalf("the lost line: %+v", l)
 	}
 
+	c.sourceJustLeft()
 	first := c.setUnit(t, "mode", `"Standby"`)
 	second := c.setUnit(t, "mode", `"Heizbetrieb"`)
 	c.clock.Add(20 * time.Second)
@@ -312,7 +320,7 @@ func TestUnitDispatchClaim(t *testing.T) {
 	if one, two := taken(newest, now), taken(newest, now); one != 1 || two != 2 {
 		t.Fatalf("the newest takes %d and %d", one, two)
 	}
-	d.leave(newest)
+	d.leave(newest, time.Now())
 	if id := taken(old, now.Add(unitCommandTimeout)); id != 0 {
 		t.Errorf("taken after its time: %d", id)
 	}
@@ -745,6 +753,7 @@ func TestUnitCommandConfirmationAgainstTimer(t *testing.T) {
 	ends := map[int64]int{}
 	var ids []int64
 	for range maxUnitCommands {
+		c.sourceJustLeft()
 		cmd := c.setUnit(t, "eco", "true")
 		confirmed := c.confirmAside(cmd)
 		c.clock.Add(unitCommandTimeout)

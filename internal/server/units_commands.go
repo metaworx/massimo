@@ -58,6 +58,10 @@ const (
 	// confirmation (H3).
 	unitCommandTimeout = 60 * time.Second
 
+	// unitSourceGrace is how long a source may be without a units stream
+	// before a command to its units is refused (HeatSource.D40-A).
+	unitSourceGrace = 15 * time.Second
+
 	// maxUnitCommands bounds the open commands of one unit.
 	maxUnitCommands = 8
 
@@ -144,6 +148,34 @@ type unitDispatch struct {
 	pending map[int64]*unitPending        // by command row id
 	streams map[int64][]*unitSourceStream // by integration id, the newest last
 	closed  bool
+	// started is the server's start and left when the last stream of an
+	// integration ended, both on the server's clock: from the later one a
+	// source without a stream counts as away.
+	started time.Time
+	left    map[int64]time.Time
+}
+
+// connected reports whether a units stream of the integration's own key is
+// open.
+func (d *unitDispatch) connected(integration int64) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.streams[integration]) > 0
+}
+
+// away reports whether the integration has had no stream for longer than
+// unitSourceGrace at now.
+func (d *unitDispatch) away(integration int64, now time.Time) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.streams[integration]) > 0 {
+		return false
+	}
+	since := d.started
+	if left, ok := d.left[integration]; ok {
+		since = left
+	}
+	return now.Sub(since) > unitSourceGrace
 }
 
 // wakeNewest asks the newest stream of the integration to write what
@@ -171,13 +203,18 @@ func (d *unitDispatch) join(integration int64) *unitSourceStream {
 	return st
 }
 
-// leave removes a stream; the next newest takes over.
-func (d *unitDispatch) leave(st *unitSourceStream) {
+// leave removes a stream; the next newest takes over. Where none is left,
+// the integration is without one from now.
+func (d *unitDispatch) leave(st *unitSourceStream, now time.Time) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	l := slices.DeleteFunc(d.streams[st.integration], func(x *unitSourceStream) bool { return x == st })
 	if len(l) == 0 {
 		delete(d.streams, st.integration)
+		if d.left == nil {
+			d.left = map[int64]time.Time{}
+		}
+		d.left[st.integration] = now
 		return
 	}
 	d.streams[st.integration] = l
@@ -452,6 +489,9 @@ func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, ite
 	}
 	if !u.Available {
 		return refuse(http.StatusConflict, codeUnitUnavailable)
+	}
+	if s.unitCmds.away(u.IntegrationID, s.clock().Now()) {
+		return refuse(http.StatusConflict, codeUnitNotConnected)
 	}
 	n, err := st.CountOpenUnitCommands(ctx, u.ID)
 	if err != nil {
