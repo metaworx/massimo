@@ -22,7 +22,7 @@ import urllib.error
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import api_call
-from helpers import (commit_field, held_timers, own_id, safe_route, scaled_ms, settled, show_view, stub_me, wait_until, FAKE_PUSH, reload_with,
+from helpers import (rule_row, commit_field, held_timers, own_id, safe_route, scaled_ms, settled, show_view, stub_me, wait_until, FAKE_PUSH, reload_with,
                      page_text)
 
 
@@ -70,10 +70,6 @@ def wait_rules(page, check, seconds=5):
     return rules
 
 
-def rule_row(page, kind):
-    return page.locator(f"#notify-rules .notify-row[data-kind={kind}]")
-
-
 def assert_refused(page, row, bounds):
     """The row's value is refused on its field (its Limit): the box
     marked invalid, the range in amber before it, which the box names
@@ -95,7 +91,7 @@ def assert_taken(row):
 
 def frost_off_saved(request):
     """The page's save of the rules with frost off."""
-    if request.method != "PUT" or not request.url.endswith("/api/v1/me/preferences/notify"):
+    if request.method != "PATCH" or not request.url.endswith("/api/v1/me/preferences/notify"):
         return False
     return json.loads(request.post_data or "{}").get("frost", {}).get("on") is False
 
@@ -330,7 +326,7 @@ def test_notifications_without_preferences(page, case):
         assert page.locator("#notify-none").is_hidden() and page.locator("#notify-body").is_visible()
         assert page.evaluate("document.body.classList.contains('no-sync')"), "the settings stay in the browser"
         stale = rule_row(page, "device_stale")
-        with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify"), timeout=scaled_ms(10)):
+        with page.expect_request(lambda r: r.method == "PATCH" and r.url.endswith("/api/v1/me/preferences/notify"), timeout=scaled_ms(10)):
             stale.locator(".switch").click()
         rules = wait_rules(page, lambda r: r.get("device_stale", {}).get("on"))
         assert rules is not None and rules["device_stale"]["on"] is True, rules

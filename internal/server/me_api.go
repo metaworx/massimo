@@ -111,35 +111,69 @@ func (s *Server) getPreference(w http.ResponseWriter, r *http.Request) error {
 // putPreference handles PUT /api/v1/me/preferences/{key}: the body is
 // the value, a JSON document of at most store.MaxPreferenceBytes.
 func (s *Server) putPreference(w http.ResponseWriter, r *http.Request) error {
-	st, p, err := s.prefUser(r)
+	st, p, key, body, err := s.prefWrite(r)
 	if err != nil {
 		return err
 	}
-	key, err := prefKey(r)
+	if len(body) <= store.MaxPreferenceBytes {
+		if err := checkPreference(key, body); err != nil {
+			return err
+		}
+	}
+	pr, err := st.SetPreference(r.Context(), p.user.ID, key, json.RawMessage(body))
+	return s.prefWritten(w, key, pr, err)
+}
+
+// patchPreference handles PATCH /api/v1/me/preferences/{key}: the body is
+// laid over the stored document (mergePreference), and the checks and the
+// limit apply to what that makes.
+func (s *Server) patchPreference(w http.ResponseWriter, r *http.Request) error {
+	st, p, key, body, err := s.prefWrite(r)
 	if err != nil {
 		return err
+	}
+	if len(body) > store.MaxPreferenceBytes {
+		return s.prefWritten(w, key, store.Preference{}, store.ErrValueTooLarge)
+	}
+	pr, err := st.ChangePreference(r.Context(), p.user.ID, key, func(old json.RawMessage) (json.RawMessage, error) {
+		merged, err := mergePreference(key, old, body)
+		if err != nil {
+			return nil, passed(http.StatusBadRequest, err, codePreferenceValueBad, key)
+		}
+		if len(merged) > store.MaxPreferenceBytes {
+			return nil, store.ErrValueTooLarge
+		}
+		return merged, checkPreference(key, merged)
+	})
+	return s.prefWritten(w, key, pr, err)
+}
+
+// prefWrite is what a write of a preference starts from: the store, the
+// user, the key and the body, read up to one byte over the limit.
+func (s *Server) prefWrite(r *http.Request) (*store.Store, *principal, string, []byte, error) {
+	st, p, err := s.prefUser(r)
+	if err != nil {
+		return nil, nil, "", nil, err
+	}
+	key, err := prefKey(r)
+	if err != nil {
+		return nil, nil, "", nil, err
 	}
 	auditTarget(r, "preference:"+key)
 	body, err := io.ReadAll(io.LimitReader(r.Body, store.MaxPreferenceBytes+1))
 	if err != nil {
-		return fail(http.StatusBadRequest, "bad body: %v", err)
+		return nil, nil, "", nil, fail(http.StatusBadRequest, "bad body: %v", err)
 	}
-	if key == notify.PrefKey && len(body) <= store.MaxPreferenceBytes {
-		// The notification rules read it: a document they cannot is
-		// refused here, not ignored there (docs/api-v1.md, "Notifications").
-		if _, err := notify.ParsePrefs(json.RawMessage(body)); err != nil {
-			return passed(http.StatusBadRequest, err, codePreferenceValueBad, key)
-		}
-		defer s.refreshNotify()
-	}
-	if key == seenPrefKey && len(body) <= store.MaxPreferenceBytes {
-		// GET /api/v1/log/alerts reads it (logseen.go).
-		if _, err := parseSeen(body); err != nil {
-			return passed(http.StatusBadRequest, err, codePreferenceValueBad, key)
-		}
-	}
-	pr, err := st.SetPreference(r.Context(), p.user.ID, key, json.RawMessage(body))
+	return st, p, key, body, nil
+}
+
+// prefWritten answers a write of a preference: how it was stored, or why
+// not. The notification rules are read anew where they were written.
+func (s *Server) prefWritten(w http.ResponseWriter, key string, pr store.Preference, err error) error {
+	var refused *httpError
 	switch {
+	case errors.As(err, &refused):
+		return err
 	case errors.Is(err, store.ErrValueTooLarge):
 		return refuseSaying(http.StatusRequestEntityTooLarge, err.Error(), codePreferenceTooLarge, store.MaxPreferenceBytes)
 	case errors.Is(err, store.ErrBadValue):
@@ -149,7 +183,28 @@ func (s *Server) putPreference(w http.ResponseWriter, r *http.Request) error {
 	case err != nil:
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
+	if pr.Key == notify.PrefKey {
+		s.refreshNotify()
+	}
 	writeJSON(w, http.StatusOK, preferenceView{Key: pr.Key, Value: pr.Value, UpdatedAt: pr.UpdatedAt, Version: pr.Version})
+	return nil
+}
+
+// checkPreference refuses a document of a key that the server reads and
+// could not: notify's, which the notification rules read
+// (docs/api-v1.md, "Notifications"), and log.seen's, which GET
+// /api/v1/log/alerts reads (logseen.go).
+func checkPreference(key string, value []byte) error {
+	var err error
+	switch key {
+	case notify.PrefKey:
+		_, err = notify.ParsePrefs(json.RawMessage(value))
+	case seenPrefKey:
+		_, err = parseSeen(value)
+	}
+	if err != nil {
+		return passed(http.StatusBadRequest, err, codePreferenceValueBad, key)
+	}
 	return nil
 }
 
