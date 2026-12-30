@@ -85,6 +85,13 @@ as [Install by hand](linux.md#install-by-hand) describes.
 A new password that is one of the commonest is refused
 (`MASSIMO_COMMON_PASSWORDS=off` there takes them, for a test server;
 docs/admin/server.md, "Common passwords").
+Instead of creating the owner yourself,
+you can put an API token into `/etc/massimo/env` (`MASSIMO_API_TOKEN`):
+it becomes the owner's key when
+`sudo systemctl start massimo` first starts the service.
+While `/etc/massimo/env` is still the template,
+`sudo massimo install -settings .env` copies your file there
+and starts the service, an empty file too.
 The service listens on the LAN,
 so it announces itself by mDNS (docs/admin/server.md,
 "The announcement on the LAN"; `MASSIMO_ANNOUNCE=off` stops it);
@@ -220,6 +227,9 @@ so that a box on `alpha` is offered a `beta` or `stable` release that is newer,
 the same for every Debian and Ubuntu release since the binary is static,
 signed with the repository's own OpenPGP key (RSA 4096;
 not the Ed25519 release key of the manifest, which apt cannot use).
+
+<!-- site: suites -->
+
 To follow a channel, install the keyring package first, then the sources:
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_apt-sources.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
@@ -273,7 +283,9 @@ and an extended key arrives through apt.
 Its version is the time of the publish, so it only goes up.
 The first download is the one trusted through HTTPS alone,
 as a downloaded key would be;
-the key itself is on the site too, as `massimo.asc`, for a check by hand.
+the key itself is on the site too, as
+[`massimo.asc`](https://massimo.metaworx.ch/apt/massimo.asc),
+for a check by hand.
 
 **The rolling suites** `devel` and `nightly` hold the rolling builds' packages,
 whose versions sort after their tag's (`0.14.0~alpha.1+43.g1608118`).

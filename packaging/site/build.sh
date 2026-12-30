@@ -932,7 +932,7 @@ if [ -n "$fdroid_rolling_dir" ] || [ -n "$fdroid_rolling_index" ]; then
 	fi
 fi
 
-# 2. The pages, the suites in place of the home's placeholder.
+# 2. The pages. The suites are for the docs that name them (site.py).
 suites=none
 if [ -d "$site/apt/dists" ]; then
 	suites=$(find "$site/apt/dists" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | paste -sd, - | sed 's/,/, /g')
@@ -1034,9 +1034,9 @@ if [ -d "$site/fdroid/repo" ]; then
 fi
 # The home's block between BEGIN FDROID and END FDROID is the link.
 if [ "$fdroid_page" = 1 ]; then
-	sed -e "s/{{SUITES}}/$suites/g" -e 's/{{REF}}/main/g' "$root/packaging/site/index.html" >"$site/index.html"
+	sed -e 's/{{REF}}/main/g' "$root/packaging/site/index.html" >"$site/index.html"
 else
-	sed -e '/<!-- BEGIN FDROID/,/<!-- END FDROID/d' -e "s/{{SUITES}}/$suites/g" -e 's/{{REF}}/main/g' "$root/packaging/site/index.html" >"$site/index.html"
+	sed -e '/<!-- BEGIN FDROID/,/<!-- END FDROID/d' -e 's/{{REF}}/main/g' "$root/packaging/site/index.html" >"$site/index.html"
 fi
 
 # 3. The docs of every channel: its commit's tree, as git archive has it.
