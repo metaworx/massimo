@@ -256,7 +256,12 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   until the operating system gives the connection up,
   about 15 minutes on Linux defaults,
   and behind a reverse proxy for as long as the proxy holds its side.
-  D42-B closes this.
+  D42-B closes this for a source that is lost as a whole.
+  A stream that dies silently while the source's requests still arrive
+  remains unseen:
+  the unit reads as connected, and commands are written into that stream,
+  until the source opens it again, which the API asks of it,
+  or a write fails.
 - **D42-B (Block 5)**, taken by the owner on 2026-12-30.
   Asked: how is a source noticed that is lost without closing its stream?
   Taken: a sign of life;
