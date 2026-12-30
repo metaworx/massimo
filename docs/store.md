@@ -4320,7 +4320,9 @@ Implemented on 2026-11-06 (AP StorePrefs v1.0).
   on the server; manager, operator and viewer have it,
   guest and integration not, so a guest's settings stay on its devices.
 - API: `GET /api/v1/me/preferences`,
-  `GET`/`PUT`/`DELETE /api/v1/me/preferences/{key}`, the value a JSON document:
+  `GET`/`PUT`/`PATCH`/`DELETE /api/v1/me/preferences/{key}`, the value a JSON document
+  (`PUT` replaces it, `PATCH` lays a JSON merge patch over it,
+  read and written in one transaction):
   `ui` is poll, expert, clock, language, the mode and the chosen scheme;
   `schemes` the user's own, a list of `massimo-scheme/1` documents;
   `log.seen` the user's marks of the log's alerts (AP LogAlerts,

@@ -326,8 +326,8 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | Capability | Allows | Routes |
 |---|---|---|
 | `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
-| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
-| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
+| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
+| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`; the copy of a room's settings in `PUT …/devices/{rf}` |
@@ -4304,8 +4304,8 @@ A key in use is `409`, an unknown one `404`.
 ### Preferences: /api/v1/me/preferences
 
 `GET /api/v1/me/preferences`; `GET`,
-`PUT` and `DELETE /api/v1/me/preferences/{key}`;
-`GET`, `PUT` and `DELETE /api/v1/me/preferences/notify`.
+`PUT`, `PATCH` and `DELETE /api/v1/me/preferences/{key}`;
+`GET`, `PUT`, `PATCH` and `DELETE /api/v1/me/preferences/notify`.
 
 The signed-in user's preferences (docs/store.md section 9 (c)):
 a JSON document per key, which the web UI uses so that its settings follow
@@ -4349,12 +4349,39 @@ the key's and answers how it was stored:
 ```
 
 `version` counts the writes of the key;
-between two browsers the later write wins.
+between two writes of the whole document the later one wins.
+
+`PATCH …/{key}` changes part of the document:
+the body is a JSON merge patch ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396))
+laid over the stored one, in one transaction,
+so that of two changes at the same moment both hold.
+Objects are merged field by field, `null` removes a field,
+and anything else, a list included, replaces what was there;
+a key that is not set starts empty.
+The answer is the merged document,
+and the 64 KiB limit and the checks of `notify` and `log.seen` apply to it
+as well as the limit to the body.
+The web UI writes `ui`, `schemes` and `notify` this way,
+and sends only what was changed in that browser tab.
+A server from before this route answers `405` and changes nothing.
+The body is `application/merge-patch+json` or `application/json`;
+the header is not checked.
+
+A merge patch cannot reach into a list, so for `schemes` there is one rule more:
+where the patch's `schemes` is an object, it is taken by name.
+Each name's scheme replaces the one of that name whole, or is added,
+and `null` removes it:
+
+```json
+{"schemes": {"Mine": {"format": "massimo-scheme/1", "name": "Mine", "light": {…}, "dark": {…}}, "Old": null}}
+```
+
+A scheme under another name than its own is `400`.
 `DELETE …/{key}` removes it,
 `{"ok": true, "key": "ui"}` also when it was not set.
 A key is 1 to 32 of lower-case letters, digits, `_`, `.` and `-`,
 starting with a letter; a bad key or a body that is not JSON is `400`,
-a body over 64 KiB `413`.
+a body over 64 KiB, or a merged document over it, `413`.
 
 Reading needs a signed-in user only; writing needs `preferences`,
 which manager, operator, viewer and the role integration have and guest not:
@@ -4362,12 +4389,13 @@ a guest's settings stay in its browser.
 Writing `notify`, the rules of what notifies one (Notifications, below),
 needs `notifications` in its place, which the same roles have:
 being told and choosing what go together (AP IntegrationLeftovers, D14-A),
-through routes of its own, `PUT` and `DELETE …/me/preferences/notify`,
+through routes of its own, `PUT`, `PATCH` and `DELETE …/me/preferences/notify`,
 beside its `GET`, which reads it as for any key.
 Without a signed-in user (an open server,
 or the API token) the routes answer `409`, and without a store `503`;
 the page then keeps its settings in the browser as before.
-A write is an audit row (`preference.set`, `preference.delete`,
+A write is an audit row (`preference.set` for a `PUT`,
+`preference.change` for a `PATCH`, `preference.delete`,
 the target `preference:<key>`) but no command, since nothing goes to a Cube,
 and takes no `Idempotency-Key`.
 

@@ -3121,6 +3121,22 @@ LEAVING_DIALOG = "#leaving dialog.forms-dialog"
 _SIGN_IN_WAITS = ("rooms", "started", None)
 
 
+def fresh(new_context):
+    """A browser context of its own with the token and nothing else."""
+    from conftest import TOKEN, URL  # conftest imports this file
+    ctx = new_context()  # not own_page: this helper has no guard or watch to give it
+    ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
+    page = ctx.new_page()
+    page.goto(URL)
+    wait_rooms(page)
+    return page
+
+
+def rule_row(page, kind):
+    """The row of a kind's rule on Notifications."""
+    return page.locator(f"#notify-rules .notify-row[data-kind={kind}]")
+
+
 def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
     """The sign-in card's sign-in, the one way a test signs in: the card
     open first (it is waited for), then the password way with user and
@@ -4667,10 +4683,10 @@ STALE_ROW = "#notify-rules .notify-row[data-kind=device_stale] input[type=checkb
 
 
 def notify_puts(page):
-    """The page's PUTs of …/me/preferences/notify from now on: (the token it carried, its body)."""
+    """The page's PATCHes of …/me/preferences/notify from now on: (the token it carried, its body)."""
     puts = []
     page.on("request", lambda r: puts.append((r.headers.get("authorization", ""), r.post_data_json))
-            if r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify") else None)
+            if r.method == "PATCH" and r.url.endswith("/api/v1/me/preferences/notify") else None)
     return puts
 
 
