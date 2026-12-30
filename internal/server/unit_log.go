@@ -228,6 +228,36 @@ func (s *Server) unitRows(ctx context.Context, st *store.Store, p *principal) (*
 	return rows, nil
 }
 
+// auditUnits are the units whose audit rows p is listed
+// (store.AuditListSeen, D38-A): nil, every row, for a caller that does not
+// come through an integration; else those it sees that are not deleted, so
+// that no row of a deleted or unknown unit is listed.
+func (s *Server) auditUnits(ctx context.Context, st *store.Store, p *principal) (*store.AuditUnits, error) {
+	v := s.newUnitViewer(p)
+	caller, err := v.callerIntegration(ctx)
+	if err != nil || caller == nil {
+		return nil, err
+	}
+	list, err := st.HistoryUnits(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	seen := &store.AuditUnits{}
+	for _, u := range list {
+		if u.Deleted {
+			continue
+		}
+		visible, err := s.unitVisible(ctx, v, u)
+		if err != nil {
+			return nil, err
+		}
+		if visible {
+			seen.Visible = append(seen.Visible, u.UUID)
+		}
+	}
+	return seen, nil
+}
+
 // unitLineFor is a unit's line as a stream writes it to p's subscriber, and
 // whether it does. It is asked as each line is written, outside the
 // runtime's lock, and reads the caller, the unit and its source as they are

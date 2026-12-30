@@ -1175,7 +1175,8 @@ type auditView struct {
 
 // getAudit handles GET /api/v1/audit?before=&limit=&user=: the newest
 // rows first, before a time, at most limit (100; at most 1000), of one
-// user, made with its rights or by it.
+// user, made with its rights or by it. A caller through an integration is
+// listed a unit's row only where it sees the unit (auditUnits).
 func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1194,7 +1195,11 @@ func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) error {
 			return fail(http.StatusBadRequest, "limit: 1 to 1000")
 		}
 	}
-	rows, err := st.AuditList(r.Context(), before, limit, q.Get("user"))
+	seen, err := s.auditUnits(r.Context(), st, principalOf(r))
+	if err != nil {
+		return userFail(err)
+	}
+	rows, err := st.AuditListSeen(r.Context(), before, limit, q.Get("user"), seen)
 	if err != nil {
 		return userFail(err)
 	}
