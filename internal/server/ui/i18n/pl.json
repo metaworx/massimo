@@ -234,6 +234,7 @@
   "err.cube_proxy_serial_bad": "numer seryjny {serial} ma inne znaki niż litery i cyfry lub więcej niż 16",
   "err.cube_reboot_failed": "restart Cube {cube} nie został wysłany: {reason}",
   "err.reset_window_seconds_invalid": "sekundy: od 1 do {max}",
+  "err.reset_window_in_maintenance": "brak resetu fabrycznego dla klientów proxy, gdy serwer jest w trybie konserwacji",
   "err.cube_reset_running": "reset fabryczny Cube czeka na jego odpowiedź",
   "err.cube_reset_wrong_cube": "połączony Cube zgłasza numer seryjny \"{found}\", a nie \"{serial}\": nic nie wysłano",
   "err.cube_reset_not_sent": "reset fabryczny nie został wysłany: {reason}",

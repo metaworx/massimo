@@ -110,7 +110,7 @@ var actions = map[string]string{
 	"POST /api/v1/server-proof":                                  "", // a read in disguise
 	"POST /api/v1/cubes/{sn}/factory-reset":                      "cube.factory_reset",
 	"POST /api/v1/cubes/{sn}/proxy/reset-window":                 "cube.reset_window.open",
-	"DELETE /api/v1/cubes/{sn}/proxy/reset-window":               "cube.reset_window.close",
+	"DELETE /api/v1/cubes/{sn}/proxy/reset-window":               actionResetClosed,
 	"POST /api/v1/cubes/{sn}/pairing":                            "pairing.start",
 	"DELETE /api/v1/cubes/{sn}/pairing":                          "pairing.stop",
 	"POST /api/v1/update":                                        "update.start",

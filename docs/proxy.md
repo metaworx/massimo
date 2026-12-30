@@ -369,6 +369,11 @@ is going.
 What waits for its turn is not sent once the window is closed or over,
 the client has left or the Cube at the address is another.
 A restart of the server closes it.
+The maintenance mode closes it too (docs/server.md, "Maintenance mode"):
+switching it on closes every Cube's window, with a line in the log,
+and while it is on no window is opened and no client's `a:` passes,
+with `-proxies keep` as without;
+an `a:` already on its way to the Cube cannot be taken back.
 The log says who opened the window and what became of the `a:`.
 
 The server's own factory reset, on Maintenance

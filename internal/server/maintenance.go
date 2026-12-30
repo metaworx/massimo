@@ -391,6 +391,7 @@ func (s *Server) maintenanceOn(w http.ResponseWriter, r *http.Request) error {
 	ev := maintenanceEvent(true, map[string]any{"by": p.user.Name, "remote": remote, "proxies_kept": m.KeepProxies, "since": m.Since})
 	ev.userID = p.user.ID
 	s.logServer(ev)
+	s.closeResetWindows(p.user.ID, p.realUserID())
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, maintenanceOnAnswer{Key: key, Since: m.Since})
 	return nil

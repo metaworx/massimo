@@ -1,4 +1,4 @@
-# AP ProxyLimits v1.4: Log and command rates
+# AP ProxyLimits v1.5: Log and command rates
 
 ## TL;DR
 
@@ -283,6 +283,9 @@ What the two clients we know send:
   one that fails or gets no answer leaves it open until its time is up.
   While one waits for its answer, another is refused.
   Kept in memory: a restart closes it.
+  The maintenance mode closes every Cube's window,
+  and while it is on none is opened and no client's `a:` passes,
+  the proxies kept too (v1.5).
   Opening, closing and the passed line are logged, with the user.
 - **Factory reset:**
   `POST /api/v1/cubes/{sn}/factory-reset`, `factory.reset`,
@@ -339,3 +342,5 @@ The plan: `chore(aps): +ProxyLimits v1.0`
   in Block 3 (the owner's words).
 - v1.4 (2026-12-28): D14-A, the pacing of Massimo's own radio commands in
   Block 2 (the owner's word).
+- v1.5 (2026-12-30): the maintenance mode closes a factory reset's window
+  and passes no client's `a:`, in Block 3 (the owner's order).

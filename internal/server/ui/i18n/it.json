@@ -228,6 +228,7 @@
   "err.cube_proxy_serial_bad": "il numero di serie {serial} ha caratteri diversi da lettere e cifre, o più di 16",
   "err.cube_reboot_failed": "il riavvio del Cube {cube} non è stato inviato: {reason}",
   "err.reset_window_seconds_invalid": "secondi: da 1 a {max}",
+  "err.reset_window_in_maintenance": "nessun ripristino di fabbrica per i client del proxy finché il server è in manutenzione",
   "err.cube_reset_running": "un ripristino di fabbrica del Cube attende la sua risposta",
   "err.cube_reset_wrong_cube": "il Cube connesso riporta il numero di serie \"{found}\", non \"{serial}\": nulla è stato inviato",
   "err.cube_reset_not_sent": "il ripristino di fabbrica non è stato inviato: {reason}",
