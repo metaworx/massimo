@@ -11,17 +11,7 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, operator_key, wait_server
-from helpers import OPERATOR_PASSWORD, commit_field, pause_clock, settled, show_view, sign_out, wait_rooms, wait_until, sign_in, own_page
-
-
-def fresh(new_context):
-    """A browser context of its own with the token and nothing else."""
-    ctx = new_context()  # not own_page: this helper has no guard or watch to give it
-    ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
-    page = ctx.new_page()
-    page.goto(URL)
-    wait_rooms(page)
-    return page
+from helpers import OPERATOR_PASSWORD, commit_field, pause_clock, settled, show_view, sign_out, wait_rooms, wait_until, sign_in, own_page, fresh
 
 
 def test_settings_follow_the_user(page, new_context, case):
@@ -133,7 +123,7 @@ def test_a_deleted_scheme_stays_deleted(page, new_context, case):
         assert ok, f"the scheme reaches the server ({got})"
         other = fresh(new_context)
         assert wait_until(other, "themeState.custom.some((c) => c.name === 'Shared')", 5), "another browser takes it"
-        page.evaluate("themeState.custom = themeState.custom.filter((c) => c.name !== 'Shared'); storeCustomSchemes();")
+        page.evaluate("themeState.custom = themeState.custom.filter((c) => c.name !== 'Shared'); storeCustomSchemes('Shared');")
         ok, got = settled(page, server_schemes, lambda names: names == [])
         assert ok, f"the deletion reaches the server ({got})"
         other.reload()

@@ -78,7 +78,7 @@ def ok(route):
 
 def settings_pushes(page):
     """The page's pushes of its settings, a list that grows (sent_requests)."""
-    return sent_requests(page, "PUT", "**/api/v1/me/preferences/ui")
+    return sent_requests(page, "PATCH", "**/api/v1/me/preferences/ui")
 
 
 THERMOSTAT_ROOM = ".room:has(.setpoint-row:not(.hidden))"
@@ -234,7 +234,7 @@ def test_message_line_after_the_sign_in(page, case, watch, holds):
     the settings again (AP SteadyTests v1.4, Block 23)."""
     watch.expected.append(("/me/preferences/ui", 401))
     pushes = settings_pushes(page)
-    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
+    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     # the page's start pushes the browser's settings to a server without them a second after it read them: gone before
     # the change, so that the change is a push of its own
     assert start_pushed(page), "the page's start has pushed its settings"
@@ -283,12 +283,12 @@ def test_a_refused_scheme_goes_back(page, case, watch, tmp_path, holds):
     the sign-in handed it over."""
     name = f"Refused {case.width}-{case.lang}"
     watch.expected.extend([("/me/preferences/schemes", 401), ("/me/preferences/ui", 401)])
-    pushes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+    pushes = sent_requests(page, "PATCH", "**/api/v1/me/preferences/schemes")
 
     def carries(r):
-        return any(s.get("name") == name for s in (r.post_data_json or {}).get("schemes") or [])
+        return name in ((r.post_data_json or {}).get("schemes") or {})  # what changed, by name
 
-    refusal = Refusal(page, "**/api/v1/me/preferences/schemes", "PUT", match=carries)
+    refusal = Refusal(page, "**/api/v1/me/preferences/schemes", "PATCH", match=carries)
     # the page's start pushes the browser's settings to a server without them a second after it read them: gone before
     # the change, so that the change is a push of its own
     assert start_pushed(page), "the page's start has pushed its settings"
@@ -363,7 +363,7 @@ def test_another_user_gets_nothing_of_the_first(new_context, case, watch, guard)
     Refusal(page, "**/api/v1/users/operator/register", "POST")
     Refusal(page, "**/api/v1/users/operator", "PUT", armed=0, answer=ok)
     pushes = settings_pushes(page)
-    prefs = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
+    prefs = Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     page.locator(THERMOSTAT_ROOM).first.locator(".mode-auto").click()
     assert wait_until(page, DIALOG_OPEN, 5), "the setpoint's 401 opens the sign-in"
     page.evaluate("setSetting('poll', 37)")
@@ -550,7 +550,7 @@ def test_dismissed_then_a_later_sign_in(page, case, watch, holds):
     page before where the server holds none."""
     watch.expected.extend([("/me/preferences/ui", 401), ("/me?again=1", 401)])
     pushes = settings_pushes(page)
-    Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
+    Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     reads = Refusal(page, "**/api/v1/me?again=1", "GET")
     show_view(page, "prefs")
     commit_field(page.locator("#poll-input"), "37")
@@ -704,7 +704,7 @@ def test_a_change_said_not_sent_is_not_kept(new_context, case, watch, guard):
         pushes = []
 
         def refuse(route):
-            if route.request.method != "PUT":
+            if route.request.method != "PATCH":
                 route.continue_()
                 return
             pushes.append(route.request.post_data_json)
@@ -789,7 +789,9 @@ def test_a_kept_change_gives_way(new_context, case, watch, guard, how, why):
         if why == "superseded":
             assert wait_held(page, puts), "the rule nobody changed meanwhile is sent"
             assert puts[-1][1]["device_stale"]["on"] is flipped, f"the rule as flipped: {puts[-1][1]}"
-            assert puts[-1][1]["frost"]["below_c"] == 5, f"the rule changed on another device stays: {puts[-1][1]}"
+            assert "frost" not in puts[-1][1], f"only the changed rule is sent: {puts[-1][1]}"
+            rules = api_call("GET", "api/v1/me/preferences/notify")
+            assert rules["frost"]["below_c"] == 5, f"the rule changed on another device stays: {rules}"
             assert lines == [["setting", "poll", "superseded", poll_line]], f"the notice: {lines}"
             assert page.evaluate("state.settings.poll") == 23, "the page shows the newer poll"
             assert (server_ui() or {}).get("poll") == 23, "the newer poll stays on the server"

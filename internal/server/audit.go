@@ -130,8 +130,10 @@ var actions = map[string]string{
 	"PUT /api/v1/roles/{key}/disabled":                           "role.disable",
 	"PUT /api/v1/capabilities/{key}":                             "capability.disable",
 	"PUT /api/v1/me/preferences/{key}":                           "preference.set",
+	"PATCH /api/v1/me/preferences/{key}":                         "preference.change",
 	"DELETE /api/v1/me/preferences/{key}":                        "preference.delete",
 	"PUT /api/v1/me/preferences/notify":                          "preference.set",
+	"PATCH /api/v1/me/preferences/notify":                        "preference.change",
 	"DELETE /api/v1/me/preferences/notify":                       "preference.delete",
 	"POST /api/v1/me/push":                                       "push.subscribe",
 	"DELETE /api/v1/me/push/{id}":                                "push.unsubscribe",
@@ -175,7 +177,7 @@ var streamedBodies = map[string]bool{"POST /api/v1/server-backups/upload": true,
 // sign-in, a preference or a push subscription, a search, a restore's
 // plan. TestEveryActionHasALine holds it to actions.
 var changeLines = map[string]string{
-	"login": "", "login.start": "", "login.key": "", "logout": "", "password.forget": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "",
+	"login": "", "login.start": "", "login.key": "", "logout": "", "password.forget": "", "preference.set": "", "preference.change": "", "preference.delete": "", "discover": "", "restore.plan": "",
 	"push.subscribe": "", "push.unsubscribe": "", "identity.link.start": "", "identity.link.cancel": "",
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
 	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "log.settle": "system",
@@ -211,7 +213,7 @@ var changeLines = map[string]string{
 // send nothing to a Cube and a retry of them is harmless (commands.go).
 // A revoke by code is among them: anyone may post one, and its retry
 // is the same 204.
-var noCommand = map[string]bool{"login": true, "login.start": true, "login.key": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
+var noCommand = map[string]bool{"login": true, "login.start": true, "login.key": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.change": true, "preference.delete": true,
 	"push.subscribe": true, "push.unsubscribe": true, "server.reload": true, "identity.link.start": true,
 	"identity.link.cancel": true, "serverbackup.upload": true, "serverbackup.target_test": true, "token.revoke_code": true,
 	// a restore replaces the commands themselves, and its plan and a

@@ -397,7 +397,9 @@ async function settleSignIn(was, held, known) {
     }
   }
   if (whoIs(me) === was) {
-    heldNow = joinMarks(heldNow, markOf(was, held)); // judged by the settings' read after the sign-in (loadPreferences)
+    const mark = markOf(was, held);
+    heldNow = joinMarks(heldNow, mark); // judged by the settings' read after the sign-in (loadPreferences)
+    unmark(mark);
     return me;
   }
   await forgetSession(canSync());
@@ -423,6 +425,7 @@ async function forgetSession(synced) {
   prefsSync.held = { ui: null, schemes: null }; // the settings and schemes that held were the user's who left
   store(HELD_KEY, null); // and what a page left with the card open kept of them
   heldNow = null; // and what a sign-in on this page held of them
+  forgetChanges();
   forgetNotSent();
   MassimoParts.rooms.closeHouse();
   hideToast(); // components.js: nothing a toast says of the user who left stays
@@ -762,8 +765,10 @@ async function logout() {
   if (!(await MassimoParts.leaving.signOut())) return;
   const me = state.me;
   const synced = canSync();
-  for (const key of takeScheduled()) {
-    await apiRequest("PUT", "api/v1/me/preferences/" + key, preferenceBody(key)).catch(() => {});
+  takeScheduled();
+  for (const key of prefsSync.read ? ["ui", "schemes"] : []) {
+    const patch = preferencePatch(key); // what waits, and what is under way and may not have arrived
+    if (patch) await apiRequest("PATCH", "api/v1/me/preferences/" + key, patch).catch(() => {});
   }
   await MassimoParts.notify.sendNow(); // ui/src/notify/: a notification rule changed in the last second, the same way (D205)
   if (me && me.mode === "users" && me.token && me.token.kind === "session") {
@@ -801,7 +806,21 @@ function canSync() {
 // them (pushPreferences, loadPreferences), else as the browser kept them
 // before the first change since (noteHeld); null where the page knows
 // none. A change whose push met a 401 goes back to them (takeBack).
-const prefsSync = { timer: null, keys: new Set(), held: { ui: null, schemes: null } };
+// A push sends what was changed in this tab and nothing else, so that it
+// does not put back what another browser or tab stored meanwhile: changed
+// is, by preference, the marks of what waits, each setting or scheme by
+// name with the value this tab gave it (null for a scheme removed), and
+// sending those of the pushes under way. handOver are the preferences the
+// server has none of, which are sent whole. read says that a read of the
+// settings has answered: nothing is sent before, since a part sent to a
+// server with no document would stay one. answers counts the pushes
+// ended, so that a read one of them overtook is made again; version is the
+// highest of each preference taken, so that an older answer is not.
+const prefsSync = {
+  timer: null, keys: new Set(), held: { ui: null, schemes: null },
+  changed: { ui: new Map(), schemes: new Map() }, sending: { ui: [], schemes: [] }, handOver: new Set(),
+  read: false, answers: 0, version: { ui: 0, schemes: 0 },
+};
 
 // PREFS_DELAY is how long a change waits for the next before it goes to
 // the server, so that a poll interval typed digit by digit is one write.
@@ -858,12 +877,29 @@ function takeBackSettings(sent, held) {
 }
 
 // schedulePreferences sends a preference (ui or schemes) to the server
-// shortly, when the settings follow the user.
-function schedulePreferences(key) {
+// shortly, when the settings follow the user, and marks what of it was
+// changed, where name says so.
+function schedulePreferences(key, name, value) {
   if (!canSync()) return;
+  if (value !== undefined) prefsSync.changed[key].set(name, value);
   prefsSync.keys.add(key);
   if (prefsSync.timer) clearTimeout(prefsSync.timer);
   prefsSync.timer = setTimeout(pushPreferences, PREFS_DELAY);
+}
+
+// forgetChanges forgets every mark, as the user they are of leaves.
+function forgetChanges() {
+  prefsSync.changed = { ui: new Map(), schemes: new Map() };
+  prefsSync.sending = { ui: [], schemes: [] };
+  prefsSync.handOver.clear();
+  prefsSync.read = false;
+  prefsSync.version = { ui: 0, schemes: 0 };
+}
+
+// marked is what of a preference was changed here and the server has not
+// answered yet: under way and waiting, the later over the earlier.
+function marked(key) {
+  return new Map([...prefsSync.sending[key], prefsSync.changed[key]].flatMap((marks) => [...marks]));
 }
 
 // takeScheduled ends the wait of schedulePreferences and returns the
@@ -876,41 +912,189 @@ function takeScheduled() {
   return keys;
 }
 
-// preferenceBody is what a preference sends: ui is the user's values as
-// the browser keeps them, without this device's, schemes the user's
-// schemes.
+// preferenceBody is a preference as the browser keeps it now: ui is the
+// user's values, without this device's, schemes the user's schemes.
 function preferenceBody(key) {
   return key === "ui" ? storedSettings() : schemesDocument(); // app.js, theme.js
 }
 
-// pushPreferences sends the preferences scheduled. The settings and the
-// schemes sent are then the ones that hold; a 401 takes their change back
-// (takeBack).
+// preferencePatch is what a push sends of a preference, a merge patch
+// (docs/api-v1.md, "Preferences"): what is marked, and all the browser
+// keeps of one the server has none of; null where that is nothing.
+function preferencePatch(key) {
+  let whole = [];
+  if (prefsSync.handOver.has(key)) {
+    whole = key === "ui" ? Object.entries(storedSettings()) : schemesDocument().schemes.map((s) => [s.name, s]);
+  }
+  const entries = new Map([...whole, ...marked(key)]);
+  if (!entries.size) return null;
+  const byName = Object.fromEntries(entries);
+  return key === "ui" ? byName : { format: "massimo-schemes/1", schemes: byName };
+}
+
+// sendPreference sends what is marked of a preference, with apiRequest or
+// api as send, and takes the server's answer (takeStored), where the
+// session is still the one that asked. A push that fails keeps its marks
+// for the next, but for a 401, whose change is taken back (takeBack), and
+// is thrown; so is an empty answer, which saved nothing that is known of.
+async function sendPreference(key, send) {
+  const patch = preferencePatch(key);
+  if (!patch) return;
+  const n = MassimoParts.session();
+  const marks = marked(key);
+  const sending = prefsSync.sending[key];
+  prefsSync.changed[key] = new Map();
+  sending.push(marks);
+  let stored;
+  let failed = null;
+  try {
+    stored = await send("PATCH", "api/v1/me/preferences/" + key, patch);
+    if (!stored) failed = new Error(t("api.noAnswer"));
+  } catch (e) {
+    failed = e;
+  }
+  sending.splice(sending.indexOf(marks), 1);
+  prefsSync.answers++;
+  if (!MassimoParts.stillSession(n)) return;
+  if (failed) keepMarks(prefsSync.changed[key], marks, failed.status === 401);
+  // one that came due while this one was under way waited for it (pushPreferences)
+  if (!sending.length && !prefsSync.timer && prefsSync.keys.has(key)) schedulePreferences(key);
+  if (failed) throw failed;
+  await takeStored(key, stored);
+}
+
+// keepMarks puts the marks of a failed push back among changed, those
+// that wait, where no later one holds. A refused push's (401) are not
+// sent again, nor the same value marked anew meanwhile: the field left as
+// the sign-in opens reports its change once more.
+function keepMarks(changed, marks, refused) {
+  for (const [name, value] of marks) {
+    if (!refused && !changed.has(name)) changed.set(name, value);
+    if (refused && JSON.stringify(changed.get(name)) === JSON.stringify(value)) changed.delete(name);
+  }
+}
+
+// takeStored takes what the server has of a preference after a push, so
+// that the browser holds and shows what other browsers stored too, but
+// for what is marked since, which stays and is sent next. A setting kept
+// for this device only stays in effect. An answer older than one taken
+// (its version) is left.
+async function takeStored(key, { value, version }) {
+  prefsSync.handOver.delete(key);
+  if (!value || version < prefsSync.version[key]) return;
+  prefsSync.version[key] = version;
+  const was = storedSettings().scheme;
+  const changed = key === "ui" ? takeStoredSettings(value) : takeStoredSchemes(value); // theme.js
+  if (changed) await applyStoredSettings();
+  // a scheme chosen in another browser that this one does not have yet
+  const scheme = storedSettings().scheme;
+  if (scheme !== was && scheme.startsWith(CUSTOM_PREFIX) && !schemeById(scheme)) await loadSchemes();
+}
+
+// takeStoredSettings keeps the server's settings, value, in the browser,
+// as the ones that hold too, a marked one as this tab gave it; it returns
+// whether one changed there.
+function takeStoredSettings(value) {
+  const now = storedSettings(); // app.js
+  const held = { ...now };
+  const marks = marked("ui");
+  let changed = false;
+  for (const k of SETTING_KEYS) {
+    const v = validSetting(k, value[k]);
+    if (v !== undefined) held[k] = v;
+    const next = marks.has(k) ? marks.get(k) : v;
+    if (next === undefined || next === now[k]) continue;
+    storeUserSetting(k, next);
+    changed = true;
+  }
+  prefsSync.held.ui = held;
+  return changed;
+}
+
+// readAfterPushes makes a read of the settings, again where a push ended
+// while it was out: its answer may be of before that push.
+async function readAfterPushes(read) {
+  const n = MassimoParts.session();
+  for (;;) {
+    const answers = prefsSync.answers;
+    const result = await read();
+    if (answers === prefsSync.answers || !MassimoParts.stillSession(n)) return result;
+  }
+}
+
+// loadSchemes reads the user's schemes anew.
+async function loadSchemes() {
+  const n = MassimoParts.session();
+  let doc;
+  try {
+    doc = await readAfterPushes(() => api("GET", "api/v1/me/preferences/schemes"));
+  } catch (e) {
+    return; // none, or not now: the next load reads them
+  }
+  if (MassimoParts.stillSession(n) && doc && takeStoredSchemes(doc)) await applyStoredSettings();
+}
+
+// saveFailure is what the line says of a failed save: a server from before
+// this page's way of saving answers 405, which a reload ends.
+function saveFailure(e) {
+  return e.status === 405 ? t("server.reload") : e.message;
+}
+
+// pushPreferences sends the preferences scheduled (sendPreference), one
+// push of each at a time: one still under way takes the next when it ends.
+// A 401 takes their change back (takeBack).
 async function pushPreferences() {
-  for (const key of takeScheduled()) {
+  if (prefsSync.timer) clearTimeout(prefsSync.timer);
+  prefsSync.timer = null;
+  if (!prefsSync.read) {
+    // no read has answered: read first. Where that fails too, what waits
+    // stays, is said not saved, and the next change tries again.
+    const failed = await loadPreferences();
+    if (failed) showMessage(t("prefs.saveFailed", { error: saveFailure(failed) }), false);
+    if (!prefsSync.read) return;
+  }
+  for (const key of ["ui", "schemes"]) {
+    if (prefsSync.sending[key].length || !prefsSync.keys.delete(key)) continue;
     const n = MassimoParts.session();
     const body = preferenceBody(key);
     try {
-      await api("PUT", "api/v1/me/preferences/" + key, body);
-      if (MassimoParts.stillSession(n)) prefsSync.held[key] = body;
+      await sendPreference(key, api);
     } catch (e) {
       if (!MassimoParts.stillSession(n)) return;
       if (e.status === 401) await takeBack(key, body); // said not sent (app.js notSent), and not sent later
-      showMessage(t("prefs.saveFailed", { error: e.message }), false);
+      showMessage(t("prefs.saveFailed", { error: saveFailure(e) }), false);
     }
   }
 }
 
-// flushPreferences sends what is scheduled at once, as the page is left
-// or hidden: a change made in the last second before a tab is closed
-// would otherwise stay in this browser, and the next sign-in would take
-// the server's older value over it. keepalive lets the request outlive
-// the page.
+// flushPreferences sends what is marked as the page is left or hidden: a
+// change made in the last second before a tab is closed would otherwise
+// stay in this browser, and the next sign-in would take the server's older
+// value over it. It sends a copy: nothing waits for it (flushPreference).
+// Not while the sign-in card is open, where the changes wait, nor before a
+// read has answered.
 function flushPreferences() {
-  if (!prefsSync.timer) return;
-  for (const key of takeScheduled()) {
-    apiRequest("PUT", "api/v1/me/preferences/" + key, preferenceBody(key), { keepalive: true }).catch(() => {});
-  }
+  if (loginPromise || !prefsSync.read) return;
+  for (const key of ["ui", "schemes"]) flushPreference(key).catch(() => {});
+}
+
+// flushPreference is the push at leaving of one preference. keepalive lets
+// the request outlive the page. The marks stay as they are until it has
+// answered that it stored them: one that fails, is refused or is never
+// answered changes nothing, and the next push sends them. A push under way
+// gives up the names that have a newer value here, so that neither its
+// answer nor its failure brings the older one back.
+async function flushPreference(key) {
+  const patch = preferencePatch(key);
+  if (!patch) return;
+  const n = MassimoParts.session();
+  const marks = marked(key);
+  for (const sent of prefsSync.sending[key]) for (const [name, value] of sent) if (marks.get(name) !== value) sent.delete(name);
+  const stored = await apiRequest("PATCH", "api/v1/me/preferences/" + key, patch, { keepalive: true });
+  if (!stored || !MassimoParts.stillSession(n)) return;
+  prefsSync.answers++;
+  for (const [name, value] of marks) if (prefsSync.changed[key].get(name) === value) prefsSync.changed[key].delete(name);
+  await takeStored(key, stored);
 }
 
 // loadPreferences takes the signed-in user's settings from the server:
@@ -933,12 +1117,15 @@ function flushPreferences() {
 // for the rest. Of the rules only those changed go over the server's.
 // What was kept goes from the browser once taken; where the server's
 // cannot be read, what the page held is kept for the next sign-in.
+// What this tab marked stays over the server's (takeStoredSettings, takeStoredSchemes), a held change
+// that may go marked anew for it (markJudged). It returns the error of a read that failed.
 async function loadPreferences() {
   const kept = await keptHeld();
   const who = whoIs(state.me);
   const pending = who ? markOf(who, { prefs: [...prefsSync.keys], notify: false }) : null;
   const mark = joinMarks(joinMarks(kept, heldNow && heldNow.who === who ? heldNow : null), pending);
   heldNow = null;
+  const waiting = { ui: new Map(prefsSync.changed.ui), schemes: new Map(prefsSync.changed.schemes) }; // what mark is of
   const sync = canSync();
   const rules = !!(mark && mark.notify) && MassimoParts.notify.canKeep(); // ui/src/notify/
   if (!sync && !rules) {
@@ -948,44 +1135,44 @@ async function loadPreferences() {
   const n = MassimoParts.session();
   let prefs;
   try {
-    prefs = (await api("GET", "api/v1/me/preferences")) || {};
+    prefs = await readAfterPushes(() => api("GET", "api/v1/me/preferences"));
+    if (!prefs) throw new Error(t("api.noAnswer"));
   } catch (e) {
     if (mark && MassimoParts.stillSession(n)) store(HELD_KEY, JSON.stringify(mark)); // for the same user's next sign-in
-    return;
+    return e;
   }
   if (!MassimoParts.stillSession(n)) return; // the settings of the user before
   if (kept) store(HELD_KEY, null);
   const now = Date.now();
   const told = [];
   if (sync) {
-    if (prefs.schemes) {
-      takeSchemes(prefs.schemes); // theme.js
-      prefsSync.held.schemes = schemesDocument();
-    }
-    const theirs = prefs.schemes ? prefsSync.held.schemes.schemes : null;
-    const schemes = judgeHeld(mark && mark.schemes, (name) => ({ known: !!theirs, value: theirs && schemeColours(theirs, name) }), sameScheme, now); // theme.js
-    takeSchemeChanges(changeValues(schemes.back, "from")); // where the server holds none: as they were before
-    const took = takeSchemeChanges(changeValues(schemes.send, "to"));
+    prefsSync.read = true;
+    prefsSync.handOver.clear();
+    const theirs = prefs.schemes ? schemesOf(prefs.schemes) : null; // theme.js
+    const schemes = judgeHeld(mark && mark.schemes, (name) => ({ known: !!theirs, value: theirs && schemeColours(theirs, name) }), sameScheme, now);
+    const later = (key, changes) => Object.fromEntries(Object.entries(changes).filter(([name]) => !changedSince(key, name, waiting)));
+    takeSchemeChanges(changeValues(later("schemes", schemes.back), "from")); // where the server holds none: as they were before
+    takeSchemeChanges(changeValues(later("schemes", schemes.send), "to"));
+    markJudged("schemes", mark, later("schemes", schemes.send), waiting);
     for (const [name, c] of Object.entries(schemes.send)) madeAt.schemes[name] = c.at;
-    if (took || (!prefs.schemes && themeState.custom.length)) schedulePreferences("schemes");
+    if (prefs.schemes) {
+      takeStoredSchemes(prefs.schemes); // theme.js
+    } else if (themeState.custom.length) {
+      prefsSync.handOver.add("schemes");
+    }
+    if (prefsSync.handOver.has("schemes") || marked("schemes").size) schedulePreferences("schemes");
     for (const t of schemes.told) told.push({ what: "scheme", name: t.name, gone: !t.change.to, why: t.why });
     const ui = prefs.ui && typeof prefs.ui === "object" ? prefs.ui : null;
     const settings = judgeHeld(mark && mark.ui, (k) => {
       const v = ui ? validSetting(k, ui[k]) : undefined; // app.js
       return { known: v !== undefined, value: v };
     }, (a, b) => a === b, now);
-    takeSettings(changeValues(settings.back, "from"));
-    if (ui) {
-      for (const k of SETTING_KEYS) {
-        const v = validSetting(k, ui[k]);
-        if (v !== undefined) storeUserSetting(k, v);
-      }
-      prefsSync.held.ui = storedSettings(); // app.js
-      if (takeSettings(changeValues(settings.send, "to"))) schedulePreferences("ui");
-    } else {
-      takeSettings(changeValues(settings.send, "to"));
-      schedulePreferences("ui");
-    }
+    takeSettings(changeValues(later("ui", settings.back), "from"));
+    takeSettings(changeValues(later("ui", settings.send), "to"));
+    markJudged("ui", mark, later("ui", settings.send), waiting);
+    if (ui) takeStoredSettings(ui);
+    else prefsSync.handOver.add("ui");
+    if (prefsSync.handOver.has("ui") || marked("ui").size) schedulePreferences("ui");
     for (const [k, c] of Object.entries(settings.send)) madeAt.ui[k] = c.at;
     for (const t of settings.told) told.push({ what: "setting", name: t.name, value: t.change.to, why: t.why });
   }
@@ -998,6 +1185,36 @@ async function loadPreferences() {
   }
   if (told.length) MassimoParts.signIn.keptNotice(who, told); // ui/src/signin/
   await applyStoredSettings();
+}
+
+// changedSince reports whether the setting or scheme name was marked anew
+// since waiting, the marks as they were when a read began: that change is
+// the later one, which the judgment of an earlier one leaves.
+function changedSince(key, name, waiting) {
+  const changed = prefsSync.changed[key];
+  return changed.has(name) && changed.get(name) !== waiting[key].get(name);
+}
+
+// markJudged marks the held changes of a preference as the judgment left
+// them (judgeHeld): each of mark loses its mark, so that one superseded,
+// dropped or held by the server already is not sent, and those of send
+// take one with the value the browser keeps now, so that they are.
+function markJudged(key, mark, send, waiting) {
+  const changed = prefsSync.changed[key];
+  for (const name of Object.keys((mark && mark[key]) || {})) {
+    if (!changedSince(key, name, waiting)) changed.delete(name);
+  }
+  const kept = key === "ui" ? storedSettings() : null; // app.js
+  const schemes = key === "ui" ? [] : schemesDocument().schemes; // theme.js
+  for (const name of Object.keys(send)) changed.set(name, key === "ui" ? kept[name] : schemes.find((s) => s.name === name) || null);
+}
+
+// unmark takes the marks of what the sign-in holds (markOf): held changes
+// are sent only once judged (loadPreferences).
+function unmark(mark) {
+  if (!mark) return;
+  for (const key of ["ui", "schemes"]) for (const name of Object.keys(mark[key] || {})) prefsSync.changed[key].delete(name);
+  MassimoParts.notify.unmark(Object.keys(mark.notify || {})); // ui/src/notify/
 }
 
 // KEPT_AGE is how long a change held by the sign-in may wait to be sent:
