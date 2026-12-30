@@ -1,25 +1,24 @@
-# AP IncidentTools v1.1: Maintenance mode, invalidating for all
+# AP IncidentTools v1.3: Maintenance mode, invalidating for all
 
 ## TL;DR
 
 A running server gets a maintenance mode that shuts every door but keeps its
 Cubes, and commands that end all sessions,
 remove all passwords and end all keys.
-Stage 1 is built; v1.1 adds the owner's button for the mode and closes two small
-gaps.
+Stage 1 and Blocks 10 to 12 are built and in `main`;
+v1.3 writes Stage 2 out, built on AP Mail's line.
 
 - mode: `massimo maintenance on|off|status`, kept in the store
 - API while on: `503 maintenance`; sessions and keys refused, not ended
-- proxies, discovery, streams: closed with the mode; `-proxies keep` leaves them
 - let in: a maintenance key; the settings file's key from the box itself
-- off: on the box, or by the key's holder
+- on: command, an owner's button, or App settings on a phone
 - invalidating: three steps; one-time codes for owners
 - restore: a backup older than the invalidation brings no password
-- button (Block 10): command only → owner, password asked again
-- gaps (Block 11): app says "in maintenance";
-  warning after an invalidation
-- order: Block 11, then Block 10
-- Stage 2 (after Mail): more buttons, notices, "confirm again"
+- Stage 2, on `feat/mail` (D28-A):
+  - Block 7: commands only → an owner's two buttons, the presser spared
+  - Block 8: silence → one notice to each verified address
+  - Block 9: "confirm your address again", with its restore rule
+  - held: reset by mail as a way back (P14, Mail.D48)
 
 ### Blocks
 
@@ -30,10 +29,12 @@ gaps.
 5. The restore latch for passwords and one-time codes (built).
 6. The incident's procedure in the documents (built).
 7. Stage 2: the owner's buttons for invalidating.
-8. Stage 2: notices by mail; reset by mail as a way back.
+8. Stage 2: notices by mail; reset by mail as a way back (held).
 9. Stage 2: "confirm your address again", and its restore rule.
-10. The owner's button that switches maintenance mode on.
-11. Two gaps: the app's connect page, the warning after an invalidation.
+10. The owner's button that switches maintenance mode on (built).
+11. Two gaps: the app's connect page, the warning after an invalidation
+    (built).
+12. The switch in App settings for the server on a phone (built).
 
 ## Discussion
 
@@ -117,49 +118,110 @@ Taken by the owner since, 2026-12-26:
   Not taken: D20-B (into Stage 1's pull request);
   D20-C (left to the documents).
 
-The next free decision is D21.
+Taken by the owner since, 2026-12-26 to 2026-12-28:
+
+- **D21-A** (was P7):
+  only an owner's session switches the mode on;
+  an API key, the settings file's key and a maintenance session are refused.
+- **D22-A** (was P8):
+  the page shows the key once, and a button enters with it;
+  the owner's ordinary session is refused from then on.
+- **D23-B** (was P9):
+  a tick box beside the button keeps the Cube proxies open,
+  unticked by default.
+  Not taken: D23-A (no choice on the page).
+- **D24-A** (was P10):
+  the warning reads the open `invalidated` log alerts;
+  holders of `audit` see it.
+- **D25-A:**
+  a session the app made from a key counts as a session at the switch
+  and must give the password (as built).
+  Not taken: D25-B (refused outright).
+- **D26-A:**
+  a sign-in step answered from a maintenance session is refused before it
+  writes, fixed in a small pull request of its own into `main`,
+  with the lines AP Apartments wrote for the same fault, word for word.
+- **D27-A** (was P2):
+  the server on a phone gets a switch in App settings, for on and off,
+  with no maintenance key; the page's switch stays refused there (Block 12).
+  Not taken: D27-B (the page's switch allowed there too);
+  D27-C (the mode left out on a phone).
+
+Taken by the owner, 2026-12-29 and 2026-12-30:
+
+- **P11 to P13:** Block 12 was built with A of each (`EXEC`, 2026-12-29):
+  the link's protocol stays 1; the phone's server's own card has no field for
+  a key; the switch works while the server does not run.
+- **D28-A:**
+  all of Stage 2, Blocks 7 to 9, is built on a branch off `feat/mail`,
+  with pull requests into `feat/mail`; it ships with AP Mail.
+  Not taken: D28-B (Block 7 into `main` now);
+  D28-C (wait until AP Mail is in `main`).
+
+The next free decision is D29.
+
+Agreed with the session "E-mail", 2026-12-30 (was P3):
+
+- the restore rule of "confirm again" (D14-A, amends Mail.D36-B);
+- one notice to each verified address from the three `-all` commands (D15-A,
+  the exception to Mail's Block 7, item 7): through Mail's notice path,
+  once for a command;
+- Stage 2's migration is 0612, renumbered with Mail's block at its merges;
+- not agreed, held: the reset by mail of D11-A (P14).
 
 Open points, each with what the plan does until the owner says otherwise.
-P1, P5 and P6 are closed by D18-A, D19-A and D20-A.
+P1 to P3 and P5 to P13 are closed.
 
-- **P2, the phone's own server** has no command line.
-  The mode is left out there:
-  `massimo maintenance` is the only switch of Stage 1.
-- **P3, the three amendments of Mail's rules**
-  (D11-A, D14-A, D15-A) are Stage 2 and are agreed with the session "E-mail"
-  before Block 8.
 - **P4, an integration's key** ends with the keys' step as any key does.
-- **P7, an API key at the button**
-  (Block 10): may an owner's API key, with a proof of the password,
-  switch the mode on?
-  - A (recommended): no, a session alone,
-    as for the changes of one's own second factor.
-  - B: yes, as other routes that ask for the password take it.
+- **P14, reset by mail after a removal**
+  (Block 8; D11-A against Mail.D48, which the owner has not answered).
+  After a removal of all passwords,
+  an address that an intruder confirmed on an account would fetch that
+  account's new password by mail.
+  - A (recommended): not built.
+    The ways back stay a one-time code and a sign-in provider (Mail.D48-A
+    would also switch the reset off at the removal).
+  - B: built, for an address confirmed before the removal alone,
+    never one confirmed or changed after it,
+    with every limit of Mail's Block 10; migration 0612 marks the removal
+    on the user.
+
+  Nothing of it is built until the owner answers.
+- **P15, the other owners' one-time codes at the button**
+  (Block 7): the command prints a code for each enabled owner.
+  - A (recommended): the button's answer shows a code for each other enabled
+    owner, once, as the command prints them.
+  - B: none; the presser gives codes from the Users page.
 
   A builder takes A.
-- **P8, getting in after the switch**
-  (Block 10): the switch-on shuts the owner's own session out.
-  - A (recommended): the page holds the key on screen,
-    and a button enters with it, as anyone's key does.
-  - B: the server turns the owner's session into one of the maintenance key.
+- **P16, a maintenance session at the buttons**
+  (Block 7): while the mode is on, the key's session is the only one the page
+  has.
+  - A (recommended): an owner's maintenance session may press both buttons,
+    the password asked; the incident's procedure runs in the mode.
+  - B: refused; in the mode the commands alone invalidate.
 
   A builder takes A.
-- **P9, the proxies at the button**
-  (Block 10).
-  - A (recommended): no choice on the page; the proxies close (D6-B),
-    and keeping them stays the command's `-proxies keep`.
-  - B: a tick box "keep the Cube proxies open", unticked.
+- **P17, the notice with security notices switched off**
+  (Block 8).
+  - A (recommended): it is sent all the same, as the owners' notice of the
+    switch is.
+  - B: it follows the switch.
 
   A builder takes A.
-- **P10, what the warning reads**
-  (Block 11).
-  - A (recommended): the log's open `invalidated` alerts
-    of the steps that remove passwords;
-    the warning stands until a person settles the alert,
-    as Block 4 planned it, with no new route.
-  - B: the store's time of the last removal, `auth.invalidated_at`,
-    given out by the API;
-    the warning then stays for good and needs a rule of its own for its end.
+- **P18, the mail of "confirm again"**
+  (Block 9).
+  - A (recommended): no mail at the step.
+    The profile says that the address is to be confirmed,
+    and the user asks for the link there, as for a new address.
+  - B: a confirmation mail to every address at once.
+
+  A builder takes A.
+- **P19, where "confirm again" is switched**
+  (Block 9).
+  - A (recommended): a command, `massimo user confirm-addresses -all`,
+    and an owner's button beside the two of Block 7.
+  - B: the command alone.
 
   A builder takes A.
 
@@ -276,7 +338,7 @@ The page:
   Connect page: `ui/connect.html`, `ui/src/connect/probe.ts`.
 - The Android app's `Prober.kt` reads `/healthz`.
   `/healthz` keeps answering, so Stage 1 left the app as it was;
-  its connect page on a phone does not yet say "in maintenance" (Block 11).
+  its connect page on a phone says "in maintenance" since Block 11.
 
 Neighbours:
 
@@ -309,7 +371,7 @@ Blocks 10 and 11, read on Stage 1's branch:
   `maintenanceShut` (`ui/app.js`) puts the card in place of the page at the next
   `503`, which would take a key shown on the page away with it.
 - The phone's server is configured in `app/core/options.go`,
-  with no command line to switch the mode off.
+  with no command line to switch the mode off (Block 12).
 - The page's Maintenance card is `ui/src/maintenance/Maintenance.tsx`;
   its Server backups card is `ui/src/serverbackups/`.
 - The store's time of the last removal of passwords, `auth.invalidated_at`,
@@ -317,6 +379,88 @@ Blocks 10 and 11, read on Stage 1's branch:
   Each step writes an `invalidated` log line in its transaction, with its step,
   which is an open alert until a person settles it (`srv/logalerts.go`),
   read by `GET /api/v1/log/alerts` for a holder of `audit`.
+
+Block 12, read on `main`; `and/` is `app/android/`:
+
+- The app reaches the server on the phone without the server's API:
+  the calls on the users, `Users`, `CreateOwner` and `SetPassword`
+  (`app/core/owner.go`), work on the store alone (`withStore`,
+  with a `server.UserAdmin`), while the server runs and while it does not.
+- Such a call travels:
+  `ui/src/connect/core.ts` → `window.massimo.core.*`
+  (`and/app/src/main/res/raw/bridge.js`) → `Bridge.kt`, `CoreCalls.kt`,
+  `AddonClient.kt` → the link `IMassimoServer.aidl` (`and/link/`) →
+  the add-on's `LinkService.kt`, `LinkEndpoint.kt`, `CoreController.kt`,
+  `CoreHost.kt`, `CoreLib.kt` → the core.
+  `Origins.kt` lists the calls of the connect page alone.
+- The add-on checks its caller in every call (`CallerCheck`):
+  the app's package, signed as the add-on is.
+- The link's first call is `protocol()`, `Link.PROTOCOL`, 1 today;
+  a key added to the status does not raise it (`docs/app.md`,
+  "The link and its checks").
+- The status carries `owner`, which the add-on notes (`OwnerMark`)
+  without loading the library.
+- The card of the server on the phone is `ui/src/connect/corecard.tsx`;
+  its row for a forgotten password is the model of a row for an owner's
+  server.
+- The store's switch-on of Block 10, `SwitchMaintenanceOn`,
+  refuses where the mode is on;
+  a mode without a key exists already, for a server without users.
+- The server's options there set `NoMaintenanceSwitch`,
+  which refuses the page's switch with `maintenance_not_here`.
+
+Stage 2, read on `feat/mail`:
+
+- The three steps are `EndAllSessions`, `RemoveAllPasswords` and `EndAllKeys`
+  (`st/invalidate.go`), each one transaction through `invalidate()`,
+  with a `StepRecord` that writes the audit row and the log lines inside it.
+  None spares a session or a user.
+- `InvalidationPlan` counts what a step would change and the ways back.
+- The command (`cmd/massimo/invalidate.go`) runs the plan, asks, runs the step
+  and prints the owners' codes (`printOwnerCodes`);
+  its log line is `server.CommandLineInvalidated`, kind `invalidated`,
+  `via: cli`.
+- `POST /api/v1/maintenance/on` (`srv/maintenance.go`) is the model of an
+  owner's route from a session alone, the password asked and the mark spent
+  (`asks`, `forgetMarks`).
+- One's own password is set by `POST me/profile/register`
+  and `PUT me/profile` (`srv/opaque_api.go`, `srv/users_api.go`);
+  `(*Server).resetPassword` (`srv/mail_reset.go`) takes a record or a typed
+  password and returns a `store.NewPassword`;
+  `writePassword` (`st/codepassword.go`) writes one inside a transaction.
+- The page: `ui/src/maintenance/` (`Maintenance.tsx`, `Switch.tsx`),
+  `ui/src/shared/password.tsx` (`NewPassword`).
+- Notices: `srv/mail_notices.go` (`tellAccount`, `tellUsers`, `queueNotice`),
+  the kinds in `st/notices.go` (`NoticeKinds`, `NoticeReserved`),
+  the texts under `mail.*` in `ui/i18n/` and `srv/mail/<kind>.tmpl`.
+  A user receives at the verified address, and at the old one while it lasts.
+- The command line queues no mail: rendering, limits and the set-up are the
+  server's. A row written by another process waits for the worker's timer,
+  an hour at most.
+- Limits: 30 notices an hour and 200 a day for the server;
+  a reserved kind's first notice to a user has a reserve of its own,
+  60 an hour and 400 a day; a held notice is given up after 72 hours.
+  There is no bulk path.
+- While mail is off after a restore, notices queue and wait;
+  switched off otherwise, they are given up after 24 hours;
+  not set up, they are dropped.
+- `resetMay` (`srv/mail_reset.go`) refuses a user without a password
+  (Mail.D22-A).
+  No column says that a removal took a password:
+  the user looks like one who never had one.
+- The address: `st/user_email.go`, the columns `email`, `email_verified_at`,
+  `email_pending`, `email_old` and their kin.
+  `email` is only ever written verified;
+  an address to be confirmed is `email_pending`.
+  It is verified by the mailed link, redeemed with the user's own session and
+  factor (`srv/users_email.go`, `srv/mail_links.go`),
+  or by a sign-in provider that names the same address (`ProviderEmail`).
+- Without a verified address a user gets no reset and no notice,
+  and a manager without one is not asked by mail.
+- A restore of the users copies the backup's address columns (Mail.D36-B).
+  The latch of Block 5 is `st/restore_invalidated.go` (`latches`, `olderThan`,
+  `withhold`), which runs before the restore's mail steps.
+- Mail's migrations are 0600 to 0611.
 
 ## Implementation Plan
 
@@ -328,20 +472,8 @@ The changelog line is the one `main` builds (`CHANGELOG.d/0.21/` today).
 
 ### Stage 1 as built
 
-Blocks 1 to 6 are built, with the fixes of the reviews of Blocks 1, 2, 4 and 5;
-a review's fixes sit on the next block's branch where that branch existed
-already.
-The six branches are pushed.
-The last one also carries four fixes of tests and types:
-
-- "fix(cli): The invalidation tests are on the serial list"
-- "fix(ui): The API types are current with the description again"
-- "fix(server): The settings key's test meets the reserved label"
-  (`MASSIMO_API_TOKEN`)
-- "fix(ui): The connect logic tables know the maintenance field"
-
-The whole CI was green on that branch in a run started by hand.
-Pull request #1039 into `main` is open, not merged.
+Blocks 1 to 6 are built and in `main`,
+with the fixes of the reviews of Blocks 1, 2, 4 and 5.
 
 Not tested: a real service on a box, and anything on hardware.
 Not seen in a browser: the sign-in card's line, the restore's notices,
@@ -563,42 +695,194 @@ as Block 1, with `./internal/serverbackup/` and the security review.
 **Verification:**
 `GUIDELINES/shared/tools/check`.
 
-Blocks 7 to 9 are Stage 2: they wait until AP Mail is in `main`,
-and are written out in a later revision of this plan,
-once Mail's tables are there.
+Blocks 7 to 9 are Stage 2 (D28-A).
+They are built on `feat/mail`, the line of AP Mail,
+each on a branch of its own, `claude/incidenttools-block-<n>`,
+stacked in the order 7, 8, 9, each a pull request into `feat/mail`.
+The session "E-mail" merges none of them and is told of each.
+The changelog fragments go under the line `feat/mail` builds.
+Each block changes who gets in or what mail goes out:
+each gets a security review before its pull request.
+`feat/mail` has neither Block 12 nor the command table of `main`;
+nothing here needs them.
 
 ### Block 7: the owner's buttons
 
-On the Maintenance page: end all sessions, remove all passwords.
-Owner alone, the password entered in the last 5 minutes (`askGive`),
-not through an integration; the caller spared (D12-A).
-The button for the maintenance mode is Block 10 (D18-A).
+D10-A and D12-A.
+On the Maintenance page an owner ends all sessions or removes all passwords.
+There is no button for the keys' step.
+
+1. `st/invalidate.go`:
+   the sessions' and the passwords' step take what to spare:
+   - a session, left out of the tokens ended, of their push subscriptions
+     and of the count;
+   - a user, left out of the passwords removed, of the one-time codes expired,
+     of the owners' codes and of the ways back,
+     with a new password written in the same transaction (`writePassword`).
+
+   Without it the steps do what they do today, the command line's among them.
+2. `GET /api/v1/auth/invalidation?step=sessions|passwords`, capability `owner`:
+   the plan's counts and ways back, as the command prints them before it asks.
+3. `POST /api/v1/auth/end-sessions` and `POST /api/v1/auth/remove-passwords`,
+   capability `owner`. In this order:
+   - refused without a store and without a named user
+     (`capability_owner_only`);
+   - refused to an API key, from a session alone;
+   - `asks(r, askGive)`, the mark spent after the step,
+     so that one entry of the password runs one step;
+   - `end-sessions` spares the caller's session;
+   - `remove-passwords` takes the caller's new password,
+     a record of `me/profile/register` or a typed one where the server takes
+     that, checked as any new password, spares the caller's session and user
+     and writes the password in the step;
+     it answers a one-time code for each other enabled owner (P15),
+     `Cache-Control: no-store`;
+   - the streams are nudged, so that ended sessions' streams close.
+4. A maintenance session of an owner may call them (P16):
+   the rows of `credentialRoutes` say so, and the tests of D17-A's rule hold.
+5. The record: the audit rows `auth.end_sessions` and `auth.remove_passwords`
+   with the caller and the remote, the counts and no name;
+   the `invalidated` log line with who and from where in place of `via: cli`;
+   `routeSecrets` for the record and the password;
+   neither the audit nor a log holds a code.
+6. The rows: `askRoutes` and the table of `docs/api-v1.md`,
+   `srv/audit.go`, `srv/route_modes_table_test.go`, the capability table,
+   `docs/api-v1-openapi.yaml` with `make api-types`.
+7. The page (`ui/src/maintenance/`): a part "For all users" with two rows,
+   for an owner.
+   Each row: what the step ends, the plan's counts in a question,
+   the password as asked;
+   the passwords' row also the fields of a new password (`NewPassword`),
+   then the other owners' codes, shown once with a button that copies each.
+   The warning of Block 11 appears as it does after a command.
+8. Texts and error codes in all six `ui/i18n` files (FR, IT,
+   NL and PL machine-translated and marked as the files do it).
+9. Tests:
+   - store: each step with and without sparing; the spared session works,
+     every other answers `401`; the spared user signs in with the new password
+     and no other user with theirs; the owners' codes leave the presser out;
+   - routes: an owner with and without the mark; a second press needs the
+     password again; another role; an API key; an integration;
+     a limited session; the open mode; a maintenance session;
+     a weak new password changes nothing;
+     no code and no password in an audit row or a log line;
+     the table tests of item 6;
+   - UI tests in `tools/ui-test/test_maintenance.py`: each row, the question
+     with its counts, the password, the result, the codes.
+10. Docs: `docs/api-v1.md`, `docs/ui.md`, `docs/server.md` ("An incident"),
+    the user manual, `docs/roadmap.md` (item 31); the changelog fragment.
 
 **Verification:**
-stated with the block's revision.
+`gofmt -l .` prints nothing; `go vet ./...`;
+`nice -n 10 env MASSIMO_ENV_FILE=/dev/null go test -count=1 -run '<new and touched>'`
+in `./internal/server/ ./internal/store/ ./cmd/massimo/`,
+with the table tests of item 6, `TestErrorCodes`, `TestUITranslations`
+and `TestParallelOrListed`;
+`make ui`, `make ui-check`; the touched UI test files with own ports;
+`go test -count=1 ./tools/ui-test/idioms ./tools/helpers ./tools/identifiers`;
+`GUIDELINES/shared/tools/check`; the security review.
+The whole suite is CI's.
 
 ### Block 8: notices by mail
 
-One notice to each verified address, the command line's runs included;
-reset by mail accepts a user whose password the step removed.
+D15-A.
+After each of the three steps, from a button or from a command,
+every user with a verified address is told once what was ended
+and how to get back in.
+The reset by mail as a way back (D11-A) is held (P14) and no part of this
+block.
+
+1. `st`:
+   each step writes, in its transaction, a setting `auth.invalidation_untold`:
+   the step, the time and who ran it.
+   A later step before the notices went replaces it with the larger step.
+   The API never takes the setting and no restore brings it.
+2. `st/notices.go`, `srv/mail_notices.go`:
+   one new kind, `invalidated`, in its place in the kinds' list, reserved,
+   sent with the security notices switched off too (P17).
+   Its text names the step, the day and that it was done for all users,
+   and the ways back: a one-time code from a manager, or a sign-in provider.
+   It holds no link that acts, no code and no name of who ran it.
+   Texts in all six `ui/i18n` files, the layout `srv/mail/invalidated.tmpl`.
+3. `srv`:
+   the server queues the notices, never the command:
+   the tick of Block 2 reads the setting, queues one notice for every enabled
+   user that receives mail (`tellUsers`, with no cap of its own),
+   and clears the setting in the transaction that queues.
+   A button's route calls the same function at once.
+   A server that starts with the setting there does the same.
+   A command's notices therefore go out within the tick, with no wait for the
+   outbox's timer.
+4. What Mail's rules already decide stays:
+   the outbox's limits and the 72 hours; mail off or not set up;
+   a failing mail never fails or delays the step.
+5. Tests, against the fake mail server: one notice for each verified address
+   and for a live old address, none for an unverified one, a disabled user
+   or an integration's; once for a command and once for a button;
+   two steps before the tick give one notice of the larger;
+   with notices off; with mail off; a restart between step and tick;
+   no secret in a notice; the setting survives no restore.
+6. Docs: `docs/server.md` ("An incident"), `docs/store.md`, `docs/ui.md`,
+   the user manual; the changelog fragment.
 
 **Verification:**
-stated with the block's revision.
+as Block 7, with Mail's table tests of the kinds and the texts,
+and the security review.
 
 ### Block 9: confirm the address again
 
-"Confirm your address again", and D14-A for addresses.
+D13-A and D14-A.
+A fourth step, for itself and not part of the three:
+every user's address is to be confirmed again.
+
+1. `st/user_email.go`:
+   a function that moves a verified address back to be confirmed:
+   `email` becomes `email_pending` where no other address waits there,
+   else the waiting one stays and the verified one goes;
+   the verified time and a provider's tie go; the old address and its days
+   stay, so that notices still reach it.
+   One transaction for all users, removed ones too,
+   which writes the time into the setting `auth.addresses_invalidated_at`,
+   which the API never takes and no restore touches,
+   and cancels the mail links and the waiting mails that rest on a verified
+   address.
+2. `cmd/massimo`:
+   `massimo user confirm-addresses -all` (P19).
+   It says before it runs what stops working until a user has confirmed:
+   the reset by mail, the notices, the mail to a manager;
+   and asks once (`-yes`).
+3. `POST /api/v1/auth/confirm-addresses`, as the routes of Block 7,
+   with a third row on the page (P19);
+   the presser's address is to be confirmed like any other.
+4. No mail at the step (P18).
+   The profile and the Users page show the address as to be confirmed,
+   as they show a new one, and the user asks for the link there.
+   A sign-in through a provider that names the address confirms it,
+   as it does today.
+5. The restore (amends Mail.D36-B):
+   a restore of the `users` scope from a backup older than
+   `auth.addresses_invalidated_at`, "older" decided as Block 5 decides it,
+   brings each of its verified addresses back as to be confirmed,
+   by the function of item 1, before the restore's mail steps.
+   `-plan` and the restore's result say so.
+   A store without a time adopts the backup's; a restricted restore does not.
+6. The record: an audit row with the count and no address;
+   a log line with its alert for owners; the notice of Block 8 does not cover
+   this step, since no address receives mail after it.
+7. Tests: the step's rows; a waiting address stays; the old address stays;
+   no reset, no notice and no manager's mail until confirmed;
+   the link and a provider confirm; a backup from before and one from after;
+   the latch survives every scope; the routes' and commands' tables.
+8. Docs: `docs/server.md` ("An incident"), `docs/store.md`, `docs/api-v1.md`,
+   `docs/ui.md`, the user manual; the changelog fragment.
 
 **Verification:**
-stated with the block's revision.
+as Block 7, with `./internal/serverbackup/`, and the security review.
 
-Blocks 10 and 11 do not wait for AP Mail.
-Block 11 is built first,
-on `claude/incidenttools-block-11` from Stage 1's last branch;
-Block 10 on top of it, on `claude/incidenttools-block-10`.
-Each is a pull request of its own into `main`, after Stage 1's.
+Blocks 10 to 12 do not wait for AP Mail.
+Blocks 10 and 11 are built and in `main`.
 
-### Block 10: the owner's button for maintenance mode
+### Block 10: the owner's button for maintenance mode (built)
 
 D7-D and D18-A.
 The button switches the mode on alone:
@@ -662,6 +946,42 @@ never by an ordinary session.
     the changelog fragment under `CHANGELOG.d/0.21/`.
 11. A security review before its pull request.
 
+As built, beside the items above:
+
+- The route takes a field, `keep_proxies` (D23-B).
+- A second press while the mode is on gets the mode's `503` and no key,
+  while a second `massimo maintenance on` on the box replaces the key:
+  the box wins.
+- The switch spends the password mark:
+  one entry of the password switches on once.
+- A key of a mode ended on the box leaves the screen:
+  the page asks `/healthz` every 5 s while the key is shown.
+- A session the app made from a key must give the password (D25-A).
+- A sign-in step answered from a maintenance session is refused before it
+  writes (D26-A).
+
+Left as it is:
+
+- A reload, closed tab, dropped network or sign-out before the key is copied
+  leaves the mode on, with only the box to end it (in the documents).
+- Sessions are ended before the mode is switched off (in the documents).
+- The switch's event line carries `by` twice.
+- A stolen session with a fresh mark switches on once without the password
+  being typed: the standing rule of the mark (D7-D).
+- A wrong key at `maintenance/enter` counts against the address,
+  so clients behind one untrusted reverse proxy can lock each other out of the
+  entry.
+- The settings file's key used from the box is no maintenance session:
+  a sign-in step begun before the mode and answered with that key completes.
+- A provider's sign-in spends its code before the refusal,
+  and a refused sign-in by password leaves its failure counted.
+- The two sibling cases of D26-A's fix,
+  a factor's code used up and a factor's setup stored, have no test.
+
+Not tried: a real service, a phone, hardware,
+a press during a running restore, a real browser's clipboard,
+the Android WebView.
+
 **Verification:**
 `gofmt -l .` prints nothing;
 `go vet ./...`, also with `GOOS=windows` and `GOOS=darwin`;
@@ -673,7 +993,7 @@ with the table tests of item 9;
 `GUIDELINES/shared/tools/check`; the security review.
 The whole suite is CI's.
 
-### Block 11: two gaps of Stage 1
+### Block 11: two gaps of Stage 1 (built)
 
 The app's connect page (D19-A):
 
@@ -715,43 +1035,173 @@ the touched UI test files with own ports;
 `go test -count=1 ./tools/ui-test/idioms ./tools/identifiers`;
 `GUIDELINES/shared/tools/check`.
 
+Left as it is:
+
+- A removal run on the command line may reach an open page only at the next
+  showing of Maintenance (not checked).
+- With an older removal alert still open after the newest is settled,
+  the warning shows the older day.
+- The FR, IT, NL and PL texts of Blocks 10 and 11 are machine-translated
+  and unreviewed.
+
+### Block 12: the switch in App settings (built)
+
+D27-A.
+The server on a phone gets the mode with one switch, in the app's App settings,
+on the card of the server on the phone.
+Whoever holds the phone stands where the command line's user stands on a box:
+there is no maintenance key, and nobody is let in while the mode is on.
+The proxies close with the mode (D6-B); the card offers no choice.
+The page's switch stays refused there (`maintenance_not_here`).
+One branch, `claude/incidenttools-block-12`, from `main`,
+and one pull request into `main`.
+
+1. `app/core`, in a file of its own beside `owner.go`:
+   - `Maintenance(dataDir)`:
+     `{"on": false}`, or `{"on": true, "since": "…"}`;
+   - `SetMaintenance(dataDir, on)`:
+     on, the store's switch-on without a key, `By` the app,
+     which changes nothing where the mode is on;
+     off, the store's clearing, which ends nothing but the mode,
+     there being no key's sessions;
+     it answers what `Maintenance` answers;
+   - both with `withStore`, while the server runs and while it does not (P13);
+   - an audit row `maintenance.on` or `maintenance.off` for each change,
+     named as the core's writes of the users name themselves,
+     and the log line the command's `off` writes;
+   - the running server's tick (Block 2) closes and opens the proxies.
+2. `app/core/options.go`:
+   `NoMaintenanceSwitch` stays;
+   its comments name the app's switch as what ends the mode.
+3. `/healthz` and the server's card (P12):
+   `maintenance_key: false` beside `maintenance: true` where the mode has no
+   key; the card of Block 3 then leaves the key's field out
+   and says that the mode ends in the app's App settings.
+   The text in all six `ui/i18n` files.
+4. The link (`and/link/…/IMassimoServer.aidl`):
+   `setMaintenance(boolean on)`, answering the core's JSON text,
+   added after the last call; `Link.PROTOCOL` stays 1 (P11).
+   The add-on: `LinkService.kt`, `LinkEndpoint.kt`, `CoreController.kt`,
+   `CoreHost.kt`, `CoreLib.kt`, behind `CallerCheck` as every call.
+   The status gains `maintenance`, noted as `owner` is,
+   so that reading it loads no library;
+   it is noted anew after each switch and at each start of the server.
+5. The app: `AddonClient.kt`, `CoreCalls.kt`, `Bridge.kt`,
+   `core.setMaintenance(on)` in `bridge.js`,
+   listed in `Origins.kt` for the connect page alone.
+   Where the add-on is not `ok` the call is refused as a write of a user is
+   (`err_no_addon`).
+6. The card (`ui/src/connect/corecard.tsx`, `core.ts`, `types.ts`):
+   a row with a switch "Maintenance mode" and what it shuts,
+   shown where the status has `maintenance` and the server has an owner;
+   switching on asks once, switching off does not;
+   the state line says "in maintenance" while the mode is on.
+   The texts in all six `ui/i18n` files (FR, IT,
+   NL and PL machine-translated and marked as the files do it).
+7. Tests:
+   - `app/core`: on, off, on twice, while the server runs and while it does
+     not; the running server answers `503 maintenance` after the switch and
+     takes a session again after it; a proxy the options asked for closes and
+     comes back; the audit rows; a server without an owner;
+   - `internal/server`: `/healthz` with and without a key;
+   - the add-on: `LinkEndpointTest.kt`, `CoreControllerTest.kt`,
+     `CallerCheckTest.kt` (the new call is refused to a stranger);
+   - the app: `CoreCallsTest.kt`, `AddonClientTest.kt`, `OriginsTest.kt`
+     (a server's page cannot call it), a status without the key;
+   - UI tests in `tools/ui-test/test_connect.py`:
+     the row with and without the key in the status, on with its question,
+     off; in `tools/ui-test/test_maintenance.py`: the card without the field.
+8. Docs: `docs/app.md` ("The calls of the connect page", "The core",
+   "The link and its checks", "The store, the data and the owner", "Limits"),
+   `app/README.md`, `docs/api-v1.md` and `docs/api-v1-openapi.yaml`
+   (`/healthz`) with `make api-types`,
+   `docs/server.md` ("Maintenance mode": the phone), `docs/ui.md`,
+   the user manual;
+   the changelog fragment under the line `main` builds.
+9. A security review before its pull request:
+   the block adds a way to shut everyone out, and a call across two apps.
+
+**Verification:**
+`gofmt -l .` prints nothing; `go vet ./...`;
+`nice -n 10 env MASSIMO_ENV_FILE=/dev/null go test -count=1 -run '<new and touched>'`
+in `./app/core/ ./internal/server/ ./internal/store/`,
+with `TestErrorCodes`, `TestOpenAPICoversRoutes`, `TestUITranslations`
+and `TestParallelOrListed`;
+in `app/android`,
+`./gradlew :app:testFossDebugUnitTest :server:testDebugUnitTest :app:lintFossDebug`
+with the task names as the build has them (never `./gradlew --stop`);
+`make app-emulator-test` where KVM is open, else CI's job Android emulator;
+`make ui`, `make ui-check`; the touched UI test files with own ports;
+`go test -count=1 ./tools/ui-test/idioms ./tools/helpers ./tools/identifiers`;
+`GUIDELINES/shared/tools/check`; the security review.
+The whole suite is CI's.
+Not provable here: the switch on a real phone, which is the owner's check.
+
+As built, beside the items above (Block 12):
+
+- `/healthz` says `maintenance_key: false` only on a phone's server:
+  a box without users also has a mode without a key,
+  and there the card's words would be wrong.
+- The app's switch-on writes the stored `maintenance` warning with its alert;
+  the log says "in the app".
+- With no store, the switch answers off and makes none.
+- After a failed call the add-on reads the mode again.
+
+Left as it is:
+
+- The audit rows of the app's switch name the command line as their remote,
+  as the core's writes of the users do.
+- Not tried: an emulator, a phone.
+
 ### After the blocks
 
 - Retirement at the owner's word, after Stage 2 or with it carried over.
 
 ## Proposed commit message
 
-For this revision:
+For this revision, before Block 7's commits on the same branch:
 
 ```
-chore(aps): +IncidentTools v1.1
+chore(aps): +IncidentTools v1.3
 
-AP IncidentTools v1.1 records Stage 1 as built, takes D17-A to D20-A and adds Block 10, the owner's button for maintenance mode, and Block 11, two gaps of Stage 1.
+AP IncidentTools v1.3 writes Stage 2 out, Blocks 7 to 9, to be built on AP Mail's line (D28-A), and records Block 12 as built.
 ```
 
-Block 11:
+Block 7:
 
 ```
-fix(app): The app and the page say what maintenance and invalidating did
+feat(server): An owner ends all sessions or removes all passwords from the page
 
-For AP IncidentTools v1.1, Block 11. A phone's connect page now says that a server is in maintenance mode, and the server backups' card warns that a backup older than a removal of all passwords restores none.
+For AP IncidentTools v1.3, Block 7 (D10-A, D12-A). The owner who presses keeps their session and, at the passwords' step, sets a new password in the same step; the other owners' one-time codes are shown once.
 
 Key changes:
-- the Android prober passes /healthz's maintenance on
-- the warning stands while the invalidation's alert is open
+- the two steps spare a session and a user where asked
+- three routes for an owner's session, the password asked for each step
+- a part "For all users" on the Maintenance page
 ```
 
-Block 10:
+Block 8:
 
 ```
-feat(server): An owner switches maintenance mode on from the page
+feat(server): Every verified address is told once after an invalidation for all
 
-For AP IncidentTools v1.1, Block 10. An owner who has just given their password switches the mode on and is shown the maintenance key once; the mode still ends only on the box or with that key.
+For AP IncidentTools v1.3, Block 8 (D15-A). The running server queues one notice for each user after a step, from a button or a command.
 
 Key changes:
-- POST /api/v1/maintenance/on, for an owner's session alone
-- the page holds the key on screen until the owner enters with it
-- not offered on the phone's own server
+- a new notice kind, sent with security notices off too
+- the step leaves a setting that the server's tick turns into notices
+```
+
+Block 9:
+
+```
+feat(server): An owner asks every user to confirm their address again
+
+For AP IncidentTools v1.3, Block 9 (D13-A, D14-A). A command and a button set every verified address back to be confirmed, and a backup older than that restores its addresses the same way.
+
+Key changes:
+- massimo user confirm-addresses -all, and the owner's button
+- the restore latch for addresses
 ```
 
 ## Change History
@@ -763,3 +1213,12 @@ Key changes:
   stage 1 as built" folded in; D17-A to D20-A recorded, P1, P5 and P6 closed,
   P7 to P10 opened; the mode's button moved from Block 7 to the new Block 10;
   Block 11 added.
+- v1.2 (2026-12-28): Blocks 10 and 11 recorded as built,
+  and "NOTE IncidentTools v1.1: blocks 10 and 11 as built" folded in;
+  D21-A to D27-A recorded (D23-B), P2 and P7 to P10 closed,
+  P11 to P13 opened; Block 12 added, the switch in App settings for the
+  server on a phone.
+- v1.3 (2026-12-30): Block 12 recorded as built, P11 to P13 closed with A;
+  D28-A recorded; P3 closed by the agreement with the session "E-mail",
+  but for the reset by mail, held as P14; Blocks 7 to 9 written out,
+  P15 to P19 opened.

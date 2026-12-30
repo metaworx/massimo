@@ -484,3 +484,110 @@ func TestAddedSince(t *testing.T) {
 		t.Errorf("after all: %v %v %v", rows, audit, err)
 	}
 }
+
+// The page's two steps spare who presses (AP IncidentTools v1.3, Block 7):
+// the session stays, and at the passwords' step its user signs in with the
+// new password written in the step, and with no other; the owners' codes,
+// the counts and the ways back leave that user out.
+func TestInvalidateStepsSparing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newInvalidateBox(t)
+	s := b.s
+	anna := b.users["anna"]
+	if _, err := s.AddUserOpaque(ctx, User{Name: "olga", Role: RoleOwner}, "olga's secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	add := func(label string) (Token, string) {
+		tok, secret, err := s.AddToken(ctx, anna.ID, TokenSession, label, time.Now().Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok, secret
+	}
+	mine, secret := add("presses")
+	_, other := add("elsewhere")
+	if _, _, err := s.AddPushSubscription(ctx, PushSubscription{UserID: anna.ID, TokenID: mine.ID, Endpoint: "https://push.example.invalid/mine", P256dh: "k", Auth: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	// a code of one's own that stands in place of the password: the new
+	// password ends it as a change of it does
+	if _, _, err := s.MakeSetupCode(ctx, anna.ID, SetupCodeUse{ReplacesPassword: true}); err != nil {
+		t.Fatal(err)
+	}
+	alive := func(secret string) bool {
+		_, ok, err := s.TokenByHash(ctx, HashToken(secret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	spare := Spare{Session: mine.ID, User: anna.ID}
+
+	plan, err := s.InvalidationPlanSparing(ctx, StepPasswords, spare)
+	// seven with a password but anna; vera's session and anna's other one
+	if err != nil || plan.Sessions != 2 || plan.Passwords != 6 || plan.Codes != 0 || plan.Subscriptions != 0 {
+		t.Fatalf("plan: %+v %v", plan, err)
+	}
+	if w := plan.Ways; w != (WaysBack{Users: 6, Provider: 1, Code: 4, Box: 1}) {
+		t.Errorf("ways: %+v", w)
+	}
+
+	done, err := s.EndAllSessionsSparing(ctx, spare)
+	if err != nil || done.Sessions != 2 || done.Subscriptions != 0 || !alive(secret) || alive(other) || alive(b.session) || b.count(t, `SELECT count(*) FROM push_subscriptions`) != 1 {
+		t.Fatalf("sessions: %+v %v", done, err)
+	}
+
+	pw, err := s.RecordPassword(newTestClient(t).register(s, "anna", "a new secret of anna's"), OpaqueKSF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// nothing without a password, with a password that changed meanwhile,
+	// or for a session that is gone
+	had := b.count(t, passwords)
+	if _, err := s.RemoveAllPasswordsSparing(ctx, spare); err == nil {
+		t.Error("a user spared with no new password")
+	}
+	spare.Password = &pw
+	stale := spare
+	stale.Expect = &PasswordState{}
+	if _, err := s.RemoveAllPasswordsSparing(ctx, stale); !errors.Is(err, ErrPasswordChanged) {
+		t.Errorf("a password changed meanwhile: %v", err)
+	}
+	gone := spare
+	gone.Session = mine.ID + 1
+	if _, err := s.RemoveAllPasswordsSparing(ctx, gone); !errors.Is(err, ErrSpareGone) {
+		t.Errorf("a session that ended: %v", err)
+	}
+	// who is no owner is spared nothing
+	other2 := spare
+	other2.User = b.users["mona"].ID
+	if _, err := s.RemoveAllPasswordsSparing(ctx, other2); !errors.Is(err, ErrSpareGone) {
+		t.Errorf("a user who is no owner: %v", err)
+	}
+	if b.count(t, passwords) != had || !signsIn(t, s, "anna", "anna's secret") || !alive(secret) || b.count(t, liveSessions) != 1 {
+		t.Fatal("a refused step changed something")
+	}
+
+	done, err = s.RemoveAllPasswordsSparing(ctx, spare)
+	if err != nil || done.Passwords != 6 || b.count(t, passwords) != 1 || !alive(secret) {
+		t.Fatalf("passwords: %+v %v", done, err)
+	}
+	if len(done.Owners) != 1 || done.Owners[0].Name != "olga" {
+		t.Fatalf("owner codes: %+v", done.Owners)
+	}
+	if !signsIn(t, s, "anna", "a new secret of anna's") || signsIn(t, s, "anna", "anna's secret") || signsIn(t, s, "olga", "olga's secret") || signsIn(t, s, "mona", "mona's secret") {
+		t.Error("who signs in with what after the step")
+	}
+	if c, ok, err := s.SetupCodeOf(ctx, anna.ID); err != nil || (ok && c.ExpiresAt.After(time.Now())) {
+		t.Errorf("one's own code stands beside the new password: %+v %v", c, err)
+	}
+	// one who had a password waits for nothing before changing the mail
+	// settings
+	if from, err := s.PasswordMailFrom(ctx, anna.ID); err != nil || !from.IsZero() {
+		t.Errorf("a wait after one's own change: %v %v", from, err)
+	}
+	if _, err := s.InvalidationPlanSparing(ctx, StepKeys, spare); err == nil {
+		t.Error("the keys' step sparing")
+	}
+}

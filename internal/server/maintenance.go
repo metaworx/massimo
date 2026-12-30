@@ -70,6 +70,13 @@ var credentialRoutes = map[string]bool{
 	// a new mode, with a new key, is the command's on the box
 	"POST /api/v1/maintenance/on": true,
 
+	// an owner's invalidation is the incident's work, in the mode too (AP
+	// IncidentTools v1.3, Block 7, P16-A): it ends ways in, and what it
+	// makes, one's own new password (D17-A) and the other owners' one-time
+	// codes, user administration gives such a session already
+	"POST /api/v1/auth/end-sessions":     false,
+	"POST /api/v1/auth/remove-passwords": false,
+
 	// make nothing: they read, check or end
 	"POST /api/v1/login/handover/check":          false,
 	"POST /api/v1/login/handover/discard":        false,

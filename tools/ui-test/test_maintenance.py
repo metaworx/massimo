@@ -4,7 +4,9 @@
 owner's switch, v1.1, Block 10): one
 card in the sign-in's place while massimo maintenance on holds, the
 session kept meanwhile, a wrong key refused, the key's session with its
-banner and switch, and the connect page's "in maintenance". The kept
+banner and switch, and the connect page's "in maintenance"; and the owner's
+"For all users" (v1.3, Block 7), whose two steps are answered here, never by
+the server: they would end the suite's sessions and passwords. The kept
 session is the operator's: the suite's token is the settings file's key,
 which the mode lets in from the box."""
 import contextlib
@@ -12,7 +14,7 @@ import contextlib
 from conftest import URL, api_call
 from helpers import (OPERATOR_PASSWORD, answer_ask, apartment_with_rooms, assert_login_card_centred, axe_results, choose_apartment, hold, key_of,
                      maintenance, own_page, remove_role, remove_user, scaled_ms, sent_requests, settled, show_view, sign_in, unhold, wait_held,
-                     wait_rooms, wait_until)
+                     wait_rooms, wait_until, safe_route)
 
 KEPT = "localStorage.getItem('massimo.token')"
 MAINT = "sessionStorage.getItem('massimo.maintenance')"
@@ -156,6 +158,84 @@ def test_the_owner_switches_the_mode_on(new_context, case, watch, guard, after_p
         assert page.locator("#maintenance-banner").is_hidden(), "no banner after"
     finally:
         maintenance("off")
+
+
+def stub_step(page, path, password_of, answer, sent):
+    """path's POSTs answered here: the first of each without a proof with the
+    server's ask for password_of's password, the one with it with answer; sent
+    gets each body with whether it came with a proof. None reaches the server."""
+    def handle(route):
+        request = route.request
+        proof = "x-massimo-password-proof" in request.headers
+        sent.append((proof, request.post_data_json))
+        if proof:
+            route.fulfill(status=200, json=answer)
+        else:
+            route.fulfill(status=403, json={"error": "asked", "code": "password_needed", "params": {"user": password_of, "way": "password"}})
+    safe_route(page, "**/api/v1/auth/" + path, handle)
+
+
+def test_the_owners_two_steps_for_all_users(new_context, case, watch, guard, after_pages):
+    """For all users on Maintenance: nothing read until a button is pressed;
+    each row asks with the server's counts, then for the password; the
+    passwords' row takes the owner's new password first, registered and not
+    sent, and shows the other owners' codes once, with a copy each, until they
+    are kept."""
+    name, password = f"ui-test-forall-{case.width}-{case.lang}", "copper-lane-orchard-7"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "owner", "password": password})
+    after_pages(lambda: remove_user(name))
+    page = signed_out(new_context, guard, watch)
+    sign_in(page, name, password)
+    reads, sessions, passwords = [], [], []
+    page.on("request", lambda r: reads.append(r.url) if "/api/v1/auth/invalidation" in r.url else None)
+    stub_step(page, "end-sessions", name, {"sessions": 3, "passwords": 0, "codes": 0, "owners": []}, sessions)
+    stub_step(page, "remove-passwords", name, {"sessions": 0, "passwords": 4, "codes": 0, "owners": [
+        {"name": "other-owner", "code": "abcde-fghjk", "expires_at": "2030-01-02T12:00:00Z"}]}, passwords)
+    watch.expected += [("/api/v1/auth/end-sessions", 403), ("/api/v1/auth/remove-passwords", 403)]  # the asks
+    show_view(page, "maint")
+    button = page.locator("#end-sessions")
+    button.wait_for()
+    assert not reads, f"nothing read until asked: {reads}"
+
+    button.click()
+    box = page.locator(".confirm-box")
+    box.wait_for()
+    plan = api_call("GET", "api/v1/auth/invalidation?step=sessions")
+    assert plan["sessions"] > 0, plan
+    assert page.locator(".confirm-yes").is_visible() and not sessions, "it asks before it sends"
+    results = axe_results(page, ".for-all")
+    assert results.violations_count == 0, results.generate_report()
+    page.locator(".confirm-yes").click()
+    answer_ask(page, name, password)
+    said = page.evaluate("t('forAll.sessionsDone', { sessions: 3 })")
+    assert wait_until(page, f"document.getElementById('end-sessions-msg').textContent.includes({said!r})", 10), "the row says what ended"
+    assert [proof for proof, _ in sessions] == [False, True], sessions
+
+    page.locator("#remove-passwords").click()
+    page.locator("#for-all-new").fill("short")
+    page.locator("#for-all-again").fill("short")
+    page.locator("#remove-passwords-go").click()
+    assert page.locator(".confirm-box").count() == 0 and not passwords, "a password the rule refuses asks nothing"
+    new = "walnut-ferry-meadow-9"
+    page.locator("#for-all-new").fill(new)
+    page.locator("#for-all-again").fill(new)
+    page.locator("#remove-passwords-go").click()
+    page.locator(".confirm-box").wait_for()
+    assert not passwords, "it asks before it sends"
+    page.locator(".confirm-yes").click()
+    answer_ask(page, name, password)
+    code = page.locator(".owners-code")
+    code.wait_for()
+    assert code.inner_text() == "abcde-fghjk", "the other owner's code"
+    assert page.locator(".owners-codes .copy-icon").count() == 1, "with its copy"
+    assert page.locator("#remove-passwords-form").count() == 0, "the fields gone"
+    assert [proof for proof, _ in passwords] == [False, True], passwords
+    body = passwords[-1][1]
+    assert set(body) == {"record", "ksf"} and new not in str(passwords), "the new password registered, not sent"
+    assert "abcde-fghjk" not in page.evaluate("JSON.stringify([localStorage, sessionStorage])"), "the code is kept in no storage"
+    page.locator(".owners-codes-kept").click()
+    assert page.locator(".owners-codes").count() == 0, "gone once kept"
 
 
 def test_the_sign_in_card_comes_back(new_context, case, watch, guard):
