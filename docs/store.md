@@ -5143,7 +5143,7 @@ every one leaving the box working without the next.
 Every stage updates docs/api-v1.md and the OpenAPI file for its routes
 (`TestOpenAPICoversRoutes` enforces it),
 README.md for its variables and commands, packaging/README.md for the paths,
-and docs/ui.md for its panels;
+and the pages under docs/use/ for its panels;
 `go test -race ./...` and `make ui-test` at 1100 and 390 px before the merge.
 
 ### (a) The store, Cubes and settings
@@ -5692,7 +5692,7 @@ From docs/server.md, the later questions:
 17. Taken: the browser's key derivation is a WebAssembly module in the no-build UI,
     `@serenity-kit/opaque` vendored as `ui/vendor/opaque.js`,
     with OPAQUE's argon2id in it,
-    the UI's "no dependencies" rule bent knowingly for it (docs/ui.md,
+    the UI's "no dependencies" rule bent knowingly for it (docs/ui-internals.md,
     "How the page is built"); PBKDF2 from WebCrypto fits neither OPAQUE library.
     Its export key is the wrapping key's source when end to end comes (docs/server.md,
     "The key scheme").

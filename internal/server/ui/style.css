@@ -823,7 +823,7 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .section-head { flex-wrap: wrap; gap: 4px 8px; padding: 8px 10px 8px 12px; }
 .section-head h3 { flex: 1 1 11em; min-width: 0; margin: 0; font-size: 1.08rem; }
 .section-head .help-text { flex-basis: 100%; }
-/* The levels of the headers (AP UiCleanup, Block 8, D70-A; docs/ui.md
+/* The levels of the headers (AP UiCleanup, Block 8, D70-A; docs/ui-internals.md
    "Headers and their levels"): the page's title h2 (.page-bar), the card's
    h3 (.section-head h3, a tile's title: .tile-head), the group's h4
    (.group-title) and the caption (.caption), an h4, an h5 inside a group.
@@ -3663,3 +3663,131 @@ dialog .sheet-wait .toast-strip { transition: none; border-radius: 12px; box-sha
 @media (forced-colors: active) {
   .slide-fill, .slide-choice:not(.measured) > .slide-opt.on { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
+
+/* the house-wide settings' dialog, review and progress (ui/src/house/) */
+dialog.house-dialog { width: min(94vw, 620px); max-height: calc(100% - 32px); overflow: auto; }
+.house-cube { margin-bottom: 14px; }
+.house-cube h4 { margin: 0 0 6px; }
+.house-cube p, .house-again p { margin: 0 0 6px; }
+.house-room { margin-bottom: 10px; }
+.house-room h5 { margin: 0 0 4px; font-size: 1rem; }
+.house-device h6 { margin: 4px 0 2px; font-size: 0.9rem; font-weight: 600; color: var(--muted); }
+.house-room-name { font-weight: 600; overflow-wrap: anywhere; }
+.house-changes { margin: 2px 0 4px; padding-left: 18px; overflow-wrap: anywhere; }
+.house-changes li { margin-bottom: 2px; }
+.house-days span { display: block; }
+.house-day-names { font-weight: 600; }
+.house-rooms .house-changes, .house-rooms .house-values { flex-basis: 100%; }
+/* Cancel and Send, or Close, stay in view over a long list */
+dialog.house-dialog { scroll-padding-bottom: 4rem; }
+dialog .actions.house-foot { position: sticky; bottom: -20px; z-index: 1; margin: 8px -20px -20px; padding: 10px 20px; background: var(--card); border-top: 1px solid var(--line); }
+.house-left { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex-basis: 100%; }
+.house-rooms { list-style: none; margin: 0 0 8px; padding: 0; }
+.house-rooms > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.house-rooms .flag { white-space: normal; }
+.house-again button { white-space: normal; text-align: left; }
+.house-rooms .house-again { flex-basis: 100%; }
+.budget-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 6px; font-size: 0.85rem; }
+.budget-name { font-weight: 600; overflow-wrap: anywhere; }
+.budget-bar { flex: 1 1 120px; min-width: 80px; height: 10px; background: var(--line); border-radius: 3px; }
+.budget-used { fill: var(--accent); }
+.budget-add { fill: var(--accent); opacity: 0.45; }
+.budget-mark { fill: var(--fg); }
+.actions button[aria-disabled="true"], button.prog-match[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+/* the parts of the coming pages of the house-wide settings: head, budget strip, foot */
+.house-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
+.house-filter { display: flex; align-items: center; gap: 6px; }
+.budget-strip { position: sticky; top: calc(var(--top-h, 0px) + var(--bar-h, 0px)); z-index: 4; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.budget-strip p { margin: 0 0 4px; }
+.house-tray { position: sticky; bottom: 0; z-index: 2; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.house-job, .house-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 0; }
+
+/* the page Week programmes (ui/src/house/): a row per room, a day per
+   column; narrow, a card per room. The bars are drawn by attributes. */
+.programmes-page .week-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; }
+.programmes-page .week-title h2 { margin: 0; font-size: 1.25rem; }
+.programmes-page .week-title p { margin: 0; }
+.programmes-page .budget-strip { top: var(--top-h, 0px); margin: 0 0 8px; }
+.budget-quiet { padding: 0 12px; }
+.budget-quiet p { margin: 0 0 4px; }
+.programmes-page .house-tray { margin-top: 8px; max-height: 45vh; overflow: auto; }
+.week-legend { margin: 0 0 8px; }
+.week-legend ul { list-style: none; margin: 4px 0; padding: 0; }
+.week-legend > ul > li { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.week-legend ul ul { flex: 1; min-width: 0; margin: 0; }
+.week-legend ul ul li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; }
+.week-legend ul ul .week-bar { flex: 0 1 240px; }
+.week-legend-days { min-width: 5em; }
+.week-letter { display: inline-block; min-width: 1.6em; padding: 0 4px; border: 1px solid var(--muted); border-radius: 4px; text-align: center; font-size: 0.85rem; font-weight: 600; white-space: nowrap; }
+.week-grid { width: 100%; table-layout: fixed; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+.week-grid th, .week-grid td { border-top: 1px solid var(--line); padding: 6px 3px; vertical-align: top; text-align: left; font-weight: normal; }
+.week-grid thead th { background: var(--card-head); font-weight: 600; text-align: center; }
+.week-grid thead th:first-child { width: 230px; text-align: left; padding-left: 10px; }
+.week-grid thead abbr { text-decoration: none; }
+.week-grid th[scope="row"] { padding-left: 10px; overflow-wrap: anywhere; }
+.week-grid .week-cube th { background: var(--card-head); padding-left: 10px; }
+.week-cube-name { font-weight: 600; }
+.week-error { color: var(--bad); }
+.week-head { display: flex; align-items: center; gap: 6px; }
+.week-head .week-name { flex: 1; min-width: 0; border: 0; background: none; padding: 4px 0; text-align: left; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
+.week-row p, .week-device p { margin: 2px 0; }
+.week-marks { display: flex; flex-wrap: wrap; gap: 4px; }
+.week-marks .flag { white-space: normal; }
+.week-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.week-grid .week-device th { border-left: 4px solid var(--line); }
+.week-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.week-actions button { white-space: normal; text-align: left; }
+.week-grid [aria-disabled="true"] { cursor: not-allowed; opacity: 0.65; }
+.week-grid button, .week-grid [data-nav], .week-grid summary { scroll-margin-top: calc(var(--top-h, 0px) + 100px); scroll-margin-bottom: 30vh; }
+.week-grid [data-nav]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.week-grid button.week-cell { display: block; width: 100%; min-height: 0; padding: 2px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--fg); }
+.week-grid button.week-cell:hover { border-color: var(--line); }
+.week-grid button.week-cell.changed { border: 2px dashed var(--accent); padding: 1px; }
+.week-grid td[data-day] { position: relative; } /* holds the words of a day, which only a screen reader gets */
+.week-bars { display: block; }
+.week-bar { display: block; width: 100%; height: 22px; overflow: hidden; border: 1px solid var(--line); border-radius: 5px; background: var(--card-head); }
+.week-seg { fill: var(--heat); stroke: var(--card); stroke-width: 1px; }
+.week-temp { fill: var(--fg); font-size: 11px; text-anchor: middle; dominant-baseline: central; }
+.week-old { opacity: 0.6; }
+.week-arrow { display: block; text-align: center; line-height: 1; font-size: 0.8rem; }
+.week-device td.week-as-room .week-bars { opacity: 0.4; }
+.week-device td.week-own .week-bar { border: 2px solid var(--warn-mark); }
+.week-view { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+.week-toggle, .week-days { display: flex; gap: 4px; }
+.week-days button { flex: 1; min-width: 0; padding-inline: 0; }
+.week-view button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.week-day-name { flex: none; width: 2.2em; font-size: 0.85rem; }
+dialog.week-dialog .prog-note { display: none; }
+dialog.week-dialog .prog-resets { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+@media (max-width: 900px) {
+  .week-grid, .week-grid tbody, .week-grid tr, .week-grid th, .week-grid td { display: block; width: auto; }
+  .week-grid { border: 0; background: none; }
+  .week-grid thead { display: none; }
+  .week-grid th, .week-grid td { border: 0; }
+  .week-grid .week-cube th { background: none; padding: 8px 0 4px; }
+  .week-room { border: 1px solid var(--line); border-radius: 10px; background: var(--card); margin-bottom: 8px; overflow-wrap: anywhere; }
+  .week-grid .week-cube { border: 0; }
+  .week-grid .week-room th[scope="row"] { padding: 6px 10px; }
+  .week-grid .week-room td { padding: 1px 8px; }
+  .week-grid .week-room tr { padding-bottom: 6px; }
+  .week-grid .week-device { margin: 0 8px; border-top: 1px solid var(--line); }
+  .week-grid .week-device th { padding-left: 6px; }
+  .week-grid button.week-cell, .week-grid .week-room td[data-day] { display: flex; align-items: center; gap: 6px; }
+  .week-grid button.week-cell { flex: 1; }
+  .week-bars { flex: 1; min-width: 0; }
+}
+
+/* Week programmes: the choices for several rooms. */
+.week-all-rooms { margin: 0.5rem 0; }
+.week-pick { border: 0; padding: 0; margin: 0 0 0.75rem; min-inline-size: 0; }
+.week-pick legend { font-weight: 600; }
+.week-quick { display: flex; gap: 0.5rem; margin-bottom: 0.25rem; }
+.week-check { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; margin: 0; padding: 0.15rem 0; }
+.week-check input { width: auto; flex: none; margin: 0; }
+.week-pick-days { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+.week-pick-days .week-quick { flex-basis: 100%; }
+.week-pick-week { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.5rem; }
+.week-pick-week select { max-width: 100%; }
+.week-preview ul { list-style: none; padding: 0; margin: 0; }
+.week-preview li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; }
+.week-preview .week-bar { flex: 0 1 240px; }

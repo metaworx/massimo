@@ -213,6 +213,44 @@ func TestPushSubscriptionRoutes(t *testing.T) {
 	}
 }
 
+// Neither the audit nor the log keeps what a subscription's sender needs,
+// its endpoint and its keys, whether the subscription was made, its names
+// spelt in other letter case, or refused, its keys in each other's place.
+func TestPushSubscriptionSecretsAreKeptNowhere(t *testing.T) {
+	t.Parallel()
+	rg := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+	ts, st := rg.ts, rg.s.opts.Store
+	svc := pushService(t, ts)
+	p256dh, auth := svc.Keys()
+	body := svc.Subscription("/send/capability", "phone")
+	spelt := strings.NewReplacer(`"endpoint"`, `"EndPoint"`, `"keys"`, `"Keys"`, `"auth"`, `"Auth"`, `"p256dh"`, `"P256DH"`).Replace(body)
+	swapped := strings.NewReplacer(auth, p256dh, p256dh, auth).Replace(body)
+	for want, sent := range map[int]string{201: body, 400: swapped} {
+		if code, text := callAPI(t, ts, "POST", "/api/v1/me/push", "secret", sent); code != want {
+			t.Fatalf("want %d: %d %s", want, code, text)
+		}
+	}
+	if code, text := callAPI(t, ts, "POST", "/api/v1/me/push", "secret", spelt); code != 200 {
+		t.Fatalf("in other letter case: %d %s", code, text)
+	}
+	var audit string
+	testkit.Eventually(t, "the audit's rows", func() bool {
+		_, audit = callAPI(t, ts, "GET", "/api/v1/audit?limit=100", "secret", "")
+		return strings.Count(audit, `"/api/v1/me/push"`) >= 3
+	})
+	if err := st.FlushEvents(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_, log := callAPI(t, ts, "GET", "/api/v1/log?limit=200", "secret", "")
+	for what, secret := range map[string]string{"the endpoint": "/send/capability", "keys.auth": auth, "keys.p256dh": p256dh} {
+		for where, text := range map[string]string{"the audit": audit, "the log": log} {
+			if strings.Contains(text, secret) {
+				t.Errorf("%s is in %s", what, where)
+			}
+		}
+	}
+}
+
 // Without a signed-in user the routes answer 409, without a store 503.
 func TestPushWithoutUser(t *testing.T) {
 	t.Parallel()

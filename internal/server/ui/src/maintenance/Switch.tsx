@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/maintenance/Switch.tsx
  *
  * Maintenance → Maintenance, the owner's switch for the maintenance mode
- * (AP IncidentTools v1.1, Block 10; docs/ui.md): the row is there where
+ * (AP IncidentTools v1.1, Block 10; docs/use/web-maintenance.md): the row is there where
  * GET /api/v1/me says maintenance_switch. It asks first, the server asks
  * for the password, and the answer's maintenance key takes the row's
  * place, shown once, with its copy and the button that enters with it.

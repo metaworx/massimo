@@ -32,10 +32,13 @@ and 8099/tcp for the page on the LAN (with ufw:
 **As a service.**
 On a Linux with systemd, as root (`-dry-run` only shows what would be done):
 
+<!-- BEGIN GENERATED PARTIAL docs/fragments/_service-install.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 ```bash
+chmod +x massimo-linux-arm64
 sudo ./massimo-linux-arm64 install -dry-run
 sudo ./massimo-linux-arm64 install
 ```
+<!-- END GENERATED PARTIAL docs/fragments/_service-install.md -->
 
 installs the binary as `/usr/local/bin/massimo`,
 creates the system user `_massimo`,
@@ -60,7 +63,8 @@ sudo systemctl start massimo
 ```
 
 or start it and create the owner in the web UI.
-With `-settings .env` it starts the service at once;
+With `-settings .env`, on a box without a settings file yet,
+it starts the service at once;
 a service that runs is restarted in any case.
 It listens on `:8099` on every interface.
 It warns when `MASSIMO_API_TOKEN` is missing,

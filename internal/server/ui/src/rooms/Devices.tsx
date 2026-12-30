@@ -21,6 +21,7 @@
  * v1.5, Block 19), with ⋯ the head's right-most item.
  */
 
+import { useLock as useSettingsLock } from "../shared/runlock";
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Device, DeviceDetail } from "../api";
@@ -43,7 +44,7 @@ import { useTipOn } from "../shared/tip";
 import { fmtSetpoint, type Preset, PresetMark, presetOf, TEMP_OFF } from "../shared/setpoint";
 import { deviceBadges, deviceItems, mismatchWords, problemsLabel, vwtItems } from "./facts";
 import { useLook } from "../shared/look";
-import { deviceCube, inApartment } from "./route";
+import { deviceCube, inApartment, lockCube } from "./route";
 import { SetpointsItem } from "./SetpointList";
 import { openSettings, vwtFormKey } from "./store";
 import { fmtShortTime } from "../shared/time";
@@ -333,6 +334,14 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   const [battery, setBattery] = useState<Outcome | null>(null);
   const batteries = useNewBatteries(serial, d, setBattery);
   const lock = useLock(serial, d, ui);
+  const hold = useSettingsLock(room ? lockCube(room) : serial);
+  // ⋯, which the hold's box floats from, handed on to the caller too
+  const menu = useRef<HTMLElement | null>(null);
+  const menuButton = (el: HTMLElement | null) => {
+    menu.current = el;
+    if (typeof menuRef === "function") menuRef(el);
+    else if (menuRef) (menuRef as { current: HTMLElement | null }).current = el;
+  };
   const virtual = !!d.virtual;
   // a device of an apartment's view has the routes of its lock and setpoint alone: no detail, no battery, repair or life items (rooms/route.ts)
   // by the room where there is one: the page's rooms are of one view alone
@@ -409,7 +418,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
           {from.length > 0 && <span class="device-seen">{t("vwt.from", { devices: from.join(", ") })}</span>}
         </div>
       )}
-      menuCls="device-menu" menuSummaryCls="device-menu-sum" menuRef={menuRef} busy={!!busy || batteries.busy || lock.busy}
+      menuCls="device-menu" menuSummaryCls="device-menu-sum" menuRef={menuButton} busy={!!busy || batteries.busy || lock.busy}
       label={t("device.menuLabel", { device: name })}
       items={(
         <>
@@ -418,7 +427,11 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
               busy={batteries.busy} onClick={batteries.send} />
           )}
           {isThermostat(d) && !virtual && can("lock") && (
-            <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} onClick={lock.send} />
+            <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} held={hold.locked}
+              onClick={() => {
+                if (!hold.locked) return lock.send();
+                if (menu.current) hold.press(menu.current);
+              }} />
           )}
           {/* an apartment's device is named by its radio address, the one name a scoped reader's lines have */}
           {isThermostat(d) && !virtual && <SetpointsItem cube={apt ? undefined : serial} apt={room?.apt} device={apt ? d.rf_address : d.serial || d.rf_address} name={name} />}
@@ -453,6 +466,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
       )}>
       {values ? <Values d={d} shown={d.reported ? d : { ...d, state: d.last_known }} offset={cfg?.temp_offset} /> : <div class="device-vals hidden" />}
       {!virtual && !apt && <ResultLine res={battery} cls="tile-result battery-result" role="status" />}
+      {hold.hint}
       {!virtual && !apt && <RepairBox scope={scope} />}
       {!virtual && !apt && <LifeBox scope={restoreScope} />}
       {!virtual && !apt && <LifeBox scope={replaceScope} />}

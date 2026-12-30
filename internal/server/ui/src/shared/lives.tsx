@@ -37,6 +37,7 @@ import { can } from "./me";
 import { cubePath } from "./path";
 import { PlanPreview, repairCost, repairOutcome } from "./preview";
 import { busyProps, BusyButton, type Kind } from "./question";
+import { useLock } from "./runlock";
 import { session, stillSession } from "./session";
 import { fmtShortTime } from "./time";
 
@@ -465,6 +466,8 @@ function roomOf(box: Box, id: number): string {
  */
 function LifePreview({ box, p }: { box: Box; p: RepairPlan }) {
   const it = box.item;
+  // the restore of settings is held by a run and a restore alike, the replacement, a change of links, by a restore alone (the server)
+  const lock = useLock(box.serial);
   const name = deviceName(box.dev);
   let takes = "";
   let question: { text: string; yes: string } | undefined;
@@ -486,7 +489,8 @@ function LifePreview({ box, p }: { box: Box; p: RepairPlan }) {
     <>
       {takes && <p class="small life-takes">{takes}</p>}
       <PlanPreview p={p} st={it} what={t("life.restoreOpen")} kind={kind} question={question}
-        refused={p.refused ? why(box, p.refused, p) : ""} busy={it.state === "running"} run={() => runLife(box)} />
+        refused={p.refused ? why(box, p.refused, p) : ""} lock={box.kind === "restore" || lock.restore ? lock : undefined}
+        busy={it.state === "running"} run={() => runLife(box)} />
     </>
   );
 }

@@ -26,7 +26,7 @@ import (
 // The web UI: HTML, CSS and plain JavaScript, and the page's parts,
 // TypeScript that make ui bundles from ui/src/ into ui/parts.js, and for
 // the apps' connect page into ui/connect-parts.js (tools/uibundle,
-// docs/ui.md). git does not keep the bundles: they are named here, so
+// docs/ui-internals.md). git does not keep the bundles: they are named here, so
 // that a build without one stops with its name. The UI is
 // served at / (the page, assembled from index.html and the partials at
 // start) and /ui/ (the files, the translations under /ui/i18n/, Massimo's

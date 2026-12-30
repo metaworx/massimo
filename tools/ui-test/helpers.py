@@ -77,12 +77,14 @@ import math
 import os
 import re
 import secrets
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.parse
+import urllib.request
 import weakref
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -740,6 +742,65 @@ def answer_invented_cube(page, serial):
 
     safe_route(page, "**/api/v1/cubes/%s/rooms?devices=all" % serial, empty)
     safe_route(page, "**/api/v1/cubes/%s/devices?devices=real" % serial, empty)
+    safe_route(page, "**/api/v1/cubes/%s/config/run" % serial,
+               lambda route: route.fulfill(status=200, content_type="application/json", body='{"state":"none"}'))
+
+
+def control(method, path, body=None):
+    """Asks the set's fake Cube's control (conftest.CONTROL): /duty, /drop."""
+    from conftest import CONTROL, api_open  # conftest imports this file
+    req = urllib.request.Request(CONTROL.rstrip("/") + path, data=None if body is None else json.dumps(body).encode(), method=method)
+    with api_open(req) as resp:
+        assert resp.status == 204, f"the fake Cube's {method} {path}: {resp.status}"
+
+
+def budget_of(page, pct):
+    """The fake Cube reports pct of its radio budget used, and the server,
+    connected to it again, has read that."""
+    from conftest import cube_entry  # conftest imports this file
+    control("PUT", "/duty", {"duty": pct})
+    control("POST", "/drop")
+
+    def read(entry):
+        return (entry.get("connected") and (entry.get("budget") or {}).get("duty_cycle_pct") == pct
+                and (entry.get("link") or {}).get("state") == "connected")
+    held, last = settled(page, cube_entry, read, 30)
+    assert held, f"the server reads {pct} % used: {last}"
+
+
+def plan_of(*rooms):
+    """A plan of the settings run as POST …/config/plan answers it, stubbed:
+    the eco temperature of each room's first thermostat changed."""
+    def first(room):
+        return next(d["rf_address"] for d in room["devices"] if d["type"].endswith("thermostat") or d["type"].endswith("plus"))
+    return {"plan": "stubbed", "cost_pct": 4, "duty_cycle_pct": 3, "ceiling_pct": 70, "rooms_now": len(rooms), "backup": True, "equal": [],
+            "rooms": [{"room_id": r["id"], "wakeups": 1, "radiograms": 1, "cost_pct": 2, "warnings": [],
+                       "devices": [{"rf_address": first(r), "changes": [{"field": "eco_temp", "old": 17, "new": 16}]}]} for r in rooms]}
+
+
+def run_of(state, rooms, room_state):
+    """A run as GET …/config/run answers it, stubbed."""
+    return {"id": "stubbed", "kind": "send", "state": state, "by": "owner", "started": "2026-01-01T00:00:00Z", "ceiling_pct": 70,
+            "budget": {"duty_cycle_pct": 3, "free_memory_slots": 50, "updated_at": "2026-01-01T00:00:00Z"},
+            "rooms": [{"room_id": r["id"], "state": room_state, "devices": []} for r in rooms]}
+
+
+def run_over(page, serial):
+    """No settings run of the Cube goes: one left by a failed test is aborted."""
+    from conftest import api_call  # conftest imports this file
+
+    def run():
+        return api_call("GET", f"api/v1/cubes/{serial}/config/run")
+
+    if run().get("state") in ("running", "waiting"):
+        api_call("DELETE", f"api/v1/cubes/{serial}/config/run")
+    held, last = settled(page, run, lambda r: r.get("state") not in ("running", "waiting"), 60)
+    assert held, f"the run over: {last}"
+
+
+def stream_event(page, kind, data):
+    """An event of the open stream, as the server would send it."""
+    page.evaluate("([kind, data]) => state.events.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data)}))", [kind, data])
 
 
 def answered(page, held=(), seconds=5):
@@ -2741,6 +2802,11 @@ def same_and_open(page, selector):
     return page.evaluate("(s) => { const d = document.querySelector(s); return !!d && d.__mark === s && d.open; }", selector)
 
 
+def focus_awaited(page, selector):
+    """True once the focus is on an element that matches selector, waited for."""
+    return wait_until(page, "!!document.activeElement && document.activeElement.matches(%r)" % selector, 5)
+
+
 def focus_in_turn(page, click, focused):
     """Clicks the element of click in the page and reports whether the
     element of focused has the focus once the drawing that follows is
@@ -3001,7 +3067,7 @@ def lacking_tooltip(page, where):
 
 # The headings the page shows now, in the order of the page, each with the
 # level its element has, the kind of title it is by the model of the
-# headers (AP UiCleanup, Block 8; docs/ui.md "Headers and their levels")
+# headers (AP UiCleanup, Block 8; docs/ui-internals.md "Headers and their levels")
 # and, for a caption, whether it stands inside a group (a box of groupBoxes),
 # and its look as the style gives it (font size, weight and the line above):
 # the product's name (h1, the header's), a page's title (h2: the page bar's,
@@ -3414,6 +3480,87 @@ def apartment_with_rooms(case, after_pages, tail="", name="Casa"):
     for r in rooms:
         api_call("PUT", f"api/v1/apartments/{key}/rooms/{r['room_uid']}")
     return key, uid, rooms
+
+
+GUEST_PASSWORD = "quiet-harbour-attempt"
+LONG_AGO = "2000-01-01T00:00"  # a stay's start and end, both over
+LONG_OVER = "2000-06-01T00:00"
+
+
+def guest_session(name):
+    """A session of the user name, made with GUEST_PASSWORD, by the password
+    sign-in (POST api/v1/login)."""
+    from conftest import URL, api_open  # conftest imports this file
+    req = urllib.request.Request(URL.rstrip("/") + "/api/v1/login", method="POST", headers={"Content-Type": "application/json"},
+                                 data=json.dumps({"user": name, "password": GUEST_PASSWORD, "label": "ui-test"}).encode())
+    with api_open(req, 10) as resp:
+        return json.loads(resp.read())["token"]
+
+
+class Stay:
+    """A stay of a user in an apartment, a row written to the set's store as
+    the stay routes write it, from starts to ends (local times
+    of the apartment, None for none); end() ends it in the past and remove()
+    takes it away again."""
+
+    def __init__(self, user, apartment_uid, starts=LONG_AGO, ends=None):
+        if not os.environ.get("UI_TEST_SERVE_LOG"):
+            import pytest  # the kit needs it nowhere else
+            pytest.skip("the set's store is not known: a stay is written there")
+        self.path = data_path("massimo.db")
+        self.uid = "01a9b000-0000-7000-8000-" + own_id()[:12]
+        at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        self.run("INSERT INTO apartment_users (uuid, apartment_id, user_uuid, starts_local, ends_local, created_at, updated_at, origin) "
+                 "SELECT ?, a.id, u.uuid, ?, ?, ?, ?, '' FROM apartments a, users u WHERE a.uuid = ? AND u.name = ?",
+                 (self.uid, starts, ends, at, at, apartment_uid, user))
+        self.run("UPDATE users SET scoped = 1 WHERE name = ?", (user,))
+
+    def run(self, sql, args):
+        db = sqlite3.connect(self.path, timeout=30)
+        try:
+            db.execute(sql, args)
+            db.commit()
+        finally:
+            db.close()
+
+    def end(self):
+        """The stay over, so that the user's scope is empty."""
+        self.run("UPDATE apartment_users SET starts_local = ?, ends_local = ? WHERE uuid = ?", (LONG_AGO, LONG_OVER, self.uid))
+
+    def remove(self):
+        self.run("DELETE FROM apartment_users WHERE uuid = ?", (self.uid,))
+
+
+class GuestSet:
+    """What a test of a user limited to apartments sets up: apartments, each
+    with a room of the set's Cube, a guest (role another one) and the stays
+    the test gives it."""
+
+    def __init__(self, case, after_pages, count=2, role="guest"):
+        from conftest import CUBE, api_call  # conftest imports this file
+        rooms = [r for r in api_call("GET", f"api/v1/cubes/{CUBE}/rooms") or [] if r.get("room_uid")]
+        assert len(rooms) >= count, f"the set's Cube has {count} rooms the server knows"
+        self.rooms, self.apartments, self.stays = rooms, [], []
+        for i in range(count):
+            key, uid = make_apartment(case, after_pages, "sc%d" % i, "Stay%d" % i)
+            api_call("PUT", f"api/v1/apartments/{key}/rooms/{rooms[i]['room_uid']}")
+            self.apartments.append((key, uid))
+        self.name = "gst-" + own_id()[:12]
+        api_call("POST", "api/v1/users", {"name": self.name, "role": role, "password": GUEST_PASSWORD})
+        after_pages(lambda: ([s.remove() for s in self.stays], remove_user(self.name)))
+
+    def stay(self, i, starts=LONG_AGO, ends=None):
+        """A stay in the i-th apartment."""
+        s = Stay(self.name, self.apartments[i][1], starts, ends)
+        self.stays.append(s)
+        return s
+
+    def uid(self, i):
+        return self.apartments[i][1]
+
+    def page(self, new_context, guard, watch, **args):
+        """The guest's page, its start over."""
+        return own_page(new_context, guard, watch, token=guest_session(self.name), ready="scoped", **args)
 
 
 def apartment_item(page, uid):

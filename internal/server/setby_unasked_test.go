@@ -156,11 +156,13 @@ func TestSetByAutoDuringABoost(t *testing.T) {
 }
 
 // contactsIn puts the fixture's window contact into room 2, beside 0a0204
-// to 0a0206, and gives it a second one.
+// to 0a0206, and gives it a second one, both by their C lines and by the
+// metadata.
 func contactsIn(t *testing.T) startOpt {
 	return changeGreeting(func(g []cube.Message) []cube.Message {
 		out := slices.Clone(g)
 		var second cube.Message
+		var serial string
 		for i, m := range out {
 			rf, data, ok := strings.Cut(m.Data, ",")
 			if m.Type != 'C' || !ok || rf != nobodyContact.String() {
@@ -174,6 +176,7 @@ func contactsIn(t *testing.T) startOpt {
 			out[i] = cube.Message{Type: 'C', Data: rf + "," + base64.StdEncoding.EncodeToString(raw)}
 			other := slices.Clone(raw)
 			other[3], other[17] = 0x08, '8'
+			serial = string(other[8:18])
 			second = cube.Message{Type: 'C', Data: nobodyContact2.String() + "," + base64.StdEncoding.EncodeToString(other)}
 		}
 		last := len(out) - 1
@@ -191,6 +194,8 @@ func contactsIn(t *testing.T) startOpt {
 			}
 		}
 		out[last] = cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString(list)}
+		listIn(t, out, nobodyContact, cube.DeviceShutterContact, "", 2)
+		listIn(t, out, nobodyContact2, cube.DeviceShutterContact, serial, 2)
 		return slices.Insert(out, last, second)
 	})
 }
@@ -598,6 +603,39 @@ func TestSetByABoostOverASwitch(t *testing.T) {
 	isUnsent(t, stateOf(t, later, "", nobodyRT, "", 21), setByDevice)
 }
 
+// A boost that begins while a mode sent is not shown yet began in that
+// mode or in the one shown, as the device took the write or not: an end in
+// either is the boost's, and a switch point during it is the programme's
+// where either is auto (AP SetpointModes v1.4, Block 7).
+func TestSetByABoostAfterAModeSent(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), cubeAt(19, 31))
+	// Deaf devices: the Cube takes each write, and no device does.
+	for _, rf := range sbDevices[:2] {
+		autoAt(t, r, rf, 17)
+		putAs(t, r, "", "/devices/"+rf.String()+"/setpoint", `{"mode":"manual","temp":22}`)
+	}
+	stateOf(t, r, "", 0x0a0206, "manual", 17)
+	putAs(t, r, "", "/devices/0a0206/setpoint", `{"mode":"auto"}`)
+	// What is judged here is what nobody asked for: a write is recorded for
+	// the room's other devices too.
+	for _, rf := range sbDevices {
+		r.rt.asked.forget(rf)
+		isUnsent(t, stateOf(t, r, "", rf, "boost", 0), setByDevice)
+		if d := confirmDevice(t, r.ts, rf.String()); d.ModeBeforeBoost == "" {
+			t.Fatalf("%s: no mode before the boost", rf)
+		}
+	}
+	// Never taken: back in auto, which it showed all along.
+	isUnsent(t, stateOf(t, r, "", 0x0a0204, "auto", 0), setByEnd)
+	// Never taken: the programme switches during the boost.
+	isUnsent(t, stateOf(t, r, "", 0x0a0205, "", 21), setByProgram)
+	isUnsent(t, stateOf(t, r, "", 0x0a0205, "auto", 0), setByEnd)
+	// Taken, and not shown before the boost: in auto, as sent.
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "", 21), setByProgram)
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "auto", 0), setByEnd)
+}
+
 // A holiday that reaches its end is the end's.
 func TestSetByAHolidaysEndingByItself(t *testing.T) {
 	t.Parallel()
@@ -681,6 +719,40 @@ func TestSetByNoWindow(t *testing.T) {
 		window(t, r, nobodyContact, true)
 		isUnsent(t, stateOf(t, r, "", nobodyRT, "", windowTemp(t, r)), setByDevice)
 	})
+	// A move by the metadata alone: the C lines keep the old room, so the
+	// contact's window is not known to be the RT's.
+	for name, moved := range map[string]cube.RFAddress{
+		"the RT moved away by the metadata":      nobodyRT,
+		"the contact moved away by the metadata": nobodyContact,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := byRig(t, sbDevices, contactsIn(t))
+			temp := windowTemp(t, r)
+			stateOf(t, r, "", nobodyRT, "manual", 21)
+			md := planCopy(r.rt.client.Snapshot())
+			for i := range md.Devices {
+				if md.Devices[i].RFAddress == moved {
+					md.Devices[i].RoomID = 1
+				}
+			}
+			if err := r.s.writeMetadata(t.Context(), r.rt, md); err != nil {
+				t.Fatal(err)
+			}
+			r.rt.pumpSync(t)
+			split := func() {
+				t.Helper()
+				c := r.rt.client.Snapshot().Config(moved)
+				if room := r.rt.deviceRoom(moved.String()); room != 1 || c == nil || c.RoomID != 2 {
+					t.Fatalf("%s: metadata room %d, C line %+v, want rooms 1 and 2", moved, room, c)
+				}
+			}
+			split()
+			window(t, r, nobodyContact, true)
+			isUnsent(t, stateOf(t, r, "", nobodyRT, "", temp), setByDevice)
+			split()
+		})
+	}
 	t.Run("open at the first sight", func(t *testing.T) {
 		t.Parallel()
 		open := true

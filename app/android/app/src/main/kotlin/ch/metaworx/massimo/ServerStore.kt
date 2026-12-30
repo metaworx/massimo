@@ -259,7 +259,7 @@ data class Server(
     /**
      * opening is the server's address that [url] is at, where `open` may
      * load [url]: one of its addresses ([has]), alone or with My profile's
-     * fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My
+     * fragment that marks a key, `#profile?key=<id>` (docs/use/web-account.md, "My
      * profile"), or at one of the six pages of the server's ☰ ([PAGES], AP
      * AppPages v1.4, Block 20), or with an invitation's fragment
      * ([Link.opensInvitation], its three forms, contract version 14), at an `https://` address

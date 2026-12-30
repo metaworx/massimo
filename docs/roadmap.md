@@ -197,3 +197,17 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     and, in a plan of its own in `metaworx/massimo-homeassistant`,
     the integration's entities leaving Home Assistant
     where Massimo answers `404` for their room.
+33. **What the LAN proxy does to a client's commands**
+    (no plan yet; the owner, 2026-12-28):
+    decide between a transparent mode, which only relays and logs,
+    rate-limited perhaps, and nothing else,
+    and a default mode, which applies every correction
+    Massimo applies to its own writes.
+    Today a client's command gets some of that handling and not all of it:
+    its radio writes, for one, do not take the lock
+    of the configuration writes.
+34. **Boost** (no plan yet; the owner, 2026-12-28):
+    show how long a boost still runs, in the room's head too.
+    It is an estimate, "about N min",
+    from when the server first saw the boost and the room's boost time;
+    a boost already running when the server connected has none.

@@ -1,4 +1,4 @@
-# Testing the web UI (v1.76.0)
+# Testing the web UI (v1.76.1)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -111,6 +111,20 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the `ApiReads` of a page.
 - `page_defaults`:
   the defaults every page of a context gets, popups among them.
+- `control`:
+  asks the fake Cube's control, such as its radio budget or a dropped connection.
+- `budget_of`:
+  the fake Cube reports a share of its radio budget used, and the server has read it.
+- `plan_of`:
+  a stubbed plan of a settings run for some rooms.
+- `run_of`:
+  a stubbed settings run of some rooms in a state.
+- `focus_awaited`:
+  the focus on an element that matches a selector, waited for.
+- `run_over`:
+  no settings run of a Cube goes; one left is aborted and waited for.
+- `stream_event`:
+  an event dispatched on the page's open stream as the server would send it.
 - `answered`:
   waits until the page's reads have all answered and none starts.
   ("The page's reads all answered")
@@ -291,6 +305,19 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   an apartment key of the case's own (the cases of a file share one server),
   an apartment made by the API and removed once the pages are closed,
   and one that holds every room of the set's Cube (its key, uid and those rooms).
+- `GuestSet`, `GuestSet.stay`, `GuestSet.uid`, `GuestSet.page`:
+  what a test of a user limited to apartments starts from:
+  apartments, each with a room of the set's Cube,
+  and a guest (or a user of the role given);
+  a stay of it in one of them, by its number, that apartment's uid,
+  and the user's own page, signed in, its start over.
+- `Stay`, `Stay.end`, `Stay.remove`, `Stay.run`:
+  a user's stay in an apartment, written to the set's store;
+  ended in the past, taken away again, and the statement that writes there.
+- `GUEST_PASSWORD`, `guest_session`:
+  the password of a guest the test makes, and a session of such a user by it.
+- `LONG_AGO`, `LONG_OVER`:
+  the start and the end of a stay long over, local times of an apartment.
 - `apartment_item`, `choose_apartment`, `apartment_tile`:
   the Cube choice's entry of an apartment by its uid;
   the apartment chosen, as a user does, once the choice lists it,
@@ -2145,7 +2172,7 @@ Block 7):
 - **The levels of the page's headings** (`heading_levels`, `HEADINGS`,
   `HEADING_LEVEL` of `helpers.py`, AP UiCleanup, Block 8; `test_headings.py`,
   and the help of the messages in `test_toast_help.py`):
-  the headers have four levels (`docs/ui.md`, "Headers and their levels"),
+  the headers have four levels (`docs/ui-internals.md`, "Headers and their levels"),
   and `heading_levels(page, where)` is the one walk of them:
   it reads every heading the page draws now, in the order of the page
   (a heading in a closed fold or not drawn is left out, one that only a screen
@@ -3293,7 +3320,7 @@ the server's and the test's, in order,
   `settle_failed_sign_ins`, `conftest.py`, AP FailedSignIns v1.0, Block 2):
   a refused sign-in stays open until a person settles it,
   and the page tells the user of the name of it,
-  in a notice at the top of every page (`docs/ui.md`,
+  in a notice at the top of every page (`docs/use/web-log.md`,
   "Failed sign-ins on one's own name").
   The tests that refuse a sign-in on purpose do it on the operator's name too
   (`test_login.py`, `test_sign_in_updates.py`, `test_password_eye.py`),
@@ -4070,7 +4097,7 @@ In all three the page's own setting is simpler and tests the page's path:
 ### Where they are kept
 
 - **Committed under `docs/screenshots/`**:
-  a small set for README.md and docs/ui.md, in English, light and dark,
+  a small set for README.md and docs/use/screenshots.md, in English, light and dark,
   at the two widths: eight to twelve pictures.
   A PNG of these pages should be 50 to 200 KB (an estimate),
   so the set is 1 to 2 MB, and every retake adds that to the history;

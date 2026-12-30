@@ -21,6 +21,7 @@
  * MassimoParts.rooms.route.
  */
 
+import { cubelessOf } from "../shared/me";
 import type { Device } from "../api";
 
 /** inApartment says whether a room is one of an apartment's view, which carries its Cube's keyed part. */
@@ -60,6 +61,18 @@ function aptPath(apt: string | undefined, rest: string): string {
 export function roomRoute(room: PageRoom): string {
   if (room.cube) return aptPath(room.apt, "/rooms/" + encodeURIComponent(room.room_uid ?? ""));
   return roomPath(room.cubeSerial, room.id);
+}
+
+/**
+ * lockCube is the Cube whose settings' lock a tile follows: its own, and in an
+ * apartment's view the Cube that holds the room of its uid; "" for who reads
+ * no Cube, and while that Cube's rooms are not read (the server refuses the
+ * writes all the same).
+ */
+export function lockCube(room: PageRoom): string {
+  if (room.cubeSerial) return room.cubeSerial;
+  if (cubelessOf() || !room.room_uid) return "";
+  return state.cubes.find((c) => roomsOfCube(c.serial).some((r) => r.room_uid === room.room_uid))?.serial || "";
 }
 
 /** deviceCube is the keyed part of the Cube of a device of an apartment's view, undefined in a Cube's. */

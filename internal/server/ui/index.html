@@ -225,7 +225,7 @@
 
   <!-- Rooms' title, which only a screen reader meets: the page's one h2, above the home notice (a screen reader that jumps to
        it passes no reason why the page is empty), the House tile and the room tiles and Devices without a room, which are
-       cards, h3 (AP UiCleanup, Block 8; docs/ui.md "Headers and their levels"), so that no level is skipped where the House
+       cards, h3 (AP UiCleanup, Block 8; docs/ui-internals.md "Headers and their levels"), so that no level is skipped where the House
        tile is not shown (a Cube without a thermostat) -->
   <h2 id="rooms-title" class="visually-hidden" data-i18n="nav.roomsTitle">Rooms</h2>
 
@@ -333,6 +333,11 @@
 
   <!-- partials: cube-page -->
 
+  <!-- Week programmes (#programmes), every room's week over the Cubes, a part (ui/src/house/Programmes.tsx) drawn into #programmes-slot while the page is shown. -->
+  <section id="programmes" class="settings settings-page programmes-page hidden" aria-label="Week programmes" data-i18n-attr="aria-label:programmes.title">
+    <div id="programmes-slot" class="part-slot"></div>
+  </section>
+
   <!-- The House tile: its head, named after the chosen Cube, the mode for the whole house, and its panel for the rooms ticked, a part (ui/src/rooms/House.tsx) in #house-slot; rooms.js shows and hides it. -->
   <section id="house" class="tile house needs-setpoint hidden">
     <div id="house-slot" class="part-slot"></div>
@@ -347,6 +352,8 @@
   <!-- back to top, button#to-top at the bottom right of every page a
        screen down (ui/src/chrome/ToTop.tsx) -->
   <div id="to-top-slot" class="part-slot"></div>
+  <!-- the house-wide settings' review and progress, a part's dialog (ui/src/house/) -->
+  <div id="house-runs" class="part-slot"></div>
 </main>
 
 <!-- the sign-in, the signed-out page's one card, centred in the window and

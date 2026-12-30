@@ -21,6 +21,7 @@
 
 import { useEffect } from "preact/hooks";
 import type { Device } from "../api";
+import { useLock } from "../shared/runlock";
 import { Notice } from "../shared/badge";
 import { Caption } from "../shared/caption";
 import { DeviceIds } from "../shared/device";
@@ -55,7 +56,7 @@ import {
   type DeviceChanges,
 } from "./configuration";
 import { unsetReason } from "./facts";
-import { roomDom, roomScope } from "./route";
+import { roomDom, roomScope, lockCube } from "./route";
 import { cfgFormKey } from "./store";
 import { useLook } from "../shared/look";
 import { confirmFieldsText, confirmItem } from "../model/room";
@@ -106,6 +107,7 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   const day = drafts.decalc_day;
   const hour = drafts.decalc_hour;
   const id = (f: string) => "cfg-" + roomDom(room) + "-" + f;
+  const lock = useLock(lockCube(room));
   const unset = !!unsetReason(room); // kept for its changes alone, once the thermostats have left
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -131,7 +133,8 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
         { f: "max_valve_pct", label: "cfg.maxValve", help: "maxValve", min: 0, max: 100, step: 1, unit: "%" },
         { f: "valve_offset_pct", label: "cfg.valveOffset", help: "valveOffset", min: 0, max: 100, step: 1, unit: "%" },
       ]} />
-      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || unset} />
+      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || unset} locked={lock.locked ? lock.press : undefined} />
+      {lock.hint}
     </form>
   );
 }
@@ -195,9 +198,13 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   // another write of the configuration under way: nothing is sent, and that is no failed save
   // the device's changes first, then the changed translations of its name
   const send = () => (cs.sending ? Promise.resolve(false) : saving(form, () => configWrite(cs, key, async () => (!sends || (await sendDevice(room, cs, d, changes))) && (await sendLabels(cs, labels, sends)))));
+  const lock = useLock(lockCube(room));
+  // during a run a name is free, and a move without the room's settings; a restore holds them too, but not the translations, the store's alone
+  const moves = changes.meta.room_id !== undefined || changes.meta.room_name !== undefined;
+  const heldSend = lock.locked && ((lock.restore && sends) || Object.keys(changes.cfg).length > 0 || (moves && can("configure")));
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (cs.sending || !changed || labels.invalid || !fits) return;
+    if (cs.sending || !changed || labels.invalid || !fits || heldSend) return;
     if (moving) {
       move.ask(); // a move is asked first
       return;
@@ -217,7 +224,11 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
       )}
       menuCls="device-menu" menuSummaryCls="device-menu-sum" menuRef={remove.ref} busy={remove.sending.busy} label={t("device.menuLabel", { device: label })}
       items={can("structure") && (
-        <MenuItem cls="remove-device" label={t("device.remove")} aria={t("device.removeLabel", { device: label })} disabled={asked} onClick={remove.ask} />
+        <MenuItem cls="remove-device" label={t("device.remove")} aria={t("device.removeLabel", { device: label })} disabled={asked}
+          onClick={() => {
+            if (!lock.restore) return remove.ask();
+            if (remove.ref.current) lock.press(remove.ref.current);
+          }} />
       )}>
       {unconfirmed && (
         <Notice cls="device-unconfirmed">
@@ -237,7 +248,8 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
           options={[["keep", t("cfg.lifeKeep")], ["new", t("cfg.lifeNew")]]} />
       )}
       <FormFooter reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || labels.invalid || !fits} held={asked}
-        submitRef={move.ref} />
+        submitRef={move.ref} locked={heldSend ? lock.press : undefined} />
+      {lock.hint}
       {offered && can("structure") && (
         <Notice cls="device-life-retry needs-structure">
           <span>{t("life.retry", { device: label })}</span>

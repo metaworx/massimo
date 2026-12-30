@@ -17,9 +17,7 @@ clock and a stay's dates are minutes, so the timer is tested with a `me`
 whose scope_until is a few seconds off, once, and the stay ended in the
 store, which the page finds when the timer has read who is in."""
 import json
-import os
 import re
-import sqlite3
 import time
 import urllib.request
 from urllib.parse import urlsplit
@@ -28,87 +26,13 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import CUBE, URL, api_call, api_open
-from helpers import (own_page, data_path, make_apartment, own_id, remove_user, answered, apartment_item, apartment_tile, choose_apartment, choose_dots, frames, open_main_menu,
+from helpers import (GUEST_PASSWORD, LONG_AGO, LONG_OVER, GuestSet, Stay, guest_session, own_page, make_apartment, own_id, remove_user, answered, apartment_item, apartment_tile, choose_apartment, choose_dots, frames, open_main_menu,
                      page_text, pause_clock, safe_route, wait_toast, close_toasts, sent_requests, settled, show_view, sign_in, sign_out, stub_me, remove_role, hold, unhold, wait_held, wait_until,
                      apartment_with_rooms, DIALOG_OPEN, LEAVING_DIALOG)
 
 JSON = "application/json"
-GUEST_PASSWORD = "quiet-harbour-attempt"
-LONG_AGO = "2000-01-01T00:00"
-OVER = "2000-06-01T00:00"
 LATER = "2099-07-12T15:00"
 LATER_END = "2099-07-19T11:00"
-
-
-def guest_session(name):
-    """A session of the user name by the password sign-in (POST api/v1/login)."""
-    req = urllib.request.Request(URL.rstrip("/") + "/api/v1/login", method="POST", headers={"Content-Type": JSON},
-                                 data=json.dumps({"user": name, "password": GUEST_PASSWORD, "label": "ui-test"}).encode())
-    with api_open(req, 10) as resp:
-        return json.loads(resp.read())["token"]
-
-
-class Stay:
-    """A stay of a user in an apartment, a row written to the set's store as
-    the stay routes write it, from starts to ends (local times
-    of the apartment, None for none); end() ends it in the past and remove()
-    takes it away again."""
-
-    def __init__(self, user, apartment_uid, starts=LONG_AGO, ends=None):
-        if not os.environ.get("UI_TEST_SERVE_LOG"):
-            pytest.skip("the set's store is not known: a stay is written there")
-        self.path = data_path("massimo.db")
-        self.uid = "01a9b000-0000-7000-8000-" + own_id()[:12]
-        at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
-        self.run("INSERT INTO apartment_users (uuid, apartment_id, user_uuid, starts_local, ends_local, created_at, updated_at, origin) "
-                 "SELECT ?, a.id, u.uuid, ?, ?, ?, ?, '' FROM apartments a, users u WHERE a.uuid = ? AND u.name = ?",
-                 (self.uid, starts, ends, at, at, apartment_uid, user))
-        self.run("UPDATE users SET scoped = 1 WHERE name = ?", (user,))
-
-    def run(self, sql, args):
-        db = sqlite3.connect(self.path, timeout=30)
-        try:
-            db.execute(sql, args)
-            db.commit()
-        finally:
-            db.close()
-
-    def end(self):
-        """The stay over, so that the user's scope is empty."""
-        self.run("UPDATE apartment_users SET starts_local = ?, ends_local = ? WHERE uuid = ?", (LONG_AGO, OVER, self.uid))
-
-    def remove(self):
-        self.run("DELETE FROM apartment_users WHERE uuid = ?", (self.uid,))
-
-
-class Set:
-    """What a test sets up: apartments (each with a room of the set's Cube
-    but the last), a guest and its stays."""
-
-    def __init__(self, case, after_pages, count=2, role="guest"):
-        rooms = [r for r in api_call("GET", f"api/v1/cubes/{CUBE}/rooms") or [] if r.get("room_uid")]
-        assert len(rooms) >= count, f"the set's Cube has {count} rooms the server knows"
-        self.rooms, self.apartments, self.stays = rooms, [], []
-        for i in range(count):
-            key, uid = make_apartment(case, after_pages, "sc%d" % i, "Stay%d" % i)
-            api_call("PUT", f"api/v1/apartments/{key}/rooms/{rooms[i]['room_uid']}")
-            self.apartments.append((key, uid))
-        self.name = "gst-" + own_id()[:12]
-        api_call("POST", "api/v1/users", {"name": self.name, "role": role, "password": GUEST_PASSWORD})
-        after_pages(lambda: ([s.remove() for s in self.stays], remove_user(self.name)))
-
-    def stay(self, i, starts=LONG_AGO, ends=None):
-        """A stay in the i-th apartment."""
-        s = Stay(self.name, self.apartments[i][1], starts, ends)
-        self.stays.append(s)
-        return s
-
-    def uid(self, i):
-        return self.apartments[i][1]
-
-    def page(self, new_context, guard, watch, **args):
-        """The guest's page, its start over."""
-        return own_page(new_context, guard, watch, token=guest_session(self.name), ready="scoped", **args)
 
 
 def apartments_asked(page):
@@ -122,7 +46,7 @@ def test_a_guest_with_one_current_stay_lands_in_its_apartment(new_context, guard
     the Cube choice and no other, and never asks for the list of apartments;
     a reload restores it, and an apartment stored that is not its own is not
     taken."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     s.stay(0)
     other = s.uid(1)
     page = s.page(new_context, guard, watch, init=f"localStorage.setItem('massimo.scopedApt', {other!r}); localStorage.setItem('massimo.scopedAptName', 'Stay1');")
@@ -150,7 +74,7 @@ def test_a_guest_with_one_current_stay_lands_in_its_apartment(new_context, guard
 def test_a_guest_with_two_apartments_is_given_the_choice(new_context, guard, watch, case, after_pages):
     """With two current stays the guest is in none, is offered each by a
     button, chooses one, and a reload restores it."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     s.stay(0)
     s.stay(1)
     page = s.page(new_context, guard, watch)
@@ -177,7 +101,7 @@ def test_a_guest_with_no_current_stay_is_told_so_and_when_the_next_starts(new_co
     current stay and when the next one starts, in the apartment's local time,
     with a way to its stays; with no stay at all it is told that it has no
     apartment yet, and is shown no way to stays."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     page = s.page(new_context, guard, watch)
     none = page.locator("#stay-none")
     none.wait_for()
@@ -209,10 +133,10 @@ def test_the_stays_list_shows_a_guests_stays_past_current_and_coming(new_context
     first, coming next, past last, with the apartment's name, its state and
     its local dates, and says "removed apartment" where the apartment is
     gone."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     s.stay(0)
     s.stay(1, LATER, LATER_END)
-    s.stay(1, LONG_AGO, OVER)
+    s.stay(1, LONG_AGO, LONG_OVER)
     page = s.page(new_context, guard, watch)
     show_view(page, "me")
     page.locator("#stays").wait_for(state="visible")
@@ -262,7 +186,7 @@ def test_the_timer_at_scope_until_reads_who_is_in_and_the_scope_that_grew_shows(
     the guest's scope grows and no refusal can show the page the change: it
     shows the new apartment in the Cube choice only if the timer read who is
     in, and not before the instant."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     s.stay(0)
     page = s.page(new_context, guard, watch)
     assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.roomsOf === 'apt:' + state.apt.uid", 10), "in its apartment"
@@ -293,7 +217,7 @@ def test_the_timer_backs_off_while_reading_who_is_in_fails(new_context, guard, w
     """Where the read the timer makes fails (a 500), the instant stays past
     and the timer waits longer each time, from 2 s, doubling, not 2 s over
     and over."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     s.stay(0)
     page = s.page(new_context, guard, watch)
     assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r}", 10), "in its apartment"
@@ -334,7 +258,7 @@ def test_the_end_of_a_stream_reads_who_is_in_again(new_context, guard, watch, ca
     again. A second stay is added while the guest is in its apartment, so
     that nothing refuses the page a route: the new apartment is listed only if
     the end of the stream read who is in."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     s.stay(0)
     page = s.page(new_context, guard, watch)
     assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.aptEventsOpen", 10), "its apartment's stream is open"
@@ -453,7 +377,7 @@ def test_a_guest_in_its_apartment_reads_no_cube_route(new_context, guard, watch,
     /api/v1/system and takes no Cube's ticket; the apartment's stream is the
     only one it opens, and its tiles are read through the apartment. It does
     read where the box is at home (/api/v1/app-link, D67-C)."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     s.stay(0)
     page = s.page(new_context, guard, watch, clock=True)
     assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.roomsOf === 'apt:' + state.apt.uid && state.aptEventsOpen", 15), \
@@ -470,7 +394,7 @@ def test_a_guests_toasts_come_on_its_apartments_stream(new_context, guard, watch
     """A guest has no Cube stream, so its notifications come on the apartment's
     (AP Apartments v1.5, Block 11, item 5): a notification event on that stream
     shows a toast, with no Cube named in it, and the page opens no Cube route."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     s.stay(0)
     page = s.page(new_context, guard, watch, clock=True)
     assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.aptEventsOpen", 15), "the guest is in its apartment, its stream open"
@@ -487,7 +411,7 @@ def test_a_guests_my_profile_goes_through_me_profile(new_context, guard, watch, 
     """A guest with a current stay opens My profile, which reads its record, sessions and keys, identities and second factor, and changes
     its password, the registration and the record sent: every call of the account is under /api/v1/me/profile, none under
     /api/v1/users/{name}, and every request of the page is on the allowed list (AP Apartments v1.5, Block 10, part 10c)."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     s.stay(0)
     page = s.page(new_context, guard, watch)
     show_view(page, "profile")
@@ -513,7 +437,7 @@ def test_a_guests_my_profile_goes_through_me_profile(new_context, guard, watch, 
 def test_a_guest_with_no_current_stay_reads_no_cube_route(new_context, guard, watch, case, after_pages):
     """A guest with no stay at all is told so and reads no Cube route:
     nothing at the start, in a poll or on the log page, and opens no stream."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     page = s.page(new_context, guard, watch, clock=True)
     page.locator("#stay-none").wait_for()
     assert page.evaluate("state.apt") is None, "no apartment"
@@ -547,7 +471,7 @@ def test_a_stay_given_mid_session_turns_the_page_cubeless_at_the_streams_end(new
     to it meanwhile. At the end of the Cube's stream the page reads who is
     in again, finds it bounded, closes the stream and reads no Cube route
     from then on, a poll included."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     name = "vwr-" + own_id()[:12]
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": GUEST_PASSWORD})
     stays = []
@@ -574,7 +498,7 @@ def test_the_next_user_on_the_page_gets_its_own_cube_not_a_guests_apartment(new_
     left no apartment under the key a holder of apartments restores, and the
     owner gets the Cube it had stored, though the Cubes' list names another
     first."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     s.stay(0)
     page = s.page(new_context, guard, watch, init=f"if (!sessionStorage.getItem('seeded')) {{ sessionStorage.setItem('seeded', '1'); localStorage.setItem('massimo.serial', {CUBE!r}); }}")
 
@@ -599,7 +523,7 @@ def test_a_failed_first_read_of_who_is_in_is_tried_again_and_reads_no_cube_meanw
     bounded user from one that is not, so it reads no Cube route; it tries
     again by the scope timer's backoff and, once who is in is read, shows
     the guest's apartment with no Cube route read at any time."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     s.stay(0)
     calls = []
 
@@ -624,7 +548,7 @@ def test_a_bounded_user_that_holds_guests_asks_for_no_update_without_settings_or
     server's version before who is in is read, nor Maintenance shown asks
     for GET /api/v1/update, which only a holder of settings or update
     reads."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     s.stay(0)
 
     def handler(route):
@@ -648,7 +572,7 @@ def test_a_guest_reads_who_changed_its_rooms(new_context, guard, watch, case, af
     """A guest reads the setpoint changes of its apartment's rooms, live and
     after a reload: its own by its name, anyone else's, the owner's among them,
     as "Someone else"; a room of another apartment says it is not there."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     s.stay(0)
     page = s.page(new_context, guard, watch)
     assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r} && state.roomsOf === 'apt:' + state.apt.uid && state.aptEventsOpen", 15), \
@@ -694,7 +618,7 @@ def test_a_guest_reads_who_changed_its_rooms(new_context, guard, watch, case, af
 def test_the_setpoint_view_ends_with_the_guests_stay(new_context, guard, watch, case, after_pages, left):
     """A stay that ends with the view open takes the view and its rows with
     it, whether the guest has no apartment then or a choice of two."""
-    s = Set(case, after_pages, count=left + 1)
+    s = GuestSet(case, after_pages, count=left + 1)
     stays = [s.stay(i) for i in range(left + 1)]
     page = s.page(new_context, guard, watch)
     if left:
@@ -725,7 +649,7 @@ def test_a_guests_setpoint_changes_in_a_menu(page, new_context, guard, watch, ca
     name, the owner's as "Someone else", nothing of a room from before the
     apartment took it in, and no log of a Cube is asked for. The box goes
     with the stay, and nothing is read after it."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     room = s.rooms[0]
     late = next(r for r in s.rooms[1:] if any(d["type"] in ("radiator_thermostat", "wall_thermostat") for d in r["devices"]))
     shift = (case.width < 500) + 2 * (case.lang == "de")  # new ones for each case: the cases share the server
@@ -803,7 +727,7 @@ def test_nothing_of_the_apartment_stays_after_the_last_stay(new_context, guard, 
     if state == "settings":  # a guest may not configure
         role = "res-" + own_id()[:12]
         api_call("POST", "api/v1/roles", {"key": role, "capabilities": ["read", "setpoint", "configure"]})
-    s = Set(case, after_pages, 1, role=role)
+    s = GuestSet(case, after_pages, 1, role=role)
     if state == "settings":
         after_pages(lambda: remove_role(role))  # once its user is gone
     stay = s.stay(0)
@@ -839,7 +763,7 @@ def test_nothing_of_the_apartment_stays_after_the_last_stay(new_context, guard, 
 def test_a_stepped_value_waiting_is_not_sent_after_the_stay(new_context, guard, watch, case, after_pages):
     """A value stepped and still waiting for its time when the guest's stay
     ends is dropped, not sent."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     stay = s.stay(0)
     room = s.rooms[0]
     page = s.page(new_context, guard, watch, clock=True)
@@ -873,7 +797,7 @@ def test_a_write_out_in_an_apartment_that_ends_is_not_told(new_context, guard, w
     """A guest shows apartment B while a write in A is out, and A's stay ends:
     its failure is not told, which would name A and its room; a failure in B
     is."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     ends = s.stay(0)
     s.stay(1)
     page = s.page(new_context, guard, watch)
@@ -911,7 +835,7 @@ def test_a_write_out_in_an_apartment_that_ends_is_not_told(new_context, guard, w
 def test_the_log_forgets_its_lines_and_device_with_the_apartment(page, new_context, guard, watch, case, after_pages):
     """The log's lines read and the device chosen in its filter go with a
     guest's last stay, the log not shown."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     stay = s.stay(0)
     room = s.rooms[0]
     api_call("PUT", f"api/v1/cubes/{CUBE}/rooms/{room['id']}/setpoint", {"temp": 9.5 + (case.width < 500), "mode": "manual"})
@@ -943,7 +867,7 @@ def test_the_log_forgets_its_lines_and_device_with_the_apartment(page, new_conte
 def test_a_guests_drawn_apartment_goes_as_every_stay_ends_on_the_way_to_another(new_context, guard, watch, case, after_pages):
     """B is drawn, A is chosen and its rooms not read yet, both stays end: B's
     tiles do not stay."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     stays = [s.stay(0), s.stay(1)]
     page = s.page(new_context, guard, watch)
     choose_apartment(page, s.uid(1))
@@ -988,7 +912,7 @@ def test_a_refused_apartment_is_not_chosen_again_while_who_is_in_cannot_be_read(
     """The apartment answers 404 while who is in cannot be read: it is not
     asked again and again, a write's failure for it is not told, and the page
     goes on once who is in answers."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     stay = s.stay(0)
     room = s.rooms[0]
     page = s.page(new_context, guard, watch)
@@ -1026,7 +950,7 @@ def test_an_apartments_unsaved_form_goes_though_another_is_drawn(new_context, gu
     longer kept, nor named as not saved."""
     role = "res-" + own_id()[:12]
     api_call("POST", "api/v1/roles", {"key": role, "capabilities": ["read", "setpoint", "configure"]})
-    s = Set(case, after_pages, role=role)
+    s = GuestSet(case, after_pages, role=role)
     after_pages(lambda: remove_role(role))  # once its user is gone
     ends = s.stay(0)
     s.stay(1)
@@ -1050,7 +974,7 @@ def test_an_apartments_unsaved_form_goes_though_another_is_drawn(new_context, gu
 def test_a_room_of_both_keeps_its_open_form_and_drops_the_value_of_the_ended(new_context, guard, watch, case, after_pages):
     """A value stepped in A waits, B holds the room too and is drawn with its
     holiday form open, A ends: the value is not sent, the form stays."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     ends = s.stay(0)
     s.stay(1)
     room = s.rooms[0]["room_uid"]
@@ -1115,7 +1039,7 @@ def press_eco_until_switch(page):
 def test_house_until_the_next_switch_goes_by_the_apartments_routes(page, new_context, guard, watch, case, after_pages, who):
     """Eco until the next switch in an apartment's view reads its rooms'
     programmes and writes them by the apartment's routes."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     room = s.rooms[0]["room_uid"]
     if who == "guest":
         s.stay(0)
@@ -1144,7 +1068,7 @@ def test_house_send_holds_to_its_apartment(new_context, guard, watch, case, afte
     """Another apartment chosen before Send, its rooms not yet there: the
     rooms of the panel's are written. Its stay ending while Send reads:
     nothing is written and nothing said of it."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     stays = [s.stay(0), s.stay(1)]
     page = s.page(new_context, guard, watch)
     room = s.rooms[0]["room_uid"]
@@ -1187,7 +1111,7 @@ def test_house_send_holds_to_its_apartment(new_context, guard, watch, case, afte
 def test_the_open_alerts_of_an_apartment_go_while_they_are_worked_out(new_context, guard, watch, case, after_pages):
     """A guest's last stay ends while the server works the open alerts out:
     those read before do not stay."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     stay = s.stay(0)
     pending = []
 
@@ -1214,7 +1138,7 @@ def test_the_open_alerts_of_an_apartment_go_while_they_are_worked_out(new_contex
 def test_an_alerts_answer_on_its_way_as_an_apartment_is_lost_is_dropped(new_context, guard, watch, case, after_pages):
     """The alerts asked before a guest's last stay ends, answered after it,
     are not taken, though the next answer only says they are worked out."""
-    s = Set(case, after_pages, 1)
+    s = GuestSet(case, after_pages, 1)
     stay = s.stay(0)
     held, sent = [], []
     page = s.page(new_context, guard, watch)
@@ -1243,7 +1167,7 @@ def test_an_alerts_answer_on_its_way_as_an_apartment_is_lost_is_dropped(new_cont
 def test_an_apartment_lost_while_its_read_is_on_its_way_keeps_nothing(new_context, guard, watch, case, after_pages):
     """A guest chooses A again, and A's stay ends while its rooms are read;
     the answer, from before the end, keeps and draws nothing."""
-    s = Set(case, after_pages)
+    s = GuestSet(case, after_pages)
     ends = s.stay(0)
     s.stay(1)
     page = s.page(new_context, guard, watch)

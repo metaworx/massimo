@@ -1,6 +1,6 @@
 # Preact and its signals, vendored
 
-The web UI's parts (`docs/ui.md`, "How the page is built") are written
+The web UI's parts (`docs/ui-internals.md`, "How the page is built") are written
 with [Preact](https://preactjs.com/) and its signals, and bundled by
 `make ui` (`tools/uibundle`) into `internal/server/ui/parts.js`.
 The bundler takes these files and nothing from a `node_modules`;
