@@ -16,6 +16,12 @@ and what it writes to your Cube.
 Status: early development;
 every release is a pre-release on the `alpha` channel (see [Versions](#versions)).
 
+This README describes the branch it stands on.
+The documentation of each release, per update channel,
+is at <https://massimo.metaworx.ch/docs/>.
+A feature that a release does not have yet is marked "(since x.y)",
+the release line that brings it.
+
 ## Contents
 
 - [Start here](docs/start.md) and [Troubleshooting](docs/troubleshooting.md)
@@ -203,8 +209,10 @@ nor named in `packaging/site/site.py` as left unlisted.
   for those who change it
 - [docs/ui.md](docs/ui.md):
   the old address of "Using the web UI": where each of its sections is now
+  <!-- site: not listed -->
 - [docs/user-manual.md](docs/user-manual.md):
   the user manual's old address: where each of its chapters is now
+  <!-- site: not listed -->
 <!-- END GENERATED PARTIAL docs/fragments/_documents.md -->
 
 ## Installing

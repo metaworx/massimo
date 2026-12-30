@@ -67,7 +67,7 @@ it reads what the Cube holds and then asks for the device list.
    After ten minutes the log warns;
    after ten more, one state is sent to the whole room.
    A room with an open window is left out.
-4. **A settings run that a restart cut off.**
+4. **A settings run that a restart cut off** (since 0.21).
    A settings run sends settings to several rooms, one room at a time.
    It is started through the API; the web UI has no screen for it.
    Where `serve` stops or is killed during one,

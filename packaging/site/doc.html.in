@@ -3,26 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{TITLE}} · Massimo</title>
-<!-- A documentation page of the project's site, made by
-     packaging/site/site.py from the document named under the header
-     (packaging/README.md, "The site"). -->
+{{HEAD}}
+<!-- A page of the project's site, made by packaging/site/site.py from the
+     document named under the header (packaging/README.md, "The site"). -->
 <link rel="stylesheet" href="/site.css">
 <script src="/docs.js" defer></script>
 </head>
-<body>
+<body class="{{CLASS}}">
+<a class="skip" href="#content">Skip to content</a>
 <header class="doc-header">
-<a href="/">Massimo</a>
-<a href="{{INDEX}}">Documentation</a>
+<a class="home" href="/">Massimo</a>
+<nav aria-label="Site">
+{{NAV}}
+<a class="to-documents" href="{{DOCUMENTS}}">All documents</a>
+</nav>
 <label class="channel">Channel
 <select id="channel" data-channel="{{CHANNEL}}" data-page="{{PAGE}}">
 <option selected>{{CHANNEL}}</option>
 </select>
 </label>
 </header>
+<div class="layout">
+<div class="content">
 <p class="doc-version">The channel {{CHANNEL}}, {{VERSION}}: <a href="{{SOURCE}}">{{SOURCE_NAME}} on GitHub</a>.{{AHEAD}}</p>
-<main>
+<main id="content" tabindex="-1">
 {{BODY}}
 </main>
-{{FOOTER}}</body>
+{{FOOTER}}</div>
+{{SIDEBAR}}
+</div>
+</body>
 </html>
