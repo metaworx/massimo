@@ -23,7 +23,7 @@
  * list of shared/menupages.ts, which the apps' ⋯ reads too.
  */
 
-import { me, profileOf } from "../shared/me";
+import { can, me, profileOf } from "../shared/me";
 import { MENU_ENTRIES, type MenuPage } from "../shared/menupages";
 import type { CardAddress, PageView } from "../shared/pages";
 
@@ -43,6 +43,8 @@ export const PAGE_VIEWS: PageView[] = [
   { view: "maint", ...menu("maint"), shows: ["maint-page"] },
   { view: "info", ...menu("info"), shows: ["info-page"] },
   { view: "cube", ...menu("cube"), shows: ["cube-page"] },
+  // not yet an entry of ☰ (AP HouseSettings, Block 9): its address alone opens it
+  { view: "programmes", hash: "#programmes", may: () => can("configure", me.value), shows: ["programmes"] },
 ];
 
 /** The personal page's cards with addresses of their own. */

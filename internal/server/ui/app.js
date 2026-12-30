@@ -2129,8 +2129,9 @@ async function connectEvents() {
     MassimoParts.log.event(line);
   };
   // reread reads the rooms of an event's Cube, where the page follows it; else what is held of them is behind, and
-  // read where something shows them again.
+  // read where something shows them again. A page of all rooms reads its values anew as well (ui/src/house/).
   const reread = (cube) => {
+    if (cube) MassimoParts.house.valuesChanged(cube);
     if (pageCubes().includes(cube)) return loadRooms(cube);
     markStale(cube);
     return Promise.resolve(false);
@@ -2212,6 +2213,7 @@ async function connectEvents() {
   on("unconfirmed", logged((data) => reread(data.cube_serial)));
   on("connected", logged((data) => {
     if (data.cube_serial && !pageCubes().includes(data.cube_serial)) markStale(data.cube_serial);
+    if (data.cube_serial) MassimoParts.house.valuesChanged(data.cube_serial);
     if (ofPage(data)) return refresh();
     if (data.cube_serial) later(data.cube_serial);
     else loadCubes().catch(() => {});

@@ -119,6 +119,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   a stubbed plan of a settings run for some rooms.
 - `run_of`:
   a stubbed settings run of some rooms in a state.
+- `focus_awaited`:
+  the focus on an element that matches a selector, waited for.
+- `run_over`:
+  no settings run of a Cube goes; one left is aborted and waited for.
 - `stream_event`:
   an event dispatched on the page's open stream as the server would send it.
 - `answered`:

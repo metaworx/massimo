@@ -9,6 +9,7 @@
  */
 
 import type { RunState } from "../api";
+import { fmtSetpoint } from "../shared/setpoint";
 
 /** The text key of each setting's name; a week programme's day is named by the day. */
 const FIELD_KEYS: Record<string, string> = {
@@ -89,7 +90,7 @@ export function fieldNames(fields: string[]): string {
 /** valueText is a field's value, "?" for one the Cube does not say. */
 export function valueText(field: string, v: unknown): string {
   if (v === null || v === undefined) return "?";
-  if (field.startsWith(DAY)) return (v as { temp: number; until: string }[]).map((p) => t("house.tempUntilTime", { temp: fmtTemp(p.temp), time: p.until })).join(" · ");
+  if (field.startsWith(DAY)) return (v as { temp: number; until: string }[]).map((p) => t("house.tempUntilTime", { temp: fmtSetpoint(p.temp), time: p.until })).join(" · ");
   if (typeof v === "boolean") return t(v ? "house.on" : "house.off");
   if (field === "decalc_day") return t("day." + String(v));
   if (field === "decalc_hour") return v + ":00";

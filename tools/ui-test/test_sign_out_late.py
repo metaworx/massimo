@@ -31,9 +31,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from helpers import (press_house, choose_cube, choose_dots, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, config_tab, first_thermostat_room,
-                     in_tile, nothing_busy, unlisted_row, own_page,
-                      plan_of)
+from conftest import api_call
+from helpers import (answered, press_house, sign_in, sign_out_asked, choose_cube, choose_dots, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, config_tab,
+                     first_thermostat_room, in_tile, nothing_busy, unlisted_row, own_page, plan_of)
 
 SERIAL = "KEQ0000100"
 WAYS = ("sign-out", "expired")
@@ -444,3 +444,25 @@ def test_the_search_for_cubes_reload(new_context, case, watch, guard, way):
     assert wait_held(page, held), "the search's reload is on its way"
     sign_off(page, way)
     let_go(page, held, [])
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_the_week_programmes_values(new_context, case, watch, guard, way):
+    """The values the page Week programmes reads (house/overview.ts),
+    answered in the next user's session, are not kept: the page the first
+    user opens again draws what it reads anew."""
+    page = own_page(new_context, guard, watch, token=True, ready="started")
+    stale = api_call("GET", f"api/v1/cubes/{SERIAL}/config")
+    stale["rooms"][0]["devices"][0]["program"]["monday"] = [{"temp": 29.5, "until": "24:00"}]
+    held = []
+    hold_first(page, f"**/api/v1/cubes/{SERIAL}/config", "GET", held)
+    page.evaluate("MassimoParts.pages.showView('programmes')")
+    assert wait_held(page, held), "the values are on their way"
+    sign_off(page, way)
+    let_go(page, held, stale)
+    sign_out_asked(page)
+    sign_in(page, key=True)
+    page.evaluate("MassimoParts.pages.showView('programmes')")
+    page.locator("#programmes .week-device").first.or_(page.locator("#programmes .week-row").first).wait_for()
+    answered(page)
+    assert "29.5" not in page.locator("#programmes").text_content().replace(",", "."), "nothing of the user before's read"

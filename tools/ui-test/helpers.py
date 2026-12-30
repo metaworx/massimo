@@ -814,6 +814,19 @@ def run_of(state, rooms, room_state):
             "rooms": [{"room_id": r["id"], "state": room_state, "devices": []} for r in rooms]}
 
 
+def run_over(page, serial):
+    """No settings run of the Cube goes: one left by a failed test is aborted."""
+    from conftest import api_call  # conftest imports this file
+
+    def run():
+        return api_call("GET", f"api/v1/cubes/{serial}/config/run")
+
+    if run().get("state") in ("running", "waiting"):
+        api_call("DELETE", f"api/v1/cubes/{serial}/config/run")
+    held, last = settled(page, run, lambda r: r.get("state") not in ("running", "waiting"), 60)
+    assert held, f"the run over: {last}"
+
+
 def stream_event(page, kind, data):
     """An event of the open stream, as the server would send it."""
     page.evaluate("([kind, data]) => state.events.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data)}))", [kind, data])
@@ -2805,6 +2818,11 @@ def same_and_open(page, selector):
     """Whether the element of selector, a details, is the one mark marked
     and is open: a list that a load left in place and open."""
     return page.evaluate("(s) => { const d = document.querySelector(s); return !!d && d.__mark === s && d.open; }", selector)
+
+
+def focus_awaited(page, selector):
+    """True once the focus is on an element that matches selector, waited for."""
+    return wait_until(page, "!!document.activeElement && document.activeElement.matches(%r)" % selector, 5)
 
 
 def focus_in_turn(page, click, focused):
