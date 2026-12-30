@@ -20,12 +20,11 @@ import { Badge, Notice, StateLine } from "../shared/badge";
 import { Foldable } from "../shared/fold";
 import { useLook } from "../shared/look";
 import { can } from "../shared/me";
-import { isShown } from "../shared/pages";
 import { busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import { BudgetLine } from "./budget";
 import { dismiss, dismissed } from "./dismissed";
-import { VIEW } from "./overview";
+import { onPage } from "./overview";
 import { Changes } from "./changes";
 import { CEILING, type RunRequest, usedPct, usePlan } from "../shared/runcost";
 import { changedSince } from "../shared/runselection";
@@ -266,8 +265,8 @@ function CubePart({ serial, shown }: { serial: string; shown: string[] }) {
       {!live && manage && run.id && run.kind === "send" && (
         <Again serial={serial} stamp={stamp} cls="house-undo" request={{ of: run.id, action: "undo" }} label={(cost) => t("house.undo", { cost })} sent={headFocus} />
       )}
-      {/* on the page whose foot the result is put away from; elsewhere it would do nothing */}
-      {!live && isShown(VIEW) && run.id && !dismissed.value.includes(run.id) && (
+      {/* on a page whose foot the result is put away from; elsewhere it would do nothing */}
+      {!live && onPage() && run.id && !dismissed.value.includes(run.id) && (
         <div class="actions">
           <button type="button" class="house-result-dismiss" onClick={() => {
             dismiss(run.id || "");
