@@ -1,3 +1,3 @@
-- The project's site has a header and the documents beside the text on
-  every page, and a new landing page, which says that eco buttons are
-  shown and kept, not operated.
+- Every documentation page of the site has a header and the documents
+  beside or after its text; the new landing page says that eco buttons
+  are shown and kept, not operated.

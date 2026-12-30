@@ -50,7 +50,7 @@
 <li><strong>Connecting changes nothing:</strong> <code>serve</code> reads what the Cube holds. Later it sends some radio commands without being asked, in four cases (<a href="docs/start.html#what-is-written-to-your-cube">what is written to your Cube</a>).</li>
 <li><strong>Going back:</strong> stop Massimo; your Cube keeps what you changed. Before your first change, save a backup of the Cube; it holds settings, not pairings (<a href="docs/start.html#going-back">going back</a>).</li>
 <li><strong>Your network:</strong> until there is a first user or an API token, every device on your local network may use a server that listens on it, and the proxy has no authentication, like the Cube: keep it on a network you trust (<a href="docs/start.html#one-program-at-a-time">one program at a time</a>).</li>
-<li><strong>Your data:</strong> the server sends no telemetry, no usage statistics and no crash reports (<a href="https://massimo.metaworx.ch/privacy.html">privacy policy</a>).</li>
+<li><strong>Your data:</strong> the server sends nothing to the project: no telemetry, no usage statistics, no crash reports. While it runs, it asks GitHub by itself whether a newer release is out (<a href="https://massimo.metaworx.ch/privacy.html">privacy policy</a>).</li>
 </ul>
 
 <h2>Install</h2>
@@ -106,6 +106,16 @@ brew services start massimo-alpha
 </code></pre>
 <!-- END GENERATED PARTIAL docs/fragments/_brew-install.md -->
 <p>Homebrew builds the release from source. The settings are in <code>$(brew --prefix)/etc/massimo/env</code>, and <code>brew upgrade massimo-alpha</code> updates it. Details: <a href="docs/install/macos.html#homebrew">Homebrew</a>.</p>
+<!-- BEGIN GENERATED PARTIAL docs/fragments/_brew-owner.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
+<p><code>brew</code> never starts the service by itself,
+and until it has an owner every device on the local network may use it,
+so create the owner in the web UI at once,
+or before the start with
+<code>massimo -data $(brew --prefix)/var/massimo user add &lt;name&gt; -role owner</code>;
+the Cubes are added there too.
+<code>brew upgrade</code> does not restart a running service;
+<code>brew services restart massimo-alpha</code> does.</p>
+<!-- END GENERATED PARTIAL docs/fragments/_brew-owner.md -->
 
 <!-- BEGIN FDROID - the link to the page /fdroid/: build.sh and site.py leave this block out where the site has no such page -->
 <h3>Android: the F-Droid repository</h3>
