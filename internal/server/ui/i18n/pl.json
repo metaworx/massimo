@@ -685,6 +685,7 @@
   "err.unit_refused": "źródło urządzenia odrzuciło polecenie",
   "err.unit_timeout": "źródło urządzenia nie potwierdziło polecenia",
   "err.unit_lost": "polecenie nie dotarło do źródła urządzenia",
+  "err.unit_deleted": "urządzenie zostało usunięte",
   "err.unknown_item": "opis urządzenia nie ma dokładnie jednego elementu {item}",
   "err.unit_item_encoding": "wartość opcji w {item} nie jest base64url tekstu UTF-8",
   "err.vwt_address_invalid": "adres radiowy musi mieć sześć cyfr szesnastkowych lub być pusty dla numeru pomieszczenia",

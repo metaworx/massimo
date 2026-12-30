@@ -27,6 +27,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"slices"
@@ -602,4 +603,72 @@ func (s *Server) unitLineOfRow(ctx context.Context, c store.Command) unitCommand
 		line.RealUserID = e.RealUserID
 	}
 	return line
+}
+
+// endUnitCommands ends the open commands that match, each with the reason
+// code, and writes the line of each it ended. status below 0 keeps the one
+// the row has.
+func (s *Server) endUnitCommands(ctx context.Context, unitID int64, match func(store.Command) bool, status int, code *errCode, reason string) {
+	st := s.opts.Store
+	ctx = context.WithoutCancel(ctx) // the unit is gone, whoever waits
+	s.unitCmds.order.Lock()
+	defer s.unitCmds.order.Unlock()
+	list, err := st.OpenUnitCommands(ctx, unitID)
+	if err != nil {
+		logFailed(ctx, s.log, slog.LevelError, "api: unit commands not ended", err)
+		return
+	}
+	for _, c := range list {
+		if match != nil && !match(c) {
+			continue
+		}
+		won, err := st.FinishCommand(ctx, c.ID, store.StateDropped, status, unitResult(code, ""))
+		if err != nil {
+			logFailed(ctx, s.log, slog.LevelError, "api: a unit command not ended", err, "command", c.UUID)
+		}
+		if !won {
+			continue
+		}
+		var line unitCommandLine
+		if pend := s.unitCmds.take(c.ID); pend != nil {
+			line = pend.line
+		} else {
+			line = s.unitLineOfRow(ctx, c)
+		}
+		s.logUnitCommand(line, unitResultCancelled, reason)
+	}
+}
+
+// endCommandsOfDisabled ends the commands of the integration's units where
+// it is disabled.
+func (s *Server) endCommandsOfDisabled(ctx context.Context, uuid string) {
+	st := s.opts.Store
+	ctx = context.WithoutCancel(ctx)
+	i, ok, err := st.IntegrationByUUID(ctx, uuid)
+	if err != nil {
+		logFailed(ctx, s.log, slog.LevelError, "api: unit commands not ended", err, "integration", uuid)
+	}
+	if err != nil || !ok || i.State != store.IntegrationDisabled {
+		return
+	}
+	list, err := st.HistoryUnits(ctx, i.ID)
+	if err != nil {
+		logFailed(ctx, s.log, slog.LevelError, "api: unit commands not ended", err, "integration", uuid)
+		return
+	}
+	of := map[int64]bool{}
+	for _, u := range list {
+		of[u.ID] = true
+	}
+	s.endUnitCommands(ctx, 0, func(c store.Command) bool { return of[c.UnitID] }, http.StatusAccepted, codeIntegrationDisabled, "integration_disabled")
+}
+
+// endUnitCommandsOfTheStop ends the commands a server before left open, at
+// a start and before the other unfinished commands are dropped: what waited
+// for them is gone with it. An answered one keeps its 202 for a replay.
+func (s *Server) endUnitCommandsOfTheStop(ctx context.Context) {
+	if s.opts.Store.ReadOnly() {
+		return
+	}
+	s.endUnitCommands(ctx, 0, nil, -1, codeServerRestarted, "restart")
 }

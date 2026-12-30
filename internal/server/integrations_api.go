@@ -497,6 +497,7 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}, principalOf(r).userID())
 	s.unitsChanged(r.Context()) // also where only the read after the commit failed
+	s.endCommandsOfDisabled(r.Context(), r.PathValue("uuid"))
 	if err != nil {
 		return integrationFail(err)
 	}
@@ -522,6 +523,7 @@ func (s *Server) deleteIntegration(w http.ResponseWriter, r *http.Request) error
 	// Also where only the read after the commit failed: the keys are gone.
 	s.auditRevokedKeys(r, r.PathValue("uuid"), revoked)
 	s.unitsChanged(r.Context()) // the units became unavailable (H1)
+	s.endCommandsOfDisabled(r.Context(), r.PathValue("uuid"))
 	if err != nil {
 		return integrationFail(err)
 	}

@@ -499,6 +499,7 @@ func (s *Server) deleteUnit(w http.ResponseWriter, r *http.Request) error {
 	auditTarget(r, "unit:"+uuid)
 	s.announceUnit(r.Context(), uuid, false)
 	s.sendUnitLine(line) // kept by the delete itself
+	s.endUnitCommands(r.Context(), line.unitID, nil, http.StatusAccepted, codeUnitDeleted, "unit_deleted")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	return nil
 }

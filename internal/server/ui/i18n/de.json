@@ -678,6 +678,7 @@
   "err.unit_refused": "die Quelle des Heizgeräts hat den Befehl abgelehnt",
   "err.unit_timeout": "die Quelle des Heizgeräts hat den Befehl nicht bestätigt",
   "err.unit_lost": "der Befehl hat die Quelle des Heizgeräts nicht erreicht",
+  "err.unit_deleted": "das Heizgerät wurde entfernt",
   "err.unknown_item": "die Beschreibung des Heizgeräts hat keinen eindeutigen Eintrag {item}",
   "err.unit_item_encoding": "der Wert der Option in {item} ist kein base64url von UTF-8",
   "err.vwt_address_invalid": "die Funkadresse muss aus sechs Hexadezimalziffern bestehen oder für die Raumnummer leer sein",

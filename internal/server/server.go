@@ -1338,6 +1338,7 @@ func New(opts Options) *Server {
 		}
 		s.DropKeepOpen(context.Background())
 		s.warnIntegrationUsersOnly(context.Background())
+		s.endUnitCommandsOfTheStop(context.Background())
 		if n, err := opts.Store.DropUnfinished(context.Background(), codeServerRestarted.format, codeServerRestarted.name); err != nil {
 			s.log.Error("store: unfinished commands not dropped", "error", err)
 		} else if n > 0 {

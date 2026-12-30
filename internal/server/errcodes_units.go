@@ -36,4 +36,5 @@ var (
 	codeUnitRefused = errorCode("unit_refused", "the unit's source refused the command")
 	codeUnitTimeout = errorCode("unit_timeout", "the unit's source did not confirm the command")
 	codeUnitLost    = errorCode("unit_lost", "the command did not reach the unit's source")
+	codeUnitDeleted = errorCode("unit_deleted", "the unit was removed")
 )

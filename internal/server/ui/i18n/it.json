@@ -680,6 +680,7 @@
   "err.unit_refused": "la fonte dell'impianto ha rifiutato il comando",
   "err.unit_timeout": "la fonte dell'impianto non ha confermato il comando",
   "err.unit_lost": "il comando non ha raggiunto la fonte dell'impianto",
+  "err.unit_deleted": "l'impianto è stato rimosso",
   "err.unknown_item": "la descrizione dell'impianto non ha esattamente un elemento {item}",
   "err.unit_item_encoding": "il valore dell'opzione in {item} non è base64url di UTF-8",
   "err.vwt_address_invalid": "l'indirizzo radio deve avere sei cifre esadecimali, oppure essere vuoto per il numero della stanza",

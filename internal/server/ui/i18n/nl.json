@@ -679,6 +679,7 @@
   "err.unit_refused": "de bron van het toestel heeft de opdracht geweigerd",
   "err.unit_timeout": "de bron van het toestel heeft de opdracht niet bevestigd",
   "err.unit_lost": "de opdracht heeft de bron van het toestel niet bereikt",
+  "err.unit_deleted": "het toestel is verwijderd",
   "err.unknown_item": "de beschrijving van het toestel heeft niet precies één onderdeel {item}",
   "err.unit_item_encoding": "de waarde van de optie in {item} is geen base64url van UTF-8",
   "err.vwt_address_invalid": "het radioadres moet uit zes hexadecimale cijfers bestaan, of leeg zijn voor het ruimtenummer",

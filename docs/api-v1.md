@@ -1949,6 +1949,7 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 | `unit_refused` | – | – | a command's result: its unit's source refused it |
 | `unit_timeout` | – | – | a command's result: the source did not confirm it within 60 s |
 | `unit_lost` | – | – | a command's result: it did not reach the source within 60 s |
+| `unit_deleted` | – | – | a command's result: its unit was removed while it waited |
 | `unknown_item` | 400 | `item` | a label of a part of a unit that its description does not have, or has twice |
 | `unit_item_encoding` | 400 | `item` | a label path's option item whose value is not base64url of UTF-8 |
 

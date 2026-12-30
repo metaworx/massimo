@@ -680,6 +680,7 @@
   "err.unit_refused": "la source du chauffage a refusé la commande",
   "err.unit_timeout": "la source du chauffage n'a pas confirmé la commande",
   "err.unit_lost": "la commande n'est pas parvenue à la source du chauffage",
+  "err.unit_deleted": "le chauffage a été supprimé",
   "err.unknown_item": "la description du chauffage n'a pas d'élément unique {item}",
   "err.unit_item_encoding": "la valeur de l'option dans {item} n'est pas du base64url d'UTF-8",
   "err.vwt_address_invalid": "l'adresse radio doit comporter six chiffres hexadécimaux, ou rester vide pour le numéro de la pièce",

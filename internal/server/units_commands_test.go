@@ -515,6 +515,80 @@ func TestUnitCommandConfirmedBeforeItsAnswer(t *testing.T) {
 	}
 }
 
+// What a server before left waiting is ended at the start, with its line,
+// and a replay still answers its 202.
+func TestUnitCommandRestart(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	key := map[string]string{"Idempotency-Key": "over"}
+	resp, text := c.post(t, "/set", c.owner, `{"field":"eco","value":true}`, key)
+	cmd := accepted(t, resp, text)
+	c.r.stop()
+	r := startServer(t, withOptions(Options{Store: c.r.st, Token: "secret"}), quiet())
+	c.r = r
+	c.ended(t, cmd, store.StateDropped, "server_restarted")
+	lines := c.lines(t, "unit_cancelled")
+	if len(lines) != 1 || lines[0].Summary["reason"] != "restart" || c.alerts(t) != 0 {
+		t.Fatalf("the line: %+v", lines)
+	}
+	resp, text = c.post(t, "/set", c.owner, `{"field":"eco","value":true}`, key)
+	if accepted(t, resp, text) != cmd {
+		t.Errorf("the replay: %s", text)
+	}
+	if c.confirm(t, cmd, `{"ok":true}`) != store.StateDropped || len(c.lines(t, "unit_late")) != 0 {
+		t.Error("a confirmation after the restart did something")
+	}
+}
+
+// A unit removed, or its integration switched off or revoked, ends what
+// waits at once, each with its line and no alert.
+func TestUnitCommandCancelled(t *testing.T) {
+	t.Parallel()
+	for name, x := range map[string]struct {
+		end          func(t *testing.T, c cmdRig)
+		code, reason string
+	}{
+		"deleted": {func(t *testing.T, c cmdRig) { deleteUnit(t, c.r, unitPath, c.key) }, "unit_deleted", "unit_deleted"},
+		"disabled": {func(t *testing.T, c cmdRig) {
+			if code, text := callAPI(t, c.r.ts, "PUT", "/api/v1/integrations/"+c.i.UUID, "secret", `{"state":"disabled"}`); code != 200 {
+				t.Fatal(code, text)
+			}
+		}, "integration_disabled", "integration_disabled"},
+		"revoked": {func(t *testing.T, c cmdRig) {
+			if code, text := callAPI(t, c.r.ts, "DELETE", "/api/v1/integrations/"+c.i.UUID, "secret", ""); code != 200 {
+				t.Fatal(code, text)
+			}
+		}, "integration_disabled", "integration_disabled"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := startCmdRig(t)
+			one, two := c.setUnit(t, "eco", "true"), c.setUnit(t, "eco", "false")
+			x.end(t, c)
+			c.ended(t, one, store.StateDropped, x.code)
+			c.ended(t, two, store.StateDropped, x.code)
+			lines := c.lines(t, "unit_cancelled")
+			if len(lines) != 2 || lines[0].Summary["reason"] != x.reason {
+				t.Fatalf("the lines: %+v", lines)
+			}
+			c.clock.Add(unitCommandTimeout)
+			if c.alerts(t) != 0 || len(c.lines(t, "unit_unanswered")) != 0 {
+				t.Error("an alert of a cancelled command")
+			}
+			if name == "deleted" {
+				if c.confirm(t, one, `{"ok":true}`) != store.StateDropped {
+					t.Error("a confirmation changed it")
+				}
+				return
+			}
+			resp, text := c.post(t, "/set", c.owner, `{"field":"eco","value":true}`, nil)
+			if resp.StatusCode != 409 || answerCode(text) != "unit_unavailable" {
+				t.Errorf("after it: %d %s", resp.StatusCode, text)
+			}
+		})
+	}
+}
+
 // Only the unit's source confirms, and only its own unit's command.
 func TestUnitCommandConfirmationAccess(t *testing.T) {
 	t.Parallel()
