@@ -105,6 +105,10 @@ type Invalidation struct {
 	// SettingsKey says the settings file's key was found and spared;
 	// SettingsKeyUnmatched that the file has a token which is no live key.
 	SettingsKey, SettingsKeyUnmatched bool
+	// Addresses are the users, the removed ones aside, whose verified address
+	// is to be confirmed again, Waiting those of them for whom another waits
+	// already, so that the verified one goes (ConfirmAddressesAgain alone).
+	Addresses, Waiting int
 	// Ways are the ways back, read before the step.
 	Ways WaysBack
 	// Owners are the enabled owners' one-time codes, made by the steps

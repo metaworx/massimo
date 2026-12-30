@@ -5,7 +5,8 @@ package store
 
 // The restore latch (AP IncidentTools v1.0, Block 5, D14-A;
 // docs/store.md, "A backup older than an invalidation"): what was removed
-// for everybody (invalidate.go) does not come back with a restore. A
+// for everybody (invalidate.go) does not come back with a restore, and an
+// address set back to be confirmed (confirm_addresses.go) comes back so. A
 // backup is of after a step only where its own store holds the very time
 // this store holds for it: a restore never replaces these settings, and
 // only hands a store that holds none the backup's (adoptLatches), so only
@@ -28,10 +29,13 @@ import (
 
 // RestoreInvalidated is what a restore does not bring back since it was
 // removed for everybody after the backup was made: when the passwords
-// were, and when the API keys were; nil for what comes back as ever.
+// were, and when the API keys were; and when the addresses were set back to
+// be confirmed (ConfirmAddressesAgain), as the backup's verified ones then
+// come back. Nil for what comes back as ever.
 type RestoreInvalidated struct {
 	Passwords *time.Time `json:"passwords,omitempty"`
 	Keys      *time.Time `json:"keys,omitempty"`
+	Addresses *time.Time `json:"addresses,omitempty"`
 }
 
 // keysSince is the temporary table of the hashes of the API keys live as
@@ -60,7 +64,13 @@ func (r *restorer) latches(ctx context.Context) error {
 			return err
 		}
 	}
-	if out.Passwords != nil || out.Keys != nil {
+	// a restricted restore brings accounts without an address
+	if r.scopes[ScopeUsers] && !r.sel.Restricted {
+		if out.Addresses, err = r.olderThan(ctx, AddressesInvalidatedKey); err != nil {
+			return err
+		}
+	}
+	if out.Passwords != nil || out.Keys != nil || out.Addresses != nil {
 		r.rep.Invalidated = &out
 	}
 	return nil
@@ -150,6 +160,12 @@ func (r *restorer) withhold(ctx context.Context) error {
 		return nil
 	}
 	now := r.s.nowText()
+	// before the mail steps, which judge by the addresses as they then are
+	if r.rep.Invalidated.Addresses != nil && slices.Contains(r.order, "users") {
+		if _, err := r.s.unconfirmAddresses(ctx, r.tx, r.fromBackup("users")); err != nil {
+			return fmt.Errorf("store: restore: the backup's addresses: %w", err)
+		}
+	}
 	if r.passwordsLatched() && slices.Contains(r.order, "users") {
 		if err := r.withholdPasswords(ctx); err != nil {
 			return err
@@ -197,7 +213,7 @@ func (r *restorer) withholdPasswords(ctx context.Context) error {
 // before that step from then on. A time this store holds stays as it is,
 // and one of the backup's that does not read is none.
 func (r *restorer) adoptLatches(ctx context.Context) error {
-	for _, key := range []string{AuthInvalidatedKey, KeysInvalidatedKey} {
+	for _, key := range []string{AuthInvalidatedKey, KeysInvalidatedKey, AddressesInvalidatedKey} {
 		n, err := r.count(ctx, `SELECT count(*) FROM main.settings WHERE key = ? AND deleted_at IS NULL`, key)
 		if err != nil {
 			return err

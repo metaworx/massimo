@@ -643,6 +643,9 @@ func (c *backupCLI) printInvalidated(inv *store.RestoreInvalidated) {
 	if inv.Keys != nil {
 		fmt.Fprintf(c.out, "API keys from this backup are not restored: they were removed for everybody on %s\n", day(*inv.Keys))
 	}
+	if inv.Addresses != nil {
+		fmt.Fprintf(c.out, "e-mail addresses from this backup come back to be confirmed: everybody was asked to confirm again on %s\n", day(*inv.Addresses))
+	}
 }
 
 // printRestore prints a plan or a restore's outcome.

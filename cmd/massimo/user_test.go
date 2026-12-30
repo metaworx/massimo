@@ -892,6 +892,24 @@ func TestUserListShowsEmail(t *testing.T) {
 		got["carl"] != "carl@example.org (removed, mails until "+now.Add(7*24*time.Hour).Local().Format("2006-01-02 15:04")+")" {
 		t.Errorf("the column: %v", got)
 	}
+
+	// set back to be confirmed again: the address that waits and is mailed
+	// is printed once
+	if _, err := st.SetEmail(ctx, anna.ID, "anna@example.org", now, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ConfirmAddressesAgain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = runUserWith(t, "", "list"); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n")[1:] {
+		if column := strings.TrimSpace(l[at:]); strings.Fields(l)[0] == "anna" &&
+			(!strings.HasPrefix(column, "anna@example.org (not confirmed, security mails until ") || strings.Count(column, "@") != 1) {
+			t.Errorf("set back: %q", column)
+		}
+	}
 }
 
 // massimo user totp <name> off takes a user's second factor away and ends

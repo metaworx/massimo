@@ -86,6 +86,7 @@ function Invalidated({ report }: { report?: ServerRestoreReport }) {
     <>
       {inv.passwords && <Notice cls="sb-restore-no-old-passwords" role="note" text={t("serverbackup.restore.oldPasswords", { day: fmtDate(inv.passwords) })} />}
       {inv.keys && <Notice cls="sb-restore-no-old-keys" role="note" text={t("serverbackup.restore.oldKeys", { day: fmtDate(inv.keys) })} />}
+      {inv.addresses && <Notice cls="sb-restore-old-addresses" role="note" text={t("serverbackup.restore.oldAddresses", { day: fmtDate(inv.addresses) })} />}
     </>
   );
 }

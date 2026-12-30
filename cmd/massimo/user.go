@@ -81,12 +81,15 @@ func userUsage() {
                      and print a one-time code for each enabled owner
   end-keys -all [-yes]
                      both, and end every API key but the settings file's (MASSIMO_API_TOKEN)
+  confirm-addresses -all [-yes]
+                     every user's verified e-mail address is to be confirmed again
   added -since <time>
                      list the users, API keys, linked accounts, second factors and changes of
                      who gets in since an RFC 3339 time (2026-01-02T15:04:05Z) or a date
                      (2026-01-02, from local midnight); it changes nothing
 
-The three commands say what stops working and how the users get back in, and ask once.
+The four commands say what stops working, the first three how the users get back in,
+and ask once.
 
 The roles are owner, manager, operator, guest, viewer, integration and the
 ones created through the API (viewer when -role is absent); -expires takes
@@ -132,6 +135,8 @@ func runUser(args []string) error {
 		return u.revoke(args[1:])
 	case "end-sessions", "remove-passwords", "end-keys":
 		return u.invalidate(args[0], args[1:])
+	case "confirm-addresses":
+		return u.confirmAddresses(args[1:])
 	case "added":
 		return u.added(args[1:])
 	case "help", "-h", "--help":
@@ -534,8 +539,13 @@ func (u *userCmd) list(args []string) error {
 
 // emailColumn is user list's E-MAIL column: the verified address, or the one
 // removed that is mailed security notices still, with until when, then the
-// one that waits with "(not confirmed)", "-" for none.
+// one that waits with "(not confirmed)", "-" for none. One address that is
+// both, set back to be confirmed again, is printed once.
 func emailColumn(e store.UserEmail, now time.Time) string {
+	// set back to be confirmed again: one address, that waits and is mailed
+	if e.WaitsAsBefore(now) {
+		return terminalText(e.Pending) + " (not confirmed, security mails until " + e.OldUntil.Local().Format("2006-01-02 15:04") + ")"
+	}
 	var out []string
 	if v := e.Verified(); v != "" {
 		out = append(out, terminalText(v))

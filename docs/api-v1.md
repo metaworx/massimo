@@ -520,8 +520,9 @@ A user's own user and the routes of `/api/v1/users/{name}` with the user's
 own name are open to it for its display name and its password.
 The own account's routes are also under `/api/v1/me/profile`,
 needing no capability ("Your own profile").
-`GET /api/v1/auth/invalidation`, `POST /api/v1/auth/end-sessions`
-and `POST /api/v1/auth/remove-passwords` are the owner's alone,
+`GET /api/v1/auth/invalidation`, `POST /api/v1/auth/end-sessions`,
+`POST /api/v1/auth/remove-passwords`
+and `POST /api/v1/auth/confirm-addresses` are the owner's alone,
 like `POST /api/v1/maintenance/on` ("Invalidating for all from the page").
 The keys of the server's backups and their restore are the owner's alone,
 a user of the role `owner` and never a call through an integration:
@@ -1012,6 +1013,7 @@ the command line on the box asks nothing either.
 | `POST /api/v1/maintenance/on` | always, from a session alone | – |
 | `POST /api/v1/auth/end-sessions` | always, from a session alone | – |
 | `POST /api/v1/auth/remove-passwords` | always, from a session alone | – |
+| `POST /api/v1/auth/confirm-addresses` | always, from a session alone | – |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
 | `PUT /api/v1/mail` | always; where mail goes, silencing it and the reset ask the password itself | – |
 | `POST /api/v1/mail/dismiss` | the password itself | – |
@@ -1321,7 +1323,7 @@ each with the statuses it comes with and its `params`;
 | `maintenance_session` | 403 | – | a session the maintenance key opened asks for a session, a key or a token that would outlive the mode |
 | `maintenance_on_session_only` | 403 | – | `POST /api/v1/maintenance/on` with an API key, the settings file's among them |
 | `maintenance_not_here` | 403 | – | `POST /api/v1/maintenance/on` on the server an app carries on a phone |
-| `invalidation_session_only` | 403 | – | `POST /api/v1/auth/end-sessions` or `/remove-passwords` with an API key, the settings file's among them |
+| `invalidation_session_only` | 403 | – | `POST /api/v1/auth/end-sessions`, `/remove-passwords` or `/confirm-addresses` with an API key, the settings file's among them |
 
 **The lookups** every request to a Cube, a room or a device passes:
 
@@ -2927,33 +2929,39 @@ and the audit's `maintenance.on`.
 ### Invalidating for all from the page: GET /api/v1/auth/invalidation, POST /api/v1/auth/end-sessions and /remove-passwords
 
 An owner's two buttons of "Invalidating for all" (docs/server.md;
-AP IncidentTools v1.3, Block 7).
+AP IncidentTools v1.3, Block 7), and the third, "Confirm addresses again"
+(Block 9).
 The command's steps spare nobody;
 these spare who calls them.
 There is no route for the keys' step.
-All three are routes of the owner's alone:
+All these are routes of the owner's alone:
 another role, a limited session and an integration are `403`,
 and so is a server without a signed-in user, such as an open one
 (`capability_owner_only`).
 
-`GET /api/v1/auth/invalidation?step=sessions` or `?step=passwords`
-answers what a step would end, and changes nothing:
+`GET /api/v1/auth/invalidation?step=sessions`, `?step=passwords`
+or `?step=addresses` answers what a step would end, and changes nothing:
 `{"step": "passwords", "sessions": 4, "subscriptions": 1,
-"passwords": 3, "codes": 1, "ways": {"users": 3, "provider": 1,
-"code": 1, "box": 1}}`.
+"passwords": 3, "codes": 1, "addresses": 0, "waiting": 0,
+"ways": {"users": 3, "provider": 1, "code": 1, "box": 1}}`.
+At the addresses' step `addresses` counts the users whose verified address
+would be set back, the caller among them, and `waiting` those of them
+for whom another address waits already,
+whose verified one becomes the address before where no older one lasts;
+the other counts are 0.
 The caller's session, and at the passwords' step the caller's user,
 are left out of every count.
 `ways` says how the other enabled users get in again without a password,
 as the command says it before it asks.
 Another `step` is `400`.
 
-The two `POST` routes are for a session alone (an API key,
+The `POST` routes are for a session alone (an API key,
 the settings file's among them, is `403` `invalidation_session_only`),
 with the password entered on it in the last 5 minutes
 or a proof of it in `X-Massimo-Password-Proof` ("The password asked again";
 else `403` `password_needed`).
 One entry of the password runs one step.
-A session the maintenance key opened may call both.
+A session the maintenance key opened may call them.
 
 `end-sessions` takes no body, or `{}`.
 It ends every session of every user but the caller's,
@@ -2978,7 +2986,7 @@ and a mail tells the change where the server sends such mails.
 Nobody else is mailed by the step.
 
 Both answer `200`
-`{"sessions": 4, "passwords": 3, "codes": 1,
+`{"sessions": 4, "passwords": 3, "codes": 1, "addresses": 0,
 "owners": [{"name": "olga", "code": "…", "expires_at": "…"}]}`,
 with `Cache-Control: no-store`.
 `owners` holds a one-time code for each other enabled owner,
@@ -2989,6 +2997,16 @@ The audit has a row `auth.end_sessions` or `auth.remove_passwords` with the call
 the address and the counts,
 and the log the warning `invalidated` with who and from where,
 as the command's runs write it with `"via": "cli"`.
+
+`confirm-addresses` takes no body, or `{}`, and spares nobody:
+every user's verified address, the caller's too,
+becomes one that waits to be confirmed and, for 7 days,
+the address before, unless an older one still lasts
+(docs/server.md, "Confirm the addresses again").
+It answers the same object with `addresses` alone counting,
+and `owners` empty; no mail is sent.
+The audit has a row `auth.confirm_addresses` with the count and no address,
+and the log the warning `invalidated` with the step `addresses`.
 
 ### POST /api/v1/maintenance/enter and /api/v1/maintenance/off
 
@@ -4290,6 +4308,8 @@ an address that waits receives the mail with its link and nothing else.
   and a confirmed one removed receives the security notices for 7 days more.
   An earlier address, removed or replaced, is shown as `email_kept`
   with `email_kept_until` for as long as it receives them.
+  One set back to be confirmed again ("Confirm the addresses again")
+  is both `email_pending` and `email_kept`.
   The removal is remembered: no provider fills an address in again
   until the user, or whoever may set it, sets one.
 - **The mail.**
@@ -4309,7 +4329,10 @@ an address that waits receives the mail with its link and nothing else.
   3 an hour and 6 a day for one account (`429 email_verify_limit`,
   with `Retry-After` until the account has room again).
   An unconfirmed address gets at most 4 mails in 24 hours,
-  over all accounts and kinds together;
+  over all accounts and kinds together,
+  but for the security notices an account sends an address set back to be confirmed,
+  which do not count for that account
+  (docs/server.md, "Confirm the addresses again");
   an account that mailed it none within them is admitted once beyond the 4,
   up to 8 for the address.
   Any confirmation of the address, by a link or a provider,
@@ -13338,13 +13361,18 @@ the plan's and the answer's `report` hold `invalidated`,
 with the time of each step whose credentials stay out:
 
 ```json
-{"passwords": "2026-12-26T10:00:00Z", "keys": "2026-12-26T10:00:00Z"}
+{"passwords": "2026-12-26T10:00:00Z", "keys": "2026-12-26T10:00:00Z",
+ "addresses": "2026-12-26T10:00:00Z"}
 ```
+
+`addresses` is there where every user was asked to confirm their address again
+since: the backup's verified addresses come back to be confirmed
+(of `users` alone, and of no restricted restore).
 
 A password set on this server since the step stays
 (docs/store.md, "A backup older than an invalidation").
 Each member is absent where the backup's come back as ever,
-and `invalidated` where both do.
+and `invalidated` where all do.
 
 #### A backup from before the box's key
 

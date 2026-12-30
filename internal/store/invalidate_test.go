@@ -475,7 +475,7 @@ func TestAddedSince(t *testing.T) {
 	if want := append([]string{"role.add"}, more...); !slices.Equal(actions, want) {
 		t.Errorf("audit: %+v", audit)
 	}
-	for _, a := range []string{"mail.update", "mail.dismiss", "mail_link.redeem", "password_reset.redeem"} {
+	for _, a := range []string{"mail.update", "mail.dismiss", "mail_link.redeem", "password_reset.redeem", "auth.confirm_addresses"} {
 		if !slices.Contains(actions, a) {
 			t.Errorf("%s is not listed", a)
 		}

@@ -6000,6 +6000,13 @@ twice, held to the rule as every new password is;
 and the server for the current password.
 An owner who has no password is asked through the sign-in provider instead,
 as for every such action.
+**Confirm addresses again…** (Block 9) reads how many verified addresses
+it would set back (`?step=addresses`),
+says in the question what the address still receives
+and what stops working until each user has confirmed,
+and the server asks for the password.
+It spares nobody, the owner's own address included.
+The row's line says how many addresses are to be confirmed.
 The other owners' one-time codes then stand under the row,
 each with its copy and its end,
 until **I have kept them** or a sign-out;

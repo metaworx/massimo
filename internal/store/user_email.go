@@ -49,7 +49,8 @@ type UserEmail struct {
 	Old      string
 	OldUntil time.Time
 	// Removed says that the address was removed and none was set since: no
-	// sign-in provider fills one in (ProviderEmail).
+	// sign-in provider fills one in (ProviderEmail). With an address that
+	// waits it says that no provider verifies that one either (unconfirm).
 	Removed bool
 	// ChangedAt is when the account's address last changed, its first
 	// verification and its removal included; zero where it never did.
@@ -112,6 +113,14 @@ func (e UserEmail) OldAt(now time.Time) string {
 		return ""
 	}
 	return e.Old
+}
+
+// WaitsAsBefore reports whether the address that waits is the address before
+// too, and none is verified: one that was set back to be confirmed again
+// (unconfirm). Its replacement and removal tell it, as those of a confirmed
+// one do.
+func (e UserEmail) WaitsAsBefore(now time.Time) bool {
+	return e.Verified() == "" && e.Pending != "" && strings.EqualFold(e.Pending, e.OldAt(now))
 }
 
 // InEffect is the account's address at now, the one a reset goes to: the
@@ -368,6 +377,7 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 	}
 	e.expireOld(now)
 	verified := e.Verified()
+	setBack := e.WaitsAsBefore(now)
 	if drop != "" {
 		if !strings.EqualFold(e.Pending, drop) {
 			return UserEmail{}, ErrEmailChanged
@@ -382,8 +392,11 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 		e.Email, e.VerifiedAt, e.Identity = "", time.Time{}, 0
 	}
 	// A removal that leaves no address is remembered, and any address set
-	// again forgets it. Nothing to remove marks nothing.
+	// again forgets it. Nothing to remove marks nothing. The address that
+	// waits set again changes nothing of it: beside one it says that the
+	// link alone confirms it (unconfirm).
 	switch {
+	case again:
 	case address != "":
 		e.Removed = false
 	case e.Email != "" || e.Pending != "":
@@ -399,6 +412,10 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 			}
 			e.Email, e.VerifiedAt, e.Identity = "", time.Time{}, 0
 			if err := s.dropMailLinks(ctx, tx, userID); err != nil {
+				return failed(err)
+			}
+		} else if setBack {
+			if err := s.moved(ctx, tx, userID, &e, now); err != nil {
 				return failed(err)
 			}
 		}
@@ -447,7 +464,7 @@ func (s *Store) takeEffect(ctx context.Context, tx *sql.Tx, userID int64, e User
 	if was := e.Verified(); was != "" && !strings.EqualFold(was, address) {
 		e.keepOld(was, now)
 	}
-	e.Email, e.VerifiedAt, e.Pending, e.Identity = address, now, "", identity
+	e.Email, e.VerifiedAt, e.Pending, e.Identity, e.Removed = address, now, "", identity, false
 	if err := s.moved(ctx, tx, userID, &e, now); err != nil {
 		return err
 	}
@@ -496,7 +513,8 @@ func (s *Store) VerifyEmail(ctx context.Context, tx *sql.Tx, l MailLink, now tim
 // that is empty, and verifies the same address where that waits or is in
 // effect unverified. It never replaces an address the user set, verified
 // or waiting, fills and verifies nothing for a user whose address was
-// removed and not set again, and writes nothing for an integration's user. It reports
+// removed and not set again, verifies none that waits for its link alone
+// (unconfirm), and writes nothing for an integration's user. It reports
 // whether the address took effect.
 func (s *Store) ProviderEmail(ctx context.Context, userID, identity int64, address string, now time.Time) (bool, error) {
 	if err := s.writable(); err != nil {
@@ -533,7 +551,7 @@ func (s *Store) ProviderEmail(ctx context.Context, userID, identity int64, addre
 	case e.Pending != "":
 		// the one that waits, and no other; but not a provider's address its
 		// user set again, which waits for the link alone
-		takes = strings.EqualFold(e.Pending, address) && !(e.Identity != 0 && strings.EqualFold(e.Pending, e.Email))
+		takes = strings.EqualFold(e.Pending, address) && !(e.Identity != 0 && strings.EqualFold(e.Pending, e.Email)) && !e.Removed
 	case e.Removed:
 		takes = false // removed: only an address set again counts
 	case e.Email == "":

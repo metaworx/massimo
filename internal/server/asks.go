@@ -513,6 +513,7 @@ var askRoutes = []askRoute{
 	{"POST /api/v1/maintenance/on", "always, from a session alone", "–"},
 	{"POST /api/v1/auth/end-sessions", "always, from a session alone", "–"},
 	{"POST /api/v1/auth/remove-passwords", "always, from a session alone", "–"},
+	{"POST /api/v1/auth/confirm-addresses", "always, from a session alone", "–"},
 	{"PUT /api/v1/settings", "auth.key_idle_days changed; auth.password_login turned on", "every other key"},
 	{"PUT /api/v1/mail", "always; where mail goes, silencing it and the reset ask the password itself", "–"},
 	{"POST /api/v1/mail/dismiss", "the password itself", "–"},

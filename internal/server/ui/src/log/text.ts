@@ -507,7 +507,7 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return t("log.sum.maintenanceOffBy", { by: s.by || "–" });
     case "invalidated": {
       // on the command line, or by an owner's button, whose line is "by" its user as every user's line
-      const text = t("log.sum.invalidated." + s.step, { sessions: num(s.sessions), passwords: num(s.passwords), keys: num(s.keys) });
+      const text = t("log.sum.invalidated." + s.step, { sessions: num(s.sessions), passwords: num(s.passwords), keys: num(s.keys), addresses: num(s.addresses) });
       return s.via === "cli" ? t("log.viaCli", { text }) : text;
     }
     case "second_factor_reset":

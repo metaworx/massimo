@@ -175,24 +175,27 @@ def stub_step(page, path, password_of, answer, sent):
     safe_route(page, "**/api/v1/auth/" + path, handle)
 
 
-def test_the_owners_two_steps_for_all_users(new_context, case, watch, guard, after_pages):
+def test_the_owners_steps_for_all_users(new_context, case, watch, guard, after_pages):
     """For all users on Maintenance: nothing read until a button is pressed;
     each row asks with the server's counts, then for the password; the
     passwords' row takes the owner's new password first, registered and not
     sent, and shows the other owners' codes once, with a copy each, until they
-    are kept."""
+    are kept. The addresses' row asks with the count and says how many are to
+    be confirmed again."""
     name, password = f"ui-test-forall-{case.width}-{case.lang}", "copper-lane-orchard-7"
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": "owner", "password": password})
     after_pages(lambda: remove_user(name))
     page = signed_out(new_context, guard, watch)
     sign_in(page, name, password)
-    reads, sessions, passwords = [], [], []
+    reads, sessions, passwords, addresses = [], [], [], []
     page.on("request", lambda r: reads.append(r.url) if "/api/v1/auth/invalidation" in r.url else None)
     stub_step(page, "end-sessions", name, {"sessions": 3, "passwords": 0, "codes": 0, "owners": []}, sessions)
     stub_step(page, "remove-passwords", name, {"sessions": 0, "passwords": 4, "codes": 0, "owners": [
         {"name": "other-owner", "code": "abcde-fghjk", "expires_at": "2030-01-02T12:00:00Z"}]}, passwords)
-    watch.expected += [("/api/v1/auth/end-sessions", 403), ("/api/v1/auth/remove-passwords", 403)]  # the asks
+    stub_step(page, "confirm-addresses", name, {"sessions": 0, "passwords": 0, "codes": 0, "addresses": 2, "owners": []}, addresses)
+    watch.expected += [("/api/v1/auth/end-sessions", 403), ("/api/v1/auth/remove-passwords", 403),  # the asks
+                       ("/api/v1/auth/confirm-addresses", 403)]
     show_view(page, "maint")
     button = page.locator("#end-sessions")
     button.wait_for()
@@ -236,6 +239,17 @@ def test_the_owners_two_steps_for_all_users(new_context, case, watch, guard, aft
     assert "abcde-fghjk" not in page.evaluate("JSON.stringify([localStorage, sessionStorage])"), "the code is kept in no storage"
     page.locator(".owners-codes-kept").click()
     assert page.locator(".owners-codes").count() == 0, "gone once kept"
+
+    page.locator("#confirm-addresses").click()
+    box.wait_for()
+    plan = api_call("GET", "api/v1/auth/invalidation?step=addresses")
+    ask = page.evaluate("([a, w]) => t('forAll.addressesAsk', { addresses: a, waiting: w })", [plan["addresses"], plan["waiting"]])
+    assert ask in box.inner_text() and not addresses, "it asks with the counts before it sends"
+    page.locator(".confirm-yes").click()
+    answer_ask(page, name, password)
+    said = page.evaluate("t('forAll.addressesDone', { addresses: 2 })")
+    assert wait_until(page, f"document.getElementById('confirm-addresses-msg').textContent.includes({said!r})", 10), "the row says how many"
+    assert [proof for proof, _ in addresses] == [False, True], addresses
 
 
 def test_the_sign_in_card_comes_back(new_context, case, watch, guard):

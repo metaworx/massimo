@@ -281,6 +281,7 @@ var modeTable = []struct {
 		"GET /api/v1/auth/invalidation",
 		"POST /api/v1/auth/end-sessions",
 		"POST /api/v1/auth/remove-passwords",
+		"POST /api/v1/auth/confirm-addresses",
 		"POST /api/v1/maintenance/on",
 		"GET /api/v1/providers",
 		"POST /api/v1/providers",

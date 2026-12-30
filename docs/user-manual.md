@@ -692,6 +692,12 @@ in the card **Maintenance**, **For all users**:
   The page then shows a one-time code for each other owner, **once**:
   copy each and give it to that owner.
   Everybody else asks an owner or a manager for a one-time code.
+- **Confirm addresses again…**:
+  everybody's e-mail address, yours too, must be confirmed again
+  ("Your e-mail address").
+  Until a user has done so, no password reset and no mail to them as a manager
+  is sent; the security mails still go to the address for seven days.
+  Nothing is signed out.
 
 The page first says how much it would end, and asks for your password;
 an owner who has no password is asked through the sign-in provider instead,
@@ -699,9 +705,9 @@ as for every such action.
 If the answer of **Remove all passwords…** is lost,
 the other owners' codes are lost with it:
 give them new ones under **System settings** → **Users**.
-Neither can be taken back.
+None of them can be taken back.
 API keys stay.
-Where the server sends mail, everybody with a confirmed address,
+After the first two, where the server sends mail, everybody with a confirmed address,
 you too, then gets one mail that says what was ended and when,
 and how to get back in.
 
@@ -1247,6 +1253,12 @@ counted over every account that gave it;
 where none arrives, check the address and the spam folder,
 then try again the next day or ask an administrator.
 
+- After an incident an owner may ask everybody to confirm their address again.
+  Yours then shows as **not confirmed**.
+  It still gets the account's security mails for seven days, and no other mail,
+  until you press **Send again** and open the link, signed in,
+  or sign in through a provider that names the address.
+  After all passwords were removed you first get in with a one-time code.
 - A change takes the password again.
   The old address stays in use until the new one is confirmed,
   and then gets the account's security mails for seven days more.

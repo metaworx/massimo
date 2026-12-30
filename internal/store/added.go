@@ -51,6 +51,9 @@ var AuditedActions = []string{
 	"apartment.update", "apartment.room_add", "apartment.stay_add", "apartment.stay_update",
 	// where account mail goes, and what a mailed link did to an account
 	"mail.update", "mail.dismiss", "mail_link.redeem", "password_reset.redeem",
+	// every user's address to be confirmed again: no notice reaches anybody
+	// until then
+	"auth.confirm_addresses",
 }
 
 // AddedSince lists what was added or changed at or after since: users, API
