@@ -18,7 +18,10 @@ its placeholder, the channel's own suite in its apt sources (the rolling
 key's file in Signed-By for devel and nightly), its block between
 BEGIN FDROID and END FDROID, the link to the page /fdroid/, kept with
 --fdroid, where the site has that page, and else left out, then the list of
-documents; and
+documents. A link of it to main on GitHub, or with {{REF}} in place of the
+branch, goes to the channel's own page or commit, and a link of any page to
+an anchor of the site's root goes to that anchor on the channel's landing
+page. And
 docs/images/ and docs/screenshots/ are copied as they are. A link to any
 other file of the repository goes to GitHub at that commit; one to a file
 the commit does not have fails. --strict fails where a document under
@@ -184,6 +187,33 @@ def home_of(tree, suites, channel='', fdroid=False):
     return home
 
 
+def anchors_to_home(page, ids, home_link):
+    """page with its links to an anchor of the site's root on the channel's
+    own landing page (home_link, '' on that page), where it has the id."""
+    def into(m):
+        return 'href="%s#%s"' % (home_link, m.group(1)) if m.group(1) in ids else m.group(0)
+
+    return re.sub(r'href="https://massimo\.metaworx\.ch/#([^"]*)"', into, page)
+
+
+def into_channel(page, repo, commit, pages):
+    """The landing page's links to main on GitHub, and those written with
+    {{REF}}, go to the channel: a listed document to its page, anything else
+    to the channel's commit."""
+    base = 'https://github.com/' + repo
+
+    def into(m):
+        kind, path, anchor = m.group(1), m.group(2), m.group(3) or ''
+        if kind == 'blob' and path in pages:
+            return 'href="%s.html%s"' % (path[:-3], anchor)
+        return 'href="%s/%s/%s/%s%s"' % (base, kind, commit, path, anchor)
+
+    page = re.sub(r'href="%s/(blob|tree|raw)/(?:main|HEAD|\{\{REF\}\})/([^"#]*)(#[^"]*)?"' % re.escape(base),
+                  into, page)
+    return re.sub(r'href="%s/?(#[^"]*)"' % re.escape(base),
+                  lambda m: 'href="%s/blob/%s/README.md%s"' % (base, commit, m.group(1)), page)
+
+
 def fill(template, values):
     for key, value in values.items():
         template = template.replace('{{%s}}' % key, value)
@@ -236,6 +266,9 @@ def docs(a):
     home = home_of(a.tree, a.suites, a.channel, a.fdroid)
     # The header's link to the documents: the list, on the landing page.
     anchor = '' if home is None else '#documentation'
+    ids = set()
+    if home is not None:
+        ids = set(IDS.findall(home['main'])) | {'documentation'}
     ahead = ''
     if a.channel == 'main':
         ahead = ' What is merged into main and not yet released, so ahead of every channel.'
@@ -252,6 +285,8 @@ def docs(a):
             'SOURCE_NAME': html.escape(source_md),
             'AHEAD': ahead,
         }
+        if source_md.endswith('.md') and source_md != LIST:
+            body = anchors_to_home(body, ids, '../' * depth + 'index.html')
         page = fill(template, values).replace('{{FOOTER}}', footer).replace('{{BODY}}', body)
         target = os.path.join(base, rel_html)
         os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -286,8 +321,10 @@ def docs(a):
         body = re.sub(r'<(/?)h([2-5])\b', lambda m: '<%sh%d' % (m.group(1), int(m.group(2)) + 1), body)
         body = (home['header'].strip() + '\n' + home['main'].strip() + '\n'
                 + '<h2 id="documentation">Documentation</h2>\n' + body)
+        body = into_channel(body, a.repo, a.commit, pages)
+        footer = into_channel(home['footer'].strip(), a.repo, a.commit, pages)
         write('index.html', 'packaging/site/index.html', 'The channel %s' % a.channel, body,
-              footer='<footer>\n' + home['footer'].strip() + '\n</footer>\n')
+              footer='<footer>\n' + footer + '\n</footer>\n')
 
     for d in ('docs/images', 'docs/screenshots'):
         if os.path.isdir(os.path.join(a.tree, d)):

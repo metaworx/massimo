@@ -1034,9 +1034,9 @@ if [ -d "$site/fdroid/repo" ]; then
 fi
 # The home's block between BEGIN FDROID and END FDROID is the link.
 if [ "$fdroid_page" = 1 ]; then
-	sed "s/{{SUITES}}/$suites/g" "$root/packaging/site/index.html" >"$site/index.html"
+	sed -e "s/{{SUITES}}/$suites/g" -e 's/{{REF}}/main/g' "$root/packaging/site/index.html" >"$site/index.html"
 else
-	sed -e '/<!-- BEGIN FDROID/,/<!-- END FDROID/d' -e "s/{{SUITES}}/$suites/g" "$root/packaging/site/index.html" >"$site/index.html"
+	sed -e '/<!-- BEGIN FDROID/,/<!-- END FDROID/d' -e "s/{{SUITES}}/$suites/g" -e 's/{{REF}}/main/g' "$root/packaging/site/index.html" >"$site/index.html"
 fi
 
 # 3. The docs of every channel: its commit's tree, as git archive has it.

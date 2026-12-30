@@ -8,8 +8,8 @@
 <!-- The project's site (packaging/README.md, "The site"): the home of a
      build. packaging/site/site.py puts the inside of its header, main and
      footer on that build's channel's landing page, /docs/<channel>/, the
-     apt suites in place of the placeholder below and its list of documents
-     after it; the most stable channel's is the site's root. Links are
+     apt suites in place of the placeholder below, the branch or commit in
+     place of {{REF}}, and its list of documents after it; the most stable channel's is the site's root. Links are
      absolute, so that they hold wherever a part of the page is shown, but
      those to a document's page (docs/....html), which are relative, so that
      each channel's home links its own. -->
@@ -187,7 +187,7 @@ MASSIMO_API_TOKEN=choose-a-long-random-string
 
 </main>
 <footer>
-<p><a href="https://massimo.metaworx.ch/privacy.html">Privacy policy</a> · <a href="https://github.com/metaworx/massimo">Source on GitHub</a> · <a href="https://github.com/metaworx/massimo/issues">Questions and bugs</a> · Free software under the <a href="https://github.com/metaworx/massimo/blob/main/LICENSE">AGPL-3.0-or-later</a></p>
+<p><a href="https://massimo.metaworx.ch/privacy.html">Privacy policy</a> · <a href="https://github.com/metaworx/massimo">Source on GitHub</a> · <a href="https://github.com/metaworx/massimo/issues">Questions and bugs</a> · Free software under the <a href="https://github.com/metaworx/massimo/blob/{{REF}}/LICENSE">AGPL-3.0-or-later</a></p>
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_trademark.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 <p>&quot;MAX!&quot; and &quot;eQ-3&quot; are trademarks of eQ-3 AG.
 This project is not affiliated with or endorsed by eQ-3.</p>
