@@ -1250,7 +1250,8 @@ paths:
         users, a key of a user it made and every other key are refused. A
         new unit, available with no values, or the change of the one the
         integration has under this key, which keeps its availability and
-        the values that still fit.
+        the values that still fit. A put that changed something is a line of
+        the unit's log.
       parameters: [{name: id, in: path, required: true, description: "The source's own key of the unit", schema: {type: string, maxLength: 128, pattern: "^[a-z0-9_.:-]+$"}}]
       requestBody:
         required: true
@@ -1277,8 +1278,10 @@ paths:
       description: |
         The source integration's own key alone, as for the put. The unit is
         in no read any more and its place among the integration's 32 is
-        free. The server keeps its description, its state emptied, for as
-        long as a command or log row names it.
+        free. It is a line of the unit's log, and the unit's waiting commands
+        end (unit_deleted). The server keeps its description, its state
+        emptied, while a command or an open alert names it, and otherwise at
+        most 32 deleted units of an integration, for their log lines.
       parameters: [{name: id, in: path, required: true, description: "The source's own key of the unit", schema: {type: string, maxLength: 128}}]
       responses:
         "200":
@@ -1297,8 +1300,12 @@ paths:
       summary: Set a writable field of a heating unit
       x-capability: units.control
       description: |
-        A command to the unit's source (docs/api-v1.md, "Units"): answered
-        202, and ended by the source's confirmation or after 60 s.
+        A command to the unit's source (docs/api-v1.md, "Commands to a
+        unit"): answered 202, and ended by the source's confirmation or
+        after 60 s. The value is checked against the field's description
+        (type, options, minimum, maximum, step); a refusal does not repeat
+        it. The caller needs to see the unit, and a scoped principal reaches
+        no unit.
       parameters:
         - {name: id, in: path, required: true, description: "The unit's id", schema: {type: string}}
         - {name: Idempotency-Key, in: header, description: "A retry with the same key answers the first 202 again and sends nothing", schema: {type: string, maxLength: 128}}
@@ -1319,10 +1326,10 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/UnitAccepted"}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400": {description: "A value the field's description does not allow (unit_value_invalid, with key and reason), or a body that is not as above"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: "No unit of that id that the caller sees (unit_unknown)"}
         "409": {description: "The unit is not available (unit_unavailable), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
@@ -1333,7 +1340,9 @@ paths:
       summary: Run an action of a heating unit
       x-capability: units.control
       description: |
-        As a set, for an action with all its parameters.
+        As a set, for an action with all its parameters: every described
+        parameter is required, an unknown one is refused, and each is checked
+        as a value is. An action without parameters takes {} or no body.
       parameters:
         - {name: id, in: path, required: true, description: "The unit's id", schema: {type: string}}
         - {name: key, in: path, required: true, description: "The action's key", schema: {type: string}}
@@ -1353,10 +1362,10 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/UnitAccepted"}
-        "400": {$ref: "#/components/responses/BadRequest"}
+        "400": {description: "A parameter the description does not allow (unit_value_invalid, with key and reason) or the action does not have (unit_param_unknown), or a body that is not as above"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: "No unit of that id that the caller sees (unit_unknown)"}
         "409": {description: "The unit is not available (unit_unavailable), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
@@ -1367,8 +1376,11 @@ paths:
       summary: Confirm a unit's command
       x-capability: any
       description: |
-        The own key of the integration that provides the unit alone. The
-        first confirmation ends the command; a later one answers its state.
+        The own key of the integration that provides the unit alone
+        (unit_source_only for any other). The first confirmation ends the
+        command; a later one answers its state and changes nothing, and a
+        success after unit_timeout or unit_lost is written to the log once,
+        which settles the alert.
       parameters:
         - {name: id, in: path, required: true, description: "The unit's id", schema: {type: string}}
         - {name: cmd, in: path, required: true, description: "The command's id", schema: {type: string}}
@@ -1392,7 +1404,7 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
+        "404": {description: "No such unit of the source (unit_unknown) or command of that unit (command_unknown)"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
@@ -1542,8 +1554,9 @@ paths:
       description: |
         The source integration's own key alone, as for the description.
         The changed values only; a value its field does not allow, or of no
-        field, refuses the whole patch. It writes no audit row, no command
-        row and no log line.
+        field, refuses the whole patch. It writes no audit row and no
+        command row, and a line of the unit's log only where the operating
+        mode changed.
       parameters: [{$ref: "#/components/parameters/unitSourceKey"}]
       requestBody:
         required: true
@@ -7579,13 +7592,15 @@ paths:
         no other alert, no cube_serial.
         Every Cube's and the server's warnings and errors that no later
         event has settled: a disconnect by the next connect, a command by
-        the same command acknowledged, a failed backup by the next one;
+        the same command acknowledged, a heating unit's command without a
+        confirmation (unit_unanswered, shown to who sees the unit) by a later
+        success of the same unit and item, a failed backup by the next one;
         a hold and a lockout once they end, and a settings run
         (config_run) as it is written, so that it is never among them; a
         kind without a counterpart or an end by a person's settle (POST
         /api/v1/log/alerts/{id}/settle), for everyone, and such an alert
-        carries settle; so do a command, an unconfirmed write and a
-        wall_reset, settled by their counterpart or a person's settle,
+        carries settle; so do a command, a unit_unanswered, an unconfirmed
+        write and a wall_reset, settled by their counterpart or a person's settle,
         whichever comes first.
         A device's communication error and link error are
         alerts at warn while the device has them, at the state line that
@@ -7597,8 +7612,8 @@ paths:
         settle it, which a later sign-in of the name does not do. An open
         alert that a person settles stays in the log past log.keep_days,
         but a login_failed, a proxy_discarded, a proxy_delete_refused, a
-        proxy_reset_refused, a command and an unconfirmed, which leave it
-        by their age. A reset
+        proxy_reset_refused, a command, an unconfirmed and a
+        unit_unanswered, which leave it by their age. A reset
         of a user's second factor (second_factor_reset) goes as a failed
         sign-in does in the audit's lines, but only a holder of audit has it
         and settles it, not the user, not users or guests, and not the
@@ -7650,12 +7665,13 @@ paths:
         something else does (a device's flag among them); any other id is
         404 alert_unknown (D66-A).
         The open alert of that line among the signed-in user's alerts, of
-        a kind that no later event and no end settles, or a command, an
-        unconfirmed write or a wall_reset, whose counterpart may never
+        a kind that no later event and no end settles, or a command, a
+        unit_unanswered, an unconfirmed write or a wall_reset, whose counterpart may never
         come (settle in GET /api/v1/log/alerts), is settled for every
         user: the server writes a settled line at info, source system,
         into the log the alert is in, the Cube's or the server's, with who
-        settled it in by and the alert's line and kind in its summary. A
+        settled it in by and the alert's line and kind in its summary (for a
+        heating unit's alert a unit_settled line, with its unit and item). A
         failed sign-in (login_failed) is settled by a holder of users, any
         name's; by a holder of guests, one on the name of a guest it
         reaches; and by the user of that name, signed in and not through

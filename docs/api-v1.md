@@ -6462,6 +6462,29 @@ and another's is `404`.
 A scoped user sees its own commands of the rooms of its scope alone,
 in a short form ("The filtered routes", under "A scoped user").
 
+**A heating unit's command** (`unit.set`, `unit.action`;
+"Commands to a unit", under "Units") has a rule of its own:
+
+- its author reads it, also without `read`, holding `units.control` or `units.read`;
+- so does a holder of `audit` who sees the unit ("Who sees a unit"),
+  and, where the unit is unknown (its row is gone), a holder of `audit`;
+- a caller through an integration, the author and a holder of `audit` among them,
+  reads it only while it sees the unit, so never where the unit is unknown;
+  a refused command names no unit, and no such caller reads it;
+- a scoped user reads none.
+
+Every other caller gets `404` `command_unknown`.
+The command has no `cube` and no steps,
+its `target` is `unit:<uuid>`,
+and its `request` holds, beside the method, the path, the query and the hash,
+the `item` (`field:<key>` or `action:<key>`) and the `value` or `params`.
+It is `sent` with its `202` and ends `acknowledged`, `failed` or `dropped`,
+keeping `status` `202`, with its `result`:
+`{"ok": true}`, or `{"ok": false, "code": "unit_refused", "error": "…"}`
+("Commands to a unit").
+No `command` event is sent on any stream for it;
+the log's line of its end names it in `command`.
+
 **`Idempotency-Key`**:
 a write route takes the header with a key of the client's choice,
 at most 128 characters, kept per user for 24 hours.
@@ -6470,6 +6493,11 @@ status and body, with the header `Idempotent-Replayed: true`,
 and sends nothing to the Cube; the same key with another request (the method,
 the path, the query or the body differ) is `422`,
 and one whose request is still running `409`.
+An accepted command to a heating unit is the exception:
+a retry with its key answers its `202` again
+for as long as the key is kept,
+also while the command waits for the unit's source, and sends nothing;
+a run of another action under that key is `422`.
 A key whose request was running when the server stopped is `503`
 with the row's `{"error": "server restarted", "code": "server_restarted"}`,
 since it got no answer.
@@ -6573,23 +6601,32 @@ the same source key of another integration is another unit.
   It is an audit row (`unit.describe`), without the request's body,
   and of a refused one with the error's `code` alone as its `error`,
   never its message;
-  it writes no command and no line of the log.
+  it writes no command,
+  and a line of the unit's log where it changed something
+  ("The log's lines of a unit", below).
 - `PATCH /api/v1/units/{source_key}/state` takes
   `{"values": {"mode": "Standby"}, "available": true}`,
   the changed values only, either member left out where unchanged.
   A value of no field, or one its field's type or options do not allow,
   refuses the whole patch.
-  It writes no audit row, command or log line.
+  It writes no audit row and no command,
+  and a line of the log only where the operating mode changed.
   A unit that was marked unavailable stays so until a patch says `true`.
 
 - `DELETE /api/v1/units/{id}` removes the unit, so that a mistyped key
   does not count for ever; `404` `unit_unknown` for a key without one.
   The unit is in no answer any more, for anyone, and its place is free;
   the same key put again is a new unit, with a new id.
+  It is an audit row (`unit.delete`), no command row,
+  and a line of the unit's log;
+  the unit's waiting commands end ("Commands to a unit", below).
   The store keeps the deleted unit's description, its state emptied,
-  as long as a command or log row names it.
-  It is an audit row (`unit.delete`), no command row and no log line.
-  Command and log rows that named the unit stay, and go on naming it.
+  while a command or an open alert names it,
+  and otherwise at most 32 deleted units of an integration,
+  the newest, for their log lines.
+  Command rows that named the unit stay, and go on naming it;
+  so do log lines while the unit is kept,
+  after which they fall to holders of `audit`.
 
 The writes of a description and a state answer
 `{"id": "<uuid>", "source_key": "boiler", "available": true}`,
@@ -6601,6 +6638,7 @@ and then its state with every value and `"available": true`.
 Revoking or disabling marks the units unavailable,
 and they stay so until a state patch says `true`:
 neither the re-enable, nor a description, nor a patch of values alone does.
+They end the units' waiting commands as well.
 A unit put anew after a delete is a new unit,
 and is available as any new unit is.
 
@@ -6679,6 +6717,153 @@ as one that does not exist.
 The units of a removed integration are in no answer.
 A revoked or disabled integration's units stay, unavailable.
 
+#### Commands to a unit
+
+A caller with `units.control` sets a writable field of a unit it sees,
+or runs an action:
+
+- `POST /api/v1/units/{id}/set` with `{"field": "mode", "value": "Standby"}`;
+- `POST /api/v1/units/{id}/actions/{key}` with `{"params": {"temperature": 55}}`;
+  an action without parameters takes `{}` or no body.
+
+Both answer `202` with the command, `{"id": "<uuid>", "state": "sent"}`,
+and take an `Idempotency-Key` ("Commands and Idempotency-Key", above).
+The answer says that the command waits for the unit's source,
+not that anything was done.
+
+**What is checked**, against the unit's description:
+
+- the field is there and `writable`, or the action is there;
+- the value is of the field's type: a `bool`, a `number`,
+  a `text` of at most 256 bytes without control characters,
+  a `date` as `YYYY-MM-DD`, or one of an `enum`'s options;
+- a number is within `min` and `max`, both included,
+  and, where the field has a `step`, a whole number of steps from `min`,
+  or from 0 without one (within a millionth of a step);
+- every parameter of the action is given and no other,
+  each checked as a value is.
+
+The refusals, none of which repeats a value or a parameter sent:
+
+| Status | `code` | When |
+|--------|--------|------|
+| 400 | `unit_value_invalid` | a value or parameter the description does not allow; `key` names the field or parameter, `reason` is `type`, `option`, `min`, `max`, `step`, `control` or `missing` |
+| 400 | `unit_param_unknown` | a parameter the action does not have |
+| 400 | – | a body that is not the one above, an unknown member among them |
+| 404 | `unit_unknown` | no unit of that id, or one the caller does not see |
+| 409 | `unit_unavailable` | the unit is not available |
+| 409 | `unit_command_limit` | 8 commands of the unit wait already (`max`) |
+| 413 | `unit_body_too_large` | a body over 64 KiB |
+| 422 | `unit_no_control` | no such field, a field that is not writable, or no such action |
+
+A scoped user reaches neither route (`404`).
+Each request is an audit row (`unit.set`, `unit.action`)
+without its body and without the action's key,
+and of a refused one with the error's `code` alone.
+
+**The end.** A command waits 60 seconds for its source's confirmation,
+and ends once, with one line of the unit's log:
+
+| State | `result.code` | When |
+|-------|---------------|------|
+| `acknowledged` | – | the source confirmed it |
+| `failed` | `unit_refused` | the source refused it; `result.error` is its text |
+| `failed` | `unit_timeout` | the source was sent it and did not confirm it within 60 s |
+| `dropped` | `unit_lost` | it did not reach the source within 60 s |
+| `dropped` | `unit_deleted` | the unit was removed while it waited |
+| `dropped` | `integration_disabled` | the integration was disabled or revoked while it waited |
+| `dropped` | `server_restarted` | the server stopped while it waited; found at the next start |
+
+#### A command at the unit's source
+
+A source gets the commands to its units on the units' stream
+("GET /api/v1/units/events", below), with its own key,
+as `unit_command` events:
+
+```
+event: unit_command
+data: {"command":"<uuid>","unit":"<uuid>","source_key":"boiler","item":"field:mode","value":"Standby","expires_in":60}
+```
+
+| Member | |
+|--------|--|
+| `command` | the command's id, which the confirmation names |
+| `unit`, `source_key` | the unit, by its id and by the source's own key |
+| `item` | `field:<key>` of a set, `action:<key>` of a run |
+| `value` | of a set |
+| `params` | of an action, `{}` for none |
+| `expires_in` | the seconds left to confirm it |
+
+The event goes to the source's own key alone,
+on the newest stream that key has open,
+and needs no `units.read`.
+It has no id and is never replayed.
+A command written to a stream once is never sent again,
+also where the write failed or the stream was cut,
+so that nothing runs twice.
+One that no stream has been written yet,
+made while the source was not connected,
+goes to the next stream that connects, the oldest first,
+while its time lasts.
+
+**The confirmation** is `POST /api/v1/units/{id}/commands/{cmd}`
+with `{"ok": true}`, or `{"ok": false, "error": "…"}`
+(`error` optional, and only with `false`),
+and answers `200` `{"id": "<uuid>", "state": "…"}`, the state the command has.
+The own key of the integration that provides the unit alone sends it:
+every other caller, a call for one of its users among them,
+is `403` `unit_source_only`.
+A unit the key does not provide is `404` `unit_unknown`,
+and a command that is not that unit's `404` `command_unknown`.
+The server keeps the first 200 characters of `error`,
+control and format characters as spaces.
+The first confirmation ends the command.
+A later one changes nothing and answers its state;
+an `ok` that comes after a `unit_timeout` or `unit_lost`
+is written to the log once (`unit_late`) and settles the alert.
+
+A source acts on a command only within `expires_in`,
+and confirms it as soon as it knows the outcome, a refusal included.
+
+#### The log's lines of a unit
+
+What happens to a unit is in the log (`GET /api/v1/log`, a Cube's log
+and their streams) as lines of the server's own:
+
+| `kind` | `level` | When |
+|--------|---------|------|
+| `unit_acknowledged` | info | a command was confirmed |
+| `unit_refused` | info | the source refused a command |
+| `unit_unanswered` | warn | a command got no confirmation in time (`result` `timeout`) or did not reach the source (`lost`); the only alert of a unit |
+| `unit_late` | info | a success confirmed after that |
+| `unit_cancelled` | info | the server ended a command: `reason` is `unit_deleted`, `integration_disabled` or `restart` |
+| `unit_mode` | info | the value of the field with the role `mode` changed |
+| `unit_label`, `unit_label_remove` | info | an owner's label was set or removed |
+| `unit_describe` | info | the source put a new or changed description |
+| `unit_delete` | info | the source removed the unit |
+| `unit_change` | info | any other change of a unit; no request writes one today |
+| `unit_settled` | info | a person settled the unit's alert |
+
+The `summary` has the `unit` (its id) and its `name`,
+where the line is of one part `item` and `item_name`,
+and, as the line has them, `value` or `params`, `from` and `to`,
+`value_name`, `from_name` and `to_name` of an option,
+`result`, `error` and `reason`.
+The names are those of now, in the reader's language;
+a line of a unit that is no longer kept has the ones it was written with.
+A flapping mode writes at most 5 lines of one unit in 10 minutes;
+the next one written says in `left_out` how many changes it left out.
+
+**Who sees a unit's line** is decided by the unit, not by `audit`:
+whoever sees the unit ("Who sees a unit", above), a deleted one too,
+and reads the log (`read`).
+A line whose unit is unknown
+(a deleted unit no longer kept, one a restore took away,
+or one of a removed integration)
+is for a holder of `audit` who does not come through an integration.
+A scoped user, a guest of an apartment among them, never sees one,
+on a page, a stream or among the alerts.
+
 #### The owner's labels of a unit
 
 The owner's names stand in front of the source's
@@ -6733,7 +6918,9 @@ a label also holds no format character but the zero-width joiner.
 
 Each write is an audit row (`unit.label`, `unit.label_remove`)
 without the request's body, a refused one with the error's `code` alone;
-none is a command or a line of the log, and none takes an `Idempotency-Key`.
+one that changes a label is a line of the unit's log
+(`unit_label`, `unit_label_remove`, with `changes.label` and `lang`);
+none is a command, and none takes an `Idempotency-Key`.
 The row's `path` names an item without an option's value
 (`option:<field>:`, of a field's key that holds `:` its part before it),
 and holds `…` for a text that is no item's form.
@@ -6749,6 +6936,10 @@ or `?ticket=` of `POST /api/v1/units/events/ticket`
 which opens this stream and no other;
 `?lang=` names the language as on a Cube's stream.
 A scoped user reaches neither route (`404`), as no unit route.
+The own key of an integration opens the stream and takes a ticket
+also without `units.read`,
+and gets the commands to its units there as `unit_command`
+("A command at the unit's source", above).
 
 On connect, one `unit` event per unit the caller sees,
 then an event for each change:
@@ -6767,6 +6958,7 @@ data: {"id":"<uuid>"}
 | `unit` | the unit, as `GET /api/v1/units/{id}` answers it | on connect; its description or labels changed; the caller sees it from now on |
 | `unit_state` | the unit, likewise | its values or availability changed |
 | `unit_gone` | `{"id"}` | the source deleted it, or the caller sees it no more: the client takes it away |
+| `unit_command` | a command ("A command at the unit's source") | to the unit's source alone, without an `id` |
 
 A unit that becomes unavailable
 (its integration was disabled or revoked, or its source says so)
@@ -6809,7 +7001,8 @@ and a restore of a server backup, end every units stream,
 and its client gets `resync`.
 A comment line every 30 seconds keeps the stream alive,
 and at each the caller is asked again whether it is let in,
-for `units.read`, not `read`.
+for `units.read`, not `read`
+(a source's own key needs neither).
 A caller that has gained or lost `units.control` since the line before
 is sent the units it sees again there, as `unit`,
 so that their `control` marks are right;
@@ -10446,6 +10639,8 @@ combine it with `setpoints`, which reads the setpoint changes alone,
 or expect that walk.
 Events kept in memory (below) know a room's uid as the server held it then;
 one without it is on no room's page.
+The lines of a heating unit (`unit_…`) are on the pages of whoever sees the unit
+("The log's lines of a unit", under "Units"), with or without `audit`.
 The events only a user with `audit` sees,
 sign-ins, lockouts and a failed sign-in's settle,
 are on such a user's pages alone;
@@ -10666,6 +10861,7 @@ of the same Cube, or of the server for the server's own:
 | `maintenance`, the maintenance mode switched on from the page, or on at a start | the mode going off, or the next start's line |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
+| `unit_unanswered`, a command to a heating unit without a confirmation | a `unit_acknowledged` or `unit_late` of the same `unit` and `item`, or a person's settle |
 | `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |
 | `battery`, a device's battery level `low` | a `battery` of the same device whose `level` is `ok`: new batteries marked, or the server's rules (see the devices' `battery`) |
 | `cube_clock`, the Cube's clock more than 5 minutes off the server's at a greeting | the next `cube_clock`, at `info` with `state` `ok` once a greeting has the clock within 5 minutes |
@@ -10680,7 +10876,8 @@ and `structure`, is settled by a person's settle, for everyone:
 its alert carries `"settle": true`,
 and `POST /api/v1/log/alerts/{id}/settle` (below) writes the `settled` line
 that settles it.
-So are a `command`, an `unconfirmed`, a `wall_reset` and a `device_returned`,
+So are a `command`, a `unit_unanswered`, an `unconfirmed`, a `wall_reset`
+and a `device_returned`,
 beside their counterpart, whichever comes first,
 since a command may never be sent again,
 a write other than a room's setpoint is not sent again,
@@ -10729,7 +10926,7 @@ and a new line comes once the condition has ended and formed again.
 An open alert that a person settles stays in the log past `log.keep_days`,
 until somebody settles it, except
 `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
-`proxy_reset_refused`, `command` and `unconfirmed`:
+`proxy_reset_refused`, `command`, `unconfirmed` and `unit_unanswered`:
 whoever reaches the server or its proxy can cause any number of them,
 so that they leave the log by their age, settled or not.
 Within that time a failed sign-in stays open until someone who may settles it:
@@ -10855,7 +11052,8 @@ without a store, there are none.
 Settles the open alert of that line, for everyone (`read`),
 where nothing else would or its counterpart may never come:
 its kind is one that no later event and no end settles,
-or a `command`, an `unconfirmed`, a `wall_reset` or a `device_returned`
+or a `command`, a `unit_unanswered`, an `unconfirmed`, a `wall_reset`
+or a `device_returned`
 (the table above;
 `"settle": true` in `GET /api/v1/log/alerts`).
 No body; it answers `{"ok": true}`.
@@ -10871,6 +11069,9 @@ and in its `summary` the alert's `line` (its id) and `kind`:
 
 That line settles the alert in every user's alerts,
 the marks of none changed.
+A heating unit's alert is settled by a line of kind `unit_settled` instead,
+with the `unit` and `item` in its `summary`,
+which is read by who sees the unit, as the alert is.
 A failed sign-in is settled by who may (above),
 a user's own also where it is not among their alerts;
 its `settled` line is the audit's, as its own line is,
@@ -10915,6 +11116,8 @@ event: disconnected
 data: {"kind":"disconnected","error":"read tcp …: i/o timeout","time":"…"}
 ```
 
+A heating unit's lines of the log come on this stream too,
+to who sees the unit ("The log's lines of a unit", under "Units").
 Kinds: `connected`,
 `disconnected` (once per loss: a connection that had its greeting ends,
 or the first attempt fails after the start or after a reconnect;
