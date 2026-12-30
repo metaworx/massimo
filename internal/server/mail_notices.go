@@ -17,12 +17,17 @@ package server
 // takeover are bound by that alone (store.NoticeReserved); where a notice is
 // dropped for a limit, one a day says that more changes followed. A disabled
 // user is told too. The command line sends none: it calls none of these.
+//
+// An invalidation for all, from the command line too, is told once to every
+// enabled user (AP IncidentTools v1.3, Block 8): the step records that it is
+// not told, and the server queues the notices (tellInvalidated).
 
 import (
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/netip"
@@ -66,6 +71,7 @@ const (
 	noticeKeyWidened        = store.NoticeKeyWidened
 	noticeProviderChanged   = store.NoticeProviderChanged
 	noticeSessionsEnded     = store.NoticeSessionsEnded
+	noticeInvalidated       = store.NoticeInvalidated
 	noticeRestored          = store.NoticeRestored
 	noticeUserEndLater      = store.NoticeUserEndLater
 	noticeScopeCleared      = store.NoticeScopeCleared
@@ -85,16 +91,26 @@ const (
 // server stops.
 const noticeTimeout = 10 * time.Second
 
+// invalidatedTimeout bounds one queueing of an invalidation's notices, of
+// all the server's users, on the tick that reads the maintenance mode too;
+// invalidatedRetry is how long a failed one waits for the next.
+const (
+	invalidatedTimeout = 30 * time.Second
+	invalidatedRetry   = time.Minute
+)
+
 // noticeKinds are the notices' entries of mailKinds. Every notice says the
 // login name it is about; all but the one of further changes say when and
 // from which address, and all but that, the closing of the code entry and
 // the request to a manager, which somebody who is not known brought about,
-// by whom.
+// by whom. That of an invalidation for all says when alone: not by whom.
 func noticeKinds() map[string]mailKind {
 	out := map[string]mailKind{}
 	for _, kind := range store.NoticeKinds() {
 		k := mailKind{class: store.MailNotice, serverValues: []string{"user"}, logins: []string{"user", "by"}}
-		if kind != noticeMore {
+		if kind == noticeInvalidated {
+			k.serverValues = append(k.serverValues, "when")
+		} else if kind != noticeMore {
 			k.serverValues = append(k.serverValues, "when", "from")
 			if kind != noticeCodesClosed && kind != noticeFactorAsked {
 				k.serverValues = append(k.serverValues, "by")
@@ -355,14 +371,15 @@ func (s *Server) queueOne(ctx context.Context, userID int64, kind string, to, fo
 	if h := s.opts.noticeQueuing; h != nil {
 		h(ctx, kind)
 	}
-	if err := s.queueNotice(ctx, userID, kind, to, former, at, by, more); err != nil {
+	if err := s.queueNotice(ctx, userID, kind, to, former, at, by, more, nil); err != nil {
 		s.log.Warn("mail: a security notice not queued", "mail", kind, "user", userID, "cause", string(by.cause), "error", err)
 	}
 }
 
 // queueNotice writes the notice of kind to each of to and former (queueTo);
-// a failure for one does not keep it from the others.
-func (s *Server) queueNotice(ctx context.Context, userID int64, kind string, to, former []string, at time.Time, by toldBy, more map[string]string) error {
+// a failure for one does not keep it from the others. add is
+// outgoingMail.add: nil writes each row at once.
+func (s *Server) queueNotice(ctx context.Context, userID int64, kind string, to, former []string, at time.Time, by toldBy, more map[string]string, add addMail) error {
 	m, _, on, err := s.mailSetup(ctx)
 	if err != nil {
 		return err
@@ -383,7 +400,7 @@ func (s *Server) queueNotice(ctx context.Context, userID int64, kind string, to,
 	for i, address := range slices.Concat(to, former) {
 		isFormer := i >= len(to)
 		res, err := s.queueMail(ctx, outgoingMail{Kind: kind, To: address, UserID: userID, Subject: subject, Body: body,
-			perKind: store.MailNoticesPerKind, former: isFormer, always: by.always})
+			perKind: store.MailNoticesPerKind, former: isFormer, always: by.always, add: add})
 		if err == nil && (res == mailLimited || res == mailFull) {
 			err = s.queueMore(ctx, userID, login, address, store.NoticeReserved(kind), isFormer)
 		}
@@ -915,10 +932,105 @@ func (s *Server) ownerNoticesFull(ctx context.Context, address string, now time.
 }
 
 // noticeOfTheSwitch reports whether kind goes whatever the security notices'
-// switch says: those of the mail settings, of that switch itself and of an
-// owner made or given a way in by somebody else.
+// switch says: those of the mail settings, of that switch itself, of an
+// owner made or given a way in by somebody else, and of an invalidation for
+// all.
 func noticeOfTheSwitch(kind string) bool {
-	return kind == noticeMailChanged || kind == noticeNoticesOff || kind == noticeNoticesOn || kind == noticeOwnerWait
+	return kind == noticeMailChanged || kind == noticeNoticesOff || kind == noticeNoticesOn || kind == noticeOwnerWait || kind == noticeInvalidated
+}
+
+// tellInvalidated queues the notices of the step of an invalidation that is
+// not told yet, one for each enabled user who receives mail, whoever ran it
+// from the page among them, and clears the record of it in the transaction that queues them: a server that ends
+// before has told nobody and tells at its next start. The tick, the start
+// and a button's route call it. One attempt ends within invalidatedTimeout,
+// so that the tick reads the maintenance mode again; a failed one is logged
+// once and tried again invalidatedRetry later at the soonest.
+func (s *Server) tellInvalidated(ctx context.Context) {
+	st := s.opts.Store
+	if st == nil || st.ReadOnly() {
+		return
+	}
+	s.untold.Lock()
+	defer s.untold.Unlock()
+	// the second bound keeps a clock set back from holding the retry
+	now := s.mailClock().Now()
+	if wait := s.untoldNext.Sub(now); wait > 0 && wait <= invalidatedRetry {
+		return
+	}
+	bounded, cancel := context.WithTimeout(ctx, invalidatedTimeout)
+	defer cancel()
+	err := s.queueInvalidated(bounded)
+	s.untoldNext = time.Time{}
+	if err != nil {
+		s.untoldNext = now.Add(invalidatedRetry)
+		if ctx.Err() == nil && !s.untoldFailed {
+			logFailed(ctx, s.log, slog.LevelWarn, "mail: the notices of an invalidation not queued, tried again", err)
+		}
+	}
+	s.untoldFailed = err != nil
+}
+
+// queueInvalidated is tellInvalidated under s.untold.
+func (s *Server) queueInvalidated(ctx context.Context) error {
+	st := s.opts.Store
+	untold, version, ok, err := st.InvalidationUntold(ctx)
+	if err != nil || !ok {
+		return err
+	}
+	var mails []store.QueuedMail
+	collect := func(_ context.Context, row store.OutboxMail, body string, since time.Time, admit func([]store.OutboxMail) error) (string, error) {
+		mails = append(mails, store.QueuedMail{Mail: row, Body: body, Since: since, Admit: admit})
+		return "", nil
+	}
+	logins := map[int64]string{}
+	var users []store.User
+	if untold.Step != "" {
+		if users, err = st.Users(ctx); err != nil {
+			return err
+		}
+	}
+	by := toldBy{cause: causeServer}
+	// the sessions' step is the template's own text
+	if untold.Step != store.StepSessions {
+		by.outcome = untold.Step
+	}
+	now := s.mailClock().Now()
+	for _, u := range users {
+		if u.IntegrationID != 0 || u.Disabled || u.Expired(now) {
+			continue
+		}
+		e, ok, err := st.UserEmail(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		if to := e.Receives(now); len(to) > 0 {
+			logins[u.ID] = u.Name
+			if err := s.queueNotice(ctx, u.ID, noticeInvalidated, to, nil, untold.At, by, nil, collect); err != nil {
+				return err
+			}
+		}
+	}
+	refused, done, err := st.ToldInvalidation(ctx, version, mails)
+	if err != nil || !done {
+		return err
+	}
+	// cleared now, so said once; the value stays out of the log
+	if untold.Step == "" {
+		s.log.Warn("mail: the record of an invalidation to tell did not read, cleared: no notice is sent")
+	}
+	s.wakeMail()
+	for _, i := range refused {
+		m := mails[i].Mail
+		s.log.Warn("mail not queued: the recipient's limit", "mail", m.Kind, "user", m.UserID, "to", mail.Mask(m.Recipient))
+		if err := s.queueMore(ctx, m.UserID, logins[m.UserID], m.Recipient, true, false); err != nil {
+			s.log.Warn("mail: a security notice not queued", "mail", noticeMore, "user", m.UserID, "error", err)
+		}
+	}
+	return nil
 }
 
 // tellOwners queues the notice of kind to every owner's addresses, before it

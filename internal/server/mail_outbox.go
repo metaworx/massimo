@@ -83,6 +83,9 @@ func stepOf(steps []time.Duration, n int) time.Duration {
 	return steps[min(max(n, 0), len(steps)-1)]
 }
 
+// addMail stores a mail's row, as store.NewMail does.
+type addMail func(ctx context.Context, row store.OutboxMail, body string, since time.Time, admit func([]store.OutboxMail) error) (string, error)
+
 // outgoingMail is a mail for the outbox. The sender comes from the settings
 // at the time it is sent.
 type outgoingMail struct {
@@ -104,7 +107,7 @@ type outgoingMail struct {
 	again bool
 	// add, where not nil, stores the row in place of store.NewMail, with what
 	// the same transaction must do (store.QueueVerification).
-	add func(ctx context.Context, row store.OutboxMail, body string, since time.Time, admit func([]store.OutboxMail) error) (string, error)
+	add addMail
 	// former says that the account's change that the mail tells took To
 	// from it: it is admitted, for a security notice alone (queueTo)
 	former bool

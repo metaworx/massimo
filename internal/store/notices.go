@@ -42,11 +42,14 @@ const (
 	NoticeKeyWidened        = "notice_key_widened"
 	NoticeProviderChanged   = "notice_provider_changed"
 	NoticeSessionsEnded     = "notice_sessions_ended"
-	NoticeRestored          = "notice_restored"
-	NoticeUserEndLater      = "notice_user_end_later"
-	NoticeScopeCleared      = "notice_scope_cleared"
-	NoticeBoundCleared      = "notice_bound_cleared"
-	NoticeAddressReleased   = "notice_address_released"
+	// NoticeInvalidated tells every user that sign-ins, passwords or keys
+	// were ended for all users (AP IncidentTools v1.3, Block 8).
+	NoticeInvalidated     = "invalidated"
+	NoticeRestored        = "notice_restored"
+	NoticeUserEndLater    = "notice_user_end_later"
+	NoticeScopeCleared    = "notice_scope_cleared"
+	NoticeBoundCleared    = "notice_bound_cleared"
+	NoticeAddressReleased = "notice_address_released"
 	// NoticeFactorAsked says that a reset of the second factor was asked
 	// for after the password (AP Mail v1.0, Block 8).
 	NoticeFactorAsked = "notice_factor_asked"
@@ -78,7 +81,7 @@ func NoticeKinds() []string {
 		NoticeFactorOn, NoticeFactorOff, NoticeFactorReset, NoticeFactorRenewed, NoticeRecoveryUsed, NoticeCodesClosed,
 		NoticeUnlocked, NoticeKeyMade, NoticeKeyRekeyed, NoticeAccountLinked, NoticeAccountRemoved, NoticeAddressChanged,
 		NoticeAddressRemoved, NoticeUserDisabled, NoticeUserEnabled, NoticeRoleRaised, NoticeRoleLowered, NoticeProviderFactorOff,
-		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeRestored, NoticeUserEndLater, NoticeScopeCleared,
+		NoticeProviderFactorOn, NoticeKeyWidened, NoticeProviderChanged, NoticeSessionsEnded, NoticeInvalidated, NoticeRestored, NoticeUserEndLater, NoticeScopeCleared,
 		NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched, NoticeMailChanged, NoticeUserDeleted,
 		NoticeNoticesOff, NoticeNoticesOn,
 		NoticeFactorAsked, NoticePasswordReset, NoticeOwnerWait, NoticeMore}
@@ -93,7 +96,7 @@ func NoticeReserved(kind string) bool {
 		NoticeFactorOff, NoticeFactorReset, NoticeCodePassword, NoticeAccountLinked,
 		NoticeUserEnabled, NoticeRoleRaised, NoticeProviderFactorOff, NoticeKeyWidened, NoticeProviderChanged,
 		NoticeUserEndLater, NoticeScopeCleared, NoticeBoundCleared, NoticeAddressReleased, NoticeAddressUnvouched, NoticeMailChanged, NoticeUserDeleted,
-		NoticeNoticesOff, NoticeNoticesOn, NoticeFactorAsked, NoticePasswordReset, NoticeOwnerWait:
+		NoticeNoticesOff, NoticeNoticesOn, NoticeFactorAsked, NoticePasswordReset, NoticeOwnerWait, NoticeInvalidated:
 		return true
 	}
 	return false

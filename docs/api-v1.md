@@ -6394,8 +6394,8 @@ which the switch alone settles.
 `reply_to`, `per_hour`, `per_day`), where a smarthost and a sender were set up,
 is told every owner (`notice_mail_changed`),
 and so is the notices' own switch in the same request.
-These, the notices of the switch and `notice_owner_wait` (above)
-go whatever `security_notices` says.
+These, the notices of the switch, `notice_owner_wait` (above)
+and `invalidated` (below) go whatever `security_notices` says.
 Where mail was switched on, or the request lifts a restore's hold,
 these mails are sent by the settings of **before** the change,
 and one that does not go then is queued;
@@ -6514,6 +6514,9 @@ sessions are ended by another or all by the user,
 or the users are restored from a backup
 (at most 200 users told by one restore)
 (the events are listed in docs/user-manual.md, "Security notices").
+After an invalidation for all, from the page or the command line,
+every enabled user with a confirmed address gets one notice (`invalidated`),
+whatever `security_notices` says (docs/server.md, "Invalidating for all").
 An address that a change of the address or of a provider's account
 takes from the account at once gets the notice of that change and no other:
 the one mail the outbox takes to an address the account no longer holds,

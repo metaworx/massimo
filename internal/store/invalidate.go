@@ -318,6 +318,9 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, sp S
 			}
 		}
 	}
+	if err := s.putUntold(ctx, tx, step); err != nil {
+		return failed(err)
+	}
 	if err := tx.Commit(); err != nil {
 		return failed(err)
 	}

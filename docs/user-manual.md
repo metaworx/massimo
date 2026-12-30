@@ -701,6 +701,9 @@ the other owners' codes are lost with it:
 give them new ones under **System settings** → **Users**.
 Neither can be taken back.
 API keys stay.
+Where the server sends mail, everybody with a confirmed address,
+you too, then gets one mail that says what was ended and when,
+and how to get back in.
 
 ## When all passwords were removed
 
@@ -1337,6 +1340,8 @@ or what it may do:
   (not at an ordinary sign-out);
 - the server's users are restored from a backup:
   passwords, second factors, keys and addresses are then those of the backup's time;
+- everybody's sign-ins, passwords or API keys are ended
+  ("Ending everybody's sign-ins" below);
 - your account is deleted.
 
 A notice says what happened, to which account, when,
@@ -1349,7 +1354,9 @@ A login name with a dot or `@` is written with spaces around them
 It holds no password, no code and no link.
 If that was not you, change your password
 and tell an administrator of the server.
-Massimo never asks you by mail to call a number, open a link or send a password.
+Massimo never asks you by mail for a password or a code.
+A link in a mail from Massimo only opens your own server's page:
+check its address before you type anything.
 
 - Notices go only to a **confirmed** address.
 - For seven days after your address changes or is removed,
@@ -1358,7 +1365,9 @@ Massimo never asks you by mail to call a number, open a link or send a password.
   gets one last notice of the change that took it.
 - You cannot turn them off for your account, and a disabled account
   still gets them. The owner can switch them off for the whole server
-  ("E-mail" above).
+  ("E-mail" above);
+  the notice of everybody's sign-ins ending goes all the same,
+  though to no disabled account.
 - One wrong code sends no mail.
 - Of one kind you get at most five a day, and twenty a day of the less urgent kinds.
   The password, the address, turning off or resetting the second factor,
@@ -1367,7 +1376,8 @@ Massimo never asks you by mail to call a number, open a link or send a password.
   a later end, a limit lifted,
   no second factor after a provider sign-in, a key that can do more,
   a changed provider, the old address dropped)
-  and a requested reset of the second factor are held by the five alone.
+  a requested reset of the second factor
+  and the ending of everybody's sign-ins are held by the five alone.
   When a notice is left out, a mail says that more changes followed:
   check your account then.
   It comes once a day,

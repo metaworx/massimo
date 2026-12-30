@@ -84,7 +84,7 @@ func TestInvalidatedCredentials(t *testing.T) {
 	me(key, 401)
 	me("secret", 200)
 
-	for _, k := range []string{store.AuthInvalidatedKey, store.KeysInvalidatedKey} {
+	for _, k := range []string{store.AuthInvalidatedKey, store.KeysInvalidatedKey, store.InvalidationUntoldKey} {
 		if code, body := callAPI(t, r.ts, "PUT", "/api/v1/settings", "secret", `{"`+k+`":"2026-01-02T03:04:05Z"}`); code != 400 {
 			t.Errorf("PUT %s: %d %s", k, code, body)
 		}

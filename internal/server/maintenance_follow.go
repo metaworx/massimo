@@ -103,16 +103,20 @@ func (s *Server) followMaintenance(ctx context.Context, seen *maintenanceSeen) {
 	}
 }
 
-// maintenanceLoop follows the mode until ctx ends.
+// maintenanceLoop follows the mode until ctx ends. On the same tick, and
+// at the start, it queues the notices of an invalidation that a command ran
+// beside the server, or before it started (tellInvalidated).
 func (s *Server) maintenanceLoop(ctx context.Context, seen maintenanceSeen) {
 	t := time.NewTicker(cmp.Or(s.opts.maintenanceEvery, maintenanceTick))
 	defer t.Stop()
+	s.tellInvalidated(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 			s.followMaintenance(ctx, &seen)
+			s.tellInvalidated(ctx)
 		}
 	}
 }
