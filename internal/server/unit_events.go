@@ -596,10 +596,7 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusNotImplemented, "streaming not supported")
 	}
 	p := principalOf(r)
-	ls := labelsOf(r.Context())
-	if lang := r.URL.Query().Get("lang"); lang != "" {
-		ls = s.newLabels(r.Context(), p.userID(), lang)
-	}
+	ls := s.streamLabels(r, p)
 	ctx := context.WithValue(r.Context(), labelsKey{}, ls)
 	last := r.Header.Get("Last-Event-ID")
 	if last == "" {
