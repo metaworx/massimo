@@ -322,7 +322,8 @@ An invitation's code is such a one-time code and ends with them,
 also where the guest is signing in with it;
 the stays made with it remain, and let nobody in without a new code.
 For 14 days the sign-in card says when the passwords were removed.
-With mail set up, the running server also mails every enabled user
+With mail set up, the running server also mails every enabled user,
+but whoever ran the step on the page,
 with a confirmed address one notice of the step, a command's too
 (AP IncidentTools v1.3, D15-A):
 what was ended for all users, when, and how to get back in.

@@ -6515,7 +6515,8 @@ or the users are restored from a backup
 (at most 200 users told by one restore)
 (the events are listed in docs/user-manual.md, "Security notices").
 After an invalidation for all, from the page or the command line,
-every enabled user with a confirmed address gets one notice (`invalidated`),
+every enabled user with a confirmed address,
+but whoever ran it from the page, gets one notice (`invalidated`),
 whatever `security_notices` says (docs/server.md, "Invalidating for all").
 An address that a change of the address or of a provider's account
 takes from the account at once gets the notice of that change and no other:

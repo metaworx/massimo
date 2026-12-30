@@ -208,21 +208,50 @@ func TestMailInvalidatedStartAndTick(t *testing.T) {
 	}
 }
 
-// A button's step is told at once, to whoever pressed too.
+// A button's step is told at once, to everyone but whoever pressed; a
+// command's to everyone.
 func TestMailInvalidatedButton(t *testing.T) {
 	t.Parallel()
 	n := startUntold(t)
+	n.confirmed(t, n.olga, "olga@example.org")
 	got := n.told(t, func() {
 		n.ok(t, 200, "POST", endSessionsPath, n.olgaSession, `{}`, n.olgaProof(t))
 	})
 	invalidated(t, got, store.StepSessions, nil, "ann@example.org")
 
-	n.confirmed(t, n.olga, "olga@example.org")
 	got = n.told(t, func() {
 		n.ok(t, 200, "POST", removePasswordsPath, n.olgaSession, `{"password":"placeholder-pass-2"}`, n.olgaProof(t))
 	})
-	invalidated(t, got, store.StepPasswords, []string{"placeholder-pass-2"}, "ann@example.org", "olga@example.org")
+	invalidated(t, got, store.StepPasswords, []string{"placeholder-pass-2"}, "ann@example.org")
 	if n.waiting(t) {
 		t.Error("the step still waits")
+	}
+
+	got = n.told(t, func() {
+		n.stepped(t, store.StepSessions)
+		n.s.tellInvalidated(t.Context())
+	})
+	invalidated(t, got, store.StepSessions, nil, "ann@example.org", "olga@example.org")
+}
+
+// A record that does not read is cleared and warned of once, without its
+// value, and nothing is sent.
+func TestMailInvalidatedUnreadable(t *testing.T) {
+	t.Parallel()
+	n := startUntold(t)
+	if err := n.st.SetSetting(t.Context(), store.InvalidationUntoldKey, "no-such-record"); err != nil {
+		t.Fatal(err)
+	}
+	mark := n.log.Mark()
+	got := n.told(t, func() {
+		n.s.tellInvalidated(t.Context())
+		n.s.tellInvalidated(t.Context())
+	})
+	if len(got) != 0 || n.waiting(t) {
+		t.Errorf("sent %v, waiting %v", got, n.waiting(t))
+	}
+	warned := n.log.Since(mark, func(r testkit.Record) bool { return strings.Contains(r.Line, "invalidation to tell did not read") })
+	if len(warned) != 1 || !strings.Contains(warned[0].Line, "level=WARN") || strings.Contains(warned[0].Line, "no-such-record") {
+		t.Errorf("warnings: %v", warned)
 	}
 }

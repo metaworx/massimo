@@ -932,8 +932,9 @@ func noticeOfTheSwitch(kind string) bool {
 }
 
 // tellInvalidated queues the notices of the step of an invalidation that is
-// not told yet, one for each enabled user who receives mail, and clears the
-// record of it in the transaction that queues them: a server that ends
+// not told yet, one for each enabled user who receives mail but whoever ran
+// it from the page, whose session was spared and whose new password is told
+// by itself, and clears the record of it in the transaction that queues them: a server that ends
 // before has told nobody and tells at its next start. The tick, the start
 // and a button's route call it; a failure is logged once and tried again at
 // the next.
@@ -977,7 +978,7 @@ func (s *Server) queueInvalidated(ctx context.Context) error {
 	}
 	now := s.mailClock().Now()
 	for _, u := range users {
-		if u.IntegrationID != 0 || u.Disabled || u.Expired(now) {
+		if u.ID == untold.By || u.IntegrationID != 0 || u.Disabled || u.Expired(now) {
 			continue
 		}
 		e, ok, err := st.UserEmail(ctx, u.ID)
@@ -997,6 +998,10 @@ func (s *Server) queueInvalidated(ctx context.Context) error {
 	refused, done, err := st.ToldInvalidation(ctx, value, mails)
 	if err != nil || !done {
 		return err
+	}
+	// cleared now, so said once; the value stays out of the log
+	if untold.Step == "" {
+		s.log.Warn("mail: the record of an invalidation to tell did not read, cleared: no notice is sent")
 	}
 	s.wakeMail()
 	for _, i := range refused {

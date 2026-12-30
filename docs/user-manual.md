@@ -701,8 +701,8 @@ the other owners' codes are lost with it:
 give them new ones under **System settings** → **Users**.
 Neither can be taken back.
 API keys stay.
-Where the server sends mail, everybody with a confirmed address,
-you too, then gets one mail that says what was ended and when,
+Where the server sends mail, everybody else with a confirmed address
+then gets one mail that says what was ended and when,
 and how to get back in.
 
 ## When all passwords were removed
@@ -1354,7 +1354,9 @@ A login name with a dot or `@` is written with spaces around them
 It holds no password, no code and no link.
 If that was not you, change your password
 and tell an administrator of the server.
-Massimo never asks you by mail to call a number, open a link or send a password.
+Massimo never asks you by mail for a password or a code.
+A link in a mail from Massimo only opens your own server's page:
+check its address before you type anything.
 
 - Notices go only to a **confirmed** address.
 - For seven days after your address changes or is removed,
