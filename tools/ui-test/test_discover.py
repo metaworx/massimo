@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""The Cube choice's search for new Cubes. The fake Cube answers
+"""The problem list's search for new Cubes. The fake Cube answers
 discovery on a loopback port as a Cube that is not configured,
 KEQ0000000; the server's own discovery socket is on a loopback port of
 its own (serve -discover-listen, run.sh), so the search needs no UDP

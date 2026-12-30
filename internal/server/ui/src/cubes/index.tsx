@@ -91,8 +91,8 @@ function Page() {
   return <PagePanel key={c.serial} c={c} />;
 }
 
-/** served are the serials of the Cubes the list gave last. */
-let served = new Set<string>();
+/** served are the Cubes the list gave last, each by its serial, with its name. */
+let served = new Map<string, string>();
 
 /**
  * forgetGone forgets the settings typed for the Cubes the list no longer
@@ -102,11 +102,14 @@ let served = new Set<string>();
  * that fails throws before it, and leaves state.cubes as it was.
  */
 function forgetGone(): void {
-  const now = new Set(state.cubes.map((c) => c.serial));
-  for (const serial of served) {
+  const now = new Map(state.cubes.map((c) => [c.serial, c.name || c.serial]));
+  for (const [serial, name] of served) {
     if (now.has(serial)) continue;
     forgetForms(cubeFormKey(serial));
     forgetForms(roomFormKey(serial));
+    cubeUI.forget(serial);
+    // still the Cube seen: loadCubes moves on to another after this
+    if (serial === state.serial && isShown("cube")) msg(t("cubes.removed", { serial: name }), true);
   }
   served = now;
 }
@@ -138,6 +141,10 @@ const cubes = register("cubes", {
   pairingEvent,
   /** pairingJoined takes a paired event of a Cube (app.js connectEvents): the device is listed at once. */
   pairingJoined,
+  /** cubeChanged takes back what the message line says of the Cube left (app.js seeCube). */
+  cubeChanged(): void {
+    if (isShown("cube")) msg("");
+  },
 });
 
 /**
@@ -148,6 +155,7 @@ const cubes = register("cubes", {
 export function signedOut(): void {
   forgetPairing();
   devices.value = {}; // the devices a panel read, the user's who was
+  cubeUI.clear(); // the address typed to hide, the reset window
 }
 
 /**

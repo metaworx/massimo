@@ -20,7 +20,8 @@ import { unsavedItems } from "../shared/forms";
 import { Icon, Sign } from "../shared/icon";
 import { Picker, type PickEntry } from "../shared/menu";
 import { orderedCubes } from "../shared/order";
-import { entryItems, kindsLabel, type Entry, type Item } from "../shared/problems";
+import { can } from "../shared/me";
+import { entryItems, KindIcons, kindsLabel, problemKinds, type Entry, type Item } from "../shared/problems";
 import { deviceEntry, deviceProblems } from "./device";
 
 /**
@@ -57,7 +58,7 @@ export function CubeChoice({ cls, value, onPick }: { cls: string; value: string;
     label: c.name || c.serial,
     sub: [c.name ? c.serial : "", c.address || ""].filter(Boolean).join(" · "),
     icon: <CubeIcon />,
-    icons: <CubeSign c={c} />,
+    icons: <CubeIcons c={c} />,
   }));
   const cube = state.cubes.find((c) => c.serial === value);
   const name = cube ? cube.name || cube.serial : t("header.cube");
@@ -70,6 +71,23 @@ export function CubeChoice({ cls, value, onPick }: { cls: string; value: string;
         title: cube ? [name, cube.name ? cube.serial : "", cube.address || "", conn].filter(Boolean).join(" · ") : name,
         aria: cube ? t("header.cubeChoice", { name, state: conn }) : name,
       }} />
+  );
+}
+
+/**
+ * CubeIcons are what follows a Cube's name in the choice's list: its sign,
+ * always, then the icons of its problems, its link left out, which its sign
+ * shows, and the settings' cog for a role with settings: the Cube to repair
+ * is picked here.
+ */
+function CubeIcons({ c }: { c: Cube }) {
+  const entries = [cubeEntry(c, { settings: can("settings") })];
+  const skip = ["net"];
+  return (
+    <>
+      <CubeSign c={c} />
+      {problemKinds(entries, skip).length > 0 && <KindIcons entries={entries} skip={skip} />}
+    </>
   );
 }
 

@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/backups/index.tsx
  *
  * The Cubes' backups as parts (AP UiParts, Block 10): Cube settings'
- * card Backup and restore with the chosen Cube's box, and Maintenance's
+ * card Backup and restore with the Cube seen last's box, and Maintenance's
  * Cube backups with a fold per Cube, each drawn once into its place and
  * updated in place; what a Cube has is kept by its serial, so that both
  * show the same. The lists are read when their page is shown, after
@@ -51,11 +51,11 @@ function Card() {
   return <CubeFolds />;
 }
 
-/** Page is Cube settings' card with its head's count, the chosen Cube's. */
+/** Page is Cube settings' card with its head's count, the Cube seen last's. */
 function Page() {
   useLook();
   const count = state.serial ? keptText(state.serial) : "";
-  // the card's head counts the chosen Cube's backups
+  // the card's head counts the Cube seen last's backups
   useLayoutEffect(() => {
     cardBadges("cube-backup", count ? [{ text: count, kind: "mode" }] : []);
   }, [count]);

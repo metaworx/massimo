@@ -11,7 +11,7 @@ import json
 
 import pytest
 
-from helpers import (ends_by_menu, pick_page_cube, search_done, search_for_cubes, CUBES, answer_invented_cube, assert_busy, boxes, busy_state, choose_dots, click_aside, configured_only, dots_button, has_focus, hold,
+from helpers import (ends_by_menu, frames, pick_page_cube, search_done, search_for_cubes, CUBES, answer_invented_cube, assert_busy, boxes, busy_state, choose_dots, click_aside, configured_only, dots_button, has_focus, hold,
                      named_buttons, open_by_key, open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, unhold,
                      wait_held, wait_until)
 
@@ -220,7 +220,7 @@ def test_save_is_off_until_a_change_and_turns(page, case):
 
 def cube_before(cubes):
     """The Cubes with another served Cube listed before the page's own,
-    so that the Cube chosen is not the choice's first entry."""
+    so that the Cube seen last is not the choice's first entry."""
     return [dict(configured_only(cubes)[0], serial="KEQ0000200", name="Cube before")] + cubes
 
 
@@ -249,7 +249,7 @@ def two_listed(page, reads):
 
 def test_the_choice_on_cube_settings(page, case, two_listed):
     """Cube settings' choice, with two Cubes, in the title row: closed the
-    cube and the shown Cube's name (below 900 px the cube alone), its
+    cube and the shown Cube's name (below 600 px the cube alone), its
     tooltip the serial, address and link, its name for a screen reader the
     link too; open, each Cube with its name, its sign and under it the
     serial and address, the shown one marked and focused, the arrow keys
@@ -257,7 +257,7 @@ def test_the_choice_on_cube_settings(page, case, two_listed):
     it. The row fits."""
     summary = page.locator(".page-cube > summary")
     assert summary.locator(".picker-icon .cube-icon").count() == 1
-    assert summary.locator(".picker-label").is_visible() == (case.width >= 900), "the name where there is room"
+    assert summary.locator(".picker-label").is_visible() == (case.width >= 600), "the name where there is room"
     link = page.evaluate("linkWord(state.cubes.find((c) => c.serial === 'KEQ0000100'))")
     assert link in (summary.get_attribute("aria-label") or ""), "the link named for a screen reader"
     title = summary.get_attribute("data-tip") or ""
@@ -277,6 +277,86 @@ def test_the_choice_on_cube_settings(page, case, two_listed):
     item.click()
     assert page.locator(".page-cube").get_attribute("open") is None, "a choice closes the menu"
     assert page.evaluate("state.serial") == "KEQ0000100", "the Cube stays shown"
+
+
+# What is cut off in the title row: each page button that reaches out of the
+# row or the window, or whose shown name ends in "…", and the choice's width.
+TITLE_ROW = """() => {
+  const bar = document.querySelector('#cube-page .page-bar, .page-bar:has(> .page-cube)');
+  const box = bar.getBoundingClientRect();
+  const links = [...bar.querySelectorAll('.page-link')].filter((l) => l.offsetParent);
+  return {
+    cut: links.filter((l) => { const r = l.getBoundingClientRect(); const n = l.querySelector('.page-link-label');
+      return r.left < box.left - 1 || r.right > box.right + 1 || (n.offsetWidth > 1 && n.scrollWidth > n.clientWidth); }).map((l) => l.dataset.view),
+    over: links.some((l) => l.getBoundingClientRect().right > document.querySelector('.page-cube').getBoundingClientRect().left + 1),
+    name: bar.querySelector('.page-cube .picker-label').getBoundingClientRect().width,
+    row: box.height,
+  };
+}"""
+
+LONG_NAME = "The upper floor of the old farmhouse under the long roof, north wing"
+
+
+@pytest.mark.parametrize("name", ["Ground floor", LONG_NAME], ids=["ordinary", "long"])
+def test_the_title_row_keeps_its_page_buttons_beside_the_choice(page, case, two_listed, reads, name):
+    """At 600, 900, 950 and 1000 px, in each language, the choice shows the
+    shown Cube's name, shortened where need be, and cuts no page button of
+    the title row, a very long name neither."""
+    size = page.viewport_size
+    reads.cube("KEQ0000100", name=name)
+    try:
+        page.evaluate("loadCubes()")
+        assert wait_until(page, "document.querySelector('.page-cube .picker-label').textContent === %s" % json.dumps(name), 5), "named"
+        for lang in ("en", "de", "fr", "it", "nl", "pl"):
+            page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", lang)
+            for width in (600, 900, 950, 1000):
+                page.set_viewport_size({"width": width, "height": size["height"]})
+                frames(page)
+                row = page.evaluate(TITLE_ROW)
+                at = f"{lang} at {width} px: {row}"
+                assert not row["cut"] and not row["over"] and row["row"] < 60, at
+                assert row["name"] >= 40, f"the name shown: {at}"
+                assert scroll_width(page) <= width, at
+    finally:
+        page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", case.lang)
+        page.set_viewport_size(size)
+
+
+def test_the_choice_list_shows_each_cubes_problems(page, case, two_listed, reads):
+    """Open, the choice's list shows after each Cube's name its link's sign,
+    first and always, then its problems as icons, its link not again: here
+    its settings file differing, the cog."""
+    reads.cube("KEQ0000100", file_differs=["MASSIMO_CUBE_KEQ0000100_NAME"], connected=False)
+    page.evaluate("loadCubes()")
+    page.locator(".page-cube > summary").click()
+    item = page.locator(CHOSEN)
+    icons = item.locator(".menu-item-icons > svg")
+    assert wait_until(page, "document.querySelectorAll(\"%s .menu-item-icons > svg\").length > 1" % CHOSEN, 3), "icons"
+    hrefs = icons.evaluate_all("(es) => es.map((e) => [...e.querySelectorAll('use')].map((u) => u.getAttribute('href')).join(' '))")
+    assert any("cog" in h for h in hrefs), f"the settings' cog after the name: {hrefs}"
+    assert "#icon-net" in hrefs[0], f"its link's sign first: {hrefs}"
+    assert sum("#icon-net" in h for h in hrefs) == 1, f"its link once: {hrefs}"
+    page.keyboard.press("Escape")
+
+
+def test_the_choice_list_stays_inside_the_window(page, case, two_listed, reads):
+    """With more Cubes than the window holds, the choice's list ends above
+    the window's bottom edge."""
+    size = page.viewport_size
+    serials = ["KEQ00003%02d" % n for n in range(14)]
+    for serial in serials:
+        answer_invented_cube(page, serial)
+    reads.change(CUBES, lambda cubes: cubes + [dict(configured_only(cubes)[-1], serial=s, name="Cube " + s[-2:]) for s in serials])
+    try:
+        page.set_viewport_size({"width": size["width"], "height": 420})
+        page.evaluate("loadCubes()")
+        assert wait_until(page, "state.cubes.length > 14", 5), "many Cubes"
+        page.locator(".page-cube > summary").click()
+        box = "document.querySelector('.page-cube .menu-items').getBoundingClientRect()"
+        assert wait_until(page, f"{box}.height > 0 && {box}.bottom <= window.innerHeight", 3), page.evaluate(f"({box}).bottom")
+        page.keyboard.press("Escape")
+    finally:
+        page.set_viewport_size(size)
 
 
 # The keys that open the closed Cube choice (AP ServerLimits, D16-A):

@@ -686,7 +686,7 @@ function logDriftText(s: Loose): string {
 
 /**
  * logTargetText names what a change concerns: a device by its name, else
- * its S/N; a room by its name, of the Cube of the line (its S/N, the
+ * its S/N; a room by its name, of the Cube of the line (its S/N, that of
  * the one seen last for none); a user, role or key as the line names it.
  */
 function logTargetText(s: Loose, serial: string): string {
@@ -778,7 +778,7 @@ function logOwnText(line: LogLine): string {
   if (line.listChanges) return logListText(line.listChanges);
   if (line.summary && line.summary.more !== undefined && line.kind.startsWith("proxy_")) return logProxyMoreText(line.summary);
   if (line.summary) {
-    const s = logSummaryText(line.kind, line.summary, line.cubeSerial);
+    const s = logSummaryText(line.kind, line.summary, line.cubeSerial || state.serial || "");
     if (s) return s;
   }
   if (line.state) return logStateText(line.state);

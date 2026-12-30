@@ -1139,7 +1139,7 @@ func TestStateWrittenWhole(t *testing.T) {
 }
 
 // A write to a room or a device names the Cube of the tile it was made on
-// (roomPath, devicePath), never the chosen one: the rooms' code calls no
+// (roomPath, devicePath), never the one seen last: the rooms' code calls no
 // base() and builds no path from state.serial (AP HomePage, Block 1).
 func TestRoomsNameTheirCube(t *testing.T) {
 	t.Parallel()
@@ -1151,7 +1151,7 @@ func TestRoomsNameTheirCube(t *testing.T) {
 	if len(parts) < 8 {
 		t.Fatalf("only %d files of ui/src/rooms read", len(parts))
 	}
-	// base() names the chosen Cube, and so does a path built with state.serial
+	// base() names the Cube seen last, and so does a path built with state.serial
 	call := regexp.MustCompile(`\bbase\(\)|\b(cubePath|roomPath|devicePath)\(\s*state\.serial\b|cubes/[^;]*\bstate\.serial\b`)
 	block := regexp.MustCompile(`(?s)/\*.*?\*/`)
 	for _, f := range append(files, parts...) {
@@ -1163,7 +1163,7 @@ func TestRoomsNameTheirCube(t *testing.T) {
 		text := block.ReplaceAllStringFunc(string(b), func(c string) string { return strings.Repeat("\n", strings.Count(c, "\n")) })
 		for i, line := range strings.Split(text, "\n") {
 			if code, _, _ := strings.Cut(line, "//"); call.MatchString(code) {
-				t.Errorf("%s:%d names the chosen Cube, not the tile's: %s", f, i+1, strings.TrimSpace(line))
+				t.Errorf("%s:%d names the Cube seen last, not the tile's: %s", f, i+1, strings.TrimSpace(line))
 			}
 		}
 	}

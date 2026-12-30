@@ -1,7 +1,7 @@
 <!-- Cube settings, the page ☰ → Cube settings opens, for a role with
      cubes or with pair: its row kept at the top under the header, with
      the settings pages and the sections menu (ui/src/chrome/Bar.tsx),
-     then the panel of the Cube chosen in the header, open
+     then the panel of the Cube seen last, open
      (ui/src/cubes/), the outcome of the last action under it,
      and the Cube's Backup and restore. -->
 <section id="cube-page" class="settings settings-page cube-page hidden" aria-labelledby="cube-page-title">
@@ -9,7 +9,7 @@
   <div class="part-slot" data-bar="cube"></div>
   <div id="cube-page-body" class="page-section" data-toc="header.cube" aria-live="polite"></div>
   <p id="cube-page-msg" class="small cubes-msg hidden" role="status"></p>
-  <!-- the chosen Cube's Backup and restore, a part (ui/src/backups/) drawn into its body -->
+  <!-- the Cube seen last's Backup and restore, a part (ui/src/backups/) drawn into its body -->
   <section id="cube-backup" class="tile section-card backup-settings needs-backup" aria-labelledby="cube-backup-h">
     <header class="tile-head section-head">
       <h3 id="cube-backup-h"><button type="button" class="section-fold" aria-expanded="true" aria-controls="cube-backup-body"><svg class="fold-i" aria-hidden="true"><use href="#icon-chevron"/></svg><span class="section-title" data-i18n="backup.title">Backup and restore</span></button></h3>

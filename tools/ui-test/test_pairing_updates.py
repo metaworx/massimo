@@ -236,7 +236,7 @@ def forgotten_after(new_context, guard, watch, leave):
     page's load and the pairing's own read, which serves a Cube until the
     page's load has given its rooms), the form is a new element, with nothing typed and no room offered, and
     once they have come it offers the rooms the next user's load read: the
-    chosen Cube's rooms are the page's own since UiParts D216, which the
+    the Cube seen last's rooms are the page's own since UiParts D216, which the
     end of the session forgets and the next user's load reads again,
     where the pairing read them by a request of its own."""
     page = own_page(new_context, guard, watch, token=True, ready="started")

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """The header follows the data in place (AP UiParts, Block 6): every
-Cube's problem list, opened beside the Cube choice, stays open through a
+Cube's problem list, opened in the header, stays open through a
 poll and lists what the poll brought (the fault: it was left as it was
-while open, and stopped following the data); and the Cube choice, open,
+while open, and stopped following the data); and Cube settings' choice, open,
 stays open with the focus where it was and shows what the poll brought.
 The Cubes' list is the server's with what the test puts in (the fixture
 reads), at the test's loads and the page's polls alike; nothing is sent

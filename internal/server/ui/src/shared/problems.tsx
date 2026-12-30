@@ -124,7 +124,7 @@ function KindIcon({ k, who }: { k: Kind; who: string }) {
  * KindIcons are the icons of the kinds of problems among entries, one per
  * kind in its worst tone, without the list:
  * the summary of Problems, and where a place shows the icons alone (the
- * Cube choice's items); skip leaves kinds out.
+ * items of a choice among the Cubes); skip leaves kinds out.
  */
 export function KindIcons({ entries, skip }: { entries: Entry[]; skip?: string[] }) {
   const who = whoOf(entries);

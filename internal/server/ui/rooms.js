@@ -149,7 +149,7 @@ function renderRooms() {
 }
 
 // updateDevice applies a state event to the room or the unlisted list of
-// its Cube (the chosen one's where none is named), where that was read:
+// its Cube (that of the Cube seen last where none is named), where that was read:
 // a room's fields are signals (ui/src/shared/data.ts), so that its tile
 // follows in place, its configuration with it, with the focus in it or
 // not; the list is written whole, and its row follows, the form under it
@@ -298,7 +298,7 @@ function elsewhereOnLine() {
 // drawElsewhere writes the line only where its text differs. A success has
 // one clock: alone, that of its line (showResult), which stands while the
 // line is not seen or is under the pointer; beside what stays, this one. A
-// failed read alone is a state, as refresh says it for the chosen Cube.
+// failed read alone is a state, as refresh says it for the Cube seen last.
 function drawElsewhere() {
   const { failures, success, read } = elsewhere;
   if (!success || (!failures.length && !read)) stopSuccessClock();

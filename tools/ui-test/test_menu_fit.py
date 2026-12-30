@@ -4,7 +4,7 @@
 header's problem list, long, opens inside the window at every width, as
 high as the room below it, and scrolls in itself without the page; its
 badges stay inside it, and it stays inside the window as its pill moves,
-placed again without losing its scroll. The Cube choice and ☰ open
+placed again without losing its scroll. ☰ opens
 inside the window too."""
 from helpers import CUBES, configured_only, reads_of, wait_until
 

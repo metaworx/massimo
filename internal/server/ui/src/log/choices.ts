@@ -63,12 +63,12 @@ export function settleChoices(): boolean {
   return changed;
 }
 
-/** cubesMore is how many open alerts the Cube chosen leaves out under Open alerts, which All Cubes would add (logState.openMore); 0 otherwise. */
+/** cubesMore is how many open alerts the Cube seen last leaves out under Open alerts, which All Cubes would add (logState.openMore); 0 otherwise. */
 export function cubesMore(): number {
   return logState.level === LOG_OPEN && !logState.cubes ? logState.openMore : 0;
 }
 
-/** cubeOptions are the Cubes choice's: each Cube by its name, in the order of the cards, then all Cubes, "all Cubes (2 more)" while the Cube chosen leaves open alerts out (cubesMore). */
+/** cubeOptions are the Cubes choice's: each Cube by its name, in the order of the cards, then all Cubes, "all Cubes (2 more)" while the Cube seen last leaves open alerts out (cubesMore). */
 export function cubeOptions(): SelectOption[] {
   const more = cubesMore();
   return [

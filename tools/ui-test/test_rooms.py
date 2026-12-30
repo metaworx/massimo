@@ -23,7 +23,7 @@ import pytest
 from helpers import (ECO_BUTTON, OPEN, STALE, boxes, ends_by_menu, expert, look_ms, named_buttons, open_details, open_vwt, safe_route, scroll_width, settled, vwt_room,
                      wait_held, wait_until, Device, change_room, head_problem_icons, head_shows, open_problem_list, sign_icons)
 
-# The page's read of the chosen Cube's rooms (fetchRooms of app.js), which
+# The page's read of the Cube seen last's rooms (fetchRooms of app.js), which
 # the fixture reads answers with what a test puts in.
 ROOMS = "**/rooms?devices=all"
 

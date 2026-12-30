@@ -80,7 +80,10 @@ export function setCardOpen(serial: string, open: boolean): void {
     } else if (serial === state.serial) setOne(false);
     return;
   }
-  if (chosen.peek()[serial] === open) return;
+  if (chosen.peek()[serial] === open) {
+    if (open) markSeen(serial); // led to again: the card worked in
+    return;
+  }
   chosen.value = { ...chosen.peek(), [serial]: open };
   store(KEY, JSON.stringify(chosen.peek()));
   if (open) seeCube(serial); // the Cube a person looks at

@@ -406,7 +406,7 @@ def test_a_refused_retry_or_abort_is_said(page, case, watch, what):
 
 
 def test_another_cube_shows_nothing_of_this_ones_restore(page, case, after_pages):
-    """The chosen Cube changed while its restore is shown: the other's box
+    """The Cube seen last changed while its restore is shown: the other's box
     has none of it, also where an answer for the first comes late."""
     answer, _ = stubbed("running", waiting="budget")
     held = []

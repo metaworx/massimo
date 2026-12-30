@@ -172,7 +172,7 @@ export interface MassimoParts {
   chrome: ChromePart;
   /** System settings → Cubes and Cube settings (cubes/). */
   cubes: CubesPart;
-  /** The header: the Cube choice, the problems, the age, the server's sign, the certificate's line, the home notice (header/). */
+  /** The header: the problems, the age, the server's sign, the certificate's line, the home notice (header/). */
   header: HeaderPart;
   /** Leaving the page, and signing out, while a settings form has changes not saved: the dialog that lists them (leaving/). */
   leaving: LeavingPart;

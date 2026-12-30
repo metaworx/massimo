@@ -223,7 +223,7 @@ async function readDevices(serial: string): Promise<void> {
 
 /** readRestore reads a Cube's restore, none of a Cube that is not served; a read that fails leaves what was shown. */
 export async function readRestore(serial: string): Promise<void> {
-  // on a load onto the page the chosen Cube is read before the page knows its Cubes: only one known as not served is left out
+  // on a load onto the page the Cube seen last is read before the page knows its Cubes: only one known as not served is left out
   if (!serial || !can("read") || unserved().some((c) => c.serial === serial)) return;
   const n = session();
   const seq = ++readsOf(serial).asked;

@@ -637,7 +637,7 @@ def cube_page_problems(page):
 
 
 def cube_page_menu(page):
-    """The chosen Cube's ⋯ in its head open on Cube settings."""
+    """The Cube seen last's ⋯ in its head open on Cube settings."""
     cube_page(page)
     page.keyboard.press("Escape")
     dots_button(page.locator("#cube-page-body .cube-panel"), own=True).click()
@@ -673,7 +673,7 @@ JOINED_STUB = {"type": "radiator_thermostat", "rf_address": "0a0f02", "serial": 
 
 
 def pairing_running(page):
-    """The chosen Cube pairing on Cube settings, GET …/pairing answered as
+    """The Cube seen last pairing on Cube settings, GET …/pairing answered as
     running for ten minutes more with JOINED_STUB at every load, its form
     there with a room chosen; the name the guard types."""
     until = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
@@ -1334,7 +1334,7 @@ REGIONS = (
         View("a Cube's Remove asking from ⋯", cubes_remove),
     ), exclude=".cube-pairing"),
     Region("cube-settings", ("#cube-page-body", "#cube-page-msg"), (
-        View("the chosen Cube's panel", cube_page),
+        View("the Cube seen last's panel", cube_page),
         View("its problem list open", cube_page_problems),
         # Passed on the page before the move as well: repair.js drew a box
         # again at its own reads alone, and the islands around it at a

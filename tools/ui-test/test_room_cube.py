@@ -290,7 +290,7 @@ def test_another_cubes_virtual_thermostat_changes_no_tile(page, case, cubes):
 
 
 def test_the_poll_reads_rooms_that_are_not_the_chosen_cubes(page, case, cubes, watch):
-    """After a failed read the next poll brings the chosen Cube's rooms,
+    """After a failed read the next poll brings the Cube seen last's rooms,
     with the stream connected."""
     cubes.fail_read_of_second(watch)
     cubes.release_reads()
@@ -491,7 +491,7 @@ def cannot(page):
 
 @pytest.mark.clock
 def test_a_failed_read_stays_beside_outcomes(page, case, cubes, watch):
-    """Outcomes first, then the chosen Cube's read fails: a success fading
+    """Outcomes first, then the Cube seen last's read fails: a success fading
     later leaves the read's text."""
     watch.expected += [("devices=all", 503), ("/setpoint", 409)]
     one, two = cubes.rooms()[:2]
@@ -594,7 +594,7 @@ def test_a_removal_is_not_refused_by_another_cubes_failed_read(page, case, cubes
     cubes.holding = True
     remove_loose(page)
     cubes.wrote(1)
-    with held_poll(page):  # a poll's read of the chosen Cube would be held beside the choice's
+    with held_poll(page):  # a poll's read of the Cube seen last would be held beside the choice's
         cubes.choose_second()
         cubes.failing_first = 1
         cubes.release()
@@ -916,7 +916,7 @@ def test_a_rename_is_not_refused_by_another_cubes_failed_read(page, case, cubes,
 @pytest.mark.clock
 def test_a_deletions_question_closes_though_the_read_after_it_fails(page, case, cubes, watch):
     """Delete room, gone through, closes its question and says so though
-    the chosen Cube's rooms fail to load after it. The clock is paused
+    the Cube seen last's rooms fail to load after it. The clock is paused
     from before the write is sent: the message line fades after its time,
     which a slow run would take before the test looks."""
     name = cubes.name()
@@ -1399,7 +1399,7 @@ def first_reads(page):
 def test_another_cube_is_read_again_where_events_of_it_were_lost(page, case, cubes, lost):
     """A resync of a Cube not chosen, and a stream that resumes nothing:
     its rooms are read again and do not count as current until then; for a
-    resync, the chosen Cube is not read."""
+    resync, the Cube seen last is not read."""
     with held_poll(page):
         assert wait_until(page, QUIET, 20), "no read under way"
         asked = first_reads(page)
@@ -1413,7 +1413,7 @@ def test_another_cube_is_read_again_where_events_of_it_were_lost(page, case, cub
         cubes.release_reads()
         assert wait_until(page, f"cubeFresh('{SECOND}') && {QUIET}", 10)
         if lost == "resync":
-            assert asked == [], "the chosen Cube is not read"
+            assert asked == [], "the Cube seen last is not read"
 
 
 # What a part of the page takes of an event, noted in window.taken.
@@ -1439,7 +1439,7 @@ def test_another_cubes_event_is_its_own(page, case, cubes, kind):
 
 def test_an_event_without_a_serial_is_the_servers_by_its_kind(page, case, cubes):
     """A Cube whose serial the server does not know yet sends events without
-    cube_serial: they are not the chosen Cube's, and its connected does not
+    cube_serial: they are not the Cube seen last's, and its connected does not
     refresh the page; an event of the server's own kinds is taken."""
     assert wait_until(page, QUIET, 20), "no read under way"
     page.evaluate(SPY)
@@ -1615,7 +1615,7 @@ def test_the_shown_cube_is_read_at_the_poll_where_it_is_behind(page, case, cubes
 
 
 def test_the_other_cubes_are_read_in_turn(page, case, cubes, after_pages):
-    """The other Cubes are read after the chosen one, one after another, an
+    """The other Cubes are read after the one seen last, one after another, an
     added Cube once; a Cube a person chooses is not kept waiting."""
     third = "KEQ0000720"
     reads = {third: [], "hold": True}
@@ -1636,22 +1636,22 @@ def test_the_other_cubes_are_read_in_turn(page, case, cubes, after_pages):
     assert wait_until(page, f"cubeFresh('{third}') && {QUIET}", 20), "the added Cube read"
     frames(page)
     # (the second Cube, which never sent an event, is no part of the stream's cursor: the server sends it a resync)
-    assert seen.count(third) == 1 and seen.count(FIRST) == 0, f"the added Cube once, the chosen one not: {seen}"
+    assert seen.count(third) == 1 and seen.count(FIRST) == 0, f"the added Cube once, the one seen last not: {seen}"
 
     del reads[third][:]
     cubes.holding_first = True
     page.evaluate("() => { loadAllRooms(); }")
-    assert wait_held(page, cubes.first_held), "the chosen Cube asked for"
+    assert wait_held(page, cubes.first_held), "the Cube seen last asked for"
     frames(page)
     cubes.holding_read = True
-    assert cubes.reads == [] and reads[third] == [], "none beside the chosen one"
+    assert cubes.reads == [] and reads[third] == [], "none beside the one seen last"
     reads["hold"] = True
     cubes.release_first()
     assert wait_held(page, cubes.reads), "then the second"
     frames(page)
     assert reads[third] == [], "one after another"
     look_at_cube(page, third)
-    assert wait_held(page, reads[third]), "a chosen Cube is read at once"
+    assert wait_held(page, reads[third]), "the Cube seen last is read at once"
     reads["hold"] = False
     for route in reads[third]:
         cubes.json(route, [])

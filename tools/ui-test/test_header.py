@@ -3,7 +3,7 @@
 """The header: its order, its fold where it is short, the log button's
 symbol, its baseline, the pile's list and the reads' times, the personal
 page 👤 opens, the page shown in the address, each page's own scroll
-position, and expert mode's line of the chosen Cube's radio budget."""
+position, and expert mode's line of the Cube seen last's radio budget."""
 import json
 
 from helpers import (ax_name, safe_route, CUBES, OPERATOR_PASSWORD, VIEWER, own_page, sign_in, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled_ms, scroll_settled, scroll_width, scrolled_to,
@@ -538,7 +538,7 @@ TIMES_STILL = """async () => {
   return [still, text()];
 }"""
 
-# A read of the chosen Cube's rooms, which Refresh now's poll makes
+# A read of the Cube seen last's rooms, which Refresh now's poll makes
 # (poll(true)) and the page's own poll does not while the stream is open.
 ROOMS_READ = "/rooms?devices=all"
 

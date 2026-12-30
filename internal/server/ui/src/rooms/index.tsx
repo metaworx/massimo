@@ -132,10 +132,11 @@ const rooms = register("rooms", {
    */
   showCard(serial: string, focus?: boolean): void {
     const opens = !cardOpen(serial);
+    const seen = state.serial === serial;
     setCardOpen(serial, true);
     // it reads what it opens; under
     // "one" opening reads the Cube itself (followCube)
-    if (focus && opens && state.cubesLoaded !== "one") void loadRooms(serial).catch(() => {});
+    if (focus && opens && seen && state.cubesLoaded !== "one") void loadRooms(serial).catch(() => {});
     askCard(serial);
     requestAnimationFrame(() => {
       const card = document.querySelector('.cube-card[data-cube="' + serial + '"]');

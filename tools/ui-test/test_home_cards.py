@@ -6,11 +6,13 @@ connects, so its card shows what the test answers for it, greyed. Every
 write is answered by the test: nothing reaches a Cube."""
 import copy
 import json
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 
 import pytest
 
 from conftest import api_call
-from helpers import (look_at_cube, answered, CUBES, NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER, choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames, has_focus, sign_off,
+from helpers import (StubLog, isolate_log, log_event, pick_page_cube, look_at_cube, answered, CUBES, NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER, choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames, has_focus, held_poll, sign_off,
                      press_house, safe_route, shown_order, scroll_settled, sent_requests, show_view, stub_me, wait_held, wait_rooms,
                      wait_until)
 
@@ -643,7 +645,7 @@ def test_the_setting_changes_over_while_the_page_is_open(page, cubes):
         asked = asked_of(page)
         page.evaluate("checkVersion()")
         followed(page, FIRST)
-        assert is_open(page, FIRST) and not is_open(page, SECOND), "the chosen Cube's card stays open"
+        assert is_open(page, FIRST) and not is_open(page, SECOND), "the Cube seen last's card stays open"
         assert field.input_value() == "22.5" and panel(page, FIRST).is_visible()
         assert streams(asked) == [FIRST], streams(asked)
         api_call("PUT", "api/v1/settings", {ONE_SETTING: None})
@@ -1550,3 +1552,68 @@ def test_opening_a_closed_card_reads_it_once(page, one):
     answered(page)
     frames(page)
     assert len(asked) == 1, asked
+
+
+def test_a_cards_read_time_is_on_the_servers_clock(page):
+    """A card's ⋯ says when its Cube was read, by the server's clock: with
+    the server a minute ahead, 90 s ago by its time is "1 min", not the
+    seconds the browser's clock would make of it."""
+    def ahead(route):
+        answer = route.fetch()
+        now = datetime.now(timezone.utc)
+        cubes = [dict(c, updated=(now - timedelta(seconds=30)).isoformat().replace("+00:00", "Z")) for c in answer.json()]
+        route.fulfill(response=answer, json=cubes, headers={**answer.headers, "date": format_datetime(now + timedelta(seconds=60), usegmt=True)})
+
+    with held_poll(page):
+        safe_route(page, "**/api/v1/cubes", ahead)
+        page.evaluate("loadCubes()")
+        card(page, FIRST).locator(".card-dots > summary").click()
+        said = card(page, FIRST).locator(".card-updated .age-text")
+        assert wait_until(page, "document.querySelector('.cube-card .card-updated .age-text').textContent.startsWith('1 min')", 5), said.inner_text()
+        page.keyboard.press("Escape")
+        page.unroute("**/api/v1/cubes", ahead)
+    page.evaluate("poll(true)")  # the Cube's own time back
+
+
+def test_a_choice_under_one_reads_the_cube_once(page, one):
+    """With one Cube read at a time, a choice on Cube settings asks for the
+    chosen Cube's rooms once, and for its devices once."""
+    show_view(page, "cube")
+    pick_page_cube(page, FIRST)
+    page.locator(f"#cube-page .cube-panel[data-serial='{FIRST}']").wait_for(state="visible")
+    assert wait_until(page, f"cubeFresh('{FIRST}') && {QUIET}", 10), "read"
+    answered(page)
+    # both read before, so that the page holds the second's rooms as old ones
+    for serial in (SECOND, FIRST):
+        pick_page_cube(page, serial)
+        page.locator(f"#cube-page .cube-panel[data-serial='{serial}']").wait_for(state="visible")
+        assert wait_until(page, f"cubeFresh('{serial}') && {QUIET}", 10), "read"
+        answered(page)
+    asked = asked_of(page)
+    pick_page_cube(page, SECOND)
+    page.locator(f"#cube-page .cube-panel[data-serial='{SECOND}']").wait_for(state="visible")
+    assert wait_until(page, f"cubeFresh('{SECOND}') && {QUIET}", 10), "read"
+    answered(page)
+    frames(page)
+    assert room_reads(asked, SECOND) == 1, asked
+    # its devices once, with those rooms; the panel has its own list from before
+    assert len([u for u in asked if u.endswith(f"/cubes/{SECOND}/devices?devices=real")]) == 1, asked
+
+
+def test_a_line_written_while_the_stream_moves_is_read(page, one):
+    """With one Cube read at a time, another Cube chosen in the log: a line
+    written after the log's read and before that Cube's stream opens is read
+    once the stream is open."""
+    show_view(page, "log")
+    isolate_log(page)
+    stub = StubLog(page, [log_event(1)])
+    held = []
+    safe_route(page, f"**/api/v1/cubes/{SECOND}/events/ticket", lambda route: held.append(route))
+    asked = asked_of(page)
+    page.locator("#log-cubes").select_option(SECOND)
+    assert wait_held(page, held), "the stream asked for and held"
+    assert wait_until(page, "MassimoParts.log.state.lines.length === 1 && !MassimoParts.log.state.loading", 5), "the log read"
+    stub.lines.append(log_event(2))
+    held[0].continue_()
+    assert wait_until(page, "MassimoParts.log.state.lines.length === 2", 10), "the line written meanwhile"
+    assert len([u for u in asked if f"/cubes/{SECOND}/log?" in u]) == 2, asked

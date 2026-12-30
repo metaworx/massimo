@@ -31,7 +31,7 @@ adopt(state, ["device"]);
 me.value = state.me;
 Object.defineProperty(state, "me", { enumerable: true, configurable: true, get: () => me.value, set: (v) => { me.value = v; } });
 // The Cubes the server serves and those found on the network, the Cube
-// chosen, each Cube's daylight-saving rules, and the server's state: the
+// seen last, each Cube's daylight-saving rules, and the server's state: the
 // loads of app.js and the stream write them (loadCubes, seeCube,
 // addFound, loadTimeZone, serverReached, checkVersion).
 adopt(state, ["cubes", "cubesLoaded", "found", "serial", "tz", "serverDown", "cannotSign", "newVersion"]);

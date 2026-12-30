@@ -52,7 +52,7 @@ def test_stream_handlers_catch_their_reloads(page, watch):
 
 
 def test_one_stream_across_a_cube_switch(page, watch, after_pages):
-    """One stream brings every Cube's events: a Cube chosen in the header
+    """One stream brings every Cube's events: another Cube seen
     asks for no ticket and opens no stream (AP HomePage v1.1, Block 6a)."""
     added = False
     try:

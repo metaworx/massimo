@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from conftest import api_call
-from helpers import (CHANGES, TWO_SECOND, StubLog, answered, expert, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
+from helpers import (CHANGES, TWO_SECOND, StubLog, answered, expert, frames, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
                      undo, wait_held, wait_log_live, wait_until)
 
 OLDER = {"en": "Older events", "de": "Ältere Ereignisse"}
@@ -1022,6 +1022,37 @@ def all_events(page):
     """The range chosen: all events, the log loaded again."""
     page.locator("#log-range").select_option("all")
     assert wait_until(page, "MassimoParts.log.state.range === 'all' && !MassimoParts.log.state.loading", 5), "all events"
+
+
+def test_a_line_of_one_cubes_log_names_devices(page, case):
+    """In one Cube's log, whose lines name no Cube, a structure and a
+    mismatch line name a device by its name, not its radio address, stored
+    and live; the text filter finds them by the name, and a line selected
+    to copy holds it (AP HomePage v1.1, Block 8)."""
+    show_view(page, "log")
+    d = page.evaluate("state.rooms.flatMap((r) => r.devices).find((d) => d.name && !d.virtual)")
+    rf, name = d["rf_address"], d["name"]
+    done = {"action": "add", "outcome": "done", "free_slots": 40, "minutes": 1}
+    isolate_log(page)
+    StubLog(page, [log_event(-2, "structure", summary=dict(done, flagged=[rf])),
+                   log_event(-1, "mismatch", summary={"finding": "no_config", "device": rf, "list_room": 1})])
+    page.evaluate("MassimoParts.log.load()")
+    texts = page.locator("#log-lines .log-line .log-text")
+    assert wait_until(page, "MassimoParts.log.state.lines.length === 2 && !MassimoParts.log.state.loading", 5), "the stored lines"
+    page.evaluate("""(e) => MassimoParts.log.event(Object.assign(e, { time: new Date().toISOString(), cube_serial: state.serial }))""",
+                  {"kind": "structure", "source": "cube", "level": "info", "summary": dict(done, link_error=[rf])})
+    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 3", 5), "and the live one"
+    said = texts.all_inner_texts()
+    assert all(name in line and rf not in line for line in said), said
+    page.locator("#log-filter").fill(name)
+    frames(page)
+    assert texts.count() == 3, "the text filter finds them by the name"
+    copied = page.evaluate("""() => { const s = getSelection();
+      s.selectAllChildren(document.querySelector('#log-lines .log-line .log-text'));
+      const t = s.toString(); s.removeAllRanges(); return t; }""")
+    assert name in copied and rf not in copied, copied
+    page.locator("#log-filter").fill("")
+    show_view(page, "tiles")
 
 
 def test_log_filters(page, case):
