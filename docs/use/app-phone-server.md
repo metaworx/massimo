@@ -100,6 +100,8 @@ On this phone itself the server is **This phone**,
 and it is not added a second time:
 while it runs, **On this network** leaves it out,
 and its link, its QR code or its address asks whether to open **This phone**.
+An invitation's link to it asks whom it signs in,
+and opens **This phone** at the invitation.
 An entry of it that you added before at its network address
 is what these open, under its name and still signed in:
 the app reaches it inside the phone from then on,

@@ -262,8 +262,8 @@ data class Server(
      * fragment that marks a key, `#profile?key=<id>` (docs/use/web-account.md, "My
      * profile"), or at one of the six pages of the server's ☰ ([PAGES], AP
      * AppPages v1.4, Block 20), or with an invitation's fragment
-     * ([Link.opensInvitation], its three forms, contract version 14), at an `https://` address
-     * alone; null for any other URL.
+     * ([Link.opensInvitation], its three forms, contract version 14), at an `https://` address or
+     * at the phone's own server ([Addresses.phoneLoopback]); null for any other URL.
      */
     fun opening(url: String): String? {
         val at = url.indexOf('#')
@@ -271,8 +271,8 @@ data class Server(
         if (!has(base)) return null
         if (at < 0) return base
         val fragment = url.substring(at + 1)
-        // an invitation's code never goes over plain HTTP
-        if (Link.opensInvitation(fragment)) return if (Origins.plain(base)) null else base
+        // an invitation's code never goes over plain HTTP on a network, where others read along; the phone's loopback is on none
+        if (Link.opensInvitation(fragment)) return if (Origins.plain(base) && !Addresses.phoneLoopback(base)) null else base
         return if (PROFILE_KEY.matches(fragment) || fragment in PAGES) base else null
     }
 
