@@ -134,6 +134,90 @@ def test_a_removal_on_cube_settings_asks_nothing_about_the_next_cube(page):
     show_view(page, "tiles")
 
 
+def test_redraw_of_an_open_panel_loads_nothing(page, case):
+    """A redraw of System settings → Cubes, as after a save, keeps the open
+    panel and asks for nothing again, so that no answer arriving later
+    draws the pairing again under the user's typing; the test holds such
+    a request until it has typed."""
+    panel, form = open_cube_panel(page)
+    assert wait_until(page, "!!document.querySelector(%r)" % (PANEL + " .pair-open"), 5), "the pairing is drawn"
+    page.wait_for_timeout(500)  # the panel's own loads are in
+    held = []
+    safe_route(page, "**/api/v1/cubes/KEQ0000100/pairing", lambda route: held.append(route))
+    try:
+        page.evaluate("MassimoParts.cubes.render()")
+        choose_dots(panel, ".pair-open", own=True)
+        seconds = "pair-seconds-KEQ0000100"
+        assert wait_until(page, "document.activeElement && document.activeElement.id === %r" % seconds, 5), "the time has the focus"
+        page.keyboard.press("End")
+        page.keyboard.type("5")
+        asked = len(held)
+        for route in held:
+            released(page, route)
+        assert page.evaluate("document.activeElement && document.activeElement.id") == seconds, "the focus stays in the time"
+        page.keyboard.type("0")
+        assert page.locator("#" + seconds).input_value() == "6050", "every key typed is in the time"
+        assert asked == 0, f"a redraw asks for the pairing again: {asked} request(s)"
+    finally:
+        page.unroute("**/api/v1/cubes/KEQ0000100/pairing")
+    show_view(page, "tiles")
+
+
+def test_hide_and_show_keep_what_is_typed(page, case):
+    """Hide and Show again change the list of hidden devices in place:
+    the name and the proxy address typed in the same form stay. Nothing
+    is saved."""
+    panel, form = open_cube_panel(page)
+    rf = page.evaluate("state.rooms[0].devices[0].rf_address")
+    form.locator("input[name=name]").fill("Typed, not saved")
+    form.locator("input[name=proxy]").fill("127.0.0.1:62999")
+    form.locator("input[name=hide]").fill(rf)
+    form.locator(".cube-hide-add button").click()
+    assert form.locator(".cube-hidden-list li").count() == 1 and rf in form.locator(".cube-hidden-list").inner_text(), "the device listed to hide"
+    assert form.locator("input[name=name]").input_value() == "Typed, not saved", "the name typed stays after Hide"
+    assert form.locator("input[name=proxy]").input_value() == "127.0.0.1:62999", "the proxy typed stays after Hide"
+    form.locator(".cube-hidden-list button").first.click()
+    assert wait_until(page, "!document.querySelector(%r)" % (PANEL + " .cube-hidden-list button"), 5), "Show again takes it off the list"
+    assert form.locator("input[name=name]").input_value() == "Typed, not saved", "the name typed stays after Show again"
+    assert form.locator("input[name=proxy]").input_value() == "127.0.0.1:62999", "the proxy typed stays after Show again"
+    assert page.evaluate("state.cubes.find((c) => c.serial === 'KEQ0000100').name") == "Fake Cube", "nothing saved"
+    show_view(page, "tiles")
+
+
+def test_save_is_off_until_a_change_and_turns(page, case):
+    """A Cube's Save is off while nothing differs from the Cube's
+    settings, and also once a hidden device is added and shown again;
+    held, it turns and a second click sends nothing. The PUT is answered
+    with a stub, so the store keeps its name."""
+    panel, form = open_cube_panel(page)
+    save = form.locator("button[type=submit]")
+    assert save.is_disabled(), "Save is off while nothing differs"
+    form.locator("input[name=hide]").fill("0abcde")
+    form.locator(".cube-hide-add button").click()
+    assert save.is_enabled(), "a device to hide turns Save on"
+    form.locator(".cube-hidden-list button").first.click()
+    assert save.is_disabled(), "shown again, nothing differs"
+    held, sent = [], []
+    hold(page, "**/api/v1/cubes/KEQ0000100", "PUT", held, sent)
+    try:
+        form.locator("input[name=name]").fill("Held name")
+        assert save.is_enabled(), "a changed name turns Save on"
+        save.click()
+        assert wait_held(page, held), "the PUT is sent"
+        assert_busy(page, PANEL + " form.cube-form button[type=submit]", "Save")
+        save.click(force=True)
+        page.wait_for_timeout(300)
+        assert sent == [{"name": "Held name"}], f"one PUT, with the name: {sent}"
+        for route in held:
+            route.fulfill(status=200, content_type="application/json", body="{}")
+        assert wait_until(page, "(() => { const b = document.querySelector(%r); return b && !b.classList.contains('busy'); })()"
+                          % (PANEL + " form.cube-form button[type=submit]"), 5), "Save stops turning once answered"
+    finally:
+        unhold(page, "**/api/v1/cubes/KEQ0000100", held)
+    assert busy_state(page, PANEL + " form.cube-form button[type=submit]")[0], "the Cube's name as it was: nothing differs"
+    show_view(page, "tiles")
+
+
 def cube_before(cubes):
     """The Cubes with another served Cube listed before the page's own,
     so that the Cube chosen is not the choice's first entry."""

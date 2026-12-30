@@ -7,6 +7,7 @@
 # its line here is lowered in the same commit, or taken out at 0.
 test_brand.py 2
 test_cube_updates.py 1
+test_cubes.py 2
 test_discover.py 1
 test_header.py 1
 test_home.py 1
