@@ -10,6 +10,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 )
 
@@ -27,15 +28,21 @@ const (
 )
 
 // UnitItemConfirmedAfter reports whether a command of the unit's item made
-// after the command id was acknowledged.
+// after the command id was acknowledged. The item is read off each
+// request: no query filters on a content column.
 func (s *Store) UnitItemConfirmedAfter(ctx context.Context, unitID int64, item string, id int64) (bool, error) {
-	var yes bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM commands WHERE unit_id = ? AND id > ? AND parent_id IS NULL
-		AND state = ? AND json_extract(request, '$.item') = ?)`, unitID, id, StateAcknowledged, item).Scan(&yes)
+	list, err := readCommands(ctx, s.db, `SELECT `+commandColumns+` FROM commands c
+		WHERE c.unit_id = ? AND c.id > ? AND c.parent_id IS NULL AND c.state = ?`, unitID, id, StateAcknowledged)
 	if err != nil {
 		return false, fmt.Errorf("store: unit commands: %w", err)
 	}
-	return yes, nil
+	for _, c := range list {
+		var r UnitRequest
+		if json.Unmarshal(c.Request, &r) == nil && r.Item == item {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // OpenUnitCommands lists the unit's commands that are queued or sent, of
