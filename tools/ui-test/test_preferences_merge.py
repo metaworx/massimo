@@ -10,8 +10,8 @@ page."""
 import json
 
 import pytest
-from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, operator_key, server_pref
-from helpers import (OPERATOR_PASSWORD, frames, fresh, held_timers, hold, released, rule_row, safe_route, scaled_ms,
+from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, operator_key, server_pref, forget_rules
+from helpers import (OPERATOR_PASSWORD, frames, fresh, held_timers, hold, own_page, released, rule_row, safe_route, scaled_ms,
                      sent_requests, settled, show_view, sign_in, sign_out, unhold, wait_held, wait_rooms, wait_until)
 
 UI = "**/api/v1/me/preferences/ui"
@@ -558,6 +558,103 @@ def test_an_unanswered_push_at_leaving_blocks_nothing(page, new_context, case):
         wait_pref(page, "ui", lambda ui: ui.get("clock") == "cube" and ui.get("poll") == 20, "the next pushes go")
     finally:
         unhold(page, UI, held)
+
+
+CHANGE_AND_END = """([frost, stale]) => {
+  const d = schemeById('massimo');
+  const scheme = (bg) => putCustomScheme('Mine', Object.assign({}, d.light, { bg }), Object.assign({}, d.dark, { bg }));
+  const flip = (kind) => document.querySelector(`#notify-rules .notify-row[data-kind=${kind}] .switch`).click();
+  setSetting('poll', 41);
+  setSetting('poll', 10);
+  setSetting('clock', 'cube');
+  scheme('#222222');
+  scheme('#111111');
+  flip(frost);
+  flip(frost);
+  flip(stale);
+  setToken('expired-session');
+  loadMe();
+}"""
+
+
+@pytest.mark.parametrize("how", ["same-page", "reload"])
+def test_a_value_set_back_is_not_sent_after_the_sign_in(new_context, case, watch, guard, how):
+    """A setting, a scheme and a rule changed and changed back within the
+    second, beside a setting and a rule changed, and the session ended: the
+    sign-in of the same user sends the two changes, once, and nothing of
+    what was set back, over the newer values the server has meanwhile."""
+    # a page that starts with the token the browser kept: the reloaded one asks for the sign-in
+    page = own_page(new_context, guard, watch, token="first", ready="started", fresh_preferences=True)
+    try:
+        wait_pref(page, "ui", lambda ui: ui.get("poll") == 10, "the settings handed over")
+        page.evaluate(ADD, ["Mine", "#111111"])
+        wait_pref(page, "schemes", lambda d: d.get("schemes"), "the scheme")
+        settle(page)
+        show_view(page, "notify")
+        assert wait_until(page, "!document.querySelector('#notify-rules input').disabled", 5), "the rules read"
+        watch.expected += [("/api/v1/me", 401)]
+        ui, schemes, rules = (sent_requests(page, "PATCH", p) for p in (UI, SCHEME_PREF, RULES))
+        page.evaluate(CHANGE_AND_END, ["frost", "device_stale"])
+        assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in opens"
+        doc = server_pref("schemes")
+        theirs = dict(doc["schemes"][0], light=dict(doc["schemes"][0]["light"], bg="#333333"))
+        api_call("PATCH", "api/v1/me/preferences/ui", {"poll": 23})
+        api_call("PATCH", "api/v1/me/preferences/schemes", {"format": "massimo-schemes/1", "schemes": {"Mine": theirs}})
+        api_call("PATCH", "api/v1/me/preferences/notify", {"frost": {"on": True, "below_c": 5}})
+        if how == "reload":
+            page.reload()
+            assert wait_until(page, "document.getElementById('login-dialog').open", 10), "the reloaded page asks"
+        sign_in(page, key=True, wait="started")
+        wait_pref(page, "ui", lambda u: u.get("clock") == "cube", "the held setting")
+        wait_pref(page, "notify", lambda r: r.get("device_stale", {}).get("on"), "the held rule")
+        settle(page)
+        assert not wait_held(page, rules, n=2, seconds=2), "the rules sent once"
+        assert [p.post_data_json for p in ui] == [{"clock": "cube"}], [p.post_data_json for p in ui]
+        assert not schemes, [p.post_data_json for p in schemes]
+        assert [list(p.post_data_json) for p in rules] == [["device_stale"]], [p.post_data_json for p in rules]
+        assert server_pref("ui")["poll"] == 23, "the newer poll stays"
+        assert server_schemes() == ["Mine #333333"], "the newer scheme stays"
+        assert server_pref("notify")["frost"]["below_c"] == 5, "the newer rule stays"
+    finally:
+        page.context.close()
+        forget_rules()
+        clear_preferences()
+
+
+@pytest.mark.parametrize("change", ["kept", "set back"])
+def test_a_change_waiting_on_the_first_read_gives_way(page, new_context, case, change):
+    """A setting changed while no read has answered, on a browser that keeps
+    another value than the server: the read that the push makes first judges
+    it superseded, and it is not sent; nor is one set back meanwhile."""
+    wait_pref(page, "ui", lambda ui: ui.get("poll") == 10, "the fixture's page is done")
+    settle(page)
+    api_call("PATCH", "api/v1/me/preferences/ui", {"poll": 23})
+    context = new_context()
+    context.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r}); localStorage.setItem('massimo.poll', '10');")
+    other = context.new_page()
+    other.set_default_timeout(scaled_ms(5))
+    reads, writes = [], sent_requests(other, "PATCH", UI)
+
+    def first_fails(route):
+        if route.request.method == "GET" and not reads:
+            reads.append(route.request.url)
+            route.abort("aborted")
+        else:
+            route.continue_()
+
+    safe_route(other, ALL, first_fails)
+    try:
+        other.goto(URL)
+        assert wait_held(other, reads, seconds=10), "the first read, which fails"
+        assert wait_until(other, "!!state.me && !prefsSync.read", 5)
+        other.evaluate("(back) => { setSetting('poll', 41); if (back) setSetting('poll', 10); }", change == "set back")
+        assert wait_until(other, "state.settings.poll === 23", 5), "the read takes the server's"
+        settle(other)
+        assert not wait_held(other, writes, seconds=2), f"nothing is sent: {[p.post_data_json for p in writes]}"
+        assert server_pref("ui")["poll"] == 23
+    finally:
+        context.close()
+        clear_preferences()
 
 
 @pytest.mark.parametrize("first", ["held", "failed"])

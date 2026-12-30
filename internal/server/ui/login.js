@@ -399,7 +399,7 @@ async function settleSignIn(was, held, known) {
   if (whoIs(me) === was) {
     const mark = markOf(was, held);
     heldNow = joinMarks(heldNow, mark); // judged by the settings' read after the sign-in (loadPreferences)
-    unmark(mark);
+    unmarkHeld(held);
     return me;
   }
   await forgetSession(canSync());
@@ -1125,6 +1125,7 @@ async function loadPreferences() {
   const pending = who ? markOf(who, { prefs: [...prefsSync.keys], notify: false }) : null;
   const mark = joinMarks(joinMarks(kept, heldNow && heldNow.who === who ? heldNow : null), pending);
   heldNow = null;
+  const queued = [...prefsSync.keys]; // whose marks the judgment covers, pending being what of them differs
   const waiting = { ui: new Map(prefsSync.changed.ui), schemes: new Map(prefsSync.changed.schemes) }; // what mark is of
   const sync = canSync();
   const rules = !!(mark && mark.notify) && MassimoParts.notify.canKeep(); // ui/src/notify/
@@ -1153,7 +1154,7 @@ async function loadPreferences() {
     const later = (key, changes) => Object.fromEntries(Object.entries(changes).filter(([name]) => !changedSince(key, name, waiting)));
     takeSchemeChanges(changeValues(later("schemes", schemes.back), "from")); // where the server holds none: as they were before
     takeSchemeChanges(changeValues(later("schemes", schemes.send), "to"));
-    markJudged("schemes", mark, later("schemes", schemes.send), waiting);
+    markJudged("schemes", mark, later("schemes", schemes.send), waiting, queued);
     for (const [name, c] of Object.entries(schemes.send)) madeAt.schemes[name] = c.at;
     if (prefs.schemes) {
       takeStoredSchemes(prefs.schemes); // theme.js
@@ -1169,7 +1170,7 @@ async function loadPreferences() {
     }, (a, b) => a === b, now);
     takeSettings(changeValues(later("ui", settings.back), "from"));
     takeSettings(changeValues(later("ui", settings.send), "to"));
-    markJudged("ui", mark, later("ui", settings.send), waiting);
+    markJudged("ui", mark, later("ui", settings.send), waiting, queued);
     if (ui) takeStoredSettings(ui);
     else prefsSync.handOver.add("ui");
     if (prefsSync.handOver.has("ui") || marked("ui").size) schedulePreferences("ui");
@@ -1198,10 +1199,14 @@ function changedSince(key, name, waiting) {
 // markJudged marks the held changes of a preference as the judgment left
 // them (judgeHeld): each of mark loses its mark, so that one superseded,
 // dropped or held by the server already is not sent, and those of send
-// take one with the value the browser keeps now, so that they are.
-function markJudged(key, mark, send, waiting) {
+// take one with the value the browser keeps now, so that they are. Where
+// the preference's push was queued as the read began, each mark of then
+// goes too: a value set back differs from nothing and is not judged.
+function markJudged(key, mark, send, waiting, queued) {
   const changed = prefsSync.changed[key];
-  for (const name of Object.keys((mark && mark[key]) || {})) {
+  const names = new Set(Object.keys((mark && mark[key]) || {}));
+  if (queued.includes(key)) for (const name of waiting[key].keys()) names.add(name);
+  for (const name of names) {
     if (!changedSince(key, name, waiting)) changed.delete(name);
   }
   const kept = key === "ui" ? storedSettings() : null; // app.js
@@ -1209,12 +1214,14 @@ function markJudged(key, mark, send, waiting) {
   for (const name of Object.keys(send)) changed.set(name, key === "ui" ? kept[name] : schemes.find((s) => s.name === name) || null);
 }
 
-// unmark takes the marks of what the sign-in holds (markOf): held changes
-// are sent only once judged (loadPreferences).
-function unmark(mark) {
-  if (!mark) return;
-  for (const key of ["ui", "schemes"]) for (const name of Object.keys(mark[key] || {})) prefsSync.changed[key].delete(name);
-  MassimoParts.notify.unmark(Object.keys(mark.notify || {})); // ui/src/notify/
+// unmarkHeld takes every waiting mark of the preferences the sign-in card
+// holds, held (holdPushes), and of the notification rules where it holds
+// them: what of them differs from what held is in markOf and goes only once
+// judged (loadPreferences), and a value set back, which differs from
+// nothing, does not go at all.
+function unmarkHeld(held) {
+  for (const key of held.prefs) prefsSync.changed[key].clear();
+  if (held.notify) MassimoParts.notify.unmark(); // ui/src/notify/
 }
 
 // KEPT_AGE is how long a change held by the sign-in may wait to be sent:

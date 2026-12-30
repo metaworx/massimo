@@ -292,11 +292,12 @@ export function canKeep(): boolean {
 }
 
 /**
- * unmark takes the marks of the kinds the sign-in holds (login.js unmark):
- * a held change is sent only once judged (keepRules).
+ * unmark takes every waiting mark, the sign-in holding the rules' save
+ * (login.js unmarkHeld): a held change is sent only once judged
+ * (keepRules), and a rule switched back not at all.
  */
-export function unmark(kinds: string[]): void {
-  for (const kind of kinds) changed.delete(kind);
+export function unmark(): void {
+  changed.clear();
 }
 
 /**
