@@ -1,0 +1,563 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// The commands to heating units (units_commands.go): their routes, the
+// source's confirmation, the delivery on the units' stream, the timeout and
+// who reads a command.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
+)
+
+// cmdDesc is a unit with a field of each kind of write and two actions.
+const cmdDesc = `{"kind":"heat_source","lang":"en","fields":[
+  {"key":"mode","role":"mode","type":"enum","writable":true,"options":[{"value":"Standby"},{"value":"Heizbetrieb"}]},
+  {"key":"target","type":"number","writable":true,"min":10,"max":30,"step":0.5},
+  {"key":"note","type":"text","writable":true},
+  {"key":"eco","type":"bool","writable":true},
+  {"key":"fault","role":"fault","type":"bool"}],
+ "actions":[{"key":"dhw_once","params":[{"key":"minutes","type":"number","min":0,"max":400,"step":5}]},{"key":"quit"}]}`
+
+// cmdRig is a unitRig whose unit is cmdDesc, with the owner's key and a
+// clock the test moves on.
+type cmdRig struct {
+	r     *rig
+	i     store.Integration
+	key   string // the source's
+	owner string
+	unit  string
+	clock *testkit.Clock
+}
+
+func startCmdRig(t *testing.T, opts ...func(*Options)) cmdRig {
+	t.Helper()
+	clock := testkit.NewClock(time.Now())
+	o := storeOptions(t, t.TempDir(), "secret")
+	o.clock = kitClock{clock}
+	for _, f := range opts {
+		f(&o)
+	}
+	r := startServer(t, withOptions(o), quiet())
+	r.keepAliveByTest()
+	i, key := registerHA(t, r.st, integrationCeiling)
+	u := writtenUnit(t, r, "PUT", unitPath, key, cmdDesc)
+	return cmdRig{r: r, i: i, key: key, owner: userToken(t, r.st, "boss", store.RoleOwner), unit: u.ID, clock: clock}
+}
+
+// post is a POST below the unit's path.
+func (c cmdRig) post(t *testing.T, tail, key, body string, headers map[string]string) (*http.Response, string) {
+	t.Helper()
+	return callWith(t, c.r.ts, "POST", "/api/v1/units/"+c.unit+tail, key, body, headers)
+}
+
+// accepted is the command of a 202.
+func accepted(t *testing.T, resp *http.Response, text string) string {
+	t.Helper()
+	var a unitAccepted
+	if resp.StatusCode != http.StatusAccepted || json.Unmarshal([]byte(text), &a) != nil || a.ID == "" || a.State != store.StateSent {
+		t.Fatalf("not accepted: %d %s", resp.StatusCode, text)
+	}
+	return a.ID
+}
+
+func (c cmdRig) setUnit(t *testing.T, field, value string) string {
+	t.Helper()
+	resp, text := c.post(t, "/set", c.owner, `{"field":"`+field+`","value":`+value+`}`, nil)
+	return accepted(t, resp, text)
+}
+
+// confirm is the source's confirmation, and the state it is answered.
+func (c cmdRig) confirm(t *testing.T, cmd, body string) string {
+	t.Helper()
+	resp, text := c.post(t, "/commands/"+cmd, c.key, body, nil)
+	var a unitAccepted
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(text), &a) != nil || a.ID != cmd {
+		t.Fatalf("confirm %s: %d %s", body, resp.StatusCode, text)
+	}
+	return a.State
+}
+
+// row is the command's row.
+func (c cmdRig) row(t *testing.T, cmd string) (store.Command, map[string]any) {
+	t.Helper()
+	row, ok, err := c.r.st.CommandByUUID(t.Context(), cmd)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	var res map[string]any
+	if err := json.Unmarshal(row.Result, &res); err != nil {
+		t.Fatal(err)
+	}
+	return row, res
+}
+
+// ended fails unless the command is in state with the result's code.
+func (c cmdRig) ended(t *testing.T, cmd, state, code string) {
+	t.Helper()
+	row, res := c.row(t, cmd)
+	got, _ := res["code"].(string)
+	if row.State != state || got != code {
+		t.Errorf("command %s: %s %q %v, want %s %q", cmd, row.State, got, res, state, code)
+	}
+}
+
+// lines are the unit lines of the kind the owner reads.
+func (c cmdRig) lines(t *testing.T, kind string) []event {
+	t.Helper()
+	return unitLines(t, c.r, unitReader{who: "the owner", key: c.owner}, "&kind="+kind)
+}
+
+func (c cmdRig) alerts(t *testing.T) int {
+	t.Helper()
+	a, _ := alertsAs(t, c.r, unitReader{who: "the owner", key: c.owner})
+	return len(a)
+}
+
+// commandEvent waits for the next unit_command on w after from.
+func commandEvent(t *testing.T, w eventStream, from testkit.Cursor) (map[string]any, testkit.Cursor) {
+	t.Helper()
+	ev, next := w.Await(t, from, "a unit_command", func(e testkit.Event) bool { return e.Kind == unitCommandEventKind })
+	var d map[string]any
+	if err := json.Unmarshal([]byte(ev.Data), &d); err != nil {
+		t.Fatal(err)
+	}
+	return d, next
+}
+
+func isCommandEvent(e testkit.Event) bool { return e.Kind == unitCommandEventKind }
+
+// A set reaches the source alone, and its confirmation ends it once: one
+// line, and a second confirmation changes nothing.
+func TestUnitCommandAcknowledged(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	source := openUnits(t, c.r, "", c.key, nil)
+	owner := openUnits(t, c.r, "", c.owner, nil)
+	forUser := openUnits(t, c.r, "", c.key, as(haAnna, LevelControl))
+	_, otherKey := registerHAAt(t, c.r.st, strings.Repeat("9", 32), integrationCeiling)
+	other := openUnits(t, c.r, "", otherKey, nil)
+
+	cmd := c.setUnit(t, "eco", "false")
+	got, _ := commandEvent(t, source, 0)
+	want := map[string]any{"command": cmd, "unit": c.unit, "source_key": "boiler", "item": "field:eco", "value": false, "expires_in": 60.0}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("the event's %s: %v, want %v", k, got[k], v)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("the event: %v", got)
+	}
+	// a change every stream but the source's is told comes after
+	writtenUnit(t, c.r, "PATCH", unitPath+"/state", c.key, `{"values":{"fault":true}}`)
+	owner.Await(t, 0, "the state after the command", func(e testkit.Event) bool { return e.Kind == "unit_state" })
+	for who, w := range map[string]eventStream{"the owner": owner, "a call for a user": forUser, "another integration": other} {
+		w.HasNot(t, 0, "a unit_command for "+who, isCommandEvent)
+	}
+
+	if state := c.confirm(t, cmd, `{"ok":true}`); state != store.StateAcknowledged {
+		t.Fatalf("state %s", state)
+	}
+	if state := c.confirm(t, cmd, `{"ok":false,"error":"late"}`); state != store.StateAcknowledged {
+		t.Errorf("the second: %s", state)
+	}
+	c.confirm(t, cmd, `{"ok":true}`)
+	c.ended(t, cmd, store.StateAcknowledged, "")
+	if row, _ := c.row(t, cmd); row.Status != http.StatusAccepted || row.UnitID == 0 || row.Target != "unit:"+c.unit {
+		t.Errorf("the row: %+v", row)
+	}
+	lines := c.lines(t, "unit_acknowledged")
+	if len(lines) != 1 || lines[0].Summary["item"] != "field:eco" || lines[0].Summary["value"] != false || lines[0].Summary["result"] != unitResultOK {
+		t.Fatalf("the line: %+v", lines)
+	}
+	if n := len(c.lines(t, "unit_late")) + len(c.lines(t, "unit_refused")); n != 0 || c.alerts(t) != 0 {
+		t.Errorf("%d more lines", n)
+	}
+	// the timer went with the command
+	c.clock.Add(unitCommandTimeout)
+	if c.alerts(t) != 0 {
+		t.Error("an alert for an acknowledged command")
+	}
+}
+
+// A refusal keeps the source's error, cleaned, is an info line and no
+// alert, and no later success is a late one.
+func TestUnitCommandRefused(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	resp, text := c.post(t, "/actions/dhw_once", c.owner, `{"params":{"minutes":30}}`, nil)
+	cmd := accepted(t, resp, text)
+	if state := c.confirm(t, cmd, `{"ok":false,"error":" no\nfuel\u202e `+strings.Repeat("x", 300)+`"}`); state != store.StateFailed {
+		t.Fatalf("state %s", state)
+	}
+	c.ended(t, cmd, store.StateFailed, "unit_refused")
+	_, res := c.row(t, cmd)
+	said, _ := res["error"].(string)
+	if !strings.HasPrefix(said, "no fuel ") || len([]rune(said)) > maxUnitError {
+		t.Errorf("the row's error: %q", said)
+	}
+	lines := c.lines(t, "unit_refused")
+	if len(lines) != 1 || lines[0].Level != "info" || lines[0].Summary["error"] != said {
+		t.Fatalf("the line: %+v", lines)
+	}
+	if c.confirm(t, cmd, `{"ok":true}`) != store.StateFailed || len(c.lines(t, "unit_late")) != 0 || c.alerts(t) != 0 {
+		t.Error("a success after a refusal did something")
+	}
+}
+
+// A command written and not confirmed ends as a timeout, with the alert; a
+// late success leaves the row, writes one line and settles the alert.
+func TestUnitCommandTimeout(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	source := openUnits(t, c.r, "", c.key, nil)
+	cmd := c.setUnit(t, "mode", `"Heizbetrieb"`)
+	commandEvent(t, source, 0)
+	c.clock.Add(unitCommandTimeout - time.Second)
+	if row, _ := c.row(t, cmd); row.State != store.StateSent {
+		t.Fatalf("before the time: %s", row.State)
+	}
+	c.clock.Add(time.Second)
+	c.ended(t, cmd, store.StateFailed, "unit_timeout")
+	lines := c.lines(t, "unit_unanswered")
+	if len(lines) != 1 || lines[0].Summary["result"] != unitResultTimeout || lines[0].Level != "warn" || c.alerts(t) != 1 {
+		t.Fatalf("the alert: %+v", lines)
+	}
+	if c.confirm(t, cmd, `{"ok":false,"error":"too late"}`) != store.StateFailed || len(c.lines(t, "unit_late")) != 0 || c.alerts(t) != 1 {
+		t.Error("a late refusal did something")
+	}
+	for range 3 {
+		if c.confirm(t, cmd, `{"ok":true}`) != store.StateFailed {
+			t.Error("a late success changed the state")
+		}
+	}
+	c.ended(t, cmd, store.StateFailed, "unit_timeout")
+	if n := len(c.lines(t, "unit_late")); n != 1 || c.alerts(t) != 0 {
+		t.Errorf("%d late lines, %d alerts", n, c.alerts(t))
+	}
+}
+
+// A command no stream took is lost at its time; one never written is
+// written to the stream that connects, with the time it has left; one
+// written is never written again.
+func TestUnitCommandDelivery(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	lost := c.setUnit(t, "note", `"x"`)
+	c.clock.Add(unitCommandTimeout)
+	c.ended(t, lost, store.StateDropped, "unit_lost")
+	if l := c.lines(t, "unit_unanswered"); len(l) != 1 || l[0].Summary["result"] != unitResultLost {
+		t.Fatalf("the lost line: %+v", l)
+	}
+
+	first := c.setUnit(t, "mode", `"Standby"`)
+	second := c.setUnit(t, "mode", `"Heizbetrieb"`)
+	c.clock.Add(20 * time.Second)
+	one := openUnits(t, c.r, "", c.key, nil)
+	got, at := commandEvent(t, one, 0)
+	if got["command"] != first || got["expires_in"] != 40.0 {
+		t.Errorf("the first: %v", got)
+	}
+	if got, at = commandEvent(t, one, at); got["command"] != second {
+		t.Errorf("the second: %v", got)
+	}
+	two := openUnits(t, c.r, "", c.key, nil)
+	third := c.setUnit(t, "target", "21.5")
+	got, _ = commandEvent(t, two, 0)
+	if got["command"] != third || got["value"] != 21.5 {
+		t.Errorf("the newest stream's first: %v", got)
+	}
+	one.HasNot(t, at, "a command beside the newest stream", isCommandEvent)
+}
+
+// The newest stream of a source alone takes its commands, in their order;
+// the next newest takes over, and what was taken is not taken again.
+func TestUnitDispatchClaim(t *testing.T) {
+	t.Parallel()
+	var d unitDispatch
+	clock := kitClock{testkit.NewClock(time.Now())}
+	old, newest := d.join(1), d.join(1)
+	for _, id := range []int64{2, 1, 3} {
+		d.add(&unitPending{id: id, integration: 1}, clock, func(int64) {})
+	}
+	d.add(&unitPending{id: 4, integration: 2}, clock, func(int64) {})
+	if got := d.claim(old); got != nil {
+		t.Fatalf("the older stream takes %v", got)
+	}
+	got := d.claim(newest)
+	if len(got) != 3 || got[0].id != 1 || got[1].id != 2 || got[2].id != 3 || d.claim(newest) != nil {
+		t.Fatalf("the newest takes %v", got)
+	}
+	d.unclaim(1, got[2:], unitNotSent)
+	d.leave(newest)
+	if rest := d.claim(old); len(rest) != 1 || rest[0].id != 3 {
+		t.Errorf("the next takes %v", rest)
+	}
+	d.take(1)
+	d.close()
+	if clock.Pending() != 0 {
+		t.Errorf("%d timers after the close", clock.Pending())
+	}
+}
+
+// brokenWriter fails every write.
+type brokenWriter struct{ http.ResponseWriter }
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("gone") }
+
+// A command whose write failed is not written again and ends as lost.
+func TestUnitCommandWriteFails(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	cmd := c.setUnit(t, "eco", "true")
+	st := c.r.s.unitCmds.join(c.i.ID)
+	if c.r.s.writeUnitCommands(context.Background(), brokenWriter{}, st) {
+		t.Fatal("the stream goes on")
+	}
+	if again := c.r.s.unitCmds.claim(st); again != nil {
+		t.Errorf("taken again: %v", again)
+	}
+	c.clock.Add(unitCommandTimeout)
+	c.ended(t, cmd, store.StateDropped, "unit_lost")
+}
+
+// A source without units.read is let into the units' stream for its
+// commands, stays in it, and reads no unit; nobody else is.
+func TestUnitCommandSourceWithoutUnitsRead(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	_, key := registerHAAt(t, c.r.st, strings.Repeat("7", 32), []string{"read"})
+	u := writtenUnit(t, c.r, "PUT", "/api/v1/units/stove", key, cmdDesc)
+	if code, _ := callAPI(t, c.r.ts, "GET", "/api/v1/units", key, ""); code != 403 {
+		t.Fatalf("the source reads units: %d", code)
+	}
+	if _, err := c.r.st.AddRole(t.Context(), store.Role{Key: "plain", Capabilities: []string{"read"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	plain := userToken(t, c.r.st, "plain", "plain")
+	if code, _ := callAPI(t, c.r.ts, "POST", "/api/v1/units/events/ticket", plain, ""); code != 403 {
+		t.Errorf("a user without units.read gets a ticket: %d", code)
+	}
+	code, text := callAPI(t, c.r.ts, "POST", "/api/v1/units/events/ticket", key, "")
+	var ticket struct {
+		Ticket string `json:"ticket"`
+	}
+	if json.Unmarshal([]byte(text), &ticket); code != 200 && code != 201 || ticket.Ticket == "" {
+		t.Fatalf("the source's ticket: %d %s", code, text)
+	}
+	byTicket := openEventStream(t, c.r.ts, unitStreamPath+"?ticket="+ticket.Ticket, "", nil)
+	c.r.keepAlive("the source without units.read", []eventStream{byTicket}, nil)
+	byKey := openUnits(t, c.r, "", key, nil)
+	c.r.keepAlive("the source without units.read", []eventStream{byKey}, nil)
+	resp, text := callWith(t, c.r.ts, "POST", "/api/v1/units/"+u.ID+"/set", c.owner, `{"field":"eco","value":true}`, nil)
+	cmd := accepted(t, resp, text)
+	if got, _ := commandEvent(t, byKey, 0); got["command"] != cmd {
+		t.Errorf("the event: %v", got)
+	}
+	byKey.HasNot(t, 0, "a unit event", func(e testkit.Event) bool { return strings.HasPrefix(e.Kind, "unit") && !isCommandEvent(e) })
+	resp, text = callWith(t, c.r.ts, "POST", "/api/v1/units/"+u.ID+"/commands/"+cmd, key, `{"ok":true}`, nil)
+	if resp.StatusCode != 200 {
+		t.Errorf("its confirmation: %d %s", resp.StatusCode, text)
+	}
+}
+
+// Each refused write answers its code, repeats no value and sends nothing.
+func TestUnitCommandRefusals(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	viewer := userToken(t, c.r.st, "vera", store.RoleViewer)
+	const secret = "s3cretvalue"
+	for _, x := range []struct {
+		tail, key, body string
+		status          int
+		code            string
+	}{
+		{"/set", c.owner, `{"field":"mode","value":"` + secret + `"}`, 400, "unit_value_invalid"},
+		{"/set", c.owner, `{"field":"mode","value":7}`, 400, "unit_value_invalid"},
+		{"/set", c.owner, `{"field":"mode"}`, 400, "unit_value_invalid"},
+		{"/set", c.owner, `{"field":"target","value":9}`, 400, "unit_value_invalid"},
+		{"/set", c.owner, `{"field":"target","value":31}`, 400, "unit_value_invalid"},
+		{"/set", c.owner, `{"field":"target","value":20.3}`, 400, "unit_value_invalid"},
+		{"/set", c.owner, `{"field":"target","value":"` + secret + `"}`, 400, "unit_value_invalid"},
+		{"/set", c.owner, `{"field":"note","value":"` + secret + `\u0007"}`, 400, "unit_value_invalid"},
+		{"/set", c.owner, `{"field":"eco","value":"` + secret + `"}`, 400, "unit_value_invalid"},
+		{"/set", c.owner, `{"field":"fault","value":true}`, 422, "unit_no_control"},
+		{"/set", c.owner, `{"field":"` + secret + `","value":true}`, 422, "unit_no_control"},
+		{"/set", c.owner, `{"field":"eco","value":true,"` + secret + `":1}`, 400, ""},
+		{"/set", c.owner, `{"field":"eco","value":true} {}`, 400, ""},
+		{"/set", c.owner, secret, 400, ""},
+		{"/set", c.owner, `{"field":"note","value":"` + strings.Repeat("a", 1<<16) + `"}`, 413, "unit_body_too_large"},
+		{"/actions/" + secret, c.owner, `{}`, 422, "unit_no_control"},
+		{"/actions/dhw_once", c.owner, ``, 400, "unit_value_invalid"},
+		{"/actions/dhw_once", c.owner, `{"params":{"minutes":7}}`, 400, "unit_value_invalid"},
+		{"/actions/dhw_once", c.owner, `{"params":{"minutes":5,"` + secret + `":1}}`, 400, "unit_param_unknown"},
+		{"/actions/quit", c.owner, `{"params":{"minutes":5}}`, 400, "unit_param_unknown"},
+		{"/set", viewer, `{"field":"eco","value":true}`, 403, "capability_required"},
+		{"/set", c.key, `{"field":"eco","value":true}`, 404, "unit_unknown"},
+	} {
+		resp, text := c.post(t, x.tail, x.key, x.body, nil)
+		if resp.StatusCode != x.status || x.code != "" && answerCode(text) != x.code || strings.Contains(text, secret) {
+			t.Errorf("%s %.80s: %d %.200s, want %d %s", x.tail, x.body, resp.StatusCode, text, x.status, x.code)
+		}
+	}
+	if code, text := callAPI(t, c.r.ts, "POST", "/api/v1/units/nothing/set", c.owner, `{"field":"eco","value":true}`); code != 404 {
+		t.Errorf("no unit: %d %s", code, text)
+	}
+	list, err := c.r.st.OpenUnitCommands(t.Context(), 0)
+	if err != nil || len(list) != 0 {
+		t.Errorf("%d commands of refused writes, %v", len(list), err)
+	}
+
+	writtenUnit(t, c.r, "PATCH", unitPath+"/state", c.key, `{"available":false}`)
+	resp, text := c.post(t, "/set", c.owner, `{"field":"eco","value":true}`, nil)
+	if resp.StatusCode != 409 || answerCode(text) != "unit_unavailable" {
+		t.Errorf("unavailable: %d %s", resp.StatusCode, text)
+	}
+}
+
+// A unit takes eight open commands; an ended one makes room.
+func TestUnitCommandCap(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	var first string
+	for i := range maxUnitCommands {
+		cmd := c.setUnit(t, "eco", "true")
+		if i == 0 {
+			first = cmd
+		}
+	}
+	resp, text := c.post(t, "/set", c.owner, `{"field":"eco","value":true}`, nil)
+	if resp.StatusCode != 409 || answerCode(text) != "unit_command_limit" {
+		t.Fatalf("one more: %d %s", resp.StatusCode, text)
+	}
+	c.confirm(t, first, `{"ok":true}`)
+	c.setUnit(t, "eco", "false")
+}
+
+// A retry with the Idempotency-Key answers the first 202 while the command
+// waits and after it ended, and sends nothing; another request under the
+// key is refused, another action too.
+func TestUnitCommandIdempotency(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	source := openUnits(t, c.r, "", c.key, nil)
+	key := map[string]string{"Idempotency-Key": "once"}
+	body := `{"field":"eco","value":true}`
+	resp, text := c.post(t, "/set", c.owner, body, key)
+	cmd := accepted(t, resp, text)
+	replay := func(when, tail, body string, headers map[string]string, want string) {
+		t.Helper()
+		resp, text := c.post(t, tail, c.owner, body, headers)
+		if got := accepted(t, resp, text); got != want || resp.Header.Get("Idempotent-Replayed") != "true" {
+			t.Errorf("%s: %s %q, want %s", when, got, resp.Header.Get("Idempotent-Replayed"), want)
+		}
+	}
+	replay("waiting", "/set", body, key, cmd)
+	if resp, text := c.post(t, "/set", c.owner, `{"field":"eco","value":false}`, key); resp.StatusCode != 422 {
+		t.Errorf("another body: %d %s", resp.StatusCode, text)
+	}
+	c.confirm(t, cmd, `{"ok":false,"error":"no"}`)
+	replay("refused", "/set", body, key, cmd)
+
+	run := map[string]string{"Idempotency-Key": "run"}
+	resp, text = c.post(t, "/actions/quit", c.owner, `{}`, run)
+	quit := accepted(t, resp, text)
+	if resp, text := c.post(t, "/actions/dhw_once", c.owner, `{}`, run); resp.StatusCode != 422 {
+		t.Errorf("another action under the key: %d %s", resp.StatusCode, text)
+	}
+	c.clock.Add(unitCommandTimeout)
+	replay("timed out", "/actions/quit", `{}`, run, quit)
+	_, at := commandEvent(t, source, 0)
+	_, at = commandEvent(t, source, at)
+	third := c.setUnit(t, "eco", "true")
+	if got, _ := commandEvent(t, source, at); got["command"] != third {
+		t.Errorf("a replay sent a command: %v", got)
+	}
+}
+
+// A confirmation that comes before the request is answered keeps its end,
+// and a replay still answers the 202.
+func TestUnitCommandConfirmedBeforeItsAnswer(t *testing.T) {
+	t.Parallel()
+	var confirm func(string)
+	c := startCmdRig(t, func(o *Options) {
+		o.unitCommandSent = func(cmd string) {
+			if confirm != nil {
+				confirm(cmd)
+			}
+		}
+	})
+	confirm = func(cmd string) { c.confirm(t, cmd, `{"ok":true}`) }
+	key := map[string]string{"Idempotency-Key": "fast"}
+	resp, text := c.post(t, "/set", c.owner, `{"field":"eco","value":true}`, key)
+	cmd := accepted(t, resp, text)
+	c.ended(t, cmd, store.StateAcknowledged, "")
+	resp, text = c.post(t, "/set", c.owner, `{"field":"eco","value":true}`, key)
+	if accepted(t, resp, text) != cmd {
+		t.Errorf("the replay: %s", text)
+	}
+	c.clock.Add(unitCommandTimeout)
+	if c.alerts(t) != 0 {
+		t.Error("an alert")
+	}
+}
+
+// Only the unit's source confirms, and only its own unit's command.
+func TestUnitCommandConfirmationAccess(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	made := userToken(t, c.r.st, "made", store.RoleOwner)
+	asAnIntegrations(t, c.r.st, "made", c.i)
+	_, other := registerHAAt(t, c.r.st, strings.Repeat("9", 32), integrationCeiling)
+	if code, text := callAPI(t, c.r.ts, "POST", "/api/v1/roles", "secret", `{"key":"night"}`); code != 201 {
+		t.Fatal(code, text)
+	}
+	cmd := c.setUnit(t, "eco", "true")
+	second := writtenUnit(t, c.r, "PUT", "/api/v1/units/stove", c.key, cmdDesc)
+	// the newest audit row with a command that is no unit's: the role's
+	cube := auditRows(t, c.r.ts, "secret", "?limit=1000")
+	i := slices.IndexFunc(cube, func(a auditView) bool {
+		return a.CommandID != 0 && a.Action != unitSetAction && a.Action != "unit.describe"
+	})
+	if i < 0 {
+		t.Fatalf("no other command: %+v", cube)
+	}
+	other1 := cube[i]
+	for _, x := range []struct {
+		who, path, key, body string
+		headers              map[string]string
+		status               int
+		code                 string
+	}{
+		{"another integration", c.unit + "/commands/" + cmd, other, `{"ok":true}`, nil, 404, "unit_unknown"},
+		{"the owner", c.unit + "/commands/" + cmd, c.owner, `{"ok":true}`, nil, 403, "unit_source_only"},
+		{"a made user's key", c.unit + "/commands/" + cmd, made, `{"ok":true}`, nil, 403, "unit_source_only"},
+		{"a call for a user", c.unit + "/commands/" + cmd, c.key, `{"ok":true}`, as(haAnna, LevelAdmin), 403, "unit_source_only"},
+		{"another unit's command", second.ID + "/commands/" + cmd, c.key, `{"ok":true}`, nil, 404, "command_unknown"},
+		{"no command", c.unit + "/commands/nothing", c.key, `{"ok":true}`, nil, 404, "command_unknown"},
+		{"no unit command", c.unit + "/commands/" + strconv.FormatInt(other1.CommandID, 10), c.key, `{"ok":true}`, nil, 404, "command_unknown"},
+		{"no ok", c.unit + "/commands/" + cmd, c.key, `{}`, nil, 400, ""},
+		{"an error with ok", c.unit + "/commands/" + cmd, c.key, `{"ok":true,"error":"x"}`, nil, 400, ""},
+	} {
+		resp, text := callWith(t, c.r.ts, "POST", "/api/v1/units/"+x.path, x.key, x.body, x.headers)
+		if resp.StatusCode != x.status || x.code != "" && answerCode(text) != x.code {
+			t.Errorf("%s: %d %s", x.who, resp.StatusCode, text)
+		}
+	}
+	if row, _ := c.row(t, cmd); row.State != store.StateSent {
+		t.Errorf("a refused confirmation ended it: %s", row.State)
+	}
+}

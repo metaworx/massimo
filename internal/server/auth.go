@@ -1502,7 +1502,9 @@ func (s *Server) admittedHolding(ctx context.Context, p *principal, need string)
 	if err != nil && !errors.Is(err, errBadToken) && !errors.As(err, &refused) {
 		s.logUnread(ctx, msgCallerNotRead, err, "token", p.token.ID)
 	}
-	if err != nil || !np.has(need) {
+	// The units' stream, the one that asks units.read, stays open to a
+	// source's own key, for its commands.
+	if err != nil || !np.has(need) && !(need == "units.read" && ownSourceKey(p)) {
 		return nil, false
 	}
 	if p.actsFor == nil {
@@ -1559,6 +1561,11 @@ func (s *Server) allowed(p *principal, capability string, r *http.Request) bool 
 		return p.mode != modeUsers || p.user.Role == store.RoleOwner && p.user.IntegrationID == 0 && p.integration == nil && !p.limited && p.scope == nil
 	}
 	if capability == capAny || p.has(capability) {
+		return true
+	}
+	if capability == "units.read" && (r.Pattern == unitEventsRoute || r.Pattern == unitTicketRoute) && ownSourceKey(p) {
+		// A source's own key opens the units' stream for its commands, with
+		// no unit of its own to read there (units_commands.go).
 		return true
 	}
 	if capability == "users" && (p.has("guests") || p.has("passwords") || p.has("integrations") || selfOf(p, r.PathValue("name"))) {

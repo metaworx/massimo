@@ -438,7 +438,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
 | `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below; the stay routes are `guests`' too); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
 | `units.read` | see the heating units an integration bridges ("Units", below) | `GET /api/v1/units`, `GET /api/v1/units/{id}`, `GET /api/v1/units/events`, `POST /api/v1/units/events/ticket` |
-| `units.control` | control the heating units; no route yet, each unit's answer says what the caller may control | none yet |
+| `units.control` | control the heating units that are seen: set their writable fields and run their actions; each unit's answer says what the caller may control | `POST /api/v1/units/{id}/set`, `POST /api/v1/units/{id}/actions/{key}` |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
 
@@ -1941,6 +1941,14 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 | `unit_source_only` | 403 | – | the write of a unit by anyone but the own key of the integration that provides it |
 | `unit_body_too_large` | 413 | `max` | a body of a unit route over 64 KiB |
 | `unit_limit` | 409 | `max` | a new unit of an integration that has 32 |
+| `unit_unavailable` | 409 | – | a command to a unit that is not available |
+| `unit_no_control` | 422 | – | a set of a field the unit does not have or that is not writable, or a run of an action it does not have; `403` where the caller may not control it |
+| `unit_value_invalid` | 400 | `key`, `reason` | a value or an action's parameter that the description does not allow; `reason` is `type`, `option`, `min`, `max`, `step`, `control` or `missing` |
+| `unit_param_unknown` | 400 | – | an action's parameter that the action does not have |
+| `unit_command_limit` | 409 | `max` | a command to a unit that has 8 waiting |
+| `unit_refused` | – | – | a command's result: its unit's source refused it |
+| `unit_timeout` | – | – | a command's result: the source did not confirm it within 60 s |
+| `unit_lost` | – | – | a command's result: it did not reach the source within 60 s |
 | `unknown_item` | 400 | `item` | a label of a part of a unit that its description does not have, or has twice |
 | `unit_item_encoding` | 400 | `item` | a label path's option item whose value is not base64url of UTF-8 |
 

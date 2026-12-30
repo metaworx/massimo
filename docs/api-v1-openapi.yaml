@@ -1289,6 +1289,110 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/units/{id}/set:
+    post:
+      summary: Set a writable field of a heating unit
+      x-capability: units.control
+      description: |
+        A command to the unit's source (docs/api-v1.md, "Units"): answered
+        202, and ended by the source's confirmation or after 60 s.
+      parameters:
+        - {name: id, in: path, required: true, description: "The unit's id", schema: {type: string}}
+        - {name: Idempotency-Key, in: header, description: "A retry with the same key answers the first 202 again and sends nothing", schema: {type: string, maxLength: 128}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [field, value]
+              properties:
+                field: {type: string}
+                value: {description: "A value the field's description allows"}
+      responses:
+        "202":
+          description: The command waits for the unit's source
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UnitAccepted"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: "The unit is not available (unit_unavailable), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
+        "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
+        "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/units/{id}/actions/{key}:
+    post:
+      summary: Run an action of a heating unit
+      x-capability: units.control
+      description: |
+        As a set, for an action with all its parameters.
+      parameters:
+        - {name: id, in: path, required: true, description: "The unit's id", schema: {type: string}}
+        - {name: key, in: path, required: true, description: "The action's key", schema: {type: string}}
+        - {name: Idempotency-Key, in: header, description: "A retry with the same key answers the first 202 again and sends nothing", schema: {type: string, maxLength: 128}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                params: {type: object, additionalProperties: {}, description: "Parameter key to value"}
+      responses:
+        "202":
+          description: The command waits for the unit's source
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UnitAccepted"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: "The unit is not available (unit_unavailable), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
+        "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
+        "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/units/{id}/commands/{cmd}:
+    post:
+      summary: Confirm a unit's command
+      x-capability: any
+      description: |
+        The own key of the integration that provides the unit alone. The
+        first confirmation ends the command; a later one answers its state.
+      parameters:
+        - {name: id, in: path, required: true, description: "The unit's id", schema: {type: string}}
+        - {name: cmd, in: path, required: true, description: "The command's id", schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ok]
+              properties:
+                ok: {type: boolean}
+                error: {type: string, description: "Why not, with ok false; kept to 200 characters"}
+      responses:
+        "200":
+          description: The command's state
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UnitAccepted"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/units/{id}/labels:
     get:
       summary: The owner's labels of a heating unit
@@ -1467,7 +1571,9 @@ paths:
       summary: Server-sent events of the heating units
       x-capability: units.read
       description: |
-        The units' stream (docs/api-v1.md, "GET /api/v1/units/events").
+        The units' stream (docs/api-v1.md, "GET /api/v1/units/events"). The
+        own key of an integration that provides units opens it also without
+        units.read, and gets its units' commands there (unit_command).
         On connect, one `unit` event per unit the caller sees, then `unit`
         (description or labels changed, or the caller sees it from now on),
         `unit_state` (values or availability changed; a unit that becomes
@@ -11957,6 +12063,12 @@ components:
               labels: {$ref: "#/components/schemas/UnitLabels"}
               confirm: {type: boolean, description: "Ask the user before it runs"}
               params: {type: array, maxItems: 10, items: {$ref: "#/components/schemas/UnitValueDescription"}}
+    UnitAccepted:
+      type: object
+      required: [id, state]
+      properties:
+        id: {type: string, description: "The command's id"}
+        state: {type: string, enum: [queued, sent, acknowledged, failed, dropped]}
     UnitWritten:
       type: object
       description: "What a source is answered for a write of its unit"

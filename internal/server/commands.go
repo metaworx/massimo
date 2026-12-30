@@ -362,6 +362,9 @@ func (w *serialWorker) flush(timeout time.Duration) {
 func fingerprint(a *auditInfo, query string) string {
 	h := sha256.New()
 	h.Write([]byte(a.method + " " + a.path + "?" + query + "\n"))
+	if a.keyed != "" {
+		h.Write([]byte(a.keyed + "\n"))
+	}
 	h.Write(a.body)
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -391,8 +394,14 @@ func (s *Server) beginCommand(w http.ResponseWriter, r *http.Request, a *auditIn
 			Hash string `json:"hash"`
 		}
 		json.Unmarshal(row.Request, &had)
+		// An accepted unit command replays its 202 whatever became of it,
+		// also while it waits for its source.
+		unit := row.UnitID != 0 && row.Status == http.StatusAccepted
 		switch {
-		case !store.Final(row.State):
+		case unit && had.Hash == fp:
+			w.Header().Set("Idempotent-Replayed", "true")
+			writeJSON(w, http.StatusAccepted, acceptedUnit(row.UUID))
+		case !unit && !store.Final(row.State):
 			writeRefusal(w, refuse(http.StatusConflict, codeIdempotencyRunning))
 		case had.Hash != fp:
 			writeRefusal(w, refuse(http.StatusUnprocessableEntity, codeIdempotencyReused))
@@ -419,9 +428,10 @@ func (s *Server) beginCommand(w http.ResponseWriter, r *http.Request, a *auditIn
 }
 
 // laterRuns are the actions whose 202 is followed by a run that ends
-// the command (finishCommand); another 202, such as the update's, which
+// the command (finishCommand), or, of a unit, by its source's
+// confirmation or the timeout (units_commands.go); another 202, such as the update's, which
 // hands the work to the helper, is acknowledged with its answer.
-var laterRuns = map[string]bool{"restore.start": true, "config.run": true}
+var laterRuns = map[string]bool{"restore.start": true, "config.run": true, unitSetAction: true, unitRunAction: true}
 
 // endCommand sets the parent's final state from the answer: 2xx is
 // acknowledged, 202 of a later run sent, 4xx and 503 dropped, the rest

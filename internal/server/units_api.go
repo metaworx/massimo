@@ -43,6 +43,7 @@ func (s *Server) unitRoutes(api func(string, string, func(http.ResponseWriter, *
 	api("PATCH /api/v1/units/{source_key}/state", capAny, s.patchUnitState)
 	api("DELETE /api/v1/units/{id}", capAny, s.deleteUnit) // {id}: the source's key
 	s.unitLabelRoutes(api)
+	s.unitCommandRoutes(api)
 }
 
 // unitViewer is what unitVisible and unitItemAllowed keep for one

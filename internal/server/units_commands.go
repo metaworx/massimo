@@ -1,0 +1,605 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// The commands to heating units (AP HeatSource v1.3, Block 5;
+// docs/api-v1.md, "Units"): a set of one writable field or a run of one
+// action, sent to the unit's source on the units' stream, and ended by the
+// source's confirmation, by the timeout, or by the server where the unit or
+// its integration goes, or at a start.
+//
+// A command is a row of the store's commands with the unit's id, queued and
+// then sent. It ends once: only by a compare-and-set of the store
+// (FinishCommand, EndUnitCommands), and only its winner writes the unit's
+// log line.
+//
+// Delivery (D35-D): the unit_command event goes to the newest stream of the
+// source's own key alone, outside the ring of the units' stream, so that no
+// replay has it. A command is written at most once: what was written is
+// kept in memory, and one that no stream took is written to the next that
+// connects.
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/notify"
+	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/units"
+)
+
+const (
+	unitSetRoute     = "POST /api/v1/units/{id}/set"
+	unitActionRoute  = "POST /api/v1/units/{id}/actions/{key}"
+	unitConfirmRoute = "POST /api/v1/units/{id}/commands/{cmd}"
+	unitTicketRoute  = "POST /api/v1/units/events/ticket"
+
+	// unitSetAction and unitRunAction are the actions of the commands'
+	// rows (audit.go).
+	unitSetAction = "unit.set"
+	unitRunAction = "unit.action"
+
+	// unitCommandEventKind is the event of a command on the source's
+	// stream.
+	unitCommandEventKind = "unit_command"
+
+	// unitCommandTimeout is how long a command waits for its
+	// confirmation (H3).
+	unitCommandTimeout = 60 * time.Second
+
+	// maxUnitCommands bounds the open commands of one unit.
+	maxUnitCommands = 8
+)
+
+// unitCommandRoutes registers the commands' routes. The confirmation is for
+// any caller, and its handler admits the source's own key alone.
+func (s *Server) unitCommandRoutes(api func(string, string, func(http.ResponseWriter, *http.Request) error)) {
+	api(unitSetRoute, "units.control", s.setUnitField)
+	api(unitActionRoute, "units.control", s.runUnitAction)
+	api(unitConfirmRoute, capAny, s.confirmUnitCommand)
+}
+
+// unitAccepted is the 202 of a command, and what a replay of it answers.
+type unitAccepted struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+}
+
+func acceptedUnit(uuid string) unitAccepted {
+	return unitAccepted{ID: uuid, State: store.StateSent}
+}
+
+// unitCommandEvent is the data of a unit_command event: the command, the
+// unit by its id and the source's own key, the item ("field:<key>" or
+// "action:<key>"), what is written or given, and the seconds left to
+// confirm it.
+type unitCommandEvent struct {
+	Command   string `json:"command"`
+	Unit      string `json:"unit"`
+	SourceKey string `json:"source_key"`
+	Item      string `json:"item"`
+	Value     any    `json:"value,omitempty"`  // of a field, also false and 0
+	Params    any    `json:"params,omitempty"` // of an action, {} for none
+	ExpiresIn int    `json:"expires_in"`
+}
+
+// How far a waiting command got to its source.
+const (
+	unitNotSent    = iota // to be written to a stream that takes it
+	unitSentOut           // written, or being written: never again
+	unitSendFailed        // its write failed: never again
+)
+
+// unitPending is a command that waits for its confirmation.
+type unitPending struct {
+	id          int64
+	integration int64
+	event       unitCommandEvent
+	line        unitCommandLine
+	deadline    time.Time
+	sent        int
+	timer       notify.Timer
+}
+
+// unitSourceStream is a stream of a source's own key; wake asks it to write
+// what waits.
+type unitSourceStream struct {
+	integration int64
+	wake        chan struct{}
+}
+
+// unitDispatch holds the waiting commands and the sources' streams. The
+// zero value is ready.
+type unitDispatch struct {
+	// order is held where a command is made or many are ended, so that the
+	// cap on a unit's open commands counts them all, and a unit or an
+	// integration that goes leaves none behind.
+	order sync.Mutex
+
+	mu      sync.Mutex
+	pending map[int64]*unitPending        // by command row id
+	streams map[int64][]*unitSourceStream // by integration id, the newest last
+	closed  bool
+}
+
+// wakeNewest asks the newest stream of the integration to write what
+// waits. mu must be held.
+func (d *unitDispatch) wakeNewest(integration int64) {
+	if l := d.streams[integration]; len(l) > 0 {
+		select {
+		case l[len(l)-1].wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// join adds a stream of the integration's own key, the newest, which alone
+// is written the commands.
+func (d *unitDispatch) join(integration int64) *unitSourceStream {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.streams == nil {
+		d.streams = map[int64][]*unitSourceStream{}
+	}
+	st := &unitSourceStream{integration: integration, wake: make(chan struct{}, 1)}
+	d.streams[integration] = append(d.streams[integration], st)
+	d.wakeNewest(integration)
+	return st
+}
+
+// leave removes a stream; the next newest takes over.
+func (d *unitDispatch) leave(st *unitSourceStream) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	l := slices.DeleteFunc(d.streams[st.integration], func(x *unitSourceStream) bool { return x == st })
+	if len(l) == 0 {
+		delete(d.streams, st.integration)
+		return
+	}
+	d.streams[st.integration] = l
+	d.wakeNewest(st.integration)
+}
+
+// add keeps a new command with its timer and wakes the source's stream.
+func (d *unitDispatch) add(p *unitPending, clock notify.Clock, expire func(int64)) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return
+	}
+	if d.pending == nil {
+		d.pending = map[int64]*unitPending{}
+	}
+	d.pending[p.id] = p
+	id := p.id
+	p.timer = clock.AfterFunc(unitCommandTimeout, func() { expire(id) })
+	d.wakeNewest(p.integration)
+}
+
+// take removes the command and stops its timer; nil where none waits.
+func (d *unitDispatch) take(id int64) *unitPending {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	p := d.pending[id]
+	if p == nil {
+		return nil
+	}
+	delete(d.pending, id)
+	p.timer.Stop()
+	return p
+}
+
+// claim marks as written the unsent commands of st's integration, the
+// oldest first, and returns them; none where st is not the newest.
+func (d *unitDispatch) claim(st *unitSourceStream) []*unitPending {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if l := d.streams[st.integration]; len(l) == 0 || l[len(l)-1] != st {
+		return nil
+	}
+	var out []*unitPending
+	for _, p := range d.pending {
+		if p.integration == st.integration && p.sent == unitNotSent {
+			p.sent = unitSentOut
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, func(a, b *unitPending) int { return cmp.Compare(a.id, b.id) })
+	return out
+}
+
+// unclaim sets how far claimed commands got, and wakes the source's newest
+// stream for those still unsent.
+func (d *unitDispatch) unclaim(integration int64, list []*unitPending, sent int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, p := range list {
+		p.sent = sent
+	}
+	if sent == unitNotSent && len(list) > 0 {
+		d.wakeNewest(integration)
+	}
+}
+
+// hold marks a claimed command unsent without waking a stream for it: its
+// time is up.
+func (d *unitDispatch) hold(p *unitPending) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	p.sent = unitNotSent
+}
+
+// sentTo is how far the command got.
+func (d *unitDispatch) sentTo(p *unitPending) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return p.sent
+}
+
+// close stops every timer: the commands left are ended at the next start.
+func (d *unitDispatch) close() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.closed = true
+	for _, p := range d.pending {
+		p.timer.Stop()
+	}
+	d.pending = nil
+}
+
+// writeUnitCommands writes to st what waits for its source, each once;
+// false ends the stream, a write having failed.
+func (s *Server) writeUnitCommands(ctx context.Context, w http.ResponseWriter, st *unitSourceStream) bool {
+	list := s.unitCmds.claim(st)
+	rc := http.NewResponseController(w)
+	for i, p := range list {
+		if ctx.Err() != nil {
+			s.unitCmds.unclaim(st.integration, list[i:], unitNotSent)
+			return false
+		}
+		ev := p.event
+		left := p.deadline.Sub(s.clock().Now())
+		if left <= 0 { // its timer is due
+			s.unitCmds.hold(p)
+			continue
+		}
+		ev.ExpiresIn = int(math.Ceil(left.Seconds()))
+		raw, err := json.Marshal(ev)
+		if err == nil {
+			// No id: the event is no change of the ring, and a resume is
+			// to skip nothing for it.
+			_, err = io.WriteString(w, "event: "+unitCommandEventKind+"\ndata: "+string(raw)+"\n\n")
+		}
+		if err == nil {
+			err = rc.Flush()
+		}
+		if err != nil {
+			s.log.Warn("units stream ended: a command not written", "command", ev.Command, "error", err)
+			s.unitCmds.unclaim(st.integration, []*unitPending{p}, unitSendFailed)
+			s.unitCmds.unclaim(st.integration, list[i+1:], unitNotSent)
+			return false
+		}
+	}
+	return true
+}
+
+// ownSourceKey reports whether p is an integration's own key, acting for
+// nobody: the source of its units.
+func ownSourceKey(p *principal) bool { return p.integration != nil && p.actsFor == nil }
+
+// unitCommandBody decodes a command's body: one JSON value with no member
+// the route does not know; an empty body is read as {} where it may be. The
+// refusal repeats nothing of it.
+func unitCommandBody(w http.ResponseWriter, r *http.Request, emptyOK bool, to any) error {
+	body, err := unitBody(w, r)
+	if err != nil {
+		return err
+	}
+	if emptyOK && len(bytes.TrimSpace(body)) == 0 {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(to); err != nil {
+		return fail(http.StatusBadRequest, "bad body")
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return fail(http.StatusBadRequest, "bad body: more than one value")
+	}
+	return nil
+}
+
+// setUnitField handles POST /api/v1/units/{id}/set: {"field": key,
+// "value": v}.
+func (s *Server) setUnitField(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		Field string `json:"field"`
+		Value any    `json:"value"`
+	}
+	if err := unitCommandBody(w, r, false, &req); err != nil {
+		return err
+	}
+	return s.commandUnit(w, r, unitSetAction, unitFieldItem+req.Field, req.Value, nil,
+		func(d units.Description) error { return d.CheckSet(req.Field, req.Value) })
+}
+
+// runUnitAction handles POST /api/v1/units/{id}/actions/{key}: {"params":
+// {...}}, or no body for an action without parameters.
+func (s *Server) runUnitAction(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		Params map[string]any `json:"params"`
+	}
+	if err := unitCommandBody(w, r, true, &req); err != nil {
+		return err
+	}
+	if req.Params == nil {
+		req.Params = map[string]any{}
+	}
+	key := r.PathValue("key")
+	return s.commandUnit(w, r, unitRunAction, unitActionItem+key, nil, req.Params,
+		func(d units.Description) error { return d.CheckAction(key, req.Params) })
+}
+
+// unitCheckRefusal is the refusal of a write the description does not
+// allow. It names the field or parameter of the description, never what
+// the caller sent.
+func unitCheckRefusal(err error) error {
+	var v *units.ValueError
+	switch {
+	case errors.Is(err, units.ErrNoField), errors.Is(err, units.ErrNotWritable), errors.Is(err, units.ErrNoAction):
+		return refuse(http.StatusUnprocessableEntity, codeUnitNoControl)
+	case errors.As(err, &v) && v.Reason == units.ReasonUnknown:
+		return refuse(http.StatusBadRequest, codeUnitParamUnknown)
+	case errors.As(err, &v):
+		return refuse(http.StatusBadRequest, codeUnitValue, v.Key, v.Reason)
+	}
+	return fail(http.StatusInternalServerError, "%v", err)
+}
+
+// commandUnit makes the request's command row a command of the unit, hands
+// it to the source and answers 202.
+func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, item string, value any, params map[string]any,
+	check func(units.Description) error) error {
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	p := principalOf(r)
+	id := r.PathValue("id")
+	viewer := s.newUnitViewer(p)
+	// read finds the unit, one the caller does not see as one that is not
+	// there.
+	read := func() (store.Unit, error) {
+		u, ok, err := st.UnitByUUID(ctx, id)
+		if err == nil && ok {
+			ok, err = s.unitVisible(ctx, viewer, u)
+		}
+		if err != nil {
+			return u, fail(http.StatusInternalServerError, "%v", err)
+		}
+		if !ok {
+			return u, refuse(http.StatusNotFound, codeUnitUnknown, units.Cut(id, units.MaxEcho))
+		}
+		return u, nil
+	}
+	a := auditOf(r)
+	if a == nil || a.commandID == 0 {
+		return fail(http.StatusInternalServerError, "the command was not recorded; see the log")
+	}
+
+	s.unitCmds.order.Lock()
+	defer s.unitCmds.order.Unlock()
+	u, err := read()
+	if err != nil {
+		return err
+	}
+	if err := check(u.Description); err != nil {
+		return unitCheckRefusal(err)
+	}
+	if ok, err := s.unitItemAllowed(ctx, viewer, u, item); err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	} else if !ok {
+		return refuse(http.StatusForbidden, codeUnitNoControl)
+	}
+	if !u.Available {
+		return refuse(http.StatusConflict, codeUnitUnavailable)
+	}
+	n, err := st.CountOpenUnitCommands(ctx, u.ID)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	if n >= maxUnitCommands {
+		return refuse(http.StatusConflict, codeUnitCommandLimit, maxUnitCommands)
+	}
+	if err := st.SetCommandUnit(context.WithoutCancel(ctx), a.commandID, u.ID, store.UnitRequest{Item: item, Value: value, Params: params}); err != nil {
+		return unitFail(err, units.Cut(id, units.MaxEcho))
+	}
+	pend := &unitPending{id: a.commandID, integration: u.IntegrationID, deadline: s.clock().Now().Add(unitCommandTimeout),
+		event: unitCommandEvent{Command: a.commandUUID, Unit: u.UUID, SourceKey: u.SourceKey, Item: item, Value: value},
+		line:  unitCommandLine{Unit: u, Item: item, Value: value, Params: params, Command: a.commandID, UserID: p.userID(), RealUserID: p.realUserID()}}
+	if action == unitRunAction {
+		pend.event.Params = params
+	}
+	s.unitCmds.add(pend, s.clock(), s.expireUnitCommand)
+	if h := s.opts.unitCommandSent; h != nil {
+		h(a.commandUUID)
+	}
+	writeJSON(w, http.StatusAccepted, acceptedUnit(a.commandUUID))
+	return nil
+}
+
+// unitResult is a command's result: whether it went through, and why not.
+func unitResult(code *errCode, text string) json.RawMessage {
+	out := map[string]any{"ok": code == nil}
+	if code != nil {
+		out["code"] = code.name
+		if text == "" {
+			text = code.format
+		}
+		out["error"] = text
+	}
+	raw, _ := json.Marshal(out)
+	return raw
+}
+
+// expireUnitCommand ends a command whose time is up: lost where it never
+// reached the source, else unanswered. Each raises the alert (D36-C).
+func (s *Server) expireUnitCommand(id int64) {
+	if s.track() == nil {
+		return // stopping: the next start ends it
+	}
+	defer s.wg.Done()
+	p := s.unitCmds.take(id)
+	if p == nil {
+		return
+	}
+	result, code := unitResultTimeout, codeUnitTimeout
+	state := store.StateFailed
+	if s.unitCmds.sentTo(p) != unitSentOut {
+		result, code, state = unitResultLost, codeUnitLost, store.StateDropped
+	}
+	won, err := s.opts.Store.FinishCommand(context.Background(), id, state, http.StatusAccepted, unitResult(code, ""))
+	if err != nil {
+		s.log.Error("api: a unit command not ended", "command", p.event.Command, "error", err)
+	}
+	if won {
+		s.logUnitCommand(p.line, result, "")
+	}
+}
+
+// confirmUnitCommand handles POST /api/v1/units/{id}/commands/{cmd} of the
+// unit's source: {"ok": true} or {"ok": false, "error": "…"}. The first
+// ends the command; a later one is answered the row's state and changes
+// nothing, but a success after a timeout or a lost delivery writes one
+// line, which settles the alert.
+func (s *Server) confirmUnitCommand(w http.ResponseWriter, r *http.Request) error {
+	p, err := unitSource(r)
+	if err != nil {
+		return err
+	}
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	var req struct {
+		OK    *bool  `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := unitCommandBody(w, r, false, &req); err != nil {
+		return err
+	}
+	if req.OK == nil || *req.OK && req.Error != "" {
+		return fail(http.StatusBadRequest, `bad body: "ok" is true, or false with an optional "error"`)
+	}
+	ctx := context.WithoutCancel(r.Context())
+	id, cmdID := r.PathValue("id"), r.PathValue("cmd")
+	// the source's own units alone, the deleted ones among them
+	list, err := st.HistoryUnits(ctx, p.integration.ID)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	i := slices.IndexFunc(list, func(u store.Unit) bool { return u.UUID == id })
+	if i < 0 {
+		return refuse(http.StatusNotFound, codeUnitUnknown, units.Cut(id, units.MaxEcho))
+	}
+	c, ok, err := st.CommandByUUID(ctx, cmdID)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	if !ok || c.ParentID != 0 || c.UnitID != list[i].ID || !isUnitCommand(c) {
+		return refuse(http.StatusNotFound, codeCommandUnknown, units.Cut(cmdID, units.MaxEcho))
+	}
+	state, result, code, text := store.StateAcknowledged, unitResultOK, (*errCode)(nil), ""
+	if !*req.OK {
+		state, result, code, text = store.StateFailed, unitResultRefused, codeUnitRefused, cleanUnitError(req.Error)
+	}
+	won := false
+	if !store.Final(c.State) {
+		if won, err = st.FinishCommand(ctx, c.ID, state, http.StatusAccepted, unitResult(code, text)); err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+	}
+	if won {
+		var line unitCommandLine
+		if pend := s.unitCmds.take(c.ID); pend != nil {
+			line = pend.line
+		} else {
+			line = s.unitLineOfRow(ctx, c)
+		}
+		s.logUnitCommand(line, result, text)
+		writeJSON(w, http.StatusOK, unitAccepted{ID: c.UUID, State: state})
+		return nil
+	}
+	// ended by another: by now or before
+	if c, ok, err = st.CommandByUUID(ctx, c.UUID); err != nil || !ok {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	if *req.OK {
+		if err := s.lateUnitCommand(ctx, st, c); err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+	}
+	writeJSON(w, http.StatusOK, unitAccepted{ID: c.UUID, State: c.State})
+	return nil
+}
+
+// lateUnitCommand writes the line of a success confirmed after its command
+// ended unanswered, once per command: the log itself says whether it was
+// written.
+func (s *Server) lateUnitCommand(ctx context.Context, st *store.Store, c store.Command) error {
+	var res struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(c.Result, &res) != nil || res.Code != codeUnitTimeout.name && res.Code != codeUnitLost.name {
+		return nil
+	}
+	s.unitCmds.order.Lock()
+	defer s.unitCmds.order.Unlock()
+	if err := st.FlushEvents(ctx); err != nil {
+		return err
+	}
+	had, err := st.Events(ctx, store.EventQuery{Server: true, Kind: "unit_late", CommandID: c.ID, Audit: true, Limit: 1})
+	if err != nil || len(had) > 0 {
+		return err
+	}
+	s.logUnitCommand(s.unitLineOfRow(ctx, c), unitResultLate, "")
+	return nil
+}
+
+// isUnitCommand reports whether a row is a unit's command, by its action: a
+// refused one has no unit's id.
+func isUnitCommand(c store.Command) bool {
+	return c.Action == unitSetAction || c.Action == unitRunAction
+}
+
+// unitLineOfRow is the line's command of a row that waits no more in
+// memory: its unit as it is now, what it asked, and its author as its audit
+// row has it.
+func (s *Server) unitLineOfRow(ctx context.Context, c store.Command) unitCommandLine {
+	st := s.opts.Store
+	var req store.UnitRequest
+	if err := json.Unmarshal(c.Request, &req); err != nil {
+		s.log.Warn("api: a unit command's request not read", "command", c.UUID, "error", err)
+	}
+	u, ok, err := st.HistoryUnit(ctx, c.UnitID)
+	if err != nil || !ok {
+		s.log.Warn("api: the unit of a command not read", "command", c.UUID, "error", err)
+		u = store.Unit{ID: c.UnitID}
+	}
+	line := unitCommandLine{Unit: u, Item: req.Item, Value: req.Value, Params: req.Params, Command: c.ID, UserID: c.UserID, RealUserID: c.UserID}
+	if e, found, err := st.AuditOfCommand(ctx, c.ID); err == nil && found {
+		line.RealUserID = e.RealUserID
+	}
+	return line
+}

@@ -17,6 +17,8 @@
 //	PATCH /api/v1/units/{source_key}/state           its state, by the same key
 //	GET  /api/v1/units/events                        the units' stream (unit_events.go)
 //	POST /api/v1/units/events/ticket                 a single-use ticket that opens it
+//	POST /api/v1/units/{id}/set, /actions/{key}      a command to a unit (units_commands.go)
+//	POST /api/v1/units/{id}/commands/{cmd}           its source's confirmation
 //	GET  /api/v1/cubes/{sn}                          hello, budget, rooms, configuration
 //	PUT  /api/v1/cubes/{sn}                          name, address, proxy and hidden list, in the store
 //	DELETE /api/v1/cubes/{sn}                        stop serving the Cube; its row stays
@@ -537,6 +539,10 @@ type Options struct {
 	// user's flags among them. nil in
 	// production.
 	writeJudged func()
+	// unitCommandSent, for the tests, is called once a heating unit's command
+	// waits for its source and before its request is answered, with the
+	// command's id. nil in production.
+	unitCommandSent func(string)
 	// run are the settings run's waits and limits, for the tests; the zero
 	// value takes the defaults (runTimes).
 	run runTimes
@@ -573,6 +579,9 @@ type Server struct {
 	// unitModes bounds the log's lines of the heating units' mode changes
 	// (unit_log.go).
 	unitModes modeLines
+	// unitCmds holds the heating units' commands that wait, and the
+	// sources' streams (units_commands.go).
+	unitCmds unitDispatch
 	// notify runs the notification rules (push_api.go), nil without a
 	// store; vapidMu makes the VAPID key once; webPush delivers what the
 	// rules decide, and pushSlots bound the deliveries under way.
@@ -1439,6 +1448,7 @@ func (s *Server) Run(ctx context.Context) error {
 		s.backupsAtStop(cubesCtx)
 	}
 	stopCubes()
+	s.unitCmds.close()
 	// Once ctx is done nothing new is tracked (track); taking the lock
 	// waits for a track that saw ctx alive, so Wait cannot race an Add.
 	s.mu.Lock()
