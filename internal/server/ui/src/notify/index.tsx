@@ -44,7 +44,7 @@ const parts = register("notify", {
   dropAnothers,
   /** sendNow sends a save that waits at once, under the user's token (login.js logout, D205). */
   sendNow,
-  /** unmark takes the marks of the kinds the sign-in holds (login.js unmark). */
+  /** unmark takes the waiting marks, the sign-in holding the save (login.js unmarkHeld). */
   unmark,
   /** ruleChanges are the rules changed against those that hold, each with the rule it replaced and its time (login.js markOf). */
   ruleChanges,
