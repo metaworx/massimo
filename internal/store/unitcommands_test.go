@@ -79,9 +79,8 @@ func TestFinishCommand(t *testing.T) {
 }
 
 // The open commands of a unit are listed and counted oldest first, without
-// the finished ones, another unit's and the commands of no unit; ending
-// them returns those ended, of a unit or of an integration's units.
-func TestOpenAndEndUnitCommands(t *testing.T) {
+// the finished ones, another unit's and the commands of no unit.
+func TestOpenUnitCommands(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, i, u := unitBox(t)
@@ -96,8 +95,7 @@ func TestOpenAndEndUnitCommands(t *testing.T) {
 	if ok, err := s.FinishCommand(ctx, done.ID, StateAcknowledged, 200, nil); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	cube, err := s.AddCommand(ctx, Command{Action: "setpoint"})
-	if err != nil {
+	if _, err := s.AddCommand(ctx, Command{Action: "setpoint"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []struct {
@@ -112,7 +110,7 @@ func TestOpenAndEndUnitCommands(t *testing.T) {
 	if n, err := s.CountOpenUnitCommands(ctx, u.ID); err != nil || n != 2 {
 		t.Errorf("count %d %v", n, err)
 	}
-	for _, q := range []string{openOfUnit, openOfEveryUnit, openOfIntegration, countOpenOfUnit} {
+	for _, q := range []string{openOfUnit, openOfEveryUnit, countOpenOfUnit} {
 		args := []any{int64(1)}
 		if q == openOfEveryUnit {
 			args = nil
@@ -121,27 +119,11 @@ func TestOpenAndEndUnitCommands(t *testing.T) {
 			t.Errorf("not by commands_pending: %s", plan)
 		}
 	}
-	ended, err := s.EndUnitCommands(ctx, u.ID, StateDropped, 409, json.RawMessage(`{"code":"gone"}`))
-	if err != nil || !slices.Equal(commandIDs(ended), []int64{a.ID, b.ID}) || ended[0].State != StateDropped || ended[0].Status != 409 || string(ended[1].Result) != `{"code":"gone"}` {
-		t.Fatalf("ended %+v %v", ended, err)
-	}
-	if ended, err = s.EndUnitCommands(ctx, u.ID, StateDropped, 409, nil); err != nil || len(ended) != 0 {
-		t.Errorf("again: %v %v", ended, err)
-	}
-	if ended, err = s.EndIntegrationUnitCommands(ctx, i.ID+1, StateDropped, 409, nil); err != nil || len(ended) != 0 {
-		t.Errorf("another integration's: %v %v", ended, err)
-	}
-	// a deleted unit's command too
+	// a deleted unit's command is listed still
 	if _, err := s.DeleteUnit(ctx, i.ID, "second", 0, nil); err != nil {
 		t.Fatal(err)
 	}
-	if ended, err = s.EndIntegrationUnitCommands(ctx, i.ID, StateFailed, 409, nil); err != nil || !slices.Equal(commandIDs(ended), []int64{c.ID}) {
-		t.Errorf("the integration's: %v %v", commandIDs(ended), err)
-	}
-	if got, _, _ := s.Command(ctx, cube.ID); got.State != StateQueued {
-		t.Errorf("a command of no unit ended: %s", got.State)
-	}
-	if _, err := s.EndUnitCommands(ctx, u.ID, StateQueued, 0, nil); err == nil {
-		t.Error("queued is no final state")
+	if got, err := s.OpenUnitCommands(ctx, v.ID); err != nil || !slices.Equal(commandIDs(got), []int64{c.ID}) {
+		t.Errorf("a deleted unit's: %v %v", commandIDs(got), err)
 	}
 }

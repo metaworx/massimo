@@ -11,8 +11,7 @@ package server
 //
 // A command is a row of the store's commands with the unit's id, queued and
 // then sent. It ends once: only by a compare-and-set of the store
-// (FinishCommand, EndUnitCommands), and only its winner writes the unit's
-// log line.
+// (FinishCommand), and only its winner writes the unit's log line.
 //
 // Delivery (D35-D): the unit_command event goes to the newest stream of the
 // source's own key alone, outside the ring of the units' stream, so that no
