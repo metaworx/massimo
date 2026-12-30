@@ -5,6 +5,7 @@
  * @file internal/server/ui/src/header/Choice.tsx
  *
  * The Cube choice in the header, a menu of the page (the shared Picker):
+ * the Cubes in the order of their cards (shared/order.ts),
  * closed, the cube in the chosen Cube's link's colour and its name;
  * open, each Cube with the cube, its name, its sign and the icons of its
  * problems after it, its serial and address, then those found on the LAN and not served, then
@@ -21,6 +22,7 @@ import { KindIcons, problemKinds } from "../shared/problems";
 import { discoverCubes, discovery } from "../shared/discover";
 import { can } from "../shared/me";
 import { useLook } from "../shared/look";
+import { orderedCubes } from "../shared/order";
 
 /** DISCOVER is the value of the entry that searches the LAN. */
 const DISCOVER = "__discover";
@@ -82,7 +84,7 @@ function pick(v: string): void {
  */
 export function Choice() {
   useLook();
-  const entries: PickEntry[] = state.cubes.map(entryOf);
+  const entries: PickEntry[] = orderedCubes().map(entryOf); // in the order of the cards
   if (state.found.length) {
     entries.push({ group: t("discover.group") });
     for (const c of state.found) entries.push({ value: "found:" + c.serial, label: c.serial, sub: c.address || "", disabled: !can("cubes") });

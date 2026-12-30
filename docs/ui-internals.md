@@ -1026,7 +1026,8 @@ The product's name in the header is the page's `h1`.
 A page's title is the page bar's (`chrome/Bar.tsx`); the log's, which has
 a tile of its own, is the `h2` in its head; the app's page has Servers, an
 `h2` that only a screen reader meets.
-The home page's is **Cubes** (`h2#rooms-title`), shown with the page
+The home page's is **Cubes** (`h2#rooms-title`), the title of its row
+(`rooms/Row.tsx`), shown with the page
 and before the home notice that says why the page is empty,
 so that a screen reader that jumps to it passes no reason;
 the Cubes' cards under it are `h3`, and their rooms `h4`.

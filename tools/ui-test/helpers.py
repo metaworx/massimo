@@ -5741,3 +5741,8 @@ def connect_second(page):
 def cube_card(page, cube=TWO_FIRST):
     """The card of a Cube."""
     return page.locator(f".cube-card[data-cube='{cube}']")
+
+
+def shown_order(page):
+    """The Cubes of Home's cards, in the order they stand."""
+    return page.evaluate("[...document.querySelectorAll('#rooms .cube-card')].map((c) => c.dataset.cube)")

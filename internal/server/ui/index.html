@@ -222,10 +222,11 @@
   <div id="update-ask-slot" class="part-slot"></div>
   <p id="message" class="message hidden"></p>
 
-  <!-- The home page's title, the page's one h2, above the home notice (a screen reader that jumps to it passes no reason why
+  <!-- The home page's row (ui/src/rooms/Row.tsx): the title, the page's one h2, above the home notice (a screen reader that jumps to it passes no reason why
        the page is empty) and the Cubes' cards, h3, whose rooms are h4 (AP UiCleanup, Block 8; docs/ui-internals.md "Headers and their
-       levels"); it takes the focus where the last card goes (ui/src/rooms/Card.tsx) -->
-  <h2 id="rooms-title" class="home-title" tabindex="-1" data-i18n="home.title">Cubes</h2>
+       levels"), which takes the focus where the last card goes, and, with several Cubes, an entry per card that fits and the menu
+       of all of them (AP HomePage v1.1, Block 7) -->
+  <div id="rooms-bar" class="part-slot"></div>
 
   <!-- The home notice on Rooms: why it shows nothing, or only what the server last had, shown by home.js renderHomeNotice, its content a part (ui/src/header/HomeNotice.tsx). -->
   <div id="home-notice" class="notice home-notice hidden" role="status"></div>

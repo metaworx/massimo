@@ -13,6 +13,21 @@ the temperature measured, the temperature set, and the room's name.
 Open a card with its name to see its rooms in full
 and to change them.
 
+With several Cubes a row at the top holds a button for each card that fits,
+and the list button at its right end holds all of them;
+on a phone the list button alone.
+Press one to open that card and bring it into view.
+The filled button is the card you are looking at.
+Where that card's button does not fit in the row,
+the list button is filled instead.
+
+You can put the cards in your own order:
+**⋯** on a card has **Move up** and **Move down**,
+and **☰** → **Personal settings** → **My settings** lists them under
+**Order of the cards**.
+The order follows you to your other browsers where your settings do;
+switch on **only on this device** there to keep this browser's own.
+
 With several Cubes on a small box, the page may load one Cube at a time:
 one card is open, opening another closes it,
 and a closed card shows no room lines and no mode.
@@ -44,6 +59,42 @@ and a Cube added later starts closed without closing the others.
 Without a Cube, a notice says that none is configured,
 with a button to System settings → Cubes for a role with `cubes`.
 
+**The row** under the header holds the page's title and, with several Cubes,
+an entry for each card with the cube and the Cube's name,
+and at its right end the list's button (a bulleted list, called **Cubes**),
+whose menu holds every card.
+It stays at the top while the page scrolls, as the settings pages' rows do.
+The entries are those that fit on one line, the first ones in the order of the
+cards; the others are hidden, from the Tab key and a screen reader too,
+and are reached through the list.
+On a screen up to 600 px wide the row has the title and the list's button alone.
+An entry, of the row or of the menu,
+opens its card, brings it under the row and gives its name the focus
+(under `page.cubes_loaded` `one` the other card closes).
+The entry of the card in view is filled: the last card whose top has passed
+under the row, the first before any has, as the settings pages' lists mark;
+and a card asked for stays marked while it is in sight,
+until you scroll, press a key or press elsewhere.
+Where that card's entry does not fit in the row, the list's button is filled instead;
+on a phone it stays plain, and the list marks the card.
+Marking scrolls nothing.
+With one Cube the row is the title alone and does not stay at the top.
+
+**The order of the cards** is yours.
+A card's **⋯** holds **Move up** and **Move down**
+(the first card has no Move up, the last no Move down),
+and My settings lists the cards with the same two buttons
+(see [My settings](web-account.md#my-settings)).
+The row, the menu, the cards and the header's Cube choice all go by it.
+Cubes it does not name, such as one just added, come last,
+as the server lists them;
+a Cube that is gone keeps its place for when it is back.
+A card that moves is not drawn anew: what is typed, ticked or open on it,
+and a Send under way, stay, the focus stays with it,
+and a screen reader is told its new place.
+The order is the setting `order` of the `ui` preference
+([Preferences](../api-v1.md)), kept as every setting is.
+
 **A card's head** has the button that opens and closes it,
 with the cube and the Cube's name, then the Cube's signs,
 the **mode in effect**, and **⋯**, on the shared head row (below).
@@ -70,9 +121,10 @@ and say "Not connected" where pressed.
 For a user who may not set temperatures the mode is a plain sign.
 
 **⋯** says when the Cube was last read, to everyone,
-and holds **Cube settings** (of this Cube, for `cubes` or `pair`)
-and, while the Cube is not connected, **Search again** (for `discover`),
-which searches the LAN and connects at once.
+and holds **Cube settings** (of this Cube, for `cubes` or `pair`),
+while the Cube is not connected, **Search again** (for `discover`),
+which searches the LAN and connects at once,
+and, with several Cubes, **Move up** and **Move down**.
 Where Search again goes while it has the focus, ⋯ takes it.
 
 **Closed**, a card has a line per room:
