@@ -22,7 +22,7 @@ Every release is a pre-release so far.
 **Devices.**
 
 - Radiator thermostats (RT), wall thermostats (WT)
-  and shutter contacts are supported.
+  and window contacts are supported.
 - The RT+ is expected to work, untested.
 - The eco button is shown and kept, not operated.
 - Pairing is supported.
