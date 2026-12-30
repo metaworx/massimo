@@ -38,6 +38,7 @@ paths:
                   started_at: {type: string, format: date-time, description: When the server process started.}
                   node_id: {type: string, format: uuid, description: "The box's node.id from its store, the same across restarts"}
                   maintenance: {type: boolean, description: "true while the maintenance mode is on, absent otherwise (docs/api-v1.md, Maintenance mode)."}
+                  maintenance_key: {type: boolean, description: "false where the mode of a server an app carries on a phone has no maintenance key, which the app's App settings end; absent otherwise."}
                   features:
                     type: object
                     description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, log_setpoints, key_proof, proxy_switch; without a store idempotency, commands, proxy_virtual, integration, key_proof and proxy_switch are left out. A name never changes meaning."
@@ -149,8 +150,8 @@ paths:
         once toward the lockout until the code clears it. After a reset
         of the factor a sign-in is answered by the step that asks the
         one-time code, a SecondCodeStep. A first sign-in by a user who
-        needs a factor, has none and for whom no one-time code was ever
-        made is answered by the step that sets one up, a SecondSetupStep.
+        needs a factor, has none, for whom no one-time code was ever made
+        and no password of theirs removed is answered by the step that sets one up, a SecondSetupStep.
         The proof is answered by neither.
       security: []
       requestBody:
@@ -1107,7 +1108,7 @@ paths:
         (GET /api/v1/log/alerts). factor_resets lists the resets of the user's second factor
         since the user last set one up, settled or not, to the same
         callers, and last_factor_reset the newest of them, which My
-        profile keeps saying until a holder of audit settles the finding,
+        profile keeps saying until the finding is settled,
         whether or not a factor has been set up since.
       responses:
         "200":
@@ -5959,7 +5960,7 @@ paths:
           schema: {type: string, enum: [json, yaml], default: json}
       responses:
         "200":
-          description: The backup, as massimo backup writes it
+          description: The backup, as massimo cube backup writes it
           content:
             application/json:
               schema: {type: object, description: "See internal/backup for the structure"}
@@ -6160,7 +6161,7 @@ paths:
       summary: What restoring a backup would send
       x-capability: restore
       description: |
-        The dry run of massimo restore: the backup in the body (JSON or
+        The dry run of massimo cube restore: the backup in the body (JSON or
         YAML, which may be edited by hand) is compared with the Cube and
         the steps a restore would send are answered, with the notes
         (devices to pair again), the radio commands and about what they
@@ -6203,26 +6204,23 @@ paths:
       summary: Restore a backup
       x-capability: restore
       description: |
-        The same body and options as POST …/restore/plan, plus the hash
-        that answered. The plan is computed again and, when the hash is
-        the same, its steps are sent one after the other through the
-        queue at low priority; each step is a restore_step event, the end
-        a restore_done event, and GET …/restore shows the state. The
-        restore stops at the first step the Cube refused or that failed.
-        Guard rails: a restore already running on the Cube, a changed
-        plan, and radio commands while the duty cycle is above 80 %
-        answer 409. A Cube with a row in the store keeps a backup of its
+        With plan: the same body and options as POST …/restore/plan, plus
+        the hash that answered. The plan is computed again and, when the
+        hash is the same, the restore runs as the Cube's run: step by
+        step through the queue at low priority, waiting for the budget,
+        resumed after a restart. Each step is a restore_step event, the
+        end a restore_done event, and GET …/restore shows the state. With
+        retry, and no body: the steps not done of the restore that is
+        over. A Cube with a row in the store keeps a backup of its
         configuration before the first step (before_restore; 503 when it
-        cannot be stored) and the file of the body (upload). The restore
-        holds the Cube's structure from its plan to its end, as a rename
-        or move does: it waits for such a change still running, and
-        answers 503 structure_change_running when that did not end within
-        2 minutes; a rename, move, removal, room delete or repair asked
-        for while it runs waits for its end.
+        cannot be stored) and the file of the body (upload). While names
+        and moves are to be sent the Cube's structure is locked (409
+        config_locked).
       parameters:
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/sn"}
-        - {name: plan, in: query, required: true, description: The hash from POST …/restore/plan, schema: {type: string}}
+        - {name: plan, in: query, required: false, description: "The hash from POST …/restore/plan; required without retry", schema: {type: string}}
+        - {name: retry, in: query, required: false, description: The id of the restore that is over, schema: {type: string}}
         - {$ref: "#/components/parameters/restoreBackup"}
         - {$ref: "#/components/parameters/restorePortal"}
         - {$ref: "#/components/parameters/restoreState"}
@@ -6239,7 +6237,7 @@ paths:
                   id: {type: string}
                   steps: {type: integer, description: Steps to send}
         "400":
-          description: No plan hash, or what the plan request refuses with 400
+          description: "No plan hash, nothing left to retry, or what the plan request refuses with 400"
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -6248,7 +6246,7 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
-          description: A restore is running, the plan has changed since it was made (both hashes in the message), the duty cycle is above 80 % and the plan has radio commands (the percentage in the message), or the Cube is not served (as POST …/restore/plan)
+          description: "A restore or a settings run is going, the plan has changed since it was made (both hashes in the message), or the Cube is not served (as POST …/restore/plan)"
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -6259,12 +6257,29 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
     get:
-      summary: The last restore of the Cube
+      summary: The Cube's restore, going or over
       x-capability: read
       parameters: [{$ref: "#/components/parameters/sn"}]
       responses:
         "200":
-          description: The last restore since the server started, or {"state":"none"}
+          description: The restore, or {"state":"none"} where the Cube's run is none
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RestoreState"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      summary: Abort the restore
+      x-capability: restore
+      description: The step being sent finishes, a move with both its halves; the rest is not sent.
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {$ref: "#/components/parameters/sn"}
+      responses:
+        "200":
+          description: As GET
           content:
             application/json:
               schema: {$ref: "#/components/schemas/RestoreState"}
@@ -7138,9 +7153,10 @@ paths:
         sign-in does in the audit's lines, but only a holder of audit has it
         and settles it, not the user, not users or guests, and not the
         user's setting a factor up (AP SecondFactor v1.20, Block 32); nor
-        does the user the line names, nor the user who made the reset or one
-        whose role the maker's outranks, an owner excepted, while the
-        setting auth.reset_settle_by_other is on. The audit's lines for a
+        does the user the line names; while the setting
+        auth.reset_settle_by_other is on, an owner alone settles a reset
+        that a user made, any holder of audit one made on the command
+        line; a call through an integration settles none. The audit's lines for a
         holder of audit only, but for a failed sign-in, which is there also
         for whoever may settle it with users, every one, or with guests,
         those on the name of a guest it reaches; each carries settle for a
@@ -7197,8 +7213,9 @@ paths:
         an integration, for one since the account was made, also where it
         is not among their alerts; its settled line is the audit's. A reset
         of a second factor (second_factor_reset) is settled by a holder of
-        audit alone, whom auth.reset_settle_by_other holds off its own
-        reset unless an owner; its settled line is the audit's too. No body. Sends nothing to a Cube; audited as log.settle, target
+        audit alone, never the user the line names; while
+        auth.reset_settle_by_other is on, a reset that a user made by an
+        owner alone; and no call through an integration settles one; its settled line is the audit's too. No body. Sends nothing to a Cube; audited as log.settle, target
         line:<id>.
       parameters:
         - {name: id, in: path, required: true, description: "The alert's line, its id in the log", schema: {type: integer, minimum: 1, example: 4717}}
@@ -7416,6 +7433,7 @@ paths:
         - {name: ticket, in: query, description: Single-use ticket from POST /api/v1/events/ticket, schema: {type: string}}
         - {name: last_event_id, in: query, description: "The last event id the client read, to resume after it; Last-Event-ID wins where both are given", schema: {type: string}}
         - {$ref: "#/components/parameters/devicesView"}
+        - {name: lang, in: query, description: "The language names are resolved in, as an Accept-Language header says it (a browser's EventSource sets no header): the first of its ranges, by q, whose primary subtag is one of de, en, fr, it, nl, pl; it takes the place of the header. The caller's ui preference lang, where it is one of the six, takes precedence over both", schema: {type: string, example: de}}
         - {name: Last-Event-ID, in: header, description: "The last event id the client read, as a browser's retry sends it", schema: {type: string}}
         - {name: token, in: query, deprecated: true, description: "The API token itself; deprecated, it ends up in URLs and logs. Answered with the header Deprecation: @1793836800 (RFC 9745)", schema: {type: string}}
       responses:
@@ -7545,8 +7563,8 @@ paths:
         add and rename, and a user a sign-in provider creates, never at a
         sign-in; names that exist stay);
         auth.reset_settle_by_other, true or
-        false, whether the finding of a reset of a second factor is settled
-        by someone other than whoever made the reset, an owner excepted
+        false, whether the finding of a reset of a second factor that a user
+        made is settled by an owner alone
         (true by default; settling it takes audit either way; only an owner
         writes it, 403 setting_owner_only); announce, auto, on or off,
         the announcement on the LAN at the next start; update.channel, devel, nightly, alpha, beta, rc or stable,
@@ -9379,7 +9397,7 @@ components:
   requestBodies:
     Backup:
       required: false
-      description: Left empty with backup=<id>; else a backup file as GET …/backup or massimo backup writes it, which may be edited by hand; at most 1 MB. A body that does not start with a brace is read as YAML whatever the Content-Type.
+      description: Left empty with backup=<id>; else a backup file as GET …/backup or massimo cube backup writes it, which may be edited by hand; at most 1 MB. A body that does not start with a brace is read as YAML whatever the Content-Type.
       content:
         application/json:
           schema: {type: object, description: "See internal/backup for the structure"}
@@ -10589,7 +10607,7 @@ components:
         code_until: {type: string, format: date-time, description: "Until when the caller's session turns its second factor off, or takes new recovery codes, without another code; absent for none and for a key"}
         first_password: {type: boolean, description: "The server has never had a password or an account at a sign-in provider: one's own first password is set unasked"}
         maintenance_switch: {type: boolean, description: "The caller's session may switch the maintenance mode on (POST /api/v1/maintenance/on): an owner's own, on a server that has the switch, while the mode is off; absent where false"}
-        setup_without_code: {type: boolean, description: "The user signs in only through a provider, was never given a one-time code, and may set a second factor up without one; absent where false"}
+        setup_without_code: {type: boolean, description: "The user signs in only through a provider, was never given a one-time code and had no password removed, and may set a second factor up without one; absent where false"}
         token: {$ref: "#/components/schemas/Token"}
         failed_sign_ins:
           type: array
@@ -10679,7 +10697,11 @@ components:
       description: One command of a restore plan
       required: [what, radio]
       properties:
-        what: {type: string, description: The step as massimo restore prints it}
+        state: {$ref: "#/components/schemas/RunState"}
+        why: {type: string, description: "Why, where the state has a reason (changed, gone, ended, silent, move_failed, slots, restart); absent in a plan"}
+        what: {type: string, description: The step as massimo cube restore prints it}
+        kind: {type: string, enum: [clock, portal, names, move, device, state]}
+        no_room: {type: boolean, description: "A move that ended parted: its device may be linked in neither room; present when true"}
         radio: {type: boolean, description: "Sends radio commands, which cost budget; false for a Cube command (names, NTP, time zone)"}
         device: {type: string, description: "The device the command addresses, when it has one"}
         room: {type: integer, description: "The room woken up before the command, when there is one"}
@@ -10793,7 +10815,7 @@ components:
         budget: {$ref: "#/components/schemas/Budget"}
     RestorePlan:
       type: object
-      required: [plan, radio_commands, duty_cost_pct, budget]
+      required: [plan, radio_commands, duty_cost_pct, budget, ceiling_pct, waits]
       properties:
         plan: {type: string, description: SHA-256 over the step list (texts and command lines); POST …/restore takes it}
         steps:
@@ -10807,18 +10829,27 @@ components:
         radio_commands: {type: integer, description: Radiograms of all steps}
         duty_cost_pct: {type: number, description: "About what the radio commands and their wakeups will cost of the hourly radio budget, 1.25 % a radiogram and 3 % a wakeup: an estimate that errs high"}
         budget: {$ref: "#/components/schemas/Budget"}
+        ceiling_pct: {type: integer, description: The share of the hour's budget a restore keeps under}
+        waits: {type: boolean, description: Whether the restore would wait for budget or memory slots before its end}
     RestoreState:
       type: object
-      description: The last restore of a Cube; only state for none
+      description: The restore of a Cube; only state for none
       properties:
         id: {type: string}
         state: {type: string, enum: [none, running, done, failed]}
         plan: {type: string, description: The hash of the plan sent}
+        waiting: {type: string, enum: [cube, budget, queue, reading, restart, update, store], description: Why a running restore sends nothing now}
+        why: {type: string, description: "Why an aborted or interrupted restore ended: aborted, or the reason of the interruption, as GET …/config/run has it"}
+        by: {type: string}
+        counted_pct: {type: integer, description: "What a restore waiting for the budget counts it at, where that may be more than duty_cycle_pct"}
+        before_backup_id: {type: integer, description: "The backup taken before the restore, left out once deleted"}
+        budget: {$ref: "#/components/schemas/Budget"}
+        ceiling_pct: {type: integer}
         started: {type: string, format: date-time}
         finished: {type: string, format: date-time, description: Present once the restore ended}
         steps:
           type: array
-          description: The plan's steps, each with its result once it ran; a failed restore stops at the failed step
+          description: The restore's steps, each with its state and, once it ran, its result
           items: {$ref: "#/components/schemas/RestoreStep"}
         sent: {type: integer, description: Steps the Cube accepted}
         radio_commands: {type: integer}
@@ -11804,7 +11835,7 @@ components:
       required: [state]
       properties:
         id: {type: string}
-        kind: {type: string, enum: [send, undo]}
+        kind: {type: string, enum: [send, undo, restore]}
         state: {type: string, enum: [none, running, waiting, done, aborted, interrupted]}
         why: {type: string, enum: [cube, budget, queue, reading, silent, restart, update, store, idle, stopped, away, starter]}
         by: {type: string}
@@ -11839,6 +11870,10 @@ components:
                           old: {}
                           new: {}
                           state: {$ref: "#/components/schemas/RunState"}
+        steps:
+          type: array
+          description: In place of rooms for a run of the kind restore
+          items: {$ref: "#/components/schemas/RestoreStep"}
     RunState:
       type: string
       enum: [waiting, sending, sent, confirmed, unconfirmed, partial, failed, skipped, unsent, unknown]

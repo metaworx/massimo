@@ -88,6 +88,16 @@ func labelsOf(ctx context.Context) *labelSet {
 	return ls
 }
 
+// streamLabels is the labelSet of a stream: the request's own, or, since a
+// browser's EventSource sets no header, one of the language ?lang= names,
+// which takes the place of Accept-Language.
+func (s *Server) streamLabels(r *http.Request, p *principal) *labelSet {
+	if lang := r.URL.Query().Get("lang"); lang != "" {
+		return s.newLabels(r.Context(), p.userID(), lang)
+	}
+	return labelsOf(r.Context())
+}
+
 // reset forgets the tables read, so that the next resolution reads them
 // again: a stream calls it where it starts a replay or a burst and at its
 // keep-alive, which bounds what a change the counter did not see leaves old.

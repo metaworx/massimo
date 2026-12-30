@@ -1428,6 +1428,12 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if p.named() {
 		by = p.user.ID
 	}
+	// Another's password ends their sessions in the write's own
+	// transaction: it is not stored unless they are ended with it.
+	var endSessions []store.SessionsEnd
+	if !a.self {
+		endSessions = []store.SessionsEnd{store.EndSessions}
+	}
 	writePassword := func() error {
 		var written store.PasswordState
 		var err error
@@ -1440,9 +1446,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if upgrading {
 				set = st.UpgradeOpaqueRecordIf
 			}
-			written, err = set(ctx, u.Name, rec, req.KSF, checked, by)
+			written, err = set(ctx, u.Name, rec, req.KSF, checked, by, endSessions...)
 		} else {
-			written, err = st.SetPasswordIf(ctx, u.Name, *req.Password, checked, by)
+			written, err = st.SetPasswordIf(ctx, u.Name, *req.Password, checked, by, endSessions...)
 		}
 		switch {
 		case errors.Is(err, store.ErrPasswordChanged):
@@ -1599,11 +1605,6 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		default:
 			if err := writePassword(); err != nil {
 				return err
-			}
-		}
-		if !a.self && !keyOnly {
-			if err := st.RevokeSessions(ctx, u.ID); err != nil {
-				return userFail(err)
 			}
 		}
 		if req.Record != nil || *req.Password != "" {

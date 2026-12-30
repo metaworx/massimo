@@ -201,7 +201,10 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, plan
 		if err := count(&r.Passwords, `SELECT count(*) FROM users WHERE (password_hash <> '' OR opaque_record IS NOT NULL) AND deleted_at IS NULL`); err != nil {
 			return failed(err)
 		}
-		if err := run(nil, `UPDATE users SET `+noPasswordSet+`
+		// users.factor_begun, as passwordRemoved records it, a removed
+		// user's too: who had a password does not set a factor up as one of
+		// a provider alone.
+		if err := run(nil, `UPDATE users SET factor_begun = 1, `+noPasswordSet+`
 			WHERE password_hash <> '' OR opaque_record IS NOT NULL`, s.nodeID); err != nil {
 			return failed(err)
 		}

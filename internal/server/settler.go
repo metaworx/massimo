@@ -109,9 +109,10 @@ func alertSettler() store.Settler {
 	return by
 }
 
-// SettleAlertsIn has a store of the command line settle as a line of it
-// is written, for the one line of the command line's that settles an
-// alert: the maintenance mode's off (CommandLineMaintenanceOff).
+// SettleAlertsIn has a store without a server settle as a line of it is
+// written, for the lines that settle an alert from outside the server: the
+// maintenance mode's, of the command line (CommandLineMaintenanceOff) and
+// of a phone's app (AppMaintenance).
 func SettleAlertsIn(ctx context.Context, st *store.Store) error {
 	return st.SetSettler(ctx, alertSettler())
 }

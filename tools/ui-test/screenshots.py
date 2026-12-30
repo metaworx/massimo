@@ -398,7 +398,7 @@ def step(page, which):
         page.evaluate("""(time) => {
           const d = JSON.parse(JSON.stringify(state.rooms.find((r) => r.name === "Kind 1").devices[0]));
           state.events.dispatchEvent(new MessageEvent("state", { data: JSON.stringify({
-            kind: "state", device: d.rf_address, state: d, time,
+            kind: "state", cube_serial: state.serial, device: d.rf_address, state: d, time,
             changes: { window_open: { from: false, to: true }, setpoint: { from: 18.5, to: 12 } } }) }));
         }""", LOG_TIME)
         page.wait_for_selector("#logview .log-line.kind-state >> nth=-1")

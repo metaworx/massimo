@@ -168,26 +168,26 @@ func noRoomList(was []cube.Message) []cube.Message {
 	return slices.DeleteFunc(slices.Clone(was), func(m cube.Message) bool { return m.Type == 'M' })
 }
 
-// held is casa's room 1 on the first Cube with a guest in it, and the life
+// resetHeld is casa's room 1 on the first Cube with a guest in it, and the life
 // of a device there, as before a reset.
-type held struct {
+type resetHeld struct {
 	v     viewRig
 	uid   string
 	token string
 	life  store.Device
 }
 
-func holdRoom(t *testing.T, v viewRig) held {
+func holdRoom(t *testing.T, v viewRig) resetHeld {
 	t.Helper()
 	guest, token := v.guest(t, "gast", "guest", 0)
 	v.stayNow(t, v.st.Now(), "casa", guest.Name)
-	return held{v: v, uid: v.room["KEQ0000100"][1], token: token, life: v.lifeOf(t, v.rt, "0a0201")}
+	return resetHeld{v: v, uid: v.room["KEQ0000100"][1], token: token, life: v.lifeOf(t, v.rt, "0a0201")}
 }
 
 // ended fails the test unless the room of before is gone from the store and
 // from the guest's reach, and the device's life of before with it, while
 // the apartment and its stay remain.
-func (h held) ended(t *testing.T) {
+func (h resetHeld) ended(t *testing.T) {
 	t.Helper()
 	rows, err := h.v.st.Rooms(t.Context(), h.v.rt.storeID.Load())
 	if err != nil || slices.ContainsFunc(rows, func(r store.Room) bool { return r.UUID == h.uid }) {
@@ -207,7 +207,7 @@ func (h held) ended(t *testing.T) {
 
 // remade waits for the three rooms of the Cube's list and fails where casa
 // holds one of them.
-func (h held) remade(t *testing.T) {
+func (h resetHeld) remade(t *testing.T) {
 	t.Helper()
 	var rows []store.Room
 	testkit.Eventually(t, "the Cube's rooms made again", func() bool {
@@ -222,7 +222,7 @@ func (h held) remade(t *testing.T) {
 	}
 }
 
-func (h held) reset(t *testing.T) {
+func (h resetHeld) reset(t *testing.T) {
 	t.Helper()
 	if code, text := callAPI(t, h.v.ts, "POST", "/api/v1/cubes/KEQ0000100/factory-reset", "secret", "{}"); code != 200 {
 		t.Fatalf("reset: %d %s", code, text)

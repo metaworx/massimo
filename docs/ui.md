@@ -683,7 +683,10 @@ so the session never appears in a URL.
 After an interruption the page opens a new stream that resumes after the last
 event it read, so what happened meanwhile still arrives;
 where the server no longer holds it, the page reloads the rooms (docs/api-v1.md,
-"GET …/events").
+"GET /api/v1/events").
+It is one stream of every Cube, and the page holds every Cube's rooms,
+so that a Cube chosen in the header is drawn at once
+from what the page holds where that is current ("The stream", below).
 A room's tile whose configuration has the focus is not drawn again under a click
 or the user's typing, for a state event or a reload of the rooms alike;
 it is drawn once the focus has left the configuration.
@@ -1708,7 +1711,7 @@ a Cube serving one client at a time, or,
 for a Cube whose address lies outside this machine's networks (`other_network`
 of `docs/api-v1.md`), that the server reaches it only through a router,
 that a Cube without a DHCP lease uses 192.168.0.222,
-and the `massimo netconfig` line with its serial that gives it a fixed address,
+and the `massimo cube network` line with its serial that gives it a fixed address,
 which copies; the rooms the server still has stay under it.
 Without a Cube, it says that none is configured.
 For a role with `cubes` its button opens System settings → Cubes.
@@ -2937,9 +2940,10 @@ a Cube's own line, such as its connection, the Cube alone,
 and the server's own lines no Cube;
 the device choice lists every Cube's devices, a group for each Cube,
 and a radio address there names that address on every Cube.
-The page then loads every Cube's rooms once, for the names,
+The names are those of the rooms the page holds of each Cube ("The stream", below);
+it reads those of a Cube it holds none of yet once,
 and asks for the new lines every 10 seconds while the log is shown,
-in place of the header's Cube's stream:
+in place of the stream's lines, which are the header's Cube's and the server's:
 those after the newest line it has, by its id (`after=`),
 page after page while a page is full, ten at most,
 so that each line comes once, also where a burst brought more than a page,
@@ -3065,18 +3069,18 @@ and the focus goes on as with **That was me**.
 There is no Hide.
 The notice goes once the user sets a new second factor up, which settles no
 finding either: only a holder of `audit` settles it, among the log's open
-alerts, and not the one who made the reset unless an owner, nor the user it
-names, nor one the maker outranks.
+alerts, never the user it names, and, while the switch below is on, only an
+owner where a user made the reset.
 
 My profile keeps a line under the second factor's notice, "2FA reset on
 <time> by <name>" ("by an administrator on the server" for the command line),
 from `last_factor_reset` of `GET /api/v1/me`, for as long as the last reset
-stands, until a holder of `audit` settles the finding, even where a factor has
+stands, until the finding is settled, even where a factor has
 been set up since; it cannot be dismissed, so that the real user sees it where
 someone else closed the notice or set the factor up (D123-A, D129-A).
 
-System settings → Users has the switch **A reset of a second factor is
-settled by someone other than whoever made it** (`auth.reset_settle_by_other`,
+System settings → Users has the switch **Only an owner settles a second
+factor's reset made by a user** (`auth.reset_settle_by_other`,
 on by default), which only an owner can use; others see it greyed.
 
 Below it, for a holder of `settings`, the choice **Login names of new users**
@@ -3351,8 +3355,8 @@ and a change taken after it takes the message away with the line's failure:
   a new password typed is marked as the display name is,
   but kept nowhere but in its field, and gone at a sign-out;
   the current one alone, as a password manager fills it in, is no change.
-- **Second factor (2FA)**, for a user with a password or a second factor, or who
-  needs one (AP SecondFactor v1.14, Blocks 7 and 18),
+- **Second factor (2FA)**, for a user with a password, a second factor or an
+  account at a provider, or who needs one (AP SecondFactor v1.14, Blocks 7 and 18),
   a fold of the same kind as Change password that says whether it is on.
   Its summary says where the factor stands, in a badge beside the title
   as Change password's has one: "active" in green where the user has a factor,
@@ -4279,7 +4283,7 @@ settings forms and have none of it.
   the Cube still holding the server's old connection (it lets go after up to
   about 40 minutes, or a reboot frees it), or the Cube busy with another client;
   for a Cube not connected whose address lies outside this machine's networks
-  (`other_network`), a notice as on Rooms, with the `netconfig` line;
+  (`other_network`), a notice as on Rooms, with the `cube network` line;
   and where discovery finds a Cube with a fixed address at another one
   (`found_elsewhere`), a notice with both addresses and since when,
   and **Use the found address** and **Follow discovery**,
@@ -4428,7 +4432,7 @@ settings forms and have none of it.
   which serves that row again with its settings and history (`removed`,
   `restore`);
   under a Cube whose address lies outside this machine's networks (`other_network`),
-  a notice as on Rooms, with the `netconfig` line;
+  a notice as on Rooms, with the `cube network` line;
   each Massimo proxy with its address,
   the Cube it serves and the Massimo server serving it,
   its name a link to the address its announcement gives (`host` of `docs/api-v1.md`),
@@ -5071,7 +5075,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   Under the version lines the automatic update's question, as under the header,
   with the same three answers, Install now asking first there too
   while the next start refuses the settings file.
-  On a box with the update helper installed (packaging/README.md, "Updating"),
+  On a box with the update helper installed (docs/admin/updates.md, "From the web UI"),
   **Update** (with `update`) asks first, then installs it and restarts the server.
   If the new version does not come up, the old one is put back.
   Before it installs, the server takes a backup of itself, kept 30 days,
@@ -5099,10 +5103,10 @@ The server's sign, when it says an update is out, opens it at Software update.
   On a box the Debian package installed it says "Installed by apt",
   the channel is the suite of the apt source,
   and **Update** has the package's helper run apt; nothing is put back there,
-  and the last update says how to go back (packaging/README.md,
+  and the last update says how to go back (docs/install/debian.md,
   "Debian package").
   Under Homebrew's service it says "Installed by brew",
-  and **Update** runs `brew upgrade` as the service's user (packaging/README.md,
+  and **Update** runs `brew upgrade` as the service's user (docs/install/macos.md,
   "Homebrew").
   There a release is offered once apt's index or brew's tap has it:
   one out on GitHub that the source has not yet, without **Update**,
@@ -5322,7 +5326,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   Where the computer cannot be rebooted from here
   the delay and the button are missing and the server's reason is shown:
   the switch is off, the helper is not installed, a server in a terminal
-  (`packaging/README.md`, "Rebooting from the web UI").
+  (`docs/admin/updates.md`, "Rebooting from the web UI").
   **Factory reset of a Cube** (with `factory.reset`, the owner's)
   has the Cube to choose and **Factory reset …**,
   off for a Cube the server is not connected to.
@@ -5793,8 +5797,13 @@ The server's sign, when it says an update is out, opens it at Software update.
   ⋯ turns while one of them is under way.
   **Restore from file…** (with `restore`) takes a backup file instead.
   A restore first shows its plan, the steps with the radio ones marked,
-  the notes and what the radio commands cost of the hourly budget,
-  and sends nothing until **Send N commands**, which asks first
+  the notes, what the radio commands cost of the hourly budget,
+  how much of it is used now and the ceiling the restore keeps under,
+  that past it the restore waits and goes on by itself,
+  also after a restart of the server,
+  and what is locked while it runs: names, rooms and pairing until the devices
+  are moved, the settings until the end; temperature and mode stay free.
+  It sends nothing until **Send N commands**, which asks first
   (AP Dropdowns v1.3, D35-A, Block 14), for a stored backup's plan and a file's alike:
   a warning under the button that the Cube's settings become the backup's or the file's,
   and, once the Cube's list is read and the server keeps backups of it,
@@ -5803,21 +5812,50 @@ The server's sign, when it says an update is out, opens it at Software update.
   Cancel, Escape, a tap outside and a change of page send nothing;
   Cancel and Escape give **Send N commands** the focus back.
   While the answer is sent **Send N commands** stays, off, and the question with it;
-  once the Cube has taken the restore both go and the plan's title has the focus,
+  once the server has taken the restore the plan gives way to its progress,
+  whose title has the focus,
   and where the server refuses it, the plan stays, the box says it was not sent,
   and **Send N commands** is back with the focus.
-  Then each step is marked as the Cube took it, and the end is said.
+- **A Cube's restore, going and over** (AP HouseSettings, Block 8),
+  in the Cube's box on both pages, above the list of backups
+  as the planned restore is, as the server keeps it (`GET …/restore`):
+  also one another user started, and after a reload.
+  Its title says the state in words with its mark:
+  running, waiting, done, aborted, interrupted or failed.
+  Under it, first and marked, one line for each device a move left in no room
+  (`no_room`), with that **Retry** puts it right; the line stands also
+  while the restore is closed.
+  Then when it started and by whom, what it waits for or how it ended
+  with the reason (`why`; an abort or an interruption that names a parted move
+  says both; a status a screen reader is told of),
+  how many steps are done,
+  while it runs the budget used, the ceiling and what is locked
+  (where the restore counts more than the Cube last reported, `counted_pct`,
+  it says that figure and why),
+  and every step with its state in words.
+  **Abort** asks first and says what stays on the Cube.
+  Once over, the box names the devices whose move is not done
+  and lists the steps not sent with why, the settings apart (`kind`),
+  all steps under a fold,
+  with **Retry** (the steps not done; a restore that did not end done)
+  and **Restore the backup from before**,
+  which opens that backup's plan like any restore
+  and is absent where none was taken.
+  **Abort**, **Retry** and the backup from before need `restore`;
+  the box itself is for those who have `backup`.
+  **Close** leaves one line with the state, whose **Show** opens it again;
+  a restore that is over when the page first sees it starts as that line.
+  The page reads it with the Cube's list, at the stream's events
+  (`restore_started`, `restore_step`, `restore_done`, a restore's `config_run`
+  and a resync) and every 5 s while it goes and its page is shown.
+  A plan shown is brought into view and its title has the focus;
+  a refused Send, Retry or Abort is said right under the restore.
   A Cube's boxes on both pages show the same restore, and a fold open,
   a deletion asking,
-  the format chosen and a restore shown stay while the lists are read again;
+  the format chosen and a restore planned stay while the lists are read again;
   while a restore runs,
   its Cube's **Restore…** and **Restore from file…** are off in both places,
-  so that it stays in sight,
-  and a stored backup's plan closes once the list no longer has the backup;
-  where the page's connection to the server was cut so long that the server
-  answers a resync,
-  a restore still running is shown as one whose end the page did not see,
-  the log saying how it ended, and the buttons are back.
+  and a stored backup's plan closes once the list no longer has the backup.
   A Cube that is not in the server's store (a run with `-addr`) has no list;
   its download and the restore from a file work as before.
   After the served Cubes' folds,
@@ -5869,6 +5907,10 @@ It says what the mode is, not since when,
 since nothing tells that without a sign-in,
 and holds a field for the **Maintenance key**, the card's ☰
 and, in the app, **Cancel** back to the servers.
+Where `/healthz` says `maintenance_key: false`,
+as the server on a phone does (AP IncidentTools v1.2, Block 12),
+the card has no field and no **Enter**,
+and says that the mode ends in the app's App settings.
 A wrong key or a lockout is said in the server's words.
 The page reads nothing behind the card but `/healthz`, every 5 s,
 and loads itself again once the mode has ended:
@@ -5924,6 +5966,12 @@ where the switch fails, the card comes then.
 The apps' connect page lists a server whose probe says `maintenance` as
 **in maintenance**, and its ⋯ then offers no sign-in and no page of the server;
 a tap opens it, to the card.
+
+The connect page's card of the server on the phone (`ui/src/connect/corecard.tsx`;
+docs/app.md, "The server on the phone") has a switch **Maintenance mode**,
+there where the status has `maintenance` and the server has an owner:
+on asks first, off does not,
+and its line of the state says **In maintenance.** while the mode is on.
 
 ## In the apps
 
@@ -6454,8 +6502,8 @@ each of them (the table is of the web page's; `conn`'s are in `connect/`):
 |---|---|---|
 | `state.cubes`, `state.found` | `loadCubes`, `addFound` (home.js, the stream's `cube_found`), `clearCubeData` | a signal: the header, the Cubes, Cube backups' folds, the log's choices, the House tile's name |
 | `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `selectCube`; `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known; `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
-| `state.rooms` | `loadRooms`, `clearCubeData`; a room's `devices`, `vwt`, `ready`, `stale` by `updateDevice` (rooms.js) | the list a signal, each room a `live` item, so that a state event draws its tile alone; a reader across all rooms (the House tile, a room's copy, the log's names, `rfLabel`) reads the devices `untracked` and follows the list; the House tile's lowest and highest read each room's `vwt`, in a part of their own |
-| `state.unlisted`, `state.roomsOf` | `loadRooms`, `clearCubeData`; `state.unlisted` also by `updateDevice` (rooms.js) | a signal |
+| `state.data`, a record per view (a Cube's serial, or `apt:<uid>`) | `loadRooms` (`setCubeData`), `loadCubes` (a Cube gone), `drawCube` (an apartment left), `forgetViews`, `clearCubeData`; a record's `rooms`, a room's `devices`, `vwt`, `ready`, `stale` and `unlisted` also by `updateDevice` (rooms.js) | the map a signal, and each record's `rooms`, `unlisted` and `loaded` their own; each room a `live` item, so that a state event draws its tile alone; a part reads it by `roomsOfCube` and its neighbours; a reader across all rooms (the House tile, a room's copy, the log's names, `rfLabel`) reads the devices `untracked` and follows the list; the House tile's lowest and highest read each room's `vwt`, in a part of their own |
+| `state.drawn` | `drawCube`, `forgetView` (app.js), `clearCubeData` | a signal: the view (a Cube or an apartment) whose tiles, devices without a room and House tile are shown |
 | `state.settings` | `loadSettings` (at the start and at every applying of the settings), `setSetting` | a `live` object, a signal per setting |
 | `state.device` | `loadSettings` (as this browser keeps them), `storeDeviceOverrides` | the settings kept for this device alone, a signal |
 | `state.me` | `loadMe` and a sign-out's `forgetSession` (login.js); `shareLanguages` of `maintenance/store.ts` sets its `label_languages` where the setting changes (`me.ts` has no setter, the signal is written whole) | the signal `me` of `shared/me.ts` itself |
@@ -6621,36 +6669,108 @@ no script uses `innerHTML`.
 
 ### The stream
 
-`app.js` opens the event stream with a ticket,
-none while a card the user opened holds a running page still (`connectEvents`,
-AP FirstOwner D35);
-a ticket opens the stream of the Cube it was asked for alone:
-where another Cube is shown once it comes, chosen meanwhile
-or the one asked for gone from the list,
-the page drops it and asks for the shown Cube's (AP SteadyTests v1.2, Block 20).
-It hands each kind on:
-`state` to `updateDevice` and the log; `battery` to `updateBattery` (rooms.js,
-the device's level alone), the log and `MassimoParts.serverEvent`; `hello`,
-`disconnected` and `slots` to `loadCubes`, `metadata`, `device_forgotten`,
-`unconfirmed` and `mismatch` to `loadRooms`,
-`connected` and `resync` to `refresh` (with `resync` to
-`MassimoParts.backups.resynced` and `MassimoParts.serverEvent`);
-the pairing's kinds to `MassimoParts.cubes`,
-a restore's to `MassimoParts.backups`, `cube_found` to `addFound`,
-`notification`, of any Cube, to `notifyToast`,
-and every other kind the log knows (`MassimoParts.log.kinds`) to the log and to
-`MassimoParts.serverEvent`.
+`app.js` follows one stream of every Cube (`GET /api/v1/events`),
+opened with a ticket, none while a card the user opened holds a running page still
+(`connectEvents`, AP FirstOwner D35);
+It is open in a Cube's view and in an apartment's alike;
+a Cube or an apartment chosen opens it only where none is open, waiting to retry
+or being opened (`ensureCubeEvents`).
+A user limited to apartments (`cubeless`) has none, and asks for no ticket.
+The page keeps each view's rooms, devices without a room and whether they were read
+under its key, a Cube's serial or `apt:<uid>` for an apartment's
+(`viewOf`; `state.data`; `roomsOfCube`, `unlistedOfCube`, `cubeLoaded`,
+and, for a Cube's alone, `roomOfCube`, since the Cubes of an apartment repeat
+room numbers), and shows those of one view (`state.drawn`).
+An apartment's record is made by its read (`fetchApartmentRooms`)
+and kept only while the apartment is chosen or drawn:
+no stream of all Cubes follows it, so it is never current (`cubeFresh`)
+and is read before it is drawn.
+A read of a Cube's rooms keeps the events of that Cube that come meanwhile
+(`duringRead`) and applies them to the answer.
+It reads the chosen view's at its load, first and alone,
+and the other Cubes' (`pageCubes`; in an apartment's view every Cube, the header's
+among them) once the stream opens,
+all of them again at a stream that resumes nothing,
+and a Cube the stream's cursor lacks, as one added, at its `resync`.
+The other Cubes are read in turn (`readCubes`), one after another,
+each after a read of the chosen view under way;
+a Cube a person chooses does not wait for the others,
+only for a read of its own under way.
+A `resync` or `connected` of another Cube has the Cubes' list read before its rooms;
+where that read fails, no rooms are read and the poll takes them up.
+A Cube chosen whose data are current (`cubeFresh`: read, no read failed
+and no event lost since, and the stream open) is drawn at once;
+else the Cube before is shown until its rooms are there.
+Either way it is read again,
+since a device's out of date is worked out as the server answers,
+and no event tells it (D5-A).
+The poll reads the chosen Cube's rooms while the stream is not open,
+and while what is held of them may be behind (a read failed),
+and an apartment's at every interval, since its stream carries no Cube-level event;
+while the stream is open it reads the other Cubes not read or behind
+(`readMissing`), one whose read failed after a wait that doubles each time,
+up to ten minutes.
+Every event of a Cube names it (`cube_serial`).
+Its `state`, `config` and `battery` change that Cube's data (`updateDevice`,
+`updateBattery` of rooms.js, each given the record's key and,
+for an apartment's, the event's keyed part of the Cube),
+and `metadata`, `paired`, `device_forgotten`, `unconfirmed`, `mismatch`, `clock`
+and a `state` that reports a thermostat anew read its rooms again;
+`hello`, `disconnected`, `slots` and `cube_clock` are `loadCubes`,
+and `connected` reads the chosen Cube by `refresh`, another in turn, the list first.
+The log, the pairing, a restore and `MassimoParts.serverEvent`
+take the events of the chosen Cube and the server's own alone,
+an event without `cube_serial` only of a kind the server writes itself
+(`SERVER_KINDS`), since a Cube whose serial is not known yet sends its own without;
+`resync` of the chosen Cube is `refresh`
+(in an apartment's view the Cube is read in turn, the list first)
+with `MassimoParts.backups.resynced` and `MassimoParts.serverEvent`,
+and of another reads first the Cubes' list and then, in turn, its rooms:
+a Cube the server has not greeted yet answers no rooms,
+and the list says so, so that what is typed for its rooms is kept.
+`cube_found` goes to `addFound`, `notification`, of any Cube, to `notifyToast`,
+and every other kind the log knows (`MassimoParts.log.kinds`) to the log
+and to `MassimoParts.serverEvent`.
 A `change` of a window limit or a stale threshold has the maintenance region
-call `loadRooms` on every page,
+call `loadAllRooms` on every page,
 so that the tiles' signs follow at once (AP ServerLimits, D5-A):
 the server sends a `change` to every stream, whatever the role holds.
 Rooms shown from another page reads them too, in a whole poll,
 `poll(true)`, then `restartPolling`,
 in `homeShown`, on the page store's `onView` (D17-A);
 the `change`'s read stays for a page that stays on Rooms,
-whose poll reads no rooms while the stream is open.
+whose poll reads none of the shown Cube's rooms while the stream is open
+and they are current.
 An event's read of a thing waits for the page's own request for it to end,
 and reads once (`burstReader` of `shared/burst.ts`).
+
+Beside it, where an apartment is chosen, the apartment's stream is open
+(`connectAptEvents`, `state.aptEvents`, `state.aptEventsOpen`),
+with its own cursor, its own retry and its own close and reconnect:
+a ticket from `POST …/apartments/{id}/events/ticket`, then
+`…/events?devices=all`, its events found by their `cube` and room
+(`updateDevice(d, "apt:<uid>", cube)`, which keeps a device's `uid` and `apt`).
+Its `state`, `battery` and `config` events are followed in place, the other
+room events (`unconfirmed`, `clock`, `device_forgotten`, `device_revived`,
+`disagree`, `drift`, `wall_reset`, `error_reset`, `error_watch`) and `resync`
+read the rooms again;
+its id is the whole cursor of every Cube of it, kept as `apt:<uid>` and sent
+back as `last_event_id`.
+Nothing of it goes to the log or to the Cubes' parts,
+and a stream the server ends (a change of the apartment's rooms or Cubes)
+is opened again with a new ticket and the cursor.
+It is closed as another view is chosen (`selectApartment`, and `selectCube`),
+so that an event of the apartment left is not applied to the new view.
+An apartment's view so holds two event streams, two of the browser's six
+connections per host over plain HTTP/1.1, shared by all its tabs;
+over HTTP/2 (a TLS reverse proxy, `docs/reverse-proxy.md`) there is no such limit.
+
+A user who becomes limited to apartments while the page runs, or loses one,
+keeps nothing of the views it may not see any more (`lostView`, `forgetViews`):
+their records, the reads waiting and under way, whose answers are dropped,
+what their tiles keep, their House panels, forms and clocks (`state.tz`),
+the log's rooms read, the pairings and the restore runs (`forgetLost`,
+`forgetView`, `cubeModeFollows`).
 
 ### Signs, texts and buttons
 
@@ -7282,7 +7402,7 @@ which differs in its classes and what follows;
 a Cube's rooms read by a part of their own beside the page's,
 the pairing's `cubeRooms` (`cubes/flow.ts`),
 the log's `logState.cubeRooms` and `fetchRooms` of `app.js`,
-which could be one store of them beside `state.rooms`;
+which could be one store of them beside `state.data`;
 a room's write's outcome in words,
 built in three places (`House.tsx` `houseRequests`, `rooms.js` `resultText`,
 `configuration.ts` `sendCopy`);
@@ -7393,14 +7513,14 @@ and the home notice's place is shown and hidden by the plain code (and by the
 pages' store, `ui/src/shared/pages.ts`), the part drawing inside it.
 The rooms (`ui/src/rooms/`) are the third:
 `index.tsx` draws the House tile's modes and panel in `#house-slot`,
-a tile per room of the chosen Cube or apartment in `#rooms`,
+a tile per room of the Cube or apartment shown in `#rooms`,
 kept by the Cube and the room's key (`roomKey`, below),
 and the devices without a room in `#unlisted-devices`, and registers `render`,
 `result`, `ui`, `route`, `loaded`, `houseOpen` and `closeHouse`,
 which `rooms.js` calls in `renderRooms`, `showTileResult` and `roomUI`,
 `app.js` after a load of the rooms,
-`header.js` and `login.js` for the House tile; the rooms are `state.rooms`,
-a signal of `live` rooms (UiParts D216),
+`header.js` and `login.js` for the House tile; the rooms are those of
+`state.data`, `live` rooms (UiParts D216),
 so that a state event of a device draws its room's tile alone;
 `route.ts` is where a room's and a device's requests go
 (AP Apartments v1.4, Block 7c):
@@ -7429,9 +7549,10 @@ chooses that Cube or that apartment again where another is shown;
 the plain scripts reach it as `MassimoParts.rooms.route`;
 `store.ts` holds what a tile keeps (`newUI`,
 the live object `roomUI` gives the plain actions,
-which set it as before) and what the House tile's panel keeps (`house`:
+which set it as before) and what each Cube's House panel keeps (`houseOf`:
 the mode, the duration, the temperature and the end,
-whether the user changed either, the rooms unticked, the last result),
+whether the user changed either, the rooms unticked, the last result,
+a Send under way),
 across its close too, and the timer of an open window's next state by the clock;
 `facts.ts` what the rooms alone read of a room and its devices (a mode's badge,
 the problems of a tile's head and of a device's row with their label,
@@ -7488,9 +7609,9 @@ and `read`, dropped for another; for a user `me.scope` bounds, kept while it is
 among `me.scope.apartments`, else the one apartment it has where it has one alone,
 else none.
 The home notice of the Cube chosen last is hidden above an apartment's rooms.
-`state.roomsOf` is `apt:<uid>` then, and `loadRooms` reads
+The view's key is `apt:<uid>` then, and `loadRooms` reads
 `GET …/apartments/{id}/rooms?devices=all` (`fetchApartmentRooms`:
-no devices without a room, `#unlisted` hidden) in place of the Cube's.
+no devices without a room, `#unlisted` hidden) in place of a Cube's.
 A read or ticket answered 404, or 403 with the code `capability_required`
 (the apartment is gone or no longer the caller's), leaves the view
 (`leavesApartment`): `apartmentGone` reads who is in and the choice's list again
@@ -7501,8 +7622,7 @@ a bounded user is not shown the refused apartment again:
 `awaitWho` reads who is in by the backoff of the scope's timer (`scopeDelay`)
 until a read answers, and no outcome for that apartment is said meanwhile (`lostView`).
 A bounded user who has lost an apartment, or is bounded meanwhile,
-loses what the page holds of it: the tiles (`forgetView`),
-the unsaved forms, the messages, a value still waiting and the log's lines (`forgetLost`).
+loses what the page holds of it, as above ("The stream").
 **The page of a user a stay bounds** (AP Apartments v1.4, Block 9, part 9f)
 is drawn from `me.scope`, `me.scope_until` and `me.has_stays` of `GET /api/v1/me`
 and from `GET /api/v1/me/stays`
@@ -7615,11 +7735,11 @@ and takes no Cube's ticket:
 - until who is in has been read, no user is known to be unbounded:
   a first read of `/me` that fails is tried again (2 s, doubling to 5 minutes),
   and no Cube route is read meanwhile;
-- `connectCubeEvents` opens nothing:
+- `connectCubeEvents` opens nothing and asks for no ticket:
   the apartment's stream (`connectAptEvents`) is the only stream it has;
 - a read of who is in that finds the user bounded or unbounded meanwhile
-  (the end of the Cube's stream reads it, and so does a `404` of the Cubes
-  or of a ticket) closes the Cube's stream and forgets the Cubes,
+  (the end of the stream of all Cubes reads it, and so does a `404` of the Cubes
+  or of a ticket) closes that stream and forgets the Cubes,
   or reads them and opens the stream as the start does;
 - System info and Cube settings are not offered:
   their entries in ☰ (`needs-cube-route`,
@@ -7654,58 +7774,11 @@ serial) and taken back by the "Heating back" of the same part; the push's copy
 the stream's; the push's are not affected. A page that missed the "Heating
 back" (the rule switched off, or a stream gap) keeps the message until it is
 closed, as a guest has no read of the Cubes to take it back by.
-What it loses is what came over the Cube's stream alone:
+What it loses is what came over the stream of all Cubes alone:
 the log's live lines (the log's poll reads it every few seconds,
 and on opening), a pairing, a restore's progress, and the header's Cube events.
 Rooms follow the apartment's stream and the poll as before.
 
-The page follows the server by two streams while an apartment is shown,
-each with its own cursor, its own retry and its own close and reconnect:
-the Cube's (`connectCubeEvents`, `state.events`, `state.eventsOpen`),
-which is the Cube chosen last, and the apartment's
-(`connectAptEvents`, `state.aptEvents`, `state.aptEventsOpen`).
-The Cube's stream is open as in the Cube's view, for the same capability,
-and serves what follows the Cube:
-the log's live lines, a pairing (`cubes/flow.ts`), the notification toasts,
-a restore's steps, the header's Cube-level events (`hello`, `connected`,
-`slots`, `cube_clock`), and the parts that follow the server;
-its room and device events (`state`, `battery`, `config`, `metadata`, `paired`,
-`device_forgotten`, `unconfirmed`, `clock`, `mismatch`) are ignored
-while an apartment is shown, the tiles taking theirs from the apartment's
-stream alone.
-The apartment's stream is the ticket from `POST …/apartments/{id}/events/ticket`
-and `…/events?devices=all`, its events found by their `cube` and room
-(`updateDevice(d, cube)`, which keeps a device's `uid` and `apt`);
-its `state`, `battery` and `config` events are followed in place,
-the other room events
-(`unconfirmed`, `clock`, `device_forgotten`, `device_revived`, `disagree`,
-`drift`, `wall_reset`, `error_reset`, `error_watch`) and `resync`
-read the rooms again;
-its id is the whole cursor of every Cube, kept as `apt:<uid>` apart from the
-Cube's cursor and sent back as `last_event_id`;
-nothing of it goes to the log or to the Cubes' parts, and a stream the server
-ends (a change of the apartment's rooms or Cubes) is opened again
-with a new ticket and the cursor.
-It carries no Cube-level event (a Cube's connection, its metadata),
-so the poll reads the rooms at each interval in an apartment's view
-even with the stream open.
-An apartment's view holds two event streams, so over plain HTTP/1.1 it takes two of the
-browser's six connections per host, shared by all its tabs;
-over HTTP/2 (a TLS reverse proxy, `docs/reverse-proxy.md`) there is no such limit.
-The apartment's stream is closed as another view is chosen
-(`selectApartment`, and `selectCube` from an apartment),
-so that an event of the apartment left is not applied by the new view's rules.
-A Cube's stream stays open while its Cube is chosen or its rooms stay drawn:
-until then its events go on updating those rooms' tiles,
-but none of another Cube's than the chosen one goes to the log.
-Choosing another Cube replaces it once that Cube's rooms are read;
-choosing a Cube from an apartment closes it with the apartment's.
-Beside an apartment's stream the chosen Cube's stays open,
-and is opened where none is, or where the open one is another Cube's
-(`ensureCubeEvents`): one Cube's stream at a time.
-The log's device choice follows the Cube the log follows:
-where an apartment's rooms are the page's, the log reads that Cube's rooms for it
-(`log.cubeRooms`).
 The tile's actions stay plain (`rooms.js`, `tiles.js`) and set `roomUI`,
 which the tile follows:
 a write running turns its button and keeps the others off,

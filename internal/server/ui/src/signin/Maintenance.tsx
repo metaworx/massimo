@@ -7,12 +7,13 @@
  * The maintenance mode on the page (AP IncidentTools v1.0, Block 3;
  * app.js, "the maintenance mode"): the one card that takes the sign-in's
  * place while the server's mode shuts the page, with the field for the
- * maintenance key, and, for a session that key opened, the banner that
+ * maintenance key, which it leaves out where the mode has none (the
+ * server on a phone), and, for a session that key opened, the banner that
  * says the server is in maintenance mode, with the switch that ends it.
  */
 
 import { signal } from "@preact/signals";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toServers } from "../shared/app";
 import { ResultLine } from "../shared/badge";
 import { BrandName } from "../shared/brand";
@@ -28,16 +29,26 @@ export type Maint = "" | "card" | "session";
 
 export const maint = signal<Maint>("");
 
-/** MaintenanceCard is the card: what the mode is, the maintenance key's field, and in the app Cancel back to the servers. */
+/**
+ * MaintenanceCard is the card: what the mode is, the maintenance key's field, and in the app Cancel back to the servers.
+ * Where /healthz says maintenance_key false, there is no key to enter: the card says where the mode ends, and the field
+ * and its button are left out.
+ */
 export function MaintenanceCard() {
   useLang();
   const [said, setSaid] = useState("");
+  const [keyless, setKeyless] = useState(false);
   const keyRef = useRef<HTMLInputElement>(null);
   const sending = useBusy();
   const v = version.value;
   // none on a touch screen, where it would bring the soft keyboard up by itself (as the sign-in card's)
   useLayoutEffect(() => {
     if (!matchMedia("(pointer: coarse)").matches) keyRef.current?.focus();
+  }, []);
+  useEffect(() => {
+    // out of reach: the card stays as it is, with the field
+    apiRequest<{ maintenance_key?: boolean }>("GET", "healthz", undefined, { auth: false })
+      .then((h) => setKeyless(h.maintenance_key === false), () => {});
   }, []);
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -63,12 +74,12 @@ export function MaintenanceCard() {
         <Menu />
       </div>
       <form id="maintenance-form" onSubmit={submit}>
-        <p class="muted">{t("maintMode.text")}</p>
-        <label><span>{t("maintMode.key")}</span> <input ref={keyRef} type="password" id="maintenance-key" name="maintenance-key" autocomplete="off" /></label>
+        <p class="muted">{t(keyless ? "maintMode.textApp" : "maintMode.text")}</p>
+        <label class={hid(keyless).trim()}><span>{t("maintMode.key")}</span> <input ref={keyRef} type="password" id="maintenance-key" name="maintenance-key" autocomplete="off" /></label>
         <ResultLine id="maintenance-error" cls="small" role="alert" res={said ? { text: said, ok: false } : null} />
         <div class="actions">
           <button type="button" id="maintenance-cancel" class={"form-cancel" + hid(!appConnect())} onClick={toServers}>{t("action.cancel")}</button>
-          <button type="submit" {...busyProps("primary", sending.busy)}>{t("maintMode.enter")}</button>
+          <button type="submit" {...busyProps("primary" + hid(keyless), sending.busy)}>{t("maintMode.enter")}</button>
         </div>
       </form>
       <p id="login-version" class="login-version mono small muted">{v ? splitVersion(v).short : ""}</p>

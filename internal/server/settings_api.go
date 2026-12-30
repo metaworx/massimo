@@ -123,8 +123,8 @@ var boolSettings = []boolSetting{
 	// their discovery answers, on starts those whose Cube's own switch is
 	// on. Where -proxy fixes the listeners it is stored and fixed_by says so.
 	{key: store.ProxyEnabledKey, def: true},
-	// The finding of a reset of a second factor is settled by another than
-	// whoever made the reset, an owner excepted (AP SecondFactor v1.20,
+	// The finding of a reset of a second factor that a user made is settled by
+	// an owner alone, never by the user it names (AP SecondFactor v1.20,
 	// Block 32, D125-A); only an owner writes it (settingOwnerOnly).
 	{key: store.ResetSettleByOtherKey, def: true},
 }

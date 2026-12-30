@@ -21,7 +21,7 @@ OTHER_NETWORK = {"en": "192.168.0.222 lies outside the networks of this machine"
                  "de": "192.168.0.222 liegt außerhalb der Netze dieses Rechners"}
 ADD_NEW = {"en": "Add as new", "de": "Neu hinzufügen"}
 RESTORE = {"en": "Restore ", "de": "Wiederherstellen "}
-NETCONFIG = "massimo netconfig -sn LEQ0000507 -broadcast -static <ip> -gateway <gateway> -netmask <netmask>"
+NETCONFIG = "massimo cube network -sn LEQ0000507 -broadcast -static <ip> -gateway <gateway> -netmask <netmask>"
 
 # The pill's found group: the last entry of its list.
 FOUND_GROUP = "#cube-problems .problems-list > .problem-entry:last-child"
@@ -251,7 +251,7 @@ def test_found_cube_in_another_network(page, case, found_event):
     """A found Cube outside this machine's networks (other_network), as a
     Cube without a DHCP lease answers from 192.168.0.222: its row in
     System settings → Cubes says so, under its facts, with the fallback
-    address and the netconfig line with its serial, which copies; a Cube
+    address and the cube network line with its serial, which copies; a Cube
     in the network has no such line."""
     found_event(dict(FOUND2, serial="LEQ0000507", address="192.168.0.222", other_network=True))
     show_view(page, "system")
@@ -259,7 +259,7 @@ def test_found_cube_in_another_network(page, case, found_event):
     row = page.locator(".cube-found-row[data-serial='LEQ0000507']")
     note = row.locator(".other-network")
     assert note.count() == 1 and OTHER_NETWORK[case.lang] in note.inner_text(), "the row says it is in another network"
-    assert row.locator(".netconfig-line").inner_text() == NETCONFIG, "with the netconfig line of its serial"
+    assert row.locator(".netconfig-line").inner_text() == NETCONFIG, "with the cube network line of its serial"
     assert note.locator("button.copy-icon").count() == 1, "which copies"
     assert note.evaluate("(p) => p.getBoundingClientRect().top") > row.locator(".found-serial").evaluate(
         "(s) => s.getBoundingClientRect().bottom") - 1, "on a line of its own"

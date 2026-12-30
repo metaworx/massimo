@@ -1559,7 +1559,7 @@ def test_revoke_ends_after_the_limit(page, case, watch):
       ["PUT", "api/v1/cubes/KEQ0000100/rooms/1/config"], ["PUT", "api/v1/cubes/KEQ0000100/rooms/1/program"],
       ["PUT", "api/v1/cubes/KEQ0000100/rooms/1/setpoint"], ["POST", "api/v1/cubes"],
       ["POST", "api/v1/cubes/KEQ0000100/rooms/1/repair/reset?plan=1"], ["POST", "api/v1/cubes/KEQ0000100/repair/reset?plan=1"],
-      ["POST", "api/v1/cubes/KEQ0000100/events/ticket"], ["POST", "api/v1/cubes/discover"],
+      ["POST", "api/v1/events/ticket"], ["POST", "api/v1/cubes/discover"],
       ["GET", "api/v1/update?refresh=1"], ["POST", "api/v1/update"], ["GET", "api/v1/integrations/found?refresh=1"],
       ["POST", "api/v1/login/oidc/finish"], ["GET", "api/v1/cubes"], ["GET", "api/v1/cubes/KEQ0000100/rooms?devices=all"],
       ["DELETE", "api/v1/users/operator/tokens/3"],

@@ -33,84 +33,36 @@ import (
 // arguments before it opens the store, which migrate creates, so that
 // its help and a mistake leave nothing behind.
 func runStore(args []string) error {
-	usage := func() {
-		fmt.Fprint(os.Stderr, `usage: massimo [-data <dir>] store <command> [options] [args]
+	// usage writes store's usage to w.
+	usage := func(w io.Writer) {
+		fmt.Fprint(w, `usage: massimo [-data <dir>] store <command> [options] [args]
 
-  backup <file>  write a consistent copy of massimo.db, also while serve runs; plain, by hand
-  backup [-target <name>] [-label <text>]
-                 make a server backup now, encrypted for the server's keys, and copy it
-                 to the target named, or to every target that takes it
-  backups        the server backups, newest first, with their copies on the targets
-  push <id> <target>
-                 copy a server backup to a target, from a copy that is there
-  pull <id> <target>
-                 fetch a server backup's copy on a target to the local target, where
-                 it stays until it is deleted
-  restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan] [-force]
-                 restore scopes of a server backup, each replaced whole, a pinned
-                 backup taken first: settings, users, integrations, cubes or
-                 cube:<serial>, apartments, history, all; -identity takes its node id and tenant
-                 id, -env its env file, -tls its TLS files, each file replaced kept
-                 beside as <name>.before-restore (not the key of the server's
-                 own certificate); users bring the key file
-                 (identity.key) with them: the backup's where it holds one, this
-                 box's where it is the one the backup's record names, else the file
-                 -identity-key names, without which the restore is refused; -plan
-                 prints what it would do, and what the box's keys are afterwards,
-                 and changes nothing; the keys are read into memory and written
-                 nowhere; a backup of this box from before its key, as after
-                 new-key, gives nothing that lets someone in: users, sign-in
-                 and integrations only what is missing, without passwords and
-                 keys, with -force and once you confirm the list at a
-                 terminal; a new
-                 box, without a regular user or a key, takes no backup first, and
-                 through its open serve takes a file and every scope (-scope all)
-                 (backup, backups, push, pull and restore go through this box's
-                 running serve, with MASSIMO_API_TOKEN, at the address it publishes
-                 in the data directory, serve.api, else MASSIMO_LISTEN's, and only
-                 where it serves this store; otherwise they act on the store, one
-                 job at a time with serve's; a restore through serve restarts it)
-  migrate        create massimo.db or apply its pending migrations, without starting serve;
-                 a new one only where -data or MASSIMO_DATA names the directory
-  info           the file's schema version, node and row counts
-  downgrade -to <version>
-                 take massimo.db back to what a binary for that schema version opens
-                 (its store info names it), for a rollback to an older release;
-                 with the service stopped, a copy massimo.db.before-downgrade-<version> first
-  new-key [-yes] give the box a new key file in the place of a stolen one, with the service
-                 stopped: the sealed secrets are sealed again, every password and
-                 sign-in is removed, API keys stay; new CA and server certificates,
-                 which the apps follow by a statement; it says what stops working
-                 and asks first
-  keygen -kind pq|classic [-out <file>]
-                 make a key for the server's backups: pq is post-quantum (age1pq1…,
-                 about 2000 characters), classic is X25519 (age1…, 62 characters,
-                 beside an ssh-ed25519 key); a server's keys are of one kind. The
-                 secret key goes to <file> (mode 0600, not replaced) or to standard
-                 output; the public key, which the server takes, is printed
-  inspect <file> a server backup's manifest, who signed it and its payload's hash,
-                 read without the key
-  decrypt <file> -key <file> -out <dir>
-                 open a server backup with its secret key (age's, or an OpenSSH
-                 ssh-ed25519 key) into <dir>, empty or new: massimo.db, identity.key
-                 where the backup holds it, env and tls/; age -d -i opens it as well
-
+`+subHelp("store")+`
 `+dataDirUsage("store", "info"))
 	}
 	if len(args) == 0 {
-		usage()
+		usage(os.Stderr)
 		return errors.New("store: which command?")
 	}
-	// parse answers -h with the usage and refuses a flag: the commands
-	// take none.
-	parse := func() ([]string, error) {
-		set := flag.NewFlagSet("store "+args[0], flag.ContinueOnError)
-		set.Usage = usage
-		if err := set.Parse(args[1:]); err != nil {
-			return nil, err
-		}
-		return set.Args(), nil
+	if isHelp(args[0]) {
+		usage(os.Stdout)
+		return nil
 	}
+	if _, ok := lookup("store " + args[0]); !ok {
+		usage(os.Stderr)
+		return fmt.Errorf("store: unknown command %q", args[0])
+	}
+	// own prints the subcommand's usage after a mistake.
+	own := func() { subUsage(os.Stderr, "store "+args[0]) }
+	// flagSet is a set of the subcommand, whose usage is its own.
+	flagSet := func() *flag.FlagSet {
+		set := newFlagSet("store " + args[0])
+		set.Usage = func() { subUsage(set.Output(), set.Name()) }
+		return set
+	}
+	// parse answers -h, wherever it stands, with the usage and refuses a
+	// flag: the commands take none.
+	parse := func() ([]string, error) { return parseMixed(flagSet(), args[1:]) }
 	ctx := context.Background()
 	dir := dataDir()
 	switch args[0] {
@@ -120,7 +72,7 @@ func runStore(args []string) error {
 			return err
 		}
 		if len(rest) > 0 {
-			usage()
+			own()
 			return errors.New("store backups takes no argument")
 		}
 		return newBackupCLI(ctx, os.Stdout).list(ctx)
@@ -130,17 +82,16 @@ func runStore(args []string) error {
 			return err
 		}
 		if len(rest) != 2 {
-			usage()
+			own()
 			return fmt.Errorf("store %s: %w", args[0], errBackupArgs)
 		}
 		return newBackupCLI(ctx, os.Stdout).copy(ctx, rest[0], rest[1], args[0] == "pull")
 	case "restore":
-		set := flag.NewFlagSet("store restore", flag.ContinueOnError)
-		set.Usage = usage
-		scope := set.String("scope", "", "the scopes, separated by commas: settings, users, integrations, cubes, cube:<serial>, apartments, history, all")
-		key := set.String("key", "", "the key file that opens the backup")
+		set := flagSet()
+		scope := set.String("scope", "", "the `scopes`, separated by commas: settings, users, integrations, cubes, cube:<serial>, apartments, history, all")
+		key := set.String("key", "", "the key `file` that opens the backup")
 		identity := set.Bool("identity", false, "take the backup's node id and tenant id")
-		identityKey := set.String("identity-key", "", "the key file (identity.key) of the box the backup is of, for a backup that holds none")
+		identityKey := set.String("identity-key", "", "the key `file` (identity.key) of the box the backup is of, for a backup that holds none")
 		envFile := set.Bool("env", false, "put the backup's env file where serve reads its own")
 		tlsFiles := set.Bool("tls", false, "put the backup's TLS files where serve keeps its own")
 		force := set.Bool("force", false, "restore the accounts of a backup from before the box's key, once their list is confirmed")
@@ -150,11 +101,11 @@ func runStore(args []string) error {
 			return err
 		}
 		if len(rest) != 1 || *key == "" {
-			usage()
+			own()
 			return errors.New("store restore: give the backup, a file or its id as massimo store backups lists it, and -key <file>")
 		}
 		if *scope == "" && !*identity && !*envFile && !*tlsFiles && !*plan {
-			usage()
+			own()
 			return errors.New("store restore: name what to restore: -scope <list>, -identity, -env or -tls; -plan to see what a restore would do")
 		}
 		var scopes []string
@@ -163,10 +114,9 @@ func runStore(args []string) error {
 		}
 		return newBackupCLI(ctx, os.Stdout).restore(ctx, rest[0], restoreArgs{scopes: scopes, keyFile: *key, identityKeyFile: *identityKey, identity: *identity, env: *envFile, tls: *tlsFiles, plan: *plan, force: *force})
 	case "backup":
-		set := flag.NewFlagSet("store backup", flag.ContinueOnError)
-		set.Usage = usage
-		target := set.String("target", "", "the target to copy the server backup to alone, by its name")
-		label := set.String("label", "", "the server backup's label, in plain in its manifest")
+		set := flagSet()
+		target := set.String("target", "", "the target to copy the server backup to alone, by its `name`")
+		label := set.String("label", "", "a `text` that labels the server backup, in plain in its manifest")
 		rest, err := parseMixed(set, args[1:])
 		if err != nil {
 			return err
@@ -176,7 +126,7 @@ func runStore(args []string) error {
 			return newBackupCLI(ctx, os.Stdout).make(ctx, *target, *label)
 		}
 		if len(rest) != 1 || *target != "" || *label != "" {
-			usage()
+			own()
 			return errors.New("store backup: give the file to write a plain copy to, or no file and -target or -label for a server backup")
 		}
 		st, err := store.OpenReadOnly(dir, store.Options{})
@@ -194,7 +144,7 @@ func runStore(args []string) error {
 			return err
 		}
 		if len(rest) > 0 {
-			usage()
+			own()
 			return errors.New("store migrate takes no argument")
 		}
 		if err := checkStoreDir("store", "migrate"); err != nil {
@@ -220,7 +170,7 @@ func runStore(args []string) error {
 			return err
 		}
 		if len(rest) > 0 {
-			usage()
+			own()
 			return errors.New("store info takes no argument")
 		}
 		st, err := store.OpenReadOnly(dir, store.Options{})
@@ -245,14 +195,13 @@ func runStore(args []string) error {
 			fmt.Printf("  %-13s %d\n", t, in.Counts[t])
 		}
 	case "downgrade":
-		set := flag.NewFlagSet("store downgrade", flag.ContinueOnError)
-		set.Usage = usage
-		to := set.Int("to", 0, "the schema version of the binary to go back to")
-		if err := set.Parse(args[1:]); err != nil {
+		set := flagSet()
+		to := set.Int("to", 0, "the schema `version` of the binary to go back to")
+		if err := parseFlags(set, args[1:]); err != nil {
 			return err
 		}
 		if len(set.Args()) > 0 || *to < 1 {
-			usage()
+			own()
 			return errors.New("store downgrade: give -to <version>, the schema version of the binary to go back to")
 		}
 		logger, err := newLogger(os.Stderr)
@@ -273,17 +222,14 @@ func runStore(args []string) error {
 		fmt.Printf("%s: schema version %d, now %d (min_reader %d), which a binary for version %d opens; the file as it was is %s\n",
 			d.Path, d.From, d.To, d.MinReader, *to, d.Copy)
 	case "new-key":
-		return storeNewKey(ctx, args[1:], os.Stdout, usage)
+		return storeNewKey(ctx, args[1:], os.Stdout)
 	case "keygen":
-		return storeKeygen(args[1:], usage, os.Stdout, os.Stderr)
+		return storeKeygen(args[1:], os.Stdout, os.Stderr)
 	case "inspect":
-		return storeInspect(args[1:], usage, dir, os.Stdout)
+		return storeInspect(args[1:], dir, os.Stdout)
 	case "decrypt":
-		return storeDecrypt(args[1:], usage, dir, os.Stdout, os.Stderr)
-	case "help", "-h", "--help":
-		usage()
+		return storeDecrypt(args[1:], dir, os.Stdout, os.Stderr)
 	default:
-		usage()
 		return fmt.Errorf("store: unknown command %q", args[0])
 	}
 	return nil
@@ -303,7 +249,7 @@ func storeError(dir string, err error) error {
 func parseMixed(set *flag.FlagSet, args []string) ([]string, error) {
 	var rest []string
 	for {
-		if err := set.Parse(args); err != nil {
+		if err := parseFlags(set, args); err != nil {
 			return nil, err
 		}
 		if set.NArg() == 0 {
@@ -318,12 +264,12 @@ func parseMixed(set *flag.FlagSet, args []string) ([]string, error) {
 // the kind has no default (AP ServerBackup, D17-C). The secret key goes
 // to the file, which is not replaced, or to stdout with a warning; the
 // public key is printed.
-func storeKeygen(args []string, usage func(), stdout, stderr io.Writer) error {
-	set := flag.NewFlagSet("store keygen", flag.ContinueOnError)
-	set.Usage = usage
-	kind := set.String("kind", "", "pq (post-quantum) or classic (X25519)")
-	out := set.String("out", "", "the file for the secret key, mode 0600; standard output without")
-	if err := set.Parse(args); err != nil {
+func storeKeygen(args []string, stdout, stderr io.Writer) error {
+	set := newFlagSet("store keygen")
+	set.Usage = func() { subUsage(set.Output(), set.Name()) }
+	kind := set.String("kind", "", "the `kind`: pq (post-quantum) or classic (X25519)")
+	out := set.String("out", "", "the `file` for the secret key, mode 0600; standard output without")
+	if err := parseFlags(set, args); err != nil {
 		return err
 	}
 	var k serverbackup.KeyKind
@@ -333,11 +279,11 @@ func storeKeygen(args []string, usage func(), stdout, stderr io.Writer) error {
 	case "classic":
 		k = serverbackup.KindX25519
 	default:
-		usage()
+		subUsage(os.Stderr, "store keygen")
 		return errors.New("store keygen: give -kind pq, post-quantum and about 2000 characters, or -kind classic, X25519, 62 characters and beside an ssh-ed25519 key")
 	}
 	if set.NArg() > 0 {
-		usage()
+		subUsage(os.Stderr, "store keygen")
 		return errors.New("store keygen takes no argument; the file is -out <file>")
 	}
 	key, err := serverbackup.GenerateKey(k)
@@ -380,15 +326,15 @@ func writeNewFile(path string, b []byte) error {
 // backup, the signature's verdict, this box being the one whose node.key
 // is in dir, and the payload checked against the manifest. A bad
 // signature or a changed payload is printed, then an error.
-func storeInspect(args []string, usage func(), dir string, stdout io.Writer) error {
-	set := flag.NewFlagSet("store inspect", flag.ContinueOnError)
-	set.Usage = usage
+func storeInspect(args []string, dir string, stdout io.Writer) error {
+	set := newFlagSet("store inspect")
+	set.Usage = func() { subUsage(set.Output(), set.Name()) }
 	rest, err := parseMixed(set, args)
 	if err != nil {
 		return err
 	}
 	if len(rest) != 1 {
-		usage()
+		subUsage(os.Stderr, "store inspect")
 		return errors.New("store inspect: give the backup's file")
 	}
 	f, size, err := openSized(rest[0])
@@ -485,17 +431,17 @@ func printManifest(w io.Writer, path string, m serverbackup.Manifest) {
 // the backup opened with the secret key into an empty or new directory,
 // and who signed it, this box being the one whose node.key is in dir; a
 // warning where that was another box.
-func storeDecrypt(args []string, usage func(), dir string, stdout, stderr io.Writer) error {
-	set := flag.NewFlagSet("store decrypt", flag.ContinueOnError)
-	set.Usage = usage
-	keyFile := set.String("key", "", "the secret key's file")
-	out := set.String("out", "", "the directory to write into, empty or new")
+func storeDecrypt(args []string, dir string, stdout, stderr io.Writer) error {
+	set := newFlagSet("store decrypt")
+	set.Usage = func() { subUsage(set.Output(), set.Name()) }
+	keyFile := set.String("key", "", "the secret key's `file`")
+	out := set.String("out", "", "the `dir` to write into, empty or new")
 	rest, err := parseMixed(set, args)
 	if err != nil {
 		return err
 	}
 	if len(rest) != 1 || *keyFile == "" || *out == "" {
-		usage()
+		subUsage(os.Stderr, "store decrypt")
 		return errors.New("store decrypt: give the backup's file, -key <file> and -out <dir>")
 	}
 	kb, err := os.ReadFile(*keyFile)

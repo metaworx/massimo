@@ -1371,9 +1371,10 @@ func rowTerms(q EventQuery, cube int64) (where []string, args []any) {
 	if q.Windows != nil {
 		term, a := windowTerm(windowsOfCube(q.Windows, cube))
 		where, args = append(where, term), append(args, a...)
-		// A settings run is the house's: its lines name rooms, and none of
-		// them is a scoped reader's (AP HouseSettings).
-		where = append(where, "+kind NOT IN ('config_run', 'config_run_room')")
+		// A settings run and a restore are the house's: their lines name
+		// rooms and devices, and none of them is a scoped reader's (AP
+		// HouseSettings).
+		where = append(where, "+kind NOT IN ('config_run', 'config_run_room', 'restore_step', 'restore_done')")
 	}
 	return where, args
 }

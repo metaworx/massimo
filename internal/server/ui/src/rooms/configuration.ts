@@ -370,7 +370,7 @@ export async function sendRoomName(room: PageRoom, cs: ConfigState, typed: strin
     await api("PUT", roomPath(room.cubeSerial, room.id), { name });
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     say(cs, t("cfg.renamed", { name }), true);
-    await loadRooms().catch(() => {}); // renamed all the same: the read, of the Cube chosen by now, is not the rename's
+    await loadRooms(room.cubeSerial).catch(() => {}); // renamed all the same, whether or not the Cube's read works
     return true;
   } catch (e) {
     if (!stillSession(n)) return false;
@@ -468,7 +468,7 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
           const life = (await deviceDetail(room.cubeSerial, d).catch(() => undefined))?.life?.uuid || "";
           // a sign-out meanwhile takes the offer with it: it is not carried into the next session
           if (stillSession(n)) lifeRetry.value = { ...lifeRetry.value, [lifeKey(room.cubeSerial, d)]: { session: n, life } };
-          lines.push(t("life.retryHint", { device: label, room: state.rooms.find((r) => r.id === meta.room_id)?.name || String(meta.room_id) }));
+          lines.push(t("life.retryHint", { device: label, room: roomOfCube(room.cubeSerial, meta.room_id ?? 0)?.name || String(meta.room_id) }));
         }
         ok = false;
       }
@@ -481,9 +481,9 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
   say(cs, lines.join("\n"), ok);
   if (Object.keys(meta).length) {
     // a failed reload is no failed save: sent again, a new room's name would make a second room
-    await loadRooms().catch(() => {});
+    await loadRooms(room.cubeSerial).catch(() => {});
     if (!stillSession(n)) return false;
-    const again = roomOf(roomKey(room));
+    const again = roomOf(roomView(room), roomKey(room));
     if (again && roomUI(again).config) cs.tab = "devices";
   }
   loadCubes().catch(() => {});
@@ -569,10 +569,10 @@ export async function startNewLife(room: PageRoom, cs: ConfigState, d: Device): 
   if (!stillSession(n)) return false;
   forgetDetails();
   lifeForgotten(room.cubeSerial, d);
-  await loadRooms();
+  await loadRooms(roomView(room));
   if (!stillSession(n)) return false;
   say(cs, t("life.started", { device: label }), true);
-  const again = roomOf(roomKey(room));
+  const again = roomOf(roomView(room), roomKey(room));
   if (again && roomUI(again).config) cs.tab = "devices";
   return true;
 }
@@ -589,7 +589,7 @@ export async function removeDevice(room: PageRoom, cs: ConfigState, d: Device): 
   const at = tileAt(room);
   const res = await removeFromCube(room.cubeSerial, d);
   if (!res || !stillSession(n)) return false; // an answer after a sign-out says nothing
-  const again = roomOf(roomKey(room));
+  const again = roomOf(roomView(room), roomKey(room));
   if (!again || !roomUI(again).config) {
     showTileResult(at, res.text, res.ok);
     return res.ok;
@@ -798,7 +798,7 @@ export async function sendCopy(room: PageRoom, cs: ConfigState, k: CopyChoice): 
   let allOk = true;
   // the Cube and its rooms' names taken before the first write: another Cube may be shown by the next
   const { cube, cubeName: named } = tileAt(room);
-  const names = new Map(state.rooms.map((r) => [r.id, r.name]));
+  const names = new Map(roomsOfCube(cube).map((r) => [r.id, r.name]));
   for (const id of ids) {
     if (!stillSession(n)) return false; // signed out meanwhile: the next rooms are not written, nothing is said
     const name = names.get(id) || String(id);

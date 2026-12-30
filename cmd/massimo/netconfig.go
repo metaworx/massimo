@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -19,11 +18,11 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan"
 )
 
-const netconfigHelp = `usage: massimo netconfig -addr <cube-ip> [-json]
-       massimo netconfig -addr <cube-ip> -static <ip> -gateway <gw> -netmask <mask> [-dns <a>[,<b>]] [-dry-run] [-yes]
-       massimo netconfig -addr <cube-ip> -dhcp [-dry-run] [-yes]
-       massimo netconfig -sn <serial> -broadcast (-dhcp [-encryption] | -static ...) [-dry-run] [-yes]
-       massimo netconfig (-addr <cube-ip> [-sn <serial>] | -sn <serial> -broadcast) -reboot [-dry-run] [-yes]
+const netconfigHelp = `usage: massimo cube network -addr <cube-ip> [-json]
+       massimo cube network -addr <cube-ip> -static <ip> -gateway <gw> -netmask <mask> [-dns <a>[,<b>]] [-dry-run] [-yes]
+       massimo cube network -addr <cube-ip> -dhcp [-dry-run] [-yes]
+       massimo cube network -sn <serial> -broadcast (-dhcp [-encryption] | -static ...) [-dry-run] [-yes]
+       massimo cube network (-addr <cube-ip> [-sn <serial>] | -sn <serial> -broadcast) -reboot [-dry-run] [-yes]
 
 Read or write a Cube's network configuration over UDP 23272, as the
 original software's network setup does: c reads the stored static
@@ -78,14 +77,14 @@ func runNetconfig(args []string) error {
 // netconfig is runNetconfig with the waits of the reads and the write
 // (the zero value: their defaults) and its streams given, for tests.
 func netconfig(ctx context.Context, args []string, waits cubelan.NetWaits, stdout, stderr io.Writer, stdin io.Reader) error {
-	fs := flag.NewFlagSet("netconfig", flag.ContinueOnError)
+	fs := newFlagSet(cmdCubeNetwork)
 	fs.SetOutput(stderr)
-	addr := fs.String("addr", "", "the Cube's address, host[:port] (port 23272); with -broadcast the target to send to (default 255.255.255.255)")
+	addr := fs.String("addr", "", "the Cube's address, `host[:port]` (port 23272); with -broadcast the target to send to (default 255.255.255.255)")
 	asJSON := fs.Bool("json", false, "print JSON instead of text")
-	static := fs.String("static", "", "write this static IPv4 address, DHCP off (needs -gateway and -netmask)")
-	gateway := fs.String("gateway", "", "the gateway for -static")
-	netmask := fs.String("netmask", "", "the netmask for -static, such as 255.255.255.0")
-	dns := fs.String("dns", "", "one or two DNS servers for -static, comma separated (default: as read)")
+	static := fs.String("static", "", "write this static IPv4 `address`, DHCP off (needs -gateway and -netmask)")
+	gateway := fs.String("gateway", "", "the `address` of the gateway, for -static")
+	netmask := fs.String("netmask", "", "the netmask for -static, a `mask` such as 255.255.255.0")
+	dns := fs.String("dns", "", "one or two DNS `servers` for -static, comma separated (default: as read)")
 	dhcp := fs.Bool("dhcp", false, "write DHCP on, keeping the addresses as read")
 	broadcast := fs.Bool("broadcast", false, "send the write as a broadcast carrying the serial (-sn), without reading first: the recovery for a Cube on a wrong address")
 	encryption := fs.Bool("encryption", false, "with -broadcast and no answer to the read, send the encryption flag on (otherwise off); a flag that was read is always copied")
@@ -94,35 +93,35 @@ func netconfig(ctx context.Context, args []string, waits cubelan.NetWaits, stdou
 	reboot := fs.Bool("reboot", false, "restart the Cube (R), which drops the radiograms it has not delivered; with -addr, or -sn and -broadcast")
 	snFlag(fs)
 	fs.Usage = func() {
-		fmt.Fprint(stderr, netconfigHelp)
+		fmt.Fprint(fs.Output(), netconfigHelp)
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagsTo(fs, args, stdout, stderr); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
-		return fmt.Errorf("netconfig: unexpected argument %q", fs.Arg(0))
+		return unexpectedArgument(cmdCubeNetwork, fs.Arg(0))
 	}
 	write := *static != "" || *dhcp
 	if *reboot {
 		if write || *encryption || *gateway != "" || *netmask != "" || *dns != "" {
-			return errors.New("netconfig: -reboot writes nothing; leave out -static, -dhcp and their flags")
+			return errors.New(cmdCubeNetwork + ": -reboot writes nothing; leave out -static, -dhcp and their flags")
 		}
 		return netconfigReboot(ctx, waits, *addr, *broadcast, *dryRun, *yes, *asJSON, stdout, stderr, stdin)
 	}
 	switch {
 	case *static != "" && *dhcp:
-		return errors.New("netconfig: -static and -dhcp exclude each other")
+		return errors.New(cmdCubeNetwork + ": -static and -dhcp exclude each other")
 	case *static == "" && (*gateway != "" || *netmask != "" || *dns != ""):
-		return errors.New("netconfig: -gateway, -netmask and -dns go with -static")
+		return errors.New(cmdCubeNetwork + ": -gateway, -netmask and -dns go with -static")
 	case *encryption && !*broadcast:
-		return errors.New("netconfig: -encryption only with -broadcast; otherwise the flag is copied from the Cube")
+		return errors.New(cmdCubeNetwork + ": -encryption only with -broadcast; otherwise the flag is copied from the Cube")
 	case *broadcast && !write:
-		return errors.New("netconfig: -broadcast only writes; give -dhcp or -static")
+		return errors.New(cmdCubeNetwork + ": -broadcast only writes; give -dhcp or -static")
 	case *broadcast && selectedSN == "":
-		return errors.New("netconfig: -broadcast needs the Cube's serial (-sn)")
+		return errors.New(cmdCubeNetwork + ": -broadcast needs the Cube's serial (-sn)")
 	case !*broadcast && *addr == "":
-		return errors.New("netconfig: -addr is required (massimo discover lists the Cubes)")
+		return errors.New(cmdCubeNetwork + ": -addr is required (massimo discover lists the Cubes)")
 	}
 
 	// The static flags are checked before anything is sent.
@@ -153,15 +152,15 @@ func netconfig(ctx context.Context, args []string, waits cubelan.NetWaits, stdou
 			lost = true
 			fmt.Fprintf(info, "found    no answer to the broadcast read: zeros will be sent for the addresses, so the stored fallback addresses are lost and the factory values are not restored\n")
 		} else {
-			return fmt.Errorf("netconfig: %w", err)
+			return fmt.Errorf(cmdCubeNetwork+": %w", err)
 		}
 	} else {
 		st, err := cubelan.QueryNetConfig(ctx, *addr, waits)
 		if err != nil {
-			return fmt.Errorf("netconfig: %w (a Cube stranded on a wrong address: netconfig -sn <serial> -broadcast -dhcp)", err)
+			return fmt.Errorf(cmdCubeNetwork+": %w (a Cube stranded on a wrong address: "+cmdCubeNetwork+" -sn <serial> -broadcast -dhcp)", err)
 		}
 		if snExplicit && !strings.EqualFold(selectedSN, st.Serial) {
-			return fmt.Errorf("netconfig: -sn %s given, but the cube at %s is %s", selectedSN, *addr, st.Serial)
+			return fmt.Errorf(cmdCubeNetwork+": -sn %s given, but the cube at %s is %s", selectedSN, *addr, st.Serial)
 		}
 		serial, dest, cur, inUse = st.Serial, *addr, &st.Stored, st.Current
 		if !write {
@@ -187,7 +186,7 @@ func netconfig(ctx context.Context, args []string, waits cubelan.NetWaits, stdou
 	}
 	frame, err := cubelan.NetConfigFrame(serial, next)
 	if err != nil {
-		return fmt.Errorf("netconfig: %w", err)
+		return fmt.Errorf(cmdCubeNetwork+": %w", err)
 	}
 
 	fmt.Fprintf(info, "cube     %s at %s\n", serial, dest)
@@ -204,7 +203,7 @@ func netconfig(ctx context.Context, args []string, waits cubelan.NetWaits, stdou
 		return nil
 	}
 	fmt.Fprintf(stderr, "warning: a wrong configuration strands the Cube on an address nothing can reach. "+
-		"The way back is massimo netconfig -sn %s -broadcast -dhcp and, after that, the stored fallback addresses (192.168.0.222/16 on a Cube from the factory) and a power cycle.\n", serial)
+		"The way back is massimo "+cmdCubeNetwork+" -sn %s -broadcast -dhcp and, after that, the stored fallback addresses (192.168.0.222/16 on a Cube from the factory) and a power cycle.\n", serial)
 	if lost {
 		fmt.Fprintln(stderr, "warning: nothing was read, so this write sends zeros for the addresses: the Cube's stored fallback addresses are lost and the factory values are not restored.")
 	}
@@ -212,7 +211,7 @@ func netconfig(ctx context.Context, args []string, waits cubelan.NetWaits, stdou
 		fmt.Fprintf(stderr, "write the new configuration to cube %s? [y/N] ", serial)
 		line, _ := bufio.NewReader(stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
-			return errors.New("netconfig: cancelled, nothing sent")
+			return errors.New(cmdCubeNetwork + ": cancelled, nothing sent")
 		}
 	}
 
@@ -224,10 +223,10 @@ func netconfig(ctx context.Context, args []string, waits cubelan.NetWaits, stdou
 	if err != nil {
 		if errors.Is(err, cubelan.ErrNoReply) {
 			fmt.Fprintf(stderr, "the write was sent, but the cube did not answer the read after it. A restart takes the cube 30 to 40 s and "+
-				"a DHCP lease may be a new address: wait a minute, then try massimo discover or massimo netconfig -addr <new ip>; a power cycle can help. "+
-				"If it stays away: massimo netconfig -sn %s -broadcast -dhcp.\n", serial)
+				"a DHCP lease may be a new address: wait a minute, then try massimo discover or massimo "+cmdCubeNetwork+" -addr <new ip>; a power cycle can help. "+
+				"If it stays away: massimo "+cmdCubeNetwork+" -sn %s -broadcast -dhcp.\n", serial)
 		}
-		return fmt.Errorf("netconfig: %w", err)
+		return fmt.Errorf(cmdCubeNetwork+": %w", err)
 	}
 	fmt.Fprintf(info, "the cube now answers from %s and reports:\n", res.Now.From.IP)
 	if err := printNetState(stdout, res.Now, *asJSON); err != nil {
@@ -246,7 +245,7 @@ func staticConfig(base cubelan.NetConfig, ip, gateway, netmask, dns string) (cub
 	parse := func(what, s string) (net.IP, error) {
 		v := net.ParseIP(strings.TrimSpace(s)).To4()
 		if v == nil {
-			return nil, fmt.Errorf("netconfig: %s %q is not an IPv4 address", what, s)
+			return nil, fmt.Errorf(cmdCubeNetwork+": %s %q is not an IPv4 address", what, s)
 		}
 		return v, nil
 	}
@@ -257,7 +256,7 @@ func staticConfig(base cubelan.NetConfig, ip, gateway, netmask, dns string) (cub
 		return cfg, err
 	}
 	if gateway == "" || netmask == "" {
-		return cfg, errors.New("netconfig: -static needs -gateway and -netmask")
+		return cfg, errors.New(cmdCubeNetwork + ": -static needs -gateway and -netmask")
 	}
 	if cfg.Gateway, err = parse("-gateway", gateway); err != nil {
 		return cfg, err
@@ -275,7 +274,7 @@ func staticConfig(base cubelan.NetConfig, ip, gateway, netmask, dns string) (cub
 			cfg.DNS = append(cfg.DNS, v)
 		}
 		if len(cfg.DNS) > 2 {
-			return cfg, errors.New("netconfig: -dns takes at most two servers")
+			return cfg, errors.New(cmdCubeNetwork + ": -dns takes at most two servers")
 		}
 	}
 	return cfg, checkSubnet(cfg.IP, cfg.Gateway, cfg.Netmask)
@@ -287,14 +286,14 @@ func checkSubnet(ip, gw, mask net.IP) error {
 	m := net.IPMask(mask.To4())
 	ones, bits := m.Size()
 	if bits == 0 || ones == 0 {
-		return fmt.Errorf("netconfig: -netmask %s is not a netmask", mask)
+		return fmt.Errorf(cmdCubeNetwork+": -netmask %s is not a netmask", mask)
 	}
 	network := ip.Mask(m)
 	if !gw.Mask(m).Equal(network) {
-		return fmt.Errorf("netconfig: the gateway %s is outside the subnet %s/%d of %s", gw, network, ones, ip)
+		return fmt.Errorf(cmdCubeNetwork+": the gateway %s is outside the subnet %s/%d of %s", gw, network, ones, ip)
 	}
 	if ip.Equal(gw) {
-		return fmt.Errorf("netconfig: the ip and the gateway are both %s", ip)
+		return fmt.Errorf(cmdCubeNetwork+": the ip and the gateway are both %s", ip)
 	}
 	if ones < 31 {
 		bcast := make(net.IP, 4)
@@ -302,7 +301,7 @@ func checkSubnet(ip, gw, mask net.IP) error {
 			bcast[i] = network[i] | ^m[i]
 		}
 		if ip.Equal(network) || ip.Equal(bcast) {
-			return fmt.Errorf("netconfig: %s is the network or broadcast address of %s/%d", ip, network, ones)
+			return fmt.Errorf(cmdCubeNetwork+": %s is the network or broadcast address of %s/%d", ip, network, ones)
 		}
 	}
 	return nil
@@ -389,15 +388,15 @@ func netconfigReboot(ctx context.Context, waits cubelan.NetWaits, addr string, b
 	serial, dest := strings.ToUpper(selectedSN), addr
 	switch {
 	case broadcast && serial == "":
-		return errors.New("netconfig: -broadcast needs the Cube's serial (-sn)")
+		return errors.New(cmdCubeNetwork + ": -broadcast needs the Cube's serial (-sn)")
 	case broadcast && dest == "":
 		dest = net.IPv4bcast.String()
 	case !broadcast && dest == "":
-		return errors.New("netconfig: -addr is required (massimo discover lists the Cubes)")
+		return errors.New(cmdCubeNetwork + ": -addr is required (massimo discover lists the Cubes)")
 	case !broadcast && !snExplicit:
 		st, err := cubelan.QueryNetConfig(ctx, dest, waits)
 		if err != nil {
-			return fmt.Errorf("netconfig: %w (on the box of a running serve the Cube answers serve: give its serial with -sn)", err)
+			return fmt.Errorf(cmdCubeNetwork+": %w (on the box of a running serve the Cube answers serve: give its serial with -sn)", err)
 		}
 		serial = st.Serial
 	}
@@ -415,12 +414,12 @@ func netconfigReboot(ctx context.Context, waits cubelan.NetWaits, addr string, b
 		fmt.Fprintf(stderr, "reboot cube %s? [y/N] ", serial)
 		line, _ := bufio.NewReader(stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
-			return errors.New("netconfig: cancelled, nothing sent")
+			return errors.New(cmdCubeNetwork + ": cancelled, nothing sent")
 		}
 	}
 	res, err := cubelan.SendReboot(ctx, dest, serial)
 	if err != nil {
-		return fmt.Errorf("netconfig: reboot: %w", err)
+		return fmt.Errorf(cmdCubeNetwork+": reboot: %w", err)
 	}
 	if asJSON {
 		out := map[string]any{"serial": serial, "sent": true, "answered": res.Answered, "status": nil}

@@ -11,13 +11,15 @@ import json
 import pytest
 
 from conftest import api_call
-from helpers import (StubLog, choose_apartment, choose_cube, choose_dots, expert, frames, has_focus, held_poll, log_event, offer_languages, pause_clock,
-                     question_box, apartment_with_rooms, safe_route, settled, show_view, wait_held, wait_until)
+from helpers import (StubLog, choose_apartment, choose_cube, choose_dots, expert, frames, has_focus, held_poll, hold, log_event, offer_languages, pause_clock,
+                     question_box, apartment_with_rooms, safe_route, stub_me, settled, show_view, unhold, wait_held, wait_until)
 
 FIRST = "KEQ0000100"
 SECOND = "KEQ0000710"
 EMPTY = 90  # a room without devices, which the menu offers to delete
 OTHER = "B "  # what the second Cube's rooms are named with
+# No read of a Cube's rooms is under way or waiting (app.js).
+QUIET = "!roomsRuns.size && !turn"
 # The virtual thermostat's method as its row shows it.
 METHOD = "(document.querySelector('.room .device.virtual select[name=temp_method]') || {})"
 
@@ -43,6 +45,7 @@ class Cubes:
         self.holding_first = False
         self.second_loose = []  # the second Cube's devices without a room
         self.failing_first = 0  # the first Cube's room reads to refuse
+        self.removed = False  # the second Cube removed by the test
         self.first_loose = []  # the first Cube's devices without a room, beside its own
         self.differing = []  # the days a room of the first Cube is told to differ on
         self.gets = []  # the reads of a room's settings and programme
@@ -118,12 +121,11 @@ class Cubes:
 
     def fail_read_of_second(self, watch):
         """The second Cube chosen, its first room read refused: the rooms
-        drawn stay the first Cube's, and the second's stream opens over
-        them. Later reads stay held."""
+        drawn stay the first Cube's. Later reads stay held."""
         watch.expected.append(("devices=all", 503))
         self.choose_second()
         self.refuse_route(self.reads.pop(0), 503)
-        assert wait_until(self.page, f"state.eventsOpen && state.events.url.includes('{SECOND}')", 10), "the second Cube's stream"
+        assert wait_until(self.page, "!document.getElementById('message').classList.contains('hidden')", 10), "the failed read said"
         assert self.page.evaluate("state.roomsOf") == FIRST, "the first Cube's tiles stay"
 
     def event(self, kind, data):
@@ -148,9 +150,13 @@ class Cubes:
         return self.page.evaluate(f"state.cubes.find((c) => c.serial === '{FIRST}').name")
 
     def choose_second(self, held=True):
-        """The second Cube chosen in the header; held, its rooms do not
-        come, so that the first Cube's tiles stay drawn."""
+        """The second Cube chosen in the header, what the page holds of its
+        rooms (it follows every Cube) forgotten first, so that they are read
+        as the test answers them now; held, they do not come, so that the
+        first Cube's tiles stay drawn."""
+        assert wait_until(self.page, f"!roomsRuns.has('{SECOND}') && !wanted.has('{SECOND}')", 20), "the second Cube not being read"
         self.holding_read = held
+        self.page.evaluate(f"forgetCubeData('{SECOND}')")
         choose_cube(self.page, SECOND)
         if held:
             assert wait_held(self.page, self.reads), "the second Cube's rooms asked for"
@@ -174,6 +180,8 @@ def cubes(page, after_pages):
     try:
         page.evaluate("async () => { await loadCubes(); await loadRooms(); }")
         assert wait_until(page, f"state.rooms.some((r) => r.id === {EMPTY})", 5), "the rooms as the test answers them"
+        # the stream ends as a Cube is added; the next one brings every Cube's rooms
+        assert wait_until(page, f"cubeFresh('{SECOND}') && roomsOfCube('{SECOND}').length > 0 && {QUIET}", 20), "the second Cube's rooms held"
         yield two
     finally:
         two.holding = False
@@ -187,7 +195,8 @@ def cubes(page, after_pages):
         wait_until(page, f"state.roomsOf === '{FIRST}'", 5)
         page.unroute("**/api/v1/cubes/**", routed)
         expert(page, False)
-        after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
+        if not two.removed:
+            after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
 
 
 def tile(page, room, sel=""):
@@ -420,20 +429,25 @@ def with_state(device, **state):
     return {**device, "state": {**(device.get("state") or {}), **state}}
 
 
+# The second Cube's copy of a device of a room, as the page holds it.
+HELD = """([cube, id, rf]) => { const r = roomOfCube(cube, id);
+  const d = r && r.devices.concat(r.vwt ? [r.vwt] : []).find((x) => x.rf_address === rf); return d && d.state; }"""
+
+
 @pytest.mark.parametrize("button", [".step-plus", ".mode-manual"])
-def test_another_cubes_events_change_no_tile(page, case, cubes, watch, button):
-    """The second Cube's stream open over the first Cube's tiles: its
-    state, config and battery events for radio addresses the first Cube
-    lists too change nothing, and a write of the tile sends the first
-    Cube's value."""
+def test_another_cubes_events_change_no_tile(page, case, cubes, button):
+    """The second Cube's state, config and battery events for radio
+    addresses the first Cube lists too change nothing on the first Cube's
+    tiles, which are shown, but the second Cube's rooms held; a write of
+    the tile sends the first Cube's value."""
     room = next(r for r in cubes.rooms() if thermostats(r)[0].get("state", {}).get("setpoint") is not None)
-    cubes.fail_read_of_second(watch)
     was = page.evaluate(SHOWN, room["id"])
     setpoint = page.evaluate("(id) => roomState(state.rooms.find((r) => r.id === id)).setpoint", room["id"])
     for d in thermostats(room):
-        cubes.event("state", {"state": with_state(d, setpoint=25.5)})
-        cubes.event("config", {"device": d["rf_address"], "state": with_state(d, setpoint=26.0), "changed": []})
-        cubes.event("battery", {"device": d["rf_address"], "summary": {"level": "low"}})
+        cubes.event("state", {"cube_serial": SECOND, "state": with_state(d, setpoint=25.5)})
+        cubes.event("config", {"cube_serial": SECOND, "device": d["rf_address"], "state": with_state(d, setpoint=26.0), "changed": []})
+        cubes.event("battery", {"cube_serial": SECOND, "device": d["rf_address"], "summary": {"level": "low"}})
+        assert page.evaluate(HELD, [SECOND, room["id"], d["rf_address"]])["setpoint"] == 26.0, "the second Cube's own"
     assert page.evaluate(SHOWN, room["id"]) == was, "the first Cube's tile is as it was"
     tile(page, room, button).click()
     cubes.wrote(1)
@@ -442,13 +456,13 @@ def test_another_cubes_events_change_no_tile(page, case, cubes, watch, button):
     assert cubes.bodies[-1]["temp"] == want, f"from the tile's own value: {cubes.bodies}"
 
 
-def test_another_cubes_virtual_thermostat_changes_no_tile(page, case, cubes, watch):
-    """A virtual wall thermostat is matched by its room number alone."""
+def test_another_cubes_virtual_thermostat_changes_no_tile(page, case, cubes):
+    """A virtual wall thermostat is matched by its Cube and room number."""
     room = next(r for r in cubes.rooms() if any(d.get("virtual") for d in r["devices"]))
     virtual = next(d for d in room["devices"] if d.get("virtual"))
-    cubes.fail_read_of_second(watch)
     was = tile(page, room, ".temp-is").text_content()
-    cubes.event("state", {"state": with_state(virtual, actual_temp=5.5)})
+    cubes.event("state", {"cube_serial": SECOND, "state": with_state(virtual, actual_temp=5.5)})
+    assert page.evaluate(HELD, [SECOND, room["id"], virtual["rf_address"]])["actual_temp"] == 5.5, "the second Cube's own"
     assert page.evaluate("(id) => state.rooms.find((r) => r.id === id).vwt.state.actual_temp", room["id"]) != 5.5
     assert tile(page, room, ".temp-is").text_content() == was
 
@@ -559,7 +573,7 @@ def test_lock_of_a_device_without_a_room_names_its_cube(page, case, cubes, watch
     watch.expected.append(("/lock", 409))
     name = cubes.name()
     cubes.holding = True
-    page.evaluate("() => { lockDevice({rf_address: '0a0ff1', serial: 'KEQ0000999', type: 'radiator_thermostat', room_id: 0, name: 'Loose'},"
+    page.evaluate("() => { lockDevice(state.drawn, {rf_address: '0a0ff1', serial: 'KEQ0000999', type: 'radiator_thermostat', room_id: 0, name: 'Loose'},"
                   " true, document.createElement('button')); }")
     cubes.wrote(1)
     cubes.choose_second(held=False)
@@ -758,13 +772,13 @@ def test_a_removal_is_not_refused_by_another_cubes_failed_read(page, case, cubes
     cubes.holding = True
     remove_loose(page)
     cubes.wrote(1)
-    with held_poll(page):  # a poll's read of the chosen Cube would be held among the two this test refuses
+    with held_poll(page):  # a poll's read of the chosen Cube would be held beside the choice's
         cubes.choose_second()
+        cubes.failing_first = 1
         cubes.release()
         cubes.holding = False
-        cubes.refuse_route(cubes.reads.pop(0), 503)  # the choice's read, the removal's waiting behind it
-        assert wait_held(page, cubes.reads), "the removal reads the chosen Cube"
-        cubes.refuse_route(cubes.reads.pop(0), 503)
+        cubes.refuse_route(cubes.reads.pop(0), 503)  # the choice's read, of the second Cube
+        assert wait_until(page, f"cubeData('{FIRST}').stale", 5), "the removal reads its Cube"
         removed = page.evaluate("t('device.removed', {device: 'Loose'})")
         assert message_is(page, f"(t) => t.includes({json.dumps(name + ': ' + removed)})"), page.locator("#message").text_content()
 
@@ -958,7 +972,7 @@ def lock_refused(page, cubes, watch):
     chosen and drawn: the text the message line keeps of it."""
     watch.expected.append(("/lock", 409))
     cubes.holding = True
-    page.evaluate("() => { lockDevice({rf_address: '0a0ff1', serial: 'KEQ0000999', type: 'radiator_thermostat', room_id: 0, name: 'Loose'},"
+    page.evaluate("() => { lockDevice(state.drawn, {rf_address: '0a0ff1', serial: 'KEQ0000999', type: 'radiator_thermostat', room_id: 0, name: 'Loose'},"
                   " true, document.createElement('button')); }")
     cubes.wrote(1)
     cubes.choose_second(held=False)
@@ -1036,17 +1050,18 @@ def test_the_same_success_again_has_its_whole_time(page, case, cubes):
 
 def reload_refused(page, cubes, watch):
     """The write held, the second Cube chosen, the write then answered ok
-    and both reads after it refused: the choice's, and the one the write's
-    own reload waits for. Returns once the write is over."""
+    and both reads after it refused: the choice's, of the second Cube, and
+    the write's own reload, of the Cube written. Returns once the write is
+    over."""
     watch.expected.append(("devices=all", 503))
     cubes.wrote(1)
     with held_poll(page):  # the poll reads the rooms too
         cubes.choose_second()
+        cubes.failing_first = 1
         cubes.release()
         cubes.holding = False
         cubes.refuse_route(cubes.reads.pop(0), 503)
-        assert wait_held(page, cubes.reads), "the write reads the chosen Cube"
-        cubes.refuse_route(cubes.reads.pop(0), 503)
+        assert wait_until(page, f"cubeData('{FIRST}').stale", 5), "the write reads its Cube"
         assert wait_until(page, "!document.querySelector('#rooms [aria-busy=true]')", 5), "the write is over"
 
 
@@ -1054,7 +1069,7 @@ def reload_refused(page, cubes, watch):
 @pytest.mark.parametrize("form", ["room", "device"])
 def test_a_rename_is_not_refused_by_another_cubes_failed_read(page, case, cubes, watch, form):
     """A room's and a device's Send of a new name, gone through, say so
-    though the chosen Cube's rooms fail to load after it. The clock is
+    though the rooms fail to load after it. The clock is
     paused from before the write is sent: a success line goes by itself
     after its reading time, which a slow run would take before the test
     looks."""
@@ -1397,9 +1412,9 @@ def test_house_send_says_what_it_did_not_send_to_a_cube_left(page, case, cubes, 
 def test_house_send_keeps_the_newer_rooms_where_its_cube_is_chosen_again(page, case, cubes, programmes):
     """The second Cube chosen, its rooms not yet there, Send pressed and its
     read of the first Cube's rooms held; a room then set on holiday and the
-    first Cube chosen again, whose load draws it. The older answer, coming
-    last, is not drawn over that load: the panel still names the room and
-    nothing is sent."""
+    first Cube chosen again. Its reads are one at a time, so that the older
+    answer is drawn first; the press reads once more and judges by that:
+    the panel names the room and nothing is sent."""
     press_switch(page)
     cubes.choose_second()
     older = copy.deepcopy(cubes.first)
@@ -1408,7 +1423,6 @@ def test_house_send_keeps_the_newer_rooms_where_its_cube_is_chosen_again(page, c
     assert wait_held(page, cubes.first_held), "the press reads the rooms"
     name = on_holiday(cubes.first, 0, "2031-04-01 12:00")
     choose_cube(page, FIRST)
-    holiday_reads(page, name, "date", "2031-04-01 12:00")  # as the newer load brings it
     cubes.json(cubes.first_held.pop(0), older)
     assert wait_until(page, SEND_IDLE, 8), "the reads are answered"
     assert cubes.writes == [], cubes.writes
@@ -1452,28 +1466,532 @@ def test_house_send_with_its_panel_closed_says_its_failures(page, case, cubes, w
     assert message.is_visible()
 
 
-# Which Cube's stream is open, and whose events the log takes, while the rooms of the Cube chosen are still being read.
+# --- the data of each Cube (AP HomePage v1.1, Block 6a) --------------------
 
 
-def test_the_chosen_cubes_stream_replaces_the_other_beside_an_apartment(page, case, cubes, after_pages):
-    """The second Cube chosen and, before its rooms are read, an apartment:
-    the first Cube's stream, open till then, is replaced by the second's."""
-    _, uid, _ = apartment_with_rooms(case, after_pages, "st", "Stream")
-    cubes.choose_second()
-    assert FIRST in page.evaluate("state.events.url"), "the first Cube's stream over its rooms"
-    choose_apartment(page, uid)
-    assert wait_until(page, f"!!state.events && state.events.url.includes('{SECOND}')", 10), page.evaluate("state.events && state.events.url")
+def first_box(page):
+    """The first room's box in the House panel's rooms."""
+    return page.locator("#house-rooms .check:not(.check-all) input").first
 
 
-def test_the_log_takes_no_event_of_the_cube_left(page, case, cubes):
-    """With the log open and the second Cube chosen, an event of the first's
-    stream, still open over its rooms, is not a line of the second's log."""
-    page.evaluate("() => { location.hash = '#log'; }")
-    assert wait_until(page, "MassimoParts.log.state.open && !MassimoParts.log.state.loading", 10), "the log is read"
-    device = thermostats(next(r for r in cubes.first if thermostats(r)))[0]
-    cubes.choose_second()
-    assert wait_until(page, "!MassimoParts.log.state.loading", 10), "the second Cube's log is read"
-    count = page.evaluate("MassimoParts.log.state.liveSeq")  # the live lines taken
-    cubes.event("battery", {"kind": "battery", "device": device["rf_address"], "time": "2031-03-05T12:00:00Z", "summary": {}})
+def test_a_cube_held_is_shown_before_its_read_is_answered(page, case, cubes):
+    """The page holds every Cube's rooms: the second Cube chosen is drawn
+    at once, and read all the same, since what is out of date is worked out
+    by the server as it answers."""
+    for room in cubes.second:
+        room["name"] = "Read " + room["name"]
+    cubes.holding_read = True
+    choose_cube(page, SECOND)
+    assert wait_until(page, f"state.roomsOf === '{SECOND}'", 5), "the second Cube's rooms drawn from what is held"
+    name = page.locator("#rooms .room-name").first
+    assert name.text_content().startswith(OTHER), name.text_content()
+    assert wait_held(page, cubes.reads), "the second Cube's rooms read"
+    cubes.release_reads()
+    assert wait_until(page, "document.querySelector('#rooms .room-name').textContent.startsWith('Read ')", 5), "what the read brought"
+
+
+def test_the_house_panels_ticks_and_send_are_their_cubes(page, case, cubes):
+    """A room unticked and a Send under way on the first Cube's House panel:
+    the second Cube's panel has every room ticked and a Send of its own to
+    press; back on the first, the room is still unticked and its Send still
+    under way."""
+    page.locator("#house-manu").click()
+    first_box(page).uncheck()
+    cubes.holding = True
+    page.locator(SEND).click()
+    cubes.wrote(1)
+    cubes.choose_second(held=False)
+    page.locator("#house-manu").click()
+    assert first_box(page).is_checked(), "the second Cube's room of the same number is ticked"
+    assert wait_until(page, SEND_IDLE, 5), "the second Cube's Send is not under way"
+    choose_cube(page, FIRST)
+    assert wait_until(page, f"state.roomsOf === '{FIRST}'", 5)
+    page.locator("#house-manu").click()
+    assert not first_box(page).is_checked(), "the first Cube's room is as unticked"
+    assert not wait_until(page, SEND_IDLE, 0.5), "the first Cube's Send is still under way"
+    cubes.holding = False
+    while cubes.held:
+        cubes.release()
+    cubes.all_first()
+
+
+def test_a_tile_open_on_one_cube_is_not_the_others(page, case, cubes):
+    """A room's configuration open and a write under way on the first
+    Cube's tile: the second Cube's room of the same number has no
+    configuration open and no button busy."""
+    room = cubes.rooms()[0]
+    tile(page, room, ".tile-cog").click()
+    tile(page, room, ".config-tabs").wait_for()
+    cubes.holding = True
+    tile(page, room, ".mode-manual").click()
+    cubes.wrote(1)
+    assert tile(page, room, "[aria-busy=true]").count() == 1, "the first Cube's write under way"
+    cubes.choose_second(held=False)
+    assert tile(page, room, ".config-tabs").count() == 0, "no configuration open on the second Cube's tile"
+    assert tile(page, room, "[aria-busy=true]").count() == 0, "no write under way on the second Cube's tile"
+    cubes.holding = False
+    cubes.release()
+    cubes.all_first()
+
+
+def test_a_cube_removed_while_shown_is_forgotten(page, case, cubes):
+    """The second Cube removed while it is shown: the first Cube's tiles are
+    drawn, and nothing is held of the second."""
+    cubes.choose_second(held=False)
+    api_call("DELETE", "api/v1/cubes/" + SECOND)
+    cubes.removed = True
+    page.evaluate("loadCubes()")
+    assert wait_until(page, f"state.roomsOf === '{FIRST}' && !('{SECOND}' in state.data)", 10), \
+        page.evaluate("[state.serial, state.roomsOf, Object.keys(state.data)]")
+    assert tile(page, cubes.rooms()[0], ".room-name").text_content() == cubes.rooms()[0]["name"]
+
+
+def test_a_failed_read_of_one_cube_leaves_the_others(page, case, cubes, watch):
+    """A read of the second Cube refused: its rooms stay held and count as
+    behind, and the first Cube's tiles are as they were."""
+    watch.expected.append(("devices=all", 503))
+    n = len(cubes.first)
+    names = page.locator("#rooms .room-name").all_text_contents()
+    cubes.holding_read = True
+    page.evaluate(f"() => {{ loadRooms('{SECOND}').catch(() => {{}}); }}")
+    assert wait_held(page, cubes.reads), "the second Cube's rooms asked for"
+    cubes.refuse_route(cubes.reads.pop(0), 503)
+    assert wait_until(page, f"state.data['{SECOND}'].stale", 5), "the read failed"
+    held = page.evaluate(f"[roomsOfCube('{FIRST}').length, roomsOfCube('{SECOND}').length]")
+    assert held == [n, n], f"both Cubes' rooms held: {held}"
+    assert page.locator("#rooms .room-name").all_text_contents() == names
+
+
+# A device as held of a Cube, its state and its battery.
+DEVICE = """([cube, id, rf]) => { const r = roomOfCube(cube, id);
+  const d = r && r.devices.find((x) => x.rf_address === rf); return d && [d.state && d.state.setpoint, d.battery]; }"""
+
+
+def with_a_thermostat(cubes, n=0):
+    """A room of the second Cube with a thermostat that has a setpoint, and
+    that thermostat; the n-th such room."""
+    room = [r for r in cubes.second if thermostats(r) and thermostats(r)[0].get("state", {}).get("setpoint") is not None][n]
+    return room, thermostats(room)[0]
+
+
+def read_second(page, cubes):
+    """A read of the second Cube's rooms asked for and held."""
+    assert wait_until(page, QUIET, 20), "no read under way"
+    cubes.holding_read = True
+    page.evaluate(f"() => {{ loadRooms('{SECOND}'); }}")
+    assert wait_held(page, cubes.reads), "the second Cube's rooms asked for"
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["held", "first"])
+def test_events_during_a_read_are_kept(page, case, cubes, held):
+    """A state and a battery event of a Cube that come while its rooms are
+    read, the answer from before them: the Cube's data have them, at its
+    first read too, and beside a battery level what the answer brought."""
+    room, device = with_a_thermostat(cubes)
+    changed, other = with_a_thermostat(cubes, 1)
+    assert wait_until(page, QUIET, 20), "no read under way"
+    if not held:
+        page.evaluate(f"forgetCubeData('{SECOND}')")
+    read_second(page, cubes)
+    cubes.event("state", {"cube_serial": SECOND, "state": with_state(other, setpoint=25.5)})
+    cubes.event("battery", {"cube_serial": SECOND, "device": device["rf_address"], "summary": {"level": "low"}})
+    device["state"]["setpoint"] = 19.5  # the answer's own, which no event names
+    cubes.release_reads()
+    assert wait_until(page, QUIET, 5), "the read done"
+    assert page.evaluate(DEVICE, [SECOND, room["id"], device["rf_address"]]) == [19.5, "low"]
+    assert page.evaluate(DEVICE, [SECOND, changed["id"], other["rf_address"]])[0] == 25.5
+
+
+def test_a_thermostat_reported_during_the_first_read_is_read_again(page, case, cubes):
+    """A state with a thermostat reported anew while a Cube's rooms are read
+    for the first time, when the page does not know its rooms yet: they are
+    read once more."""
+    _, device = with_a_thermostat(cubes)
+    assert wait_until(page, QUIET, 20), "no read under way"
+    page.evaluate(f"forgetCubeData('{SECOND}')")
+    read_second(page, cubes)
+    cubes.event("state", {"cube_serial": SECOND, "device": device["rf_address"], "state": device, "changes": {"reported": True}})
+    cubes.json(cubes.reads.pop(0), cubes.second)
+    assert wait_held(page, cubes.reads), "read once more"
+    cubes.release_reads()
+
+
+def test_events_lost_during_a_read_leave_the_cube_behind(page, case, cubes):
+    """A resync of a Cube while its rooms are read: the answer may be from
+    before the events lost, so the data do not count as current until the
+    read after it."""
+    read_second(page, cubes)
+    cubes.event("resync", {"cube_serial": SECOND})
+    cubes.json(cubes.reads.pop(0), cubes.second)
+    assert wait_held(page, cubes.reads), "read again"
+    assert not page.evaluate(f"cubeFresh('{SECOND}')"), "behind until the second read"
+    cubes.release_reads()
+    assert wait_until(page, f"cubeFresh('{SECOND}')", 5)
+
+
+def first_reads(page):
+    """The reads of the first Cube's rooms from here on, noted as they are
+    asked."""
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if r.url.endswith(f"/cubes/{FIRST}/rooms?devices=all") else None)
+    return asked
+
+
+@pytest.mark.parametrize("lost", ["resync", "stream"])
+def test_another_cube_is_read_again_where_events_of_it_were_lost(page, case, cubes, lost):
+    """A resync of a Cube not chosen, and a stream that resumes nothing:
+    its rooms are read again and do not count as current until then; for a
+    resync, the chosen Cube is not read."""
+    with held_poll(page):
+        assert wait_until(page, QUIET, 20), "no read under way"
+        asked = first_reads(page)
+        cubes.holding_read = True
+        if lost == "resync":
+            cubes.event("resync", {"cube_serial": SECOND})
+        else:
+            page.evaluate("() => { eventsLast = ''; connectEvents(); }")
+        assert wait_held(page, cubes.reads, seconds=10), "the other Cube read again"
+        assert not page.evaluate(f"cubeFresh('{SECOND}')"), "not current until read"
+        cubes.release_reads()
+        assert wait_until(page, f"cubeFresh('{SECOND}') && {QUIET}", 10)
+        if lost == "resync":
+            assert asked == [], "the chosen Cube is not read"
+
+
+# What a part of the page takes of an event, noted in window.taken.
+SPY = """() => { window.taken = [];
+  const spy = (part, name) => { const f = part[name]; part[name] = (...a) => { window.taken.push([name, a[0]]); return f.apply(part, a); }; };
+  spy(MassimoParts.log, "event"); spy(MassimoParts.cubes, "pairingEvent"); spy(MassimoParts.backups, "restoreEvent"); }"""
+
+
+@pytest.mark.parametrize("kind", ["config", "pairing_started", "restore_done"])
+def test_another_cubes_event_is_not_the_pages(page, case, cubes, kind):
+    """A config, pairing_started and restore_done event of a Cube not chosen
+    reach neither the log nor a panel; the chosen Cube's do."""
+    page.evaluate(SPY)
+    cubes.event(kind, {"kind": kind, "cube_serial": SECOND, "changed": [], "mark": "other"})
+    assert page.evaluate("window.taken") == [], "nothing of another Cube's"
+    cubes.event(kind, {"kind": kind, "cube_serial": FIRST, "changed": [], "mark": "own"})
+    assert page.evaluate("window.taken.length") > 0, "the chosen Cube's is taken"
+
+
+def test_an_event_without_a_serial_is_the_servers_by_its_kind(page, case, cubes):
+    """A Cube whose serial the server does not know yet sends events without
+    cube_serial: they are not the chosen Cube's, and its connected does not
+    refresh the page; an event of the server's own kinds is taken."""
+    assert wait_until(page, QUIET, 20), "no read under way"
+    page.evaluate(SPY)
+    asked = first_reads(page)
+    cubes.event("connected", {"kind": "connected", "cube_serial": ""})
+    assert page.evaluate("window.taken") == [], "not in the log"
+    page.evaluate("() => poll()")
+    assert asked == [], "no refresh"
+    cubes.event("change", {"kind": "change", "cube_serial": ""})
+    assert page.evaluate("window.taken.map((t) => t[0])") == ["event"], "the server's own"
+
+
+def test_what_is_typed_for_another_cubes_room_outlives_a_restart(page, case, cubes):
+    """A name typed for a room of the second Cube, the first chosen, and the
+    server restarted: the second Cube, not greeted yet, answers no rooms,
+    and the page reads the Cubes' list before them, so the text is kept."""
+    # the second Cube is not connected: a room's settings and programme of it are answered with the first's
+    safe_route(page, f"**/api/v1/cubes/{SECOND}/rooms/*/*",
+               lambda route: cubes.json(route, api_call("GET", "api/v1/" + route.request.url.split("/api/v1/", 1)[1].replace(SECOND, FIRST))))
+    with held_poll(page):
+        greeted = [True]  # whether the server has the second Cube's greeting, which it lists as connected
+
+        def listed(route):
+            answer = route.fetch()
+            route.fulfill(response=answer, json=[dict(c, connected=greeted[0]) if c["serial"] == SECOND else c for c in answer.json()])
+
+        safe_route(page, "**/api/v1/cubes", listed)
+        page.evaluate("loadCubes()")
+        cubes.choose_second(held=False)
+        room = cubes.second[2]
+        open_tab(page, room, "devices")
+        field = tile(page, room, "form.cfg-device input[type=text]").first
+        field.fill("Typed here")
+        leave_field(page)
+        choose_cube(page, FIRST)
+        assert wait_until(page, f"state.roomsOf === '{FIRST}' && {QUIET}", 10)
+
+        kept, cubes.second = cubes.second, []
+        greeted[0] = False
+        cubes.event("resync", {"cube_serial": SECOND})
+        assert wait_until(page, f"roomsOfCube('{SECOND}').length === 0 && {QUIET}", 10), "the Cube answers no rooms"
+        greeted[0] = True
+        cubes.second = kept
+        page.evaluate(f"async () => {{ await loadCubes(); await loadRooms('{SECOND}'); }}")
+        choose_cube(page, SECOND)
+        assert wait_until(page, f"state.roomsOf === '{SECOND}'", 5)
+        if not field.is_visible():
+            open_tab(page, room, "devices")
+        assert field.input_value() == "Typed here"
+
+
+def test_nothing_is_read_where_the_cubes_list_fails(page, case, cubes, watch):
+    """A resync of a Cube not chosen, and the one read of the Cubes' list
+    that goes before its rooms fails: its rooms are not read, so that what
+    is typed for them is kept, and its data count as behind."""
+    watch.expected.append(("/api/v1/cubes", 503))
+    with held_poll(page):
+        assert wait_until(page, QUIET, 20), "no read under way"
+        refused, asked = [], []
+
+        def once(route):
+            if refused:
+                route.fallback()
+                return
+            refused.append(route)
+            cubes.refuse_route(route, 503)
+
+        safe_route(page, "**/api/v1/cubes", once)
+        page.on("request", lambda r: asked.append(r.url) if r.url.endswith(f"/cubes/{SECOND}/rooms?devices=all") else None)
+        cubes.event("resync", {"cube_serial": SECOND})
+        assert wait_held(page, refused), "the list asked for"
+        assert wait_until(page, QUIET, 10)
+        frames(page)
+        assert asked == [], "no rooms read without the list"
+        assert not page.evaluate(f"cubeFresh('{SECOND}')"), "behind"
+        page.evaluate("() => poll()")
+        assert wait_until(page, f"cubeFresh('{SECOND}') && {QUIET}", 10), "the poll reads it"
+
+
+def test_a_connected_of_another_cube_reads_it(page, case, cubes):
+    """A connected event of a Cube not chosen reads its rooms."""
+    with held_poll(page):
+        assert wait_until(page, QUIET, 20), "no read under way"
+        cubes.holding_read = True
+        cubes.event("connected", {"kind": "connected", "cube_serial": SECOND})
+        assert wait_held(page, cubes.reads), "the other Cube read"
+        cubes.release_reads()
+
+
+def test_a_cube_behind_is_among_the_missing(page, case, cubes):
+    """readMissing reads a Cube whose data may be behind, not only one not
+    read yet."""
+    with held_poll(page):
+        assert wait_until(page, QUIET, 20), "no read under way"
+        cubes.holding_read = True
+        page.evaluate(f"() => {{ markStale('{SECOND}'); readMissing(); }}")
+        assert wait_held(page, cubes.reads), "read again"
+        cubes.release_reads()
+
+
+def test_a_read_asked_again_leaves_the_data_behind_until_it_is_in(page, case, cubes):
+    """A read of a Cube asked for while one is under way, as after a change:
+    the first answer does not count as current."""
+    with held_poll(page):
+        read_second(page, cubes)
+        page.evaluate(f"() => {{ loadRooms('{SECOND}'); }}")
+        cubes.json(cubes.reads.pop(0), cubes.second)
+        assert wait_held(page, cubes.reads), "read again"
+        assert not page.evaluate(f"cubeFresh('{SECOND}')"), "behind until the second read"
+        cubes.release_reads()
+        assert wait_until(page, f"cubeFresh('{SECOND}')", 5)
+
+
+def test_a_stream_opened_again_ends_the_waits(page, case, cubes):
+    """The waits after failed reads end as the stream opens again."""
+    assert wait_until(page, QUIET, 20), "no read under way"
+    # of a Cube no read takes the wait of, so that the opening alone can
+    page.evaluate("() => { readFailed.set('KEQ0000999', { tries: 5, until: Date.now() + 600000 }); connectEvents(); }")
+    assert wait_until(page, "state.eventsOpen && !readFailed.size", 10)
+
+
+def test_a_sign_out_forgets_the_reads_waiting(page, case, cubes):
+    """What signs out forgets the Cubes waiting to be read, the waits after
+    failed reads and the loop that reads them."""
+    assert wait_until(page, QUIET, 20), "no read under way"
+    left = page.evaluate(f"""() => {{
+      wanted.add('{SECOND}'); readFailed.set('{SECOND}', {{ tries: 1, until: 0 }}); turn = {{}};
+      clearCubeData();
+      return [wanted.size, readFailed.size, turn === null]; }}""")
+    assert left == [0, 0, True]
+    page.evaluate("async () => { await refresh(); }")
+
+
+def test_a_failed_read_is_tried_again_after_a_wait(page, case, cubes, watch):
+    """A Cube not chosen whose read failed is not read again at every poll:
+    the wait doubles with each failure."""
+    watch.expected.append(("devices=all", 503))
+    assert wait_until(page, QUIET, 20), "no read under way"
+    page.evaluate(f"forgetCubeData('{SECOND}')")
+    cubes.holding_read = True
+    page.evaluate("() => { readMissing(); }")
+    waits = []
+    for failed in (1, 2):
+        assert wait_held(page, cubes.reads), "read"
+        cubes.refuse_route(cubes.reads.pop(0), 503)
+        assert wait_until(page, QUIET, 5)
+        waits.append(page.evaluate(f"readFailed.get('{SECOND}').until - Date.now()"))
+        page.evaluate("() => poll()")
+        frames(page)
+        assert cubes.reads == [] and page.evaluate(QUIET), "not read while it waits"
+        if failed == 1:
+            page.evaluate(f"() => {{ readFailed.get('{SECOND}').until = 0; readMissing(); }}")
+    assert waits[1] > waits[0] * 1.5, f"longer each time: {waits}"
+    cubes.release_reads()
+
+
+def test_the_shown_cube_is_read_at_the_poll_where_it_is_behind(page, case, cubes, watch):
+    """The read of the Cube shown after a resync fails: the next poll reads
+    it again, though the stream is open."""
+    watch.expected.append(("devices=all", 503))
+    assert wait_until(page, QUIET, 20), "no read under way"
+    cubes.failing_first = 1
+    cubes.event("resync", {"cube_serial": FIRST})
+    # (the refresh's read is over once the message line says that it failed)
+    assert wait_until(page, f"!document.getElementById('message').classList.contains('hidden') && state.data['{FIRST}'].stale && {QUIET}", 10), \
+        "the read failed"
+    assert cubes.failing_first == 0, "the refused read was the refresh's"
+    with held_poll(page):
+        asked = first_reads(page)
+        page.evaluate("() => { poll(); }")
+        assert wait_until(page, f"!state.data['{FIRST}'].stale && {QUIET}", 10), "read again by the poll"
+        assert len(asked) == 1, asked
+
+
+def test_the_other_cubes_are_read_in_turn(page, case, cubes, after_pages):
+    """The other Cubes are read after the chosen one, one after another, an
+    added Cube once; a Cube a person chooses is not kept waiting."""
+    third = "KEQ0000720"
+    reads = {third: [], "hold": True}
+
+    def of_third(route):
+        reads[third].append(route)
+        if not reads["hold"]:
+            cubes.json(route, [])
+
+    safe_route(page, f"**/api/v1/cubes/{third}/rooms?devices=all", of_third)
+    safe_route(page, f"**/api/v1/cubes/{third}/devices?devices=real", lambda route: cubes.json(route, []))
+    seen = []
+    page.on("request", lambda r: seen.append(r.url.split("/")[-2]) if r.url.endswith("/rooms?devices=all") else None)
+    reads["hold"] = False
+    api_call("POST", "api/v1/cubes", {"serial": third, "address": "127.0.0.1:9", "name": "Third"})
+    after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + third))
+    page.evaluate("loadCubes()")
+    assert wait_until(page, f"cubeFresh('{third}') && {QUIET}", 20), "the added Cube read"
     frames(page)
-    assert page.evaluate("MassimoParts.log.state.liveSeq") == count, "no line of the first Cube's event"
+    # (the second Cube, which never sent an event, is no part of the stream's cursor: the server sends it a resync)
+    assert seen.count(third) == 1 and seen.count(FIRST) == 0, f"the added Cube once, the chosen one not: {seen}"
+
+    del reads[third][:]
+    cubes.holding_first = True
+    page.evaluate("() => { loadAllRooms(); }")
+    assert wait_held(page, cubes.first_held), "the chosen Cube asked for"
+    frames(page)
+    cubes.holding_read = True
+    assert cubes.reads == [] and reads[third] == [], "none beside the chosen one"
+    reads["hold"] = True
+    cubes.release_first()
+    assert wait_held(page, cubes.reads), "then the second"
+    frames(page)
+    assert reads[third] == [], "one after another"
+    choose_cube(page, third)
+    assert wait_held(page, reads[third]), "a chosen Cube is read at once"
+    reads["hold"] = False
+    for route in reads[third]:
+        cubes.json(route, [])
+    cubes.release_reads()
+
+
+# --- a user limited meanwhile holds no Cube's rooms (AP Apartments v1.6) ----
+
+
+def limited(page):
+    """The page's user limited to no apartment, as a read of who is in says."""
+    stub_me(page, ["read"], scope={"apartments": []})
+    assert wait_until(page, "cubeless() && !!document.querySelector('#stay-none')", 15), "limited"
+
+
+def holds_nothing(page, cubes):
+    held = page.evaluate("[Object.keys(state.data), state.drawn, Object.keys(state.ui), Object.keys(state.tz), !!state.events]")
+    assert held == [[], None, [], [], False], f"held of the Cubes: {held}"
+    said = page.evaluate("document.body.innerText")
+    assert not [r["name"] for r in cubes.second + cubes.first if r["id"] != EMPTY and r["name"] in said], "no room's name stays"
+
+
+def test_a_user_limited_meanwhile_holds_nothing_of_any_cube(page, case, cubes):
+    """Two Cubes held, a room's configuration open on the one shown: a user
+    limited meanwhile keeps neither Cube's rooms, nothing of their tiles and
+    no stream of them, and reads no Cube route."""
+    room = cubes.rooms()[0]
+    tile(page, room, ".tile-cog").click()
+    tile(page, room, ".config-tabs").wait_for()
+    assert page.evaluate(f"roomsOfCube('{FIRST}').length > 0 && roomsOfCube('{SECOND}').length > 0"), "both held"
+    limited(page)
+    holds_nothing(page, cubes)
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/api/v1/cubes" in r.url else None)
+    page.evaluate(f"async () => {{ await loadRooms('{SECOND}'); await poll(true); }}")
+    frames(page)
+    assert asked == [], f"no Cube route: {asked}"
+
+
+def test_a_read_on_its_way_as_a_user_is_limited_is_dropped(page, case, cubes):
+    """A Cube not shown is being read as the user is limited: the answer
+    keeps nothing."""
+    read_second(page, cubes)
+    limited(page)
+    with page.expect_response(f"**/api/v1/cubes/{SECOND}/rooms?devices=all"):
+        cubes.release_reads()
+    assert wait_until(page, QUIET, 5)
+    frames(page)
+    holds_nothing(page, cubes)
+
+
+def test_a_cube_list_on_its_way_as_a_user_is_limited_is_dropped(page, case, cubes):
+    """A poll's read of the Cubes' list answered once the user is limited:
+    no Cube is listed, chosen or named."""
+    assert wait_until(page, QUIET, 20), "no read under way"
+    held, sent = [], []
+    url = "**/api/v1/cubes"
+    hold(page, url, "GET", held, sent)
+    try:
+        page.evaluate("() => { loadCubes(); }")
+        assert wait_held(page, held), "the list asked for"
+        limited(page)
+        answers = [route.fetch() for route in held]
+        with page.expect_response(url):
+            for answer in answers:
+                held.pop(0).fulfill(response=answer)
+        frames(page)
+        listed = page.evaluate("[state.cubes, state.serial]")
+        assert listed == [[], None], f"nothing of the list is kept: {listed}"
+        holds_nothing(page, cubes)
+    finally:
+        unhold(page, url, held)
+
+
+def test_a_restore_and_a_detail_on_their_way_as_a_user_is_limited_are_dropped(page, case, cubes):
+    """A Cube's restore with a device in no room, and a device's
+    configuration, answered once the user is limited: no devices are asked
+    for and nothing of the detail is kept."""
+    assert wait_until(page, QUIET, 20), "no read under way"
+    device = cubes.rooms()[0]["devices"][0]
+    restore, detail, sent = [], [], []
+    restores = "**/api/v1/cubes/%s/restore" % FIRST
+    details = "**/api/v1/cubes/%s/devices/%s" % (FIRST, device["serial"])
+    hold(page, restores, "GET", restore, sent)
+    hold(page, details, "GET", detail, sent)
+    try:
+        page.evaluate("([sn, d]) => { deviceDetail(sn, d); }", [FIRST, device])
+        show_view(page, "cube")
+        assert wait_held(page, restore) and wait_held(page, detail), "both asked for"
+        limited(page)
+        asked = []
+        page.on("request", lambda r: asked.append(r.url) if "/api/v1/cubes" in r.url else None)
+        step = {"kind": "move", "what": "move", "state": "failed", "no_room": True, "device": device["rf_address"]}
+        with page.expect_response(restores):
+            while restore:
+                restore.pop(0).fulfill(status=200, content_type="application/json",
+                                       body=json.dumps({"id": "r1", "state": "done", "steps": [step]}))
+        with page.expect_response(details):
+            detail.pop(0).fulfill(status=200, content_type="application/json", body="{}")
+        frames(page)
+        assert asked == [], f"no Cube route: {asked}"
+        assert page.evaluate("Object.keys(state.details)") == [], "no detail is kept"
+    finally:
+        unhold(page, restores, restore)
+        unhold(page, details, detail)

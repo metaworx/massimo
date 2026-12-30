@@ -186,7 +186,8 @@ def convert(md_html, source, text, pages, pin, repo, commit):
     if run.returncode != 0:
         sys.stderr.write(run.stderr)
         raise SystemExit(1)
-    return run.stdout
+    # A flag that opens a table's row is kept whole (site.css).
+    return re.sub(r'(<tr>\s*<td[^>]*><code)>-', r'\1 class="flag">-', run.stdout)
 
 
 def docs(a):

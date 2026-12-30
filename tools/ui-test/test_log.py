@@ -581,6 +581,7 @@ def test_log_of_every_cube(page, case, after_pages):
         groups = page.evaluate("[...document.querySelectorAll('#log-device optgroup')].map((g) => g.label)")
         assert head["name"] in groups, f"the devices grouped by Cube ({groups})"
         # The stream adds nothing under All Cubes; a poll brings the new lines.
+        assert wait_until(page, "state.eventsOpen", 15), "the stream, opened anew as the Cube was added"
         n = page.evaluate("MassimoParts.log.state.lines.length")
         page.evaluate("""(d) => state.events.dispatchEvent(new MessageEvent("config", { data: JSON.stringify({
           kind: "config", device: d.rf_address, serial: d.serial, source: "device", time: new Date().toISOString() }) }))""", d)

@@ -417,7 +417,7 @@ CREATE TABLE users (
     updated_by    INTEGER REFERENCES users (id),
     last_login_at TEXT,
     provider_2fa  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 where a sign-in through a provider asks the second factor
-    factor_begun  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 once a factor or a one-time code was made for the user
+    factor_begun  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 once a factor or one-time code was made, or a password removed
     password_changed_at TEXT,                    -- migration 0203: when the password was last set; NULL for none, or one set before 0203
     bound_by_maker INTEGER NOT NULL DEFAULT 0,   -- migration 0405: 1, made by a scoped user; the maker's scope bounds this one's (P4)
     scoped        INTEGER NOT NULL DEFAULT 0     -- migration 0405: 1 once the user held a stay row, and until Store.ClearScoped (D56-A)
@@ -1105,6 +1105,15 @@ Notes on the tables:
   A row has no `uuid`, `version`, `deleted_at` or `origin`:
   the watch is this server's, is not replicated,
   and is deleted rather than marked.
+- `config_run_restores` and `config_run_steps` (migration 0304)
+  are what a Cube's restore, a row of `config_runs` of the kind `restore`, restores:
+  the backup as JSON, the plan's options and hash, the backup taken before it,
+  whether it was aborted and still has a move to finish (`aborting`),
+  and one row per step (kind, device, room, what the plan said, state, why, attempts,
+  and as JSON what the plan saw and what a judgement needs after a restart).
+  No command lines are kept: a step is planned again at its turn.
+  A restore of the store's users or integrations keeps such a run going,
+  and forgets who started it.
 - `config_runs` and `config_run_values` (migration 0301)
   are the server's settings runs, one per Cube, finished ones too
   until the next one takes its place, so that a run goes on after a restart:
@@ -2084,6 +2093,16 @@ Its down part changes nothing, taking the file back to 301:
 a set of `read` and `setpoint` may be one an owner narrowed,
 and a downgrade gives nobody a capability.
 
+`0304_config_run_steps.sql`, after 0303 (AP HouseSettings v1.16, Block 8),
+adds the tables `config_run_restores` and `config_run_steps`
+(section 5, "config_run_restores").
+It only adds, and keeps `min_reader` 303:
+a binary from before it finds a run of the kind `restore` without values
+and ends it without sending anything.
+Its down part, `0304_config_run_steps.down.sql`,
+drops both tables and deletes the runs of the kind `restore`,
+taking the file back to 303.
+
 `0303_log_settled.sql`, after 0302 (AP AlertsStored v1.3, Block 1, D1-A, D3-A),
 adds `log.settled_by_id`, the line that settled a warning or an error,
 and the index of the open rows, `log_open`
@@ -2189,7 +2208,7 @@ Rules:
   the newer one) as `store downgrade -to <N>`, else,
   after a failed health check, the binary put back,
   which is the one that ran the update and downgrades by the file's own down parts,
-  and says what it did in the update's status (packaging/README.md,
+  and says what it did in the update's status (docs/admin/updates.md,
   "The store").
   The update runs as root and opens no store itself:
   where root runs them, both binaries run as the owner of `massimo.db`.
@@ -3603,8 +3622,9 @@ migration 0201).
   migration 0202), marked once for all roles.
   A user needs a factor where their role holds a marked capability,
   includes counted; an integration's user never does.
-  One who needs a factor, has none, has never signed in and was never given
-  a one-time code sets it up inside the first password sign-in,
+  One who needs a factor, has none, has never signed in, was never given
+  a one-time code and had no password removed
+  sets it up inside the first password sign-in,
   before a session is made
   (docs/api-v1.md, "Setting a factor up at the sign-in").
   A session that gave none is limited:
@@ -3622,7 +3642,16 @@ migration 0201).
   asks the factor: set only while the user has one (`SetProviderFactor`),
   kept by a reset, 0 again where the user turns the factor off.
   `users.factor_begun` is 1 once a factor has been stored or a one-time code
-  made for the user, and nothing sets it back.
+  made for the user, or a password of theirs removed,
+  and nothing sets it back:
+  a restore of users keeps it for a user who is here before it
+  and in the backup under the same uuid,
+  and sets it where that user had a password here and ends without one;
+  a user new from the backup has the backup's value.
+  The removals that count include those for everybody
+  (`massimo user remove-passwords` and `end-keys`, a removed user's too)
+  and a password a restore leaves out
+  ("A backup older than an invalidation", "A backup from before the box's key").
   The tokens of before have 0.
   A user turning their own factor off takes the mark from every session of
   theirs; keys keep it.
@@ -4097,6 +4126,9 @@ which is a scope that grants no room.
   `Events` names a row's `device_id` through `merged_into`, one step (R4).
   `Store.EventsInWindows` tells which of some ids the windows let through, for
   the alerts of a device's flag.
+  A windowed read leaves out the lines of a settings run (`config_run`,
+  `config_run_room`) and of a Cube's restore (`restore_step`,
+  `restore_done`): both are the house's.
 - **The copy (Q1).**
   Where a write ends a maker's scope,
   the same transaction writes its effective scope at that moment into
@@ -4147,7 +4179,7 @@ Nothing in version 1 depends on it.
 
 ## 7. The commands and the store
 
-`status`, `backup`, `restore`, `watch`, `cube`, `discover`, `config`, `legacy`,
+The `cube` commands, `discover`, `config`, `legacy`,
 `install` and `update` keep reading `.env` through `internal/env` and talk to
 the Cube or to the proxy, as they do today; they do not open the store.
 That is why `_ADDRESS`,
@@ -4184,7 +4216,7 @@ which serve's jobs take as well, and waits up to 30 seconds for another job.
 They are the command line's first use of the API;
 the `-server <url>` mode below would widen it.
 
-A later mode `massimo -server <url> status` lets the commands use the server's
+A later mode `massimo -server <url> cube status` lets the commands use the server's
 API with a key instead of the Cube protocol,
 which gives them the server's names and hidden lists, the audit,
 and the no-direct-fallback behaviour the handover asks for.
@@ -4685,7 +4717,7 @@ a table added later is placed there, or a restore would leave it out.
 | `apartments` | `apartments`, `apartment_labels`, `apartment_rooms` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms and the users it names, so a restore of `cubes` or `users` leaves the memberships, and one whose target is gone is shown as lost; `users.scoped` is the users' scope's and never lowered by a restore of either ("The scope of a user", section 6) | – |
 | `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube; `log.settled` is deleted | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
-| never | `push.vapid_retired`, `push.renewals`, `log.settled`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs` and `config_run_values`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+| never | `push.vapid_retired`, `push.renewals`, `log.settled`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs`, `config_run_values`, `config_run_restores` and `config_run_steps`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
 
 ##### A backup older than an invalidation
 
@@ -4714,6 +4746,8 @@ A store that holds no such time restores as ever.
   a user whose name the restore changes,
   or every such user where it takes another key,
   comes without a password too.
+  Who had a password, in the backup or here, and comes without one
+  has it recorded as removed (`users.factor_begun`).
   As after every restore, no one-time code works, a live one included.
   Second factors, recovery codes, linked accounts and preferences come back
   as the backup holds them.
@@ -4766,6 +4800,12 @@ Of a restricted backup nothing that lets someone in is restored:
   not its maker (`invited_by` is cleared,
   as it is for a row without credentials), so a bound one has the empty set,
   with a Warn, until a holder of `users` who is unscoped clears the flag.
+  Who had a password, in the backup or in the row removed here
+  that the account takes, has it recorded as removed (`users.factor_begun`),
+  as has who had it recorded in that row or in the backup.
+  A missing role whose uuid a role here has, under another role key,
+  refuses the restore of users and sign-in:
+  no role keeps its uuid and changes its key, so the backup was altered.
   Sign-in providers that are missing come disabled, without their client secret,
   creating no accounts.
 - **Integrations** that are missing come disabled, without keys,
@@ -4808,6 +4848,51 @@ On a running box, `settings` takes from the backup only the server backup keys
 whose fingerprint the store holds now, and keeps those added since:
 a key deleted since stays deleted.
 A new box (one started from a backup) holds no key and takes the backup's.
+
+A restore of users and sign-in judges the second factor of each user
+who is there before it and in the backup under the same uuid,
+and not removed in the backup:
+
+- The same factor on both:
+  the higher last step of an app's code and the box's count of wrong codes stay.
+  Of one set of recovery codes, a code spent on either side is spent.
+  Of two sets nobody can say which is the newer, so every code is spent.
+- Wherever every recovery code is spent so, or by the last rule below,
+  the count of wrong codes starts at none,
+  so that the app's codes go on working, a factor closed to them too.
+- A reset's one-time code, on either side,
+  made after the other side's factor: the reset stands, with that code.
+- Two different factors: the newer one stays.
+  A factor on the box that the backup lacks stays, with its codes,
+  also where the backup's user was made key only.
+- No factor on the box, one in the backup: the backup's comes back.
+  Its recovery codes are spent where the box had a factor or a one-time code
+  for the user at some time, or had removed the user,
+  so the password alone is never left where the backup had a factor.
+
+A code kept from the box never stands in the place of a password
+that the user then has;
+it does where there is none and the backup's code did.
+Whether a sign-in through a provider asks a factor that both have
+is as the backup has it.
+Any other user's factor comes back as the backup has it,
+and a user removed in the backup has none.
+The report counts the rows the restore takes, not those the box keeps.
+
+What this leaves open:
+
+- After a restore over renewed recovery codes, on either side,
+  the user has none left and makes new ones;
+  one who has also lost the phone needs a reset.
+- A reset whose new factor was turned off again leaves no mark:
+  the backup's older factor comes back, its recovery codes spent;
+  where that happened in the backup and the box is behind,
+  the box's older factor stays, its codes good.
+- "Newer" and "after" compare times: a clock that went back misleads them.
+- A user who turned the factor off since the backup
+  and deleted the app's entry gets the factor back with every code spent,
+  and needs a reset; for an only owner that is
+  `massimo user totp <name> off` on the box.
 
 The env file and the TLS files are restored only where ticked, each on its own,
 since a new box's paths can differ:

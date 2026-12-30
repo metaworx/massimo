@@ -260,7 +260,7 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
 function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   useLook();
   // the other rooms by the list, which it follows; their devices' states draw nothing here
-  const list = state.rooms;
+  const list = roomsOfCube(room.cubeSerial);
   const others = untracked(() => list.filter((r) => r.id !== room.id && roomThermostat(r)));
   const ids = cs.copyRooms.map(Number).filter((id) => others.some((r) => r.id === id));
   const what = cs.copyWhat;

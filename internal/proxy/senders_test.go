@@ -12,6 +12,7 @@ import (
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // A Massimo queue whose Cube is a Massimo proxy keeps to the proxy's
@@ -61,5 +62,62 @@ func TestLockedDiscardsTakeNoRate(t *testing.T) {
 	res, err := cube.ParseSendResult(got.Data)
 	if err != nil || res.Discarded {
 		t.Fatalf("the setpoint: %v %v", got, err)
+	}
+}
+
+// While the rooms are locked a client's metadata write and deletion are
+// answered as taken, its link radiogram as discarded and its pairing is
+// not started, nothing of them sent; a setpoint passes.
+func TestStructureLockedSendsNothing(t *testing.T) {
+	t.Parallel()
+	fc, p, _, ctx := setup(t)
+	p.opts.StructureLocked = func() bool { return true }
+	l := limitedProxy(t, p, ctx)
+	conn, r := greetedClient(t, p, l.ln)
+	lines := cubewatch.Lines(fc)
+	if got := sendLine(t, conn, r, cube.Message{Type: 'm', Data: "00,VgIAAAE="}); got.Type != 'A' {
+		t.Errorf("m: answered %v", got)
+	}
+	if got := sendLine(t, conn, r, cube.CmdDeleteDevices(true, 0x0a0202)); got.Type != 'A' {
+		t.Errorf("t: answered %v", got)
+	}
+	link := cube.CmdLinkPartner(cube.Target{RFAddress: 0x0a0202}, true, 0x0a0203, cube.DeviceRadiatorThermostat)
+	got := sendLine(t, conn, r, link)
+	if res, err := cube.ParseSendResult(got.Data); err != nil || !res.Discarded {
+		t.Errorf("the link: %v %v", got, err)
+	}
+	// An unlink and the group links too; pairing has no answer to wait for.
+	for name, m := range map[string]cube.Message{
+		"unlink":  cube.CmdLinkPartner(cube.Target{RFAddress: 0x0a0202}, false, 0x0a0203, cube.DeviceRadiatorThermostat),
+		"group":   cube.CmdSetGroup(0x0a0202, 2, false),
+		"ungroup": cube.CmdSetGroup(0x0a0202, 2, true),
+	} {
+		got := sendLine(t, conn, r, m)
+		if res, err := cube.ParseSendResult(got.Data); err != nil || !res.Discarded {
+			t.Errorf("the %s: %v %v", name, got, err)
+		}
+	}
+	if _, err := conn.Write([]byte(cube.CmdInclusion(time.Minute).String() + "\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	setpoint, err := cube.CmdSetTemperature(cube.Target{RFAddress: 0x0a0202, RoomID: 2, Room: true}, 18, cube.ModeManual, cube.Until{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = sendLine(t, conn, r, setpoint)
+	if res, err := cube.ParseSendResult(got.Data); err != nil || res.Discarded {
+		t.Errorf("the setpoint: %v %v", got, err)
+	}
+	// The clock and portal lines pass.
+	for _, m := range []cube.Message{cube.CmdSetPortalURL("http://portal.example"), {Type: 'v', Data: "Q0VUAAAKAAMAAA4QQ0VTVAADAAIAABwg"}} {
+		if _, err := conn.Write([]byte(m.String() + "\r\n")); err != nil {
+			t.Fatal(err)
+		}
+		lines.Await(t, 0, "the "+string(m.Type)+": line", cubewatch.Type(m.Type))
+	}
+	for _, x := range lines.Since(0, cubewatch.Type('m', 't', 's', 'n')) {
+		if x.Data != setpoint.Data {
+			t.Errorf("sent to the cube: %v", x)
+		}
 	}
 }

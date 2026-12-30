@@ -46,7 +46,7 @@ class LinkEndpointTest {
     fun everyCallIsRefusedToAnyOtherCaller() {
         val calls = IMassimoServer::class.java.declaredMethods.filter { !it.isSynthetic && it.name != "asBinder" }
         assertEquals(
-            setOf("protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground", "createOwner", "setPassword", "users"),
+            setOf("protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground", "createOwner", "setPassword", "users", "setMaintenance"),
             calls.map { it.name }.toSet(),
         )
         val endpoint = endpoint()
@@ -83,6 +83,10 @@ class LinkEndpointTest {
         assertEquals(true, JSONObject(endpoint.setLan(true)).getBoolean(Link.LAN))
         assertEquals(true, JSONObject(endpoint.setBoot(true)).getBoolean(Link.BOOT))
         assertEquals(CoreSettings(CoreMode.FOREGROUND, lan = true, boot = true), rig.controller.settings())
+
+        assertEquals(true, JSONObject(endpoint.setMaintenance(true)).getBoolean(Link.MAINTENANCE_ON))
+        assertEquals(true, JSONObject(endpoint.status()).getBoolean(Link.MAINTENANCE))
+        assertEquals(false, JSONObject(endpoint.setMaintenance(false)).getBoolean(Link.MAINTENANCE_ON))
 
         val listener = FakeListener()
         endpoint.attach(listener)
@@ -148,6 +152,19 @@ class LinkEndpointTest {
         assertEquals(Link.CANNOT_RUN, assertThrows(IllegalStateException::class.java) { endpoint.users() }.message)
         assertThrows(IllegalStateException::class.java) { endpoint.createOwner("anna", "walnut-river-lantern") }
         assertThrows(IllegalStateException::class.java) { endpoint.setPassword("anna", "walnut-river-lantern", false) }
+        assertEquals(Link.CANNOT_RUN, assertThrows(IllegalStateException::class.java) { endpoint.setMaintenance(true) }.message)
+        assertEquals(false, status.getBoolean(Link.MAINTENANCE))
+    }
+
+    // A switch of the maintenance mode that the core did not make is a choice that could not be kept, in the app's words;
+    // the log has the class of what was thrown alone.
+    @Test
+    fun aSwitchOfTheModeThatFailsIsOneThatWasNotKept() {
+        val endpoint = endpoint()
+        rig.failMaintenance = java.io.IOException("core: the words of the core")
+        assertEquals(Link.NOT_KEPT, assertThrows(IllegalStateException::class.java) { endpoint.setMaintenance(true) }.message)
+        assertEquals(listOf("link: the maintenance mode could not be switched: IOException"), warned)
+        assertEquals(false, JSONObject(endpoint.status()).getBoolean(Link.MAINTENANCE))
     }
 
     // A choice the phone cannot keep is an IllegalStateException, one of those a binder carries to the app.

@@ -103,12 +103,12 @@ Stop Massimo; your Cube keeps what you changed.
 Nothing is required of the original software's portal before Massimo,
 and Massimo leaves the portal setting alone,
 unless you ask for it
-(`massimo restore -portal`, the API's restore with `portal`,
+(`massimo cube restore -portal`, the API's restore with `portal`,
 `massimo cube -portal`),
 or a program connected through the proxy changes it.
 
 Before your first change, save a backup of the Cube:
-[`massimo backup`](admin/cli.md),
+[`massimo cube backup`](admin/cli.md),
 or **Backup and restore** in the web UI.
 A backup holds settings, not pairings:
 a device you removed must be paired again

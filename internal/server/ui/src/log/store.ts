@@ -28,7 +28,7 @@
  */
 
 import { computed, signal } from "@preact/signals";
-import { can, me } from "../shared/me";
+import { can, me, stillCube } from "../shared/me";
 import { setAddress } from "../shared/pages";
 import { session, stillSession } from "../shared/session";
 import { apartmentsLeft } from "../shared/roomlog";
@@ -620,12 +620,13 @@ export function logPollSet(): void {
  * again once they are there; a Cube that does not answer stays without,
  * its lines named by what they kept. Where an apartment is shown, whose
  * rooms are the page's, the header's Cube (the one the log follows) is
- * loaded in the same way, which logRoomsOf then gives.
+ * loaded in the same way where it is not loaded, which logRoomsOf then
+ * gives.
  */
-export async function logLoadCubeRooms(): Promise<void> {
-  const own = !logAll() && !!state.serial && !!state.apt ? state.cubes.filter((c) => c.serial === state.serial) : [];
-  if (!logAll() && !own.length) return;
-  const todo = (logAll() ? state.cubes : own).filter((c) => !logState.cubeRooms.has(c.serial));
+async function logLoadCubeRooms(): Promise<void> {
+  if (cubeless()) return; // who is limited to apartments reads no Cube's rooms
+  const followed = logState.cubes === "all" ? state.cubes : state.apt ? state.cubes.filter((c) => c.serial === state.serial) : [];
+  const todo = followed.filter((c) => !cubeLoaded(c.serial) && !logState.cubeRooms.has(c.serial));
   if (!todo.length) return;
   const n = session();
   await Promise.all(
@@ -633,7 +634,7 @@ export async function logLoadCubeRooms(): Promise<void> {
       logState.cubeRooms = new Map(logState.cubeRooms).set(c.serial, null); // written whole, a signal (log/state.ts)
       try {
         const rs: CubeRooms = await fetchRooms(c.serial);
-        if (stillSession(n)) logState.cubeRooms = new Map(logState.cubeRooms).set(c.serial, rs);
+        if (stillCube(n)) logState.cubeRooms = new Map(logState.cubeRooms).set(c.serial, rs);
       } catch {
         // its lines keep the names they came with
       }
@@ -780,6 +781,7 @@ export function logApartmentGone(): void {
   logApartmentChosen();
   forgetLog();
   logState.device = ""; // one of the view gone, by its radio address
+  logState.cubeRooms = new Map(); // the rooms read for the log
   if (!logState.open) return;
   fillLogSelects();
   setAddress(logHash(), "replace");

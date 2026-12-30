@@ -12,7 +12,7 @@
 import type { Cube, FoundCube } from "../api";
 
 declare global {
-  /** The children of the notice that a Cube's address lies outside this machine's networks, with the netconfig line. */
+  /** The children of the notice that a Cube's address lies outside this machine's networks, with the cube network line. */
   function otherNetworkEls(c: Cube | FoundCube, address: string): (string | Node)[];
   /** Opens System settings with the Cubes card in view and the fold of the Cubes found open. */
   function showFound(): void;

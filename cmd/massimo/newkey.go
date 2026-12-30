@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,15 +22,15 @@ import (
 // a stolen one, with the server stopped (docs/store.md, "A new key"). It
 // says what stops working, asks once, has the store take the key
 // (store.NewKey) and makes the certificates under the new CA.
-func storeNewKey(ctx context.Context, args []string, out io.Writer, usage func()) error {
-	set := flag.NewFlagSet("store new-key", flag.ContinueOnError)
-	set.Usage = usage
+func storeNewKey(ctx context.Context, args []string, out io.Writer) error {
+	set := newFlagSet("store new-key")
+	set.Usage = func() { subUsage(set.Output(), set.Name()) }
 	yes := set.Bool("yes", false, "do not ask before the change")
-	if err := set.Parse(args); err != nil {
+	if err := parseFlags(set, args); err != nil {
 		return err
 	}
 	if len(set.Args()) > 0 {
-		usage()
+		subUsage(os.Stderr, "store new-key")
 		return errors.New("store new-key takes no argument")
 	}
 	dir := dataDir()

@@ -2,15 +2,14 @@
 # Copyright (C) 2026 The Massimo Authors
 """The event stream opens with tickets, never with the token, and after
 a refused stream (a used ticket, which the server answers with 401) the
-page opens it again with a new ticket; a ticket asked for one Cube opens
-no other Cube's stream."""
+page opens it again with a new ticket; one stream brings every Cube's
+events."""
 import json
 
 import pytest
-from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import USED, released, safe_route, unhold, wait_held, wait_until
+from helpers import USED, apartment_with_rooms, choose_apartment, frames, wait_held, wait_until
 
 SERIAL = "KEQ0000100"
 # A second Cube the test adds to the server, which never connects.
@@ -51,120 +50,53 @@ def test_stream_handlers_catch_their_reloads(page, watch):
     assert not uncaught, f"the reloads' failures are caught: {uncaught}"
 
 
-def let_go(page, route):
-    """Lets a held request of a ticket go to the server, answers it with
-    the server's answer, waited for until the page has taken it
-    (released), and returns its ticket: fetched first, since the test
-    needs the ticket the page got."""
-    answer = route.fetch()
-    released(page, route, response=answer)
-    return answer.json()["ticket"]
+def after_the_refresh(page):
+    """Waits for the refresh a choice starts, after which the page sees to
+    the stream (app.js selectCube), and for what it does then: a held Cube
+    is drawn at once, long before that."""
+    page.evaluate("async () => { await refreshRun; }")
+    assert wait_until(page, "!eventsConnecting && state.eventsOpen", 10), "no stream on its way"
+    frames(page)
 
 
-def test_a_ticket_across_a_cube_switch(page, watch, after_pages):
-    """The stream's ticket asked for one Cube and answered once another is
-    shown: the page drops it and asks for the shown Cube's, whose stream
-    it opens with it (AP SteadyTests v1.2, Block 20). The first ticket is
-    held across the switch, and the second Cube's rooms until the shown
-    Cube's stream is open, so that the switch's own reconnect, which
-    waits for them (selectCube), comes after. Fails on the page before,
-    which opened the shown Cube's stream with the other Cube's ticket,
-    a 401 in the console."""
-    tickets, rooms = [], []
-
-    def ticket(route):
-        if route.request.method == "POST":
-            tickets.append(route)
-        else:
-            route.fallback()
-
-    added = held = False
+def test_one_stream_across_a_cube_switch(page, watch, after_pages):
+    """One stream brings every Cube's events: a Cube chosen in the header
+    asks for no ticket and opens no stream (AP HomePage v1.1, Block 6a)."""
+    added = False
     try:
         api_call("POST", "api/v1/cubes", {"serial": SECOND, "address": "127.0.0.1:9", "name": "Second"})
         added = True
         page.evaluate("loadCubes()")
-        assert wait_until(page, "state.cubes.some((c) => c.serial === %s)" % json.dumps(SECOND), 5), "the second Cube listed"
-        routed = safe_route(page, "**/events/ticket", ticket)
-        rooms_routed = safe_route(page, "**/api/v1/cubes/%s/rooms?devices=all" % SECOND, rooms.append)
-        held = True
-        page.evaluate("() => { connectEvents(); }")
-        assert wait_held(page, tickets), "the shown Cube's ticket asked for, held"
-        assert SERIAL in tickets[0].request.url, f"for the shown Cube: {tickets[0].request.url}"
-        page.evaluate("(s) => { selectCube(s); }", SECOND)
-        assert wait_held(page, rooms), "the second Cube shown, its rooms asked for and held"
+        # the stream ends as a Cube is added, and the next one follows it
+        assert wait_until(page, "state.eventsOpen && cubeFresh(%s)" % json.dumps(SECOND), 15), "the second Cube's rooms read and followed"
         since = len(watch.streams)
-        let_go(page, tickets[0])
-        assert wait_held(page, tickets, n=2), f"a ticket asked for again, the streams opened: {watch.streams[since:]}"
-        assert SECOND in tickets[1].request.url, f"for the Cube shown: {tickets[1].request.url}"
-        own = let_go(page, tickets[1])
-        assert wait_until(page, "state.eventsOpen", 5), "the stream open"
-        opened = watch.streams[since:]
-        assert opened and all(f"/cubes/{SECOND}/events?" in u and "ticket=" + own in u for u in opened), \
-            f"the shown Cube's stream opened with its own ticket alone: {opened}"
+        for serial in (SECOND, SERIAL):
+            page.evaluate("(s) => { selectCube(s); }", serial)
+            assert wait_until(page, "state.roomsOf === %s && state.eventsOpen" % json.dumps(serial), 10), "the Cube shown"
+            after_the_refresh(page)
+        assert watch.streams[since:] == [], f"no other stream: {watch.streams[since:]}"
+        assert "api/v1/events?" in page.evaluate("state.events.url"), "the stream of every Cube"
     finally:
-        if held:
-            unhold(page, "**/events/ticket", tickets, routed)
-            page.unroute("**/api/v1/cubes/%s/rooms?devices=all" % SECOND, rooms_routed)
-            for route in rooms:
-                try:
-                    route.fallback()  # a read, to the server, where the test has not let it go
-                except Error:
-                    pass  # answered already
         page.evaluate("(s) => { if (state.serial !== s) selectCube(s); }", SERIAL)
-        wait_until(page, "state.serial === %s && state.eventsOpen" % json.dumps(SERIAL), 10)  # the first Cube's stream again
+        wait_until(page, "state.roomsOf === %s" % json.dumps(SERIAL), 10)
         if added:
             after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
 
 
-def test_a_ticket_for_a_cube_gone_from_the_list(page, watch, after_pages):
-    """The stream's ticket asked for a Cube that the Cubes' list then no
-    longer has, so that the page shows another without a switch (loadCubes
-    moves state.serial): the ticket is dropped when it comes and the
-    Cube shown now's is asked for, whose stream opens with its own
-    ticket alone."""
-    tickets = []
-
-    def ticket(route):
-        if route.request.method == "POST":
-            tickets.append(route)
-        else:
-            route.fallback()
-
-    def without_first(route):
-        body = [c for c in route.fetch().json() if c["serial"] != SERIAL]
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-
-    added = held = False
-    listed = None
-    try:
-        api_call("POST", "api/v1/cubes", {"serial": SECOND, "address": "127.0.0.1:9", "name": "Second"})
-        added = True
-        page.evaluate("loadCubes()")
-        assert wait_until(page, "state.cubes.some((c) => c.serial === %s)" % json.dumps(SECOND), 5), "the second Cube listed"
-        routed = safe_route(page, "**/events/ticket", ticket)
-        held = True
-        page.evaluate("() => { connectEvents(); }")
-        assert wait_held(page, tickets), "the shown Cube's ticket asked for, held"
-        assert SERIAL in tickets[0].request.url, f"for the shown Cube: {tickets[0].request.url}"
-        since = len(watch.streams)
-        listed = safe_route(page, "**/api/v1/cubes", without_first)
-        page.evaluate("() => { loadCubes(); }")
-        assert wait_until(page, "state.serial === %s" % json.dumps(SECOND), 5), "the page shows the other Cube now"
-        let_go(page, tickets[0])
-        assert wait_held(page, tickets, n=2), f"a ticket asked for again, the streams opened: {watch.streams[since:]}"
-        assert SECOND in tickets[1].request.url, f"for the Cube shown: {tickets[1].request.url}"
-        own = let_go(page, tickets[1])
-        assert wait_until(page, "state.eventsOpen", 5), "the stream open"
-        opened = watch.streams[since:]
-        assert opened and all(f"/cubes/{SECOND}/events?" in u and "ticket=" + own in u for u in opened), \
-            f"the shown Cube's stream opened with its own ticket alone: {opened}"
-    finally:
-        if held:
-            if listed is not None:
-                page.unroute("**/api/v1/cubes", listed)
-            unhold(page, "**/events/ticket", tickets, routed)
-        page.evaluate("() => { loadCubes(); }")
-        page.evaluate("(s) => { if (state.serial !== s) selectCube(s); }", SERIAL)
-        wait_until(page, "state.serial === %s && state.eventsOpen" % json.dumps(SERIAL), 10)
-        if added:
-            after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
+def test_one_stream_goes_on_across_a_cube_an_apartment_and_back(page, watch, case, after_pages):
+    """The stream of all Cubes goes on as an apartment is chosen, beside the
+    apartment's, and as the Cube is chosen again: no second ticket, and no
+    other stream of the Cubes."""
+    _, uid, _ = apartment_with_rooms(case, after_pages, "st", "Stream")
+    assert wait_until(page, "state.eventsOpen", 10), "the stream of all Cubes"
+    url, since, tickets = page.evaluate("state.events.url"), len(watch.streams), []
+    page.on("request", lambda r: tickets.append(r.url) if r.url.endswith("/api/v1/events/ticket") else None)
+    choose_apartment(page, uid)
+    assert wait_until(page, "state.aptEventsOpen && state.eventsOpen", 10), "both streams"
+    after_the_refresh(page)
+    page.evaluate("(s) => { selectCube(s); }", SERIAL)
+    assert wait_until(page, "!state.apt && state.roomsOf === %s && state.eventsOpen && !state.aptEvents" % json.dumps(SERIAL), 10), "the Cube again"
+    after_the_refresh(page)
+    assert page.evaluate("state.events.url") == url, "the same stream"
+    assert tickets == [], f"no second ticket: {tickets}"
+    assert not [u for u in watch.streams[since:] if "/api/v1/events?" in u], watch.streams[since:]

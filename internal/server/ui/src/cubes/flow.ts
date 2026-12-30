@@ -20,6 +20,7 @@ import type { NewDevice, PairingState, Room } from "../api";
 import type { Outcome } from "../shared/action";
 import { liveMap } from "../shared/live";
 import { cubePath } from "../shared/path";
+import { stillCube } from "../shared/me";
 import { session, stillSession } from "../shared/session";
 import { newPut, type Put } from "../shared/put";
 
@@ -90,7 +91,11 @@ export const cubeRooms = signal<Record<string, Room[]>>({});
  * rooms stay undefined, never the empty list of a Cube without rooms.
  */
 export async function loadCubeRooms(serial: string): Promise<void> {
-  if (serial === state.roomsOf) return; // the shown Cube's are the page's own, state.rooms (UiParts D216)
+  if (cubeLoaded(serial)) {
+    // the page holds them (app.js), UiParts D216; read again where what it holds may be behind
+    if (serial !== state.drawn && !cubeFresh(serial)) await loadRooms(serial).catch(() => {});
+    return;
+  }
   const n = session();
   let list: Room[];
   try {
@@ -98,7 +103,7 @@ export async function loadCubeRooms(serial: string): Promise<void> {
   } catch {
     return;
   }
-  if (!stillSession(n)) return; // an answer after a sign-out: nothing of it for the next user
+  if (!stillCube(n)) return; // after a sign-out, or limited meanwhile: nothing of it is kept
   cubeRooms.value = { ...cubeRooms.value, [serial]: list };
 }
 

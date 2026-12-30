@@ -70,20 +70,19 @@ async function readList({ cube, room, device }: Named, uids: string[], stale: ()
 
 /**
  * found is the device of the radio address as the page knows it: the Cube
- * cube's while it shows that Cube's rooms, else the apartment's in the room
- * with the uid room, whose radio addresses another Cube may have too.
+ * cube's, else, without one, the apartment apt's in the room with the uid
+ * room, whose radio addresses another Cube may have too.
  */
-function found(cube: string | undefined, room: string | undefined, rf: string) {
-  if (cube === undefined) return state.rooms.find((r) => r.room_uid === room)?.devices.find((d) => d.rf_address === rf);
-  if (state.roomsOf !== cube) return undefined;
-  return state.rooms.flatMap((r) => r.devices).find((d) => d.rf_address === rf) || state.unlisted.find((d) => d.rf_address === rf);
+function found(cube: string | undefined, apt: string | undefined, room: string | undefined, rf: string) {
+  if (cube === undefined) return roomsOfCube("apt:" + apt).find((r) => r.room_uid === room)?.devices.find((d) => d.rf_address === rf);
+  return roomsOfCube(cube).flatMap((r) => r.devices).find((d) => d.rf_address === rf) || unlistedOfCube(cube).find((d) => d.rf_address === rf);
 }
 
 /** List is the box's content, drawn anew at each opening: it reads as it is drawn, and again at Try again. */
 function List({ cube, apt, room, device, grew }: Named & { grew: () => void }) {
   useLook();
   // the rooms an apartment's list reads, fixed as the box opens: the tile's, else every room of its apartment as drawn then
-  const [uids] = useState(() => (room ? [room] : state.roomsOf === "apt:" + apt ? state.rooms.flatMap((r) => r.room_uid || []) : []));
+  const [uids] = useState(() => (room ? [room] : roomsOfCube("apt:" + apt).flatMap((r) => r.room_uid || [])));
   const [read, setRead] = useState<{ entries?: SetpointEntry[]; error?: string }>({});
   const [tries, setTries] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: tries is not read, but listed so that Try again reads again; grew only counts.
@@ -118,8 +117,8 @@ function List({ cube, apt, room, device, grew }: Named & { grew: () => void }) {
         </>
       )}
       {entries && !entries.length && <p class="sp-none muted">{t("setpoints.none")}</p>}
-      {entries?.map((e) => <SetpointLine key={e.key} entry={e} device={deviceSeen(e.first, found(cube, e.first.room, e.first.rf))}
-        partner={devicePartner(found(cube, e.first.room, e.first.partner))} menu />)}
+      {entries?.map((e) => <SetpointLine key={e.key} entry={e} device={deviceSeen(e.first, found(cube, apt, e.first.room, e.first.rf))}
+        partner={devicePartner(found(cube, apt, e.first.room, e.first.partner))} menu />)}
     </div>
   );
 }
