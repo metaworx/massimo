@@ -8,9 +8,11 @@ package server
 // for longer than the grace is refused.
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
 
@@ -42,6 +44,14 @@ func (c cmdRig) disconnect(t *testing.T, cut func()) {
 	t.Helper()
 	cut()
 	testkit.Eventually(t, "the source's stream gone", func() bool { return !c.connected(t) })
+}
+
+// sourceStreams is how many streams of the source the server holds.
+func (c cmdRig) sourceStreams() int {
+	d := &c.r.s.unitCmds
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.streams[c.i.ID])
 }
 
 // refusedAway fails unless a set is refused because the source is away.
@@ -80,6 +90,7 @@ func TestUnitConnected(t *testing.T) {
 	}
 	_, second := openSource(t, c)
 	second()
+	testkit.Eventually(t, "the second stream gone", func() bool { return c.sourceStreams() < 2 })
 	if !c.connected(t) {
 		t.Error("not connected with one of two streams cut")
 	}
@@ -94,18 +105,60 @@ func TestUnitConnected(t *testing.T) {
 
 // A command is refused at once where the source has had no stream for
 // longer than the grace, which counts from the server's start and from the
-// end of the source's last stream; the refusal is a row of the audit and no
-// alert.
+// end of the source's last stream; the refusal is a row of the audit, no
+// line of the unit's log and no alert. A caller who may not see or control
+// the unit is told that and not that the source is away, and the key of a
+// command accepted before replays its answer.
 func TestUnitCommandSourceAway(t *testing.T) {
 	t.Parallel()
 	c := startCmdRig(t)
+	const body = `{"field":"eco","value":true}`
+	withKey := func(key string) map[string]string { return map[string]string{"Idempotency-Key": key} }
 	c.clock.Add(unitSourceGrace)
-	c.setUnit(t, "eco", "true") // not longer than the grace
+	resp, text := c.post(t, "/set", c.owner, body, withKey("before")) // not longer than the grace
+	before := accepted(t, resp, text)
 	c.clock.Add(time.Nanosecond)
+	lines := len(unitLines(t, c.r, unitReader{who: "the owner", key: c.owner}, ""))
 	c.refusedAway(t, "never connected")
+	rows := auditRows(t, c.r.ts, c.owner, "")
+	if len(rows) == 0 || rows[0].Action != unitSetAction || detailOf(t, rows[0])["error"] != "unit_not_connected" {
+		t.Errorf("the refusal's row, of %d: %+v", len(rows), rows[:min(1, len(rows))])
+	}
+	if got := len(unitLines(t, c.r, unitReader{who: "the owner", key: c.owner}, "")); got != lines {
+		t.Errorf("%d lines of the unit's log for a refusal", got-lines)
+	}
 	if n := c.alerts(t); n != 0 {
 		t.Errorf("%d alerts for a refusal", n)
 	}
+
+	_, other := registerHAAt(t, c.r.st, strings.Repeat("9", 32), integrationCeiling)
+	viewer := userToken(t, c.r.st, "vera", store.RoleViewer)
+	for _, x := range []struct {
+		who, key, code string
+		status         int
+	}{
+		{"who does not see the unit", other, "unit_unknown", 404},
+		{"who may not control it", viewer, "capability_required", 403},
+	} {
+		if resp, text := c.post(t, "/set", x.key, body, nil); resp.StatusCode != x.status || answerCode(text) != x.code {
+			t.Errorf("%s: %d %s", x.who, resp.StatusCode, text)
+		}
+	}
+	resp, text = c.post(t, "/set", c.owner, body, withKey("before"))
+	if accepted(t, resp, text) != before {
+		t.Errorf("the replay of an accepted command: %s", text)
+	}
+	// a refusal replays too, also once the source is back
+	for range 2 {
+		resp, text = c.post(t, "/set", c.owner, body, withKey("refused"))
+		if resp.StatusCode != 409 || answerCode(text) != "unit_not_connected" {
+			t.Errorf("a refusal's key: %d %s", resp.StatusCode, text)
+		}
+		c.sourceJustLeft()
+	}
+	resp, text = c.post(t, "/set", c.owner, body, withKey("after"))
+	accepted(t, resp, text)
+	c.clock.Add(unitSourceGrace + time.Nanosecond)
 
 	_, cut := openSource(t, c)
 	c.clock.Add(time.Hour)
@@ -118,7 +171,7 @@ func TestUnitCommandSourceAway(t *testing.T) {
 
 	// unavailable is said first
 	writtenUnit(t, c.r, "PATCH", unitPath+"/state", c.key, `{"available":false}`)
-	resp, text := c.post(t, "/set", c.owner, `{"field":"eco","value":true}`, nil)
+	resp, text = c.post(t, "/set", c.owner, body, nil)
 	if resp.StatusCode != 409 || answerCode(text) != "unit_unavailable" {
 		t.Errorf("unavailable and away: %d %s", resp.StatusCode, text)
 	}
