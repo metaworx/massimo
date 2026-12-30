@@ -29,11 +29,17 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   0.21 takes 03xx, Apartments 04xx, this plan's release 05xx.
   On the branch the plan numbers on, and is renumbered at the merge.
   Since the merge of Apartments, which holds 0400 to 0405
-  (main holds 0300 and 0301),
+  (main holds 0300 to 0304),
   this plan's migrations are `0500_units`, `0501_units_capabilities`
   and `0502_unit_labels`.
   The plan's text still names the numbers of its writing.
   A development store at the old numbers is made anew.
+  The same holds for a store made on this line before main's
+  `0304_config_run_steps` arrived, though it opens without an error or a warning:
+  it is at 502, and the store skips every number below the one the file is at,
+  so it never gets 0304.
+  It then fails at the first use of a Cube's restore run
+  and never prunes Cube backups.
 - **D18-A (Block 3).**
   Turning `units_to_integrations` on asks for the password and needs `units.read`,
   because it gives access, as adding to `max_caps` does.
