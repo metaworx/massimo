@@ -44,6 +44,9 @@ export function ruleOf(field: string): Rule | undefined {
   }
 }
 
+/** rule is ruleOf for a field known to have one, for a field's min, max and step. */
+export const rule = (field: string) => ruleOf(field) as Rule;
+
 /** fits says whether v is a value the server takes for the setting. */
 export function fits(field: string, v: number): boolean {
   const r = ruleOf(field);

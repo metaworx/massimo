@@ -21,7 +21,7 @@ import { lockOf } from "../shared/runs";
 import { useLook } from "../shared/look";
 import { MenuBox, type Opened } from "./menubox";
 import {
-  apply, chosen, type Dev, free, idOf, inUse, marks, mayChoose, next, nextValues, now, nowValues, rangeText, reset, same, sending,
+  apply, chosen, crossing, type Dev, free, idOf, inUse, listed, marks, mayChoose, next, nextValues, now, rangeText, reset, same, sending,
   type Setting, single, text, type Value,
 } from "./values";
 import { valueFilters } from "./view";
@@ -33,10 +33,12 @@ export interface Card {
   cubes: number;
   /** A filter of a Cube or of differences is on. */
   narrowed: boolean;
+  /** The Cubes shown whose values are not read: no action reaches them. */
+  unread: string[];
 }
 
-/** lockedOf is a Cube of devs being sent to, where none of those the action would change is free; else "". */
-const lockedOf = (devs: Dev[]) => devs.find((d) => lockOf(d.serial))?.serial || "";
+/** holder is the Cube that holds an action: one being sent to, where each device it would change is of such a Cube; else "". */
+const holder = (change: Dev[]) => (change.length && change.every((d) => !!lockOf(d.serial)) ? change[0].serial : "");
 
 /** pool are the devices an action changes: those of the free Cubes, unless only others would change. */
 function pool(devs: Dev[], differs: (d: Dev) => boolean): Dev[] {
@@ -44,18 +46,33 @@ function pool(devs: Dev[], differs: (d: Dev) => boolean): Dev[] {
   return open.some(differs) || !devs.some(differs) ? open : devs;
 }
 
-/** words says how many devices have v now, and once sent where that differs. */
+const names = (serials: string[]) => [...new Set(serials)].map(cubeName).join(", ");
+
+/** unreadWords names the Cubes not read, "" where all are. */
+const unreadWords = (card: Card) => (card.unread.length ? t("roomsettings.notRead", { cubes: names(card.unread) }) : "");
+
+/** words says how many devices have v now, and once sent where that differs; a Cube not read is named. */
 function words(card: Card, v: Value): string {
   const nowN = card.devs.filter((d) => same(now(d, card.setting), v)).length;
   const then = card.devs.filter((d) => same(next(d, card.setting), v)).length;
   const have = tn("house.devices", nowN);
-  return then === nowN ? have : t("roomsettings.nowThen", { now: have, then: tn("house.devices", then) });
+  return joined([then === nowN ? have : t("roomsettings.nowThen", { now: have, then: tn("house.devices", then) }), unreadWords(card)]) || "";
 }
 
-/** leftOut names the Cubes a choice leaves out, being sent to. */
-function leftOut(devs: Dev[], taken: Dev[]): string {
-  const out = [...new Set(devs.filter((d) => !taken.includes(d)).map((d) => cubeName(d.serial)))];
-  return out.length ? t("roomsettings.leftOut", { cubes: out.join(", ") }) : "";
+/** flags are what is amiss with the devices that have v, each kind with how many. */
+function flags(card: Card, v: Value): string[] {
+  const have = card.devs.filter((d) => same(now(d, card.setting), v));
+  return (["onItsWay", "unconfirmed", "outOfDate", "notReread"] as const).flatMap((m) => {
+    const n = have.filter((d) => marks(d, card.setting).includes(m)).length;
+    return n ? [t("roomsettings.markCount", { devices: tn("house.devices", n), mark: t("programmes.mark." + m) })] : [];
+  });
+}
+
+/** leftOut names the Cubes an action leaves out: those being sent to that hold it, else those passed over. */
+function leftOut(devs: Dev[], change: Dev[], taken: Dev[]): string {
+  if (holder(change)) return t("roomsettings.heldBy", { cubes: names(change.map((d) => d.serial)) });
+  const out = devs.filter((d) => !taken.includes(d)).map((d) => d.serial);
+  return out.length ? t("roomsettings.leftOut", { cubes: names(out) }) : "";
 }
 
 const joined = (parts: string[]) => parts.filter(Boolean).join(" · ") || undefined;
@@ -69,14 +86,15 @@ function useChoice(menu: Opened) {
       setRefused(why);
       if (!why) menu.done();
     },
-    say: refused ? <p class="notice sd-refused" role="alert">{refused}</p> : null,
+    // at the menu's end, which a narrow window scrolls: brought into sight
+    say: refused ? <p class="notice sd-refused" role="alert" ref={(el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" })}>{refused}</p> : null,
   };
 }
 
-/** Item is a menu item that stays open, held where it would change only Cubes being sent to. */
-function Item({ menu, cls, label, sub, current, held, onClick }: { menu: Opened; cls: string; label: string; sub?: string; current?: boolean; held?: boolean; onClick: () => void }) {
-  return <MenuItem cls={cls} label={label} sub={sub} current={current} held={held} keepOpen
-    icon={current ? <Icon symbol="icon-check" cls="ni" /> : <span class="menu-icon-none" />} onClick={() => (held ? menu.held() : onClick())} />;
+/** Item is a menu item that stays open, held by the Cube named where it would change only Cubes being sent to. */
+function Item({ menu, cls, label, sub, current, held, onClick }: { menu: Opened; cls: string; label: string; sub?: string; current?: boolean; held?: string; onClick: () => void }) {
+  return <MenuItem cls={cls} label={label} sub={sub} current={current} held={!!held} keepOpen
+    icon={current ? <Icon symbol="icon-check" cls="ni" /> : <span class="menu-icon-none" />} onClick={() => (held ? menu.held(held) : onClick())} />;
 }
 
 /** HeadMenu is what a value's badge offers: Filter or Show all, and Set all rooms shown to the value. */
@@ -93,6 +111,7 @@ function HeadMenu({ menu, card, value }: { menu: Opened; card: Card; value: Valu
   return (
     <>
       <p class="menu-group">{words(card, value)}</p>
+      {flags(card, value).map((f) => <p key={f} class="small sd-note sd-said">{f}</p>)}
       <Item menu={menu} cls="sd-filter" label={t(active ? "roomsettings.showAll" : "roomsettings.filter")}
         sub={t(active ? "roomsettings.filterOff" : "roomsettings.filterOn", { value: label })} onClick={() => {
           const { [s.id]: _was, ...rest } = valueFilters.peek();
@@ -100,11 +119,15 @@ function HeadMenu({ menu, card, value }: { menu: Opened; card: Card; value: Valu
           menu.done();
         }} />
       {!s.perDevice && mayChoose(s) && (change.length ? (
-        <Item menu={menu} cls="sd-set-all" held={change.every((d) => !!lockOf(d.serial))}
-          label={tn("roomsettings.setAll", rooms(taken), { value: label })}
-          sub={joined([tn("roomsettings.roomsChange", rooms(change)), card.narrowed ? t("roomsettings.onlyShown") : "", leftOut(card.devs, taken)])}
+        <Item menu={menu} cls="sd-set-all" held={holder(change)}
+          label={tn(card.unread.length ? "roomsettings.setRooms" : "roomsettings.setAll", rooms(taken), { value: label })}
+          sub={joined([tn("roomsettings.roomsChange", rooms(change)), card.narrowed ? t("roomsettings.onlyShown") : "", leftOut(card.devs, change, taken), unreadWords(card)])}
           onClick={() => choice.take(apply(taken, s, value, () => false))} />
-      ) : <p class="muted small sd-note">{t(card.narrowed ? "roomsettings.allShownHave" : "roomsettings.allHave")}</p>)}
+      ) : (
+        <p class="muted small sd-note">
+          {joined([t(card.unread.length ? "roomsettings.readHave" : card.narrowed ? "roomsettings.allShownHave" : "roomsettings.allHave"), unreadWords(card)])}
+        </p>
+      ))}
       {choice.say}
     </>
   );
@@ -118,9 +141,9 @@ export function HeadBadge({ card, value }: { card: Card; value: Value }) {
   const then = card.devs.filter((d) => same(next(d, s), value)).length;
   const active = valueFilters.value[s.id] === idOf(value);
   const delta = then - before;
-  const differs = (d: Dev) => !same(next(d, s), value);
+  const amiss = flags(card, value);
   return (
-    <MenuBox id={"h|" + s.id + "|" + idOf(value)} card={s.id} lockSerial={lockedOf(card.devs.filter(differs))}
+    <MenuBox id={"h|" + s.id + "|" + idOf(value)} card={s.id}
       cls={"sd-hb" + (active ? " active" : "") + (delta ? " pending" : "")}
       summary={<>
         {active && <><Icon symbol="icon-filter" cls="ni" /><span class="visually-hidden">{t("roomsettings.filtering")} </span></>}
@@ -128,7 +151,7 @@ export function HeadBadge({ card, value }: { card: Card; value: Value }) {
         <span class="sd-hb-count">{then}</span>{" "}
         <span class="visually-hidden">{words(card, value)}</span>
         {!!delta && <><span class="sd-old" aria-hidden="true">({delta > 0 ? "+" : "−"}{Math.abs(delta)})</span><Icon symbol="icon-clock" cls="ni" /></>}
-        <Icon symbol="icon-chevron-down" cls="ni caret" />
+        {!!amiss.length && <span class="sd-flag"><Icon symbol="mark-warn" cls="ni" /><span class="visually-hidden">{amiss.join(", ")}</span></span>}
       </>}>
       {(menu) => <HeadMenu menu={menu} card={card} value={value} />}
     </MenuBox>
@@ -153,15 +176,13 @@ export interface EntryOf {
 const iconOf = (e: EntryOf) => (e.kind === "cube" ? "icon-cube3d" : e.kind === "room" ? "icon-room" : e.devs[0].wall ? "icon-wall" : "icon-radiator");
 const wordOf = (e: EntryOf) => (e.kind === "cube" ? t("house.cubeFilter") : e.kind === "room" ? t("programmes.room") : e.devs[0].wall ? "WT" : "RT");
 
-/** match is how an entry stands to the filtered value: all of it, part, none; "" without a filter. */
+/** match is how an entry stands to the filtered value once sent: all of it, part, none; "" without a filter. */
 function match(s: Setting, devs: Dev[]): "" | "full" | "part" | "none" {
   const f = valueFilters.value[s.id];
   if (f === undefined) return "";
-  const hit = devs.filter((d) => idOf(now(d, s)) === f || idOf(next(d, s)) === f).length;
+  const hit = devs.filter((d) => idOf(next(d, s)) === f).length;
   return !hit ? "none" : hit === devs.length ? "full" : "part";
 }
-
-const valuesWords = (s: Setting, values: Value[]) => values.map((v) => text(s, v)).join(", ");
 
 /** EntryContent is what an entry shows: the mark of the filter, its kind, its value once sent or mixed, its name, what it has now where that changes, and what the server says of it. */
 function EntryContent({ card, e }: { card: Card; e: EntryOf }) {
@@ -172,13 +193,16 @@ function EntryContent({ card, e }: { card: Card; e: EntryOf }) {
   const unknown = e.devs.some((d) => next(d, s) === undefined);
   // several values, or some known and some not
   const mixed = known > 1 || (known === 1 && unknown);
-  const nows = nowValues(e.devs, s);
+  const nows = listed(e.devs, s, now);
   const unsent = e.devs.filter((d) => chosen(d, s));
   const going = e.devs.filter((d) => sending(d, s));
   const pending = unsent.length + going.length > 0;
   const m = match(s, e.devs);
   const said = [...new Set(e.devs.flatMap((d) => marks(d, s)))].map((x) => t("programmes.mark." + x));
   if (unknown && mixed) said.push(t("roomsettings.unknown"));
+  // a choice whose right is gone, and one that a change from elsewhere put across the other bound
+  if (unsent.length && !mayChoose(s)) said.push(t("roomsettings.noLockRight"));
+  const across = crossing(unsent, s, (d) => next(d, s));
   return (
     <>
       {m && m !== "none" && <span class={"sd-match sd-match-" + m} aria-hidden="true">{m === "full" && <Icon symbol="icon-check" cls="ni" />}</span>}
@@ -188,13 +212,13 @@ function EntryContent({ card, e }: { card: Card; e: EntryOf }) {
       <span class="sd-name">{e.name}</span>
       {pending && (
         <span class="sd-old">
-          {" "}({!mixed && nows.length ? t("roomsettings.now", { value: nows.length > 1 ? t("roomsettings.mixed") : text(s, nows[0]) }) : ""}
-          {!mixed && nows.length ? ", " : ""}
+          {" "}({mixed ? "" : t("roomsettings.now", { value: nows.length > 1 ? t("roomsettings.mixed") : nows[0] }) + ", "}
           {unsent.length ? (e.devs.length > 1 ? tn("roomsettings.devicesUnsent", unsent.length) : t("roomsettings.notSent")) : t("roomsettings.beingSent")})
         </span>
       )}
       {pending && <Icon symbol="icon-clock" cls="ni" />}
       {!!said.length && <span class="sd-said"> {said.join(", ")}</span>}
+      {across && <span class="sd-said sd-across"> {across}</span>}
       {e.odd && <span class="sd-odd"> <Icon symbol="mark-warn" cls="ni" />{t("roomsettings.differs")}</span>}
       {m && <span class="visually-hidden">, {t("roomsettings.match." + m)}</span>}
     </>
@@ -215,9 +239,9 @@ function levels(card: Card, e: EntryOf): [string, Dev[]][] {
 function Other({ menu, card, e, choose }: { menu: Opened; card: Card; e: EntryOf; choose: (v: Value) => void }) {
   useLook();
   const s = card.setting;
-  const held = e.devs.every((d) => !!lockOf(d.serial));
-  const [typed, setTyped] = useState("");
+  const held = holder(e.devs);
   const first = next(e.devs[0], s);
+  const [typed, setTyped] = useState(() => (s.id === "decalc" && first ? String((first as [string, number])[1]) : ""));
   const [day, setDay] = useState(() => (s.id === "decalc" && first ? (first as [string, number])[0] : "saturday"));
   const head = <><hr class="menu-sep" /><p class="menu-group">{t("roomsettings.otherValue")}</p></>;
   if (s.id === "display_actual" || s.id === "locked") {
@@ -229,7 +253,7 @@ function Other({ menu, card, e, choose }: { menu: Opened; card: Card; e: EntryOf
   const rule = ruleOf(field);
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (held) return menu.held();
+    if (held) return menu.held(held);
     const n = typed.trim() === "" ? Number.NaN : Number(typed);
     choose(s.id === "decalc" ? [day, n] : n);
   };
@@ -257,7 +281,6 @@ function EntryMenu({ menu, card, e }: { menu: Opened; card: Card; e: EntryOf }) 
   useLook();
   const choice = useChoice(menu);
   const s = card.setting;
-  const values = nextValues(e.devs, s);
   const one = single(e.devs, s);
   const own = e.kind === "device" && !e.single;
   const taking = (devs: Dev[], v: Value, ownOf: boolean) => {
@@ -265,12 +288,8 @@ function EntryMenu({ menu, card, e }: { menu: Opened; card: Card; e: EntryOf }) 
     const taken = pool(devs, differs);
     return choice.take(apply(taken, s, v, () => ownOf));
   };
-  const heldFor = (devs: Dev[], v: Value) => {
-    const change = devs.filter((d) => !same(next(d, s), v));
-    return change.length > 0 && change.every((d) => !!lockOf(d.serial));
-  };
+  const heldFor = (devs: Dev[], v: Value) => holder(devs.filter((d) => !same(next(d, s), v)));
   const picked = e.devs.filter((d) => chosen(d, s));
-  const nows = nowValues(picked, s);
   const like = one === undefined || s.perDevice ? [] : levels(card, e).flatMap(([key, devs]) => {
     const differs = (d: Dev) => !same(next(d, s), one);
     const change = pool(devs, differs).filter(differs);
@@ -278,28 +297,27 @@ function EntryMenu({ menu, card, e }: { menu: Opened; card: Card; e: EntryOf }) 
   });
   return (
     <>
-      {(values.length > 1 || nowValues(e.devs, s).length > 1) && (
-        <p class="muted small sd-note">{t("roomsettings.values", { list: valuesWords(s, values.length ? values : nowValues(e.devs, s)) })}</p>
-      )}
+      {listed(e.devs, s, next).length > 1 && <p class="muted small sd-note">{t("roomsettings.values", { list: listed(e.devs, s, next).join(", ") })}</p>}
       {!!picked.length && (
-        <Item menu={menu} cls="sd-reset" label={t("roomsettings.resetTo", { value: valuesWords(s, nows) })} sub={t("roomsettings.resetSub")}
-          held={picked.every((d) => !!lockOf(d.serial))} onClick={() => choice.take(reset(picked, s))} />
+        <Item menu={menu} cls="sd-reset" label={t("roomsettings.resetTo", { value: listed(picked, s, now).join(", ") })} sub={t("roomsettings.resetSub")}
+          held={holder(picked)} onClick={() => choice.take(reset(picked, s))} />
       )}
       {!!like.length && (
         <>
           <p class="menu-group">{t("roomsettings.likeThis")}</p>
           {like.map((l) => (
-            <Item key={l.key} menu={menu} cls="sd-like" label={t(l.key)} held={l.change.every((d) => !!lockOf(d.serial))}
+            <Item key={l.key} menu={menu} cls="sd-like" held={holder(l.change)}
+              label={t(l.key === "house.allCubes" && card.unread.length ? "roomsettings.cubesRead" : l.key)}
               sub={joined([tn("roomsettings.devicesChange", l.change.length, { value: text(s, one) }), card.narrowed ? t("roomsettings.onlyShown") : "",
-                leftOut(l.devs, pool(l.devs, (d) => !same(next(d, s), one)))])}
+                leftOut(l.devs, l.change, pool(l.devs, (d) => !same(next(d, s), one))), l.key === "roomsettings.thisRoom" || l.key === "roomsettings.thisCube" ? "" : unreadWords(card)])}
               onClick={() => taking(l.devs, one as Value, false)} />
           ))}
         </>
       )}
       <p class="menu-group">{t("roomsettings.inUse")}</p>
       {inUse(card.devs, s).map((v) => (
-        <Item key={idOf(v)} menu={menu} cls="sd-use" label={text(s, v)} sub={words(card, v)} current={values.length === 1 && same(values[0], v)}
-          held={heldFor(e.devs, v)} onClick={() => (values.length === 1 && same(values[0], v) ? menu.done() : taking(e.devs, v, own))} />
+        <Item key={idOf(v)} menu={menu} cls="sd-use" label={text(s, v)} sub={words(card, v)} current={same(one, v)}
+          held={heldFor(e.devs, v)} onClick={() => (same(one, v) ? menu.done() : taking(e.devs, v, own))} />
       ))}
       <Other menu={menu} card={card} e={e} choose={(v) => taking(e.devs, v, own)} />
       {choice.say}
@@ -318,7 +336,7 @@ export function Entry({ card, e }: { card: Card; e: EntryOf }) {
   // the offset is each device's own, the key lock needs lock
   if (!mayChoose(s) || (s.perDevice && e.devs.length > 1)) return <span class={cls + " sd-plain"} data-key={e.id}>{content}</span>;
   return (
-    <MenuBox id={e.id} card={s.id} cls={cls} lockSerial={lockedOf(e.devs)} summary={<>{content}<Icon symbol="icon-chevron-down" cls="ni caret" /></>}>
+    <MenuBox id={e.id} card={s.id} cls={cls} summary={content}>
       {(menu) => <EntryMenu menu={menu} card={card} e={e} />}
     </MenuBox>
   );

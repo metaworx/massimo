@@ -3734,7 +3734,9 @@ dialog .actions.house-foot { position: sticky; bottom: -20px; z-index: 1; margin
 .sd-body { padding: 8px 12px; }
 .sd-note { margin: 0 0 6px; }
 .sd-menu > summary, .sd-plain { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 44px; max-width: 100%; padding: 4px 14px; border: 1px solid var(--muted); border-radius: 22px; overflow-wrap: anywhere; }
-.sd-menu > summary { cursor: pointer; list-style: none; user-select: none; }
+.sd-menu > summary { flex-wrap: nowrap; cursor: pointer; list-style: none; user-select: none; }
+.sd-text { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.sd-flag { display: inline-flex; color: var(--warn); }
 .sd-menu > summary::-webkit-details-marker { display: none; }
 .sd-menu > summary:hover, .sd-menu[open] > summary { border-color: var(--accent); }
 .sd-menu > summary .ni, .sd-plain .ni { width: 16px; height: 16px; flex: none; }

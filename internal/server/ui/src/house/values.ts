@@ -19,6 +19,7 @@ import { lockOf } from "../shared/runs";
 import { type Choice, choiceOf, choose, discard, isSending, takes } from "../shared/runselection";
 import { fmtSetpoint } from "../shared/setpoint";
 import type { Mark } from "./weeks";
+import { valueText } from "./words";
 
 /** A setting: a card, and the fields it sets together (the descaling's day and hour). */
 export interface Setting {
@@ -90,7 +91,7 @@ export function roomsRead(serial: string, overview: ConfigOverview, awaited: num
 
 /** holds says whether the thermostat has the setting. */
 export function holds(d: Dev, s: Setting): boolean {
-  return s.fields.every((f) => takes(d.device.type, f) && (f !== "display_actual" || d.wall));
+  return s.fields.every((f) => takes(d.device.type, f));
 }
 
 const present = (d: Dev, field: string) => (d.device.config as unknown as Record<string, unknown>)[field];
@@ -136,34 +137,53 @@ export const idOf = (v: Value | undefined) => JSON.stringify(v ?? null);
 
 export const same = (a: Value | undefined, b: Value | undefined) => idOf(a) === idOf(b);
 
-/** number formats a signed offset. */
-const signed = (v: number) => (v > 0 ? "+" : "") + fmtTemp(v);
-
-/** text is a value in words. */
+/** text is a value in words; the descaling's day, short, with its hour. */
 export function text(s: Setting, v: Value | undefined): string {
-  if (v === undefined) return t("roomsettings.unknown");
-  if (s.id === "decalc") {
-    const [day, hour] = v as [string, number];
-    return t("dayShort." + day) + " " + hour + ":00";
-  }
-  if (s.id === "display_actual") return t(v ? "roomsettings.displayMeasured" : "roomsettings.displaySet");
-  if (s.id === "locked") return t(v ? "roomsettings.lockOn" : "roomsettings.lockOff");
-  if (s.id === "temp_offset") return signed(v as number);
-  if (s.id.endsWith("_minutes")) return v + " " + t("unit.minutes");
-  if (s.id.endsWith("_pct")) return v + " %";
-  return fmtSetpoint(v as number);
+  if (v === undefined || s.fields.length === 1) return valueText(s.fields[0], v);
+  const [day, hour] = v as [string, number];
+  return t("dayShort." + day) + " " + valueText(s.fields[1], hour);
 }
 
-/** distinct are the values once each, in their order; the unknown left out. */
+/** order puts numbers by size, off before on, and the descaling by the week's days, then the hour. */
+function order(a: Value, b: Value): number {
+  if (Array.isArray(a)) {
+    const [day, hour] = b as [string, number];
+    return MassimoWeekProgram.DAYS.indexOf(a[0]) - MassimoWeekProgram.DAYS.indexOf(day) || a[1] - hour;
+  }
+  return Number(a) - Number(b);
+}
+
+/** distinct are the values once each, in order; the unknown left out. */
 export function distinct(values: (Value | undefined)[]): Value[] {
   const out: Value[] = [];
   for (const v of values) if (v !== undefined && !out.some((x) => same(x, v))) out.push(v);
-  return out.sort((a, b) => (typeof a === "number" ? a - (b as number) : idOf(a).localeCompare(idOf(b))));
+  return out.sort(order);
 }
 
 export const nowValues = (devs: Dev[], s: Setting) => distinct(devs.map((d) => now(d, s)));
 export const nextValues = (devs: Dev[], s: Setting) => distinct(devs.map((d) => next(d, s)));
 export const inUse = (devs: Dev[], s: Setting) => distinct([...devs.map((d) => now(d, s)), ...devs.map((d) => next(d, s))]);
+
+/** listed are devs' values now or once sent, in words, unknown named among them. */
+export function listed(devs: Dev[], s: Setting, of: typeof now): string[] {
+  const values = devs.map((d) => of(d, s));
+  return [...distinct(values), ...(values.includes(undefined) ? [undefined] : [])].map((v) => text(s, v));
+}
+
+/**
+ * differs says whether a thermostat is the one of its room that differs, by
+ * the values once sent (unknown counting as a value of its own): where all
+ * will be equal, none does; else each whose value is not the most common,
+ * and where no value is the most common, every one.
+ */
+export function differs(d: Dev, room: Dev[], s: Setting): boolean {
+  if (s.perDevice || s.id === "display_actual" || s.id === "locked") return false;
+  const count = new Map<string, number>();
+  for (const x of room) count.set(idOf(next(x, s)), (count.get(idOf(next(x, s))) || 0) + 1);
+  if (count.size < 2) return false;
+  const most = Math.max(...count.values());
+  return [...count.values()].filter((n) => n === most).length > 1 || count.get(idOf(next(d, s))) !== most;
+}
 
 /** single is the one value of devs once sent, undefined where they differ or one is unknown. */
 export function single(devs: Dev[], s: Setting): Value | undefined {
@@ -191,7 +211,7 @@ export function rangeText(field: string): string {
  * crossing is why a minimum or maximum cannot be what target says: once
  * sent, the minimum of a device would be above its maximum. "" where none.
  */
-function crossing(devs: Dev[], s: Setting, target: (d: Dev) => Value | undefined): string {
+export function crossing(devs: Dev[], s: Setting, target: (d: Dev) => Value | undefined): string {
   const min = s.id === "min_setpoint";
   if (!min && s.id !== "max_setpoint") return "";
   const other = SETTINGS.find((x) => x.id === (min ? "max_setpoint" : "min_setpoint")) as Setting;
@@ -204,9 +224,14 @@ function crossing(devs: Dev[], s: Setting, target: (d: Dev) => Value | undefined
   return "";
 }
 
-/** refusal is why value cannot be chosen for devs, "" where it can. */
+/** refusal is why value cannot be chosen for devs, "" where it can; of the descaling's two it is the hour that has a range. */
 export function refusal(devs: Dev[], s: Setting, value: Value): string {
-  if (typeof value === "number" && !fits(s.fields[0], value)) return t("roomsettings.refused", { value: amount(value), range: rangeText(s.fields[0]) });
+  const field = s.fields[s.fields.length - 1];
+  const n = Array.isArray(value) ? value[1] : value;
+  if (typeof n === "number") {
+    if (!Number.isFinite(n)) return t("roomsettings.enter", { range: rangeText(field) });
+    if (!fits(field, n)) return t("roomsettings.refused", { value: amount(n), range: rangeText(field) });
+  }
   return crossing(devs, s, () => value);
 }
 

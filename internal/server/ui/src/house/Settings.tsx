@@ -17,14 +17,15 @@ import { useEffect } from "preact/hooks";
 import { useLook } from "../shared/look";
 import { Icon } from "../shared/icon";
 import { page } from "../shared/pages";
-import { type Choice, choices, isSending } from "../shared/runselection";
+import { useOwnId } from "../shared/ownid";
+import { type Choice, choices, gone, isSending } from "../shared/runselection";
 import { BudgetStrip } from "./budget";
 import { type Card, Entry, HeadBadge } from "./badges";
 import { cubesShown, FilterBar } from "./filterbar";
-import { overviewOf, Reader, SETTINGS_VIEW } from "./overview";
-import { chosen, type Dev, holds, idOf, inUse, next, nextValues, now, nowValues, roomsRead, same, sending, type Setting, SETTINGS, type SettingsRoom } from "./values";
+import { overviewOf, Reader, SETTINGS_VIEW, VIEW } from "./overview";
+import { chosen, type Dev, differs, holds, idOf, inUse, listed, next, now, nowValues, roomsRead, sending, type Setting, SETTINGS, type SettingsRoom } from "./values";
 import { Tray } from "./tray";
-import { folds, narrow, openCard, settingsFilter, useCubeAddress, valueFilters } from "./view";
+import { addressOf, folds, narrow, openCard, settingsFilter, useCubeAddress, valueFilters } from "./view";
 
 /** A Cube as the page shows it. */
 interface CubeRead {
@@ -32,12 +33,6 @@ interface CubeRead {
   loaded: boolean;
   error: string;
   rooms: SettingsRoom[];
-}
-
-/** differsIn says whether the room's devices differ in the setting, now or once sent; each device's own settings never do. */
-function differsIn(s: Setting, devs: Dev[]): boolean {
-  if (s.perDevice || s.id === "display_actual" || s.id === "locked") return false;
-  return devs.some((d) => !same(now(d, s), now(devs[0], s)) || !same(next(d, s), next(devs[0], s)));
 }
 
 /** RoomLine is a room's line: its badge, and its devices where unfolded; a room of one thermostat has one badge. */
@@ -55,9 +50,8 @@ function RoomLine({ card, room }: { card: Card; room: SettingsRoom }) {
     );
   }
   const fold = s.id + "|" + room.key;
-  const differs = differsIn(s, devs);
-  // unfolded where their values differ or one is chosen, as long as nobody folded it
-  const open = folds.value[fold] ?? (nextValues(devs, s).length > 1 || nowValues(devs, s).length > 1 || devs.some((d) => chosen(d, s) || sending(d, s)));
+  // unfolded where their values differ, one of them is unknown or one is chosen, as long as nobody folded it
+  const open = folds.value[fold] ?? (listed(devs, s, next).length > 1 || listed(devs, s, now).length > 1 || devs.some((d) => chosen(d, s) || sending(d, s)));
   return (
     <li class={"sd-room" + (open ? " is-open" : "")} data-cube={room.serial} data-room={room.id}>
       <Entry card={card} e={{ kind: "room", id, name: room.name, devs }} />
@@ -68,7 +62,7 @@ function RoomLine({ card, room }: { card: Card; room: SettingsRoom }) {
         <ul class="sd-devices">
           {devs.map((d) => (
             <li key={d.rf} data-rf={d.rf}>
-              <Entry card={card} e={{ kind: "device", id: id + "|" + d.rf, name: d.name, devs: [d], room: devs, odd: differs && d !== devs[0] && differsIn(s, [devs[0], d]) }} />
+              <Entry card={card} e={{ kind: "device", id: id + "|" + d.rf, name: d.name, devs: [d], room: devs, odd: differs(d, devs, s) }} />
             </li>
           ))}
         </ul>
@@ -93,10 +87,11 @@ function CubeBlock({ card, cube }: { card: Card; cube: CubeRead }) {
 /** choicesOf are the choices of a setting, of any Cube. */
 const choicesOf = (s: Setting): Choice[] => choices.value.filter((c) => s.fields.includes(c.field));
 
-/** Pill counts what is chosen of a setting: not sent yet, being sent, and hidden by the filter. */
+/** Pill counts what is chosen of a setting, choices of devices that left their room aside: not sent yet, being sent, and hidden by the filter. */
 function Pill({ setting, shown }: { setting: Setting; shown: string[] }) {
   useLook();
-  const all = choicesOf(setting);
+  const left = [...new Set(choicesOf(setting).map((c) => c.serial))].flatMap(gone);
+  const all = choicesOf(setting).filter((c) => !left.includes(c));
   if (!all.length) return null;
   const devices = (list: Choice[]) => new Set(list.map((c) => c.serial + " " + c.rf)).size;
   const going = all.filter(isSending);
@@ -111,11 +106,12 @@ function Pill({ setting, shown }: { setting: Setting; shown: string[] }) {
 }
 
 /** SettingCard is a setting's card: its head, and where open its Cubes. */
-function SettingCard({ card, cubes, all, shown }: { card: Card; cubes: CubeRead[]; all: Dev[]; shown: string[] }) {
+function SettingCard({ card, cubes, all, shown, cube }: { card: Card; cubes: CubeRead[]; all: Dev[]; shown: string[]; cube: string }) {
   useLook();
   const s = card.setting;
   const open = openCard.value === s.id;
-  const body = "sd-body-" + s.id;
+  const body = useOwnId("sd-body");
+  const hidden = !!cube && choicesOf(s).some((c) => !shown.includes(c.serial));
   const walls = all.filter((d) => d.wall && !holds(d, s)).length;
   const unknown = card.devs.filter((d) => next(d, s) === undefined).length;
   return (
@@ -135,7 +131,7 @@ function SettingCard({ card, cubes, all, shown }: { card: Card; cubes: CubeRead[
           {s.perDevice && <p class="muted small sd-note">{t("roomsettings.offsetNote")}</p>}
           {!!walls && <p class="muted small sd-note">{tn("roomsettings.wallsLeftOut", walls)}</p>}
           {s.id === "display_actual" && <p class="muted small sd-note">{t("roomsettings.displayNote")}</p>}
-          {!card.devs.length && <p class="muted">{t("roomsettings.onlyHidden")}</p>}
+          {!card.devs.length && hidden && <p class="muted">{t("roomsettings.onlyHidden")}</p>}
           {cubes.map((c) => <CubeBlock key={c.serial} card={card} cube={c} />)}
         </div>
       )}
@@ -153,10 +149,11 @@ function Page() {
     return { serial, loaded: !!data, error, rooms: data ? roomsRead(serial, data, awaited) : [] };
   });
   const devices = cubes.flatMap((c) => c.rooms.flatMap((r) => r.devices));
+  const unread = cubes.filter((c) => !c.loaded).map((c) => c.serial);
   useCubeAddress(SETTINGS_VIEW, settingsFilter);
 
   const narrowed = f.differing || cubes.length < state.cubes.filter((c) => c.serial).length;
-  const cards: Card[] = SETTINGS.map((setting) => ({ setting, devs: devices.filter((d) => holds(d, setting)), cubes: cubes.length, narrowed }));
+  const cards: Card[] = SETTINGS.map((setting) => ({ setting, devs: devices.filter((d) => holds(d, setting)), cubes: cubes.length, narrowed, unread }));
   const visible = cards.filter((c) => {
     const picked = choicesOf(c.setting).length > 0;
     if (!c.devs.length && !picked) return false;
@@ -185,7 +182,8 @@ function Page() {
         <h2 tabIndex={-1}>{t("roomsettings.title")}</h2>
         {loaded && (
           <p class="muted small sd-summary">
-            {[tn("programmes.rooms", rooms), tn("house.devices", devices.length), tn("roomsettings.mixedSettings", mixed)].join(" · ")}
+            {[tn("programmes.rooms", rooms), tn("house.devices", devices.length), tn("roomsettings.mixedSettings", mixed), unread.length ? t("roomsettings.notRead", { cubes: unread.map(cubeName).join(", ") }) : ""]
+              .filter(Boolean).join(" · ")}
           </p>
         )}
       </div>
@@ -199,11 +197,11 @@ function Page() {
           {!c.loaded && !c.error && <span class="muted" role="status">{cubeName(c.serial)}: {t("house.loading")}</span>}
         </p>
       ))}
-      <a class="tile sd-card sd-week" href={"#programmes" + (f.cube ? "?cube=" + encodeURIComponent(f.cube) : "")}>
+      <a class="tile sd-card sd-week" href={addressOf(VIEW, settingsFilter)}>
         <span>{t("programmes.title")}</span>
         <Icon symbol="icon-chevron" cls="ni" />
       </a>
-      {visible.map((c) => <SettingCard key={c.setting.id} card={c} cubes={cubes} all={devices} shown={shown} />)}
+      {visible.map((c) => <SettingCard key={c.setting.id} card={c} cubes={cubes} all={devices} shown={shown} cube={f.cube} />)}
       {loaded && !visible.length && <p class="muted">{t(f.differing && devices.length ? "programmes.noDifference" : "programmes.empty")}</p>}
       <Tray narrow={narrow.value} hides={hides} back={() => heading()?.focus()} />
     </>

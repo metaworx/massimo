@@ -64,8 +64,8 @@ export function chooseCube(serial: string): void {
   if (serial !== shownCube()) selectCube(serial);
 }
 
-/** addressOf is a page's address. */
-function addressOf(view: string, f: Signal<Filter>): string {
+/** addressOf is a page's address: of the Cube a page that follows one shows, else of the filter's. */
+export function addressOf(view: string, f: Signal<Filter>): string {
   const cube = oneCube.peek() ? shownCube() : f.peek().cube;
   return "#" + view + (cube ? "?cube=" + encodeURIComponent(cube) : "");
 }

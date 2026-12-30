@@ -29,7 +29,7 @@
  */
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ruleOf, type Rule } from "../shared/configrules";
+import { rule } from "../shared/configrules";
 import type { RunChange } from "../shared/runcost";
 import { useLock } from "../shared/runlock";
 import { isLive, review, runOf, show } from "../shared/runs";
@@ -100,12 +100,6 @@ function RoomTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
     </form>
   );
 }
-
-/** rule is the range and step of one of the tabs' number fields. */
-const rule = (f: string) => {
-  const { min, max, step } = ruleOf(f) as Rule;
-  return { min, max, step };
-};
 
 /** The Temperatures tab's fields, in their order. */
 function tempRows(): NumberRow[] {

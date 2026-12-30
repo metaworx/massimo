@@ -20,7 +20,7 @@
  */
 
 import type { Device } from "../api";
-import { ruleOf, type Rule } from "../shared/configrules";
+import { rule } from "../shared/configrules";
 import { useLock } from "../shared/runlock";
 import { Notice } from "../shared/badge";
 import { Caption } from "../shared/caption";
@@ -56,12 +56,6 @@ import { useLook } from "../shared/look";
 import { confirmFieldsText, confirmItem } from "../model/room";
 
 const trim = (v: string) => v.trim();
-
-/** rule is the range and step of one of the tabs' number fields; also, which the fields do not know, left out. */
-const rule = (f: string) => {
-  const { min, max, step } = ruleOf(f) as Rule;
-  return { min, max, step };
-};
 
 /** A number field of the room's configuration: its field, label and help key, its range and step, and its unit (°C where none is given). */
 export type NumberRow = { f: ConfigField; label: string; help: string; min: number; max: number; step: number; unit?: string };

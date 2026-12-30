@@ -22,7 +22,7 @@ import { replan, useSharedPlan } from "../shared/runcost";
 import { dismiss, dismissed } from "./dismissed";
 import { AbortButton, headText } from "./progress";
 import { leftDevices, leftWords } from "./review";
-import { type Choice, choices, chosenOf, discard, gone, requestOf, reset, unsent } from "../shared/runselection";
+import { barred, type Choice, choices, chosenOf, discard, gone, requestOf, reset, unsent } from "../shared/runselection";
 import { isLive, review, runOf, runs, show } from "../shared/runs";
 
 /** lost gives the focus back where an action left it on the page's body. */
@@ -101,7 +101,8 @@ function Draft({ hides, back }: { hides: (c: Choice) => boolean; back: () => voi
   if (!all.length) return null;
   const serials = [...new Set(all.map((c) => c.serial))];
   const stale = serials.flatMap(gone);
-  const waiting = all.filter((c) => !stale.includes(c));
+  const noRight = all.filter((c) => barred(c) && !stale.includes(c));
+  const waiting = all.filter((c) => !stale.includes(c) && !barred(c));
   const devices = new Set(waiting.map((c) => c.serial + " " + c.rf)).size;
   const rooms = new Set(waiting.map((c) => c.serial + " " + c.room)).size;
   const hidden = new Set(waiting.filter(hides).map((c) => c.serial + " " + c.rf)).size;
@@ -119,6 +120,15 @@ function Draft({ hides, back }: { hides: (c: Choice) => boolean; back: () => voi
           }}>{t("house.removeChoice")}</button>
         </div>
       ))}
+      {!!noRight.length && (
+        <div class="house-left">
+          <span class="small" role="alert">{tn("house.lockNotSent", new Set(noRight.map((c) => c.serial + " " + c.rf)).size)}</span>
+          <button type="button" class="house-left-remove" onClick={() => {
+            noRight.forEach(discard);
+            lost(back);
+          }}>{t("house.removeChoice")}</button>
+        </div>
+      )}
       <button type="button" class="house-reset" onClick={() => {
         reset();
         lost(back);

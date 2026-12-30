@@ -20,10 +20,19 @@ A WT lacks some settings: the card says how many are left out.
 A card's head has a badge for each value in use,
 with the number of devices that will have it once sent,
 and the change where that differs.
+It carries a warning mark where a device's value is **on its way**,
+**not confirmed**, **out of date** or **not read again since the send**;
+its menu says how many.
 One card is open at a time.
 It lists each Cube, its rooms and, under a room, its thermostats,
 each with its value once sent, or **mixed**.
-A room is unfolded where its thermostats' values differ.
+A room is unfolded where its thermostats' values differ,
+now or once sent, where one of them is unknown,
+and where one is chosen;
+what you fold or unfold yourself stays so.
+The thermostat that **differs** is told by the values once sent:
+the one without the room's most common value,
+and each of them where no value is the most common.
 A value is marked in words where it is **out of date**, **not reported**,
 **on its way**, **not confirmed** or **unknown**.
 
@@ -41,7 +50,7 @@ and starts the run.
 
 A value's badge in a card's head offers:
 
-- **Filter** marks who has the value, in full or in part,
+- **Filter** marks who will have the value once sent, in full or in part,
   and greys the others; **Show all** takes it away.
 - **Set all … rooms to …** chooses it for every room shown.
 
@@ -64,6 +73,9 @@ Cubes being sent to are left alone:
 **Set all** and **Set others like this** take the other Cubes
 and name those left out.
 Where only such a Cube would change, the choice says why it cannot.
+A Cube shown whose values are not read yet is named as left out too.
+A key lock chosen is not sent once the capability `lock` is gone;
+the foot says so and offers to remove the choice.
 
 With the keyboard, a badge opens with Enter or the down arrow;
 the arrow keys, Home and End move in its menu, Escape closes it.

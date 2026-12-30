@@ -9,12 +9,14 @@
  * whose items keep it open until they close it (a refusal is said in it),
  * and whose keys are the arrows, Home and End; Escape is popup.ts'. A choice
  * gives the focus back to the button that opened it, or, where that is gone,
- * to the card's button. An item that would change a Cube being sent to says
- * why (shared/runlock.tsx).
+ * to the card's button, as does a badge or an entry that goes while its menu
+ * is open. An item that would change a Cube being sent to says why
+ * (shared/runlock.tsx).
  */
 
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "../shared/icon";
 import { Dropdown } from "../shared/menu";
 import { type Lock, useLock } from "../shared/runlock";
 import { useLook } from "../shared/look";
@@ -23,8 +25,8 @@ import { useLook } from "../shared/look";
 export interface Opened {
   /** Closed, the focus back where it was opened. */
   done: () => void;
-  /** Closed, and why the Cube's settings cannot be changed said at its button. */
-  held: () => void;
+  /** Closed, and why the settings of the Cube that holds the item cannot be changed said at its button. */
+  held: (serial: string) => void;
 }
 
 /** refocus puts the focus on the button of key, else on the card's fold, else on the page's heading. */
@@ -39,14 +41,12 @@ const ITEMS = ".menu-items :is(button, input, select)";
 
 /**
  * MenuBox is the menu of id in the card named, summary its button's content
- * and cls its button's classes; lockSerial is a Cube being sent to among
- * those its items would change, "" for none.
+ * beside its caret and cls its button's classes.
  */
-export function MenuBox({ id, card, cls, lockSerial, summary, children }: {
+export function MenuBox({ id, card, cls, summary, children }: {
   id: string;
   card: string;
   cls: string;
-  lockSerial: string;
   summary: ComponentChildren;
   children: (menu: Opened) => ComponentChildren;
 }) {
@@ -54,7 +54,11 @@ export function MenuBox({ id, card, cls, lockSerial, summary, children }: {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   const want = useRef<"first" | "last" | null>(null);
-  const lock: Lock = useLock(lockSerial);
+  const [heldBy, setHeldBy] = useState("");
+  const lock: Lock = useLock(heldBy);
+  const opening = useRef(false);
+  opening.current = open;
+  const said = useRef(false);
   const items = () => [...(box.current?.querySelectorAll<HTMLElement>(ITEMS) || [])];
   const button = () => box.current?.querySelector<HTMLElement>("summary") as HTMLElement;
   const close = () => {
@@ -66,6 +70,15 @@ export function MenuBox({ id, card, cls, lockSerial, summary, children }: {
     const all = items();
     all[want.current === "first" ? 0 : all.length - 1]?.focus();
     want.current = null;
+  });
+  // gone with its menu open, or the lock's box gone with the focus in it: the focus is not left on the body
+  // biome-ignore lint/correctness/useExhaustiveDependencies: at the unmount alone
+  useLayoutEffect(() => () => {
+    if (opening.current) refocus(id, card);
+  }, []);
+  useLayoutEffect(() => {
+    if (said.current && !lock.hint && (!document.activeElement || document.activeElement === document.body)) refocus(id, card);
+    said.current = !!lock.hint;
   });
   const keys = (ev: KeyboardEvent) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(ev.key) || ev.altKey || ev.ctrlKey || ev.metaKey) return;
@@ -92,14 +105,16 @@ export function MenuBox({ id, card, cls, lockSerial, summary, children }: {
       close();
       refocus(id, card);
     },
-    held() {
+    held(serial) {
+      setHeldBy(serial);
       close();
+      button().focus(); // the box takes the focus from the badge's button, not from an item no longer shown
       lock.press(button());
     },
   };
   return (
     <span ref={box} class="sd-menu-box" data-key={id} onKeyDown={keys}>
-      <Dropdown cls="sd-menu" summaryCls={cls} summary={summary} onOpen={() => setOpen(true)} onClose={() => setOpen(false)}>
+      <Dropdown cls="sd-menu" summaryCls={cls} summary={<><span class="sd-text">{summary}</span><Icon symbol="icon-chevron-down" cls="ni caret" /></>} onOpen={() => setOpen(true)} onClose={() => setOpen(false)}>
         {open && children(opened)}
       </Dropdown>
       {lock.hint}
