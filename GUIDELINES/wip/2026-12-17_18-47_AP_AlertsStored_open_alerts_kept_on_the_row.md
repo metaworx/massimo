@@ -1,4 +1,4 @@
-# AP AlertsStored v1.22: Open alerts kept on the row
+# AP AlertsStored v1.23: Open alerts kept on the row
 
 ## TL;DR
 
@@ -50,7 +50,8 @@ and the list reads only the open rows.
 - `massimo maintenance off` settles the maintenance warning too
   (`server.SettleAlertsIn`)
 - the Pi 1 pass mark (30 s) is not clearly met (28.7 to 34.1 s emulated,
-  host load 55 to 62); Block 1 went in so on the owner's word (2026-12-28)
+  host load 55 to 62); Block 1 went in so on the owner's word (2026-12-28);
+  no more is measured, no Pi 1 being available (the owner, 2026-12-30)
 
 ### Blocks
 
@@ -995,11 +996,12 @@ The design, which Block 1 builds:
     whose `DROP COLUMN` rewrites the table.
     The pass mark: the migration takes well under the update helper's 2 minutes
     (a quarter of it at most, 30 s).
-    **Open:** on the Pi 1 class 0301's statements took 35 to 45 s,
-    measured while the host's load was about 60, so the mark is not met
-    and the figure is not a fair one.
-    They are measured again, on a quiet host, before Block 1's pull request;
-    if they still pass 30 s, the pull request waits and the plan is revised.
+    On the Pi 1 class 0301's statements took 35 to 45 s,
+    measured while the host's load was about 60, so the mark was not met
+    and the figure was not a fair one.
+    Measured again on 2026-12-26 they took 28.7 to 34.1 s, on a busy host too,
+    and the owner dropped any further measurement on 2026-12-30
+    ("Open points", "The Pi 1 pass mark").
     The backfill's and the down part's times go into `docs/store.md`.
 - **The watermark and the migration.**
   The up migration and the down part both delete `log.settled`.
@@ -1615,15 +1617,18 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
   A room's command passes over them in the index.
   Since D16-B a client can cause them only while the Cube is away,
   for 20 devices a loss at most (D16-D).
-- **The Pi 1 pass mark** of the migration's statements (Analysis,
+- **The Pi 1 pass mark is closed, dropped by the owner** (2026-12-30:
+  "no pi1 available. drop that measurement.").
+  It is the mark of the migration's statements (Analysis,
   "Measured in Block 1"), 30 s.
   Measured again on 2026-12-26 on 0302, 1,000,000 rows, `qemu-arm` arm1176,
   nine runs: 28.7, 29.3, 29.6, 29.9, 30.0, 30.0, 30.8, 30.9 and 34.1 s,
   at a load of 55 to 62 on 16 cores; natively 1.8 to 2.1 s of processor time.
   The host was not quiet.
-  By "Measured in Block 1", Block 1's pull request waits where they pass 30 s:
-  three did, so it waits for a quiet host's figure or the owner's word.
-  The owner gave the word on 2026-12-28: the pull request is opened.
+  Three passed 30 s, so the mark is not clearly met;
+  Block 1's pull request was opened on the owner's word of 2026-12-28.
+  The figures stand as they are, emulated;
+  the statements were never timed on a real Pi 1, and will not be for this plan.
 - D7-A's two details that the owner was not asked (`/me` without its alerts,
   a settle's 503) are the plan's own.
 - `docs/roadmap.md`, item 26 (v0.21), does not name this plan;
@@ -1633,7 +1638,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.22`
+The plan: `chore(aps): +AlertsStored v1.23`
 
 Block 1:
 
@@ -1791,3 +1796,6 @@ fix(proxy): A client's command to radio address 000000 is refused before a comma
 - v1.22 (2026-12-30): D16-D not taken and D17-A taken (the owner, 2026-12-30):
   what a client can still leave while the Cube is away,
   and the refusals' open alerts, stay as they are. No code changes.
+- v1.23 (2026-12-30): the Pi 1 measurement is dropped (the owner, 2026-12-30:
+  "no pi1 available. drop that measurement."), and its open point closed;
+  the emulated figures stand.
