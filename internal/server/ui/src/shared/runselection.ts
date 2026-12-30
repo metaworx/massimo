@@ -141,7 +141,7 @@ export function unsent(): Choice[] {
 export const RADIATOR_ONLY = new Set(["window_open_minutes", "decalc_day", "decalc_hour", "max_valve_pct", "valve_offset_pct"]);
 
 /** takes says whether a thermostat of the type holds the setting. */
-function takes(type: string, field: string): boolean {
+export function takes(type: string, field: string): boolean {
   if (field === "display_actual") return type === "wall_thermostat";
   return type !== "wall_thermostat" || !RADIATOR_ONLY.has(field);
 }

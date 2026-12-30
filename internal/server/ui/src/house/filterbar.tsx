@@ -11,6 +11,7 @@
  */
 
 import { oneCube } from "../shared/runs";
+import { shownCube } from "./view";
 
 /** What a page shows: one Cube by its serial number, "" for all, and whether only the differences. */
 export interface Filter {
@@ -20,7 +21,7 @@ export interface Filter {
 
 /** cubesShown are the serial numbers of the Cubes a page shows. */
 export function cubesShown(filter: Filter): string[] {
-  if (oneCube.value) return state.serial ? [state.serial] : [];
+  if (oneCube.value) return shownCube() ? [shownCube()] : [];
   const all = state.cubes.map((c) => c.serial).filter(Boolean);
   return filter.cube && all.includes(filter.cube) ? [filter.cube] : all;
 }

@@ -20,6 +20,7 @@
  */
 
 import type { Device } from "../api";
+import { ruleOf, type Rule } from "../shared/configrules";
 import { useLock } from "../shared/runlock";
 import { Notice } from "../shared/badge";
 import { Caption } from "../shared/caption";
@@ -55,6 +56,12 @@ import { useLook } from "../shared/look";
 import { confirmFieldsText, confirmItem } from "../model/room";
 
 const trim = (v: string) => v.trim();
+
+/** rule is the range and step of one of the tabs' number fields; also, which the fields do not know, left out. */
+const rule = (f: string) => {
+  const { min, max, step } = ruleOf(f) as Rule;
+  return { min, max, step };
+};
 
 /** A number field of the room's configuration: its field, label and help key, its range and step, and its unit (°C where none is given). */
 export type NumberRow = { f: ConfigField; label: string; help: string; min: number; max: number; step: number; unit?: string };
@@ -111,20 +118,20 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
     <form {...form.props} class="cfg-form" onSubmit={submit}>
       <Caption title={t("cfg.radiators")} />
       <NumberRows room={room} drafts={drafts} rows={[
-        { f: "boost_minutes", label: "cfg.boostMinutes", help: "boostMinutes", min: 0, max: 60, step: 5, unit: "unit.minutes" },
-        { f: "boost_valve_pct", label: "cfg.boostValve", help: "boostValve", min: 0, max: 100, step: 5, unit: "%" },
+        { f: "boost_minutes", label: "cfg.boostMinutes", help: "boostMinutes", ...rule("boost_minutes"), unit: "unit.minutes" },
+        { f: "boost_valve_pct", label: "cfg.boostValve", help: "boostValve", ...rule("boost_valve_pct"), unit: "%" },
       ]} />
       <Field label={t("cfg.decalc")} id={id("decalc_day")} help="decalc" draft={day}>
         <span class="inline field-control">
           <Select row={false} id={id("decalc_day")} name="decalc_day" draft={day} options={MassimoWeekProgram.DAYS.map((d) => [d, t("day." + d)])} />
-          <NumberField row={false} name="decalc_hour" aria={t("cfg.decalcHour")} min={0} max={23} step={1} draft={hour} />
+          <NumberField row={false} name="decalc_hour" aria={t("cfg.decalcHour")} {...rule("decalc_hour")} draft={hour} />
           <span class="muted">:00</span>
         </span>
       </Field>
       <Meanwhile draft={hour} />
       <NumberRows room={room} drafts={drafts} rows={[
-        { f: "max_valve_pct", label: "cfg.maxValve", help: "maxValve", min: 0, max: 100, step: 1, unit: "%" },
-        { f: "valve_offset_pct", label: "cfg.valveOffset", help: "valveOffset", min: 0, max: 100, step: 1, unit: "%" },
+        { f: "max_valve_pct", label: "cfg.maxValve", help: "maxValve", ...rule("max_valve_pct"), unit: "%" },
+        { f: "valve_offset_pct", label: "cfg.valveOffset", help: "valveOffset", ...rule("valve_offset_pct"), unit: "%" },
       ]} />
       <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || unset} locked={lock.locked ? lock.press : undefined} />
       {lock.hint}
@@ -217,7 +224,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
       )}
       <TextField label={t("cfg.name")} id={id("name")} name="name" help="deviceName" cls="needs-rename" maxLength={NAME_BYTES} draft={name} />
       {thermostat && (
-        <NumberField label={t("cfg.tempOffset")} id={id("temp_offset")} name="temp_offset" help="tempOffset" min={-3.5} max={3.5} step={0.5} unit="°C" draft={offset} />
+        <NumberField label={t("cfg.tempOffset")} id={id("temp_offset")} name="temp_offset" help="tempOffset" {...rule("temp_offset")} unit="°C" draft={offset} />
       )}
       {thermostat && wall && <Switch name="display_actual" label={t("cfg.displayActual")} help="displayActual" draft={display} />}
       <RoomChoice label={t("cfg.room")} id={id("room")} name="room_id" help="deviceRoom" cls="needs-structure" draft={inRoom} newName={newRoom}
