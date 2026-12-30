@@ -83,6 +83,9 @@ func TestAuditPagesUseTheirIndexes(t *testing.T) {
 		{"before a time", auditBefore, []any{at, at, 10}, []string{"USING INDEX audit_time"}, false},
 		{"a user", auditByUser, []any{int64(1), int64(1), "", "", 10}, []string{"audit_user", "audit_real_user"}, true},
 		{"a user, before a time", auditByUser, []any{int64(1), int64(1), at, at, 10}, []string{"audit_user", "audit_real_user"}, true},
+		// A caller through an integration's, with the term of the units.
+		{"units judged", auditBefore + " AND " + auditUnitTerm, []any{at, at, "[]", 10}, []string{"USING INDEX audit_time"}, false},
+		{"units judged, a user", auditByUser + " AND " + auditUnitTerm, []any{int64(1), int64(1), at, at, "[]", 10}, []string{"audit_user", "audit_real_user"}, true},
 	} {
 		plan := queryPlan(t, s, auditQuery(sh.where, auditPage), sh.args...)
 		for _, ix := range sh.want {
