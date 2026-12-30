@@ -1,4 +1,4 @@
-# AP AlertsStored v1.21: Open alerts kept on the row
+# AP AlertsStored v1.22: Open alerts kept on the row
 
 ## TL;DR
 
@@ -43,10 +43,10 @@ and the list reads only the open rows.
   before, 5 760 open rows a day with devices of the client's choosing;
   the refusals' own lines still add up, as the proxy's other refusals do:
   2 304 open rows a day from one address, about 6 000 a day for a Cube at most
-- open, D17: whether a newer refusal settles the older ones;
-  recommended, to leave it, as for `proxy_discarded`
-- open, D16-D: failed commands for made-up devices while the Cube is away;
-  20 devices a loss at most; recommended, not to build it
+- D17-A (the owner, 2026-12-30): left so, as for `proxy_discarded`
+- D16-D not built (the owner, 2026-12-30):
+  failed commands for made-up devices while the Cube is away,
+  20 devices a loss at most, stay as they are
 - `massimo maintenance off` settles the maintenance warning too
   (`server.SettleAlertsIn`)
 - the Pi 1 pass mark (30 s) is not clearly met (28.7 to 34.1 s emulated,
@@ -495,7 +495,7 @@ The owner, 2026-12-25: D7-A and D8-A.
     so that it and the Cube client cannot differ.
   - C, not taken.
     It stays as built, and the documents say so.
-  - D (open; asked at v1.20).
+  - D, not taken (the owner, 2026-12-30: "Don't build D16-D"; asked at v1.20).
     Beside B: a proxy client's failed command for a device that the Cube
     does not know is logged and counted as one of no device.
     What it would still change was tried in Block 4 with the fake Cube away:
@@ -514,9 +514,9 @@ The owner, 2026-12-25: D7-A and D8-A.
     For D: no line then names a device that nobody has.
     Against it: a device just paired, which the server does not list yet,
     would lose its name in the log, for a case that an outage alone opens.
-    Recommended: not to build it, since B took what was free at any time.
+    B took what was free at any time; what is left stays as it is.
 
-### Refusals that stay open, asked at v1.21
+### Refusals that stay open, taken at v1.22
 
 - **D17.
   What bounds the open lines of the refused commands over the time the log is kept?**
@@ -532,14 +532,14 @@ The owner, 2026-12-25: D7-A and D8-A.
   every 5 minutes.
   No acknowledged command reads them, since they are of another kind;
   they are open alerts of the list and of its count.
-  - **A (recommended).**
+  - **A (taken; the owner, 2026-12-30).**
     It stays so, and this plan records it.
     Why: `proxy_discarded` has the same limit,
     and the owner left the proxy's refusals to their age (D9-A)
     and their floods to AP ProxyLimits (D10-D);
     one kind of refusal bounded otherwise than the others would need a reason
     that the others do not have.
-  - B.
+  - B, not taken.
     Each new `proxy_command_refused` line settles the older ones of its kind,
     as D15-B has it for the counted commands,
     so that the newest and its count are the alert.
@@ -548,7 +548,7 @@ The owner, 2026-12-25: D7-A and D8-A.
     so that the alert list names the last client alone;
     the older lines stay in the log.
 
-  Open; Block 4 is built as A has it.
+  Block 4 is built as A has it.
 
 ### Asked at v1.0
 
@@ -1593,8 +1593,8 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ### Open points
 
-- **D16-D is open** (Discussion, "Failures for devices of a client's choosing").
-- **D17 is open** (Discussion, "Refusals that stay open"):
+- No decision is open.
+- **The refusals' lines add up, and are left so** (D17-A):
   `proxy_command_refused` leaves open alerts
   until a person or `log.keep_days` settles them,
   2 304 a day from one address that sends all four letters,
@@ -1633,7 +1633,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.21`
+The plan: `chore(aps): +AlertsStored v1.22`
 
 Block 1:
 
@@ -1788,3 +1788,6 @@ fix(proxy): A client's command to radio address 000000 is refused before a comma
 - v1.21 (2026-12-30): after the reviews of D16-B, which found no fault in the code.
   D17 asked: the refusals' own lines stay open and add up over the days,
   which the TL;DR did not say; A recommended, to leave it.
+- v1.22 (2026-12-30): D16-D not taken and D17-A taken (the owner, 2026-12-30):
+  what a client can still leave while the Cube is away,
+  and the refusals' open alerts, stay as they are. No code changes.
