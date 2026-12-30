@@ -223,6 +223,11 @@ func TestUnitLinesLeavePagesFull(t *testing.T) {
 
 // Live and in a replay, on a Cube's stream and on the merged one, a unit's
 // lines go to who sees the unit at the time they are written.
+//
+// One caller's streams at a time, in a subtest that closes them: every
+// stream judges each unit's line through the store's one connection, and
+// with every caller's streams open at once a line waited its turn behind
+// all of them, past a wait's time under the race detector.
 func TestUnitLinesOnTheStreams(t *testing.T) {
 	t.Parallel()
 	w := startUnitLogWorld(t)
@@ -234,32 +239,18 @@ func TestUnitLinesOnTheStreams(t *testing.T) {
 		defer rt.subsMu.Unlock()
 		return rt.streamID(rt.seq)
 	}
-	before := newest()
+	barrier := func() { r.s.logServer(systemEvent("backups_pruned", 0, map[string]any{"removed": 1})) }
+	passed := func(e testkit.Event) bool { return e.Kind == "backups_pruned" }
+	of := func(kind string) func(testkit.Event) bool {
+		return func(e testkit.Event) bool { return e.Kind == kind }
+	}
 	type open struct {
 		rd   unitReader
 		name string
 		w    eventStream
 		from testkit.Cursor
 	}
-	var streams []open
-	for _, rd := range w.readers {
-		if rd.noStream {
-			continue
-		}
-		for name, path := range map[string]string{"the Cube's": "/api/v1/cubes/" + cube + "/events", "the merged": "/api/v1/events"} {
-			s := openEventStream(t, r.ts, path, rd.key, rd.headers)
-			streams = append(streams, open{rd: rd, name: name, w: s})
-		}
-	}
-	barrier := func() {
-		t.Helper()
-		r.s.logServer(systemEvent("backups_pruned", 0, map[string]any{"removed": 1}))
-	}
-	passed := func(e testkit.Event) bool { return e.Kind == "backups_pruned" }
-	of := func(kind string) func(testkit.Event) bool {
-		return func(e testkit.Event) bool { return e.Kind == kind }
-	}
-	check := func(what string, s open, kind string, sees bool) {
+	check := func(t *testing.T, what string, s open, kind string, sees bool) {
 		t.Helper()
 		if sees {
 			s.w.Await(t, s.from, what+": "+kind+" on "+s.name+" stream of "+s.rd.who, of(kind))
@@ -268,30 +259,37 @@ func TestUnitLinesOnTheStreams(t *testing.T) {
 		s.w.Await(t, s.from, what+": the line after on "+s.name+" stream of "+s.rd.who, passed)
 		s.w.HasNot(t, s.from, "a "+kind+" on "+s.name+" stream of "+s.rd.who, of(kind))
 	}
-
 	unknown := w.command("field:mode")
 	unknown.Unit.ID = 0
-	r.s.logUnitCommand(w.command("field:mode"), unitResultOK, "")
-	r.s.logUnitCommand(unknown, unitResultCancelled, "restart")
-	barrier()
-	for _, s := range streams {
-		check("live", s, "unit_acknowledged", s.rd.unit)
-		check("live", s, "unit_cancelled", s.rd.unknown)
-	}
 
-	// A replay, of each from the id before the lines.
 	for _, rd := range w.readers {
 		if rd.noStream {
 			continue
 		}
-		for name, path := range map[string]string{
-			"the Cube's": "/api/v1/cubes/" + cube + "/events?last_event_id=" + before,
-			"the merged": "/api/v1/events?last_event_id=" + cube + ":" + before,
-		} {
-			s := open{rd: rd, name: name, w: openEventStream(t, r.ts, path, rd.key, rd.headers)}
-			check("replayed", s, "unit_acknowledged", rd.unit)
-			check("replayed", s, "unit_cancelled", rd.unknown)
-		}
+		t.Run(rd.who, func(t *testing.T) {
+			before := newest()
+			var live []open
+			for name, path := range map[string]string{"the Cube's": "/api/v1/cubes/" + cube + "/events", "the merged": "/api/v1/events"} {
+				live = append(live, open{rd: rd, name: name, w: openEventStream(t, r.ts, path, rd.key, rd.headers)})
+			}
+			r.s.logUnitCommand(w.command("field:mode"), unitResultOK, "")
+			r.s.logUnitCommand(unknown, unitResultCancelled, "restart")
+			barrier()
+			for _, s := range live {
+				check(t, "live", s, "unit_acknowledged", rd.unit)
+				check(t, "live", s, "unit_cancelled", rd.unknown)
+			}
+
+			// A replay, from the id before the lines.
+			for name, path := range map[string]string{
+				"the Cube's": "/api/v1/cubes/" + cube + "/events?last_event_id=" + before,
+				"the merged": "/api/v1/events?last_event_id=" + cube + ":" + before,
+			} {
+				s := open{rd: rd, name: name, w: openEventStream(t, r.ts, path, rd.key, rd.headers)}
+				check(t, "replayed", s, "unit_acknowledged", rd.unit)
+				check(t, "replayed", s, "unit_cancelled", rd.unknown)
+			}
+		})
 	}
 
 	// A unit just hidden: the flag off, the other integration gets no more
@@ -307,14 +305,14 @@ func TestUnitLinesOnTheStreams(t *testing.T) {
 	live := open{rd: other, name: "the Cube's", w: openCubeStream(t, r.ts, cube, "", other.key, nil)}
 	since := newest()
 	r.s.logUnitCommand(w.command("field:mode"), unitResultOK, "")
-	check("with the flag", live, "unit_acknowledged", true)
+	check(t, "with the flag", live, "unit_acknowledged", true)
 	flag("false")
 	live.from = live.w.Mark()
 	r.s.logUnitCommand(w.command("field:mode"), unitResultOK, "")
 	barrier()
-	check("hidden again", live, "unit_acknowledged", false)
+	check(t, "hidden again", live, "unit_acknowledged", false)
 	replay := open{rd: other, name: "the Cube's", w: openCubeStream(t, r.ts, cube, "?last_event_id="+since, other.key, nil)}
-	check("replayed once hidden", replay, "unit_acknowledged", false)
+	check(t, "replayed once hidden", replay, "unit_acknowledged", false)
 }
 
 // An apartment's stream gets no unit's line, whatever its subscriber holds.
