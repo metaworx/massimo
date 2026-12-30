@@ -412,9 +412,16 @@ button.copy-icon .ni { width: 16px; height: 16px; }
 .page-bar > .cube-pick { margin-left: auto; }
 .page-bar > .cube-pick ~ .sec-menu { margin-left: 0; }
 @media (max-width: 899px) {
-  .menu.cube-pick > summary { width: 40px; padding: 0; justify-content: center; }
-  .cube-pick > summary > :not(.picker-icon) { display: none; }
-  .page-bar:has(> .cube-pick) > .page-switch { max-width: calc(100% - 96px); }
+  .menu.cube-pick > summary { width: 52px; padding: 0; gap: 2px; justify-content: center; }
+  /* the caret stays: the page shown has the same cube as its icon */
+  .cube-pick > summary > :not(.picker-icon):not(.caret) { display: none; }
+  .page-bar:has(> .cube-pick) > .page-switch { max-width: calc(100% - 108px); }
+}
+@media (max-width: 599px) {
+  /* a phone's row holds the choice too: the page shown is its icon alone,
+     filled, its name kept for a screen reader, rather than cut off */
+  .page-bar:has(> .cube-pick) .page-link.current { flex: none; width: 40px; padding: 0; justify-content: center; }
+  .page-bar:has(> .cube-pick) .page-link.current > .page-link-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 /* a Cube's network sign (header.js cubeSignEl): its link's state, the colour
    of its tone */

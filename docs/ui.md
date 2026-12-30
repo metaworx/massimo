@@ -3869,7 +3869,8 @@ a move to another page inside the app (`pagehide` first) keeps it.
 as System settings → Cubes draws it, for a role with `cubes` or with `pair`
 (the pairing alone for `pair`): of the Cube seen last,
 and with several Cubes the page's title row has a choice of the Cube,
-closed the Cube's icon and name (the icon alone on a narrow screen),
+closed the Cube's icon and name (icon and caret alone on a narrow screen,
+and on a phone the page shown in that row is its icon alone too),
 open every Cube in the order of the cards with its sign and serial.
 A card's ⋯ → **Cube settings** opens the page for that card's Cube.
 The page's row, **Cube settings** filled among the settings pages,
