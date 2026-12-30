@@ -6642,7 +6642,11 @@ the same source key of another integration is another unit.
 - `PATCH /api/v1/units/{source_key}/state` takes
   `{"values": {"mode": "Standby"}, "available": true}`,
   the changed values only, either member left out where unchanged.
-  A value of no field, or one its field's type or options do not allow,
+  A `null` for a field takes its value back:
+  the unit then holds none, as a new unit holds none,
+  and a `null` for a value it does not hold changes nothing.
+  A value of no field, a `null` for one too,
+  or one its field's type or options do not allow,
   refuses the whole patch.
   It writes no audit row and no command,
   and a line of the log only where the operating mode changed.
@@ -6873,7 +6877,7 @@ and their streams) as lines of the server's own:
 | `unit_unanswered` | warn | a command got no confirmation in time (`result` `timeout`) or did not reach the source (`lost`); the only alert of a unit. It is at info, and no alert, where a command made later for the same field or action was confirmed before this one's time was up |
 | `unit_late` | info | a success confirmed after that |
 | `unit_cancelled` | info | the server ended a command: `reason` is `unit_deleted`, `integration_disabled` or `restart` |
-| `unit_mode` | info | the value of the field with the role `mode` changed |
+| `unit_mode` | info | the value of the field with the role `mode` changed; a value taken back has no `to` |
 | `unit_label`, `unit_label_remove` | info | an owner's label was set or removed |
 | `unit_describe` | info | the source put a new or changed description |
 | `unit_delete` | info | the source removed the unit |
@@ -7006,6 +7010,10 @@ data: {"id":"<uuid>"}
 | `unit_state` | the unit, likewise | its values or availability changed |
 | `unit_gone` | `{"id"}` | the source deleted it, or the caller sees it no more: the client takes it away |
 | `unit_command` | a command ("A command at the unit's source") | to the unit's source alone, without an `id` |
+
+`values` is always the whole of what the unit holds:
+a client replaces the unit it shows,
+and a field whose value the source took back is not in it.
 
 A unit that becomes unavailable
 (its integration was disabled or revoked, or its source says so)

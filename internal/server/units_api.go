@@ -430,7 +430,8 @@ func (s *Server) putUnit(w http.ResponseWriter, r *http.Request) error {
 }
 
 // patchUnitState handles PATCH /api/v1/units/{source key}/state:
-// {"values": {...}, "available": bool}, the changed values alone. It writes
+// {"values": {...}, "available": bool}, the changed values alone, a null
+// for a value the source takes back. It writes
 // no audit row and no command row; a change of the unit's operating mode is
 // a line of its log (logUnitMode).
 func (s *Server) patchUnitState(w http.ResponseWriter, r *http.Request) error {

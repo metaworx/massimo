@@ -390,7 +390,9 @@ func (s *Server) logUnitMode(u store.Unit, mode store.ModeChange, userID int64) 
 	if mode.From != nil {
 		sum["from"] = mode.From
 	}
-	sum["to"] = mode.To
+	if mode.To != nil { // nil where the source took the value back
+		sum["to"] = mode.To
+	}
 	nameUnitValues(nil, u, sum)
 	s.boundUnitLine(unitLineKey{u.IntegrationID, u.SourceKey}, slotMode, func(leftOut int) {
 		s.logUnitLine(leftOutLine(newUnitLine("unit_mode", u.ID, "system", userID, userID, sum), leftOut))

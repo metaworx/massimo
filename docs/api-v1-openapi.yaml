@@ -1555,8 +1555,9 @@ paths:
       x-capability: any
       description: |
         The source integration's own key alone, as for the description.
-        The changed values only; a value its field does not allow, or of no
-        field, refuses the whole patch. It writes no audit row and no
+        The changed values only; null takes a field's value back, so that the
+        unit holds none; a value its field does not allow, or of no field (a
+        null too), refuses the whole patch. It writes no audit row and no
         command row, and a line of the unit's log only where the operating
         mode changed.
       parameters: [{$ref: "#/components/parameters/unitSourceKey"}]
@@ -1569,7 +1570,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                values: {type: object, additionalProperties: {}, description: "Field key to value"}
+                values: {type: object, additionalProperties: {}, description: "Field key to value, null to take the value back"}
                 available: {type: boolean}
       responses:
         "200":
