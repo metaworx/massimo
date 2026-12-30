@@ -9,7 +9,8 @@
  * chosen and not sent yet, with its share of the radio budget, how much of
  * it the page's filter hides, Reset and Review. A chosen device that has
  * left its room is named and can be taken away. A finished result can be
- * put away, in this browser.
+ * put away, in this browser. Where an action takes away the control it was
+ * on, the page is asked for the focus (back).
  */
 
 import { signal } from "@preact/signals";
@@ -19,7 +20,7 @@ import { StateLine } from "../shared/badge";
 import { useRef, useState } from "preact/hooks";
 import { replan, useSharedPlan } from "../shared/runcost";
 import { AbortButton, headText } from "./progress";
-import { leftWords } from "./review";
+import { leftDevices, leftWords } from "./review";
 import { type Choice, choices, chosenOf, discard, gone, requestOf, reset, unsent } from "../shared/runselection";
 import { isLive, review, runOf, runs, show } from "../shared/runs";
 
@@ -33,8 +34,15 @@ function dismiss(id: string): void {
   store(KEY, dismissed.peek().join(" "));
 }
 
+/** lost gives the focus back where an action left it on the page's body. */
+function lost(back: () => void): void {
+  window.setTimeout(() => {
+    if (!document.activeElement || document.activeElement === document.body) back();
+  });
+}
+
 /** RunLine is a Cube's run at the foot. */
-function RunLine({ serial, run }: { serial: string; run: ConfigRun }) {
+function RunLine({ serial, run, back }: { serial: string; run: ConfigRun; back: () => void }) {
   const live = isLive(run);
   const name = cubeName(serial);
   const manage = can("configure") && run.kind !== "restore";
@@ -50,7 +58,10 @@ function RunLine({ serial, run }: { serial: string; run: ConfigRun }) {
         if (!error) open.current?.focus();
       }} />}
       {!live && manage && run.kind === "send" && <button type="button" class="house-tray-undo" onClick={() => show([serial])}>{t("house.tray.undo")}</button>}
-      {!live && run.id && <button type="button" class="house-dismiss" onClick={() => dismiss(run.id || "")}>{t("house.tray.dismiss")}</button>}
+      {!live && run.id && <button type="button" class="house-dismiss" onClick={() => {
+        dismiss(run.id || "");
+        lost(back);
+      }}>{t("house.tray.dismiss")}</button>}
       <StateLine text={refused} ok={false} cls="small" role="alert" />
     </div>
   );
@@ -71,7 +82,7 @@ function Cost({ serial }: { serial: string }) {
 }
 
 /** Draft is what is chosen and not sent yet, hides saying of a choice whether the page's filter hides it. */
-function Draft({ hides }: { hides: (c: Choice) => boolean }) {
+function Draft({ hides, back }: { hides: (c: Choice) => boolean; back: () => void }) {
   const all = unsent();
   if (!all.length) return null;
   const serials = [...new Set(all.map((c) => c.serial))];
@@ -85,16 +96,24 @@ function Draft({ hides }: { hides: (c: Choice) => boolean }) {
       {!!waiting.length && <span role="status">{t("house.tray.selected", { devices: tn("house.devices", devices), rooms: tn("house.inRooms", rooms) })}</span>}
       {serials.map((s) => <Cost key={s} serial={s} />)}
       {!!hidden && <span class="muted small">{tn("house.tray.hidden", hidden)}</span>}
-      {stale.map((c) => (
-        <div key={c.serial + c.rf + c.field} class="house-left">
-          <span class="small">{leftWords(c)}</span>
-          <button type="button" class="house-left-remove" onClick={() => discard(c)}>{t("house.removeChoice")}</button>
+      {leftDevices(stale).map((of) => (
+        <div key={of[0].serial + of[0].rf + of[0].room} class="house-left">
+          <span class="small">{leftWords(of)}</span>
+          <button type="button" class="house-left-remove" onClick={() => {
+            of.forEach(discard);
+            lost(back);
+          }}>{t("house.removeChoice")}</button>
         </div>
       ))}
-      <button type="button" class="house-reset" onClick={reset}>{t("action.reset")}</button>
+      <button type="button" class="house-reset" onClick={() => {
+        reset();
+        lost(back);
+      }}>{t("action.reset")}</button>
       {can("configure") && !!waiting.length && (
         <button type="button" class="house-review-open primary" onClick={() => review({
           fromSelection: true,
+          // the button is gone once what it chose is sent
+          back: () => lost(back),
           items: serials.flatMap((serial) => {
             const request = requestOf(serial);
             return request ? [{ serial, request, chosen: chosenOf(serial) }] : [];
@@ -105,8 +124,8 @@ function Draft({ hides }: { hides: (c: Choice) => boolean }) {
   );
 }
 
-/** Tray is the foot, hides saying of a choice whether the page's filter hides it; nothing where there is nothing to say. */
-export function Tray({ hides }: { hides: (c: Choice) => boolean }) {
+/** Tray is the foot, hides saying of a choice whether the page's filter hides it, back taking a focus left with nothing; nothing where there is nothing to say. */
+export function Tray({ hides, back }: { hides: (c: Choice) => boolean; back: () => void }) {
   const jobs = state.cubes.flatMap((c) => {
     const run = runOf(c.serial);
     // a restore that is over is told where it was started (backups/)
@@ -115,8 +134,8 @@ export function Tray({ hides }: { hides: (c: Choice) => boolean }) {
   if (!jobs.length && !choices.value.length) return null;
   return (
     <section class="house-tray" aria-label={t("house.tray.label")}>
-      {jobs.map((j) => <RunLine key={j.serial} serial={j.serial} run={j.run} />)}
-      <Draft hides={hides} />
+      {jobs.map((j) => <RunLine key={j.serial} serial={j.serial} run={j.run} back={back} />)}
+      <Draft hides={hides} back={back} />
     </section>
   );
 }

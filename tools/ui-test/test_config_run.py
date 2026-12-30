@@ -11,8 +11,8 @@ import time
 import pytest
 
 from conftest import CONTROL, TOKEN, api_call
-from helpers import (budget_of, choose_dots, config_tab, control, first_thermostat_room, in_tile, own_page, plan_of, safe_route,
-                     settled, stream_event, wait_until)
+from helpers import (budget_of, focus_awaited, choose_dots, config_tab, control, first_thermostat_room, in_tile, own_page, plan_of, safe_route,
+                     run_over, settled, stream_event, wait_until)
 
 SERIAL = "KEQ0000100"
 CUBE = f"api/v1/cubes/{SERIAL}"
@@ -24,14 +24,6 @@ pytestmark = pytest.mark.skipif(not (CONTROL and TOKEN), reason="no control of t
 
 def run_of_server():
     return api_call("GET", CUBE + "/config/run")
-
-
-def over(page):
-    """No run goes: one left by a failed test is aborted."""
-    if run_of_server().get("state") in ("running", "waiting"):
-        api_call("DELETE", CUBE + "/config/run")
-    held, last = settled(page, run_of_server, lambda r: r.get("state") not in ("running", "waiting"), 60)
-    assert held, f"the run over: {last}"
 
 
 def rooms_of_server():
@@ -77,7 +69,7 @@ def reaches(page, state, seconds=90, kind="send"):
 
 
 def test_copy_review_send_and_undo(page, case):
-    over(page)
+    run_over(page, SERIAL)
     source, one, two = rooms_of_server()[:3]
     before = api_call("GET", f"{CUBE}/rooms/{one['id']}/config")["eco_temp"]
     value = differing_eco(source)
@@ -101,11 +93,11 @@ def test_copy_review_send_and_undo(page, case):
     assert dialog.locator(".house-undo").count() == 0, "an undo is not undone"
     dialog.locator(".house-close").click()
     assert page.locator(DIALOG).count() == 0, "closed"
-    assert focused(page, ".copy-result"), "the focus is on what opens the run again"
+    assert focus_awaited(page, ".copy-result"), "the focus is on what opens the run again"
 
 
 def test_a_run_waits_locks_and_is_aborted_and_retried(page, case, new_context, watch, guard):
-    over(page)
+    run_over(page, SERIAL)
     watch.expected.append(("/config/plan", 400))  # nothing sent: the server plans no Undo
     source, one, two = rooms_of_server()[:3]
     value = differing_eco(source)
@@ -156,7 +148,7 @@ def test_a_run_waits_locks_and_is_aborted_and_retried(page, case, new_context, w
         assert api_call("GET", f"{CUBE}/rooms/{one['id']}/config")["eco_temp"] == value
     finally:
         budget_of(page, 0)
-        over(page)
+        run_over(page, SERIAL)
         control("POST", "/drop")
 
 
@@ -223,10 +215,6 @@ def stubbed_run(state, *rooms, kind="send"):
                       for room, room_state in rooms]}
 
 
-def focused(page, selector):
-    return wait_until(page, "!!document.activeElement && document.activeElement.matches(%r)" % selector, 5)
-
-
 def copy_tab(page, room):
     return config_tab(page.locator(in_tile(room)), "copy")
 
@@ -236,7 +224,7 @@ def test_the_result_stays_in_reach_and_the_focus_is_kept(page, case, watch):
     focus is on the run's line, after a refused Undo on Undo, after a
     lock's box on the control pressed. A plan that cannot be made is said
     and asked again; a change of a room's state plans anew."""
-    over(page)
+    run_over(page, SERIAL)
     source, one, two, three = rooms_of_server()[:4]
     stub = Stub(page)
     stub.plan = plan_of(one)
@@ -269,9 +257,9 @@ def test_the_result_stays_in_reach_and_the_focus_is_kept(page, case, watch):
     stub.refuse_starts = 1
     watch.expected.append(("/config/run?plan=stubbed", 409))
     dialog.locator(".house-undo").click()
-    assert focused(page, ".house-undo"), "refused, Undo keeps the focus"
+    assert focus_awaited(page, ".house-undo"), "refused, Undo keeps the focus"
     dialog.locator(".house-undo").click()
-    assert focused(page, ".house-head"), "after Undo the focus is on the run's line"
+    assert focus_awaited(page, ".house-head"), "after Undo the focus is on the run's line"
 
     stub.run = stubbed_run("done", (one, "unsent"))
     stream_event(page, "config_run", {"cube_serial": SERIAL})
@@ -281,7 +269,7 @@ def test_the_result_stays_in_reach_and_the_focus_is_kept(page, case, watch):
     assert one["name"] in retry.get_attribute("aria-label"), "its name says the room"
     assert len(retry.inner_text()) < 40, "a short button: " + retry.inner_text()
     retry.click()
-    assert focused(page, ".house-head"), "after Retry the focus is on the run's line"
+    assert focus_awaited(page, ".house-head"), "after Retry the focus is on the run's line"
 
     # running again: the lock's box, Show progress, Close: back on the control
     dialog.locator(".house-close").click()
@@ -291,14 +279,14 @@ def test_the_result_stays_in_reach_and_the_focus_is_kept(page, case, watch):
     send.click(force=True)
     page.locator(".float.house-lock .confirm-yes").click()
     page.locator(DIALOG + " .house-close").click()
-    assert focused(page, ".config-body button[type=submit]"), "the focus is back on the control pressed"
+    assert focus_awaited(page, ".config-body button[type=submit]"), "the focus is back on the control pressed"
     form.locator(".form-cancel").click()
 
 
 def test_nothing_sent_offers_no_undo(page, case, watch):
     """The server plans nothing to undo of a run that sent nothing: no
     button, and no word of it."""
-    over(page)
+    run_over(page, SERIAL)
     source, one = rooms_of_server()[:2]
     stub = Stub(page)
     stub.plan = lambda asked: None if asked.get("action") == "undo" else plan_of(one)
@@ -316,7 +304,7 @@ def test_nothing_sent_offers_no_undo(page, case, watch):
 def test_an_aborted_retry_can_be_undone(page, case):
     """A retry aborted before it sent leaves its room not sent, though the
     first send may have arrived: Undo is offered and starts."""
-    over(page)
+    run_over(page, SERIAL)
     source, one = rooms_of_server()[:2]
     stub = Stub(page)
     stub.plan = plan_of(one)
@@ -332,7 +320,7 @@ def test_an_aborted_retry_can_be_undone(page, case):
 def test_retry_lists_only_what_it_sends(page, case, watch):
     """The values above Retry are its plan's, under each device where they
     differ; a room with nothing to send shows neither."""
-    over(page)
+    run_over(page, SERIAL)
     source, one, two = rooms_of_server()[:3]
     stub = Stub(page)
     rf = next(d["rf_address"] for d in one["devices"] if d["type"].startswith("radiator"))
@@ -361,7 +349,7 @@ def test_retry_lists_only_what_it_sends(page, case, watch):
 def test_a_retry_answered_late_is_read_again(page, case):
     """A read answered while the Retry's start is on its way knows the run
     as it was; the run keeps its id, so it is read once more."""
-    over(page)
+    run_over(page, SERIAL)
     source, one = rooms_of_server()[:2]
     stub = Stub(page)
     stub.plan = plan_of(one)
@@ -387,7 +375,7 @@ def test_a_retry_answered_late_is_read_again(page, case):
 
 @pytest.mark.parametrize("lang, until", [("fr", "jusqu’à 06:30"), ("it", "fino alle 06:30")])
 def test_a_days_times_read_as_times(page, case, lang, until):
-    over(page)
+    run_over(page, SERIAL)
     source, one = rooms_of_server()[:2]
     stub = Stub(page)
     stub.plan = plan_of(one)
@@ -407,7 +395,7 @@ def test_a_days_times_read_as_times(page, case, lang, until):
 def test_a_lost_week_programme_is_named_by_its_days(page, case):
     """A device that loses a programme of its own: the notice names the
     days, their times are in the changes below."""
-    over(page)
+    run_over(page, SERIAL)
     source, one = rooms_of_server()[:2]
     stub = Stub(page)
     stub.plan = plan_of(one)
@@ -423,7 +411,7 @@ def test_a_lost_week_programme_is_named_by_its_days(page, case):
 
 
 def test_a_late_abort_answer_does_not_bring_the_lock_back(page, case, watch):
-    over(page)
+    run_over(page, SERIAL)
     watch.expected.append(("/config/plan", 400))  # the Undo asked of the ended run: nothing to send
     source, one = rooms_of_server()[:2]
     stub = Stub(page)
@@ -450,7 +438,7 @@ def test_the_review_reads_as_a_list(page, case):
     """Days that change alike are joined, a day's times carry no arrow, the
     present and the new programme are named, a room of one thermostat names
     none, and Send stays in view."""
-    over(page)
+    run_over(page, SERIAL)
     source, one = rooms_of_server()[:2]
     stub = Stub(page)
     days = [f"program.{d}" for d in ("monday", "tuesday", "wednesday", "thursday", "friday")]
@@ -487,7 +475,7 @@ def test_the_copy_to_a_room_of_wall_thermostats_and_an_unknown_budget(page, case
     stub = Stub(page)  # no run, whose budget would be a report
     page.reload()
     page.locator("#rooms .room").first.wait_for()
-    over(page)
+    run_over(page, SERIAL)
     source, one = rooms_of_server()[:2]
     stub.plan = plan_of(one)
     page.evaluate("(id) => { const r = state.rooms.find((x) => x.id === id);"
@@ -506,7 +494,7 @@ def test_the_copy_to_a_room_of_wall_thermostats_and_an_unknown_budget(page, case
 
 
 def test_review_is_off_with_a_reason_where_nothing_is_stored(page, case):
-    over(page)
+    run_over(page, SERIAL)
     source, one = rooms_of_server()[:2]
 
     def empty(route):
@@ -528,7 +516,7 @@ def test_review_is_off_with_a_reason_where_nothing_is_stored(page, case):
 
 
 def test_a_held_cube_holds_the_key_lock_and_the_configuration_again(page, case):
-    over(page)
+    run_over(page, SERIAL)
     first = first_thermostat_room(page)["id"]
     one = next(r for r in rooms_of_server() if r["id"] == first)
     stub = Stub(page)
@@ -557,7 +545,7 @@ def test_a_held_cube_holds_the_key_lock_and_the_configuration_again(page, case):
 def test_the_tabs_choices_are_their_users(page, case):
     """The selection kept in the tab is dropped for another user, and at a
     sign-out."""
-    over(page)
+    run_over(page, SERIAL)
     kept = "sessionStorage.getItem('massimo.house.selection')"
     choice = {"serial": SERIAL, "room": 1, "rf": "0a0101", "field": "eco_temp", "value": 15}
     user = page.evaluate("state.me.user.name")

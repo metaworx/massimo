@@ -1953,7 +1953,11 @@ async function connectEvents() {
     MassimoParts.log.event(line);
   };
   // reread reads the rooms of an event's Cube, where the page follows it.
-  const reread = (cube) => (pageCubes().includes(cube) ? loadRooms(cube) : Promise.resolve(false));
+  // A page of all rooms reads its values anew as well (ui/src/house/).
+  const reread = (cube) => {
+    if (cube) MassimoParts.house.valuesChanged(cube);
+    return pageCubes().includes(cube) ? loadRooms(cube) : Promise.resolve(false);
+  };
   // The connect burst of state events is not log traffic; a resumed
   // stream has none, unless the server answers resync and sends a Cube's.
   const bursting = new Set(); // the Cubes whose burst runs, "*" for every one
@@ -2030,6 +2034,7 @@ async function connectEvents() {
   // rooms' confirmations changed without a state event (confirm.go).
   on("unconfirmed", logged((data) => reread(data.cube_serial)));
   on("connected", logged((data) => {
+    if (data.cube_serial) MassimoParts.house.valuesChanged(data.cube_serial);
     if (ofPage(data)) return refresh();
     if (data.cube_serial) later(data.cube_serial);
     else loadCubes().catch(() => {});

@@ -319,6 +319,11 @@
 
   <!-- partials: cube-page -->
 
+  <!-- Week programmes (#programmes), every room's week over the Cubes, a part (ui/src/house/Programmes.tsx) drawn into #programmes-slot while the page is shown. -->
+  <section id="programmes" class="settings settings-page programmes-page hidden" aria-label="Week programmes" data-i18n-attr="aria-label:programmes.title">
+    <div id="programmes-slot" class="part-slot"></div>
+  </section>
+
   <!-- The House tile: its head, named after the chosen Cube, the mode for the whole house, and its panel for the rooms ticked, a part (ui/src/rooms/House.tsx) in #house-slot; rooms.js shows and hides it. -->
   <section id="house" class="tile house needs-setpoint hidden">
     <div id="house-slot" class="part-slot"></div>
