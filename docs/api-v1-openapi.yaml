@@ -12161,7 +12161,7 @@ components:
         kind: {type: string}
         label: {type: string}
         available: {type: boolean, description: "What the unit's source last said of it"}
-        connected: {type: boolean, description: "A units stream of the source's own key is open, and the source made a request with that key within the last 90 s; it sends one at least every 60 s, for instance the state patch {}"}
+        connected: {type: boolean, description: "A units stream of the source's own key is open, and the source made a request with that key within the last 90 s; it sends one at least every 60 s, for instance the state patch {}. A source that reads nothing on its stream, not even the comment line, for 60 to 90 s opens it again: the server cannot see a stream that died silently beside working requests"}
         updated_at: {type: string, format: date-time}
         groups: {type: array, items: {$ref: "#/components/schemas/UnitGroup"}}
         fields: {type: array, items: {$ref: "#/components/schemas/UnitField"}}

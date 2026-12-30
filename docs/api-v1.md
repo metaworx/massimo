@@ -6747,9 +6747,13 @@ and `connected` `false`.
 
 **A source sends a request at least every 60 s**,
 for instance the state patch `{}`, which changes nothing and writes nothing.
-Every request made with the integration's own key counts:
+Every request the server authenticates with the integration's own key counts,
+also one it then refuses for a missing right:
 opening the stream or taking its ticket, a description, a state patch,
-a delete, a confirmation, the list of its keys, any other.
+a delete, a confirmation, the list of its keys.
+Not one of a route that needs no key,
+nor one refused with `401`, with `429` for a locked address
+or with `503` in maintenance.
 A call for one of its users (`X-MassimoHA-On-Behalf-Of`),
 a request with a key of a user it made,
 and an open stream by itself do not.
@@ -6759,6 +6763,10 @@ and shows 90 s after its last request.
 After 15 s more, commands to its units are refused.
 After a server start every unit reads as not connected,
 until its source has made a request and has its stream open.
+
+A source that reads nothing on its stream, not even the comment line,
+for 60 to 90 s opens it again.
+The server cannot see a stream that died silently beside working requests.
 
 Every `label` is the owner's in the caller's language
 (the `ui` preference, else `Accept-Language`),
