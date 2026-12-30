@@ -125,6 +125,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   no settings run of a Cube goes; one left is aborted and waited for.
 - `stream_event`:
   an event dispatched on the page's open stream as the server would send it.
+- `reread`:
+  an event of a Cube's values, and the read it asks, waited for.
 - `answered`:
   waits until the page's reads have all answered and none starts.
   ("The page's reads all answered")

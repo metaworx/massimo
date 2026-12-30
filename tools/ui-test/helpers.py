@@ -832,6 +832,13 @@ def stream_event(page, kind, data):
     page.evaluate("([kind, data]) => state.events.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data)}))", [kind, data])
 
 
+def reread(page, serial="KEQ0000100"):
+    """An event of the Cube's values, and the read it asks."""
+    with page.expect_response(lambda r: r.url.endswith(f"/cubes/{serial}/config")):
+        stream_event(page, "config", {"cube_serial": serial})
+    answered(page)
+
+
 def answered(page, held=(), seconds=5):
     """Waits until the page's reads have all answered and none starts
     within the quiet time (ApiReads.answered of api_reads), held aside,

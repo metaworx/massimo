@@ -13,9 +13,10 @@ import json
 import pytest
 
 from conftest import CONTROL, TOKEN, api_call
-from helpers import (answered, ax_name, axe_results, budget_of, control, focus_awaited, house_choices, load_cubes, own_page, plan_of, planning,
-                     released, run_of, run_over, safe_route, settled, sign_in, sign_off, sign_out_asked, stream_event, stub_config_plan,
-                     wait_held, wait_until, with_wall)
+from helpers import (answered, ax_name, axe_results, budget_of, control, focus_awaited, hold, house_choices,
+                     load_cubes, own_page, plan_of, planning, released, reread, run_of, run_over, safe_route, settled,
+                     sign_in, sign_off, sign_out_asked, stream_event, stub_config_plan, wait_held, wait_until,
+                     with_wall)
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000101"
@@ -96,13 +97,6 @@ def values(page, change, serial=SERIAL):
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
     safe_route(page, f"**/api/v1/cubes/{serial}/config", answer)
-
-
-def reread(page, serial=SERIAL):
-    """An event of the Cube's values, and the read it asks."""
-    with page.expect_response(lambda r: r.url.endswith(f"/cubes/{serial}/config")):
-        stream_event(page, "config", {"cube_serial": serial})
-    answered(page)
 
 
 def test_the_table_shows_the_servers_weeks_and_letters(page, case, watch):
