@@ -827,14 +827,16 @@ func TestMigrationLogSettled(t *testing.T) {
 // rows, of a backup that has the state, of one whose rows have none yet,
 // and of a file of schema 302, from before the state; the settled line of
 // the last two then names the moved row for the backfill; the state of
-// the backfill goes, and AlertsSettled says no until it ran again.
+// the backfill goes, and AlertsSettled says no until it ran again. A
+// heating unit's settled line names its moved row as a settled line does.
 func TestRestoreSettled(t *testing.T) {
 	t.Parallel()
 	const settled = `{"kind":"settled","line":%d,"summary":{"line":%[1]d,"kind":"open_setup"}}`
 	with := func(t *testing.T, x settling) (string, int64) {
 		n := x.next()
 		x.write(say(0, "open_setup", failed, settledDoc{}), say(0, "open_setup", failed, settledDoc{}),
-			Event{Kind: "settled", Source: "system", Data: json.RawMessage(fmt.Sprintf(settled, n))})
+			Event{Kind: "settled", Source: "system", Data: json.RawMessage(fmt.Sprintf(settled, n))},
+			Event{Kind: "unit_settled", Source: "system", Data: json.RawMessage(fmt.Sprintf(`{"summary":{"line":%d}}`, n))})
 		return backupDir(t, x.Store), n
 	}
 	for name, c := range map[string]struct {
@@ -873,6 +875,9 @@ func TestRestoreSettled(t *testing.T) {
 			x := unsettling(t)
 			by := testSettler()
 			by.Settles = func(line Event) (Settling, error) {
+				if line.Kind == "unit_settled" { // names its line, settles none here
+					return Settling{}, nil
+				}
 				var d struct{ Summary struct{ Line int64 } }
 				err := json.Unmarshal(line.Data, &d)
 				return Settling{Line: d.Summary.Line}, err
@@ -905,6 +910,23 @@ func TestRestoreSettled(t *testing.T) {
 			}
 			x.backfill()
 			x.want("the backfill after it", map[int64]int64{base + n: base + n + 2, base + n + 1: 0})
+			// the unit's line of the backups written here; schema 302 had none
+			var named []int64
+			rows, err := x.db.Query(`SELECT json_extract(data, '$.summary.line') FROM log WHERE kind = 'unit_settled' AND id > ?`, base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var line int64
+				if err := rows.Scan(&line); err != nil {
+					t.Fatal(err)
+				}
+				named = append(named, line)
+			}
+			if name != "a backup of schema 302" && !slices.Equal(named, []int64{base + n}) {
+				t.Errorf("the unit's settled line names %v, want %d", named, base+n)
+			}
 		})
 	}
 }

@@ -7,6 +7,9 @@ package server
 // docs/api-v1.md, "GET /api/v1/units/events"): one for the whole server,
 // beside the Cubes' own, with a ring of its own (event_ring.go).
 //
+// The source's own key also gets its units' commands here, outside the ring
+// (units_commands.go).
+//
 // A write announces the unit it changed (unitChanged, announceUnit,
 // unitsChanged). The stream keeps what each unit was last announced as,
 // and the ring keeps of each change only the unit and what decided its
@@ -614,6 +617,14 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	defer s.unsubscribeUnits(sub)
+	// A source's own key also gets the commands to its units, on wake.
+	var wake <-chan struct{}
+	var source *unitSourceStream
+	if ownSourceKey(p) {
+		source = s.unitCmds.join(p.integration.ID)
+		defer s.unitCmds.leave(source)
+		wake = source.wake
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -752,6 +763,16 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 			fl.Flush()
 			s.log.Info("units stream ended: its client fell behind, or the stream started over", "remote", s.clientIP(r))
 			return nil
+		case <-wake:
+			// Asked before a command is written, so that a key revoked
+			// since the last keep-alive gets none.
+			q, ok := s.streamAdmittedHolding(r, p, "units.read")
+			if !ok || s.streamShut(r, q) {
+				return nil
+			}
+			if !s.writeUnitCommands(ctx, w, source) {
+				return nil
+			}
 		case <-keep.C:
 			if !keepAlive() {
 				return nil

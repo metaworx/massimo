@@ -3431,6 +3431,12 @@ export interface UnitDescription {
   }[];
 }
 
+export interface UnitAccepted {
+  /** The command's id */
+  id: string;
+  state: "queued" | "sent" | "acknowledged" | "failed" | "dropped";
+}
+
 /** What a source is answered for a write of its unit */
 export interface UnitWritten {
   /** The unit's uuid */

@@ -1616,6 +1616,51 @@ def test_log_range_is_the_last_20_by_default(page, case):
     show_view(page, "tiles")
 
 
+def test_log_unit_lines(page):
+    """A heating unit's lines, stubbed as the server names them: each has its
+    kind's word and says the unit, the item and the values, with no key of the
+    texts left."""
+    item = {"name": "Kessel-7", "item": "field:mode", "item_name": "Wahl-7"}
+    lines = [
+        ("unit_acknowledged", dict(item, value="a", value_name="Wert-7"), ["Kessel-7", "Wahl-7", "Wert-7"]),
+        ("unit_refused", dict(item, value=True, error="Grund-7"), ["Grund-7"]),
+        ("unit_unanswered", dict(item, value=21.5, result="timeout"), ["Kessel-7"]),
+        ("unit_late", dict(item, result="ok"), ["Kessel-7"]),
+        ("unit_cancelled", dict(item, params={"minutes": 45}, reason="restart"), ["45"]),
+        ("unit_mode", {"name": "Kessel-7", "from": "a", "to": "b", "from_name": "Von-7", "to_name": "Nach-7", "left_out": 3},
+         ["Von-7", "Nach-7", "3"]),
+        ("unit_label", {"name": "Kessel-7", "lang": "de", "changes": {"label": {"from": "", "to": "Neu-7"}}}, ["Neu-7", "de"]),
+        ("unit_label_remove", {"name": "Kessel-7", "lang": "default", "changes": {"label": {"from": "Alt-7", "to": ""}}}, ["Alt-7"]),
+        ("unit_describe", {"name": "Kessel-7"}, ["Kessel-7"]),
+        ("unit_delete", {"name": "Kessel-7"}, ["Kessel-7"]),
+        ("unit_change", {"name": "Kessel-7"}, ["Kessel-7"]),
+        ("unit_settled", {"name": "Kessel-7", "line": 4711, "kind": "unit_unanswered"}, ["4711", "Kessel-7"]),
+    ]
+
+    def answer(route):
+        evs = [{"id": i + 1, "kind": k, "time": iso(time.time() - 100 + i), "summary": sum_}
+               for i, (k, sum_, _) in enumerate(lines)]
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(evs))
+
+    isolate_log(page)
+    safe_route(page, LOG_ROUTE, answer)
+    try:
+        show_view(page, "log")
+        all_events(page)
+        assert wait_until(page, f"document.querySelectorAll('#log-lines .log-line[class*=\\'kind-unit_\\']').length === {len(lines)}", 5), \
+            "the units' lines are in"
+    finally:
+        page.unroute(LOG_ROUTE)
+    for kind, _, says in lines:
+        line = page.locator(f"#log-lines .kind-{kind}")
+        word = line.locator(".log-kind").inner_text().strip()
+        assert word and "unit_" not in word and "log." not in word, f"{kind}'s word: {word}"
+        text = line.inner_text()
+        assert all(part in text for part in says), f"{kind}: {text}"
+        assert "log." not in text and "unit_" not in text and "{" not in text, f"{kind}: {text}"
+    show_view(page, "tiles")
+
+
 def test_log_range_by_time(page, case):
     """The last hour asks for the events since an hour ago and pages back
     within it; a line that falls out of the hour goes at the minute's

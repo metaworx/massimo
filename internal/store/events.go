@@ -236,8 +236,13 @@ type EventQuery struct {
 	// AuditKinds, without Audit, are the kinds whose rows of the audit
 	// visibility are read all the same.
 	AuditKinds []string
-	Open       bool // the warnings and errors that nothing has settled alone
-	Limit      int
+	// Units, where not nil, judges the rows of heating units by the units
+	// the caller sees instead of by their visibility (UnitRows). Without it
+	// they are rows like any other, which are stored as the audit's: every
+	// reader of the log that answers a caller gives it.
+	Units *UnitRows
+	Open  bool // the warnings and errors that nothing has settled alone
+	Limit int
 	// byReal makes a walk of UserID's rows by their real user alone
 	// (Events).
 	byReal bool
@@ -697,13 +702,22 @@ func eventValues(e Event) []any {
 		sql.NullString{String: e.SetBy, Valid: e.SetBy != ""}}
 }
 
-// writeEvent writes one event by q, the transaction of the change it is of.
+// writeEvent writes one event by q, the transaction of the change it is of;
+// its Ref, where set, gets the row's id at once, committed or not.
 func (s *Store) writeEvent(ctx context.Context, q execer, e Event) error {
 	if len(e.Data) == 0 || !json.Valid(e.Data) {
 		return errors.New("store: an event without JSON")
 	}
-	if _, err := q.ExecContext(ctx, insertEvent, eventValues(s.eventDefaults(e))...); err != nil {
+	res, err := q.ExecContext(ctx, insertEvent, eventValues(s.eventDefaults(e))...)
+	if err != nil {
 		return fmt.Errorf("store: events: %w", err)
+	}
+	if e.Ref != nil {
+		id, err := res.LastInsertId()
+		if err != nil {
+			return fmt.Errorf("store: events: %w", err)
+		}
+		e.Ref.Set(id)
 	}
 	return nil
 }
@@ -1124,7 +1138,9 @@ func (s *Store) eventsWalk(ctx context.Context, q EventQuery, cube int64, limit 
 func (s *Store) openWalk(ctx context.Context, q EventQuery, cube int64, limit int) ([]Event, error) {
 	groups, err := readOpenGroups(ctx, s.db, cube, func(g openGroup) bool {
 		return (q.Kind == "" || g.kind == q.Kind) && (q.MinLevel == nil || g.level >= *q.MinLevel) &&
-			(q.Audit || g.visibility == VisibilityRead || slices.Contains(q.AuditKinds, g.kind))
+			(q.Audit || g.visibility == VisibilityRead || slices.Contains(q.AuditKinds, g.kind) ||
+				// its rows are judged one by one (openQuery, unitTerm)
+				q.Units != nil && slices.Contains(q.Units.Kinds, g.kind))
 	})
 	if err == nil && len(groups) == 0 {
 		return []Event{}, nil
@@ -1166,6 +1182,11 @@ func openQuery(q EventQuery, cube int64, groups []openGroup, limit int) (string,
 	}
 	more, values := rowTerms(q, cube)
 	where, args = append(where, more...), append(args, values...)
+	if q.Units != nil {
+		// The visibility of the rows that are no unit's was the groups'.
+		term, a := unitTerm(q, "", nil)
+		where, args = append(where, term), append(args, a...)
+	}
 	term, order := "", "DESC"
 	if len(where) > 0 {
 		term = " AND " + strings.Join(where, " AND ")
@@ -1293,13 +1314,21 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	}
 	more, values := rowTerms(q, cube)
 	where, args = append(where, more...), append(args, values...)
+	var read string // the term of the visibility, "" for every row
+	var readArgs []any
 	if !q.Audit {
 		// A filter, as the level: few rows are the audit's.
-		read := "+visibility = '" + VisibilityRead + "'"
+		read = "+visibility = '" + VisibilityRead + "'"
 		if len(q.AuditKinds) > 0 {
 			read = "(" + read + " OR +kind IN (" + marks(len(q.AuditKinds)) + "))"
 		}
-		where, args = append(where, read), append(args, texts(q.AuditKinds)...)
+		readArgs = texts(q.AuditKinds)
+	}
+	if q.Units != nil {
+		term, a := unitTerm(q, read, readArgs)
+		where, args = append(where, term), append(args, a...)
+	} else if read != "" {
+		where, args = append(where, read), append(args, readArgs...)
 	}
 	if q.MinLevel != nil {
 		if *q.MinLevel >= LevelWarn {

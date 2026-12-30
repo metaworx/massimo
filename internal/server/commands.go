@@ -362,6 +362,9 @@ func (w *serialWorker) flush(timeout time.Duration) {
 func fingerprint(a *auditInfo, query string) string {
 	h := sha256.New()
 	h.Write([]byte(a.method + " " + a.path + "?" + query + "\n"))
+	if a.keyed != "" {
+		h.Write([]byte(a.keyed + "\n"))
+	}
 	h.Write(a.body)
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -391,8 +394,14 @@ func (s *Server) beginCommand(w http.ResponseWriter, r *http.Request, a *auditIn
 			Hash string `json:"hash"`
 		}
 		json.Unmarshal(row.Request, &had)
+		// An accepted unit command replays its 202 whatever became of it,
+		// also while it waits for its source.
+		unit := row.UnitID != 0 && row.Status == http.StatusAccepted
 		switch {
-		case !store.Final(row.State):
+		case unit && had.Hash == fp:
+			w.Header().Set("Idempotent-Replayed", "true")
+			writeJSON(w, http.StatusAccepted, acceptedUnit(row.UUID))
+		case !unit && !store.Final(row.State):
 			writeRefusal(w, refuse(http.StatusConflict, codeIdempotencyRunning))
 		case had.Hash != fp:
 			writeRefusal(w, refuse(http.StatusUnprocessableEntity, codeIdempotencyReused))
@@ -419,9 +428,10 @@ func (s *Server) beginCommand(w http.ResponseWriter, r *http.Request, a *auditIn
 }
 
 // laterRuns are the actions whose 202 is followed by a run that ends
-// the command (finishCommand); another 202, such as the update's, which
+// the command (finishCommand), or, of a unit, by its source's
+// confirmation or the timeout (units_commands.go); another 202, such as the update's, which
 // hands the work to the helper, is acknowledged with its answer.
-var laterRuns = map[string]bool{"restore.start": true, "config.run": true}
+var laterRuns = map[string]bool{"restore.start": true, "config.run": true, unitSetAction: true, unitRunAction: true}
 
 // endCommand sets the parent's final state from the answer: 2xx is
 // acknowledged, 202 of a later run sent, 4xx and 503 dropped, the rest
@@ -643,7 +653,11 @@ type stepView struct {
 // getCommand handles GET /api/v1/commands/{id}: a command by its id,
 // or by its number as the log names it, with its steps, and its audit
 // row for a caller with audit; a user without audit sees its own
-// commands only.
+// commands only. A unit's command has its own rule
+// (unitCommandReadable), and its author reads it without read (D37-A); a
+// caller without read is told of every command it may not read, a Cube's, a
+// unit's or none at all, the same, that read is missing, so that it cannot
+// count them.
 func (s *Server) getCommand(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -662,7 +676,22 @@ func (s *Server) getCommand(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	p := principalOf(r)
-	if !ok || c.ParentID != 0 || p.named() && !p.has("audit") && c.UserID != p.user.ID {
+	unit := ok && c.ParentID == 0 && isUnitCommand(c)
+	if !unit && !p.has("read") {
+		refuseMissing(w, p, "read")
+		return nil
+	}
+	seen := ok && c.ParentID == 0 && (!p.named() || p.has("audit") || c.UserID == p.user.ID)
+	if unit {
+		if seen, err = s.unitCommandReadable(ctx, st, p, c); err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+	}
+	if !seen {
+		if !p.has("read") {
+			refuseMissing(w, p, "read")
+			return nil
+		}
 		return refuse(http.StatusNotFound, codeCommandUnknown, id)
 	}
 	if p.scoped() {

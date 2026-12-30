@@ -17,6 +17,8 @@
 //	PATCH /api/v1/units/{source_key}/state           its state, by the same key
 //	GET  /api/v1/units/events                        the units' stream (unit_events.go)
 //	POST /api/v1/units/events/ticket                 a single-use ticket that opens it
+//	POST /api/v1/units/{id}/set, /actions/{key}      a command to a unit (units_commands.go)
+//	POST /api/v1/units/{id}/commands/{cmd}           its source's confirmation
 //	GET  /api/v1/cubes/{sn}                          hello, budget, rooms, configuration
 //	PUT  /api/v1/cubes/{sn}                          name, address, proxy and hidden list, in the store
 //	DELETE /api/v1/cubes/{sn}                        stop serving the Cube; its row stays
@@ -537,6 +539,17 @@ type Options struct {
 	// user's flags among them. nil in
 	// production.
 	writeJudged func()
+	// unitCommandSent, for the tests, is called once a heating unit's command
+	// waits for its source and before its request is answered, with the
+	// command's id. nil in production.
+	unitCommandSent func(string)
+	// unitCommandChecked, for the tests, is called where a heating unit's
+	// command passed its checks, the cap among them, and its row is not yet
+	// the unit's. nil in production.
+	unitCommandChecked func()
+	// unitCommandEnded, for the tests, is called where a heating unit's
+	// command ran out of time, between its end and its line.
+	unitCommandEnded func(string)
 	// run are the settings run's waits and limits, for the tests; the zero
 	// value takes the defaults (runTimes).
 	run runTimes
@@ -570,6 +583,12 @@ type Server struct {
 	// ring is the lock and the ids of the runtimes' rings, the log of a
 	// Cube without a row in the store (log.go).
 	ring logRing
+	// unitBound bounds the log's lines that the heating units' sources
+	// cause (unit_limit.go).
+	unitBound unitBound
+	// unitCmds holds the heating units' commands that wait, and the
+	// sources' streams (units_commands.go).
+	unitCmds unitDispatch
 	// notify runs the notification rules (push_api.go), nil without a
 	// store; vapidMu makes the VAPID key once; webPush delivers what the
 	// rules decide, and pushSlots bound the deliveries under way.
@@ -1047,8 +1066,12 @@ type event struct {
 	// scoped reader's linked line is held against them (partnerInRoom).
 	cubeRow, roomRow int64
 	// audit marks an event only a user with audit sees (the log's
-	// visibility audit).
+	// visibility audit). A heating unit's line is stored as such, and read
+	// by who sees the unit instead (unit_log.go).
 	audit bool
+	// unitID is the row (units.id) of the heating unit a line is of, 0 for
+	// no unit's and for one whose unit's row is gone.
+	unitID int64
 	// room is the Cube's room number of a room's own event (a room
 	// setpoint, configuration, programme, rename or repair), set where
 	// the event is emitted; 0 for the Cube's own. A device's event, and
@@ -1322,6 +1345,7 @@ func New(opts Options) *Server {
 		}
 		s.DropKeepOpen(context.Background())
 		s.warnIntegrationUsersOnly(context.Background())
+		s.endUnitCommandsOfTheStop(context.Background())
 		if n, err := opts.Store.DropUnfinished(context.Background(), codeServerRestarted.format, codeServerRestarted.name); err != nil {
 			s.log.Error("store: unfinished commands not dropped", "error", err)
 		} else if n > 0 {
@@ -1432,6 +1456,8 @@ func (s *Server) Run(ctx context.Context) error {
 		s.backupsAtStop(cubesCtx)
 	}
 	stopCubes()
+	s.unitCmds.close()
+	s.unitBound.close()
 	// Once ctx is done nothing new is tracked (track); taking the lock
 	// waits for a track that saw ctx alive, so Wait cannot race an Add.
 	s.mu.Lock()
@@ -3216,9 +3242,20 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	ls.reset()
+	// write writes a published event; a heating unit's line only where the
+	// caller sees the unit now.
+	write := func(ev event) {
+		if isUnitLine(ev) {
+			var ok bool
+			if ev, ok = s.unitLineFor(r, p, ls, ev); !ok {
+				return
+			}
+		}
+		writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
+	}
 	if resumed {
 		for _, ev := range replay {
-			writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
+			write(ev)
 		}
 	} else {
 		if last != "" {
@@ -3278,7 +3315,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 		case <-stopped:
 			return nil
 		case ev := <-ch:
-			writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
+			write(ev)
 			fl.Flush()
 		case <-sub.gone:
 			// Fell behind: the events still queued go out, then the
@@ -3286,7 +3323,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 			for {
 				select {
 				case ev := <-ch:
-					writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
+					write(ev)
 					continue
 				default:
 				}

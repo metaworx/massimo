@@ -282,13 +282,27 @@ func (s *Server) serveMerged(w http.ResponseWriter, r *http.Request, m *mergedSt
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
+	// the names of a heating unit's line, in the caller's language
+	ls := labelsOf(r.Context())
+	if lang := r.URL.Query().Get("lang"); lang != "" {
+		ls = s.newLabels(r.Context(), p.userID(), lang)
+	}
+
 	cur := map[string]string{}
 	copies := s.copiesRead(cursor[copiesPart]) // the newest copy written
 	if copies > 0 {
 		cur[copiesPart] = cursor[copiesPart]
 	}
 	// write writes an event of c, with the cursor as its id where withID.
+	// A heating unit's line is written only where the caller sees the unit
+	// now.
 	write := func(c *openCube, ev event, withID bool) {
+		if isUnitLine(ev) {
+			var ok bool
+			if ev, ok = s.unitLineFor(r, m.p, ls, ev); !ok {
+				return
+			}
+		}
 		id := ""
 		if withID {
 			id = formatCursor(cur, parts)

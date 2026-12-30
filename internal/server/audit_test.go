@@ -137,7 +137,9 @@ func TestAuditOfEveryWrite(t *testing.T) {
 			t.Errorf("%s %s: cube %q", r.method, r.path, row.Cube)
 		}
 		d := detailOf(t, row)
-		if d["method"] != r.method || d["path"] != fillRoute(r.path) || d["status"] != float64(code) {
+		// a unit's action is recorded without its key (recordedPath)
+		recorded := strings.Replace(r.path, "/actions/{key}", "/actions/…", 1)
+		if d["method"] != r.method || d["path"] != fillRoute(recorded) || d["status"] != float64(code) {
 			t.Errorf("%s %s: detail %v", r.method, r.path, d)
 		}
 		if code >= 400 && d["error"] == nil {

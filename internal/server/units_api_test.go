@@ -138,8 +138,8 @@ func TestUnitProviderRoutes(t *testing.T) {
 	}
 }
 
-// A description put is an audit row without its body, and neither a
-// command row nor a log line; a state patch is not even an audit row.
+// A description put is an audit row without its body and no command row, and
+// one line of the unit's log; a state patch is not even an audit row.
 func TestUnitWritesAndTheAudit(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")), quiet())
@@ -175,8 +175,8 @@ func TestUnitWritesAndTheAudit(t *testing.T) {
 	if err != nil || !strings.Contains(string(changes), `"units_to_integrations"`) {
 		t.Errorf("the flag's line: %s %v", changes, err)
 	}
-	if got := logLines(t, m, func(e event) bool { return e.Summary["action"] == "unit.describe" }); len(got) != 0 {
-		t.Errorf("a unit's put wrote a log line: %+v", got)
+	if got := logLines(t, m, func(e event) bool { return e.Summary["action"] == "unit.describe" }); len(got) != 1 || got[0].Kind != "unit_describe" {
+		t.Errorf("a unit's put's lines: %+v", got)
 	}
 	if code, text := callAPI(t, r.ts, "GET", "/api/v1/integrations/"+i.UUID, "secret", ""); code != 200 || !strings.Contains(text, `"units_to_integrations": true`) {
 		t.Errorf("the flag read: %d %s", code, text)

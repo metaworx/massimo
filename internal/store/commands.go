@@ -275,6 +275,53 @@ func (s *Store) SetCommandState(ctx context.Context, id int64, state string, sta
 	return nil
 }
 
+// FinishCommand gives a command that is queued or sent its final state,
+// with the status (below 0 to keep the one it has) and the result, and
+// reports whether this call did it: false, with nothing written, for a row
+// that is final already, so that of two who end a command one wins (a
+// source's confirmation and the timeout). A row that is none is
+// ErrNoCommand. SetCommandState keeps its own rule, by which a later final
+// state replaces an earlier one.
+func (s *Store) FinishCommand(ctx context.Context, id int64, state string, status int, result json.RawMessage) (won bool, err error) {
+	if err := s.writable(); err != nil {
+		return false, err
+	}
+	if !Final(state) {
+		return false, fmt.Errorf("store: command state %q is no final one", state)
+	}
+	text, err := jsonText(result)
+	if err != nil {
+		return false, fmt.Errorf("store: command result: %w", err)
+	}
+	n, err := s.finishCommand(ctx, s.db, id, state, status, text)
+	if err != nil {
+		return false, fmt.Errorf("store: command %d: %w", id, err)
+	}
+	if n > 0 {
+		return true, nil
+	}
+	var one int
+	switch err := s.db.QueryRowContext(ctx, `SELECT 1 FROM commands WHERE id = ?`, id).Scan(&one); {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, fmt.Errorf("%w: %d", ErrNoCommand, id)
+	case err != nil:
+		return false, fmt.Errorf("store: command %d: %w", id, err)
+	}
+	return false, nil
+}
+
+// finishCommand is FinishCommand's compare-and-set by q, one statement: the
+// rows it changed, 1 or 0.
+func (s *Store) finishCommand(ctx context.Context, q execer, id int64, state string, status int, result string) (int64, error) {
+	now := s.nowText()
+	res, err := q.ExecContext(ctx, `UPDATE commands SET state = ?1, status = CASE WHEN ?2 < 0 THEN status ELSE ?2 END, result = ?3, updated_at = ?4, finished_at = ?5, origin = ?6,
+		version = version + 1 WHERE id = ?7 AND `+pendingWhere, state, status, result, now, now, s.nodeID, id)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // Command returns a command by identifier, a parent with its steps.
 func (s *Store) Command(ctx context.Context, id int64) (Command, bool, error) {
 	return s.commandWhere(ctx, `c.id = ?`, id)
@@ -535,7 +582,7 @@ func (s *Store) pruneCommands(ctx context.Context, tx *sql.Tx, now time.Time) (m
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 { // the deleted units those rows named last
-		if _, err := tx.ExecContext(ctx, unnamedUnits); err != nil {
+		if _, err := pruneUnitRows(ctx, tx); err != nil {
 			return false, fmt.Errorf("store: commands: units: %w", err)
 		}
 	}

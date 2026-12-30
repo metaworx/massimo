@@ -1,6 +1,6 @@
 # NOTE HeatSource v1.3: decisions after the revision
 
-The owner's decisions of 2026-12-25 and 2026-12-26, taken after v1.3 of
+The owner's decisions from 2026-12-25 on, taken after v1.3 of
 [AP HeatSource](2026-12-03_12-10_AP_HeatSource_external_heating_unit.md) was written.
 
 - **D6-C, confirmed.**
@@ -151,4 +151,64 @@ The owner's decisions of 2026-12-25 and 2026-12-26, taken after v1.3 of
   A, naming them for the roles in `guest_roles` alone, was withdrawn:
   that list holds only roles the caller outranks,
   so no refusal would have named one.
-- The next free decision number is D31.
+- **D31-A (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: how is a unit's log line kept from those who may not see the unit?
+  Taken: stored with the visibility `audit` and its unit,
+  shown to who may see the unit.
+  Rejected: B, the visibility `read`, the server hiding the unit kinds.
+- **D32-A (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: what does a caller through an integration need to read a unit's command?
+  Taken: sight of the unit too.
+  Rejected: B, being its author or holding `audit` alone.
+- **D33-A (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: how are the deleted units bounded that log lines keep?
+  Taken: at most 32 deleted units without commands kept per integration.
+  A deleted unit that an open alert names is kept outside the 32 too.
+  Rejected: B, a description put writes no line;
+  C, the description emptied at the delete;
+  D, the names written into each line.
+- **D34-A (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: are the label and describe writes commands?
+  Taken: no; they get log lines.
+  This drops the sentence of the plan's Block 5 item 2
+  that the description `PUT` leaves `noCommand`.
+  Rejected: B, labels as commands; C, the describe too.
+- **D35-D (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: when is a command sent to the source again?
+  Taken: only if it was never written to a source's stream.
+  Rejected: B, refuse with `409` where the source has no stream;
+  C, send once; E, send a set again but an action at most once.
+  A, send again at every reconnect, was the first recommendation
+  and withdrawn after review,
+  because a restarted source would run an action twice.
+- **D36-C (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: which ends of a unit's command raise an alert?
+  Taken: a timeout or a lost delivery alone; a refusal is an info line,
+  and a later or late success settles the alert.
+  Rejected: B, info lines only.
+  A, an alert for every failure, was the first recommendation
+  and withdrawn after review.
+- **D37-A (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: does the author of a unit's command need `read` to read it?
+  Taken: no.
+  Rejected: B, `read` stays required.
+- **Fixed by the build of Block 5, without a decision:**
+  a unit's log lines have kinds of their own;
+  `settleVersion` is 3;
+  a unit has 8 open commands at most;
+  an accepted unit command replays its `202`;
+  the lines a source alone can cause, of its unit's mode, description and delete,
+  are at most 5 in 10 minutes for one source key of an integration
+  and 64 for all of its keys,
+  and the newest left out, one of the unit and one of its mode,
+  is written when the 10 minutes end.
+- **D38-A (Block 5)**, taken by the owner on 2026-12-30.
+  Asked: who sees a unit's rows of the audit?
+  Taken: a caller through an integration only where it sees the unit,
+  so none of a unit that is unknown, as a pruned one is;
+  every other holder of `audit` sees every row.
+  Rejected: B, the unit's rule for every reader of the audit,
+  since the list would no longer be a complete record for an administrator;
+  C, the list left complete and the fact only documented,
+  since an integration would still learn what was done to a unit it may not see.
+- The next free decision number is D39.

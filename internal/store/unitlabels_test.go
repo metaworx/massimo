@@ -98,7 +98,7 @@ func TestSetUnitLabel(t *testing.T) {
 func TestUnitLabelOfAnItemTwoOptionsShare(t *testing.T) {
 	t.Parallel()
 	s, i, _ := unitBox(t)
-	u, err := s.PutUnit(context.Background(), i.ID, "twin", []byte(`{"kind":"heat_source","lang":"de","fields":[
+	u, _, err := s.PutUnit(context.Background(), i.ID, "twin", []byte(`{"kind":"heat_source","lang":"de","fields":[
 		{"key":"a","type":"enum","options":[{"value":"b:c"},{"value":"d"}]},
 		{"key":"a:b","type":"enum","options":[{"value":"c"}]}]}`), 0)
 	if err != nil {
@@ -120,7 +120,7 @@ func TestUnitLabelsOfAnItemThatLeaves(t *testing.T) {
 	setUnitLabel(t, s, u.ID, "field:mode", "it", "Modo")
 	put := func(d string) {
 		t.Helper()
-		if _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(d), 0); err != nil {
+		if _, _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(d), 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -151,7 +151,7 @@ func TestUnitLabelsGoWithTheUnitsRow(t *testing.T) {
 		s.nowText(), u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0); err != nil {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.SetUnitLabel(ctx, u.ID, "", "", "x", 0); !errors.Is(err, ErrNoUnit) {

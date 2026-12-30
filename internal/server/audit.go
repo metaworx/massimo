@@ -78,6 +78,9 @@ var actions = map[string]string{
 	"POST /api/v1/cubes/discover":                                "discover",
 	"PUT /api/v1/settings":                                       "settings.update",
 	"PUT /api/v1/units/{id}":                                     "unit.describe",
+	unitSetRoute:                                                 unitSetAction,
+	unitActionRoute:                                              unitRunAction,
+	unitConfirmRoute:                                             "", // the source's answer: the command's end is its own line
 	"DELETE /api/v1/units/{id}":                                  "unit.delete",
 	"PATCH /api/v1/units/{source_key}/state":                     "", // every change at the source: no row for each
 	"PUT /api/v1/units/{id}/labels/{lang}":                       "unit.label",
@@ -273,7 +276,7 @@ var changeLines = map[string]string{
 	// the sign-in's line, and the mode's own (maintenance.go)
 	"maintenance.enter": "", "maintenance.on": "system", "maintenance.off": "system",
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
-	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "config.run": "system", "config.abort": "system", "log.settle": "system",
+	"server.reboot.cancel": "system", "unit.set": "system", "unit.action": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "config.run": "system", "config.abort": "system", "log.settle": "system",
 	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "cube.clock": "change", "settings.update": "change",
 	"cube.factory_reset": "change", "cube.reset_window.open": "change", "cube.reset_window.close": "change",
 	"setpoint": "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
@@ -307,12 +310,9 @@ var changeLines = map[string]string{
 	// the plan change nothing of the store
 	"serverbackup.newbox_restore": "system", "serverbackup.newbox_upload": "", "serverbackup.newbox_list": "", "serverbackup.newbox_fetch": "",
 	"serverbackup.newbox_plan": "",
-	// no line yet: it would reach every holder of read before the log is
-	// filtered by who sees the unit (AP HeatSource, D8-A, Block 5)
-	"unit.describe":     "",
-	"unit.delete":       "",
-	"unit.label":        "",
-	"unit.label_remove": "",
+	// a heating unit's lines, read by who sees the unit (unit_log.go): a
+	// delete's is written with it (Store.DeleteUnit)
+	"unit.describe": "change", "unit.delete": "system", "unit.label": "change", "unit.label_remove": "change",
 }
 
 // noCommand are the actions that are audited but are no command: they
@@ -340,8 +340,9 @@ var noCommand = map[string]bool{"unit.describe": true, "unit.delete": true, "uni
 // read unless they see the unit. A refusal's message may repeat them, so
 // the row of a refused one keeps the error's code alone, and no error where it
 // has none. An owner's label of a unit is kept the same way: it is read with
-// the unit alone.
-var unkeptBodies = map[string]bool{"PUT /api/v1/units/{id}": true, "DELETE /api/v1/units/{id}": true,
+// the unit alone. So are a command's value and parameters, and its source's
+// answer.
+var unkeptBodies = map[string]bool{unitSetRoute: true, unitActionRoute: true, unitConfirmRoute: true, "PUT /api/v1/units/{id}": true, "DELETE /api/v1/units/{id}": true,
 	"PUT /api/v1/units/{id}/labels/{lang}": true, "DELETE /api/v1/units/{id}/labels/{lang}": true,
 	"PUT /api/v1/units/{id}/items/{item}/labels/{lang}": true, "DELETE /api/v1/units/{id}/items/{item}/labels/{lang}": true}
 
@@ -349,6 +350,9 @@ var unkeptBodies = map[string]bool{"PUT /api/v1/units/{id}": true, "DELETE /api/
 // than one byte past their bound is read ahead, by which their handler
 // knows a longer body.
 var bodyBounds = map[string]int64{
+	unitSetRoute:                             units.MaxDescription,
+	unitActionRoute:                          units.MaxDescription,
+	unitConfirmRoute:                         units.MaxDescription,
 	"PUT /api/v1/units/{id}":                 units.MaxDescription,
 	"PATCH /api/v1/units/{source_key}/state": units.MaxDescription,
 	"DELETE /api/v1/units/{id}":              units.MaxDescription,
@@ -413,6 +417,16 @@ type auditInfo struct {
 	// affected counts the users the change made need a second factor
 	// (auditAffected).
 	affected int
+	// keyed is what of the path a.path does not keep and an Idempotency-Key
+	// is still bound to: the action a unit is run with.
+	keyed string
+	// unit is the row (units.id) of the heating unit the request changed
+	// (auditUnit); unchanged says that it changed nothing (auditUnchanged).
+	unit      int64
+	unchanged bool
+	// unitKey is the source's unit of a description put, by which its line
+	// is bounded (auditUnitKey).
+	unitKey unitLineKey
 	// detail is what a handler adds to the row's detail (auditHandover).
 	detail map[string]any
 }
@@ -453,6 +467,30 @@ func auditChange(r *http.Request, name string, from, to any) {
 			a.changes = map[string]view.Change{}
 		}
 		a.changes[name] = view.Change{From: from, To: to}
+	}
+}
+
+// auditUnit tells the request's change line the row (units.id) of the unit
+// it is of.
+func auditUnit(r *http.Request, id int64) {
+	if a := auditOf(r); a != nil {
+		a.unit = id
+	}
+}
+
+// auditUnitKey tells the request's change line the source's unit it is of,
+// for a line its source can repeat.
+func auditUnitKey(r *http.Request, integration int64, source string) {
+	if a := auditOf(r); a != nil {
+		a.unitKey = unitLineKey{integration, source}
+	}
+}
+
+// auditUnchanged tells the request that it changed nothing, so that it
+// writes no change line.
+func auditUnchanged(r *http.Request) {
+	if a := auditOf(r); a != nil {
+		a.unchanged = true
 	}
 }
 
@@ -573,7 +611,7 @@ func pathTarget(r *http.Request, pattern string) string {
 // recordedPath is the path of r as an audit row keeps it, of a request of
 // the route pattern. The path is cleaned first, as the mux cleans it: a
 // refusal before the mux's redirect (crossOriginRefused) has the pattern of
-// the cleaned path. A route of a unit's labels ("…/units/{id}/labels/…",
+// the cleaned path. A unit's action is recorded without its key. A route of a unit's labels ("…/units/{id}/labels/…",
 // "…/units/{id}/items/…") holds text of the source and of the caller in its
 // path: its row is made from the pattern, the unit's id cut, the language
 // where it is one a label has, the item as recordedItem keeps it, and any
@@ -585,7 +623,7 @@ func recordedPath(r *http.Request, pattern string) string {
 	if strings.HasSuffix(escaped, "/") && clean != "/" {
 		clean += "/"
 	}
-	if !strings.Contains(pattern, "/units/{id}/items/") && !strings.Contains(pattern, "/units/{id}/labels/") {
+	if !strings.Contains(pattern, "/units/{id}/items/") && !strings.Contains(pattern, "/units/{id}/labels/") && !strings.Contains(pattern, "/units/{id}/actions/") {
 		if clean == escaped {
 			return r.URL.Path
 		}
@@ -644,6 +682,9 @@ func recordedItem(item string) string {
 // handed on; a refused one's is not read.
 func (s *Server) beginAudit(w *statusWriter, r *http.Request, pattern, action string, authorized bool) (*auditInfo, *http.Request) {
 	a := &auditInfo{action: action, pattern: pattern, path: recordedPath(r, pattern), method: r.Method, started: time.Now(), target: pathTarget(r, pattern), w: w, authorized: authorized}
+	if pattern == unitActionRoute {
+		a.keyed = r.PathValue("key")
+	}
 	if rf := r.PathValue("rf"); rf != "" {
 		// A device by its serial number, whichever form the path held.
 		a.target = s.deviceTarget(r.PathValue("sn"), rf)
@@ -824,7 +865,7 @@ func (s *Server) endAudit(ctx context.Context, a *auditInfo, remote string) {
 	if a.commandID != 0 {
 		s.endCommand(ctx, a, status)
 	}
-	if result == store.ResultOK && changeLines[a.action] == "change" {
+	if result == store.ResultOK && changeLines[a.action] == "change" && !a.unchanged {
 		s.logChange(a)
 	}
 }
@@ -924,6 +965,12 @@ func (s *Server) logChange(a *auditInfo) {
 	}
 	if a.affected > 0 {
 		summary["affected"] = a.affected
+	}
+	// A unit's change is the unit's line, whatever its action, so that a
+	// forgotten one is not read by the holders of read.
+	if strings.HasPrefix(a.target, "unit:") {
+		s.logUnitChange(a, summary)
+		return
 	}
 	ev := event{Kind: "change", Source: "config", Time: a.started, Summary: summary, Command: a.commandID}
 	if a.p.named() {
@@ -1128,7 +1175,8 @@ type auditView struct {
 
 // getAudit handles GET /api/v1/audit?before=&limit=&user=: the newest
 // rows first, before a time, at most limit (100; at most 1000), of one
-// user, made with its rights or by it.
+// user, made with its rights or by it. A caller through an integration is
+// listed a unit's row only where it sees the unit (auditUnits).
 func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1147,7 +1195,11 @@ func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) error {
 			return fail(http.StatusBadRequest, "limit: 1 to 1000")
 		}
 	}
-	rows, err := st.AuditList(r.Context(), before, limit, q.Get("user"))
+	seen, err := s.auditUnits(r.Context(), st, principalOf(r))
+	if err != nil {
+		return userFail(err)
+	}
+	rows, err := st.AuditListSeen(r.Context(), before, limit, q.Get("user"), seen)
 	if err != nil {
 		return userFail(err)
 	}

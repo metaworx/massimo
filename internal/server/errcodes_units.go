@@ -23,3 +23,18 @@ var (
 	codeUnitBodyTooLarge = errorCode("unit_body_too_large", "a unit's body holds at most %d bytes", "max")
 	codeUnitLimit        = errorCode("unit_limit", "an integration provides at most %d units", "max")
 )
+
+// The commands to units (units_commands.go): a write the description does
+// not allow, and the bounds; and the codes of a command's result.
+var (
+	codeUnitUnavailable  = errorCode("unit_unavailable", "the unit is not available")
+	codeUnitNoControl    = errorCode("unit_no_control", "the unit has no such field to set or action to run")
+	codeUnitValue        = errorCode("unit_value_invalid", "the value of %s is refused (%s)", "key", "reason")
+	codeUnitParamUnknown = errorCode("unit_param_unknown", "the action has no such parameter")
+	codeUnitCommandLimit = errorCode("unit_command_limit", "%d commands of the unit wait already", "max")
+
+	codeUnitRefused = errorCode("unit_refused", "the unit's source refused the command")
+	codeUnitTimeout = errorCode("unit_timeout", "the unit's source did not confirm the command")
+	codeUnitLost    = errorCode("unit_lost", "the command did not reach the unit's source")
+	codeUnitDeleted = errorCode("unit_deleted", "the unit was removed")
+)
