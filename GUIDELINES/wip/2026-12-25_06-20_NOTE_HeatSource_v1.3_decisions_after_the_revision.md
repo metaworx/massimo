@@ -235,6 +235,9 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   since the source would have to say true after each reconnect;
   C, leave it,
   since the unit would read as available and take commands that are lost.
+  It narrows D35-D to the grace:
+  D35-D's rejected B, a refusal where the source has no stream,
+  now holds once the source has had none for longer than it.
 - **D41-A (Block 5)**, taken by the owner on 2026-12-30.
   Asked: what does a source do that lost track of its units?
   Taken: its own key lists the source keys of its units, and nothing more.
@@ -246,4 +249,10 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
 - **Fixed by the build of D40-A, without a decision:**
   the grace is 15 seconds,
   counted from the end of the source's last stream or from the server's start.
+  A source that loses power or the network without closing its stream
+  reads as connected, and its commands are accepted and end unanswered,
+  until the operating system gives the connection up,
+  about 15 minutes on Linux defaults,
+  since the keep-alive's write into the kernel's buffer succeeds;
+  behind a reverse proxy, for as long as the proxy holds its side.
 - The next free decision number is D42.
