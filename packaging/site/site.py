@@ -11,7 +11,8 @@
 docs: the documents docs/fragments/_documents.md lists, in the tree of one
 channel's commit (DIR, as git archive wrote it), each converted by md_html.py
 and put in doc.html.in at the same path under OUT/docs/<channel>/, .md
-become .html. That channel's index.html is its landing page: the home of
+become .html; the suite in a page's generated block of
+docs/fragments/_apt-sources.md is the channel's own. That channel's index.html is its landing page: the home of
 the same commit's packaging/site/index.html, the suites (LIST) in place of
 its placeholder, the channel's own suite in its apt sources (the rolling
 key's file in Signed-By for devel and nightly), its block between
@@ -141,6 +142,22 @@ ROLLING_KEYRING = '/usr/share/keyrings/massimo-rolling-archive-keyring.gpg'
 FDROID_BLOCK = re.compile(r'<!-- BEGIN FDROID.*?<!-- END FDROID[^>]*-->\n?', re.S)
 
 
+APT_BLOCK = re.compile(r'<!-- BEGIN GENERATED PARTIAL docs/fragments/_apt-sources\.md.*?'
+                       r'<!-- END GENERATED PARTIAL docs/fragments/_apt-sources\.md[^>]*-->', re.S)
+
+
+def own_suite(text, channel):
+    """The apt sources in text with the channel's own suite, and for a
+    rolling channel the rolling key's file (D39-A); a channel without a
+    suite of its own (main) keeps them as they are."""
+    if channel not in SUITES:
+        return text
+    text = re.sub(r'^Suites: [a-z0-9]+$', 'Suites: ' + channel, text, count=1, flags=re.M)
+    if channel in ROLLING:
+        text = text.replace('Signed-By: ' + KEYRING, 'Signed-By: ' + ROLLING_KEYRING, 1)
+    return text
+
+
 def home_of(tree, suites, channel='', fdroid=False):
     """The home of a build's packaging/site/index.html: the inside of its
     header, main and footer, the suites filled in, the channel's own suite
@@ -163,10 +180,7 @@ def home_of(tree, suites, channel='', fdroid=False):
     home = {'header': parts.get('header', ''), 'main': main, 'footer': parts.get('footer', '')}
     for k in home:
         home[k] = home[k].replace('{{SUITES}}', html.escape(suites)).replace(SITE_ANCHOR, 'href="#')
-    if channel in SUITES:
-        home['main'] = re.sub(r'^Suites: [a-z0-9]+$', 'Suites: ' + channel, home['main'], count=1, flags=re.M)
-        if channel in ROLLING:
-            home['main'] = home['main'].replace('Signed-By: ' + KEYRING, 'Signed-By: ' + ROLLING_KEYRING, 1)
+    home['main'] = own_suite(home['main'], channel)
     return home
 
 
@@ -255,7 +269,8 @@ def docs(a):
 
     for p in pages:
         with open(os.path.join(a.tree, p), encoding='utf-8') as f:
-            text = without_comments(f.read())
+            raw = f.read()
+        text = without_comments(APT_BLOCK.sub(lambda m: own_suite(m.group(0), a.channel), raw))
         body = convert(a.md_html, p, text, pages, a.pin, a.repo, a.commit)
         write(p[:-3] + '.html', p, title_of(text, p), body)
 

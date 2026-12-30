@@ -221,10 +221,12 @@ On a Mac with Homebrew the tap `metaworx/massimo` carries a formula per update c
 and `massimo` for `stable` once those are released,
 built from the release's source on the Mac, so that nothing needs notarization:
 
+<!-- BEGIN GENERATED PARTIAL docs/fragments/_brew-install.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 ```sh
 brew install metaworx/massimo/massimo-alpha
 brew services start massimo-alpha
 ```
+<!-- END GENERATED PARTIAL docs/fragments/_brew-install.md -->
 
 The rolling channels have a tap of their own, `metaworx/massimo-rolling`,
 with `massimo-devel` and `massimo-nightly`
