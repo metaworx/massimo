@@ -202,4 +202,13 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   and 64 for all of its keys,
   and the newest left out, one of the unit and one of its mode,
   is written when the 10 minutes end.
-- The next free decision number is D38.
+- **D38-A (Block 5)**, taken by the owner on 2026-12-30.
+  Asked: who sees a unit's rows of the audit?
+  Taken: a caller through an integration only where it sees the unit,
+  so none of a unit that is deleted or unknown;
+  every other holder of `audit` sees every row.
+  Rejected: B, the unit's rule for every reader of the audit,
+  since the list would no longer be a complete record for an administrator;
+  C, the list left complete and the fact only documented,
+  since an integration would still learn what was done to a unit it may not see.
+- The next free decision number is D39.
