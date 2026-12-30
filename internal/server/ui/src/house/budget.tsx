@@ -12,6 +12,7 @@
  */
 
 import { useLook } from "../shared/look";
+import { inOrder } from "../shared/order";
 import { CEILING, usedPct, useSharedPlan } from "../shared/runcost";
 import { requestOf, unsent } from "../shared/runselection";
 import { isLive, liveSerials, runOf } from "../shared/runs";
@@ -61,7 +62,7 @@ function CubeLine({ serial }: { serial: string }) {
 export function BudgetStrip({ shown, narrow }: { shown: string[]; narrow?: boolean }) {
   useLook();
   const busy = [...unsent().map((c) => c.serial), ...liveSerials()];
-  const serials = [...new Set([...shown, ...busy])];
+  const serials = inOrder([...new Set([...shown, ...busy])]);
   if (!serials.length) return null;
   const quiet = narrow ? serials.filter((s) => !busy.includes(s)) : [];
   const stuck = serials.filter((s) => !quiet.includes(s));

@@ -9,7 +9,8 @@
  * drawn into #house-runs. The plain code tells it of the stream's run
  * events, of every Cube, of a resync and of GET /healthz's cubes_loaded,
  * and of the sign-in asked, which closes the dialog: the runs go on. And the
- * page Week programmes (Programmes.tsx), drawn into #programmes-slot.
+ * pages Week programmes (Programmes.tsx), drawn into #programmes-slot, and
+ * Settings (Settings.tsx), into #roomsettings-slot.
  */
 
 import { Modal } from "../shared/dialog";
@@ -19,6 +20,7 @@ import { forgetOverviews, stale } from "./overview";
 import { Programmes } from "./Programmes";
 import { Progress } from "./progress";
 import { Review } from "./review";
+import { Settings } from "./Settings";
 import { forgetView, sheet } from "./view";
 import { forgetSelection } from "../shared/runselection";
 import { forgetPlans, replan } from "../shared/runcost";
@@ -39,6 +41,7 @@ function Host() {
 
 const mount = mounter("house-runs", () => <Host />);
 const mountProgrammes = mounter("programmes-slot", () => <Programmes />);
+const mountSettings = mounter("roomsettings-slot", () => <Settings />);
 
 /** What the plain code calls of the runs. */
 const housePart = {
@@ -68,6 +71,7 @@ export type HousePart = typeof housePart;
 register("house", housePart);
 mount();
 mountProgrammes();
+mountSettings();
 
 /** signedOut forgets every run and choice and closes the dialog. */
 export function signedOut(): void {

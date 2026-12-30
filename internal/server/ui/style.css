@@ -3736,13 +3736,74 @@ dialog .actions.house-foot { position: sticky; bottom: -20px; z-index: 1; margin
 
 /* the page Week programmes (ui/src/house/): a row per room, a day per
    column; narrow, a card per room. The bars are drawn by attributes. */
-.programmes-page .week-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; }
-.programmes-page .week-title h2 { margin: 0; font-size: 1.25rem; }
-.programmes-page .week-title p { margin: 0; }
-.programmes-page .budget-strip { top: var(--top-h, 0px); margin: 0 0 8px; }
+.programmes-page .week-title, .roomsettings-page .week-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; }
+.programmes-page .week-title h2, .roomsettings-page .week-title h2 { margin: 0; font-size: 1.25rem; }
+.programmes-page .week-title p, .roomsettings-page .week-title p { margin: 0; }
+.programmes-page .budget-strip, .roomsettings-page .budget-strip { top: var(--top-h, 0px); margin: 0 0 8px; }
 .budget-quiet { padding: 0 12px; }
 .budget-quiet p { margin: 0 0 4px; }
-.programmes-page .house-tray { margin-top: 8px; max-height: 45vh; overflow: auto; }
+.programmes-page .house-tray, .roomsettings-page .house-tray { margin-top: 8px; max-height: 45vh; overflow: auto; }
+/* the page Settings (ui/src/house/): a card per setting, its values as
+   badges, its Cubes, rooms and devices as entries, each a menu */
+.sd-card { display: block; margin: 0 0 10px; }
+.sd-card > .section-head { align-items: center; border-radius: 11px 11px 0 0; }
+.sd-card.folded > .section-head { border-radius: 11px; }
+.sd-card > .section-head h3 { flex: 0 1 16em; }
+.sd-card .section-fold { min-height: 44px; }
+.sd-values { display: flex; flex: 1 1 240px; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.sd-values > .sd-menu-box, .sd-cube-block .sd-menu-box { display: inline-flex; max-width: 100%; }
+.sd-pill { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; padding: 2px 8px; border: 1px dashed var(--accent); border-radius: 999px; color: var(--accent); }
+.sd-pill .ni { width: 14px; height: 14px; flex: none; }
+.sd-week { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 8px 12px; color: var(--fg); font-weight: 600; text-decoration: none; }
+.sd-week .ni { width: 18px; height: 18px; flex: none; }
+.sd-unread { margin: 0; }
+.sd-unread:not(:empty) { margin-bottom: 8px; }
+.sd-body { padding: 8px 12px; }
+.sd-note { margin: 0 0 6px; }
+.sd-menu > summary, .sd-plain { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 44px; max-width: 100%; padding: 4px 14px; border: 1px solid var(--muted); border-radius: 22px; overflow-wrap: anywhere; }
+.sd-menu > summary { flex-wrap: nowrap; cursor: pointer; list-style: none; user-select: none; }
+.sd-text { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.sd-flag { display: inline-flex; color: var(--warn); }
+.sd-menu > summary::-webkit-details-marker { display: none; }
+.sd-menu > summary:hover, .sd-menu[open] > summary { border-color: var(--accent); }
+.sd-menu > summary .ni, .sd-plain .ni { width: 16px; height: 16px; flex: none; }
+.sd-menu > summary .caret { color: var(--muted); }
+.sd-menu > .menu-items { left: 0; right: auto; width: 320px; }
+.sd-hb-value, .sd-value { font-weight: 600; }
+.sd-hb-count { min-width: 1.6em; padding: 0 5px; border-radius: 999px; background: var(--line); text-align: center; font-size: 0.85rem; }
+.sd-old { font-size: 0.85rem; color: var(--muted); }
+.sd-said { font-size: 0.85rem; color: var(--warn); }
+.sd-odd { display: inline-flex; align-items: center; gap: 3px; font-size: 0.85rem; color: var(--warn); }
+summary.pending, .sd-plain.pending { border-style: dashed; border-width: 2px; border-color: var(--accent); }
+summary.active { border-width: 3px; border-color: var(--fg); }
+summary.sd-m-full, .sd-plain.sd-m-full, summary.sd-m-part, .sd-plain.sd-m-part { border-color: var(--fg); border-width: 2px; }
+summary.sd-m-part, .sd-plain.sd-m-part { border-style: double; border-width: 4px; }
+summary.sd-m-none, .sd-plain.sd-m-none { background: var(--card-head); border-color: var(--line); }
+.sd-m-none .sd-value, .sd-m-none .sd-name { color: var(--muted); font-weight: normal; }
+.sd-match { display: inline-flex; flex: none; width: 16px; height: 16px; }
+.sd-match-part { border: 2px solid var(--fg); border-radius: 50%; background: linear-gradient(90deg, var(--fg) 50%, transparent 50%); }
+.sd-cube-block { border-top: 1px solid var(--line); padding: 8px 0 2px; }
+.sd-rooms, .sd-devices { list-style: none; margin: 0; padding: 0; }
+.sd-rooms { margin-top: 6px; }
+.sd-room { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.sd-room.is-open { background: var(--card-head); border-radius: 24px; }
+.sd-room > .sd-menu-box:first-child, .sd-room > .sd-plain:first-child { max-width: calc(100% - 50px); }
+.sd-unfold { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; }
+.sd-unfold[aria-expanded="true"] .fold-i { transform: rotate(90deg); }
+.sd-devices { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.sd-devices > li { max-width: 100%; }
+.sd-number { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 10px; }
+.sd-number input { width: 6em; min-height: 44px; }
+.sd-number select, .sd-number button { min-height: 44px; }
+.sd-number .sd-set { width: auto; border: 1px solid var(--muted); border-radius: 8px; padding: 0 14px; }
+.sd-number small { flex-basis: 100%; }
+.sd-menu .menu-group, .sd-menu .sd-note { padding: 0 10px; }
+.sd-refused { margin: 6px 4px 0; }
+.sd-menu .menu-item-sub, .sd-menu .menu-item-label { white-space: normal; font-family: inherit; }
+@media (max-width: 700px) {
+  .sd-card > .section-head h3 { flex-basis: 100%; }
+  .sd-room.is-open .sd-devices { flex-basis: 100%; padding-left: 20px; }
+}
 .week-legend { margin: 0 0 8px; }
 .week-legend ul { list-style: none; margin: 4px 0; padding: 0; }
 .week-legend > ul > li { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }

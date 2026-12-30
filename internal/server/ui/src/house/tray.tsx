@@ -17,12 +17,13 @@ import type { ConfigRun } from "../api";
 import { useLook } from "../shared/look";
 import { can } from "../shared/me";
 import { StateLine } from "../shared/badge";
+import { inOrder, orderedCubes } from "../shared/order";
 import { useRef, useState } from "preact/hooks";
 import { replan, useSharedPlan } from "../shared/runcost";
 import { dismiss, dismissed } from "./dismissed";
 import { AbortButton, headText } from "./progress";
 import { leftDevices, leftWords } from "./review";
-import { type Choice, choices, chosenOf, discard, gone, requestOf, reset, unsent } from "../shared/runselection";
+import { barred, type Choice, choices, chosenOf, discard, gone, requestOf, reset, unsent } from "../shared/runselection";
 import { isLive, review, runOf, runs, show } from "../shared/runs";
 
 /** lost gives the focus back where an action left it on the page's body. */
@@ -99,9 +100,10 @@ function Draft({ hides, back }: { hides: (c: Choice) => boolean; back: () => voi
   useLook();
   const all = unsent();
   if (!all.length) return null;
-  const serials = [...new Set(all.map((c) => c.serial))];
+  const serials = inOrder([...new Set(all.map((c) => c.serial))]);
   const stale = serials.flatMap(gone);
-  const waiting = all.filter((c) => !stale.includes(c));
+  const noRight = all.filter((c) => barred(c) && !stale.includes(c));
+  const waiting = all.filter((c) => !stale.includes(c) && !barred(c));
   const devices = new Set(waiting.map((c) => c.serial + " " + c.rf)).size;
   const rooms = new Set(waiting.map((c) => c.serial + " " + c.room)).size;
   const hidden = new Set(waiting.filter(hides).map((c) => c.serial + " " + c.rf)).size;
@@ -119,6 +121,15 @@ function Draft({ hides, back }: { hides: (c: Choice) => boolean; back: () => voi
           }}>{t("house.removeChoice")}</button>
         </div>
       ))}
+      {!!noRight.length && (
+        <div class="house-left">
+          <span class="small" role="alert">{tn("house.lockNotSent", new Set(noRight.map((c) => c.serial + " " + c.rf)).size)}</span>
+          <button type="button" class="house-left-remove" onClick={() => {
+            noRight.forEach(discard);
+            lost(back);
+          }}>{t("house.removeChoice")}</button>
+        </div>
+      )}
       <button type="button" class="house-reset" onClick={() => {
         reset();
         lost(back);
@@ -141,7 +152,7 @@ function Draft({ hides, back }: { hides: (c: Choice) => boolean; back: () => voi
 /** Tray is the foot, hides saying of a choice whether the page's filter hides it, back taking a focus left with nothing; nothing where there is nothing to say. */
 export function Tray({ narrow, hides, back }: { narrow: boolean; hides: (c: Choice) => boolean; back: () => void }) {
   useLook();
-  const jobs = state.cubes.flatMap((c) => {
+  const jobs = orderedCubes().flatMap((c) => {
     const run = runOf(c.serial);
     // a restore that is over is told where it was started (backups/)
     return run && (isLive(run) || (run.kind !== "restore" && run.id && !dismissed.value.includes(run.id))) ? [{ serial: c.serial, run }] : [];
