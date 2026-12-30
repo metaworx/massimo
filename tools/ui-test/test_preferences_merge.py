@@ -375,6 +375,30 @@ def test_a_read_during_a_push(page, new_context, case):
     holds(page, "after the overtaken read", poll=30)
 
 
+def test_a_read_judges_nothing_the_push_at_leaving_took(page, case):
+    """A change waits as a read starts, another browser having stored a
+    newer value, and the page is hidden: the push at leaving sends the
+    change, and the read, answered from before it, judges it no longer:
+    nothing is told as not saved."""
+    wait_pref(page, "ui", lambda ui: ui.get("poll") == 10, "the settings handed over")
+    settle(page)
+    reads = []
+    hold_answers(page, ALL, "GET", reads)
+    change_setting(page, "poll", 30)
+    api_call("PATCH", "api/v1/me/preferences/ui", {"poll": 23})
+    page.evaluate("() => { window.__read = loadPreferences(); }")
+    assert wait_held(page, reads), "the read, answered by the server before the push"
+    page.evaluate(HIDE_PAGE)
+    wait_pref(page, "ui", lambda ui: ui.get("poll") == 30, "the push at leaving")
+    assert wait_until(page, "!prefsSync.changed.ui.size", 5), "its answer taken"
+    answer_held(reads)
+    page.evaluate("() => window.__read")
+    holds(page, "after the read", poll=30)
+    frames(page)
+    assert not page.locator("#kept-changes").is_visible(), "nothing is told as not saved"
+    assert server_pref("ui")["poll"] == 30
+
+
 def test_the_marks_go_with_their_user(page, case, watch, guard):
     """A change that could not be sent is forgotten with its user: at Sign
     out, and where another signs in after a session ended."""
