@@ -660,9 +660,13 @@ and reads once (`burstReader` of `shared/burst.ts`).
 
 ### The settings runs
 
-The coming pages of all rooms share further pieces of `ui/src/house/`,
-which no page shows yet.
-The **selection** (`selection.ts`) keeps what is chosen and not sent,
+The Cubes' runs (`runs.ts`), what a run costs (`runcost.ts`),
+the selection (`runselection.ts`) and the lock (`runlock.tsx`)
+are shared parts, since the rooms' configuration and the repairs read them too;
+the review and the progress are the region `ui/src/house/`.
+
+The coming pages of all rooms share further pieces, which no page shows yet.
+The **selection** (`runselection.ts`) keeps what is chosen and not sent,
 per Cube, device and setting, in the tab's `sessionStorage`:
 choosing the device's value takes the choice away,
 what a run sends cannot be changed until it ends,
@@ -932,6 +936,11 @@ of the writes to it (`confirmItem`, `confirmFieldsText`, `confirmFieldName`);
 a value's age it takes from `received` of `rooms.js`, as the rooms do;
 `opensetup.ts` what an open server left to its first owner in words (`openSetupText`),
 for the first owner's toast and the log's `open_setup` line.
+
+An element's id made by a part (what `aria-labelledby` names)
+comes from `useOwnId` (`shared/ownid.ts`), never from Preact's `useId`,
+which starts again in each root:
+two regions' dialogs would have the same id, and one the other's name.
 
 ### The head row
 

@@ -10,7 +10,7 @@
  * page shows the header's.
  */
 
-import { oneCube } from "./store";
+import { oneCube } from "../shared/runs";
 
 /** What a page shows: one Cube by its serial number, "" for all, and whether only the differences. */
 export interface Filter {

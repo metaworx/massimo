@@ -22,10 +22,10 @@ import { busyProps } from "../shared/question";
 import { session, stillSession } from "../shared/session";
 import { BudgetLine } from "./budget";
 import { Changes } from "./changes";
-import { planRun, usedPct } from "./cost";
-import { lockWords } from "./lock";
-import { type Choice, discard, gone } from "./selection";
-import { closeView, lockOf, type ReviewItem, send, show, type View, view } from "./store";
+import { planRun, usedPct } from "../shared/runcost";
+import { lockWords } from "../shared/runlock";
+import { type Choice, discard, gone } from "../shared/runselection";
+import { closeView, lockOf, type ReviewItem, send, show, type View, view } from "../shared/runs";
 import { fieldName, fieldNames, valueText } from "./words";
 
 /** What the review read of a Cube. */

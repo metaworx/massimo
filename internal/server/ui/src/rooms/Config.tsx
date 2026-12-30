@@ -20,7 +20,7 @@
  * it and Cancel, which resets and closes; the week programme keeps its own
  * resets. The Copy tab is a command, as the House panel is, and no
  * settings form. While its Cube's run or restore goes, the settings' Sends
- * are aria-disabled and say why (ui/src/house/lock.tsx). A tab the room cannot use, as it has no RT or WT, or no
+ * are aria-disabled and say why (ui/src/shared/runlock.tsx). A tab the room cannot use, as it has no RT or WT, or no
  * device at all, is greyed and says why (configuration.ts tabOff); the
  * configuration shows the first tab that can be used, and where none can,
  * the reason in the tabs' place. A tab such a room keeps for changes not
@@ -29,10 +29,10 @@
  */
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { RunChange } from "../house/cost";
-import { useLock } from "../house/lock";
-import { isLive, review, runOf, show } from "../house/store";
-import { RADIATOR_ONLY } from "../house/selection";
+import type { RunChange } from "../shared/runcost";
+import { useLock } from "../shared/runlock";
+import { isLive, review, runOf, show } from "../shared/runs";
+import { RADIATOR_ONLY } from "../shared/runselection";
 import type { Draft } from "../shared/field";
 import { ResultLine, StateLine } from "../shared/badge";
 import { Choices } from "../shared/choices";

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 /**
- * @file internal/server/ui/src/house/store.ts
+ * @file internal/server/ui/src/shared/runs.ts
  *
  * Each Cube's run (GET …/config/run) and the dialog shown for it (AP
  * HouseSettings, Block 5). Every Cube of the page is read once it is known,
@@ -16,12 +16,12 @@
 
 import { effect, signal } from "@preact/signals";
 import type { ConfigPlan, ConfigRun, RunState } from "../api";
-import { burstReader } from "../shared/burst";
-import { liveMap } from "../shared/live";
-import { can } from "../shared/me";
-import { cubePath } from "../shared/path";
-import { session, stillSession } from "../shared/session";
-import type { RunRequest } from "./cost";
+import { burstReader } from "./burst";
+import { liveMap } from "./live";
+import { can } from "./me";
+import { cubePath } from "./path";
+import { session, stillSession } from "./session";
+import type { RunRequest } from "./runcost";
 
 /** How often a run whose events cannot come is read again. */
 const POLL_MS = 10000;

@@ -23,9 +23,9 @@ import { busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import { BudgetLine } from "./budget";
 import { Changes } from "./changes";
-import { CEILING, type RunRequest, usedPct, usePlan } from "./cost";
-import { changedSince } from "./selection";
-import { abort, closeView, isLive, liveSerials, read, runOf, runs, send, type View } from "./store";
+import { CEILING, type RunRequest, usedPct, usePlan } from "../shared/runcost";
+import { changedSince } from "../shared/runselection";
+import { abort, closeView, isLive, liveSerials, read, runOf, runs, send, type View } from "../shared/runs";
 import { lines, STATE_KIND } from "./words";
 
 /** How often the runs shown are read again: no event says a change of the budget alone. */

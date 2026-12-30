@@ -21,7 +21,7 @@
  * v1.5, Block 19), with ⋯ the head's right-most item.
  */
 
-import { useLock as useSettingsLock } from "../house/lock";
+import { useLock as useSettingsLock } from "../shared/runlock";
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Device, DeviceDetail } from "../api";

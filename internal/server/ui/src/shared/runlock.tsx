@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 /**
- * @file internal/server/ui/src/house/lock.tsx
+ * @file internal/server/ui/src/shared/runlock.tsx
  *
  * The lock of a Cube's settings while its run or its restore goes: a
  * control that would change the Cube is aria-disabled, and pressing it
@@ -12,9 +12,9 @@
 
 import type { RefObject, VNode } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { pagesPart } from "../shared/pages";
-import { ConfirmBox } from "../shared/question";
-import { lockOf, show } from "./store";
+import { pagesPart } from "./pages";
+import { ConfirmBox } from "./question";
+import { lockOf, show } from "./runs";
 
 /** A Cube's lock as a part follows it. */
 export interface Lock {

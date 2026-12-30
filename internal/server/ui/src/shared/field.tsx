@@ -553,7 +553,7 @@ export function SaveButton({ label, look, busy, off, type, onClick, buttonRef, l
  * holds what is kept (the connect page's Connection). Where locked is
  * given, the submit button, while not off, is aria-disabled in place of
  * submitting, and a press calls it with the button (a Cube's settings
- * held by its run, ui/src/house/lock.tsx).
+ * held by its run, ui/src/shared/runlock.tsx).
  */
 export function FormFooter({ submit, busy, off, held, cancel, cancelOff, cancelLabel, reset, look, extra, after, submitRef, locked }: {
   submit?: string;

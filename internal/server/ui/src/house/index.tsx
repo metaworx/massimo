@@ -16,11 +16,9 @@ import { useLook } from "../shared/look";
 import { mounter, register } from "../shared/region";
 import { Progress } from "./progress";
 import { Review } from "./review";
-import { forgetSelection } from "./selection";
-import { forgetPlans, replan } from "./cost";
-import { useLock } from "./lock";
-import { setSettingsLock } from "../shared/held";
-import { arm, closeView, forgetRuns, isLive, loaded, resynced, runEvent, runOf, view } from "./store";
+import { forgetSelection } from "../shared/runselection";
+import { forgetPlans, replan } from "../shared/runcost";
+import { arm, closeView, forgetRuns, isLive, loaded, resynced, runEvent, runOf, view } from "../shared/runs";
 
 /** Host is the dialog, open while there is a view. */
 function Host() {
@@ -58,7 +56,6 @@ const housePart = {
 export type HousePart = typeof housePart;
 
 register("house", housePart);
-setSettingsLock(useLock); // what shared/ offers while a Cube is locked
 mount();
 
 /** signedOut forgets every run and choice and closes the dialog. */

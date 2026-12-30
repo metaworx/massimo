@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 /**
- * @file internal/server/ui/src/house/selection.ts
+ * @file internal/server/ui/src/shared/runselection.ts
  *
  * What is chosen on the pages of the house-wide settings and not sent yet
  * (AP HouseSettings, Block 5): per Cube, device and setting a value, kept
@@ -13,10 +13,10 @@
  */
 
 import { effect, signal } from "@preact/signals";
-import { me } from "../shared/me";
+import { me } from "./me";
 import type { ConfigRun, Device, RunState } from "../api";
-import type { RunChange, RunRequest } from "./cost";
-import { isLive, runOf } from "./store";
+import type { RunChange, RunRequest } from "./runcost";
+import { isLive, runOf } from "./runs";
 
 /** One choice: a setting of a device, a week programme's day as "program.<day>"; run is the run that sends it. */
 export interface Choice {

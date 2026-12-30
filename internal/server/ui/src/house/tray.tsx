@@ -17,11 +17,11 @@ import type { ConfigRun } from "../api";
 import { can } from "../shared/me";
 import { StateLine } from "../shared/badge";
 import { useRef, useState } from "preact/hooks";
-import { replan, useSharedPlan } from "./cost";
+import { replan, useSharedPlan } from "../shared/runcost";
 import { AbortButton, headText } from "./progress";
 import { leftWords } from "./review";
-import { type Choice, choices, chosenOf, discard, gone, requestOf, reset, unsent } from "./selection";
-import { isLive, review, runOf, runs, show } from "./store";
+import { type Choice, choices, chosenOf, discard, gone, requestOf, reset, unsent } from "../shared/runselection";
+import { isLive, review, runOf, runs, show } from "../shared/runs";
 
 const KEY = "house.dismissed";
 

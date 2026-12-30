@@ -20,7 +20,7 @@
  */
 
 import type { Device } from "../api";
-import { useLock } from "../house/lock";
+import { useLock } from "../shared/runlock";
 import { Notice } from "../shared/badge";
 import { Caption } from "../shared/caption";
 import { DeviceIds } from "../shared/device";

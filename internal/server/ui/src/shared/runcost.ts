@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 /**
- * @file internal/server/ui/src/house/cost.ts
+ * @file internal/server/ui/src/shared/runcost.ts
  *
  * What a run would send and cost, which the server says (POST
  * …/config/plan): the page estimates nothing of its own. The request of a
@@ -12,10 +12,10 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConfigPlan } from "../api";
-import { liveMap } from "../shared/live";
-import { cubePath } from "../shared/path";
-import { session, stillSession } from "../shared/session";
-import { isLive, runOf } from "./store";
+import { liveMap } from "./live";
+import { cubePath } from "./path";
+import { session, stillSession } from "./session";
+import { isLive, runOf } from "./runs";
 
 /** The share of the hour's budget a run never passes, until a plan or a run says its own. */
 export const CEILING = 70;

@@ -11,9 +11,9 @@
  * per Cube shown and per Cube with a choice or a run.
  */
 
-import { CEILING, usedPct, useSharedPlan } from "./cost";
-import { requestOf, unsent } from "./selection";
-import { isLive, liveSerials, runOf } from "./store";
+import { CEILING, usedPct, useSharedPlan } from "../shared/runcost";
+import { requestOf, unsent } from "../shared/runselection";
+import { isLive, liveSerials, runOf } from "../shared/runs";
 
 /** BudgetLine is a Cube's budget: used and added, in percent, ceiling the run's limit, waits where a run waits at it. */
 export function BudgetLine({ name, used, added = 0, ceiling, waits }: { name?: string; used: number | undefined; added?: number; ceiling: number; waits?: boolean }) {
