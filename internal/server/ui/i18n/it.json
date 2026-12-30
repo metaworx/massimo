@@ -3212,7 +3212,7 @@
   "email.inEffect": "Indirizzo confermato: {address}",
   "email.limit": "Finché un indirizzo non è confermato, riceve al massimo 4 e-mail al giorno. Se non ne arriva nessuna entro pochi minuti, controlli l’indirizzo e la cartella dello spam; poi riprovi domani o chieda a un amministratore.",
   "email.kept": "Indirizzo precedente, riceve ancora le e-mail di sicurezza dell’account fino al {until}: {address}",
-  "email.keptPending": "Questo indirizzo riceve ancora le e-mail di sicurezza dell’account fino al {until}, anche finché non è confermato.",
+  "email.keptPending": "Questo indirizzo riceve ancora le e-mail di sicurezza dell’account fino al {until}, anche finché non è confermato; non contano tra le 4 al giorno.",
   "email.pendingLine": "{address} non è ancora confermato. Apri il link nell'e-mail inviata a questo indirizzo, con l'accesso di questo utente; un link vale 24 ore. Nessuna e-mail? Inviala di nuovo.",
   "email.ownHint": "Massimo scrive a questo indirizzo dopo che l'hai confermato. Una modifica richiede la tua password attuale.",
   "email.otherHint": "L'utente conferma l'indirizzo, con l'accesso fatto, con il link ricevuto per e-mail; fino ad allora non è confermato.",
