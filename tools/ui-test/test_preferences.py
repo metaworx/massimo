@@ -11,7 +11,7 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, forget_rules, operator_key, server_holds_settings, wait_server
-from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
+from helpers import (DIALOG_OPEN, choose_dots, dots_button, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
                      Refusal, released, report_to, safe_route, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page)
 
 
@@ -1064,10 +1064,15 @@ def test_the_other_tabs_show_a_change_at_once(page, watch, case):
     assert other.locator("input[data-device-only=clock]").is_checked(), "its switch too"
 
     taken_over(other)
-    other.evaluate("() => { window.applied = 0; const apply = applySettings; applySettings = () => { applied++; apply(); }; }")
+    other.evaluate("() => { window.applied = 0; const apply = applySettings; applySettings = (...a) => { applied++; apply(...a); }; }")
+    polls = other.evaluate("state.pollTimer")
     page.evaluate("() => { localStorage.setItem('massimo.expert', '1'); localStorage.setItem('massimo.blink', 'off'); localStorage.setItem('massimo.iconRadio', 'tower'); }")
     assert wait_until(other, "state.settings.expert && state.settings.blink === 'off' && state.settings.iconRadio === 'tower'", 5), "keys written together"
     assert other.evaluate("applied") == 1, "applied once"
+    assert other.evaluate("state.pollTimer") == polls, "the poll goes on where its interval stays"
+    page.evaluate("localStorage.setItem('massimo.poll', '33')")
+    assert wait_until(other, "state.settings.poll === 33", 5), "the poll's interval"
+    assert other.evaluate("state.pollTimer") != polls, "starts the poll anew"
 
     # A change of this tab's own waiting to be sent goes first.
     other.evaluate("prefsSync.keys.add('ui')")
@@ -1113,6 +1118,8 @@ def test_a_sign_out_in_one_tab_gives_the_other_neither_defaults_nor_the_next_use
         page = own_page(new_context, guard, watch)
         page.goto(URL)
         sign_in(page, "operator", OPERATOR_PASSWORD)
+        held, _ = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=op), lambda p: bool(p and p.get("ui")))
+        assert held, "the first tab has handed its settings over"
         other, writes = second_tab(page, watch)
         show_view(page, "prefs")
         page.locator("#lang-select").select_option("fr")
@@ -1134,3 +1141,63 @@ def test_a_sign_out_in_one_tab_gives_the_other_neither_defaults_nor_the_next_use
         clear_user(op)
         api_call("DELETE", "api/v1/users/operator/tokens/%d" % op_id)
         clear_preferences()
+
+
+def test_an_open_scheme_editor_and_menu_stay_as_another_tab_saves(page, watch, case):
+    """Another tab saving the scheme an open editor started from: an
+    untouched draft starts again from it, an edited one stays. The editor,
+    and an open menu with its focus, survive."""
+    save = """(bg) => {
+      const s = schemeById('massimo');
+      chooseScheme(putCustomScheme('Tab scheme', { ...s.light, bg }, s.dark));
+    }"""
+    page.evaluate(save, "#111111")
+    held, _ = settled(page, lambda: api_call("GET", "api/v1/me/preferences"),
+                      lambda p: bool(p and p.get("ui", {}).get("scheme") == "custom:Tab scheme" and p.get("schemes")))
+    assert held, "the server holds the scheme"
+    other, writes = second_tab(page, watch)
+    show_view(other, "prefs")
+    choose_dots(other.locator("#appearance .dev-group"), "#scheme-customise")
+    colour, save_as = other.locator("#scheme-light-bg-hex"), other.locator("#scheme-editor .scheme-name button")
+    assert colour.input_value() == "#111111" and save_as.is_disabled(), "the editor open, nothing to save"
+
+    dots_button(other.locator("#appearance .dev-group")).click()
+    other.locator("#scheme-export").focus()
+    page.evaluate(save, "#222222")
+    assert wait_until(other, "document.getElementById('scheme-light-bg-hex').value === '#222222'", 5), "the untouched draft starts again"
+    assert save_as.is_disabled(), "and there is still nothing to save"
+    assert other.locator("#scheme-export").is_visible(), "the menu stays open"
+    assert other.evaluate("document.activeElement.id") == "scheme-export", "with its focus"
+    other.keyboard.press("Escape")
+
+    colour.fill("#333333")
+    assert wait_until(other, "themeState.draft.light.bg === '#333333'", 5) and save_as.is_enabled(), "a colour changed here"
+    page.evaluate(save, "#444444")
+    assert wait_until(other, "schemeById('custom:Tab scheme').light.bg === '#444444'", 5), "the scheme is taken"
+    assert colour.input_value() == "#333333" and save_as.is_enabled(), "the edited draft stays"
+    assert not writes, f"nothing is sent: {writes}"
+
+
+def test_what_comes_while_the_sign_in_card_is_open_shows_after_it(new_context, case, watch, guard):
+    """A guest's tab shows nothing of what another tab stores while its
+    sign-in card is open, and all of it once signed in: the card a page
+    starts with, and one that opens on a running page."""
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    other = page.context.new_page()
+    report_to(other, watch.problems)
+    other.goto(URL)
+    assert wait_until(other, DIALOG_OPEN, 10), "the second tab starts with the card"
+    sign_in(page, "guest1", "visit-pass")
+    show_view(page, "prefs")
+    commit_field(page.locator("#poll-input"), "45")
+    sign_in(other, "guest1", "visit-pass")
+    assert wait_until(other, "state.settings.poll === 45", 5), "what was stored behind the start's card"
+
+    other.evaluate(AFTER_THE_TAKE)
+    expire(other)
+    page.evaluate("localStorage.setItem('massimo.poll', '55')")
+    taken_over(other)
+    assert other.evaluate("state.settings.poll") == 45, "nothing while the card is open"
+    sign_in(other, "guest1", "visit-pass")
+    assert wait_until(other, "state.settings.poll === 55", 5), "it shows after the sign-in"

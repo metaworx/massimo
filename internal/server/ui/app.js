@@ -536,33 +536,43 @@ function setDeviceOnly(key, on) {
 // applyStoredSettings applies the settings again after the user's values
 // or the overrides changed; a change of language redraws the page.
 function applyStoredSettings() {
-  const lang = state.settings.lang;
+  const { lang, poll } = state.settings;
   loadSettings();
-  applySettings();
+  applySettings(state.settings.poll !== poll);
   if (state.settings.lang !== lang) return changeLanguage(state.settings.lang).then(applyLanguage);
   return Promise.resolve();
 }
 
 // followOtherTabs takes over what another tab of the browser stored of the
 // settings, the colour schemes and what is kept for this device only, once
-// for keys written together; it writes and sends nothing, so no tab answers
-// another. It takes nothing while the sign-in card is open, nor where the
-// stored token is not this tab's: a sign-out or a sign-in there stored it,
-// and this tab learns of its own session's end by a 401 (dropToken). A
-// change of this tab that waits to be sent goes first.
+// for keys written together, and at once what was stored while the start
+// waited for its card; it writes and sends nothing, so no tab answers
+// another. While the sign-in card is open it waits for a sign-in. It takes
+// nothing where the stored token is not this tab's: a sign-out or a sign-in
+// elsewhere stored it, and this tab learns of its own session's end by a
+// 401 (dropToken). A change of this tab that waits to be sent goes first.
+// A scheme editor's untouched draft starts again from the scheme as taken.
 function followOtherTabs() {
   let timer = null;
+  const again = (ms) => {
+    clearTimeout(timer);
+    timer = setTimeout(take, ms);
+  };
   const take = () => {
-    if (loginPromise || (readStored("massimo.token") || "") !== (state.token || "")) return; // login.js
-    if (prefsSync.keys.size) return void (timer = setTimeout(take, 200)); // login.js
-    loadCustomSchemes(); // theme.js
+    if (loginPromise) return void loginPromise.then((ok) => ok && again(50)); // login.js
+    if ((readStored("massimo.token") || "") !== (state.token || "")) return;
+    if (prefsSync.keys.size) return void again(200); // login.js
+    const draft = themeState.draft; // theme.js
+    const untouched = draft && sameScheme(draft, schemeById(themeState.base));
+    loadCustomSchemes();
+    const base = untouched && schemeById(themeState.base);
+    if (base) themeState.draft = { ...draft, light: { ...base.light }, dark: { ...base.dark } };
     applyStoredSettings();
   };
   window.addEventListener("storage", (e) => {
-    if (![...SETTING_KEYS, "schemes", "device"].some((k) => e.key === "massimo." + k)) return;
-    clearTimeout(timer);
-    timer = setTimeout(take, 50);
+    if ([...SETTING_KEYS, "schemes", "device"].some((k) => e.key === "massimo." + k)) again(50);
   });
+  take();
 }
 
 // --- API --------------------------------------------------------------
@@ -1359,13 +1369,13 @@ function clockText(cube) {
   return { text, title: utc };
 }
 
-function applySettings() {
+function applySettings(repoll = true) {
   const s = state.settings;
   document.body.classList.toggle("expert", s.expert);
   applyAppearance();
   const cube = state.cubes.find((c) => c.serial === state.serial);
   if (cube) renderHeader(cube);
-  restartPolling();
+  if (repoll) restartPolling();
 }
 
 // --- the Cubes' data --------------------------------------------------
