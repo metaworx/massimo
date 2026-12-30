@@ -228,6 +228,28 @@ def test_a_choice_is_reviewed_sent_and_read_back(page, case):
         api_call("PUT", f"{CUBE}/rooms/{one['id']}/program", before, seconds=60)
 
 
+def test_texts_that_come_after_the_page_leave_no_key(page, case):
+    """The language's table arrives once the page is drawn: every part of it
+    is drawn again, the choice of the day in a narrow window too, and no
+    key stands in place of its text."""
+    opened(page)
+    held, sent = [], []
+    hold(page, "**/ui/i18n/*.json", "GET", held, sent)
+    try:
+        page.reload()
+        assert wait_held(page, held), "the page asks for its texts"
+        page.evaluate("MassimoParts.pages.showView('programmes')")
+        # drawn, though hidden until the texts are there
+        page.locator(PAGE + (" .week-days" if narrow(page) else " h2")).wait_for(state="attached")
+    finally:
+        for route in held:
+            route.continue_()
+        page.unroute("**/ui/i18n/*.json")
+    page.locator(ROOMS).first.wait_for()
+    key = "/(programmes|house|day|dayShort)\\.[a-z]/i"
+    assert wait_until(page, f"!{key}.test(document.querySelector('{PAGE}').innerHTML)", 5), page.locator(PAGE).inner_text()
+
+
 def test_a_thermostat_that_differs_has_its_own_row(page, case):
     """Take the room's chooses the room's week for it, Give it to the room
     its week for the others, Take back neither; the focus stays on the row,

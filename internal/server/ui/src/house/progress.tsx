@@ -18,6 +18,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ConfigPlan, ConfigRun, RunState } from "../api";
 import { Badge, Notice, StateLine } from "../shared/badge";
 import { Foldable } from "../shared/fold";
+import { useLook } from "../shared/look";
 import { can } from "../shared/me";
 import { isShown } from "../shared/pages";
 import { busyProps, Question, useAsk, useBusy } from "../shared/question";
@@ -77,6 +78,7 @@ const SHOWN = 4;
 
 /** Values are what a Retry's plan would send, under the devices where they differ, a long list folded away. */
 function Values({ serial, plan }: { serial: string; plan: ConfigPlan }) {
+  useLook();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -117,6 +119,7 @@ function Again({ serial, request, stamp, cls, label, name, over, sent }: {
   over?: (plan: ConfigPlan) => ComponentChildren;
   sent: () => void;
 }) {
+  useLook();
   const [turn, setTurn] = useState(0);
   const [error, setError] = useState("");
   const planned = usePlan(serial, request, stamp + " " + turn);
@@ -167,6 +170,7 @@ function Again({ serial, request, stamp, cls, label, name, over, sent }: {
  * is run once the server took it, done where it refused.
  */
 export function AbortButton({ serial, done }: { serial: string; done?: (error: string) => void }) {
+  useLook();
   const ask = useAsk<HTMLButtonElement>();
   return (
     <>
@@ -195,6 +199,7 @@ function toShow(serial: string): boolean {
 
 /** CubePart is one Cube's run. */
 function CubePart({ serial, shown }: { serial: string; shown: string[] }) {
+  useLook();
   const run = runOf(serial);
   const name = cubeName(serial);
   const head = useRef<HTMLParagraphElement>(null);
@@ -278,6 +283,7 @@ function CubePart({ serial, shown }: { serial: string; shown: string[] }) {
 
 /** Progress is the dialog's content for v. */
 export function Progress({ v }: { v: Extract<View, { kind: "progress" }> }) {
+  useLook();
   // a run that starts while it is open joins it, and stays once over
   for (const s of liveSerials()) if (!v.serials.includes(s)) v.serials.push(s);
   const close = useRef<HTMLButtonElement>(null);
