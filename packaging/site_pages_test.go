@@ -185,6 +185,23 @@ func TestSitePages(t *testing.T) {
 	has("docs/alpha/index.html", "<summary>Documents</summary>", `<li><a href="README.html">README.md</a></li>`,
 		`<li><a href="docs/a.html">A page</a></li>`)
 	lacks("docs/alpha/index.html", "old list")
+	// check refuses a landing page's link that leaves its channel.
+	page := read("docs/devel/index.html")
+	for _, link := range []string{
+		"https://massimo.metaworx.ch/docs/alpha/docs/a.html",
+		"/docs/alpha/docs/a.html",
+		"../alpha/index.html",
+		"https://github.com/metaworx/massimo/blob/maint/0.20/LICENSE",
+		"https://github.com/metaworx/massimo/tree/main",
+	} {
+		file := filepath.Join(site, "docs", "devel", "index.html")
+		writeTreeFile(t, file, []byte(page+`<a href="`+link+`">planted</a>`))
+		out, err := exec.Command(python, "-B", "site/site.py", "check", "--out", site).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), link+": leads out of the channel devel") {
+			t.Errorf("check passes %s: %v\n%s", link, err, out)
+		}
+		writeTreeFile(t, file, []byte(page))
+	}
 	// The root is the most stable channel's home, its links into that channel.
 	has("index.html", "<title>Massimo</title>", `href="docs/alpha/docs/a.html"`)
 }

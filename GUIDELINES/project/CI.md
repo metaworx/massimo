@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.126.0)
+# Massimo — CI Conventions (v1.126.1)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2020,7 +2020,8 @@ Python's standard library alone,
 each first with `--self-test`:
 `tools/doccheck/links.py` holds every relative link and anchor
 of the tracked documents and the site's pages to a file and a heading,
-refuses a link to `main` in the landing page and `docs/fragments/`,
+refuses a link out of the channel in the landing page and `docs/fragments/`
+(a branch on GitHub, another channel's `/docs/` on the site),
 and refuses a "(since x.y)" above the release line of `packaging/line`;
 `tools/doccheck/headings.py` holds every cited heading,
 `<document>.md, "Heading"`, in code and documents,

@@ -37,6 +37,8 @@ links and images pointing into docs/<channel>/.
 
 check: every relative or root-relative link and image of every page under
 OUT resolves to a file written, and an anchor on a page to an id on it.
+A channel's landing page, the root included, links neither a branch on
+GitHub nor another channel's documents.
 --no-docs is for a site that build.sh built with its --no-docs, as the
 shell tests do, never one to deploy: it has no OUT/docs, so a relative link
 into docs/, the home's to its documents, is counted and not checked. Every
@@ -514,6 +516,43 @@ ATTR = re.compile(r'\s(?:href|src|srcset)="([^"]*)"')
 IDS = re.compile(r'\sid="([^"]*)"')
 
 
+def channel_of(out, page):
+    """The channel whose landing page the file is, or None: a
+    docs/<channel>/index.html, and the root, the first channel's."""
+    rel = os.path.relpath(page, out).replace(os.sep, '/')
+    m = re.match(r'^docs/([^/]+)/index\.html$', rel)
+    if m:
+        return m.group(1)
+    if rel == 'index.html':
+        try:
+            with open(os.path.join(out, 'docs', 'channels.json'), encoding='utf-8') as f:
+                return json.load(f)[0]['channel']
+        except FileNotFoundError:
+            return None
+    return None
+
+
+# A branch of this repository on GitHub; a commit and a version tag are not.
+BRANCH = re.compile(r'^https://github\.com/metaworx/massimo/(?:blob|tree|raw)/(?![0-9a-f]{40}\b|v\d)')
+
+
+def leaves(out, page, link, channel):
+    """Whether a link of a channel's landing page leads out of the channel:
+    to a branch on GitHub, or to another channel's documents on the site."""
+    if BRANCH.match(link):
+        return True
+    link = re.sub(r'^https://massimo\.metaworx\.ch(?=/)', '', link)
+    if re.match(r'^[a-z][a-z0-9+.-]*:', link) or link.startswith('//'):
+        return False
+    path = re.split(r'[?#]', link, maxsplit=1)[0]
+    if not path:
+        return False
+    base = out if path.startswith('/') else os.path.dirname(page)
+    target = os.path.relpath(os.path.normpath(os.path.join(base, path.lstrip('/'))), out).replace(os.sep, '/')
+    m = re.match(r'^docs/(stable|beta|rc|alpha|nightly|devel|main)(?:/|$)', target)
+    return m is not None and m.group(1) != channel
+
+
 def check(a):
     out = os.path.abspath(a.out)
     documents = os.path.join(out, 'docs')
@@ -537,8 +576,11 @@ def check(a):
             page = os.path.join(top, name)
             with open(page, encoding='utf-8') as f:
                 text = f.read()
+            channel = channel_of(out, page)
             for raw in ATTR.findall(text):
                 link = html.unescape(raw)
+                if channel and leaves(out, page, link, channel):
+                    broken.append('%s: %s: leads out of the channel %s' % (os.path.relpath(page, out), link, channel))
                 if re.match(r'^[a-z][a-z0-9+.-]*:', link) or link.startswith('//'):
                     continue
                 path, _, frag = link.partition('#')

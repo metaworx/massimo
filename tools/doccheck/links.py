@@ -27,11 +27,13 @@ the site build copies beside it. /docs/ and /apt/
 are built by the site build and not looked for here (site.py check does
 the documents).
 
-A link to main (blob/main, tree/main, raw/main, or HEAD for main) is
-refused in the landing page (packaging/site/index.html) and in
-docs/fragments/, which a release's own pages show: site.py gives such a page
-the channel's own. fdroid.html's are not refused: build.sh makes that page
-from main's tree alone, not per channel.
+A link out of the channel is refused in the landing page
+(packaging/site/index.html) and in docs/fragments/, which a release's own
+pages show: blob, tree or raw of main, HEAD, a maint/ or a release/ branch
+on GitHub, and /docs/<channel>/ of the site, root-relative or absolute.
+site.py gives such a page the channel's own for a relative link and for
+{{REF}}. fdroid.html's are not refused: build.sh makes that page from
+main's tree alone, not per channel.
 
 A "(since x.y)" above the release line of packaging/line, in a tracked .md or
 site page outside code and comments, is a finding: a document marks what it
@@ -63,7 +65,14 @@ import common  # noqa: E402
 REPO = 'https://github.com/metaworx/massimo'
 SITE = 'https://massimo.metaworx.ch'
 LANDING = 'packaging/site/index.html'
-MAIN_LINK = re.compile(r'https://github\.com/metaworx/massimo/(?:blob|tree|raw)/(?:main|HEAD)/[^\s"\'<>)\]]*')
+# A link that leaves the channel a page is of: a branch of this repository
+# on GitHub ({{REF}} and a version tag are the page's own), or a channel's
+# documents on the site, which a relative link reaches in its own channel.
+END = r'(?=[/\s"\'<>)\]#?.,;]|$)'
+OTHER_CHANNEL = re.compile(
+    r'(?:https://github\.com/metaworx/massimo/(?:blob|tree|raw)/(?:main|HEAD|maint/|release/)'
+    r'|(?<![\w./}])(?:https://massimo\.metaworx\.ch)?/docs/(?:stable|beta|rc|alpha|nightly|devel|main)' + END + r')'
+    r'[^\s"\'<>)\]]*')
 REF = '{{REF}}'
 LINE = 'packaging/line'
 SINCE = re.compile(r'\(since\s+v?(\d+)\.(\d+)(?:\.\d+)?\)')
@@ -243,8 +252,9 @@ def check(root):
                 findings.append('%s:%d: %s: %s' % (source, line, target, why))
         if source == LANDING or source.startswith('docs/fragments/'):
             for n, raw in enumerate(text.split('\n'), 1):
-                for url in MAIN_LINK.findall(raw):
-                    findings.append('%s:%d: %s: a link to main, which a release\'s page would show' % (source, n, url))
+                for url in OTHER_CHANNEL.findall(raw):
+                    findings.append('%s:%d: %s: a link out of the channel, which a release\'s page would show'
+                                    % (source, n, url))
         if release:
             for n, mark in since_above(text, page, release):
                 findings.append('%s:%d: %s: above this line, %s (%s)' % (source, n, mark, number, LINE))
@@ -280,18 +290,25 @@ def self_test():
         ('docs/x.md', '[x](%s/blob/main/docs/none.md)' % REPO, 'no such tracked file'),
         ('docs/x.md', '[x](%s#nowhere)' % REPO, 'no heading or id'),
         (LANDING, '<a href="%s/#nowhere">x</a>' % SITE, 'no heading or id'),
-        (LANDING, '<a href="%s/blob/main/docs/x.md">x</a>' % REPO, 'link to main'),
+        (LANDING, '<a href="%s/blob/main/docs/x.md">x</a>' % REPO, 'out of the channel'),
         (LANDING, '<a href="docs/nowhere.html">x</a>', 'no such tracked file'),
         (LANDING, '<a href="docs/x.html#nowhere">x</a>', 'no heading or id'),
         (LANDING, '<img src="docs/none.png">', 'no such tracked file'),
         (LANDING, '<source srcset="docs/none.png">', 'no such tracked file'),
         (LANDING, '<a href="%s/blob/{{REF}}/NONE">x</a>' % REPO, 'no such tracked file'),
+        (LANDING, '<a href="%s/docs/main/docs/start.html">x</a>' % SITE, 'out of the channel'),
+        (LANDING, '<a href="/docs/main/docs/start.html">x</a>', 'out of the channel'),
+        (LANDING, '<a href="%s/blob/maint/0.20/LICENSE">x</a>' % REPO, 'out of the channel'),
+        (LANDING, '<a href="%s/tree/main">x</a>' % REPO, 'out of the channel'),
+        ('docs/fragments/_f.md', '[x](%s/docs/main/docs/start.html)' % SITE, 'out of the channel'),
+        ('docs/fragments/_f.md', '[x](%s/blob/release/alpha/LICENSE)' % REPO, 'out of the channel'),
+        ('docs/fragments/_f.md', '[x](%s/tree/main)' % REPO, 'out of the channel'),
         (LANDING, '<p>(since 0.22)</p>', 'above this line'),
         ('docs/since.md', 'New (since 1.0).', 'above this line'),
         ('README.md', 'New (since\nv0.22.1).', 'above this line'),
-        ('docs/fragments/_f.md', '[x](%s/blob/main/docs/x.md)' % REPO, 'link to main'),
-        ('docs/fragments/_f.md', '[x](%s/tree/main/docs)' % REPO, 'link to main'),
-        ('docs/fragments/_f.md', '[x](%s/raw/HEAD/LICENSE)' % REPO, 'link to main'),
+        ('docs/fragments/_f.md', '[x](%s/blob/main/docs/x.md)' % REPO, 'out of the channel'),
+        ('docs/fragments/_f.md', '[x](%s/tree/main/docs)' % REPO, 'out of the channel'),
+        ('docs/fragments/_f.md', '[x](%s/raw/HEAD/LICENSE)' % REPO, 'out of the channel'),
         ('README.md', '```x``` is code\n[x](nowhere.md)', 'no such tracked file'),
         ('README.md', '```\n<a id="in-code"></a>\n```\n[x](#in-code)', 'no heading or id'),
     ]
