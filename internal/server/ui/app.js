@@ -389,7 +389,7 @@ function setSetting(key, v) {
   noteHeld("ui"); // login.js: the settings before the change, where the page knows none that hold
   noteMade("ui", key); // login.js: when it was changed
   storeUserSetting(key, v);
-  schedulePreferences("ui");
+  schedulePreferences("ui", key, validSetting(key, v)); // login.js: marked, to be sent
 }
 
 // setDeviceOnly keeps a setting for this device only, with the value in

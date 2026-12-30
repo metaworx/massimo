@@ -19,7 +19,7 @@
 
 import { mounter, register } from "../shared/region";
 import { NotifyCard } from "./Notify";
-import { canKeep, dropAnothers, dropSave, keepRules, loadNotify, renew, ruleChanges, rulesWhose, saveRules, sendNow, takeSave } from "./send";
+import { canKeep, dropAnothers, dropSave, keepRules, loadNotify, renew, ruleChanges, rulesWhose, saveRules, sendNow, takeSave, unmark } from "./send";
 import { forgetNotify, notify, rulesOf, say } from "./store";
 import { onView } from "../shared/pages";
 
@@ -44,6 +44,8 @@ const parts = register("notify", {
   dropAnothers,
   /** sendNow sends a save that waits at once, under the user's token (login.js logout, D205). */
   sendNow,
+  /** unmark takes the marks of the kinds the sign-in holds (login.js unmark). */
+  unmark,
   /** ruleChanges are the rules changed against those that hold, each with the rule it replaced and its time (login.js markOf). */
   ruleChanges,
   /** canKeep says whether the user has notifications, whose held changes a sign-in may send (login.js loadPreferences). */

@@ -12,17 +12,8 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, forget_rules, operator_key, server_holds_settings, wait_server
 from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
-                     Refusal, released, safe_route, sent_requests, settled, show_view, sign_out, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page)
+                     Refusal, released, safe_route, sent_requests, settled, show_view, sign_out, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page, fresh)
 
-
-def fresh(new_context):
-    """A browser context of its own with the token and nothing else."""
-    ctx = new_context()  # not own_page: this helper has no guard or watch to give it
-    ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
-    page = ctx.new_page()
-    page.goto(URL)
-    wait_rooms(page)
-    return page
 
 
 def test_settings_follow_the_user(page, new_context, case):
@@ -134,7 +125,7 @@ def test_a_deleted_scheme_stays_deleted(page, new_context, case):
         assert ok, f"the scheme reaches the server ({got})"
         other = fresh(new_context)
         assert wait_until(other, "themeState.custom.some((c) => c.name === 'Shared')", 5), "another browser takes it"
-        page.evaluate("themeState.custom = themeState.custom.filter((c) => c.name !== 'Shared'); storeCustomSchemes();")
+        page.evaluate("themeState.custom = themeState.custom.filter((c) => c.name !== 'Shared'); storeCustomSchemes('Shared');")
         ok, got = settled(page, server_schemes, lambda names: names == [])
         assert ok, f"the deletion reaches the server ({got})"
         other.reload()
@@ -209,7 +200,7 @@ def test_a_failed_push_of_the_settings_is_taken_back_by_a_later_one_that_works(p
     assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the owner's settings follow the owner"
     assert wait_server(page, lambda ui: ui.get("poll") == 10), "the first page hands its settings to the server"
     show_view(page, "prefs")
-    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", armed=0, status=500, error="disk full", watch=watch)
+    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", armed=0, status=500, error="disk full", watch=watch)
     said = page.evaluate("t('prefs.saveFailed', { error: 'disk full' })")
     other = "Another thing failed."
 
@@ -254,7 +245,7 @@ class ReadsHeld:
         self.before = api_call("GET", "api/v1/me/preferences")
         show_view(page, "prefs")
         hold(page, "**/api/v1/me/preferences", "GET", self.held, self.sent)
-        self.pushes = sent_requests(page, "PUT", "**/api/v1/me/preferences/ui")
+        self.pushes = sent_requests(page, "PATCH", "**/api/v1/me/preferences/ui")
         pause_clock(page)
 
     def read(self):
@@ -297,6 +288,7 @@ def test_a_change_made_while_the_settings_are_read_is_kept(page, case):
     reads.read()
     commit_field(page.locator("#poll-input"), "31")
     reads.waited("typed")
+    api_call("PATCH", "api/v1/me/preferences/ui", {"readingSpeed": "slow"})  # as the answer says it
     reads.answer(0, readingSpeed="slow")
     shows_poll(page, 31)
     assert page.evaluate("state.settings.readingSpeed") == "slow", "another setting is the server's"
@@ -439,8 +431,8 @@ def settings_save_held(reads, name):
     and the page's saves of the schemes, a list that grows."""
     page = reads.page
     held, sent = [], []
-    hold(page, "**/api/v1/me/preferences/ui", "PUT", held, sent)
-    schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+    hold(page, "**/api/v1/me/preferences/ui", "PATCH", held, sent)
+    schemes = sent_requests(page, "PATCH", "**/api/v1/me/preferences/schemes")
     commit_field(page.locator("#poll-input"), "31")
     page.evaluate(SCHEME_STORED, [name, None])
     page.clock.run_for(2000)
@@ -479,7 +471,7 @@ def test_a_scheme_changed_while_the_settings_save_is_out_goes_once(page, case):
     released(page, saves[0])
     page.clock.run_for(2000)
     answered(page, held=reads.held)
-    assert [[s["light"]["bg"] for s in p.post_data_json["schemes"]] for p in schemes] == [["#445566"]], "the newest colours, once"
+    assert [[s["light"]["bg"] for s in p.post_data_json["schemes"].values()] for p in schemes] == [["#445566"]], "the newest colours, once"
     ok, got = settled(page, server_scheme_colours, lambda got: got == [(name, "#445566")])
     assert ok, f"the scheme on the server: {got}"
 
@@ -496,7 +488,9 @@ def test_a_page_hidden_while_the_settings_save_is_out_sends_the_scheme(page, cas
     assert wait_held(page, schemes), "the scheme sent as the page is hidden"
     ok, got = settled(page, server_scheme_colours, lambda got: [n for n, _ in got] == [name])
     assert ok, f"the scheme on the server, the settings' save still out: {got}"
-    released(page, saves[0])
+    assert wait_held(page, saves, n=2), "the settings' save is out, and its copy sent as the page is hidden"
+    for save in list(saves):
+        released(page, save)
     page.clock.run_for(2000)
     answered(page, held=reads.held)
     assert len(schemes) == 1, f"and not sent again: {len(schemes)}"
@@ -510,7 +504,7 @@ def test_a_scheme_whose_send_fails_as_the_page_is_hidden_is_sent_again(page, cas
     reads = ReadsHeld(page)
     name = f"Again {case.width}-{case.lang}"
     saves, schemes = settings_save_held(reads, name)
-    refusal = Refusal(page, "**/api/v1/me/preferences/schemes", "PUT", status=500, error="disk full", watch=watch)
+    refusal = Refusal(page, "**/api/v1/me/preferences/schemes", "PATCH", status=500, error="disk full", watch=watch)
     page.evaluate("""() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
       document.dispatchEvent(new Event('visibilitychange')); }""")
     assert wait_held(page, refusal.sent), "the scheme sent as the page is hidden, and refused"
@@ -520,7 +514,9 @@ def test_a_scheme_whose_send_fails_as_the_page_is_hidden_is_sent_again(page, cas
     ok, got = settled(page, server_scheme_colours, lambda got: [n for n, _ in got] == [name])
     assert ok, f"the scheme sent again, on the server: {got}"
     assert len(schemes) == 2, f"sent once more: {len(schemes)}"
-    released(page, saves[0])
+    assert wait_held(page, saves, n=2), "the settings' save is out, and its copy sent as the page is hidden"
+    for save in list(saves):
+        released(page, save)
     page.clock.run_for(2000)
     answered(page, held=reads.held)
     assert len(schemes) == 2, f"and no more: {len(schemes)}"
@@ -639,7 +635,7 @@ def test_a_card_closed_before_who_signed_in_is_read_sends_nothing(new_context, c
             expire(page)  # the read of who is in meets the 401: closed, it ends with nobody known
         else:
             another_requests_401(page)
-        saves, rules = sent_requests(page, "PUT", ALL_SAVES), notify_puts(page)
+        saves, rules = sent_requests(page, "PATCH", ALL_SAVES), notify_puts(page)
         reads = who_is_held(page, "operator", OPERATOR_PASSWORD)
         theirs = page.evaluate("state.token")
         server_holds_settings(True, token=theirs)
@@ -685,7 +681,7 @@ def test_a_save_due_before_who_signed_in_is_read_waits_where_nobody_was_known(ne
         page.evaluate(SCHEME_STORED, [name, None])
         page.evaluate("() => { takeMe(null); }")  # as a read of who is in that failed leaves it
         expire(page)
-        saves = sent_requests(page, "PUT", ALL_SAVES)
+        saves = sent_requests(page, "PATCH", ALL_SAVES)
         reads = who_is_held(page, "operator", OPERATOR_PASSWORD)
         theirs = page.evaluate("state.token")
         server_holds_settings(True, token=theirs)
@@ -762,8 +758,8 @@ def test_a_sign_in_during_a_log_outs_save_gets_none_of_the_rest(new_context, cas
         page.evaluate("setSetting('poll', 41)")
         page.evaluate(SCHEME_STORED, [name, None])
         held, sent = [], []
-        hold(page, "**/api/v1/me/preferences/ui", "PUT", held, sent)
-        schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+        hold(page, "**/api/v1/me/preferences/ui", "PATCH", held, sent)
+        schemes = sent_requests(page, "PATCH", "**/api/v1/me/preferences/schemes")
         page.evaluate("() => { logout(); }")
         assert wait_held(page, held), "the Log out's first save is out"
         another_requests_401(page)
@@ -816,7 +812,7 @@ def test_the_same_users_changes_are_saved_once_read_after_the_card_closed(new_co
         pause_clock(page)
         page.evaluate("setSetting('poll', 41)")
         another_requests_401(page)
-        saves = sent_requests(page, "PUT", ALL_SAVES)
+        saves = sent_requests(page, "PATCH", ALL_SAVES)
         reads = who_is_held(page, "operator", OPERATOR_PASSWORD)
         token = page.evaluate("state.token")
         closed_card(page)
@@ -888,7 +884,7 @@ def test_the_next_users_rules_are_not_written_over(new_context, case, watch, gua
         got = lambda: api_call("GET", "api/v1/me/preferences", token=theirs)["notify"]
         ok, rules = settled(page, got, lambda r: r.get("paired", {}).get("on") is True)
         assert ok, f"the change saved: {rules}"
-        assert rules["frost"]["below_c"] == 3 and not rules["device_stale"]["on"], f"over the operator's own rules: {rules}"
+        assert rules["frost"]["below_c"] == 3 and not rules.get("device_stale", {}).get("on"), f"over the operator's own rules: {rules}"
     finally:
         page.context.close()
         if theirs:
