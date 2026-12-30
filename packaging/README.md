@@ -885,11 +885,22 @@ It holds:
   and every other link to GitHub at that commit,
   or to the guidelines at its pin,
   by `packaging/site/site.py` into `doc.html.in`.
+  Each page has a header, a sidebar of the documents by the list's groups
+  (one group for a list without them), the current page marked, and, from
+  its headings, "on this page"; both are `details` elements and need no
+  script, and in a narrow window the sidebar follows the text.
   Each channel's `docs/<channel>/index.html` is its landing page:
-  the home of that build's own `site/index.html`, with the install routes as
-  that build has them and the suites filled in, then its list of documents;
+  the home of that build's own `site/index.html`, with its title and
+  description, the install routes as that build has them and the suites
+  filled in, then the documents by title;
   so the install routes on the page are those of the release a reader of
   that channel installs, not `main`'s.
+  The page's install commands are those of the platforms' pages, from the
+  same fragments, and a channel's apt suite is set on both.
+  A link of it to `main` on GitHub is written with `{{REF}}` for the branch
+  (`tools/doccheck/links.py` refuses `main`): the site leads it to the
+  channel's page or commit, as it leads a link to an anchor of the site's
+  root to that anchor on the channel's landing page.
   The root is a copy of the most stable channel's landing page,
   its links pointing into `docs/<channel>/`.
   `docs/channels.json` names the channels built,

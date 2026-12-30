@@ -19,8 +19,8 @@ the same commit's packaging/site/index.html, the suites (LIST) in place of
 its placeholder, the channel's own suite in its apt sources (the rolling
 key's file in Signed-By for devel and nightly), its block between
 BEGIN FDROID and END FDROID, the link to the page /fdroid/, kept with
---fdroid, where the site has that page, and else left out, then the list of
-documents. A link of it to main on
+--fdroid, where the site has that page, and else left out, then the documents
+by title; its title and description are that file's. A link of it to main on
 GitHub, or with {{REF}} in place of the branch, goes to the channel's own page
 or commit, and a link of any page to an anchor of the site's root goes to that
 anchor on the channel's landing page. And
@@ -186,6 +186,10 @@ def home_of(tree, suites, channel='', fdroid=False):
     for k in home:
         home[k] = home[k].replace('{{SUITES}}', html.escape(suites)).replace(SITE_ANCHOR, 'href="#')
     home['main'] = own_suite(home['main'], channel)
+    m = re.search(r'<title>(.*?)</title>', text, re.S)
+    home['title'] = m.group(1).strip() if m else 'Massimo'
+    m = re.search(r'<meta name="description" content="([^"]*)">', text)
+    home['description'] = m.group(1) if m else ''
     return home
 
 
@@ -214,6 +218,26 @@ def short_title(text, path):
     title = re.sub(r'\s*\(v\d+\.\d+\.\d+\)$', '', title_of(text, path))
     return path if title == 'Massimo' else title
 
+
+def with_ids(body):
+    """body with an id on each heading of the second and third level that
+    has none, made from its words, so that "on this page" can name it."""
+    taken = set(IDS.findall(body))
+
+    def add(m):
+        level, attrs, text = m.group(1), m.group(2), m.group(3)
+        if re.search(r'\sid="', attrs):
+            return m.group(0)
+        words = html.unescape(re.sub(r'<[^>]*>', '', text)).lower()
+        base = re.sub(r'[^\w]+', '-', words).strip('-') or 'section'
+        ident, n = base, 0
+        while ident in taken:
+            n += 1
+            ident = '%s-%d' % (base, n)
+        taken.add(ident)
+        return '<h%s id="%s"%s>%s</h%s>' % (level, ident, attrs, text, level)
+
+    return re.sub(r'<h([23])\b([^>]*)>(.*?)</h\1>', add, body, flags=re.S)
 
 
 def sidebar(groups, titles, here, depth, blob):
@@ -407,21 +431,29 @@ def docs(a):
         body = convert(a.md_html, p, text, pages, a.pin, a.repo, a.commit)
         write(p[:-3] + '.html', p, '<title>%s · Massimo</title>' % html.escape(title_of(text, p)), body)
 
-    # The index: the build's home, then the list without its banner, from
-    # the root, where its links start, its title the section's heading and
-    # its headings one level down.
-    text = without_comments('\n'.join(l for l in lst.splitlines() if not l.startswith('> **Fragment**')) + '\n')
-    body = convert(a.md_html, 'index.md', text, pages, a.pin, a.repo, a.commit)
+    # The index: the build's home, then the documents by title, by group.
+    listing = []
+    for name, group in groups:
+        ident = 'documents-' + re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+        listing.append('<h3 id="%s">%s</h3>\n<ul>' % (ident, html.escape(name)))
+        for p in group:
+            link = p[:-3] + '.html' if p.endswith('.md') else blob + p
+            listing.append('<li><a href="%s">%s</a></li>' % (html.escape(link), html.escape(titles[p])))
+        listing.append('</ul>')
+    listing = '\n'.join(listing) + '\n'
     if home is None:
-        write('index.html', LIST, '<title>Documentation (%s) · Massimo</title>' % a.channel, body)
+        title = 'Documentation (%s)' % a.channel
+        write('index.html', LIST, '<title>%s · Massimo</title>' % html.escape(title),
+              '<h1>%s</h1>\n%s' % (html.escape(title), listing))
     else:
-        body = re.sub(r'<h1[^>]*>.*?</h1>\s*', '', body, count=1, flags=re.S)
-        body = re.sub(r'<(/?)h([2-5])\b', lambda m: '<%sh%d' % (m.group(1), int(m.group(2)) + 1), body)
+        head = '<title>%s</title>' % home['title']
+        if home['description']:
+            head += '\n<meta name="description" content="%s">' % home['description']
         body = (home['header'].strip() + '\n' + home['main'].strip() + '\n'
-                + '<h2 id="documentation">Documentation</h2>\n' + body)
-        body = into_channel(body, a.repo, a.commit, pages)
+                + '<h2 id="documentation">Documentation</h2>\n' + listing)
+        body = with_ids(into_channel(body, a.repo, a.commit, pages))
         footer = into_channel(home['footer'].strip(), a.repo, a.commit, pages)
-        write('index.html', 'packaging/site/index.html', '<title>The channel %s · Massimo</title>' % a.channel, body,
+        write('index.html', 'packaging/site/index.html', head, body,
               footer='<footer>\n' + footer + '\n</footer>\n')
 
     for d in ('docs/images', 'docs/screenshots'):
@@ -470,7 +502,7 @@ def index(a):
             return m.group(0)
         return '%s="docs/%s/%s"' % (m.group(1), first, link)
 
-    page = re.sub(r'\b(href|src)="([^"]*)"', into, page)
+    page = re.sub(r'\b(href|src|srcset)="([^"]*)"', into, page)
     with open(os.path.join(a.out, 'index.html'), 'w', encoding='utf-8') as f:
         f.write(page)
     print('site.py: docs/ and the root send a reader to %s; channels %s'
@@ -478,7 +510,7 @@ def index(a):
     return 0
 
 
-ATTR = re.compile(r'\s(?:href|src)="([^"]*)"')
+ATTR = re.compile(r'\s(?:href|src|srcset)="([^"]*)"')
 IDS = re.compile(r'\sid="([^"]*)"')
 
 

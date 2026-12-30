@@ -9,7 +9,8 @@
      build. packaging/site/site.py puts the inside of its header, main and
      footer on that build's channel's landing page, /docs/<channel>/, the
      apt suites in place of the placeholder below, the branch or commit in
-     place of {{REF}}, and its list of documents after it; the most stable channel's is the site's root. Links are
+     place of {{REF}}, its sidebar and, after it, the documents by title;
+     the most stable channel's is the site's root. Links are
      absolute, so that they hold wherever a part of the page is shown, but
      those to a document's page (docs/....html), which are relative, so that
      each channel's home links its own. -->
@@ -18,10 +19,39 @@
 <body>
 <header>
 <h1>Massimo</h1>
-<p>Open-source successor software for eQ-3 MAX! heating systems (the MAX! Cube LAN gateway, radiator and wall thermostats, window contacts, eco switches) after the vendor's end of life.</p>
+<p>Open-source successor software for eQ-3 MAX! heating systems: one program on a box of yours on the Cube's network, with no account and no cloud, gives them a web UI for phone and desktop, a JSON API and a proxy for the original MAX! software.</p>
 </header>
 <main>
-<p>One program, <code>massimo serve</code>, on a small box on the Cubes' network (a Raspberry Pi 1 is enough) gives them a web UI for phone and desktop, a JSON API, and a proxy through which the original MAX! software keeps working. It runs on your own hardware, with no account and no cloud. Massimo is in early development: every release is a pre-release on the update channel <code>alpha</code>.</p>
+<p>Every release is a pre-release so far. A Raspberry Pi 1 is enough for the box. <a href="docs/start.html">Start here</a> says what it needs and what it writes to your Cube.</p>
+<p><picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/rooms-1100-dark-en.png">
+<img src="docs/screenshots/rooms-1100-light-en.png" alt="The Rooms page of the web UI">
+</picture></p>
+
+<h2>Features</h2>
+<ul>
+<li><strong>A web UI</strong> for phone and desktop: rooms as tiles with the measured and the set temperature, a week programme editor, six languages (<a href="docs/use/web-start.html">the web UI in brief</a>).</li>
+<li><strong>A JSON API</strong> with an OpenAPI description and live events (<a href="docs/api-v1.html">the HTTP API</a>).</li>
+<li><strong>A proxy</strong> that answers as a Cube, so that the original MAX! software and other clients keep working (<a href="docs/proxy.html">the proxy</a>).</li>
+<li><strong>Backup and restore</strong> of a Cube's configuration, from the command line and the API (<a href="docs/admin/cli.html">the command line</a>).</li>
+<li><strong>A service</strong> on Linux, Windows and macOS, with signed updates (<a href="docs/admin/updates.html">updating</a>).</li>
+</ul>
+
+<h2>Will it work with mine?</h2>
+<ul>
+<li><strong>Cube:</strong> firmware 1.1.3 is supported; other versions are untested and may work.</li>
+<li><strong>Devices:</strong> radiator thermostats, wall thermostats and shutter contacts are supported. The RT+ is expected to work, untested.</li>
+<li><strong>Hosts:</strong> Linux amd64, Raspberry Pi (32 and 64 bit), Windows 10/11 64-bit and macOS 12 or newer on Apple silicon; for an Intel Mac Massimo is built, not tested.</li>
+</ul>
+<p>More in <a href="docs/start.html#what-is-supported">What is supported</a>.</p>
+
+<h2>Is it safe?</h2>
+<ul>
+<li><strong>Connecting changes nothing:</strong> <code>serve</code> reads what the Cube holds. Later it sends some radio commands without being asked, in four cases (<a href="docs/start.html#what-is-written-to-your-cube">what is written to your Cube</a>).</li>
+<li><strong>Going back:</strong> stop Massimo; your Cube keeps what you changed. Before your first change, save a backup of the Cube; it holds settings, not pairings (<a href="docs/start.html#going-back">going back</a>).</li>
+<li><strong>Your network:</strong> until there is a first user or an API token, every device on your local network may use a server that listens on it, and the proxy has no authentication, like the Cube: keep it on a network you trust (<a href="docs/start.html#one-program-at-a-time">one program at a time</a>).</li>
+<li><strong>Your data:</strong> the server sends no telemetry, no usage statistics and no crash reports (<a href="https://massimo.metaworx.ch/privacy.html">privacy policy</a>).</li>
+</ul>
 
 <h2>Install</h2>
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_trust.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
