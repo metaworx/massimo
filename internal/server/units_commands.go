@@ -44,6 +44,7 @@ const (
 	unitActionRoute  = "POST /api/v1/units/{id}/actions/{key}"
 	unitConfirmRoute = "POST /api/v1/units/{id}/commands/{cmd}"
 	unitTicketRoute  = "POST /api/v1/units/events/ticket"
+	commandRoute     = "GET /api/v1/commands/{id}"
 
 	// unitSetAction and unitRunAction are the actions of the commands'
 	// rows (audit.go).
@@ -671,4 +672,40 @@ func (s *Server) endUnitCommandsOfTheStop(ctx context.Context) {
 		return
 	}
 	s.endUnitCommands(ctx, 0, nil, -1, codeServerRestarted, "restart")
+}
+
+// unitCommandReadable says whether the caller p may read the command c of a
+// unit (D32-A, D37-A): its author, or a holder of audit that sees the unit;
+// through an integration either only where the caller sees the unit, so
+// never where the unit is unknown. Without the integration, a holder of
+// audit reads the command of an unknown unit. A scoped caller reads none
+// (H2).
+func (s *Server) unitCommandReadable(ctx context.Context, st *store.Store, p *principal, c store.Command) (bool, error) {
+	if p.scoped() {
+		return false, nil
+	}
+	v := s.newUnitViewer(p)
+	caller, err := v.callerIntegration(ctx)
+	if err != nil {
+		return false, err
+	}
+	var visible, known bool
+	if c.UnitID != 0 {
+		u, ok, err := st.HistoryUnit(ctx, c.UnitID)
+		if err != nil {
+			return false, err
+		}
+		if known = ok; ok {
+			if visible, err = s.unitVisible(ctx, v, u); err != nil {
+				return false, err
+			}
+		}
+	}
+	if caller != nil && !visible {
+		return false, nil
+	}
+	if !p.named() || c.UserID == p.user.ID {
+		return true, nil
+	}
+	return p.has("audit") && (visible || !known), nil
 }

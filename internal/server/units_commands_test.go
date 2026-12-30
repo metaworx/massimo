@@ -635,3 +635,78 @@ func TestUnitCommandConfirmationAccess(t *testing.T) {
 		t.Errorf("a refused confirmation ended it: %s", row.State)
 	}
 }
+
+// A unit's command is read by its author, also without read, and by a
+// holder of audit who sees the unit; through an integration only where the
+// unit is seen; by no scoped caller. The audit record has neither the body
+// nor the action's key.
+func TestUnitCommandRead(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	for key, caps := range map[string][]string{"heating": {"units.read", "units.control"}, "auditor": {"read", "audit"}} {
+		if _, err := c.r.st.AddRole(t.Context(), store.Role{Key: key, Capabilities: caps}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hans := userToken(t, c.r.st, "hans", "heating")
+	auditor := userToken(t, c.r.st, "adam", "auditor")
+	viewer := userToken(t, c.r.st, "vera", store.RoleViewer)
+	_, other := registerHAAt(t, c.r.st, strings.Repeat("9", 32), integrationCeiling)
+	resp, text := c.post(t, "/actions/dhw_once", hans, `{"params":{"minutes":35}}`, nil)
+	cmd := accepted(t, resp, text)
+	read := func(who, key string, headers map[string]string, id string, status int) string {
+		t.Helper()
+		resp, text := callWith(t, c.r.ts, "GET", "/api/v1/commands/"+id, key, "", headers)
+		if resp.StatusCode != status {
+			t.Errorf("%s: %d %s, want %d", who, resp.StatusCode, text, status)
+		}
+		return text
+	}
+	if text := read("the author without read", hans, nil, cmd, 200); !strings.Contains(text, "dhw_once") || !strings.Contains(text, "35") {
+		t.Errorf("the command: %s", text)
+	}
+	read("the owner", c.owner, nil, cmd, 200)
+	read("audit without sight of the unit", auditor, nil, cmd, 404)
+	read("another user", viewer, nil, cmd, 404)
+	read("the source", c.key, nil, cmd, 404)
+	read("an integration with units hidden", other, nil, cmd, 404)
+	if code, text := callAPI(t, c.r.ts, "POST", "/api/v1/roles", "secret", `{"key":"night"}`); code != 201 {
+		t.Fatal(code, text)
+	}
+	rows := auditRows(t, c.r.ts, "secret", "?limit=1000")
+	for _, row := range rows {
+		if row.Action == unitRunAction && (strings.Contains(string(row.Detail), "dhw_once") || strings.Contains(string(row.Detail), "minutes")) {
+			t.Errorf("the audit row holds it: %s", row.Detail)
+		}
+	}
+	if !slices.ContainsFunc(rows, func(a auditView) bool { return a.Action == unitRunAction && a.Target == "unit:"+c.unit }) {
+		t.Errorf("no row of the run: %+v", rows)
+	}
+	i := slices.IndexFunc(rows, func(a auditView) bool { return a.Action == "role.add" && a.CommandID != 0 })
+	if i < 0 {
+		t.Fatalf("no command of the role: %+v", rows)
+	}
+	read("another command without read", hans, nil, strconv.FormatInt(rows[i].CommandID, 10), 403)
+	read("no command without read", hans, nil, "nothing", 403)
+
+	// Through another integration with the flag: its call for a user sets and
+	// reads, until the flag goes, the author's right included (D32-A).
+	flag := func(on string) {
+		t.Helper()
+		if code, text := callAPI(t, c.r.ts, "PUT", "/api/v1/integrations/"+c.i.UUID, "secret", `{"units_to_integrations":`+on+`}`); code != 200 {
+			t.Fatalf("the flag: %d %s", code, text)
+		}
+	}
+	flag("true")
+	anna := asFrom(haAnna, LevelControl, strings.Repeat("9", 32))
+	resp, text = c.post(t, "/set", other, `{"field":"eco","value":true}`, anna)
+	theirs := accepted(t, resp, text)
+	read("the integration's user, its author", other, anna, theirs, 200)
+	flag("false")
+	read("the author once the unit is hidden", other, anna, theirs, 404)
+
+	row, _ := c.row(t, cmd)
+	if ok, err := c.r.s.unitCommandReadable(t.Context(), c.r.st, &principal{mode: modeUsers, scope: &store.Scope{}}, row); ok || err != nil {
+		t.Errorf("a scoped caller: %v %v", ok, err)
+	}
+}

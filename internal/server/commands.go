@@ -653,7 +653,8 @@ type stepView struct {
 // getCommand handles GET /api/v1/commands/{id}: a command by its id,
 // or by its number as the log names it, with its steps, and its audit
 // row for a caller with audit; a user without audit sees its own
-// commands only.
+// commands only. A unit's command has its own rule
+// (unitCommandReadable), and its author reads it without read (D37-A).
 func (s *Server) getCommand(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -672,7 +673,18 @@ func (s *Server) getCommand(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	p := principalOf(r)
-	if !ok || c.ParentID != 0 || p.named() && !p.has("audit") && c.UserID != p.user.ID {
+	unit := ok && c.ParentID == 0 && isUnitCommand(c)
+	if !unit && !p.has("read") {
+		refuseMissing(w, p, "read")
+		return nil
+	}
+	seen := ok && c.ParentID == 0 && (!p.named() || p.has("audit") || c.UserID == p.user.ID)
+	if unit {
+		if seen, err = s.unitCommandReadable(ctx, st, p, c); err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+	}
+	if !seen {
 		return refuse(http.StatusNotFound, codeCommandUnknown, id)
 	}
 	if p.scoped() {

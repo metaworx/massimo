@@ -1568,6 +1568,11 @@ func (s *Server) allowed(p *principal, capability string, r *http.Request) bool 
 		// no unit of its own to read there (units_commands.go).
 		return true
 	}
+	if capability == "read" && r.Pattern == commandRoute && (p.has("units.control") || p.has("units.read")) {
+		// The author of a unit's command reads it without read (D37-A); the
+		// handler refuses every other command to who lacks read.
+		return true
+	}
 	if capability == "users" && (p.has("guests") || p.has("passwords") || p.has("integrations") || selfOf(p, r.PathValue("name"))) {
 		return true
 	}
