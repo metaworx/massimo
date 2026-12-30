@@ -251,8 +251,34 @@ function takeMe(me) {
   state.me = me;
   if (state.me && state.me.mode === "none") sawOpen = true;
   applyCaps();
+  takeOwner(); // before anything of theirs is sent or read
   sendWaiting(); // a save may have waited for who is in (userRead)
   return true;
+}
+
+// OWNER_KEY is where the browser keeps whose settings and colour schemes it
+// holds, as whoIs names the user: one whose settings follow them
+// (canSync). It outlasts what the page forgets of who was in: a reload, a
+// read of who is in that failed, a sign-in in another tab. A browser with
+// none keeps what it has for whoever is in.
+const OWNER_KEY = "massimo.settings.owner";
+
+// takeOwner forgets, as a user or the server's token is taken as in
+// (takeMe), what the browser and the page keep of another user's settings
+// and colour schemes (forgetUserSettings, app.js), so that the one in
+// neither sees them nor hands them to their account (loadPreferences).
+// Nobody known and an open server leave them.
+function takeOwner() {
+  const who = whoIs(state.me);
+  if (!who || (state.me.mode !== "users" && state.me.mode !== "token")) return;
+  const owner = readStored(OWNER_KEY);
+  if (owner && owner !== who) {
+    if (prefsSync.who !== who) forgetChanges(); // the other's marks, read and versions
+    prefsSync.held = { ui: null, schemes: null };
+    forgetUserSettings();
+    store(OWNER_KEY, null);
+  }
+  if (canSync()) store(OWNER_KEY, who);
 }
 
 // signInMe is who is in as the card's last sign-in read it before the

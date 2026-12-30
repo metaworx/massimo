@@ -1232,6 +1232,11 @@ hence `failed_checks_forgotten`.
   reach the operator's account and leave the browser,
   and the owner signing in next with its key gets neither;
   a scheme deleted in one browser stays deleted when another that had it loads.
+  Where the page came to know nobody (a failed read of who is in, a reload,
+  another tab, a Log out), the owner or the guest signing in next gets none
+  of the operator's theme, poll or colour scheme, on the page before the
+  settings are read, in the browser or on the server;
+  the operator's own return keeps them.
   Since the four cases share the server,
   the page fixture removes the token's user's preferences before every page,
   marks every warning of the log seen,

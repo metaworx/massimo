@@ -3216,6 +3216,10 @@ a change made just before still reaching the server,
 so that the next one to sign in there starts from the defaults
 and does not take yours into its account;
 what is kept only on this device stays.
+The same goes where another signs in with no sign-out before,
+after a reload or a read of who is in that failed:
+the browser keeps whose settings it holds (`massimo.settings.owner`).
+One that holds no name yet keeps them for whoever is in.
 A guest, a server without users and the API token keep every setting in the browser,
 without the switches.
 

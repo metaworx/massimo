@@ -856,8 +856,6 @@ def next_user_in(page, watch):
     token = page.evaluate("state.token")
     api_call("PATCH", "api/v1/me/preferences/notify", THEIR_RULES, token=token)
     api_call("PATCH", "api/v1/me/preferences/ui", {"poll": 15}, token=token)
-    # a list of their own, empty: the browser's schemes are not handed over to them
-    api_call("PUT", "api/v1/me/preferences/schemes", {"format": "massimo-schemes/1", "schemes": []}, token=token)
     released(page, reads[0])
     theirs = f"state.settings.poll === 15 && document.querySelector({FROST!r}).value === '3'"
     assert wait_until(page, theirs, 10), "the operator's poll and rules"
@@ -1073,4 +1071,95 @@ def test_the_card_comes_on_after_its_first_read_met_nobody(new_context, case, wa
         if theirs:
             clear_operator(theirs)
         forget_rules()
+        clear_preferences()
+
+
+# What the browser keeps of a user's settings, colour schemes and held changes, and what the page shows of them.
+KEPT = """() => ({ poll: state.settings.poll, theme: state.settings.theme, clock: state.settings.clock,
+  schemes: themeState.custom.map((c) => c.name), stored: localStorage.getItem('massimo.schemes'),
+  storedTheme: localStorage.getItem('massimo.theme'), storedPoll: localStorage.getItem('massimo.poll'),
+  held: localStorage.getItem('massimo.held') })"""
+
+
+@pytest.mark.parametrize("way,who", [("read-failed", "another"), ("reload", "another"), ("other-tab", "another"),
+                                     ("log-out", "another"), ("read-failed", "guest"), ("read-failed", "the-same"),
+                                     ("reload", "the-same"), ("other-tab", "the-same")])
+def test_the_browsers_settings_are_their_users(new_context, case, watch, guard, way, who):
+    """The operator's theme, poll and colour scheme are in the browser as
+    the page comes to know nobody: a read of who is in fails, the page is
+    reloaded or another tab loaded once the session has ended, or Log out
+    is pressed with nobody known. Another who then signs in, the owner or
+    a guest, gets none of them, from the first drawing on, and the owner's
+    server none either; the operator's own return keeps them, the change
+    still waiting too."""
+    name = f"Whose {case.width}-{case.lang}"
+    op, op_id = operator_key()
+    clear_user(op)
+    clear_preferences()
+    page = own_page(new_context, guard, watch)
+    try:
+        page.goto(URL)
+        sign_in(page, "operator", OPERATOR_PASSWORD)
+        assert start_pushed(page), "the page's start has pushed its settings"
+        page.evaluate("() => { setSetting('theme', 'dark'); setSetting('poll', 41); applySettings(); }")
+        page.evaluate(SCHEME_STORED, [name, None])
+        ok, got = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=op),
+                          lambda got: got.get("ui", {}).get("poll") == 41 and len(got.get("schemes", {}).get("schemes") or []) == 1)
+        assert ok, f"the operator's on the server: {got}"
+        watch.expected += [("/api/v1/me", 401), ("/api/v1/logout", 401)]
+        tab = page
+        if way in ("read-failed", "log-out"):
+            if who == "the-same":
+                page.evaluate("() => { setSetting('poll', 43); }")  # waits: nobody is known when it comes due
+            page.evaluate("() => { takeMe(null); }")
+            if way == "read-failed":
+                expire(page)
+            else:
+                page.evaluate("() => { logout(); }")
+        else:
+            page.evaluate("() => { localStorage.setItem('massimo.token', 'expired-session'); }")
+            if way == "other-tab":
+                tab = page.context.new_page()
+                tab.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+                tab.goto(URL)
+            else:
+                page.reload()
+        assert wait_until(tab, DIALOG_OPEN, 10), "the sign-in asked for"
+        if who == "the-same":
+            sign_in(tab, "operator", OPERATOR_PASSWORD, wait="started")
+            waited = 43 if way == "read-failed" else 41
+            want = f"state.settings.poll === {waited} && state.settings.theme === 'dark' && themeState.custom.length === 1"
+            assert wait_until(tab, want, 10), f"the operator's own stay: {tab.evaluate(KEPT)}"
+            ok, got = settled(tab, lambda: api_call("GET", "api/v1/me/preferences", token=op),
+                              lambda got: got["ui"]["poll"] == waited)
+            assert ok and got["ui"]["theme"] == "dark", f"and on the server: {got}"
+            assert [s["name"] for s in got["schemes"]["schemes"]] == [name], f"the scheme too: {got}"
+            return
+        reads = []
+        hold(tab, "**/api/v1/me/preferences", "GET", reads, [])
+        if who == "guest":
+            sign_in(tab, "guest1", "visit-pass", wait=None)
+        else:
+            sign_in(tab, key=True, wait=None)
+        if who == "another":
+            assert wait_held(tab, reads), "the next user's settings asked for, still out"
+        else:
+            assert wait_until(tab, "!!state.me && !!state.me.user && state.me.user.name === 'guest1'", 10), "the guest is in"
+        seen = tab.evaluate(KEPT)
+        nothing = {"poll": 10, "theme": "system", "clock": "browser", "schemes": [], "stored": None,
+                   "storedTheme": None, "storedPoll": None, "held": None}
+        assert {**seen, "storedPoll": None if seen["storedPoll"] == "10" else seen["storedPoll"]} == nothing, \
+            f"nothing of the operator's before the read is through: {seen}"
+        unhold(tab, "**/api/v1/me/preferences", reads)
+        if who == "another":
+            ok, got = settled(tab, lambda: api_call("GET", "api/v1/me/preferences"), lambda got: "ui" in got)
+            assert ok, f"the browser's handed over: {got}"
+            assert got["ui"]["poll"] == 10 and got["ui"]["theme"] == "system", f"the defaults, not the operator's: {got}"
+            assert not (got.get("schemes") or {}).get("schemes"), f"and no scheme: {got}"
+            assert "notify" not in got, f"and no rule: {got}"
+            assert tab.evaluate(KEPT)["schemes"] == [], "nor on the page"
+    finally:
+        page.context.close()
+        clear_operator(op)
+        api_call("DELETE", f"api/v1/users/operator/tokens/{op_id}")
         clear_preferences()
