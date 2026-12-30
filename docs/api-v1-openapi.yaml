@@ -1985,7 +1985,10 @@ paths:
         went; beside an approval with attach and an integration's DELETE,
         a row token.revoke for each key they revoked (AP
         IntegrationLeftovers, D29-A). Paged by time with before, filtered
-        by user.
+        by user. A caller through an integration is listed a heating
+        unit's row (target unit:..., or a request below /api/v1/units/)
+        only while it sees the unit, so none of a deleted or unknown one
+        (HeatSource.D38-A); a row left out takes no place on a page.
       parameters:
         - {name: before, in: query, description: "Rows before this time, RFC 3339", schema: {type: string, format: date-time}}
         - {name: limit, in: query, description: At most this many rows (100), schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}

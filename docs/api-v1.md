@@ -6268,6 +6268,19 @@ The audit (docs/store.md section 5): every request that changed something,
 or tried to, newest first.
 Needs `audit`, which only `owner` has by default; `503` without a store.
 
+**Rows of heating units** (HeatSource.D38-A).
+A caller through an integration (its key, also acting for a user,
+or the key of a user it made) is listed a unit's row
+only while it sees the unit ("Who sees a unit", under "Units"),
+and so none of a unit that is deleted or unknown.
+A unit's row is one with the target `unit:…`,
+or of a request below `/api/v1/units/`
+(a write another site's page sent is refused before its target is known).
+A row left out takes no place on a page,
+so that a page is as long as without it.
+Every other caller is listed every row,
+and every other row is the same for all.
+
 ```json
 [
   {
