@@ -394,6 +394,37 @@ A box set up anew takes the steps' times from a backup that holds them,
 and restores one made before in full
 (docs/store.md, "A backup older than an invalidation").
 
+### Confirm the addresses again
+
+Where somebody may have access to users' mailboxes,
+or an account's e-mail address may be somebody else's,
+every user can be asked to confirm their address again
+(AP IncidentTools v1.3, Block 9; D13-A, D14-A).
+It ends no session, password or key, and it spares nobody:
+
+    sudo -u _massimo massimo user confirm-addresses -all
+
+Every verified address becomes one that waits to be confirmed,
+as a newly entered one does; where another address waits already,
+that one stays and the verified one goes.
+Until a user has confirmed, there is for that user
+no password reset by mail, no notice and no other mail,
+also none to them as a manager.
+An address before keeps its 7 days and its mails.
+The reset links, and the mails that wait for an address set back, are dropped.
+The command says how many addresses it sets back and asks once (`-yes` skips the question).
+An owner does the same on the page
+(**☰** → **Maintenance** → **For all users** → **Confirm addresses again…**),
+their own address included.
+
+No mail is sent at the step.
+A user asks for the link under their profile and confirms it, signed in,
+within its 24 hours; a provider that names the address at the next sign-in
+confirms it too,
+but not an address the user typed over the provider's, which only the link confirms.
+After **Remove all passwords** a user first gets back in, by a one-time code,
+and then confirms.
+
 ## An incident
 
 Somebody may hold a way into the server:
@@ -455,17 +486,21 @@ Remove it, or note it to remove once you are done.
 | a session: a browser left signed in, a lost computer | `massimo user end-sessions -all` | everybody signs in again, and their sessions' notification subscriptions go |
 | a password, or a one-time code | `massimo user remove-passwords -all` | the same, and everybody without a linked provider needs a one-time code |
 | an API key, a phone's login by fingerprint, an integration | `massimo user end-keys -all` | the same, and every key ends: apps, integrations and scripts need new ones |
+| a mailbox, or an address that may not be its user's | `massimo user confirm-addresses -all` | no reset by mail, no notice and no manager's mail for a user until they confirm again |
 | the key file or a copy of the store | `massimo store new-key` with the service stopped ("A stolen key"), then `massimo user end-keys -all` | the above, and new certificates and push key; the Cubes are free for other clients while the service is stopped |
 | a sign-in provider's account | change its password at the provider, or switch the provider off (**System settings** → **Sign-in providers**) | whoever signs in by it, until it is on again |
 
-Without a shell, an owner runs `end-sessions` and `remove-passwords` on the page,
+Without a shell, an owner runs `end-sessions`, `remove-passwords`
+and `confirm-addresses` on the page,
 signed in with the maintenance key
 (**☰** → **Maintenance** → **For all users**):
 the page's own session stays, and the others' codes are shown there once.
 `end-keys` needs the box.
 
-Each of the three `user` steps includes the ones before it,
-says what stops working and asks once.
+The first three `user` steps each include the ones before it,
+say what stops working and ask once;
+`confirm-addresses` stands apart, and may be run beside any of them
+("Confirm the addresses again").
 `new-key` removes every password and open one-time code,
 so run it before `end-keys`, whose codes would otherwise stop working.
 The mode stays on across the restart.

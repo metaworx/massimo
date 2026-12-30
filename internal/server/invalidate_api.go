@@ -11,6 +11,8 @@ package server
 //	POST /api/v1/auth/end-sessions         every session but the caller's
 //	POST /api/v1/auth/remove-passwords     and every password, the caller's
 //	                                       replaced by a new one
+//	POST /api/v1/auth/confirm-addresses    every address is to be confirmed
+//	                                       again, the caller's too
 //
 // The steps are those of the command line (store's invalidate.go), which
 // spare nobody; here the caller's session stays and, at the passwords'
@@ -18,6 +20,10 @@ package server
 // transaction. There is no button for the keys' step. The answer holds the
 // other owners' one-time codes, once: no row, line or stored answer has a
 // code or a password (noCommand, secretFields).
+//
+// The third button is no step of those (AP IncidentTools v1.3, Block 9;
+// store's confirm_addresses.go): it ends no way in, spares nobody and sends
+// no mail.
 
 import (
 	"context"
@@ -29,18 +35,22 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 )
 
-var codeInvalidationSessionOnly = errorCode("invalidation_session_only", "only an owner's sign-in ends everybody's sessions or removes everybody's passwords, no API key and no token; on the box: massimo user end-sessions -all, remove-passwords -all")
+var codeInvalidationSessionOnly = errorCode("invalidation_session_only", "only an owner's sign-in does this for all users, no API key and no token; on the box: massimo user end-sessions -all, remove-passwords -all, confirm-addresses -all")
 
 // invalidationView is the answer of GET /api/v1/auth/invalidation: what a
 // step would end, and the ways back of the users it would reach. The
 // caller's session, and at the passwords' step its user, are left out.
 type invalidationView struct {
-	Step          string          `json:"step"`
-	Sessions      int             `json:"sessions"`
-	Subscriptions int             `json:"subscriptions"`
-	Passwords     int             `json:"passwords"`
-	Codes         int             `json:"codes"`
-	Ways          invalidatedWays `json:"ways"`
+	Step          string `json:"step"`
+	Sessions      int    `json:"sessions"`
+	Subscriptions int    `json:"subscriptions"`
+	Passwords     int    `json:"passwords"`
+	Codes         int    `json:"codes"`
+	// Addresses are the verified addresses "confirm again" would set back,
+	// Waiting those of them for whom another address waits already.
+	Addresses int             `json:"addresses"`
+	Waiting   int             `json:"waiting"`
+	Ways      invalidatedWays `json:"ways"`
 }
 
 // invalidatedWays are store.WaysBack.
@@ -51,11 +61,12 @@ type invalidatedWays struct {
 	Box      int `json:"box"`
 }
 
-// invalidatedView is the answer of the two steps.
+// invalidatedView is the answer of the two steps and of "confirm again".
 type invalidatedView struct {
 	Sessions  int `json:"sessions"`
 	Passwords int `json:"passwords"`
 	Codes     int `json:"codes"`
+	Addresses int `json:"addresses"`
 	// Owners are the other enabled owners' one-time codes, shown this once.
 	Owners []invalidatedOwner `json:"owners"`
 }
@@ -99,19 +110,23 @@ func (s *Server) getInvalidation(w http.ResponseWriter, r *http.Request) error {
 	if p.token.Kind == store.TokenSession {
 		spare.Session = p.token.ID
 	}
+	var plan store.Invalidation
 	switch step {
 	case store.StepSessions:
+		plan, err = st.InvalidationPlanSparing(r.Context(), step, spare)
 	case store.StepPasswords:
 		spare.User = p.user.ID
+		plan, err = st.InvalidationPlanSparing(r.Context(), step, spare)
+	case store.StepAddresses:
+		plan, err = st.ConfirmAddressesPlan(r.Context())
 	default:
-		return fail(http.StatusBadRequest, "step is sessions or passwords")
+		return fail(http.StatusBadRequest, "step is sessions, passwords or addresses")
 	}
-	plan, err := st.InvalidationPlanSparing(r.Context(), step, spare)
 	if err != nil {
 		return invalidationFail(err)
 	}
 	writeJSON(w, http.StatusOK, invalidationView{Step: step, Sessions: plan.Sessions, Subscriptions: plan.Subscriptions,
-		Passwords: plan.Passwords, Codes: plan.Codes, Ways: invalidatedWays(plan.Ways)})
+		Passwords: plan.Passwords, Codes: plan.Codes, Addresses: plan.Addresses, Waiting: plan.Waiting, Ways: invalidatedWays(plan.Ways)})
 	return nil
 }
 
@@ -137,6 +152,29 @@ func (s *Server) postEndSessions(w http.ResponseWriter, r *http.Request) error {
 	}
 	return s.invalidateStep(w, r, store.StepSessions, func(ctx context.Context, record store.StepRecord) (store.Invalidation, error) {
 		return st.EndAllSessionsSparing(ctx, store.Spare{Session: p.token.ID}, record)
+	})
+}
+
+// postConfirmAddresses handles POST /api/v1/auth/confirm-addresses.
+func (s *Server) postConfirmAddresses(w http.ResponseWriter, r *http.Request) error {
+	p, st, err := s.invalidator(r)
+	if err != nil {
+		return err
+	}
+	auditTarget(r, "server")
+	if p.token.Kind != store.TokenSession {
+		return refuse(http.StatusForbidden, codeInvalidationSessionOnly)
+	}
+	if err := decodeBody(r, &struct{}{}); err != nil {
+		return err
+	}
+	s.invalidateMu.Lock()
+	defer s.invalidateMu.Unlock()
+	if err := s.asks(r, askGive); err != nil {
+		return err
+	}
+	return s.invalidateStep(w, r, store.StepAddresses, func(ctx context.Context, record store.StepRecord) (store.Invalidation, error) {
+		return st.ConfirmAddressesAgain(ctx, record)
 	})
 }
 
@@ -190,13 +228,22 @@ func (s *Server) invalidateStep(w http.ResponseWriter, r *http.Request, step str
 	a := auditOf(r)
 	remote := s.clientIP(r)
 	action := "auth.end_sessions"
-	if step == store.StepPasswords {
+	switch step {
+	case store.StepPasswords:
 		action = "auth.remove_passwords"
+	case store.StepAddresses:
+		action = "auth.confirm_addresses"
 	}
 	var lines []event
 	record := func(done store.Invalidation) (store.AuditEntry, []store.Event) {
 		counts := map[string]any{"step": step, "sessions": done.Sessions, "passwords": done.Passwords, "codes": done.Codes,
 			"subscriptions": done.Subscriptions, "owner_codes": len(done.Owners)}
+		ended := map[string]any{"step": step, "by": p.user.Name, "remote": remote, "sessions": done.Sessions,
+			"passwords": done.Passwords, "keys": done.Keys}
+		if step == store.StepAddresses {
+			counts = map[string]any{"step": step, "addresses": done.Addresses, "waiting": done.Waiting}
+			ended = map[string]any{"step": step, "by": p.user.Name, "remote": remote, "addresses": done.Addresses}
+		}
 		detail := map[string]any{"method": r.Method, "path": r.URL.Path, "status": http.StatusOK}
 		for k, v := range counts {
 			detail[k] = v
@@ -214,8 +261,7 @@ func (s *Server) invalidateStep(w http.ResponseWriter, r *http.Request, step str
 			Summary: map[string]any{"action": action, "target": "server", "set": counts}}
 		// the kind as a literal, which TestWrittenKindsAreListed reads
 		invalidated := event{Kind: "invalidated", Source: "server", Level: "warn", Time: time.Now(), audit: true,
-			Summary: map[string]any{"step": step, "by": p.user.Name, "remote": remote, "sessions": done.Sessions,
-				"passwords": done.Passwords, "keys": done.Keys}}
+			Summary: ended}
 		lines = []event{change, invalidated}
 		events := make([]store.Event, len(lines))
 		for i := range lines {
@@ -242,13 +288,15 @@ func (s *Server) invalidateStep(w http.ResponseWriter, r *http.Request, step str
 		s.publishServer(ev)
 	}
 	// every user is told of the step by mail, as after a command's, without
-	// waiting for the tick
-	s.background(noticeInvalidated, 0, s.tellInvalidated)
+	// waiting for the tick; "confirm again" mails nobody
+	if step != store.StepAddresses {
+		s.background(noticeInvalidated, 0, s.tellInvalidated)
+	}
 	// one's own new password is told as any change of it beside that
 	if step == store.StepPasswords {
 		s.tellPassword(p.user.ID, p.user.HasPassword, true, toldBy{cause: causeSession, from: remote, actor: actorName(p)})
 	}
-	out := invalidatedView{Sessions: done.Sessions, Passwords: done.Passwords, Codes: done.Codes, Owners: []invalidatedOwner{}}
+	out := invalidatedView{Sessions: done.Sessions, Passwords: done.Passwords, Codes: done.Codes, Addresses: done.Addresses, Owners: []invalidatedOwner{}}
 	for _, o := range done.Owners {
 		out.Owners = append(out.Owners, invalidatedOwner{Name: o.Name, Code: o.Code, ExpiresAt: o.SetupCode.ExpiresAt})
 	}

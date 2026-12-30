@@ -2977,7 +2977,7 @@ export interface Error {
 }
 
 export interface InvalidationPlan {
-  step: "sessions" | "passwords";
+  step: "sessions" | "passwords" | "addresses";
   /** The live sessions the step would end, the caller's left out */
   sessions: number;
   /** Their push subscriptions */
@@ -2991,6 +2991,16 @@ export interface InvalidationPlan {
    * The open one-time codes that would stop working; 0 at the sessions' step
    */
   codes: number;
+  /**
+   * The users whose verified e-mail address would be to be confirmed again; 0
+   * at the other steps
+   */
+  addresses: number;
+  /**
+   * Those of them for whom another address waits already, who lose the verified
+   * one
+   */
+  waiting: number;
   /**
    * The enabled users but the caller, by how each gets in again without a
    * password
@@ -3013,6 +3023,8 @@ export interface Invalidated {
   sessions: number;
   passwords: number;
   codes: number;
+  /** The users whose address is to be confirmed again; 0 at the other steps */
+  addresses: number;
   /**
    * The other enabled owners' one-time codes, shown this once; empty at the
    * sessions' step
@@ -5013,6 +5025,12 @@ export interface ServerRestoreReport {
      * @format date-time
      */
     keys?: string;
+    /**
+     * When every user was asked to confirm their e-mail address again: the
+     * backup's verified addresses come back to be confirmed
+     * @format date-time
+     */
+    addresses?: string;
   };
   cubes?: ServerRestoreCube[];
   /**

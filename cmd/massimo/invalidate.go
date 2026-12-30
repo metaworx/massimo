@@ -3,8 +3,10 @@
 
 package main
 
-// massimo user end-sessions, remove-passwords, end-keys and added: the
-// invalidation of everybody's credentials, and what was added since a time
+// massimo user end-sessions, remove-passwords, end-keys, confirm-addresses
+// (AP IncidentTools v1.3, Block 9) and added: the invalidation of
+// everybody's credentials, every address to be confirmed again, and what was
+// added since a time
 // (AP IncidentTools v1.0, Block 4; docs/server.md, "Invalidating for
 // all"). They work beside a running server and in maintenance mode.
 
@@ -115,6 +117,58 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 	if step != store.StepSessions {
 		u.printOwnerCodes(done)
 	}
+	return nil
+}
+
+// confirmAddresses is massimo user confirm-addresses -all: it says what
+// stops working until a user has confirmed, asks once, sets every verified
+// address back and records it.
+func (u *userCmd) confirmAddresses(args []string) error {
+	const cmd = "confirm-addresses"
+	set := flag.NewFlagSet("user "+cmd, flag.ContinueOnError)
+	all := set.Bool("all", false, "for every user")
+	yes := set.Bool("yes", false, "do not ask before the change")
+	names, err := u.flags(cmd, args, set)
+	if err != nil {
+		return err
+	}
+	if len(names) > 0 {
+		return fmt.Errorf("user %s: it is for every user alone and takes no name", cmd)
+	}
+	if !*all {
+		return fmt.Errorf("user %s: give -all: it is for every user", cmd)
+	}
+	if err := u.open(); err != nil {
+		return err
+	}
+	failed := func(err error) error { return fmt.Errorf("user %s: %w", cmd, err) }
+	plan, err := u.st.ConfirmAddressesPlan(u.ctx)
+	if err != nil {
+		return failed(err)
+	}
+	fmt.Fprintf(stdout, "For every user of the store %s.\n\n", u.file())
+	fmt.Fprintf(stdout, "Verified e-mail addresses to be confirmed again: %d; of them %d wait for another address already, and lose the verified one.\n", plan.Addresses, plan.Waiting)
+	fmt.Fprint(stdout, "Until a user has confirmed, there is for that user:\n  - no password reset by mail\n  - no security notice and no other notice by mail\n  - no mail to them as a manager\n")
+	fmt.Fprint(stdout, "An address before keeps its days and its notices. No mail is sent now: each user asks for the link on the page, or signs in through a provider that names the address.\n\n")
+	if !*yes {
+		fmt.Fprint(stdout, "Do it now? [y/N] ")
+		if !readYes(stdin) {
+			return fmt.Errorf("user %s: not confirmed; nothing is changed", cmd)
+		}
+	}
+	const action = "auth.confirm_addresses"
+	record := func(done store.Invalidation) (store.AuditEntry, []store.Event) {
+		detail := map[string]any{"step": done.Step, "addresses": done.Addresses, "waiting": done.Waiting}
+		raw, _ := json.Marshal(detail)
+		return store.AuditEntry{Remote: store.RemoteCLI, Action: action, Target: "server", Detail: raw, Result: store.ResultOK},
+			[]store.Event{server.CommandLineChange(action, "server", detail), server.CommandLineAddresses(done.Addresses)}
+	}
+	done, err := u.st.ConfirmAddressesAgain(u.ctx, record)
+	if err != nil {
+		u.audit(action, "server", map[string]any{"step": store.StepAddresses}, err)
+		return failed(err)
+	}
+	fmt.Fprintf(stdout, "done%s: %d address(es) to be confirmed again\n", u.where(), done.Addresses)
 	return nil
 }
 

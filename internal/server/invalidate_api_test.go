@@ -5,7 +5,8 @@ package server
 
 // An owner's buttons of the invalidation for all (GET
 // /api/v1/auth/invalidation, POST /api/v1/auth/end-sessions and
-// /remove-passwords; AP IncidentTools v1.3, Block 7).
+// /remove-passwords; AP IncidentTools v1.3, Block 7; /confirm-addresses,
+// Block 9, whose effect confirm_addresses_test.go holds).
 
 import (
 	"encoding/json"
@@ -23,6 +24,7 @@ const (
 	invalidationPath    = "/api/v1/auth/invalidation"
 	endSessionsPath     = "/api/v1/auth/end-sessions"
 	removePasswordsPath = "/api/v1/auth/remove-passwords"
+	confirmPath         = "/api/v1/auth/confirm-addresses"
 	newPassword         = "placeholder-pass-2"
 )
 
@@ -224,7 +226,7 @@ func TestInvalidationButtonsRefuse(t *testing.T) {
 	_, mona := keyWithPassword(t, st, "mona", store.RoleManager, switchPassword)
 	_, integKey := registerHA(t, st, []string{"read", "setpoint"})
 	monaSession := passwordSignIn(t, r.ts, "mona", switchPassword)
-	for _, path := range []string{endSessionsPath, removePasswordsPath} {
+	for _, path := range []string{endSessionsPath, removePasswordsPath, confirmPath} {
 		for _, c := range []struct {
 			what, bearer, proof, code string
 			status                    int
@@ -259,7 +261,7 @@ func TestInvalidationButtonsRefuse(t *testing.T) {
 	wantAsk(t, "a manager's plan", status, answerCode(body), 403, "capability_owner_only")
 
 	open := startServer(t, withOptions(storeOptions(t, t.TempDir(), "")))
-	for _, path := range []string{endSessionsPath, removePasswordsPath} {
+	for _, path := range []string{endSessionsPath, removePasswordsPath, confirmPath} {
 		status, body := callAPI(t, open.ts, "POST", path, "", `{}`)
 		wantAsk(t, "the open server", status, answerCode(body), 403, "capability_owner_only")
 	}
@@ -271,7 +273,7 @@ func TestInvalidationButtonsLimitedSession(t *testing.T) {
 	r := limitedRig(t)
 	u, _ := r.withSecond(t, "anna", store.RoleOwner)
 	sess := r.session(t, u, false)
-	for _, path := range []string{endSessionsPath, removePasswordsPath} {
+	for _, path := range []string{endSessionsPath, removePasswordsPath, confirmPath} {
 		if status, body := callAPI(t, r.ts, "POST", path, sess, `{}`); status != 403 {
 			t.Errorf("%s: %d %s, want 403", path, status, body)
 		}
@@ -323,7 +325,7 @@ func TestInvalidationButtonsMaintenanceSession(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("enter: %d %s", status, body)
 	}
-	for _, path := range []string{endSessionsPath, removePasswordsPath} {
+	for _, path := range []string{endSessionsPath, removePasswordsPath, confirmPath} {
 		req := `{}`
 		if path == removePasswordsPath {
 			req = `{"password":"placeholder-pass-2"}`
@@ -350,7 +352,7 @@ func TestInvalidationButtonsMaintenanceSession(t *testing.T) {
 // which the step leaves, reads neither.
 func TestInvalidationButtonsLinesAreTheAudits(t *testing.T) {
 	t.Parallel()
-	for path, action := range map[string]string{endSessionsPath: "auth.end_sessions", removePasswordsPath: "auth.remove_passwords"} {
+	for path, action := range map[string]string{endSessionsPath: "auth.end_sessions", removePasswordsPath: "auth.remove_passwords", confirmPath: "auth.confirm_addresses"} {
 		t.Run(action, func(t *testing.T) {
 			t.Parallel()
 			r := newSwitchRig(t)

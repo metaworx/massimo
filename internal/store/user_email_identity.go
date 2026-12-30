@@ -269,12 +269,18 @@ func (s *Store) cancelMailTo(ctx context.Context, tx *sql.Tx, userID int64, addr
 	if slices.ContainsFunc(keep, func(k string) bool { return strings.EqualFold(k, address) }) {
 		return nil
 	}
+	return s.cancelMailWhere(ctx, tx, userID, func(m OutboxMail) bool { return strings.EqualFold(m.Recipient, address) })
+}
+
+// cancelMailWhere cancels the mails of a user that wait and that drop
+// selects, in tx.
+func (s *Store) cancelMailWhere(ctx context.Context, tx *sql.Tx, userID int64, drop func(OutboxMail) bool) error {
 	waiting, err := s.outbox(ctx, tx, `user_id = ? AND state IN (?, ?)`, userID, MailQueued, MailSending)
 	if err != nil {
 		return err
 	}
 	for _, m := range waiting {
-		if !strings.EqualFold(m.Recipient, address) {
+		if !drop(m) {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE mail_outbox SET state = ?, body = '', held_since = NULL, updated_at = ? WHERE id = ?`,

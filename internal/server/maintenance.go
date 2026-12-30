@@ -76,6 +76,8 @@ var credentialRoutes = map[string]bool{
 	// codes, user administration gives such a session already
 	"POST /api/v1/auth/end-sessions":     false,
 	"POST /api/v1/auth/remove-passwords": false,
+	// Block 9: it takes addresses' standing and makes nothing
+	"POST /api/v1/auth/confirm-addresses": false,
 
 	// make nothing: they read, check or end
 	"POST /api/v1/login/handover/check":          false,
@@ -445,5 +447,14 @@ func CommandLineInvalidated(step string, sessions, passwords, keys int) store.Ev
 	// the kind as a literal, which TestWrittenKindsAreListed reads
 	ev := event{Kind: "invalidated", Source: "server", Level: "warn", Time: time.Now(), audit: true,
 		Summary: map[string]any{"step": step, "via": "cli", "sessions": sessions, "passwords": passwords, "keys": keys}}
+	return storedEvent(0, ev)
+}
+
+// CommandLineAddresses is the log's line of massimo user confirm-addresses,
+// as CommandLineInvalidated's of a step: the count, no address.
+func CommandLineAddresses(addresses int) store.Event {
+	// the kind as a literal, which TestWrittenKindsAreListed reads
+	ev := event{Kind: "invalidated", Source: "server", Level: "warn", Time: time.Now(), audit: true,
+		Summary: map[string]any{"step": store.StepAddresses, "via": "cli", "addresses": addresses}}
 	return storedEvent(0, ev)
 }

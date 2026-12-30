@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package store
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+)
+
+// confirmBox holds one user in each state an address can be in.
+type confirmBox struct {
+	s     *Store
+	users map[string]User
+}
+
+func newConfirmBox(t *testing.T) confirmBox {
+	t.Helper()
+	ctx := context.Background()
+	b := confirmBox{s: open(t, t.TempDir()), users: map[string]User{}}
+	s := b.s
+	for _, name := range []string{"ann", "bob", "carol", "dan", "eve", "fay", "gil"} {
+		b.users[name] = emailUser(t, s, name)
+	}
+	id := func(name string) int64 { return b.users[name].ID }
+	set := func(name, address string, by int64) {
+		t.Helper()
+		if _, err := s.SetEmail(ctx, id(name), address, s.Now(), by); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// ann: verified
+	verified(t, s, id("ann"), "ann@example.org")
+	// bob: verified, and another waits
+	verified(t, s, id("bob"), "bob@example.org")
+	set("bob", "bob2@example.org", id("bob"))
+	// carol: verified, and the address before runs
+	verified(t, s, id("carol"), "carol@example.org")
+	verified(t, s, id("carol"), "carol2@example.org")
+	// dan: waits only
+	set("dan", "dan@example.org", id("dan"))
+	// eve: removed, with a verified address until then
+	verified(t, s, id("eve"), "eve@example.org")
+	if err := s.DeleteUser(ctx, "eve", 0); err != nil {
+		t.Fatal(err)
+	}
+	// fay: a provider's; gil: a provider's, which gil then typed again
+	for _, name := range []string{"fay", "gil"} {
+		if took, err := s.ProviderEmail(ctx, id(name), mailIdentityOf(t, s, id(name)), name+"@example.org", s.Now()); err != nil || !took {
+			t.Fatal(name, took, err)
+		}
+	}
+	set("gil", "gil@example.org", id("gil"))
+	return b
+}
+
+func (b confirmBox) email(t *testing.T, name string) UserEmail {
+	t.Helper()
+	var e UserEmail
+	e, err := scanEmail(b.s.db.QueryRow(`SELECT `+emailColumns+` FROM users WHERE id = ?`, b.users[name].ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// Every verified address is set back to one that waits, in one step that
+// writes its time and a count; the address before and an address that waited
+// already stay, and what rests on a verified address goes.
+func TestConfirmAddressesAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newConfirmBox(t)
+	s := b.s
+	ann, carol := b.users["ann"].ID, b.users["carol"].ID
+	for _, kind := range []string{LinkReset, LinkRelease} {
+		linkOf(t, s, kind, carol)
+	}
+	linkOf(t, s, LinkReset, ann)
+	linkOf(t, s, LinkVerify, b.users["bob"].ID)
+	toVerified, toOld := mailTo(t, s, carol, "carol2@example.org"), mailTo(t, s, carol, "carol@example.org")
+	before := b.email(t, "carol")
+	var changed, version string
+	if err := s.db.QueryRow(`SELECT updated_at || updated_by, version FROM users WHERE id = ?`, ann).Scan(&changed, &version); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, err := s.ConfirmAddressesPlan(ctx)
+	if err != nil || plan.Addresses != 5 || plan.Waiting != 1 {
+		t.Fatalf("plan: %+v %v", plan, err)
+	}
+	if e := b.email(t, "ann"); e.Verified() != "ann@example.org" || latchText(t, s, AddressesInvalidatedKey) != "" {
+		t.Fatalf("the plan changed something: %+v", e)
+	}
+	var recorded Invalidation
+	done, err := s.ConfirmAddressesAgain(ctx, func(r Invalidation) (AuditEntry, []Event) {
+		recorded = r
+		return AuditEntry{Remote: RemoteCLI, Action: "auth.confirm_addresses", Target: "server", Result: ResultOK}, nil
+	})
+	if err != nil || done.Step != StepAddresses || done.Addresses != 5 || done.Waiting != 1 || recorded.Addresses != 5 {
+		t.Fatalf("done: %+v %+v %v", done, recorded, err)
+	}
+	if latchText(t, s, AddressesInvalidatedKey) == "" {
+		t.Error("no time written")
+	}
+
+	for name, pending := range map[string]string{"ann": "ann@example.org", "bob": "bob2@example.org", "carol": "carol2@example.org",
+		"dan": "dan@example.org", "eve": "", "fay": "fay@example.org", "gil": "gil@example.org"} {
+		e := b.email(t, name)
+		if e.Email != "" || e.Verified() != "" || !e.VerifiedAt.IsZero() || e.Pending != pending || e.Identity != 0 || e.InEffect(s.Now()) != "" {
+			t.Errorf("%s: %+v", name, e)
+		}
+		if e.Removed != (name == "gil") {
+			t.Errorf("%s: removed %v", name, e.Removed)
+		}
+	}
+	after := b.email(t, "carol")
+	if after.Old != "carol@example.org" || !after.OldUntil.Equal(before.OldUntil) || !after.ChangedAt.Equal(before.ChangedAt) || after.ReleaseDue != before.ReleaseDue {
+		t.Errorf("the address before: %+v, was %+v", after, before)
+	}
+	if got := after.Receives(s.Now()); !slices.Equal(got, []string{"carol@example.org"}) {
+		t.Errorf("notices go to %v", got)
+	}
+	if got := linkKindsOf(t, s, carol); got != LinkRelease {
+		t.Errorf("carol's links: %q", got)
+	}
+	if got := linkKindsOf(t, s, ann) + "/" + linkKindsOf(t, s, b.users["bob"].ID); got != "/"+LinkVerify {
+		t.Errorf("links: %q", got)
+	}
+	states := map[int64]string{}
+	mails, err := s.OutboxMails(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range mails {
+		states[m.ID] = m.State
+	}
+	if states[toVerified] != MailCancelled || states[toOld] != MailQueued {
+		t.Errorf("mails: %v", states)
+	}
+	var changed2, version2 string
+	if err := s.db.QueryRow(`SELECT updated_at || updated_by, version FROM users WHERE id = ?`, ann).Scan(&changed2, &version2); err != nil {
+		t.Fatal(err)
+	}
+	if changed2 != changed || version2 == version {
+		t.Errorf("updated %q -> %q, version %s -> %s", changed, changed2, version, version2)
+	}
+
+	// again: nothing is verified, and the time goes forward
+	at := latchText(t, s, AddressesInvalidatedKey)
+	if done, err := s.ConfirmAddressesAgain(ctx); err != nil || done.Addresses != 0 {
+		t.Fatalf("again: %+v %v", done, err)
+	}
+	if latchText(t, s, AddressesInvalidatedKey) <= at {
+		t.Errorf("the time: %s, was %s", latchText(t, s, AddressesInvalidatedKey), at)
+	}
+}
+
+// After the step a provider confirms the address at its next sign-in, one
+// its user typed over the provider's waits for the link alone, and the link
+// confirms either.
+func TestConfirmAddressesAgainThenConfirmed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newConfirmBox(t)
+	s := b.s
+	if _, err := s.ConfirmAddressesAgain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	take := func(name string) bool {
+		t.Helper()
+		took, err := s.ProviderEmail(ctx, b.users[name].ID, mailIdentityOf(t, s, b.users[name].ID), name+"@example.org", s.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return took
+	}
+	if !take("fay") || b.email(t, "fay").Verified() != "fay@example.org" {
+		t.Errorf("the provider's: %+v", b.email(t, "fay"))
+	}
+	if !take("ann") || b.email(t, "ann").Verified() != "ann@example.org" {
+		t.Errorf("a typed one the provider names: %+v", b.email(t, "ann"))
+	}
+	if take("gil") || b.email(t, "gil").Verified() != "" {
+		t.Errorf("typed over the provider's: %+v", b.email(t, "gil"))
+	}
+	verified(t, s, b.users["gil"].ID, "gil@example.org")
+	if e := b.email(t, "gil"); e.Verified() != "gil@example.org" || e.Removed || e.Pending != "" {
+		t.Errorf("by the link: %+v", e)
+	}
+}
+
+// A backup of before the step brings each verified address back as one to be
+// confirmed; one of after brings it as it was. The time outlasts every
+// scope, and a store that holds none takes the backup's.
+func TestRestoreBeforeConfirmAddresses(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newConfirmBox(t)
+	s := b.s
+	before := backupDir(t, s)
+	if rep := restoreUsers(t, s, before); rep.Invalidated != nil || b.email(t, "ann").Verified() == "" {
+		t.Fatalf("a store that asked nobody: %+v", rep.Invalidated)
+	}
+	if _, err := s.ConfirmAddressesAgain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	at := latchText(t, s, AddressesInvalidatedKey)
+	dry, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: before, TakeKey: true, DryRun: true})
+	if err != nil || dry.Invalidated == nil || dry.Invalidated.Addresses == nil || dry.Invalidated.Passwords != nil {
+		t.Fatalf("plan: %+v %v", dry.Invalidated, err)
+	}
+	for _, scope := range []string{ScopeSettings, ScopeIdentity, ScopeIntegrations, ScopeHistory, ScopeUsers} {
+		restoreScopes(t, s, before, scope)
+		if got := latchText(t, s, AddressesInvalidatedKey); got != at {
+			t.Errorf("%s moved the time: %q, was %q", scope, got, at)
+		}
+	}
+	for name, pending := range map[string]string{"ann": "ann@example.org", "bob": "bob2@example.org", "carol": "carol2@example.org", "fay": "fay@example.org"} {
+		if e := b.email(t, name); e.Verified() != "" || e.Pending != pending {
+			t.Errorf("%s: %+v", name, e)
+		}
+	}
+	if e := b.email(t, "carol"); e.Old != "carol@example.org" {
+		t.Errorf("the address before: %+v", e)
+	}
+
+	// confirmed since, then a backup of after: it stays confirmed
+	verified(t, s, b.users["ann"].ID, "ann@example.org")
+	after := backupDir(t, s)
+	if rep := restoreUsers(t, s, after); rep.Invalidated != nil || b.email(t, "ann").Verified() != "ann@example.org" {
+		t.Errorf("from after: %+v %+v", rep.Invalidated, b.email(t, "ann"))
+	}
+
+	// a store that holds no time takes the backup's, and holds to it then
+	fresh := open(t, t.TempDir())
+	restoreScopes(t, fresh, after, ScopeUsers)
+	if got := latchText(t, fresh, AddressesInvalidatedKey); got != at {
+		t.Errorf("adopted %q, want %q", got, at)
+	}
+	fresh = reopen(t, fresh, after)
+	rep := restoreScopes(t, fresh, before, ScopeUsers)
+	if rep.Invalidated == nil || rep.Invalidated.Addresses == nil || !rep.Invalidated.Addresses.Before(time.Now().Add(time.Hour)) {
+		t.Errorf("then an older one: %+v", rep.Invalidated)
+	}
+}

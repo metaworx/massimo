@@ -6,7 +6,8 @@
  *
  * Maintenance → Maintenance, an owner's part "For all users" (AP
  * IncidentTools v1.3, Block 7, D10-A, D12-A; docs/ui.md): end all
- * sessions and remove all passwords, each sparing who presses. It is there
+ * sessions and remove all passwords, each sparing who presses, and confirm
+ * all addresses again (Block 9, D13-A), which spares nobody. It is there
  * for an owner's own sign-in, the maintenance session among them, not for
  * a key and not on a server without users. Nothing is read until a row is
  * used: the counts are read then and stand in the question, and the server
@@ -197,6 +198,34 @@ function RemovePasswords() {
   );
 }
 
+/**
+ * ConfirmAddresses is the row that has every verified address confirmed
+ * again, the presser's own too, so that who is signed in is read after it.
+ */
+function ConfirmAddresses() {
+  const step = useStep("addresses");
+  const { asking, plan } = step;
+  return (
+    <div class="action-row confirm-addresses">
+      <div>
+        <p class="action-title">{t("forAll.addressesTitle")}</p>
+        <p class="muted small">{t("forAll.addressesText")}</p>
+        <ResultLine id="confirm-addresses-msg" cls="small cubes-msg" role="status" res={step.said} />
+      </div>
+      <div class="actions">
+        <button ref={asking.ref} type="button" id="confirm-addresses" {...busyProps("", step.busy)} onClick={step.open}>{t("forAll.addressesButton")}</button>
+        {asking.asking && plan && (
+          <Question ask={asking} kind="warning" text={t("forAll.addressesAsk", { addresses: plan.addresses, waiting: plan.waiting })}
+            yes={t("forAll.addressesTitle")}
+            onYes={async () => {
+              if (await step.run(() => api<Invalidated>("POST", "api/v1/auth/confirm-addresses", {}), (got) => t("forAll.addressesDone", { addresses: got.addresses }))) loadMe();
+            }} />
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** OwnersCodes is the other owners' one-time codes, shown this once, each with its copy. */
 function OwnersCodes() {
   const list = codes.value;
@@ -230,6 +259,7 @@ export function ForAll() {
       <p class="action-title" id="for-all-h">{t("forAll.title")}</p>
       <EndSessions />
       <RemovePasswords />
+      <ConfirmAddresses />
     </div>
   );
 }

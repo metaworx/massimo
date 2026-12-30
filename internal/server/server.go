@@ -81,7 +81,7 @@
 //	GET  /api/v1/me/stays                            the caller's own stays, of any date
 //	POST /api/v1/maintenance/on  an owner switches the maintenance mode on (maintenance.go)
 //	POST /api/v1/maintenance/enter, /maintenance/off  the maintenance mode's two doors (maintenance.go)
-//	GET  /api/v1/auth/invalidation, POST /auth/end-sessions, /auth/remove-passwords  an owner's buttons of the invalidation for all (invalidate_api.go)
+//	GET  /api/v1/auth/invalidation, POST /auth/end-sessions, /auth/remove-passwords, /auth/confirm-addresses  an owner's buttons for all users (invalidate_api.go)
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
@@ -2310,6 +2310,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/auth/invalidation", "owner", s.getInvalidation)
 	api("POST /api/v1/auth/end-sessions", "owner", s.postEndSessions)
 	api("POST /api/v1/auth/remove-passwords", "owner", s.postRemovePasswords)
+	api("POST /api/v1/auth/confirm-addresses", "owner", s.postConfirmAddresses)
 	api("GET /api/v1/audit", "audit", s.getAudit)
 	apiFiltered("GET /api/v1/commands/{id}", "read", s.getCommand)
 	apiFiltered("GET /api/v1/demand", "read", s.getDemand)

@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"regexp"
 	"strings"
 	"testing"
@@ -122,6 +123,82 @@ func TestInvalidateCommands(t *testing.T) {
 	after, err := st.AuditList(ctx, time.Time{}, 100, "")
 	if err != nil || len(after) != len(audit) {
 		t.Errorf("added wrote an audit row: %d %d %v", len(audit), len(after), err)
+	}
+}
+
+// The command says how many addresses it sets back and what stops working,
+// asks, and records a count and no address (AP IncidentTools v1.3, Block 9).
+func TestConfirmAddressesCommand(t *testing.T) {
+	clearCubeEnv(t)
+	dir := t.TempDir()
+	t.Setenv(env.DataVar, dir)
+	ctx := context.Background()
+	st, err := store.Open(dir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	olga, err := st.AddUser(ctx, store.User{Name: "olga", Role: store.RoleOwner}, "placeholder-pass-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	const address = "olga@example.org"
+	if _, err := st.SetEmail(ctx, olga.ID, address, now, olga.ID); err != nil {
+		t.Fatal(err)
+	}
+	link := store.LinkHash("a link of a test")
+	if err := st.NewMailLink(ctx, link, store.LinkVerify, olga.ID, address, now.Add(time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.RedeemMailLink(ctx, link, store.LinkVerify, now, func(tx *sql.Tx, l store.MailLink) error {
+		return st.VerifyEmail(ctx, tx, l, now)
+	}); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	verified := func() string {
+		t.Helper()
+		e, _, err := st.UserEmail(ctx, olga.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.Verified()
+	}
+	const cmd = "confirm-addresses"
+	if _, err := runUserWith(t, "y\n", cmd); err == nil || !strings.Contains(err.Error(), "-all") {
+		t.Errorf("without -all: %v", err)
+	}
+	if _, err := runUserWith(t, "y\n", cmd, "-all", "olga"); err == nil {
+		t.Error("with a name")
+	}
+	out, err := runUserWith(t, "n\n", cmd, "-all")
+	for _, want := range []string{"confirmed again: 1", "no password reset by mail", "no mail to them as a manager", "[y/N]"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the question lacks %q: %s", want, out)
+		}
+	}
+	if err == nil || verified() != address {
+		t.Fatalf("refused: %v, verified %q", err, verified())
+	}
+	out, err = runUserWith(t, "", cmd, "-all", "-yes")
+	if err != nil || !strings.Contains(out, "1 address(es) to be confirmed again") || strings.Contains(out, "[y/N]") || verified() != "" {
+		t.Fatalf("done: %q %v, verified %q", out, err, verified())
+	}
+	audit, err := st.AuditList(ctx, time.Time{}, 100, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := 0
+	for _, e := range audit {
+		if e.Action == "auth.confirm_addresses" {
+			rows++
+			if d := string(e.Detail); !strings.Contains(d, `"addresses":1`) || strings.Contains(d, "@") || e.Remote != store.RemoteCLI {
+				t.Errorf("audit row: %s", d)
+			}
+		}
+	}
+	if rows != 1 {
+		t.Errorf("%d audit rows", rows)
 	}
 }
 
