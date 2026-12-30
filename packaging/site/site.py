@@ -11,17 +11,19 @@
 docs: the documents docs/fragments/_documents.md lists, in the tree of one
 channel's commit (DIR, as git archive wrote it), each converted by md_html.py
 and put in doc.html.in at the same path under OUT/docs/<channel>/, .md
-become .html; the suite in a page's generated block of
+become .html. Each page has a header, a sidebar of the documents by the
+list's groups (one group where the list has none) and, from its headings,
+"on this page"; the suite in a page's generated block of
 docs/fragments/_apt-sources.md is the channel's own. That channel's index.html is its landing page: the home of
 the same commit's packaging/site/index.html, the suites (LIST) in place of
 its placeholder, the channel's own suite in its apt sources (the rolling
 key's file in Signed-By for devel and nightly), its block between
 BEGIN FDROID and END FDROID, the link to the page /fdroid/, kept with
 --fdroid, where the site has that page, and else left out, then the list of
-documents. A link of it to main on GitHub, or with {{REF}} in place of the
-branch, goes to the channel's own page or commit, and a link of any page to
-an anchor of the site's root goes to that anchor on the channel's landing
-page. And
+documents. A link of it to main on
+GitHub, or with {{REF}} in place of the branch, goes to the channel's own page
+or commit, and a link of any page to an anchor of the site's root goes to that
+anchor on the channel's landing page. And
 docs/images/ and docs/screenshots/ are copied as they are. A link to any
 other file of the repository goes to GitHub at that commit; one to a file
 the commit does not have fails. --strict fails where a document under
@@ -187,6 +189,83 @@ def home_of(tree, suites, channel='', fdroid=False):
     return home
 
 
+def groups_of(lst):
+    """The list's groups, [(name, [paths])], in order, each path once: the
+    links under each "## " heading, and those above the first one (a list
+    without groups) under "Documents"."""
+    groups, seen, name = [], set(), 'Documents'
+    for line in without_comments(lst).splitlines():
+        if line.startswith('## '):
+            name = line[3:].strip()
+            continue
+        for path in LINK.findall(line):
+            if '://' in path or path in seen:
+                continue
+            seen.add(path)
+            if not groups or groups[-1][0] != name:
+                groups.append((name, []))
+            groups[-1][1].append(path)
+    return groups
+
+
+def short_title(text, path):
+    """A document's title as the lists name it; its path where the title
+    is the project's name alone, which tells no document from another."""
+    title = re.sub(r'\s*\(v\d+\.\d+\.\d+\)$', '', title_of(text, path))
+    return path if title == 'Massimo' else title
+
+
+
+def sidebar(groups, titles, here, depth, blob):
+    """The documents by group, a <details> per group, open where it holds
+    the page "here"; a file that is no page is linked at GitHub."""
+    open_group = next((n for n, paths in groups if here in paths), groups[0][0] if groups else '')
+    out = ['<nav class="sidebar" id="documents" aria-label="Documents">']
+    for name, paths in groups:
+        out.append('<details%s>\n<summary>%s</summary>\n<ul>' % (' open' if name == open_group else '',
+                                                               html.escape(name)))
+        for p in paths:
+            link = '../' * depth + p[:-3] + '.html' if p.endswith('.md') else blob + p
+            current = ' aria-current="page"' if p == here else ''
+            out.append('<li><a href="%s"%s>%s</a></li>' % (html.escape(link), current, html.escape(titles[p])))
+        out.append('</ul>\n</details>')
+    out.append('</nav>')
+    return '\n'.join(out)
+
+
+HEADING = re.compile(r'<h([2-4]) id="([^"]*)">(.*?)</h\1>', re.S)
+# The most entries "on this page" takes before a deeper level is left out.
+MOST = 60
+
+
+def on_this_page(body):
+    """The list of the page's headings: the second level, and each deeper
+    one while the list stays within MOST entries; nothing for a page with
+    fewer than two."""
+    found = [(int(level), ident, html.unescape(re.sub(r'<[^>]*>', '', text)).strip())
+             for level, ident, text in HEADING.findall(body)]
+    deepest = 2
+    while deepest < 4 and len([1 for f in found if f[0] <= deepest + 1]) <= MOST:
+        deepest += 1
+    found = [f for f in found if f[0] <= deepest]
+    if len(found) < 2:
+        return ''
+    top = min(f[0] for f in found)
+    items = ['<li class="level-%d"><a href="#%s">%s</a></li>' % (level - top + 1, ident, html.escape(text))
+             for level, ident, text in found]
+    return ('<nav class="toc" aria-label="On this page">\n<details%s>\n<summary>On this page</summary>\n<ul>\n%s\n'
+            '</ul>\n</details>\n</nav>\n' % (' open' if len(found) <= 8 else '', '\n'.join(items)))
+
+
+def after_title(body, block):
+    """body with block behind its first heading of the first level, or,
+    on the landing page, behind the first paragraph after it."""
+    m = re.search(r'</h1>\s*(<p>.*?</p>\s*)?', body, re.S)
+    if m is None:
+        return block + body
+    return body[:m.end()] + block + body[m.end():]
+
+
 def anchors_to_home(page, ids, home_link):
     """page with its links to an anchor of the site's root on the channel's
     own landing page (home_link, '' on that page), where it has the id."""
@@ -269,24 +348,43 @@ def docs(a):
     ids = set()
     if home is not None:
         ids = set(IDS.findall(home['main'])) | {'documentation'}
+    groups = groups_of(lst)
+    titles = {}
+    for _, group in groups:
+        for p in group:
+            titles[p] = os.path.basename(p)
+            if p.endswith('.md'):
+                with open(os.path.join(a.tree, p), encoding='utf-8') as f:
+                    titles[p] = short_title(without_comments(f.read()), p)
+    blob = 'https://github.com/%s/blob/%s/' % (a.repo, a.commit)
     ahead = ''
     if a.channel == 'main':
         ahead = ' What is merged into main and not yet released, so ahead of every channel.'
 
-    def write(rel_html, source_md, title, body, footer=''):
+    def write(rel_html, source_md, head, body, footer=''):
         depth = rel_html.count('/')
+        up = '../' * depth
+        here = source_md if source_md.endswith('.md') and source_md != LIST else ''
+        nav = [('Documentation', up + 'index.html' + anchor)]
+        for label, page in (('Install', 'docs/install/overview.md'), ('Troubleshooting', 'docs/troubleshooting.md')):
+            if page in pages:
+                nav.append((label, up + page[:-3] + '.html'))
+        nav.append(('GitHub', 'https://github.com/%s' % a.repo))
         values = {
-            'TITLE': html.escape(title),
+            'HEAD': head,
+            'NAV': '\n'.join('<a href="%s">%s</a>' % (html.escape(link), label) for label, link in nav),
+            'SIDEBAR': sidebar(groups, titles, here, depth, blob) if groups else '',
             'CHANNEL': html.escape(a.channel),
             'PAGE': html.escape(rel_html),
-            'INDEX': '../' * depth + 'index.html' + anchor,
             'VERSION': html.escape(a.version),
             'SOURCE': html.escape('https://github.com/%s/blob/%s/%s' % (a.repo, a.commit, source_md)),
             'SOURCE_NAME': html.escape(source_md),
             'AHEAD': ahead,
         }
-        if source_md.endswith('.md') and source_md != LIST:
-            body = anchors_to_home(body, ids, '../' * depth + 'index.html')
+        if here:
+            body = anchors_to_home(body, ids, up + 'index.html')
+        toc = on_this_page(body)
+        body = after_title(body, toc)
         page = fill(template, values).replace('{{FOOTER}}', footer).replace('{{BODY}}', body)
         target = os.path.join(base, rel_html)
         os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -307,7 +405,7 @@ def docs(a):
             raw = f.read()
         text = without_comments(APT_BLOCK.sub(lambda m: own_suite(m.group(0), a.channel), raw))
         body = convert(a.md_html, p, text, pages, a.pin, a.repo, a.commit)
-        write(p[:-3] + '.html', p, title_of(text, p), body)
+        write(p[:-3] + '.html', p, '<title>%s · Massimo</title>' % html.escape(title_of(text, p)), body)
 
     # The index: the build's home, then the list without its banner, from
     # the root, where its links start, its title the section's heading and
@@ -315,7 +413,7 @@ def docs(a):
     text = without_comments('\n'.join(l for l in lst.splitlines() if not l.startswith('> **Fragment**')) + '\n')
     body = convert(a.md_html, 'index.md', text, pages, a.pin, a.repo, a.commit)
     if home is None:
-        write('index.html', LIST, 'Documentation (%s)' % a.channel, body)
+        write('index.html', LIST, '<title>Documentation (%s) · Massimo</title>' % a.channel, body)
     else:
         body = re.sub(r'<h1[^>]*>.*?</h1>\s*', '', body, count=1, flags=re.S)
         body = re.sub(r'<(/?)h([2-5])\b', lambda m: '<%sh%d' % (m.group(1), int(m.group(2)) + 1), body)
@@ -323,7 +421,7 @@ def docs(a):
                 + '<h2 id="documentation">Documentation</h2>\n' + body)
         body = into_channel(body, a.repo, a.commit, pages)
         footer = into_channel(home['footer'].strip(), a.repo, a.commit, pages)
-        write('index.html', 'packaging/site/index.html', 'The channel %s' % a.channel, body,
+        write('index.html', 'packaging/site/index.html', '<title>The channel %s · Massimo</title>' % a.channel, body,
               footer='<footer>\n' + footer + '\n</footer>\n')
 
     for d in ('docs/images', 'docs/screenshots'):
