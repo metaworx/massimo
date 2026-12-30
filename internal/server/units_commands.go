@@ -31,6 +31,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -679,7 +680,8 @@ func (s *Server) endUnitCommandsOfTheStop(ctx context.Context) {
 // through an integration either only where the caller sees the unit, so
 // never where the unit is unknown. Without the integration, a holder of
 // audit reads the command of an unknown unit. A scoped caller reads none
-// (H2).
+// (H2). The unit of a refused command, whose row has no unit's id, is the
+// one its target names; unknown is only where no unit is kept under it.
 func (s *Server) unitCommandReadable(ctx context.Context, st *store.Store, p *principal, c store.Command) (bool, error) {
 	if p.scoped() {
 		return false, nil
@@ -689,16 +691,14 @@ func (s *Server) unitCommandReadable(ctx context.Context, st *store.Store, p *pr
 	if err != nil {
 		return false, err
 	}
-	var visible, known bool
-	if c.UnitID != 0 {
-		u, ok, err := st.HistoryUnit(ctx, c.UnitID)
-		if err != nil {
+	u, known, err := commandedUnit(ctx, st, c)
+	if err != nil {
+		return false, err
+	}
+	var visible bool
+	if known {
+		if visible, err = s.unitVisible(ctx, v, u); err != nil {
 			return false, err
-		}
-		if known = ok; ok {
-			if visible, err = s.unitVisible(ctx, v, u); err != nil {
-				return false, err
-			}
 		}
 	}
 	if caller != nil && !visible {
@@ -708,4 +708,26 @@ func (s *Server) unitCommandReadable(ctx context.Context, st *store.Store, p *pr
 		return true, nil
 	}
 	return p.has("audit") && (visible || !known), nil
+}
+
+// commandedUnit is the kept unit of the command c: by the row's unit id,
+// and for a row that has none, refused before the unit was set on it, by
+// its target unit:<uuid>.
+func commandedUnit(ctx context.Context, st *store.Store, c store.Command) (store.Unit, bool, error) {
+	if c.UnitID != 0 {
+		return st.HistoryUnit(ctx, c.UnitID)
+	}
+	uuid, ok := strings.CutPrefix(c.Target, "unit:")
+	if !ok {
+		return store.Unit{}, false, nil
+	}
+	list, err := st.HistoryUnits(ctx, 0)
+	if err != nil {
+		return store.Unit{}, false, err
+	}
+	i := slices.IndexFunc(list, func(u store.Unit) bool { return u.UUID == uuid })
+	if i < 0 {
+		return store.Unit{}, false, nil
+	}
+	return list[i], true, nil
 }

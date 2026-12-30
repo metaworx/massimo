@@ -6467,10 +6467,11 @@ in a short form ("The filtered routes", under "A scoped user").
 
 - its author reads it, also without `read`, holding `units.control` or `units.read`;
 - so does a holder of `audit` who sees the unit ("Who sees a unit"),
-  and, where the unit is unknown (its row is gone), a holder of `audit`;
+  and, where the unit is unknown (none is kept under the id the command
+  names), a holder of `audit`;
+- a refused command is judged by the unit its `target` names, as a sent one;
 - a caller through an integration, the author and a holder of `audit` among them,
   reads it only while it sees the unit, so never where the unit is unknown;
-  a refused command names no unit, and no such caller reads it;
 - a scoped user reads none.
 
 Every other caller gets `404` `command_unknown`.

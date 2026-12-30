@@ -636,6 +636,52 @@ func TestUnitCommandConfirmationAccess(t *testing.T) {
 	}
 }
 
+// A refused command, whose row has no unit's id, is judged by the unit its
+// target names as a sent one is; only one that names no kept unit is
+// unknown, and audit's.
+func TestUnitRefusedCommandRead(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	if _, err := c.r.st.AddRole(t.Context(), store.Role{Key: "auditor", Capabilities: []string{"read", "audit"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	auditor := userToken(t, c.r.st, "adam", "auditor")
+	sent := c.setUnit(t, "eco", "true")
+	c.post(t, "/set", c.owner, `{"field":"mode","value":7}`, nil)
+	c.post(t, "/actions/nothing", c.owner, `{}`, nil)
+	callWith(t, c.r.ts, "POST", "/api/v1/units/nothing/set", c.owner, `{"field":"eco","value":true}`, nil)
+	var refused []string
+	var unknown string
+	for _, row := range auditRows(t, c.r.ts, "secret", "?limit=1000") {
+		if row.Action != unitSetAction && row.Action != unitRunAction {
+			continue
+		}
+		switch id := strconv.FormatInt(row.CommandID, 10); {
+		case row.Target == "unit:nothing":
+			unknown = id
+		case row.Result != store.ResultOK:
+			refused = append(refused, id)
+		}
+	}
+	if len(refused) != 2 || unknown == "" {
+		t.Fatalf("the rows: %v %q", refused, unknown)
+	}
+	for _, id := range append(refused, sent) {
+		if code, text := callAPI(t, c.r.ts, "GET", "/api/v1/commands/"+id, auditor, ""); code != 404 || answerCode(text) != "command_unknown" {
+			t.Errorf("audit without sight reads %s: %d %s", id, code, text)
+		}
+		if code, text := callAPI(t, c.r.ts, "GET", "/api/v1/commands/"+id, c.owner, ""); code != 200 {
+			t.Errorf("the owner reads %s: %d %s", id, code, text)
+		}
+	}
+	if code, text := callAPI(t, c.r.ts, "GET", "/api/v1/commands/"+unknown, auditor, ""); code != 200 {
+		t.Errorf("audit reads an unknown unit's: %d %s", code, text)
+	}
+	if n, err := c.r.st.OpenUnitCommands(t.Context(), 0); err != nil || len(n) != 1 {
+		t.Errorf("%d open, %v", len(n), err)
+	}
+}
+
 // A unit's command is read by its author, also without read, and by a
 // holder of audit who sees the unit; through an integration only where the
 // unit is seen; by no scoped caller. The audit record has neither the body
