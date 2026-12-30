@@ -60,12 +60,9 @@ const (
 	oidcCallback = "api/v1/login/oidc/callback"
 	// oidcLeeway is the clock skew an id_token's exp is given.
 	oidcLeeway = time.Minute
-	// oidcLogValue is how many bytes a log line takes of a value of a
-	// request or of a provider's answer: anyone who can reach the server
-	// writes the callback's error, as often as they like.
-	oidcLogValue = 200
-	// oidcLogError is how many it takes of an error that may hold such
-	// values: more, since the reason comes last, behind the address asked.
+	// oidcLogError is how many bytes a log line takes of an error that may
+	// hold a provider's text: more than maxLogValue, since the reason comes
+	// last, behind the address asked.
 	oidcLogError = 500
 )
 
@@ -808,7 +805,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 		return back("oidc-error=" + reason)
 	}
 	if e := q.Get("error"); e != "" {
-		return refuse(oidcDenied, "", fmt.Errorf("the provider answered %s", cutBytes(e, oidcLogValue)))
+		return refuse(oidcDenied, "", fmt.Errorf("the provider answered %s", cutBytes(e, maxLogValue)))
 	}
 	p, ok, err := s.opts.Store.Provider(ctx, started.provider)
 	if err != nil || !ok || !p.Enabled {
@@ -823,7 +820,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 		return refuse(oidcFailed, "", err)
 	}
 	// the account as the log names it
-	who := cutBytes(cmpOr(claims.Email, p.Key+":"+claims.Subject), oidcLogValue)
+	who := cutBytes(cmpOr(claims.Email, p.Key+":"+claims.Subject), maxLogValue)
 	if !p.AdmitsGroups(claims.groupsOf(p.GroupsClaim)) {
 		if started.linkUser != 0 {
 			s.log.Warn("api: OpenID Connect link refused", "provider", p.Key, "remote", ip, "account", who, "reason", oidcGroup)

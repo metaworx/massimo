@@ -4505,6 +4505,7 @@ A room setpoint's warning, its re-send's included, is settled by a later
 `resend_confirmed` of the same room; any other only by a person's mark.
 The server's sign-ins, source `server`, only on the pages and streams of a
 user with `audit`: `login` (`user`, `remote`), `login_failed` at `warn`,
+whose `user` is the name the sign-in gave, cut to 200 bytes,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`).
 The LAN proxy's, source `proxy`, with the client's `remote`: `proxy_connected`,
 `proxy_disconnected` (`why`: `cube_lost` where the proxy closed the client,

@@ -526,7 +526,7 @@ func TestOIDCLogBounded(t *testing.T) {
 			}
 			if line.Msg == c.msg {
 				said = true
-				if text := line.Attrs[c.attr]; !strings.HasPrefix(text, c.has) || !utf8.ValidString(text) || len(text) < oidcLogValue-1 {
+				if text := line.Attrs[c.attr]; !strings.HasPrefix(text, c.has) || !utf8.ValidString(text) || len(text) < maxLogValue-1 {
 					t.Errorf("%s: %s of %d bytes: %.1000q", c.name, c.attr, len(text), text)
 				}
 			}
