@@ -974,7 +974,7 @@ func (s *Server) tellInvalidated(ctx context.Context) {
 // queueInvalidated is tellInvalidated under s.untold.
 func (s *Server) queueInvalidated(ctx context.Context) error {
 	st := s.opts.Store
-	untold, value, ok, err := st.InvalidationUntold(ctx)
+	untold, version, ok, err := st.InvalidationUntold(ctx)
 	if err != nil || !ok {
 		return err
 	}
@@ -1014,7 +1014,7 @@ func (s *Server) queueInvalidated(ctx context.Context) error {
 			}
 		}
 	}
-	refused, done, err := st.ToldInvalidation(ctx, value, mails)
+	refused, done, err := st.ToldInvalidation(ctx, version, mails)
 	if err != nil || !done {
 		return err
 	}
