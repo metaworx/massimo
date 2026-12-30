@@ -1617,3 +1617,20 @@ def test_a_line_written_while_the_stream_moves_is_read(page, one):
     held[0].continue_()
     assert wait_until(page, "MassimoParts.log.state.lines.length === 2", 10), "the line written meanwhile"
     assert len([u for u in asked if f"/cubes/{SECOND}/log?" in u]) == 2, asked
+
+
+def test_the_cube_seen_is_read_where_nothing_else_reads_it(page, one):
+    """With one Cube read at a time and its card closed, System settings'
+    panel of the Cube seen reads its rooms, so that a room made elsewhere is
+    offered."""
+    open_card(page, FIRST)
+    assert wait_until(page, f"cubeFresh('{FIRST}') && {QUIET}", 10), "read"
+    fold(page, FIRST).click()
+    assert wait_until(page, f"!cubeFresh('{FIRST}') && {QUIET}", 10), "closed, no longer followed"
+    one.first.append({"id": 77, "name": "Made elsewhere", "ready": True, "devices": []})
+    show_view(page, "system")
+    asked = asked_of(page)
+    page.locator(f"#cubes-list .cube-panel[data-serial='{FIRST}'] > summary .cube-head-who").click()
+    assert wait_until(page, f"roomsOfCube('{FIRST}').some((r) => r.id === 77)", 5), "the room made elsewhere"
+    answered(page)
+    assert room_reads(asked, FIRST) == 1, asked

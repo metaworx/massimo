@@ -1055,6 +1055,111 @@ def test_a_line_of_one_cubes_log_names_devices(page, case):
     show_view(page, "tiles")
 
 
+def hello(n, **kw):
+    """The hello numbered n, which its line says as fw-e<n>."""
+    return log_event(n, summary={"firmware": "fw-e%d" % n, "duty_cycle_pct": 1, "free_memory_slots": 2}, **kw)
+
+
+def live(page, n, numbered=False):
+    """The stream's event of hello(n): as stored, without its id unless numbered."""
+    page.evaluate("(e) => MassimoParts.log.event(e)", {k: v for k, v in hello(n).items() if numbered or k != "id"})
+
+
+def shows(page, *numbers):
+    """Waits until the log's lines are those of numbers, in this order."""
+    want = json.dumps(["fw-e%d" % n for n in numbers])
+    seen = "[...document.querySelectorAll('#log-lines .log-line .log-text')].map((e) => (e.textContent.match(/fw-e\\d+/) || [''])[0])"
+    assert wait_until(page, f"JSON.stringify({seen}) === JSON.stringify({want})", 5), page.evaluate(seen)
+
+
+def answered_with(route, *events):
+    route.fulfill(status=200, content_type="application/json", body=json.dumps(list(events)))
+
+
+def test_a_read_and_the_stream_give_each_line_once_and_in_place(page):
+    """One Cube's log reading on while the stream brings events: a line the
+    read brings later goes below a newer live one, an event both bring
+    stands once, in either order, and two events that look alike both stay,
+    since each line read stands for one live event."""
+    show_view(page, "log")
+    isolate_log(page)
+    StubLog(page, [hello(1)])
+    page.evaluate("MassimoParts.log.load()")
+    shows(page, 1)
+    held = []
+    safe_route(page, re.compile(r"/log\?.*after="), lambda route: held.append(route))
+
+    def read_on():
+        page.evaluate("MassimoParts.log.streamOpened()")
+        assert wait_held(page, held), "read on"
+        return held.pop()
+
+    route = read_on()
+    live(page, 3)
+    shows(page, 3, 1)
+    answered_with(route, hello(2), hello(3))
+    shows(page, 3, 2, 1)
+    answered_with(read_on(), hello(4))
+    shows(page, 4, 3, 2, 1)
+    live(page, 4)
+    live(page, 5)
+    live(page, 5)
+    shows(page, 5, 5, 4, 3, 2, 1)
+    answered_with(read_on(), hello(6))
+    shows(page, 6, 5, 5, 4, 3, 2, 1)
+    live(page, 6)
+    live(page, 6)
+    shows(page, 6, 6, 5, 5, 4, 3, 2, 1)
+    # an event the stream numbers: once by its id, before the read and after it
+    route = read_on()
+    live(page, 9, numbered=True)
+    answered_with(route, hello(8), hello(9))
+    shows(page, 9, 8, 6, 6, 5, 5, 4, 3, 2, 1)
+    live(page, 8, numbered=True)
+    frames(page)
+    shows(page, 9, 8, 6, 6, 5, 5, 4, 3, 2, 1)
+
+
+def test_every_cubes_log_gives_a_line_once_beside_the_stream(page):
+    """Under All Cubes the polls bring the lines: an event of the stream
+    before or after a poll's answer adds none."""
+    lines = [hello(1, cube_serial="KEQ0000100")]
+    show_view(page, "log")
+    isolate_log(page)
+    safe_route(page, every_cubes_log, lambda route: answer_log(route, lines, []))
+    held = []
+    try:
+        open_every_cubes_log(page, "cubes=all", "MassimoParts.log.state.lines.length === 1")
+        safe_route(page, re.compile(r"/api/v1/log\?.*after="), lambda route: held.append(route))
+        page.evaluate("void MassimoParts.log.poll()")
+        assert wait_held(page, held), "the poll's read"
+        live(page, 2)
+        answered_with(held.pop(), hello(2, cube_serial="KEQ0000100"))
+        shows(page, 2, 1)
+        live(page, 2)
+        frames(page)
+        shows(page, 2, 1)
+    finally:
+        page.unroute(every_cubes_log)
+        show_view(page, "tiles")
+
+
+def test_a_line_written_before_the_first_stream_opens_is_read(page):
+    """A page loaded on the log: a line written after the log's read and
+    before the first stream opens is read once it is open."""
+    stub = StubLog(page, [hello(1)])
+    held = []
+    safe_route(page, "**/api/v1/events/ticket", lambda route: held.append(route))
+    page.evaluate("history.replaceState(null, '', '#log')")
+    page.reload()
+    assert wait_held(page, held), "the stream asked for and held"
+    isolate_log(page)
+    assert wait_until(page, "MassimoParts.log.state.lines.length === 1 && !MassimoParts.log.state.loading", 10), "the log read"
+    stub.lines.append(hello(2))
+    held[0].continue_()
+    shows(page, 2, 1)
+
+
 def test_log_filters(page, case):
     """The kind and the device chosen narrow the log the server answers:
     the device's lines are those the server answers of it, whatever

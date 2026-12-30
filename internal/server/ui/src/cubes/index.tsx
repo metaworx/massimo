@@ -21,7 +21,7 @@ import { cubeFormKey, roomFormKey } from "../model/cube";
 import { forgetForms } from "../shared/forms";
 import { mounter, register } from "../shared/region";
 import { forgetPairing, loadCubeRooms, loadPairing, pairingEvent, pairingJoined } from "./flow";
-import { msg, searchCube } from "./send";
+import { msg, searchCube, speaksOf } from "./send";
 import { Found } from "./Found";
 import { Panel } from "./Panel";
 import { cubeUI, devices, folds, loadDevices, panelLoads, place } from "./store";
@@ -141,9 +141,9 @@ const cubes = register("cubes", {
   pairingEvent,
   /** pairingJoined takes a paired event of a Cube (app.js connectEvents): the device is listed at once. */
   pairingJoined,
-  /** cubeChanged takes back what the message line says of the Cube left (app.js seeCube). */
+  /** cubeChanged takes back what the message line says of the Cube left (app.js seeCube), not what it says of the Cube now shown. */
   cubeChanged(): void {
-    if (isShown("cube")) msg("");
+    if (isShown("cube") && !speaksOf(state.serial || "")) msg("");
   },
 });
 

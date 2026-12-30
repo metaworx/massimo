@@ -414,6 +414,12 @@ button.copy-icon .ni { width: 16px; height: 16px; }
    page button beside it is ever cut */
 .page-bar > .cube-pick { min-width: 116px; }
 .page-bar:has(> .cube-pick) > .page-switch { flex-shrink: 0; }
+/* where the names are all shown and the row is narrowest, their buttons
+   give up padding, so that the sections menu stays in the row in every
+   language */
+@media (min-width: 900px) and (max-width: 949px) {
+  .page-bar:has(> .cube-pick) .page-link { padding: 0 6px; }
+}
 @media (max-width: 1049px) {
   .page-bar > .menu.cube-pick > summary { max-width: min(100%, 180px); }
 }

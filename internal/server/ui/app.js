@@ -2128,7 +2128,6 @@ async function connectEvents() {
   // a ticket opens the stream it was asked for alone: with another Cube chosen, or the setting changed, meanwhile it
   // is dropped
   if (one !== streamOf()) return connectEvents();
-  const again = !!eventsLastOf; // a stream before this one
   if (eventsLastOf !== (one || "*")) eventsLast = null;
   eventsLastOf = one || "*";
   const resume = eventsLast || "";
@@ -2166,7 +2165,7 @@ async function connectEvents() {
     for (const s of others) markStale(s);
     readCubes(others);
     // what was written between the log's read and this opening is told by neither
-    if (again) MassimoParts.log.streamOpened();
+    MassimoParts.log.streamOpened();
     if (!awaited) {
       const read = cubeLoaded(state.serial) || roomsRuns.has(state.serial);
       markStale(state.serial);

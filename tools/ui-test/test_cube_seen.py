@@ -210,3 +210,31 @@ def test_a_fresh_page_reads_the_log_once(page, cubes):
     assert wait_until(page, "state.eventsOpen", 10), "the stream"
     answered(page)
     assert len([r for r in asked if f"/cubes/{FIRST}/log?" in r.url and "after=" not in r.url]) == 1, [r.url for r in asked]
+
+
+def test_a_refusal_for_the_cube_left_names_it(page, cubes, watch):
+    """The first Cube's save refused after the second was chosen: the line
+    under the second's panel names the first, and choosing the first keeps
+    it; chosen away from then, it goes."""
+    watch.expected.append((f"cubes/{FIRST}", 409))
+    open_cube_settings(page)
+    name_field(page, FIRST).fill("Refused")
+    cubes.holding = True
+    save(page, FIRST)
+    cubes.wrote(1)
+    pick_page_cube(page, SECOND)
+    name_field(page, SECOND).wait_for(state="visible")
+    cubes.holding = False
+    cubes.refuse()
+    line = page.locator("#cube-page-msg")
+    line.wait_for(state="visible")
+    named = page.evaluate("(s) => t('result.elsewhereCube', {cube: state.cubes.find((c) => c.serial === s).name || s, text: ''})", FIRST)
+    said = line.text_content()
+    assert said.startswith(named) and "refused by the test" in said, said
+    pick_page_cube(page, FIRST)
+    name_field(page, FIRST).wait_for(state="visible")
+    frames(page)
+    assert line.is_visible() and line.text_content() == said, "kept under its own Cube"
+    pick_page_cube(page, SECOND)
+    name_field(page, SECOND).wait_for(state="visible")
+    assert line.is_hidden(), line.text_content()

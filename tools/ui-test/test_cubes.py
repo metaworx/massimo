@@ -291,6 +291,7 @@ TITLE_ROW = """() => {
     over: links.some((l) => l.getBoundingClientRect().right > document.querySelector('.page-cube').getBoundingClientRect().left + 1),
     name: bar.querySelector('.page-cube .picker-label').getBoundingClientRect().width,
     row: box.height,
+    menu: bar.querySelector('.sec-menu').getBoundingClientRect().right - box.right,
   };
 }"""
 
@@ -299,7 +300,7 @@ LONG_NAME = "The upper floor of the old farmhouse under the long roof, north win
 
 @pytest.mark.parametrize("name", ["Ground floor", LONG_NAME], ids=["ordinary", "long"])
 def test_the_title_row_keeps_its_page_buttons_beside_the_choice(page, case, two_listed, reads, name):
-    """At 600, 900, 950 and 1000 px, in each language, the choice shows the
+    """At 600, 900, 910, 950 and 1000 px, in each language, the choice shows the
     shown Cube's name, shortened where need be, and cuts no page button of
     the title row, a very long name neither."""
     size = page.viewport_size
@@ -309,12 +310,12 @@ def test_the_title_row_keeps_its_page_buttons_beside_the_choice(page, case, two_
         assert wait_until(page, "document.querySelector('.page-cube .picker-label').textContent === %s" % json.dumps(name), 5), "named"
         for lang in ("en", "de", "fr", "it", "nl", "pl"):
             page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", lang)
-            for width in (600, 900, 950, 1000):
+            for width in (600, 900, 910, 950, 1000):
                 page.set_viewport_size({"width": width, "height": size["height"]})
                 frames(page)
                 row = page.evaluate(TITLE_ROW)
                 at = f"{lang} at {width} px: {row}"
-                assert not row["cut"] and not row["over"] and row["row"] < 60, at
+                assert not row["cut"] and not row["over"] and row["row"] < 60 and row["menu"] <= 1, at
                 assert row["name"] >= 40, f"the name shown: {at}"
                 assert scroll_width(page) <= width, at
     finally:

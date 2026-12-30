@@ -91,8 +91,9 @@ export const cubeRooms = signal<Record<string, Room[]>>({});
  */
 export async function loadCubeRooms(serial: string): Promise<void> {
   if (cubeLoaded(serial)) {
-    // the page holds them (app.js), UiParts D216; read again where what it holds may be behind
-    if (serial !== state.serial && !cubeFresh(serial)) await loadRooms(serial).catch(() => {});
+    // the page holds them (app.js), UiParts D216; read again where what it holds may be behind, but for the
+    // Cube seen last where the page reads it anyway (pageCubes)
+    if (!cubeFresh(serial) && !(serial === state.serial && pageCubes().includes(serial))) await loadRooms(serial).catch(() => {});
     return;
   }
   const n = session();

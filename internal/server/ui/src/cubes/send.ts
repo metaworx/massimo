@@ -28,9 +28,32 @@ const runner = actionRunner({
 /** msg shows text in the Cubes' message line; no text hides it. */
 export const msg = runner.say;
 
-/** run sends a Cube's request with its message on success, a text or what makes it once the answer is in; the error names the Cube. */
+/** named is the last outcome said with its Cube's name in front, being of another than Cube settings shows. */
+let named = { serial: "", text: "" };
+
+/**
+ * speaksOf reports whether Cube settings' message line holds an outcome of
+ * the Cube serial said while another was shown, which a choice of that
+ * Cube keeps.
+ */
+export function speaksOf(serial: string): boolean {
+  const el = $("cube-page-msg");
+  return !!el && named.serial === serial && !!named.text && !el.classList.contains("hidden") && !!el.textContent?.includes(named.text);
+}
+
+/**
+ * run sends a Cube's request with its message on success, a text or what
+ * makes it once the answer is in; the error names the Cube. Under Cube
+ * settings of another of several Cubes, either has the Cube's name in front.
+ */
 function run(serial: string, fn: () => Promise<unknown>, ok: OkText): Promise<boolean> {
-  return runner.run(fn, ok, (error) => t("cubes.failed", { serial, error }));
+  const cube = state.cubes.find((c) => c.serial === serial)?.name || serial; // before the request, which may remove it
+  const said = (text: string): string => {
+    if (!isShown("cube") || serial === state.serial || state.cubes.length < 2) return text;
+    named = { serial, text: t("result.elsewhereCube", { cube, text }) };
+    return named.text;
+  };
+  return runner.run(fn, () => said(typeof ok === "function" ? ok() : ok), (error) => said(t("cubes.failed", { serial, error })));
 }
 
 /** saveCube sends a change of a Cube's settings, the fields that differ (PUT). */

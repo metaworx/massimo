@@ -276,11 +276,30 @@ export function appendLogEvent(ev: LogEvent): void {
   const line = logLine(ev);
   line.seq = ++logState.liveSeq;
   line.key = "live:" + line.seq;
+  if (heldAlready(line)) return;
   addLogLines([line]);
 }
 
 /**
- * addLogLines puts new lines on top, oldest first; the view is updated
+ * isOf reports whether a line read is a live line's event: by the id where
+ * the stream gave one; else by sameEvent, a line read standing for one live
+ * line (heard), so that a second event alike is a line of its own.
+ */
+function isOf(read: LogLine, live: LogLine): boolean {
+  if (live.id) return read.id === live.id && read.cubeSerial === live.cubeSerial;
+  return !read.heard && sameEvent(read, live);
+}
+
+/** heldAlready reports whether a read brought a live line's event before the stream did (isOf), and notes it. */
+function heldAlready(line: LogLine): boolean {
+  const read = logState.lines.find((l) => l.id && isOf(l, line));
+  if (read) read.heard = true;
+  return !!read;
+}
+
+/**
+ * addLogLines puts new lines on top, oldest first, but a read's line below
+ * the live lines of a later time, which came while it was read; the view is updated
  * in place when it is open, the lines on top, once for the lines that
  * come together, and a view scrolled down keeps the line it shows first
  * where it is. The oldest lines go, at the bottom: with the count, those
@@ -291,7 +310,13 @@ export function appendLogEvent(ev: LogEvent): void {
  */
 function addLogLines(batch: LogLine[]): void {
   if (!batch.length) return;
-  for (const l of batch) logState.lines.push(l);
+  let between = false; // a line went below one held
+  for (const l of batch) {
+    let at = logState.lines.length;
+    while (l.id && !l.seq && at > 0 && logState.lines[at - 1].seq && logState.lines[at - 1].time > l.time) at--;
+    if (at < logState.lines.length) between = true;
+    logState.lines.splice(at, 0, l);
+  }
   let cut = 0;
   if (logState.range === LOG_COUNT_RANGE) {
     for (let i = logState.lines.length - 1, n = 0; i >= 0; i--) {
@@ -325,7 +350,8 @@ function addLogLines(batch: LogLine[]): void {
       else if (place.el && place.el.isConnected) b.scrollTop += place.el.getBoundingClientRect().top - b.getBoundingClientRect().top - place.top;
     });
   }
-  view.value = fresh.length ? fresh.concat(kept) : kept;
+  if (between) view.value = logState.lines.filter((l) => logLineMatches(l)).reverse();
+  else view.value = fresh.length ? fresh.concat(kept) : kept;
 }
 
 /** Whether the lines are the open alerts' (openLines), which another level's load does not keep. */
@@ -377,7 +403,11 @@ export async function loadLog(): Promise<void> {
   }
   // the live lines that came while it waited, but those the page holds already
   const page = lines;
-  const kept = live.filter((l) => !page.some((x) => sameEvent(x, l)));
+  const kept = live.filter((l) => {
+    const held = page.find((x) => isOf(x, l)); // one line for one event
+    if (held) held.heard = true;
+    return !held;
+  });
   if (!failed && evs) {
     keyLines(lines, before, kept);
     logState.lines = lines;
@@ -549,6 +579,7 @@ async function readOn(all: boolean): Promise<void> {
   let after = logNewestID();
   let reload = false;
   const got: LogLine[] = [];
+  const claimed = new Set<LogLine>(); // the live lines a line read stands for, one each
   logState.polling = true;
   try {
     for (let pages = 1; ; pages++) {
@@ -557,7 +588,11 @@ async function readOn(all: boolean): Promise<void> {
       for (const ev of evs) {
         const line = logLine(ev);
         if (after ? line.id <= after : logState.lines.some((l) => logSameLine(l, line))) continue;
-        if (logState.lines.some((l) => !l.id && sameEvent(l, line))) continue;
+        const live = logState.lines.find((l) => (l.seq || !l.id) && !claimed.has(l) && isOf(line, l));
+        if (live) {
+          claimed.add(live);
+          continue;
+        }
         got.push(line);
       }
       const last = evs.length ? evs[evs.length - 1].id || 0 : 0;
