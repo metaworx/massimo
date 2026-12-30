@@ -10,7 +10,9 @@
  * effect, below 900 px a badge with a menu, from 900 px five buttons, each
  * of which opens the Cube's panel (House.tsx) and sends nothing; and ⋯
  * with the last update, Cube settings, while the Cube is not connected
- * Search again, and, with several Cubes, Move up and Move down (Block 7). Closed, a line per room: flame, measured and set
+ * Search again, Week programmes and Settings at this Cube's rooms (AP
+ * HouseSettings, Block 9), and, with several Cubes, Move up and Move down
+ * (Block 7). Closed, a line per room: flame, measured and set
  * temperature, name. Open: the notice of a Cube not connected, the note of
  * writes pending, the figures of expert mode, the summary of the Cube
  * (HouseSummary), a tile per room and the devices
@@ -30,9 +32,10 @@ import { useHandover } from "../shared/handover";
 import { Icon } from "../shared/icon";
 import { useLook } from "../shared/look";
 import { can } from "../shared/me";
+import { MENU_ENTRIES } from "../shared/menupages";
 import { moveCube, orderedCubes } from "../shared/order";
 import { Dropdown, MENU_BUTTONS, MenuItem } from "../shared/menu";
-import { showView } from "../shared/pages";
+import { mayShow, showView } from "../shared/pages";
 import { KindIcons, problemKinds } from "../shared/problems";
 import { fmtSetpoint } from "../shared/setpoint";
 import { useTipOn } from "../shared/tip";
@@ -161,6 +164,9 @@ function move(cube: string, by: -1 | 1): void {
   requestAnimationFrame(() => document.querySelector('.cube-card[data-cube="' + cube + '"] > header')?.scrollIntoView({ block: "nearest" }));
 }
 
+/** The pages of every Cube's rooms, which a card's ⋯ opens at its own Cube's. */
+const ROOM_PAGES = MENU_ENTRIES.filter((p) => p.view === "programmes" || p.view === "roomsettings");
+
 /**
  * CardMenu is ⋯: when the Cube was last read, which everyone may see, what
  * can be done with this Cube, and, with several, Move up and Move down, the
@@ -181,6 +187,12 @@ function CardMenu({ c, name }: { c: Cube; name: string }) {
         }} />
       )}
       {search && <MenuItem cls="card-search" label={t("cubes.searchAgain")} onClick={() => void window.MassimoParts.cubes.search(c.serial)} />}
+      {ROOM_PAGES.filter((p) => mayShow(p.view)).map((p) => (
+        // by the address, as a link: the page reads which Cube it shows from it (popstate, app.js)
+        <MenuItem key={p.view} cls={"card-" + p.view} label={t(p.key)} onClick={() => {
+          location.hash = p.hash + "?cube=" + encodeURIComponent(c.serial);
+        }} />
+      ))}
       {at > 0 && <MenuItem cls="card-up" label={t("order.up")} onClick={() => move(c.serial, -1)} />}
       {at >= 0 && at < cards.length - 1 && <MenuItem cls="card-down" label={t("order.down")} onClick={() => move(c.serial, 1)} />}
     </Dots>

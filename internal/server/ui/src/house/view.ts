@@ -16,7 +16,7 @@
 
 import { type Signal, signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
-import { ownAddress, setAddress } from "../shared/pages";
+import { isShown, ownAddress, setAddress } from "../shared/pages";
 import { oneCube } from "../shared/runs";
 import type { Filter } from "./filterbar";
 import { SETTINGS_VIEW, VIEW } from "./overview";
@@ -75,7 +75,10 @@ function ownCube(view: string, f: Signal<Filter>): void {
     read(hash) {
       const i = hash.indexOf("?");
       const cube = new URLSearchParams(i < 0 ? "" : hash.slice(i + 1)).get("cube") || "";
-      f.value = { ...f.peek(), cube };
+      // arriving at a Cube the address names, nothing chosen before hides its rooms
+      const arriving = !!cube && !isShown(view);
+      f.value = { cube, differing: !arriving && f.peek().differing };
+      if (arriving && view === SETTINGS_VIEW) valueFilters.value = {};
       asked.value = cube;
     },
     write: () => addressOf(view, f),
@@ -90,17 +93,22 @@ ownCube(SETTINGS_VIEW, settingsFilter);
 /**
  * useCubeAddress keeps a shown page's Cube and its address: a page that
  * follows one Cube chooses the one its address named; else the address says
- * what is shown.
+ * what is shown. A Cube nobody has is dropped once the Cubes are listed.
  */
 export function useCubeAddress(view: string, f: Signal<Filter>): void {
   const serial = shownCube();
   const cube = f.value.cube;
+  const unknown = !!cube && !!state.cubes.length && !state.cubes.some((c) => c.serial === cube);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: f is the page's one signal
+  useEffect(() => {
+    if (unknown) f.value = { ...f.peek(), cube: "" };
+  }, [unknown]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked again once the mode, the address' Cube or the Cubes change
   useEffect(() => {
     const named = asked.peek();
-    if (!oneCube.value || !named || !state.cubes.some((c) => c.serial === named)) return;
+    if (!oneCube.value || !named || !state.cubes.length) return;
     asked.value = "";
-    chooseCube(named);
+    if (state.cubes.some((c) => c.serial === named)) chooseCube(named);
   }, [oneCube.value, asked.value, state.cubes]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: what addressOf reads
   useEffect(() => {
