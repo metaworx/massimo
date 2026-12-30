@@ -719,13 +719,27 @@ def page_defaults(context):
     open (wait_rooms). The time is the page's own default, not the
     context's, which route.fetch would take too: that keeps Playwright's
     30 s. conftest.py's new_context, and so the page fixture's context,
-    has it."""
+    has it, as has STATE_ACCESS."""
 
     def made(page):
         page.set_default_timeout(scaled_ms(PAGE_SECONDS))
         ApiReads(page)
 
     context.on("page", made)
+    context.add_init_script(STATE_ACCESS)
+
+
+def answer_invented_cube(page, serial):
+    """Answers the reads of the rooms and the devices of a Cube the server
+    does not serve, which a test put into the page's list of Cubes, as
+    those of a Cube without any: the page reads every Cube it lists, and
+    the server's 404 would fail the test (the guard of the page
+    fixture)."""
+    def empty(route):
+        route.fulfill(status=200, content_type="application/json", body="[]")
+
+    safe_route(page, "**/api/v1/cubes/%s/rooms?devices=all" % serial, empty)
+    safe_route(page, "**/api/v1/cubes/%s/devices?devices=real" % serial, empty)
 
 
 def answered(page, held=(), seconds=5):
@@ -1397,6 +1411,19 @@ def held_stream(page):
 
 # --- what the page reads and what its stream brings -------------------
 
+# The one place where a test reads or writes the rooms and the devices of
+# the Cube the page shows: once the page's scripts are in, state.rooms and
+# state.unlisted are that Cube's (state.drawn), and state.roomsOf its
+# serial. The page itself keeps them per Cube (app.js roomsOfCube).
+STATE_ACCESS = """document.addEventListener("DOMContentLoaded", () => {
+  if (typeof state === "undefined" || typeof roomsOfCube !== "function") return;
+  Object.defineProperties(state, {
+    rooms: { configurable: true, get: () => roomsOfCube(state.drawn), set: (v) => { cubeData(state.drawn).rooms = v; } },
+    unlisted: { configurable: true, get: () => unlistedOfCube(state.drawn), set: (v) => { cubeData(state.drawn).unlisted = v; } },
+    roomsOf: { configurable: true, get: () => state.drawn },
+  });
+});"""
+
 # PAGE_KIT is put into every page of the page fixture before the page's
 # own scripts (conftest.py). It wraps the page's EventSource, so that
 # every event the page's listeners take is recorded in
@@ -1411,7 +1438,10 @@ def held_stream(page):
 # events of a device in window.__uiTest.keep (Reads.keep), once the page's
 # own listeners have drawn the event; kept counts those reads. While
 # held_stream holds the stream, the server's events wait for its end
-# before the page's listeners and those reads.
+# before the page's listeners and those reads. An event a test dispatches
+# on the stream without a cube_serial is one of the Cube shown, as each
+# of a Cube's events names its Cube (GET /api/v1/events), but for the
+# server's own kinds (app.js SERVER_KINDS), which name none.
 PAGE_KIT = """(() => {
   const k = window.__uiTest = { events: [], streams: 0, fromServer: false, isolated: false, probes: 0, probed: 0, appends: 0,
     keep: new Set(), kept: 0, held: null };
@@ -1501,6 +1531,16 @@ PAGE_KIT = """(() => {
     }
     removeEventListener(type, fn, opts) {
       return remove.call(this, type, wrapped.get(fn) || fn, opts);
+    }
+    dispatchEvent(ev) {
+      if (ev instanceof MessageEvent && typeof ev.data === "string" && typeof state !== "undefined" && (state.drawn || state.serial) &&
+          !(typeof SERVER_KINDS !== "undefined" && SERVER_KINDS.has(ev.type))) {
+        const data = JSON.parse(ev.data);
+        if (data && typeof data === "object" && !Array.isArray(data) && !("cube_serial" in data)) {
+          ev = new MessageEvent(ev.type, { data: JSON.stringify({ ...data, cube_serial: state.apt ? state.serial : state.drawn || state.serial }), lastEventId: ev.lastEventId });
+        }
+      }
+      return super.dispatchEvent(ev);
     }
   }
   window.EventSource = Watched;

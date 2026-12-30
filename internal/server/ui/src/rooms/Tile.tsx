@@ -332,7 +332,7 @@ export function Tile({ room }: { room: PageRoom }) {
   const write = (cls: string, key: string) => busyProps(cls, ui.sending === key, off);
   const modeButton = (cls: string, key: string, send: () => void) => (greyed ? { class: cls, ...greyed } : { ...write(cls, key), onClick: send });
   return (
-    <article ref={ref} class="tile room" data-id={roomDom(room)}>
+    <article ref={ref} class="tile room" data-cube={room.cubeSerial || undefined} data-id={roomDom(room)}>
       <header class="tile-head">
         <button type="button" class="room-name-btn" onClick={() => toggleDevices(room, tile())}><h3 class="room-name">{room.name}</h3></button>
         <span class="room-problems"><Problems entries={entries} label={problemsLabel(entries.flatMap((e) => e.items || []))} /></span>

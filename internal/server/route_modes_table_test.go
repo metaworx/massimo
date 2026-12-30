@@ -234,6 +234,7 @@ var modeTable = []struct {
 		"POST /api/v1/cubes/{sn}/refresh",
 		"GET /api/v1/cubes/{sn}/repair/reset",
 		"POST /api/v1/cubes/{sn}/repair/reset",
+		"DELETE /api/v1/cubes/{sn}/restore",
 		"GET /api/v1/cubes/{sn}/restore",
 		"POST /api/v1/cubes/{sn}/restore",
 		"POST /api/v1/cubes/{sn}/restore/plan",

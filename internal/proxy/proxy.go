@@ -87,6 +87,12 @@ type Options struct {
 	// a settings run; such a command is then answered as discarded and not
 	// sent. Setpoints and everything else pass.
 	Locked func() bool
+	// StructureLocked, when set, is asked before a client's command that
+	// changes names, rooms or links, whether the server is writing them
+	// itself, as a restore does: a metadata write and a deletion are then
+	// answered as taken, a link radiogram as discarded, and pairing is not
+	// started; nothing is sent. Clock, portal, setpoints and the rest pass.
+	StructureLocked func() bool
 	// Virtual, when set, lists the rooms' virtual wall thermostats that
 	// clients see in place of the real wall thermostats (virtual.go);
 	// none while the Cube's setting proxy_virtual is off.
@@ -648,6 +654,9 @@ func (p *Proxy) discard(m cube.Message, addr, remote string) (cube.Message, bool
 	case m.Type == 's' && p.opts.Locked != nil && writesSettings(m) && p.opts.Locked():
 		summary["duty_pct"], summary["why"] = b.DutyCyclePct, "locked"
 		msg = "proxy: settings locked while the server sends a settings run, answering client with a discard"
+	case m.Type == 's' && p.structureLocked() && writesLinks(m):
+		summary["duty_pct"], summary["why"] = b.DutyCyclePct, "locked"
+		msg = "proxy: rooms locked while the server restores a backup, answering client with a discard"
 	case !p.opts.Limits.radio(addr):
 		summary["why"] = "rate"
 		msg = "proxy: too many radio commands a minute, answering client with a discard"
@@ -759,6 +768,13 @@ func (p *Proxy) local(m cube.Message) (cube.Message, bool) {
 // passthrough sends one client command to the Cube through the queue and
 // returns the Cube's replies.
 func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) []cube.Message {
+	if (m.Type == 'm' || m.Type == 't') && p.structureLocked() {
+		p.noteLocked(m, remote)
+		if m.Type == 't' {
+			return deleteAnswer(m)
+		}
+		return []cube.Message{{Type: 'A'}}
+	}
 	vs := p.virtuals()
 	if m.Type == 's' && len(vs) > 0 {
 		routed, send := p.routeVirtual(m, vs, remote)
@@ -865,6 +881,31 @@ func (p *Proxy) refreshBudget(b cubelan.Budget) {
 	p.opts.Queue.Enqueue(engine.Command{Key: "refresh", Priority: engine.PriorityLow, Reconnect: true})
 }
 
+func (p *Proxy) structureLocked() bool {
+	return p.opts.StructureLocked != nil && p.opts.StructureLocked()
+}
+
+// noteLocked notes a client's command that changes names, rooms or links
+// and is not passed on.
+func (p *Proxy) noteLocked(m cube.Message, remote string) {
+	p.note(Event{Kind: EventDiscarded, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"line": string(m.Type), "why": "locked"}},
+		"proxy: rooms locked while the server restores a backup, command not passed on", "remote", remote, "line", string(m.Type))
+}
+
+// writesLinks reports whether the s: command m changes links or a
+// device's room.
+func writesLinks(m cube.Message) bool {
+	rc, err := cube.ParseRadioCommand(m.Data)
+	if err != nil {
+		return false
+	}
+	switch rc.Command {
+	case cube.RFAddLinkPartner, cube.RFRemoveLink, cube.RFSetGroupAddress, cube.RFRemoveGroup:
+		return true
+	}
+	return false
+}
+
 // writesSettings reports whether the s: command m writes a device's
 // settings: a week programme's day, temperatures, valve settings, the
 // display mode or the key lock.
@@ -921,6 +962,10 @@ func (p *Proxy) pairing(ctx context.Context, s *session, m cube.Message, remote 
 			p.note(Event{Kind: EventWarning, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"what": "pairing_not_stopped"}, Err: err},
 				"proxy: stopping pairing failed", "remote", remote, "error", err)
 		}
+		return
+	}
+	if p.structureLocked() {
+		p.noteLocked(m, remote)
 		return
 	}
 	timeout := 60 * time.Second

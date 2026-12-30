@@ -63,7 +63,7 @@ func TestRestoreThroughAProxyEndsAtASettingsLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	go p.ServeTCP(ctx, ln)
-	err = runRestore([]string{"-addr", ln.Addr().String(), "-from", file, "-yes", "-skip", "clock,names,programs", "-gap", "1ms"})
+	err = runRestore([]string{"-addr", ln.Addr().String(), "-from", file, "-yes", "-direct", "-skip", "clock,names,programs", "-gap", "1ms"})
 	if err == nil || writes.Load() != 0 {
 		t.Fatalf("restore: %v; %d settings reached the Cube", err, writes.Load())
 	}

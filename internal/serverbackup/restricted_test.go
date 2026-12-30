@@ -665,3 +665,56 @@ func TestRestoreKeepsThePushKey(t *testing.T) {
 		}
 	}
 }
+
+// A restricted backup whose missing account has a role under a key this
+// box lacks, with the uuid of one of its roles, is refused: that role
+// keeps its key, name and capabilities, the owner's too.
+func TestRestoreAccountsKeepTheRoles(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := makeHolder(t)
+	for _, key := range []string{store.RoleOwner, "cleaner"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			box := storekit.Box(t, "")
+			if _, err := box.AddRole(ctx, store.Role{Key: "cleaner", Name: "Cleaner", Capabilities: []string{"read"}}, 0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := box.AddUser(ctx, store.User{Name: "olga", Role: key}, "olga's secret", 0); err != nil {
+				t.Fatal(err)
+			}
+			rec, ok, err := box.KeyRecord(ctx)
+			if err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+			want, ok, err := box.Role(ctx, key)
+			if err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+			_, stranger, _ := ed25519.GenerateKey(rand.Reader)
+			forged := recordBackup(t, box, h.recipient, rec, stranger, nil,
+				`UPDATE roles SET key = 'helper', name = 'Helper' WHERE key = '`+key+`'`,
+				`UPDATE users SET name = 'ben', uuid = 'another-account' WHERE name = 'olga'`)
+			cat := catalogueOf(box, h.env)
+			o := RestoreOptions{File: forged, Key: h.keyFile, Scopes: []string{ScopeUsers}, NoBackupFirst: true}
+			p, err := cat.Plan(ctx, o)
+			if err != nil || !p.Restricted || !errors.Is(p.RefusedBy, store.ErrRestoreAccountsRole) {
+				t.Errorf("plan: %v %v", p.RefusedBy, err)
+			}
+			// confirmed as far as the plan lists anything
+			if p.Report.AccountsOnly != nil {
+				o.AccountsConfirm = p.Report.AccountsOnly.Hash
+			}
+			if _, err := cat.Restore(ctx, o); !errors.Is(err, store.ErrRestoreAccountsRole) {
+				t.Errorf("restore: %v", err)
+			}
+			got, ok, err := box.Role(ctx, key)
+			if err != nil || !ok || got.Name != want.Name || !slices.Equal(got.Capabilities, want.Capabilities) || got.Users != 1 {
+				t.Errorf("the role %s: %+v %v %v, want %+v", key, got, ok, err, want)
+			}
+			if _, ok, err := box.Role(ctx, "helper"); err != nil || ok {
+				t.Errorf("the role helper: %v %v", ok, err)
+			}
+		})
+	}
+}

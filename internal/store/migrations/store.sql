@@ -201,6 +201,31 @@ CREATE INDEX commands_pending ON commands (state, created_at) WHERE state IN ('q
 
 CREATE INDEX commands_unit ON commands (unit_id) WHERE unit_id IS NOT NULL;
 
+CREATE TABLE config_run_restores (
+    run_id           INTEGER PRIMARY KEY REFERENCES config_runs (id) ON DELETE CASCADE,
+    backup           TEXT    NOT NULL,
+    options          TEXT    NOT NULL,
+    hash             TEXT    NOT NULL,
+    plan             TEXT    NOT NULL,
+    radio_commands   INTEGER NOT NULL DEFAULT 0,
+    before_backup_id INTEGER,
+    aborting         INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE config_run_steps (
+    run_id   INTEGER NOT NULL REFERENCES config_runs (id) ON DELETE CASCADE,
+    pos      INTEGER NOT NULL,
+    kind     TEXT    NOT NULL,
+    device   TEXT    NOT NULL DEFAULT '',
+    room     INTEGER NOT NULL DEFAULT 0,
+    text     TEXT    NOT NULL,
+    state    TEXT    NOT NULL,
+    why      TEXT    NOT NULL DEFAULT '',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    data     TEXT    NOT NULL DEFAULT '{}',
+    PRIMARY KEY (run_id, pos)
+);
+
 CREATE TABLE config_run_values (
     run_id    INTEGER NOT NULL REFERENCES config_runs (id) ON DELETE CASCADE,
     pos       INTEGER NOT NULL,

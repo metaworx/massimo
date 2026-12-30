@@ -102,6 +102,9 @@ class AddonClient(
     fun setPassword(name: String, password: String, secondFactorOff: Boolean): JSONObject =
         ask { JSONObject(it.setPassword(name, password, secondFactorOff)) }
 
+    /** setMaintenance switches the server's maintenance mode: the add-on's answer, `on` and `since`. */
+    fun setMaintenance(on: Boolean): JSONObject = ask { JSONObject(it.setMaintenance(on)) }
+
     fun setLan(on: Boolean): JSONObject = change { it.setLan(on) }
 
     fun setBoot(on: Boolean): JSONObject = change { it.setBoot(on) }

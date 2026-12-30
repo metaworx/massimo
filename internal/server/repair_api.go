@@ -412,7 +412,7 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 		return repairRefusal(w, err)
 	}
 	if a.structure {
-		unlock, err := rt.lockStructure(ctx)
+		unlock, err := s.lockStructureFree(ctx, rt)
 		if err != nil {
 			return err
 		}

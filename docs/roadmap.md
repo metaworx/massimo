@@ -163,7 +163,7 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     before Apartments:
     all Cubes on one home page (no plan yet), first;
     the week programmes and settings of all rooms (AP HouseSettings),
-    built after it;
+    built after it, and a Cube's restore that waits for the radio budget;
     the history of a room's setpoint changes (no plan yet).
 27. **v0.22** (the owner, 2026-12-25):
     apartments, their scopes and guests (AP Apartments),

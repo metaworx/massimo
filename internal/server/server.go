@@ -38,8 +38,9 @@
 //	GET  /api/v1/cubes/{sn}/backups/{id}/diff        what would turn another into it
 //	GET  /api/v1/backups/unserved                    the Cubes not served that keep backups
 //	POST /api/v1/cubes/{sn}/restore/plan             what restoring the backup in the body (or backup=<id>) would send
-//	POST /api/v1/cubes/{sn}/restore?plan=<hash>      send it; progress as restore_step events
-//	GET  /api/v1/cubes/{sn}/restore                  how the last restore went
+//	POST /api/v1/cubes/{sn}/restore?plan=<hash>      run it; progress as restore_step events; ?retry=<id> sends what is not done
+//	GET  /api/v1/cubes/{sn}/restore                  how the restore goes or went
+//	DELETE /api/v1/cubes/{sn}/restore                abort it
 //	GET  /api/v1/cubes/{sn}/events                   server-sent events: connection and state changes
 //	POST /api/v1/cubes/{sn}/events/ticket            a single-use ticket that opens the event stream
 //	GET  /api/v1/apartments/{id}/events              the apartment's rooms' events of every Cube, merged
@@ -345,9 +346,9 @@ type Options struct {
 	StaleAfter, StaleAfterWall time.Duration
 	// NoMaintenanceSwitch says that the maintenance mode cannot be
 	// switched on from the page: the server an app carries on a phone,
-	// which has no command line to switch it off (POST
-	// /api/v1/maintenance/on is maintenance_not_here; AP IncidentTools
-	// v1.1, P2).
+	// which has no command line, and whose app switches the mode on and
+	// off with the store (POST /api/v1/maintenance/on is
+	// maintenance_not_here; AP IncidentTools v1.2, Block 12, D27-A).
 	NoMaintenanceSwitch bool
 	// maintenanceEvery is how often the running server reads the
 	// maintenance mode to close or open its proxies and end its event
@@ -872,11 +873,7 @@ type runtime struct {
 	// automatic backup (backups.go).
 	bk backupWatch
 
-	// restore is the Cube's last restore, running or over, see
-	// restore_api.go.
-	runs      configRuns // the settings run (config_run.go)
-	restoreMu sync.Mutex
-	restore   *restoreRun
+	runs configRuns // the settings run or restore (config_run.go)
 
 	// structure is the lock of a change of rooms, devices and their
 	// metadata, see lockStructure.
@@ -2026,10 +2023,7 @@ func (s *Server) routes() {
 			h["node_id"] = s.opts.Store.NodeID()
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)
 			h["password_reveal"] = s.opts.Store.PasswordReveal(r.Context())
-			// there while the maintenance mode is on alone
-			if s.maintenance(r).On {
-				h["maintenance"] = true
-			}
+			s.healthMaintenance(r, h)
 		}
 		// not through a reverse proxy: the certificate shown there is the hop's
 		// from the proxy to the box, and its names are the box's (D36-B)
@@ -2406,6 +2400,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/cubes/{sn}/restore/plan", "restore", s.planRestore)
 	api("POST /api/v1/cubes/{sn}/restore", "restore", s.startRestore)
 	api("GET /api/v1/cubes/{sn}/restore", "read", s.getRestore)
+	api("DELETE /api/v1/cubes/{sn}/restore", "restore", s.abortRestore)
 	api("GET /api/v1/cubes/{sn}/events", "read", s.events)
 	api("POST /api/v1/cubes/{sn}/events/ticket", "read", s.issueTicket)
 	apiApt("GET /api/v1/apartments/{id}/events", "read", s.resolveApartment, s.apartmentEvents)
@@ -3032,7 +3027,7 @@ func (s *Server) deleteRoom(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockStructure(ctx)
+	unlock, err := s.lockStructureFree(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -3195,13 +3190,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	ch := make(chan event, 64)
 	p := principalOf(r)
 	// Names are resolved as each event is written, for this caller's
-	// language (labels.go); a nil set resolves nothing. A browser's
-	// EventSource sets no header, so ?lang= takes the place of
-	// Accept-Language.
-	ls := labelsOf(r.Context())
-	if lang := r.URL.Query().Get("lang"); lang != "" {
-		ls = s.newLabels(r.Context(), p.userID(), lang)
-	}
+	// language (labels.go); a nil set resolves nothing.
+	ls := s.streamLabels(r, p)
 	sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), withheld: p.withheld, kind: kind, gone: make(chan struct{})}
 	// The last id the client read: the browser's own retry sends the
 	// header, a client that opens a new stream (the web UI, with a fresh

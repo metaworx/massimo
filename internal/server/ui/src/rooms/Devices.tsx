@@ -167,7 +167,7 @@ function Values({ d, shown, offset }: { d: Device; shown: Device; offset?: numbe
  * write of its room's tile, busy while it runs and off while another write of
  * the tile does; a device in no room turns by itself.
  */
-function useLock(d: Device, ui?: RoomUI) {
+function useLock(cube: string, d: Device, ui?: RoomUI) {
   const own = useBusy();
   const locked = !!d.state?.panel_locked;
   const key = "device:" + d.rf_address;
@@ -177,8 +177,8 @@ function useLock(d: Device, ui?: RoomUI) {
     busy,
     off: !!ui?.sending && !busy,
     send() {
-      if (ui) lockDevice(d, !locked, null);
-      else void own.run(() => lockDevice(d, !locked, null));
+      if (ui) lockDevice(cube, d, !locked, null);
+      else void own.run(() => lockDevice(cube, d, !locked, null));
     },
   };
 }
@@ -293,9 +293,9 @@ function VirtualSettings({ v, room, serial, detail, error, saved }: {
   );
 }
 
-/** roomNames are the names of the devices of a room of the chosen Cube, as the page holds them: those a repair's listing leaves free. */
-function roomNames(id: number): string[] {
-  return (state.rooms.find((r) => r.id === id)?.devices || []).map((x) => x.name || "");
+/** roomNames are the names of the devices of a room of the Cube, as the page holds them: those a repair's listing leaves free. */
+function roomNames(cube: string, id: number): string[] {
+  return (roomOfCube(cube, id)?.devices || []).map((x) => x.name || "");
 }
 
 /**
@@ -328,11 +328,11 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   children?: ComponentChildren;
 }) {
   useLook();
-  const serial = state.roomsOf || ""; // the Cube the row is of, also while another one's load is on its way
+  const serial = room?.cubeSerial || state.drawn || ""; // the Cube the row is of, also while another one's load is on its way
   // New batteries' outcome, kept by the row while its item goes with the level
   const [battery, setBattery] = useState<Outcome | null>(null);
   const batteries = useNewBatteries(serial, d, setBattery);
-  const lock = useLock(d, ui);
+  const lock = useLock(serial, d, ui);
   const virtual = !!d.virtual;
   // a device of an apartment's view has the routes of its lock and setpoint alone: no detail, no battery, repair or life items (rooms/route.ts)
   // by the room where there is one: the page's rooms are of one view alone
@@ -356,9 +356,9 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   const repairing = repairOpen(scope);
   const name = deviceName(d);
   // Replaces…, Restore settings and the life history: their boxes' scopes, and the reason one is greyed
-  const replaceScope = lifeScope(state.roomsOf || "", d.rf_address, "replace");
-  const restoreScope = lifeScope(state.roomsOf || "", d.rf_address, "restore");
-  const historyScope = lifeScope(state.roomsOf || "", d.rf_address, "history");
+  const replaceScope = lifeScope(serial, d.rf_address, "replace");
+  const restoreScope = lifeScope(serial, d.rf_address, "restore");
+  const historyScope = lifeScope(serial, d.rf_address, "history");
   const replacing = lifeOpen(replaceScope);
   const restoring = lifeOpen(restoreScope);
   const historic = lifeOpen(historyScope);
@@ -427,23 +427,23 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
             // room by radio or in the list, under the name its room's
             // devices leave free.
             <MenuItem cls="repair-open" label={t("repair.open")} aria={t("repair.openLabel", { what: name })} current={repairing}
-              onClick={() => toggleRepair(scope, "device", devicePath(serial, d), { skip: isThermostat(d) ? [] : ["config"], names: roomNames })} />
+              onClick={() => toggleRepair(scope, "device", devicePath(serial, d), { skip: isThermostat(d) ? [] : ["config"], names: (id: number) => roomNames(serial, id) })} />
           )}
           {!apt && !virtual && can("structure") && (
             <MenuItem cls="life-replace-open" label={t("life.replaceOpen")} aria={t("life.replaceOpenLabel", { device: name })} current={replacing}
               greyed={noReplace.box ? noReplace.greyed : undefined}
-              onClick={() => toggleLife(replaceScope, "replace", state.roomsOf || "", d)} />
+              onClick={() => toggleLife(replaceScope, "replace", serial, d)} />
           )}
           {!apt && !virtual && can("configure") && (
             <MenuItem cls="life-restore-open" label={t("life.restoreOpen")} aria={t("life.restoreOpenLabel", { device: name })} current={restoring}
               greyed={noRestore.box ? noRestore.greyed : undefined}
-              onClick={() => toggleLife(restoreScope, "restore", state.roomsOf || "", d)} />
+              onClick={() => toggleLife(restoreScope, "restore", serial, d)} />
           )}
           {!apt && !virtual && (
             // The device's lives, across the Cubes: every role reads them.
             <MenuItem cls="life-history-open" label={t("life.historyOpen")} aria={t("life.historyOpenLabel", { device: name })} current={historic}
               greyed={noHistory.box ? noHistory.greyed : undefined}
-              onClick={() => toggleLife(historyScope, "history", state.roomsOf || "", d)} />
+              onClick={() => toggleLife(historyScope, "history", serial, d)} />
           )}
           {!apt && !virtual && noReplace.box}
           {!apt && !virtual && noRestore.box}

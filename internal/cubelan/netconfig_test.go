@@ -103,7 +103,7 @@ func TestNetAddrsFromN(t *testing.T) {
 	}
 }
 
-// A NetWaits left 0 is the product's waits, which massimo netconfig
+// A NetWaits left 0 is the product's waits, which massimo cube network
 // uses; a field that is set is kept, and the others take their
 // defaults.
 func TestNetWaitsDefaults(t *testing.T) {

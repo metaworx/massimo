@@ -418,7 +418,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `pair` | put the Cube into pairing mode and stop it, and answer whether a re-paired device continues its last life | `POST`/`DELETE …/pairing`, `POST …/devices/{rf}/life` with `revive` or `new` for a re-pairing (`new` for an answered life: a move remembered needs `structure`, otherwise `pair` or `structure` gets the refusal, below) |
 | `discover` | search again for a Cube that is not connected, and search the LAN for Cubes; the manager's and the operator's by default, included in `cubes` | `POST /api/v1/cubes/discover` |
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
-| `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
+| `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST`/`DELETE …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
 | `guests` | create, invite, change, disable and remove users whose role is a guest role, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); for a scoped user the users it made alone, and their stays in its own apartments ("A scoped maker", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users; `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` (an unscoped holder of `apartments` too); `POST /api/v1/invitations` (an unscoped holder needs `apartments` too) |
 | `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
@@ -1158,7 +1158,9 @@ unless `maintenance on` was given `-proxies keep`
 (docs/server.md, "Maintenance mode").
 `GET /healthz` says `maintenance: true` while the mode is on;
 the page's files and `GET /ca.crt` are answered as ever.
-At each start with the mode on the log has a `maintenance` warning,
+At each start with the mode on,
+and when the page or a phone's app switches it on,
+the log has a `maintenance` warning,
 an alert for a holder of `audit`, which the mode going off settles.
 
 ## Identifiers
@@ -1360,9 +1362,9 @@ which its setpoint, its configuration and its week programme go to:
 
 **Rooms and devices**, their names, the rooms they are in,
 and the Cube's structure, which one change at a time writes.
-A restore (`POST …/restore?plan=`) holds the structure from its plan to its end,
-so a rename, move, removal, room delete or repair asked for while it runs
-waits for it, and is refused with `structure_change_running` once its own wait is over:
+While a restore writes names and moves devices, a rename, move, removal,
+room delete, pairing or repair of the structure is refused with `config_locked`
+(below, "The structure lock"):
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
@@ -1401,7 +1403,7 @@ a value out of the range the original software offers:
 | `config_run_running` | 409 | – | a settings run of the Cube is running or waiting |
 | `config_run_none` | 404 | – | no settings run of the Cube to abort |
 | `config_run_unknown` | 404 | `run` | the Cube holds no settings run `run` to retry or undo |
-| `config_locked` | 409 | `run` | the settings cannot be written while the settings run `run` is going; a scoped user is given no `run` |
+| `config_locked` | 409 | `run` | the settings cannot be written while the settings run or restore `run` is going; also a rename, move, removal, room delete, pairing or structure repair while a restore writes names and moves, with who started it in `by`; a scoped user is given no `run` and no `by` |
 | `config_backup_not_stored` | 503 | `reason` | the backup before the run was not stored, for `reason` |
 | `program_day_invalid` | 400 | `day`, `reason` | a day of the week programme cannot be written, for `reason`: too many switch points, times that do not increase, not ending at 24:00, a temperature out of range |
 | `program_changed` | 412 | – | a week programme's `If-Match` names another tag than its current one, which `etag` carries |
@@ -1502,9 +1504,14 @@ and a change of a Cube that has not said its serial:
 | `backup_unknown` | 404 | `backup`, `cube` | the Cube has no stored backup of that id |
 | `restore_running` | 409 | – | a restore to the Cube is running already, also one that started while this one waited for the structure |
 | `restore_plan_changed` | 409 | – | the plan made again from the request differs from its `plan`: the Cube or the backup has changed; `error` names both |
-| `restore_duty_cycle` | 409 | `duty`, `max` | the Cube's radio duty cycle is at `duty` percent, above `max`, and the plan sends by radio |
+| `restore_none` | 404 | – | `DELETE`: no restore is running or waiting; `POST …?retry=`: the Cube's restore over is not that one |
+| `restore_aborted` | 409 | – | on a restore, its events and its command: it was aborted |
+| `restore_interrupted` | 409 | – | on a restore, its events and its command: it was interrupted |
+| `restore_move_failed` | 409 | `device`, `from`, `room` | on a restore's step: the Cube did not take the move; the device may be linked in neither room |
+| `restore_move_slots` | 409 | `device`, `slots` | on a restore's step: the move needs more memory slots than the Cube has |
 | `restore_backup_no_cube` | 400 | `cube` | the backup names no Cube; `cube` is this one |
 | `restore_backup_other_cube` | 400 | `from`, `cube` | the backup is of the Cube `from`, not of `cube` |
+| `cube_other_serial` | 409 | `found`, `serial` | a restore or a settings run: the Cube that answers is `found`, not the configured `serial` |
 | `restore_file_too_large` | 413 | `max` | the file in the body is larger than `max` bytes |
 | `restore_file_empty` | 400 | – | the body is empty |
 | `restore_file_bad` | 400 | `reason` | the file is no backup the server reads, for `reason` |
@@ -1670,6 +1677,7 @@ answers its code with `502`:
 | `server_restore_accounts_unconfirmed` | 409 | – | users and sign-in or integrations of a restricted backup without `accounts_confirm` ("A backup from before the box's key") |
 | `server_restore_accounts_changed` | 409 | – | `accounts_confirm` confirms another list than would come back now |
 | `server_restore_accounts_no_users` | 409 | – | a restricted backup's accounts, which have no password, for a server without a user |
+| `server_restore_accounts_role` | 409 | – | a restricted backup's role, missing here by its key, is one this box holds under another role key |
 | `server_restore_restricted` | 409 | – | the env file, the TLS files or the identity asked of a restricted backup |
 | `server_restore_units_only` | 409 | – | `units` alone asked of a restricted backup, which never restores them |
 | `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |
@@ -1685,8 +1693,8 @@ answers its code with `502`:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
-| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in or second factor's reset on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
-| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that the caller made, being no owner, while `auth.reset_settle_by_other` is on; or the line is the time zone's warning (`time_zone`) or the shared-LAN alert (`proxy_apartments`) and the caller lacks `settings`; or the caller is scoped and the line is an alert of its rooms, listed to it without `settle`, of a kind a person settles (the house's to settle) |
+| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that a user made, the caller being no owner, while `auth.reset_settle_by_other` is on, one that names the caller, or any such reset where the call is through an integration; or the line is the time zone's warning (`time_zone`) or the shared-LAN alert (`proxy_apartments`) and the caller lacks `settings`; or the caller is scoped and the line is an alert of its rooms, listed to it without `settle`, of a kind a person settles (the house's to settle) |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `alerts_pending` | 503 | – | `POST …/log/alerts/{id}/settle`: the server is working the log's alerts out, after an update or a restore of the history; `Retry-After` is 5 |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
@@ -2129,6 +2137,10 @@ without a store (`serve -addr`) the features that need one are left out.
 
 What a key may do is not here but in `GET /api/v1/me`.
 `maintenance` is `true` while the maintenance mode is on ("Maintenance mode"),
+and absent otherwise.
+`maintenance_key` is `false` beside it
+where the mode of a server an app carries on a phone has no maintenance key,
+so that no key ends it (the app's App settings do),
 and absent otherwise.
 `node_id` is the box's identifier from its store (`node.id`,
 a UUID made at the first start, see docs/store.md);
@@ -2825,8 +2837,9 @@ absent for a reset on the server's command line:
 
 They are the log's `second_factor_reset` lines of the user's name.
 The user does not settle them, and setting a factor up does not either:
-the finding is the audit's, settled by a holder of `audit` alone
-("GET /api/v1/log/alerts").
+the finding is the audit's, settled by a holder of `audit` alone,
+and, while `auth.reset_settle_by_other` is on, by an owner alone
+where a user made the reset ("GET /api/v1/log/alerts").
 The notice of them that the web UI shows is dismissed from its page alone,
 which it keeps as the preference `factor_resets.hidden`, `{"lines": [4780]}`,
 and settles nothing; the list ends with the user's next factor.
@@ -3230,7 +3243,7 @@ A password that matched does not always give what it was sent for
 |---|---|
 | has a second factor, a code of an authenticator app (docs/store.md section 6, "The second factor") | the factor's code (`second` `totp`) |
 | has none, and the factor was reset ("One-time codes") | the one-time code (`second` `setup_code`), whether or not the code is still good |
-| has none, needs one ("Needing a second factor"), has never signed in, and no one-time code was ever made for them | setting one up (`second` `enrol`) |
+| has none, needs one ("Needing a second factor"), has never signed in, no one-time code was ever made for them and no password of theirs removed | setting one up (`second` `enrol`) |
 | anyone else, one whose one-time code a manager made among them | none: the session, limited where the user needs a factor and has none |
 
 The password asked again (`"purpose": "proof"`) takes only the first row:
@@ -3961,7 +3974,8 @@ and `the role <key> lies beyond the maximum of its integration`.
 A `password` is held to the rule of `POST`,
 before anything of the request is written,
 and for an integration's user it is `403` before that, whatever its length;
-a password set by someone else ends the user's sessions;
+a password set by someone else ends the user's sessions, in the one write:
+where they cannot be ended, the password stays as it was;
 an empty password removes it.
 Every password stored, one's own or another's, a plain one or a record,
 also voids what was given or begun with the old one
@@ -4229,6 +4243,8 @@ No code is needed
   `GET /api/v1/me` says so.
   Such a user takes no code for later either, or whoever holds the provider
   sign-in could unlock everything with it.
+  A user whose password was removed, by themselves or another,
+  does not count as signing in only through a provider.
 
 An API key, and a session made from one, needs the code whatever its mark:
 a key and the password must not tie a phone to the account.
@@ -4402,7 +4418,8 @@ A reset (`resetSecondFactor`), `massimo user totp <name> off` and Key only
 where it takes a factor each write a `second_factor_reset` warning into the
 log, an open alert for a holder of `audit` ("GET /api/v1/log/alerts"):
 the user is told of it by `factor_resets` of `GET /api/v1/me`,
-and it stays open until a holder of `audit` settles it,
+and it stays open until someone who may settles it
+("GET /api/v1/log/alerts"),
 which the user's setting a factor up does not
 (AP SecondFactor v1.20, Block 32, Dropdowns.D59-A).
 Making a one-time code (`POST …/second-factor/code`) writes none.
@@ -7128,7 +7145,7 @@ the server reaches it only through a router, if at all.
 A Cube with DHCP on and no lease uses its fallback address,
 192.168.0.222/16 from the factory (docs/cube-protocol.md),
 and refuses a connection from another network;
-`massimo netconfig -sn <serial> -broadcast -static …` gives it a fixed address
+`massimo cube network -sn <serial> -broadcast -static …` gives it a fixed address
 (docs/admin/cli.md).
 The networks are read again at most every 30 seconds.
 
@@ -7587,8 +7604,8 @@ With regular users, `in_effect` is `false`, and `true` is `409`;
 says which form a new login name must have; it applies at once
 (another value is `400 setting_choice_bad`).
 `auth.reset_settle_by_other`, true by default, says that the finding of a reset
-of a second factor is settled by someone other than whoever made the reset,
-an owner excepted ("GET /api/v1/log/alerts"); it applies at once, and only a
+of a second factor that a user made is settled by an owner alone
+("GET /api/v1/log/alerts"); it applies at once, and only a
 user of the role owner writes it, a value or `null` (`403 setting_owner_only`);
 each change is a row of the audit, as every settings write is.
 `auth.password_reveal`, true by default,
@@ -7734,7 +7751,8 @@ The client's `link` is `rebooting` until the Cube's greeting,
 three minutes at most, and the server's log has no loss for it.
 `409` also comes while the Cube's serial or address is not known yet,
 `502` when `R` could not be sent.
-`massimo netconfig -reboot` sends the same request without the server (docs/admin/cli.md).
+`massimo cube network -reboot` sends the same request without the server
+(docs/admin/cli.md).
 
 ### POST /api/v1/cubes/{sn}/refresh
 
@@ -9627,7 +9645,7 @@ starts the run (capability `configure`, `locked` also `lock`)
 and answers `202` with `{"id": "…", "rooms": 2}`.
 The plan is made again; another hash answers `409 config_plan_changed`.
 A Cube has one run at a time (`409 config_run_running`),
-and none during a restore (`409 restore_running`);
+and none during a restore (`409 restore_running`, also for a retry, an undo and `DELETE`);
 a restore is refused while a run runs or waits.
 A Cube with a row in the store is backed up first (`before_restore`,
 note "settings run"; `503 config_backup_not_stored`).
@@ -9692,7 +9710,8 @@ and where the user who started it, or the API key, may no longer send it
 of a call through an integration, the integration's own user, its link,
 its installation and its approval are needed too.
 The two hours leave out the wait after a start.
-A restore of the server's users or integrations ends it as `starter` too,
+A restore of the server's users or integrations ends it as `starter` too
+(a Cube's restore goes on),
 as its user's and key's ids may be somebody else's afterwards.
 
 A run of a Cube with a row in a writable store is kept there
@@ -10075,7 +10094,7 @@ uses the same mode (proxy.md).
 
 ### GET /api/v1/cubes/{sn}/backup?format=yaml|json
 
-A backup file as `massimo backup` writes it: rooms,
+A backup file as `massimo cube backup` writes it: rooms,
 devices with configuration and state, Cube settings, NTP servers,
 plus the raw protocol lines.
 YAML comes as an attachment named `massimo-backup-<serial>-<time>.yaml`.
@@ -10223,7 +10242,7 @@ Capability `backup`.
 
 ### POST /api/v1/cubes/{sn}/restore/plan
 
-What restoring a backup would send, the dry run of `massimo restore`.
+What restoring a backup would send, the dry run of `massimo cube restore`.
 The body is the backup file, which may be edited by hand:
 JSON with `Content-Type: application/json`,
 YAML with `application/yaml` or `text/yaml`;
@@ -10249,7 +10268,9 @@ Nothing is written.
   "notes": ["device 123456 \"New\" (radiator_thermostat, MEQ0000000) is not paired with this cube; pair it and restore again"],
   "radio_commands": 1,
   "duty_cost_pct": 4.25,
-  "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}
+  "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"},
+  "ceiling_pct": 70,
+  "waits": false
 }
 ```
 
@@ -10269,6 +10290,9 @@ an estimate that errs high and is not measured
 (a move of a device to another room is several radiograms);
 `budget` is what the Cube last reported,
 so a client can show the cost against it.
+A restore keeps under `ceiling_pct` of the hour's budget;
+`waits` says that it would wait for budget or memory slots before its end.
+`duty_cost_pct` counts the wakeups too.
 `plan` is a SHA-256 over the step list (the texts and the command lines);
 `POST …/restore` takes it and refuses to send when the plan it computes then differs,
 so what is sent is what was shown.
@@ -10292,95 +10316,153 @@ Cube is not connected;
 
 ### POST /api/v1/cubes/{sn}/restore?plan=<hash>
 
-Send the plan: the same body and options as for the plan,
+Run the plan: the same body and options as for the plan,
 plus the hash it answered.
 The server computes the plan again and, when the hash is the same,
-answers `202` at once and sends the steps one after the other through the Cube's
-queue at low priority, so that setpoints and other user commands go first.
-A configuration write made meanwhile goes between two steps;
-a later step that sets the same values replaces them:
+answers `202` at once:
 
 ```json
 {"id": "f0eb2372c18a88c5", "steps": 2}
 ```
 
-Each step is reported on the event stream as `restore_step` and the end as
-`restore_done` (below), and `GET …/restore` shows the state at any time.
-As the command, the restore stops at the first step the Cube refused or that failed;
-the steps after it are not sent and the state is `failed`.
-After radio writes the server follows up the devices' configurations as after
-`PUT …/devices/{rf}/config`.
 A Cube with a row in the store first keeps a backup of its configuration
 (`before_restore`; the restore is refused with `503` when it cannot be stored)
 and the file of the body (`upload`), both with the user;
 a stored backup restored by `backup=<id>` is not stored again.
-After the restore the file restored is what the next automatic backup compares with,
-so a restore that wrote everything leaves nothing to back up.
 
-Refused with `409` while a restore is running on this Cube,
-when the plan has changed since it was made (another client wrote to the Cube,
-or the backup or the options differ from the plan request;
-the message has both hashes, plan again),
-and when the plan has radio commands while the Cube's duty cycle is above 80 %,
-the message saying the percentage (the write test on hardware ran up to there;
-a restore without radio commands, names and clock only,
-is sent whatever the duty cycle);
+The restore is a run of the Cube, like a settings run
+(`POST …/config/run`): one at a time, kept in the store,
+waiting for the budget and resumed after a restart.
+Its steps go in this order:
+the clock and the portal; the names, with the rooms to be made;
+one step per device that moves to another room;
+one step per device for its settings and week programme;
+with `state`, one step per room (a room's setpoint reaches every member;
+a device in no room has its own).
+At each step's turn the plan is made again for that part:
+nothing left is done, else what it gives is sent.
+No step begins while an earlier one of the clock, names or moves is to be sent.
+
+- A move sends the leave and the join as one step.
+  It waits for its own cost only; once the leave is accepted
+  the join is sent whatever the ceiling says, and an abort does not part them.
+  A move that alone costs more than the ceiling starts once the Cube reports at most 5 %.
+  A move cut off is judged by the device's C line alone, the links not being read:
+  where it names the new room the move is through, else both halves are sent again.
+- Where the members of a room differ in the backup, the majority holds,
+  on a tie the room master's; a boost is not restored.
+  A state somebody changed since the plan was made is left alone
+  (`skipped` `changed`), a holiday that has ended too (`skipped` `ended`).
+  A device the restore moved in that shows what its old or new room showed at the plan
+  was changed by the move, not by somebody.
+- A step the Cube discards is `failed`.
+  A failed names step ends the restore; after a failed move
+  that device's later steps are skipped (`move_failed`), the others go on.
+  A step the Cube accepted and the device does not show is `unconfirmed`;
+  it ends nothing.
+
+The restore never ends for the budget, nor where its starter may no longer send:
+a restore that stops half way leaves a mixed Cube.
+It ends as interrupted where the Cube was not reachable for two hours,
+the server was away for more than a day, or the Cube is removed.
+No automatic backup is taken while it goes;
+once every step is accepted the file restored is what the next one compares with.
+
+Refused with `409 restore_running` while a restore goes on this Cube,
+`409 config_run_running` while a settings run does,
+`409 restore_plan_changed` when the plan has changed since it was made
+(the message has both hashes, plan again);
 `400` without `plan` and for everything the plan request refuses with `400`;
 `409`, `413` and `503` as for the plan.
-The restore writes the Cube's structure one change at a time, as a rename or move does:
-after its body is read it waits for a change still running,
-and is refused with `503` and `structure_change_running` when that did not end within 2 minutes,
-or with `409` and `restore_running` when another restore started meanwhile;
-a structure change asked for while the restore runs waits for its end.
-The Cube changes a device's configuration only once the device acknowledged the
-write (one to four minutes),
-so a plan made right after a restore still lists the radio steps until the
-follow-up re-read saw the change.
+
+`POST …/restore?retry=<id>`, with no body, sends the steps not done
+of the restore that is over, and answers with the same `202` and `id`.
+`404 restore_none` where the Cube's run is not that restore,
+`400 config_nothing_to_send` where nothing is left.
+A move whose C line does not name its new room has its links sent again,
+and leaves the room the C line then names.
+`400 restore_backup_other_cube` where another Cube answers by then.
+
+A restore, at the plan too, and a settings run are refused with
+`409 cube_other_serial` where the Cube greets with another serial than the one configured
+(letters' case does not count).
+While a run goes, nothing is sent to another Cube: it waits for its own (`waiting: cube`).
+
+#### Moves and names
+
+A move is sent as a leave, a join with the devices then in the new room,
+and the room list.
+Cut off, the C line is read first.
+Where it names the new room, the links are through and the room list alone is written;
+else both halves are sent again, three times at most.
+A move never ends parted without saying so:
+where its links are not through at the end, the step is `unknown`
+and the restore fails with `restore_move_failed`, naming the device;
+a Retry sends it again.
+The names, the clock and the portal are written again
+after every restart that cut them off;
+a move or a device's step is given up where it was on its way at a second one,
+while a step that only waits stays waiting.
+A names step that does not end done ends the restore.
+A clock step whose NTP configuration the Cube does not answer three times fails,
+and the restore goes on.
+
+#### The structure lock
+
+Until a restore's last names or move step is done, the Cube's structure is locked:
+renaming a room, `PUT …/devices/{rf}`, removing a device, deleting a room,
+`POST …/pairing` and every repair that changes rooms or links answer
+`409 config_locked`, naming the restore in `params.run` and who started it in `params.by`.
+The LAN proxy answers a client's metadata writes, deletions, link commands
+and pairing without sending them.
+Setpoints, modes, boost, holiday, error resets, wakeups and the clock stay free.
+After those steps only the settings are locked,
+as during a settings run ("The settings lock").
 
 ### GET /api/v1/cubes/{sn}/restore
 
-The last restore of the Cube since the server started:
+The Cube's restore, going or over (capability `read`), `{"state": "none"}` where
+its run is none: a later settings run takes its place.
+A restore of a Cube with a row in the store is read back after a restart.
 
 ```json
-{
-  "id": "f0eb2372c18a88c5",
-  "state": "running",
-  "plan": "558237da9e11cf498b34896fa99b7a4ebe3d05ff163a197e37a76f19b79fd804",
-  "started": "2026-11-05T21:19:32+01:00",
-  "steps": [
-    {"what": "write room and device names (…)", "radio": false,
-     "result": {"ok": true, "budget": {…}, "time": "2026-11-05T21:19:32+01:00"}},
-    {"what": "0a010d \"Radiator Bedroom\": temperatures …", "radio": true, "device": "0a010d", "room": 6}
-  ],
-  "sent": 1,
-  "radio_commands": 1
-}
+{"id": "f0eb2372c18a88c5", "state": "running", "waiting": "budget", "plan": "…", "by": "anna",
+ "started": "…",
+ "steps": [{"what": "…", "radio": true, "device": "0a010d", "room": 6, "state": "waiting", "why": "budget"}],
+ "sent": 1, "radio_commands": 4, "before_backup_id": 41,
+ "budget": {"duty_cycle_pct": 66, "free_memory_slots": 50, "updated_at": "…"}, "ceiling_pct": 70}
 ```
 
 `state` is `running`, `done` or `failed`;
-`{"state": "none"}` before the first restore.
-`steps` are the plan's, each with `result` once it ran: `ok`,
-`discarded` when the Cube refused the radiogram, `error`,
-the `budget` the Cube reported after it and the `time`.
-`sent` counts the steps the Cube accepted; `finished` and, for a failed restore,
-`error` (which step and why) come with the end.
+`waiting`, while nothing is sent, is `cube`, `budget`, `queue`, `reading`, `restart`,
+`update` or `store`.
+A failed restore has `error` and `code`:
+`restore_aborted`, `restore_interrupted` or the first failed step's.
+A step's `state` is `waiting`, `sending`, `sent`, `confirmed`, `unconfirmed`,
+`failed`, `skipped`, `unsent` or `unknown`, with `why` where it has a reason
+(`changed`, `gone`, `ended`, `silent`, `move_failed`, `slots`, `restart`),
+and `result` once it ran.
+`why`, where the restore was aborted or interrupted, is `aborted`
+or the reason of the interruption (`stopped`, `idle`, `away`),
+also where `code` names a parted move instead.
+Each step has its `kind` (`clock`, `portal`, `names`, `move`, `device`, `state`),
+and a move that ended with its device perhaps linked in neither room `no_room: true`.
+`counted_pct`, while `waiting` is `budget`, is what the restore counts the budget at:
+`duty_cycle_pct`, or the greeting's figure with what was sent since, where that is more.
+`before_backup_id` is the backup taken before the restore, left out once it is deleted:
+restoring it (`?backup=<id>`, with a plan like any restore) is the only undo;
+it removes no room the restore made.
 
-The event stream reports each step and the end:
+### DELETE /api/v1/cubes/{sn}/restore
 
-```
-event: restore_step
-data: {"kind":"restore_step","device":"0a010d","restore":{"id":"f0eb2372c18a88c5","step":2,"steps":2,"what":"0a010d \"Radiator Bedroom\": temperatures …","ok":true},"time":"…"}
-
-event: restore_done
-data: {"kind":"restore_done","restore":{"id":"f0eb2372c18a88c5","steps":2,"ok":true,"state":"done","sent":2},"time":"…"}
-```
-
-`restore.step` counts from 1 in the order of `steps`;
-a failed step has `ok` false, `discarded` when the Cube refused it, and `error`,
-also as the event's `error`.
-`restore_done` carries `state` (`done` or `failed`), `sent` and, when failed,
-`error`.
-Both are in `GET …/log`.
+Aborts the restore (capability `restore`) and answers as the `GET`:
+the step being sent finishes, a move with both its halves,
+and the rest is not sent.
+Where a move is left to finish and the Cube is not reachable, the restore stays `running`,
+`waiting: cube`, for up to five minutes, over a server's restart too;
+then it ends, naming the device.
+The five minutes hold too where the radio budget keeps the move's commands in the queue.
+`404 restore_none` where none is running or waiting.
 
 ### Repairs: GET and POST …/repair/…
 
@@ -10764,7 +10846,8 @@ and `summary.partner` of a `linked` change only where that radio address is,
 as the server knows it now, a device of the line's own room on the line's
 own Cube; else the line is `linked` without a partner.
 A row of a move, read by the room the device left, is `other` without it.
-Its log has no `config_run` or `config_run_room` line.
+Its log has no `config_run` or `config_run_room` line,
+nor a `restore_step` or `restore_done` line of a Cube's restore.
 A client pages back with `before` set to the `id` of the oldest event it has,
 until a page is empty: the events of a burst share a millisecond,
 so a time does not page them without gaps or repeats.
@@ -10888,7 +10971,7 @@ of the same Cube, or of the server for the server's own:
 | `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
 | `config_run`, a settings run that ended with a room failed, partial or unknown | its own time: it has ended as it is written, and is never among the alerts |
-| `maintenance`, the maintenance mode switched on from the page, or on at a start | the mode going off, or the next start's line |
+| `maintenance`, the maintenance mode switched on from the page or in a phone's app, or on at a start | the mode going off, or the next start's line |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
 | `unit_unanswered`, a command to a heating unit without a confirmation | a `unit_acknowledged` or `unit_late` of the same `unit` and `item`, or a person's settle |
@@ -10978,17 +11061,26 @@ and a holder of `audit` alone has it among the alerts and settles it (AP
 SecondFactor v1.20, Block 32, Dropdowns.D59-A): not `users` or `guests`
 without `audit`, not the user of that name, and not the user's setting a
 factor up.
-Nor does the user who made the reset, the line's own user, unless the caller is
-an owner, who settles their own; nor the user the line names, whoever the
-caller is, nor a user whose role the maker's role outranks (the rank rule, as
-for setting a password), whom the maker could sign in as: a non-owner's
-finding is settled by an owner or by a holder of `audit` the maker cannot
-reach, and an owner's by another owner.
+Nor does the user the line names, whoever the caller is.
+A reset that a user made (the line's own user) an owner alone settles,
+their own among them, while `auth.reset_settle_by_other` is on,
+as it is by default:
+a holder of `audit` who is no owner settles none,
+since whoever made a reset could else have it made or settled
+by a user they made or know the password of.
+If the only owner left is the user the finding names,
+nobody settles it while the setting is on:
+turn the setting off or make a second owner.
 A reset on the server's command line (`via: "cli"`, no user) any holder of
 `audit` settles, but the user it names.
-That holds while `auth.reset_settle_by_other` is on, as it is by default;
-off, whoever made the reset settles it too, with `audit` all the same.
+With the setting off, whoever made the reset settles it too,
+and any other holder of `audit`, with `audit` all the same.
 Key only writes the same line and goes by the same rule.
+A call through an integration, its key or a key of one of its users,
+settles no such finding, whoever made the reset and whether
+`auth.reset_settle_by_other` is on or off:
+whoever made it could else settle it
+with the key of an integration they approved.
 A refused settle is `403 alert_settle_forbidden`.
 It is listed to its user in `factor_resets` (`GET /api/v1/me`), where
 dismissing it settles nothing.
@@ -11609,7 +11701,8 @@ the per-Cube streams stay.
 It carries every event of each Cube's stream,
 of every kind, as described under
 "GET /api/v1/cubes/{sn}/events",
-with the same parameters (`devices`, `last_event_id`, `Last-Event-ID`),
+with the same parameters (`devices`, `lang`, `last_event_id`,
+`Last-Event-ID`), the same names in the caller's language,
 the same rights, keep-alive and end of a caller no longer let in,
 and the same end of a client that falls behind.
 `POST /api/v1/events/ticket` answers as the ticket of a Cube's stream does;
@@ -12130,7 +12223,7 @@ so that a box on `beta` stays on it after installing a stable release;
 and the helper (started by `massimo-update.path` as root on Linux,
 by launchd's `ch.metaworx.massimo-update` on macOS,
 by the server itself as a detached process on Windows;
-see [packaging/README.md](../packaging/README.md)) downloads and verifies the release,
+see [docs/admin/updates.md](admin/updates.md)) downloads and verifies the release,
 test-runs it, replaces the binary,
 restarts the server and rolls back if the new version does not answer `/healthz`.
 Where `manager` is `apt`,
@@ -12138,10 +12231,10 @@ the Debian package's helper runs apt for the massimo source instead,
 having pointed the source at the channel's suite where it names another (and
 back where apt cannot fetch that suite), the package restarts the server,
 and nothing is rolled back:
-the helper's last run names the way back (packaging/README.md,
+the helper's last run names the way back (docs/install/debian.md,
 "Debian package").
 Where it is `brew`, the server starts a helper as its own user that runs
-`brew upgrade` and restarts the job (packaging/README.md, "Homebrew").
+`brew upgrade` and restarts the job (docs/install/macos.md, "Homebrew").
 The request names no version and no file,
 so the most the API can do is install the newest signed release,
 or what the box's package source has of it (`latest`).
@@ -12363,7 +12456,7 @@ It needs the owner's switch, `MASSIMO_REBOOT=on` in the settings file
 or `serve -allow-reboot` (docs/admin/server.md,
 "Restart, reboot and reload"),
 and on Linux and macOS the root helper that `massimo install -reboot-helper`
-installs (packaging/README.md, "Rebooting from the web UI");
+installs (docs/admin/updates.md, "Rebooting from the web UI");
 the Windows service reboots by itself.
 `serve` in a terminal, in Docker, as Homebrew's service
 or on Linux without systemd does not reboot.
@@ -12875,6 +12968,8 @@ without `accounts_confirm`, the `hash` of the list its plan showed,
 and `server_restore_accounts_changed` where the list is another now;
 `server_restore_accounts_no_users` where the server has no user
 and the accounts would be its only ones, without a password.
+`server_restore_accounts_role` refuses `users`, in the plan too,
+where a role the backup would add is one this server holds under another role key.
 
 #### A new box from a backup
 
@@ -12966,4 +13061,4 @@ A room is made only together with a device:
 by `room_name` of `PUT …/devices/{rf}`,
 or of the `list` repair (`…/devices/{rf}/repair/list`)
 for a room a device's C line names and the list lacks;
-`massimo restore` or `POST …/restore` from an edited backup covers the rest in bulk.
+`massimo cube restore` or `POST …/restore` from an edited backup covers the rest in bulk.

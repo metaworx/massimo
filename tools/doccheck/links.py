@@ -60,10 +60,6 @@ LANDING = 'packaging/site/index.html'
 MAIN_LINK = re.compile(r'https://github\.com/metaworx/massimo/(?:blob|tree|raw)/(?:main|HEAD)/[^\s"\'<>)\]]*')
 ALLOWED = {
     LANDING: (
-        REPO + '/blob/main/packaging/README.md#moving-from-the-old-address',
-        REPO + '/blob/main/packaging/README.md#the-apt-repository',
-        REPO + '/blob/main/packaging/README.md#homebrew',
-        REPO + '/blob/main/packaging/README.md#install-with-massimo-install',
         REPO + '/blob/main/LICENSE',
     ),
 }
@@ -236,7 +232,7 @@ def check(root):
 
 
 def self_test():
-    ok = REPO + '/blob/main/packaging/README.md#homebrew'
+    ok = REPO + '/blob/main/LICENSE'
     good = {
         'README.md': '# Top\n\n## A `b_c`, and (d)!\n\n## Twice\n\n## Twice\n\n'
                      '[a](docs/x.md#one-two) [b](#a-b_c-and-d) [c](#twice-1) [d](docs/) [e](/docs/x.md)\n'
@@ -245,8 +241,6 @@ def self_test():
         'docs/x.md': '# X\n\nOne two\n-------\n\n[up](../README.md#top) [self](#one-two)\n'
                      '[gh](%s/blob/main/docs/x.md#x) [front](%s#top)\n' % (REPO, REPO),
         'docs/fragments/_f.md': '[r](README.md)\n',
-        'packaging/README.md': '# P\n\n## Homebrew\n\n## Moving from the old address\n\n'
-                               '## The apt repository\n\n## Install with massimo install\n',
         'LICENSE': 'x\n',
         LANDING: '<h2 id="s">S</h2><a href="#s">s</a> <a href="/site.css">c</a> <a href="/docs/x">d</a>\n'
                  '<a href="docs/x.html#one-two">p</a>\n'

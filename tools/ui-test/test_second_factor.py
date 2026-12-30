@@ -1154,6 +1154,38 @@ def test_my_profile_has_the_provider_switch(new_context, case, watch, guard, aft
         after_pages(lambda: remove_user(name))
 
 
+def test_my_profile_keeps_the_factor_for_a_provider_account(new_context, case, watch, guard, after_pages):
+    """A user with no password, who needs no factor and does not count as
+    one of a provider alone (a password removed, so setup_without_code is
+    absent), has the factor's section while they have an account at a
+    provider: the server takes their setup (the user, who is in and the
+    accounts answered by the test)."""
+    name = user_name(case, "linked")
+    account = json.dumps([{"provider": "example", "subject": "ui-test", "created_at": "2026-12-01T10:00:00Z"}])
+    try:
+        remove_user(name)
+        api_call("POST", "api/v1/users", {"name": name, "role": "operator", "password": FACTOR_PASSWORD})
+        page = own_page(new_context, guard, watch, ready="card")
+
+        def no_password(route):
+            answer = route.fetch()
+            body = answer.json()
+            (body.get("user") or body)["has_password"] = False
+            route.fulfill(response=answer, json=body)
+
+        safe_route(page, f"**/api/v1/users/{name}/identities", lambda route: route.fulfill(status=200, content_type="application/json", body=account))
+        safe_route(page, f"**/api/v1/users/{name}", no_password)
+        safe_route(page, "**/api/v1/me", no_password)
+        sign_in(page, name, FACTOR_PASSWORD, wait=None)
+        signed_in(page, name)
+        show_view(page, "profile")
+        page.locator("#me-factor-title").click()
+        page.locator("#me-factor-on").wait_for()
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
 def test_a_secret_that_took_too_long_starts_again(new_context, case, watch, guard, after_pages):
     """A first code for a secret the server no longer holds (ten minutes
     passed) says so and shows Turn on again; Cancel leaves it off too."""

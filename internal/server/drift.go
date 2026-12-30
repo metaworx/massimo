@@ -749,7 +749,9 @@ type checkedRoom struct {
 // (leftOut).
 func (rt *runtime) scanRooms(snap *cubelan.Snapshot, md *cube.Metadata, cubeNow time.Time, clock bool) []checkedRoom {
 	skip := view.NewHidden(rt.config().Hidden, md, false)
-	busy := len(rt.structure) > 0 // a structure change is being sent
+	// A structure change is being sent, or a restore goes: it holds the
+	// structure lock for one step at a time only.
+	busy := len(rt.structure) > 0 || rt.restoring() != nil
 	watched := rt.structureRooms(snap)
 	var rooms []checkedRoom
 	for _, r := range md.Rooms {

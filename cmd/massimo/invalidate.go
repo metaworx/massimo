@@ -11,7 +11,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -36,7 +35,7 @@ var invalidateCommands = map[string]string{
 // it says what stops working, asks once, runs the step and records it.
 func (u *userCmd) invalidate(cmd string, args []string) error {
 	step := invalidateCommands[cmd]
-	set := flag.NewFlagSet("user "+cmd, flag.ContinueOnError)
+	set := newFlagSet("user " + cmd)
 	all := set.Bool("all", false, "for every user")
 	yes := set.Bool("yes", false, "do not ask before the change")
 	names, err := u.flags(cmd, args, set)
@@ -200,14 +199,14 @@ func parseSince(s string) (time.Time, error) {
 
 // added is massimo user added -since <time>: it reads only.
 func (u *userCmd) added(args []string) error {
-	set := flag.NewFlagSet("user added", flag.ContinueOnError)
-	since := set.String("since", "", "an RFC 3339 time, or a date")
+	set := newFlagSet("user added")
+	since := set.String("since", "", "an RFC 3339 `time`, or a date")
 	names, err := u.flags("added", args, set)
 	if err != nil {
 		return err
 	}
 	if len(names) > 0 || *since == "" {
-		userUsage()
+		subUsage(os.Stderr, "user added")
 		return errors.New("user added: give -since <time>, and nothing else")
 	}
 	at, err := parseSince(*since)

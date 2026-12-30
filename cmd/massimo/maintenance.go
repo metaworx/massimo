@@ -11,34 +11,21 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
-	"strings"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
-func maintenanceUsage() {
-	fmt.Fprint(os.Stderr, `usage: massimo [-data <dir>] maintenance <command> [options]
+// maintenanceUsage writes massimo maintenance's usage to w.
+func maintenanceUsage(w io.Writer) {
+	fmt.Fprint(w, `usage: massimo [-data <dir>] maintenance <command> [options]
 
-  on [-user <name>] [-proxies keep]
-              shut the API: every request is answered 503 maintenance, but from
-              a session of the maintenance key, printed once, which lets one
-              user in until the mode ends (-user; default the first enabled
-              owner), and from the settings file's key on the box itself.
-              Sessions and API keys are refused, not ended. On again while on
-              makes a new key and ends the sessions of the one before.
-              The running server ends every event stream but those of the
-              maintenance key, and closes its proxies with their discovery
-              replies, within a few seconds; -proxies keep leaves proxies
-              and discovery open
-  off         open the API again and end the maintenance key's sessions
-  status      whether the mode is on, since when and by whom
-
+`+subHelp("maintenance")+`
 The server's own work goes on in the mode.
 `+dataDirUsage("maintenance", "on"))
 }
@@ -46,8 +33,16 @@ The server's own work goes on in the mode.
 // runMaintenance handles massimo maintenance.
 func runMaintenance(args []string) error {
 	if len(args) == 0 {
-		maintenanceUsage()
+		maintenanceUsage(os.Stderr)
 		return errors.New("maintenance: which command?")
+	}
+	if isHelp(args[0]) {
+		maintenanceUsage(os.Stdout)
+		return nil
+	}
+	if _, ok := lookup("maintenance " + args[0]); !ok {
+		maintenanceUsage(os.Stderr)
+		return fmt.Errorf("maintenance: unknown command %q", args[0])
 	}
 	u := &userCmd{ctx: context.Background(), args: append([]string{"maintenance"}, args...)}
 	defer u.close()
@@ -58,11 +53,8 @@ func runMaintenance(args []string) error {
 		return maintenanceOff(u, args[1:])
 	case "status":
 		return maintenanceStatus(u, args[1:])
-	case "help", "-h", "--help":
-		maintenanceUsage()
-		return nil
 	}
-	maintenanceUsage()
+	maintenanceUsage(os.Stderr)
 	return fmt.Errorf("maintenance: unknown command %q", args[0])
 }
 
@@ -76,26 +68,26 @@ func openMaintenance(u *userCmd) error {
 
 // noArguments refuses anything after a command that takes nothing.
 func noArguments(u *userCmd, cmd string, args []string) error {
-	names, err := u.flags(cmd, args, flag.NewFlagSet("maintenance "+cmd, flag.ContinueOnError))
+	names, err := u.flags(cmd, args, newFlagSet("maintenance "+cmd))
 	if err != nil {
 		return err
 	}
 	if len(names) > 0 {
-		return fmt.Errorf("maintenance %s: unexpected %q", cmd, strings.Join(names, " "))
+		return unexpectedArgument("maintenance "+cmd, names[0])
 	}
 	return nil
 }
 
 func maintenanceOn(u *userCmd, args []string) error {
-	set := flag.NewFlagSet("maintenance on", flag.ContinueOnError)
-	name := set.String("user", "", "the user the maintenance key lets in")
-	proxies := set.String("proxies", "", "keep: the proxies and discovery stay open")
+	set := newFlagSet("maintenance on")
+	name := set.String("user", "", "the `name` of the user the maintenance key lets in")
+	proxies := set.String("proxies", "", "`keep`: the proxies and discovery stay open")
 	names, err := u.flags("on", args, set)
 	if err != nil {
 		return err
 	}
 	if len(names) > 0 {
-		return fmt.Errorf("maintenance on: unexpected %q", strings.Join(names, " "))
+		return unexpectedArgument("maintenance on", names[0])
 	}
 	if *proxies != "" && *proxies != "keep" {
 		return fmt.Errorf(`maintenance on: -proxies takes "keep", not %q`, *proxies)

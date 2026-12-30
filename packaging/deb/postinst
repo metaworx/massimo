@@ -1,7 +1,7 @@
 #!/bin/sh
 # The massimo package's postinst: what `massimo install` does on a box
-# without the package, with Debian's tools (packaging/README.md, "Debian
-# package"): the system user, the settings directory and file, the unit
+# without the package, with Debian's tools (docs/install/debian.md,
+# "Debian package"): the system user, the settings directory and file, the unit
 # and the update helper's path unit enabled (the reboot helper's only once
 # the owner enabled it), and the service restarted with the new binary
 # when it runs, started when the settings are filled in, and otherwise

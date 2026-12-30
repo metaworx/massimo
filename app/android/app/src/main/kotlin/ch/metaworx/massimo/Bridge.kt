@@ -377,6 +377,11 @@ class Bridge(
                 val on = args.opt(0)
                 background(answer) { c.setBoot(on) }
             }
+            "core.setMaintenance" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                val on = args.opt(0)
+                background(answer) { c.setMaintenance(on) }
+            }
             "core.setup" -> {
                 val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
                 io.execute {

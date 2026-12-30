@@ -64,7 +64,7 @@ declare global {
   /** What an outcome names a view by: the Cube's name, or the apartment's. */
   function viewName(view: string): string;
   /** Closes what is open on the tiles of every view but the one whose rooms are about to be drawn. */
-  function closeOtherTiles(view: string, rooms: PageRoom[]): void;
+  function closeOtherTiles(view: string): void;
   /** A temperature step of the tile's chevrons and of a temperature's stepper, 0.5 °C. */
   const STEP: number;
   /** The lowest temperature a thermostat takes, 4.5 °C. */
@@ -116,7 +116,7 @@ declare global {
   /** Wakes the room's devices on demand, which then listen for about a minute; el is the tile, whose menus it closes. */
   function wakeRoom(room: PageRoom, el: HTMLElement | null): Promise<void>;
   /** Locks or unlocks one device from its row, as a write of its room's tile, else with btn turning. */
-  function lockDevice(d: Device, locked: boolean, btn: HTMLElement | null): Promise<unknown>;
+  function lockDevice(view: string, d: Device, locked: boolean, btn: HTMLElement | null): Promise<unknown>;
   /** Deletes a room that has no devices, and loads the rooms again. */
   function deleteRoom(room: PageRoom): Promise<void>;
 }

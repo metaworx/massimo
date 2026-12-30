@@ -303,7 +303,7 @@ dpkg --compare-versions "$(keyring_version "$work/rotated")" gt "$(keyring_versi
 	exit 1
 }
 
-# A container installs from it over file:// as packaging/README.md says:
+# A container installs from it over file:// as docs/install/debian.md says:
 # the keyring package first, then the snippet, whose Signed-By must name
 # the file that package owns, so that a new keyring package is what apt
 # verifies with; Debian's own sources stay for the dependencies (adduser
@@ -335,7 +335,7 @@ docker run --rm -v "$work/pages-rolling/apt:/repo:ro" "$image" bash -euo pipefai
 	echo "apt test: ok"
 '
 
-# The package's update helper (packaging/README.md, "Debian package"): a
+# The package's update helper (docs/install/debian.md, "Debian package"): a
 # newer package made from the amd64 one, a second site that has it, and a
 # box on the older one switched over to that site; then the request and
 # the helper's command as its unit runs it, but without -health (nothing
@@ -384,8 +384,8 @@ docker run --rm -v "$work/site/apt:/site1:ro" -v "$work/upgrade/apt:/site2:ro" -
 	echo "apt update helper test: ok"
 '
 
-# The helper switches apt's suite to the request's channel (packaging/
-# README.md, "Debian package"): a repository with alpha, holding the
+# The helper switches apt's suite to the request's channel (docs/install/
+# debian.md, "Debian package"): a repository with alpha, holding the
 # older package, and devel, the newer one, signed with the rolling key. A
 # box on alpha asks for devel: the source names devel and the rolling
 # keyring, and apt installs the newer package; back to alpha, the source
