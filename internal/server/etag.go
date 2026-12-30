@@ -125,10 +125,11 @@ type roomProgram struct {
 	etag       string
 	pending    bool
 	consistent bool
-	// next is when prog's temperature next changes, "YYYY-MM-DD HH:MM"
-	// of the Cube's clock, and cubeNow that clock as the answer is made,
-	// "YYYY-MM-DD HH:MM:SS"; a room's answer alone sets them
-	// (writeRoomProgram), "" where unknown.
+	// next is when a temporary temperature ends next (roomorder.NextSwitch):
+	// the day's next change of prog's temperature, else the midnight that
+	// ends the day, "YYYY-MM-DD HH:MM" of the Cube's clock, and cubeNow that
+	// clock as the answer is made, "YYYY-MM-DD HH:MM:SS"; a room's answer
+	// alone sets them (writeRoomProgram), "" where unknown.
 	next, cubeNow string
 	// differing are the days on which the thermostats the Cube holds a
 	// valid state for have different programmes, a written one counted as
