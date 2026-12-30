@@ -38,6 +38,12 @@ A value is marked in words where it is **out of date**, **not reported**,
 
 The Cubes stand in the order of their cards on Home.
 **Cube** and **Only differences** narrow what is shown.
+Where the page loads one Cube at a time
+([One Cube at a time](web-rooms.md)),
+**Cube** has no **All Cubes**:
+it shows the Cube seen last and chooses another,
+which is then that one.
+A badge's menu open for one Cube closes as another is shown.
 The **Week programmes** card leads to that page.
 
 ## Choosing and sending

@@ -22,10 +22,11 @@ import { barred, type Choice, choices, gone, isSending } from "../shared/runsele
 import { BudgetStrip } from "./budget";
 import { type Card, Entry, HeadBadge } from "./badges";
 import { cubesShown, FilterBar } from "./filterbar";
+import { oneCube } from "../shared/runs";
 import { overviewOf, Reader, SETTINGS_VIEW, VIEW } from "./overview";
 import { chosen, type Dev, differs, dropped, holds, idOf, inUse, listed, next, now, nowValues, roomsRead, sending, type Setting, SETTINGS, type SettingsRoom } from "./values";
 import { Tray } from "./tray";
-import { addressOf, folds, narrow, openCard, settingsFilter, useCubeAddress, valueFilters } from "./view";
+import { addressOf, folds, narrow, openCard, settingsFilter, useCubeAddress, shownCube, valueFilters } from "./view";
 
 /** A Cube as the page shows it. */
 interface CubeRead {
@@ -174,6 +175,8 @@ function Page() {
   const loaded = cubes.some((c) => c.loaded);
   const hides = (c: Choice) => !shown.includes(c.serial);
   const heading = () => document.querySelector<HTMLElement>("#roomsettings h2");
+  // under "one" another Cube's cards are drawn anew: no menu opened for one Cube acts on the next
+  const of = oneCube.value ? shownCube() : "";
 
   return (
     <>
@@ -201,7 +204,7 @@ function Page() {
         <span>{t("programmes.title")}</span>
         <Icon symbol="icon-chevron" cls="ni" />
       </a>
-      {visible.map((c) => <SettingCard key={c.setting.id} card={c} cubes={cubes} all={devices} shown={shown} cube={f.cube} />)}
+      {visible.map((c) => <SettingCard key={of + "|" + c.setting.id} card={c} cubes={cubes} all={devices} shown={shown} cube={f.cube} />)}
       {loaded && !visible.length && <p class="muted">{t(f.differing && devices.length ? "programmes.noDifference" : "programmes.empty")}</p>}
       <Tray narrow={narrow.value} hides={hides} back={() => heading()?.focus()} />
     </>

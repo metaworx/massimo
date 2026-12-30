@@ -17,7 +17,7 @@ import { Foldable } from "../shared/fold";
 import { useLook } from "../shared/look";
 import { page } from "../shared/pages";
 import { useLock } from "../shared/runlock";
-import { lockOf } from "../shared/runs";
+import { lockOf, oneCube } from "../shared/runs";
 import type { Choice } from "../shared/runselection";
 import { Modal } from "../shared/dialog";
 import { BudgetStrip } from "./budget";
@@ -28,7 +28,7 @@ import { overviewOf, Reader, VIEW } from "./overview";
 import { CopyWeek, Days, SetAll } from "./sheets";
 import { Room, type Shared } from "./Room";
 import { Tray } from "./tray";
-import { filter, narrow, type Sheet, sheet, shownDay, useCubeAddress, whole } from "./view";
+import { filter, narrow, type Sheet, sheet, shownCube, shownDay, useCubeAddress, whole } from "./view";
 import { type DayKey, days, differing, keyOfWeek, lettersOf, type Row, rowsOf } from "./weeks";
 
 /** How many rooms with the same week are named before the rest is counted. */
@@ -136,6 +136,12 @@ function Page() {
   useGrid(grid, loaded);
 
   useCubeAddress(VIEW, filter);
+  // under "one" a week for all the rooms shown is chosen for the Cube it was opened on: another Cube closes it
+  const of = oneCube.value ? shownCube() : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as the Cube shown changes
+  useEffect(() => {
+    if (sheet.peek()?.kind === "all") sheet.value = null;
+  }, [of]);
   // the page left, its dialog is gone
   useEffect(() => () => {
     sheet.value = null;

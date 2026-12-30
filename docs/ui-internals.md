@@ -603,7 +603,7 @@ Under `one` (`state.cubesLoaded`, above) it follows one Cube alone,
 `GET /api/v1/cubes/{sn}/events` with that route's ticket (`state.eventsCube`),
 opened anew where another Cube is chosen;
 `pageCubes` is then the Cube seen last while its card is open or the log,
-Cube settings or Week programmes is shown, else none,
+Cube settings, Week programmes or Settings is shown, else none,
 `cubeFresh` holds only for the Cube followed,
 and what was held of a Cube not followed is marked old (`state.data[sn].old`)
 and drawn by no card until read anew.
@@ -734,6 +734,8 @@ refusing what `shared/configrules.ts` or a minimum above the maximum rules out
 `badges.tsx` draws the value badges and the entries,
 `menubox.tsx` their menus, drawn while open.
 `view.ts` alone reads and chooses the Cube of a page that follows one.
+There another Cube shown draws the cards anew, so that no menu acts on it,
+and closes Week programmes' Set for all.
 
 The page reads each Cube's run when it knows the Cube,
 again at its events `config_run` and `config_run_room`, of any Cube,

@@ -16,7 +16,7 @@ from helpers import (StubLog, isolate_log, log_event, pick_page_cube, look_at_cu
                      NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER,
                      choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames,
                      has_focus, held_poll, sign_off, press_house, safe_route, shown_order, scroll_settled,
-                     sent_requests, show_view, stub_me, wait_held, wait_rooms, wait_until, run_of, stream_event)
+                     sent_requests, show_view, stub_me, wait_held, wait_rooms, wait_until, run_of, stream_event, house_choices, stub_config_plan)
 
 
 def fold(page, serial):
@@ -1686,3 +1686,108 @@ def test_one_cube_another_cubes_run_names_its_rooms(page, one):
     page.locator(f"#programmes .house-run[data-cube='{SECOND}'] .house-show, #programmes .house-show").first.click()
     name = page.locator("dialog.house-dialog[open] .house-room-name")
     assert wait_until(page, "document.querySelector('dialog.house-dialog[open] .house-room-name')?.textContent === %s" % json.dumps(room["name"]), 10), name.all_text_contents()
+
+
+SETTINGS_PAGE = "#roomsettings"
+
+
+def settings_blocks(page):
+    """The Cubes whose rooms the open card of the page Settings shows."""
+    return page.locator(SETTINGS_PAGE + " .sd-cube-block").evaluate_all("(els) => els.map((e) => e.dataset.cube)")
+
+
+def settings_shows(page, serial):
+    """The page Settings follows serial and its open card shows that Cube alone."""
+    followed(page, serial)
+    assert wait_until(page, f"[...document.querySelectorAll('#roomsettings .sd-cube-block')].map((e) => e.dataset.cube).join() === '{serial}'", 10), settings_blocks(page)
+
+
+def comfort_temp(page):
+    """The page's card of the comfort temperature, opened; the value of the
+    first Cube's first thermostat and the key of its head's badge."""
+    overview = api_call("GET", f"api/v1/cubes/{FIRST}/config")
+    value = next(d for r in overview["rooms"] for d in r["devices"] if d["rf_address"] != "0a0999")["config"]["comfort_temp"]
+    fold = page.locator(SETTINGS_PAGE + " [data-card='comfort_temp'] .section-fold")
+    fold.wait_for()
+    if fold.get_attribute("aria-expanded") != "true":
+        fold.click()
+    return f"h|comfort_temp|{json.dumps(int(value) if value == int(value) else value)}"
+
+
+def test_one_cube_settings_page_reads_and_follows_the_cube_it_shows(page, one):
+    """With one Cube read at a time and every card closed, the page Settings
+    reads and follows the Cube it shows: the one seen last, the one its
+    address names, on a page opened by it too, and the one its choice has."""
+    values_of_second(page)
+    asked = asked_of(page)
+    page.evaluate("MassimoParts.pages.showView('roomsettings')")
+    followed(page, FIRST)
+    comfort_temp(page)
+    settings_shows(page, FIRST)
+    del asked[:]
+    page.evaluate(f"location.hash = '#roomsettings?cube={SECOND}'")
+    settings_shows(page, SECOND)
+    assert room_reads(asked, SECOND) >= 1 and streams(asked) == [SECOND], asked
+    page.locator(SETTINGS_PAGE + " .house-filters select[name=cube]").select_option(FIRST)
+    settings_shows(page, FIRST)
+    page.evaluate(f"history.replaceState(null, '', '#roomsettings?cube={SECOND}')")
+    del asked[:]
+    page.reload()
+    wait_rooms(page, selector=".cube-card", state="attached")
+    followed(page, SECOND)
+    comfort_temp(page)
+    settings_shows(page, SECOND)
+    assert streams(asked)[-1] == SECOND and room_reads(asked, SECOND) >= 1, asked
+
+
+def test_one_cube_a_menu_and_a_choice_stay_with_the_cube_shown(page, one):
+    """A menu of the page Settings, and the week for all rooms of Week
+    programmes, opened for one Cube, are closed by another Cube shown, and
+    what is chosen then is of that Cube alone."""
+    values_of_second(page)
+    stub_config_plan(page, [r for r in one.second if r["devices"]][:1], [])
+    page.evaluate("MassimoParts.pages.showView('roomsettings')")
+    followed(page, FIRST)
+    head = comfort_temp(page)
+    page.locator(f"{SETTINGS_PAGE} [data-key='{head}'] summary").click()
+    page.locator(SETTINGS_PAGE + " .sd-set-all").wait_for()
+    page.evaluate(f"location.hash = '#roomsettings?cube={SECOND}'")
+    settings_shows(page, SECOND)
+    assert page.locator(SETTINGS_PAGE + " .sd-set-all").count() == 0, "the first Cube's menu is gone"
+    room = next(r for r in api_call("GET", f"api/v1/cubes/{FIRST}/config")["rooms"] if r["devices"])
+    key = f"e|comfort_temp|{SECOND}-{room['id']}"
+    page.locator(f"{SETTINGS_PAGE} [data-key='{key}'] summary").click()
+    number = page.locator(f"{SETTINGS_PAGE} [data-key='{key}'] .sd-number")
+    number.locator("input").fill("25")
+    number.locator(".sd-set").click()
+    assert wait_until(page, "!!sessionStorage.getItem('massimo.house.selection')", 5), "chosen"
+    assert {c["serial"] for c in house_choices(page)} == {SECOND}, house_choices(page)
+    page.evaluate("MassimoParts.pages.showView('programmes')")
+    followed(page, SECOND)
+    page.locator("#programmes .week-set-all-open").click()
+    page.locator("dialog.house-dialog[open]").wait_for()
+    page.evaluate(f"location.hash = '#programmes?cube={FIRST}'")
+    followed(page, FIRST)
+    assert page.locator("dialog.house-dialog[open]").count() == 0, "the dialog of the second Cube is gone"
+
+
+def test_one_cube_another_cubes_run_locks_its_settings(page, one):
+    """With one Cube read at a time, a run of the Cube not followed is read
+    on its event, and the page Settings shows it and holds that Cube's
+    settings once it is chosen."""
+    values_of_second(page)
+    run = run_of("running", [r for r in one.second if r["devices"]][:1], "sent")
+    safe_route(page, f"**/api/v1/cubes/{SECOND}/config/run", lambda route: route.fulfill(json=run))
+    page.evaluate("MassimoParts.pages.showView('roomsettings')")
+    followed(page, FIRST)
+    head = comfort_temp(page)
+    stream_event(page, "config_run", {"cube_serial": SECOND, "id": "stubbed", "state": "running"})
+    page.locator(SETTINGS_PAGE + " .house-filters select[name=cube]").select_option(SECOND)
+    settings_shows(page, SECOND)
+    page.locator(f"{SETTINGS_PAGE} .house-job[data-cube='{SECOND}']").wait_for()
+    page.locator(f"{SETTINGS_PAGE} [data-key='{head}'] summary").click()
+    items = page.locator(f"{SETTINGS_PAGE} [data-key='{head}']")
+    value = items.locator(".sd-set-all, .sd-number .sd-set").first
+    value.wait_for()
+    assert value.get_attribute("aria-disabled") == "true", value.inner_text()
+
