@@ -2102,8 +2102,12 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 .card-current > .house > .house-range { border-top: 0; }
 .range-heat { display: inline-flex; align-items: center; gap: 6px; grid-column: 1 / -1; }
 @media (min-width: 900px) { .range-heat { margin-inline-start: auto; } }
-.card-rooms { padding: 14px; margin: 0; }
+.card-rooms { padding: 14px; margin: 0; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); }
 .card-rooms:empty { display: none; }
+/* narrow, less around and between the tiles, so that a window of 610 px keeps its two columns within the card */
+@media (min-width: 481px) and (max-width: 639px) {
+  .card-rooms { padding: 8px; gap: 8px; }
+}
 .card-current > .unlisted { margin: 0 14px 14px; }
 .house-panel.float { width: min(560px, calc(100vw - 16px)); }
 /* under the menus of the cards' heads (.menu-items, 5), which open over a panel that stays */
