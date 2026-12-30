@@ -11,12 +11,14 @@
  * per Cube shown and per Cube with a choice or a run.
  */
 
+import { useLook } from "../shared/look";
 import { CEILING, usedPct, useSharedPlan } from "../shared/runcost";
 import { requestOf, unsent } from "../shared/runselection";
 import { isLive, liveSerials, runOf } from "../shared/runs";
 
 /** BudgetLine is a Cube's budget: used and added, in percent, ceiling the run's limit, waits where a run waits at it. */
 export function BudgetLine({ name, used, added = 0, ceiling, waits }: { name?: string; used: number | undefined; added?: number; ceiling: number; waits?: boolean }) {
+  useLook();
   const now = Math.min(100, used ?? 0);
   const more = Math.max(0, Math.min(100 - now, added));
   const over = waits ? t("house.budget.waits") : added > 0 && (used ?? 0) + added > ceiling ? t("house.budget.over", { n: ceiling }) : "";
@@ -39,6 +41,7 @@ export function BudgetLine({ name, used, added = 0, ceiling, waits }: { name?: s
 
 /** CubeLine is a Cube's line of the strip: what its choices would add, as the server plans them. */
 function CubeLine({ serial }: { serial: string }) {
+  useLook();
   const run = runOf(serial);
   const { plan } = useSharedPlan(serial, requestOf(serial));
   const waits = isLive(run) && run?.state === "waiting" && run.why === "budget";
@@ -56,6 +59,7 @@ function CubeLine({ serial }: { serial: string }) {
  * at the top; the others' lines scroll away above them.
  */
 export function BudgetStrip({ shown, narrow }: { shown: string[]; narrow?: boolean }) {
+  useLook();
   const busy = [...unsent().map((c) => c.serial), ...liveSerials()];
   const serials = [...new Set([...shown, ...busy])];
   if (!serials.length) return null;

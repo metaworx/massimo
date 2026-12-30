@@ -10,6 +10,7 @@
  * page shows the header's.
  */
 
+import { useLook } from "../shared/look";
 import { oneCube } from "../shared/runs";
 import { shownCube } from "./view";
 
@@ -28,6 +29,7 @@ export function cubesShown(filter: Filter): string[] {
 
 /** FilterBar is a page's head, set told of each change. */
 export function FilterBar({ filter, set }: { filter: Filter; set: (next: Filter) => void }) {
+  useLook();
   return (
     <div class="house-filters">
       {!oneCube.value && state.cubes.filter((c) => c.serial).length > 1 && (

@@ -39,6 +39,7 @@ const today = (): DayKey => days()[(new Date().getDay() + 6) % 7];
 
 /** Legend says what each letter is. */
 function Legend({ letters }: { letters: ReturnType<typeof lettersOf> }) {
+  useLook();
   const [open, setOpen] = useState(false);
   if (!letters.size) return null;
   return (
@@ -68,6 +69,7 @@ function sameAs(all: Row[], row: Row): string {
 
 /** DayChoice is a narrow window's One day or Whole week, and the day. */
 function DayChoice({ day }: { day: DayKey }) {
+  useLook();
   return (
     <div class="week-view">
       <div class="week-toggle" role="group" aria-label={t("programmes.viewChoice")}>
@@ -99,6 +101,7 @@ function titleOf(s: Sheet | null): string {
 
 /** SetAllButton opens Set for all over the rows shown; with every one of their Cubes being sent to it says why not. */
 function SetAllButton({ rows }: { rows: Row[] }) {
+  useLook();
   const free = rows.filter((r) => !lockOf(r.serial));
   const lock = useLock(free.length ? "" : rows[0]?.serial || "");
   if (!rows.length) return null;
@@ -115,6 +118,7 @@ function SetAllButton({ rows }: { rows: Row[] }) {
 
 /** Page is the page while it is shown. */
 function Page() {
+  useLook();
   const f = filter.value;
   const shown = cubesShown(f);
   const cubes = shown.map((serial) => {
