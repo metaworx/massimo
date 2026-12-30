@@ -10,8 +10,10 @@
  * page shows (view.ts).
  */
 
+import { useLook } from "../shared/look";
+import { orderedCubes } from "../shared/order";
 import { oneCube } from "../shared/runs";
-import { chooseOneCube, oneModeCube } from "./view";
+import { chooseCube, shownCube } from "./view";
 
 /** What a page shows: one Cube by its serial number, "" for all, and whether only the differences. */
 export interface Filter {
@@ -21,23 +23,24 @@ export interface Filter {
 
 /** cubesShown are the serial numbers of the Cubes a page shows. */
 export function cubesShown(filter: Filter): string[] {
-  if (oneCube.value) return oneModeCube() ? [oneModeCube()] : [];
-  const all = state.cubes.map((c) => c.serial).filter(Boolean);
+  if (oneCube.value) return shownCube() ? [shownCube()] : [];
+  const all = orderedCubes().map((c) => c.serial).filter(Boolean);
   return filter.cube && all.includes(filter.cube) ? [filter.cube] : all;
 }
 
 /** FilterBar is a page's head, set told of each change. */
 export function FilterBar({ filter, set }: { filter: Filter; set: (next: Filter) => void }) {
+  useLook();
   const one = oneCube.value;
-  const cubes = state.cubes.filter((c) => c.serial);
+  const cubes = orderedCubes().filter((c) => c.serial);
   return (
     <div class="house-filters">
       {cubes.length > 1 && (
         <label class="house-filter">
           <span>{t("house.cubeFilter")}</span>
-          <select name="cube" value={one ? oneModeCube() : filter.cube} onChange={(ev) => {
+          <select name="cube" value={one ? shownCube() : filter.cube} onChange={(ev) => {
             const cube = ev.currentTarget.value;
-            if (one) chooseOneCube(cube);
+            if (one) chooseCube(cube);
             else set({ ...filter, cube });
           }}>
             {!one && <option value="">{t("house.allCubes")}</option>}

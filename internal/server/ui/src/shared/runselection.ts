@@ -13,7 +13,7 @@
  */
 
 import { effect, signal } from "@preact/signals";
-import { me } from "./me";
+import { can, me } from "./me";
 import type { ConfigRun, RunState } from "../api";
 import type { RunChange, RunRequest } from "./runcost";
 import { isLive, runOf } from "./runs";
@@ -141,7 +141,7 @@ export function unsent(): Choice[] {
 export const RADIATOR_ONLY = new Set(["window_open_minutes", "decalc_day", "decalc_hour", "max_valve_pct", "valve_offset_pct"]);
 
 /** takes says whether a thermostat of the type holds the setting. */
-function takes(type: string, field: string): boolean {
+export function takes(type: string, field: string): boolean {
   if (field === "display_actual") return type === "wall_thermostat";
   return type !== "wall_thermostat" || !RADIATOR_ONLY.has(field);
 }
@@ -187,11 +187,14 @@ function changesOf(serial: string, room: number, list: Choice[]): RunChange[] {
   ];
 }
 
-/** requestOf is the plan's request of the Cube's choices not being sent, those of a device that left its room left out; null where there are none. */
+/** barred says whether the user may no longer send the choice: a key lock needs lock. */
+export const barred = (c: Choice) => c.field === "locked" && !can("lock");
+
+/** requestOf is the plan's request of the Cube's choices not being sent, those of a device that left its room and those barred left out; null where there are none. */
 export function requestOf(serial: string): RunRequest | null {
   const rooms = new Map<number, Choice[]>();
   for (const c of unsent()) {
-    if (c.serial === serial && !left(c)) rooms.set(c.room, [...(rooms.get(c.room) || []), c]);
+    if (c.serial === serial && !left(c) && !barred(c)) rooms.set(c.room, [...(rooms.get(c.room) || []), c]);
   }
   const changes = [...rooms].flatMap(([room, list]) => changesOf(serial, room, list));
   return changes.length ? { changes } : null;

@@ -4,7 +4,7 @@
 
 Open-source successor software for eQ-3 MAX! heating systems (MAX!
 Cube LAN gateway, radiator and wall thermostats, window contacts;
-eco switches are shown and kept, not operated) after the vendor's end of life.
+eco buttons are shown and kept, not operated) after the vendor's end of life.
 
 One program, `massimo serve`, on a small box on the Cubes' network
 (a Raspberry Pi 1 is enough) gives them a web UI for phone and desktop,
