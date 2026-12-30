@@ -20,6 +20,11 @@ A week is marked in words where it is **out of date**, **not reported**,
 **on its way** or **not confirmed**.
 
 **Cube** and **Only differences** narrow what is shown.
+Where the page loads one Cube at a time
+([One Cube at a time](web-rooms.md)),
+**Cube** has no **All Cubes**:
+it shows the Cube seen last and chooses another,
+which is then that one.
 In a narrow window each room is a card,
 which shows **One day** or the **Whole week**.
 

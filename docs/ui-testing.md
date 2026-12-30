@@ -705,7 +705,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 **helpers.py, the reported devices of the batteries**
 
 - `ROOMS_ANY`:
-  the page's read of the chosen Cube's rooms.
+  the page's read of a Cube's rooms.
   ("The helpers the test files shared")
 - `Device`:
   a reported thermostat of the rooms, its level and flag told by the test.
@@ -1445,7 +1445,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `TwoCubes.name`:
   the first Cube's name.
 - `TwoCubes.choose_second`:
-  the second Cube chosen in the header, its card opened,
+  the second Cube looked at, its card opened,
   and with `fold` the first's closed.
 - `TwoCubes.fold_first`:
   the first Cube's card closed.

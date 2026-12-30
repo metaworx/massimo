@@ -793,7 +793,7 @@ event it read, so what happened meanwhile still arrives;
 where the server no longer holds it, the page reloads the rooms (docs/api-v1.md,
 "GET /api/v1/events").
 It is one stream of every Cube, and the page holds every Cube's rooms,
-so that a Cube chosen in the header is drawn at once
+so that a Cube looked at is drawn at once
 from what the page holds where that is current
 ([The stream](../ui-internals.md#the-stream)).
 A room's tile whose configuration has the focus is not drawn again under a click
@@ -803,7 +803,7 @@ it is drawn once the focus has left the configuration.
 ## Settings not saved yet
 
 Settings typed and not saved (Cube settings, a room's virtual thermostat)
-stay while the page is loaded, across its pages and the Cube chosen;
+stay while the page is loaded, across its pages and the Cube seen;
 moving to another page or choosing another Cube asks nothing,
 since the disks of the problem lists say where they are.
 Closing the tab, reloading it or going to another site while such settings have changes,

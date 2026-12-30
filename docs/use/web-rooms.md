@@ -85,7 +85,7 @@ A card's **⋯** holds **Move up** and **Move down**
 (the first card has no Move up, the last no Move down),
 and My settings lists the cards with the same two buttons
 (see [My settings](web-account.md#my-settings)).
-The row, the menu, the cards and the header's Cube choice all go by it.
+The row, the menu, the cards and every choice of a Cube go by it.
 Cubes it does not name, such as one just added, come last,
 as the server lists them;
 a Cube that is gone keeps its place for when it is back.
@@ -172,8 +172,9 @@ and the `massimo cube network` line with its serial that gives it a fixed addres
 which copies.
 For a role with `cubes` its button opens System settings → Cubes.
 
-Choosing a Cube in the header opens its card, scrolls to it,
-and makes it the Cube the log, the header's figures and ☰'s pages are about;
+A look at a Cube, its card opened or worked in,
+makes it the one seen last
+([The Cube seen last](web-basics.md#the-cube-seen-last));
 it empties nothing on any card.
 
 **One Cube at a time.**
@@ -186,7 +187,8 @@ Under `one` the page shows every card all the same, one open at a time:
 opening one closes the other,
 a single card starts open and stays so as a Cube is added,
 and only the open card's rooms are read and only its Cube is followed;
-the log, Cube settings and Week programmes read the chosen Cube's rooms as well.
+the log, Cube settings and Week programmes
+read the rooms of the Cube seen last as well.
 A closed card shows the name, the signs, **⋯** and, for a Cube not connected,
 that it is and when it was last read, as `GET /api/v1/cubes` says, at each poll;
 no room lines, no flame and no mode.
@@ -200,12 +202,12 @@ the choices for several cards (`massimo.cards`) stay as they are.
 With every card closed the stream of the Cube seen last stays,
 for the server's events and the notifications.
 A change of the setting is taken while the page is open, with no reload:
-to `one`, the chosen Cube's card stays open, else the first open one's.
-On a page other than Cubes the chosen Cube stays the chosen one,
+to `one`, the card of the Cube seen last stays open, else the first open one's.
+On a page other than Cubes the Cube seen last stays it,
 since what is shown is its own, and another Cube's open card closes.
 
 **A write goes to the Cube of the card it was made on**,
-whichever Cube the header has chosen by then:
+whichever Cube was looked at since:
 a value stepped, a form opened before the choice,
 a panel's Send to its last room,
 and a Copy to the Cube it was chosen on.
@@ -617,7 +619,7 @@ Every room has a tile:
   or that the log cannot be loaded, with **Try again**.
   **More …** opens the log's view of the room or the device,
   the focus on its title;
-  where the header has another Cube chosen meanwhile, the tile's is chosen again.
+  where another Cube was seen meanwhile, the tile's is chosen again.
   The focus is on **More …** as the box opens,
   the arrow keys move between the box's buttons,
   and Escape closes the box alone.
@@ -943,7 +945,7 @@ as after a holiday or a programme changed elsewhere
 or in a tab that slept,
 the panel follows, nothing is sent and the result line says so.
 Where the rooms cannot be read, nothing is sent either.
-Another Cube chosen in the header meanwhile drops nothing:
+Another Cube looked at meanwhile drops nothing:
 the rooms of the card's Cube are written to, as **Send** was pressed.
 A press is dropped where the form is closed,
 or the mode, the duration, the end, the rooms ticked

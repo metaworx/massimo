@@ -732,7 +732,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   a fold per Cube, the cube, its name and serial, its sign,
   and how many backups the server keeps of it in its head, a single Cube's open;
   the card's head counts them all.
-  In each, and on Cube settings for the chosen Cube,
+  In each, and on Cube settings for the Cube shown,
   **Download backup** saves the Cube as it is now, as YAML or JSON (**Format**).
   The server keeps the Cube's backups in its store,
   listed newest first with why each was taken (after a change, by hand,
