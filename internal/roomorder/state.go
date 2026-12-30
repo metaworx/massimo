@@ -57,29 +57,27 @@ func FollowsAround(w *cube.WeekProgram, t time.Time, setpoint float64, grace tim
 }
 
 // NextSwitch is the first time after t, a time of the Cube's clock, at
-// which w's temperature changes: a switch point, or midnight where the
-// next day starts at another temperature. False where it does not change
-// within a week, as where every day holds one temperature, or where w's
-// temperature at t is unknown.
+// which a temporary temperature ends: a switch point of t's day at which
+// w's temperature changes, else the midnight that ends the day, whether
+// the temperature changes there or not (docs/cube-protocol.md, "How
+// devices report"). False where w's temperature at t is unknown.
 func NextSwitch(w *cube.WeekProgram, t time.Time) (time.Time, bool) {
 	now, ok := ProgramTemp(w, t)
 	if !ok {
 		return time.Time{}, false
 	}
-	midnight := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
-	for d := range 8 {
-		day := midnight.AddDate(0, 0, d)
-		for _, p := range ProgramDay(w, day) {
-			at := day.Add(time.Duration(p.Until) * time.Minute)
-			if !at.After(t) {
-				continue
-			}
-			if temp, ok := ProgramTemp(w, at); ok && temp != now {
-				return at, true
-			}
+	day := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+	midnight := day.AddDate(0, 0, 1)
+	for _, p := range ProgramDay(w, day) {
+		at := day.Add(time.Duration(p.Until) * time.Minute)
+		if !at.After(t) || !at.Before(midnight) {
+			continue
+		}
+		if temp, ok := ProgramTemp(w, at); ok && temp != now {
+			return at, true
 		}
 	}
-	return time.Time{}, false
+	return midnight, true
 }
 
 // Following says how a thermostat whose entry is st stands to its week

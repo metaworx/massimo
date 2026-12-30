@@ -4938,8 +4938,13 @@ and `result` how it went: `ok` for a 2xx, `refused` for a `401`, `403` or `429`,
 `failed` otherwise.
 `detail` keeps the method, the path, the status, the milliseconds,
 the body's size and, when it is JSON of at most 4 KB, the body with `password`,
-`current_password`, `token`, `code` and `recovery` replaced by `…`
-(and the `pending` of the second step),
+`current_password`, `token`, `code`, `recovery` and every other field that
+holds a secret replaced by `…`, wherever it sits in the body
+(and on a route of their own the `pending` and `request` of the second step,
+the `key` of `maintenance/enter`,
+and a push subscription's `endpoint`, `auth` and `p256dh`);
+a name is matched in any letter case the server itself reads it in,
+`Password` as `password`,
 and the error of a failed answer.
 A request refused for a known user (a capability it lacks,
 a disabled user or role) is a row with who was refused, without its body.
@@ -6580,7 +6585,7 @@ Body:
 | mode       | fields                                   | effect                                        |
 |------------|------------------------------------------|-----------------------------------------------|
 | `manual`   | `temp` (4.5 … 30.5, steps of 0.5)        | hold `temp`                                   |
-| `auto`     | optional `temp`                          | follow the week program (`temp` until the next switch point) |
+| `auto`     | optional `temp`                          | follow the week program (`temp` until the next switch point, at the latest midnight) |
 | `vacation` | `temp`, `until` (`"YYYY-MM-DD HH:MM"`, half hours) | hold `temp` until `until`, then auto |
 | `boost`    | none (`temp` is ignored by the devices)  | open the valves by the thermostats' boost settings (`boost_minutes`, `boost_valve_pct`) for their boost time, then back to the mode they had |
 
@@ -7489,12 +7494,17 @@ It is taken from the Cube's greeting, which gives the time to the minute,
 so it runs up to a minute behind the Cube's own,
 and is omitted where the Cube's time is unknown.
 `next_switch` is
-when the room's temperature next changes, `"2026-12-24 17:00"`,
-looking a week ahead;
-a switch point between two equal temperatures is no change,
-and midnight is one where the next day starts at another temperature.
-It is omitted where the Cube's time is unknown
-or the programme never changes.
+the room's next switch point, `"2026-12-24 17:00"`:
+the next time the temperature changes that day,
+else the midnight that ends the day, `"2026-12-25 00:00"`.
+A switch point within a day between two equal temperatures is no change.
+Midnight always counts, whether the temperature changes there or not,
+since a temperature sent in `auto` ends there
+([cube-protocol.md](cube-protocol.md),
+"How devices report");
+a programme that holds one temperature all week therefore names the next midnight.
+It is omitted where the Cube's time,
+or the programme's temperature at that time, is unknown.
 Neither is part of the tag.
 
 **The programme's tag.**

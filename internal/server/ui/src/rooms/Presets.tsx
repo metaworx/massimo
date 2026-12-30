@@ -68,16 +68,17 @@ export function come(time: string, s: Switch): boolean {
 }
 
 /**
- * useNextSwitches is, of each of the rooms by its roomKey, when its week
- * programme next changes its temperature (GET …/rooms/{id}/program, of the
- * room's own Cube, the tile's, whichever is chosen), while open: read as it
- * opens, or as the rooms change, then every minute, and sooner where what is
- * said of one changes before: as its switch point or one of ends, the
- * holidays' ends ("" passed over), comes, and a second after its switch
- * point. A room has none before the first answers; next and now "" where the
- * server does not know them and where its read fails. Where the rooms asked
- * for are others, all read before, those answers stand until the new ones.
- * The second value reads them now and gives what they say.
+ * useNextSwitches is, of each of the rooms by its roomKey, the next switch
+ * point of its week programme, midnight counted as one (GET
+ * …/rooms/{id}/program, of the room's own Cube, the tile's, whichever is
+ * chosen), while open: read as it opens, or as the rooms change, then every
+ * minute, and sooner where what is said of one changes before: as its switch
+ * point or one of ends, the holidays' ends ("" passed over), comes, and a
+ * second after its switch point. A room has none before the first answers;
+ * next and now "" where the server does not know them and where its read
+ * fails. Where the rooms asked for are others, all read before, those answers
+ * stand until the new ones. The second value reads them now and gives what
+ * they say.
  */
 export function useNextSwitches(rooms: RoomOf[], open: boolean, ends: string[] = []): [Record<string, Switch>, () => Promise<Record<string, Switch>>] {
   const until = ends.filter(Boolean).join("|"); // the ends, for the timer below
@@ -158,8 +159,8 @@ function untilText(until: string, s: Switch): string {
  * of the next 24 hours (soon), the words by the first; without a time where
  * no room's is known, and where one that is known has come (named) or a
  * room's read failed, as the others' times alone would not say when that
- * room's ends. A programme that never changes has no switch point, and its
- * room is passed over.
+ * room's ends. Midnight counts as a switch point, so a programme that never
+ * changes names one too; a room whose read names none is passed over.
  */
 export function untilSwitches(seen: Switch[]): string {
   const known = seen.filter((s) => s.next).sort((a, b) => a.next.localeCompare(b.next));
