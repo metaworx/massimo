@@ -1460,6 +1460,25 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the second Cube added for the test, both Cubes' rooms answered by it (`TwoCubes`),
   and removed again.
 
+**helpers.py, the pages of all rooms (house/)**
+
+- `house_choices`:
+  the choices the tab's selection holds.
+- `with_wall`:
+  a room answered with wall thermostats beside its radiator thermostat.
+- `stub_config_plan`:
+  the plan of a choice answered by the test,
+  for a thermostat or a Cube the server cannot plan.
+- `planning`:
+  the answer of the next plan the page asks.
+- `said_n`:
+  a plural text of the page's language.
+
+**conftest.py, two Cubes with the same room numbers**
+
+- `two_cubes`:
+  a second Cube for the pages of all rooms.
+
 ### The entries
 
 The page takes its data anew at every read: its poll (every 10 s by default,

@@ -5741,3 +5741,75 @@ def connect_second(page):
 def cube_card(page, cube=TWO_FIRST):
     """The card of a Cube."""
     return page.locator(f".cube-card[data-cube='{cube}']")
+
+
+# --- the pages of all rooms (house/) ----------------------------------------
+
+
+def house_choices(page):
+    """The choices the tab's selection of the pages of all rooms holds."""
+    return page.evaluate("JSON.parse(sessionStorage.getItem('massimo.house.selection') || '{}').choices || []")
+
+
+def with_wall(page, room, week=None, serial="KEQ0000100", walls=("0a0999",), virtual=False, change=None):
+    """The reads of the rooms and their values answered with wall
+    thermostats beside the room's radiator thermostat, their week the given
+    one (another Monday by default); the room's virtual wall thermostat
+    left in with virtual, and change(thermostats by radio address) run on the
+    room's values. Of the dict returned, "now" set takes the wall
+    thermostats away, and "to" moves them to that room."""
+    from conftest import api_call  # conftest imports this file
+
+    at = {}
+
+    def placed(body, make):
+        if at.get("now"):
+            return
+        r = next(x for x in body if x["id"] == at.get("to", room["id"]))
+        src = next(x for x in body if x["id"] == room["id"])
+        r["devices"] += [make(next(d for d in src["devices"] if not d.get("virtual")), rf) for rf in walls]
+
+    def values(route):
+        body = api_call("GET", f"api/v1/cubes/{serial}/config")
+
+        def make(radiator, rf):
+            wall = copy.deepcopy(radiator)
+            wall.update(rf_address=rf, name="Wall " + rf[-1], type="wall_thermostat", pending=[], unconfirmed=[])
+            wall["program"] = week or dict(wall["program"], monday=[{"temp": 9.5, "until": "24:00"}])
+            return wall
+
+        placed(body["rooms"], make)
+        if change:
+            change({d["rf_address"]: d for r in body["rooms"] if r["id"] == room["id"] for d in r["devices"]})
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    def rooms(route):
+        body = api_call("GET", route.request.url.split("/", 3)[3])
+        if not virtual:
+            for r in body:
+                r["devices"] = [d for d in r["devices"] if not d.get("virtual")]
+        placed(body, lambda radiator, rf: dict(copy.deepcopy(radiator), rf_address=rf, name="Wall " + rf[-1], type="wall_thermostat"))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    safe_route(page, f"**/api/v1/cubes/{serial}/config", values)
+    safe_route(page, f"**/api/v1/cubes/{serial}/rooms?devices=all", rooms)
+    page.evaluate("async () => { await loadRooms(); }")
+    return at
+
+
+def stub_config_plan(page, rooms, asked):
+    """The plan of a choice answered with one of the rooms' (plan_of), what was asked added to asked: for thermostats and Cubes the server cannot plan."""
+    def plan(route):
+        asked.append(route.request.post_data_json)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(plan_of(*rooms)))
+    safe_route(page, "**/api/v1/cubes/*/config/plan", plan)
+
+
+def planning(page):
+    """The answer of the next plan the page asks."""
+    return page.expect_response(lambda r: r.url.endswith("/config/plan"))
+
+
+def said_n(page, key, n, **params):
+    """The text of the plural key for n in the page's language."""
+    return page.evaluate("([k, n, p]) => tn(k, n, p)", [key, n, params])

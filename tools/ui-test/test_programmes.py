@@ -13,8 +13,9 @@ import json
 import pytest
 
 from conftest import CONTROL, TOKEN, api_call
-from helpers import (answered, ax_name, axe_results, budget_of, control, focus_awaited, hold, load_cubes, own_page, plan_of, released,
-                     run_of, run_over, safe_route, settled, sign_in, sign_off, sign_out_asked, stream_event, wait_held, wait_until)
+from helpers import (answered, ax_name, axe_results, budget_of, control, focus_awaited, house_choices, load_cubes, own_page, plan_of, planning,
+                     released, run_of, run_over, safe_route, settled, sign_in, sign_off, sign_out_asked, stream_event, stub_config_plan,
+                     wait_held, wait_until, with_wall)
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000101"
@@ -87,50 +88,6 @@ def other_temp(points):
     return 14.5 if points[0]["temp"] != 14.5 else 15.5
 
 
-def with_wall(page, room, week=None, serial=SERIAL, walls=(WALL,), virtual=False, change=None):
-    """The reads of the rooms and their values answered with wall
-    thermostats beside the room's radiator thermostat, their week the given
-    one (another Monday by default); the room's virtual wall thermostat
-    left in with virtual, and change(thermostats by radio address) run on the
-    room's values. Of the dict returned, "now" set takes the wall
-    thermostats away, and "to" moves them to that room."""
-    at = {}
-
-    def placed(body, make):
-        if at.get("now"):
-            return
-        r = next(x for x in body if x["id"] == at.get("to", room["id"]))
-        src = next(x for x in body if x["id"] == room["id"])
-        r["devices"] += [make(next(d for d in src["devices"] if not d.get("virtual")), rf) for rf in walls]
-
-    def values(route):
-        body = api_call("GET", f"api/v1/cubes/{serial}/config")
-
-        def make(radiator, rf):
-            wall = copy.deepcopy(radiator)
-            wall.update(rf_address=rf, name="Wall " + rf[-1], type="wall_thermostat", pending=[], unconfirmed=[])
-            wall["program"] = week or dict(wall["program"], monday=[{"temp": 9.5, "until": "24:00"}])
-            return wall
-
-        placed(body["rooms"], make)
-        if change:
-            change({d["rf_address"]: d for r in body["rooms"] if r["id"] == room["id"] for d in r["devices"]})
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-
-    def rooms(route):
-        body = api_call("GET", route.request.url.split("/", 3)[3])
-        if not virtual:
-            for r in body:
-                r["devices"] = [d for d in r["devices"] if not d.get("virtual")]
-        placed(body, lambda radiator, rf: dict(copy.deepcopy(radiator), rf_address=rf, name="Wall " + rf[-1], type="wall_thermostat"))
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-
-    safe_route(page, f"**/api/v1/cubes/{serial}/config", values)
-    safe_route(page, f"**/api/v1/cubes/{serial}/rooms?devices=all", rooms)
-    page.evaluate("async () => { await loadRooms(); }")
-    return at
-
-
 def values(page, change, serial=SERIAL):
     """The read of the Cube's values answered with the server's, changed by change(rooms by id)."""
     def answer(route):
@@ -146,18 +103,6 @@ def reread(page, serial=SERIAL):
     with page.expect_response(lambda r: r.url.endswith(f"/cubes/{serial}/config")):
         stream_event(page, "config", {"cube_serial": serial})
     answered(page)
-
-
-def stub_plan(page, rooms, asked):
-    def plan(route):
-        asked.append(route.request.post_data_json)
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(plan_of(*rooms)))
-    safe_route(page, "**/api/v1/cubes/*/config/plan", plan)
-
-
-def planning(page):
-    """The answer of the next plan the page asks."""
-    return page.expect_response(lambda r: r.url.endswith("/config/plan"))
 
 
 def test_the_table_shows_the_servers_weeks_and_letters(page, case, watch):
@@ -235,7 +180,7 @@ def test_a_thermostat_that_differs_has_its_own_row(page, case):
     one = shown_rooms()[0]
     rf = one["devices"][0]["rf_address"]
     asked = []
-    stub_plan(page, (one,), asked)
+    stub_config_plan(page, (one,), asked)
     with_wall(page, one)
     opened(page)
     row = page.locator(f"{ROOMS}[data-room='{one['id']}'] .week-device[data-rf='{WALL}']")
@@ -268,7 +213,7 @@ def test_a_week_for_a_room_is_written_once_and_a_gone_device_named(page, case):
     choice taken away."""
     one = shown_rooms()[0]
     asked = []
-    stub_plan(page, (one,), asked)
+    stub_config_plan(page, (one,), asked)
     gone = with_wall(page, one, week=one["value"]["program"], virtual=True)
     opened(page)
     with planning(page):
@@ -510,40 +455,10 @@ def test_the_address_names_the_cube(page, case):
     assert page.evaluate("location.hash") == "#programmes?cube=" + SERIAL, "read and written"
 
 
-@pytest.fixture
-def two_cubes(page, after_pages):
-    """A second Cube with the same room numbers, its rooms, values and run the test's: its Monday is 9.5 all day."""
-    first = api_call("GET", CUBE + "/rooms?devices=all")
-    second = copy.deepcopy(first)
-    values = overview()
-    for r in values["rooms"]:
-        r["name"] = "Second " + r["name"]
-        for d in r["devices"]:
-            d["program"]["monday"] = [{"temp": 9.5, "until": "24:00"}]
-        if r.get("value"):
-            r["value"]["program"]["monday"] = [{"temp": 9.5, "until": "24:00"}]
-    for r in second:
-        r["name"] = "Second " + r["name"]
-
-    def answer(body):
-        return lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-
-    base = f"**/api/v1/cubes/{SECOND}"
-    safe_route(page, base + "/rooms?devices=all", answer(second))
-    safe_route(page, base + "/devices?devices=real", answer([]))
-    safe_route(page, base + "/config/run", answer({"state": "none"}))
-    safe_route(page, base + "/config", answer(values))
-    api_call("POST", "api/v1/cubes", {"serial": SECOND, "address": "127.0.0.1:9", "name": "Second"})
-    after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
-    load_cubes(page)
-    assert wait_until(page, f"roomsOfCube('{SECOND}').length > 0", 20), "the second Cube's rooms"
-    return values
-
-
 def test_two_cubes_with_the_same_rooms_never_mix(page, case, two_cubes):
     one = shown_rooms()[0]
     asked = []
-    stub_plan(page, (one,), asked)
+    stub_config_plan(page, (one,), asked)
     opened(page)
     page.locator(f"{ROOMS}[data-cube='{SECOND}']").first.wait_for()
     assert "9.5" not in told(cell(page, one, "monday")).replace(",", ".")
@@ -579,8 +494,7 @@ def test_a_page_that_follows_one_cube_shows_the_headers(page, case, two_cubes):
 
 def chosen(page):
     """The changes the tab's selection holds, as (room, radio address, day)."""
-    kept = page.evaluate("JSON.parse(sessionStorage.getItem('massimo.house.selection') || '{}').choices || []")
-    return {(c["room"], c["rf"], c["field"].split(".")[1]) for c in kept}
+    return {(c["room"], c["rf"], c["field"].split(".")[1]) for c in house_choices(page)}
 
 
 def test_copy_to_chooses_the_ticked_days_for_the_ticked_rooms(page, case):
@@ -779,7 +693,7 @@ def test_a_new_week_nobody_edited_takes_a_second_press(page, case):
 
 def test_two_thermostats_of_a_room_are_chosen_and_taken_back_apart(page, case):
     one = shown_rooms()[0]
-    stub_plan(page, (one,), [])
+    stub_config_plan(page, (one,), [])
     with_wall(page, one, walls=(WALL, WALL2))
     opened(page)
     first, second = (page.locator(f"{ROOMS}[data-room='{one['id']}'] .week-device[data-rf='{rf}']") for rf in (WALL, WALL2))
@@ -821,7 +735,7 @@ def test_a_choice_the_device_has_goes_once_a_read_shows_it(page, case):
 
 def test_a_thermostat_moved_to_another_room_is_not_drawn_chosen_there(page, case):
     one, two = shown_rooms()[:2]
-    stub_plan(page, (one,), [])
+    stub_config_plan(page, (one,), [])
     at = with_wall(page, one)
     opened(page)
     page.locator(f"{ROOMS}[data-room='{one['id']}'] .week-device[data-rf='{WALL}'] .week-take").click()
@@ -1003,7 +917,7 @@ def test_on_a_phone_a_result_is_one_line_while_something_is_chosen(page, case):
     run = run_of("done", (one,), "confirmed")
     safe_route(page, f"**/api/v1/cubes/{SERIAL}/config/run",
                lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(run)))
-    stub_plan(page, (one,), [])
+    stub_config_plan(page, (one,), [])
     opened(page)
     stream_event(page, "config_run", {"cube_serial": SERIAL})
     job = page.locator(PAGE + " .house-job")
@@ -1034,7 +948,7 @@ def test_a_phones_short_line_says_that_a_run_did_not_end_well(page, case, state,
     run = run_of(state, (one,), room_state)
     safe_route(page, f"**/api/v1/cubes/{SERIAL}/config/run",
                lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(run)))
-    stub_plan(page, (one,), [])
+    stub_config_plan(page, (one,), [])
     opened(page)
     stream_event(page, "config_run", {"cube_serial": SERIAL})
     job = page.locator(PAGE + " .house-job")
@@ -1055,7 +969,7 @@ def test_dismiss_in_the_dialog_leaves_a_running_cubes_progress_open(page, case, 
     for serial, run in ((SERIAL, ended), (SECOND, going)):
         safe_route(page, f"**/api/v1/cubes/{serial}/config/run",
                    lambda route, run=run: route.fulfill(status=200, content_type="application/json", body=json.dumps(run)))
-    stub_plan(page, (one,), [])
+    stub_config_plan(page, (one,), [])
     opened(page)
     for serial in (SERIAL, SECOND):
         stream_event(page, "config_run", {"cube_serial": serial})
@@ -1117,7 +1031,7 @@ def two_walls(change):
 def test_a_week_given_to_the_room_stays_it_with_one_taken_back(page, case):
     one = shown_rooms()[0]
     rt = radiator(one)
-    stub_plan(page, (one,), [])
+    stub_config_plan(page, (one,), [])
     with_wall(page, one, walls=(WALL, WALL2), change=two_walls)
     opened(page)
     thermostat(page, one, WALL).locator(".week-give").click()
@@ -1132,7 +1046,7 @@ def test_a_week_given_to_the_room_stays_it_with_one_taken_back(page, case):
 
 def test_one_thermostats_own_choice_is_not_the_rooms(page, case):
     one = shown_rooms()[0]
-    stub_plan(page, (one,), [])
+    stub_config_plan(page, (one,), [])
     with_wall(page, one, walls=(WALL, WALL2), change=two_walls)
     opened(page)
     for rf in (WALL, WALL2):
@@ -1151,7 +1065,7 @@ def test_the_rooms_only_radiator_taken_back_gets_the_rooms_new_week(page, case):
     one = shown_rooms()[0]
     rt = radiator(one)
     temp = other_temp(one["value"]["program"]["monday"])
-    stub_plan(page, (one,), [])
+    stub_config_plan(page, (one,), [])
     with_wall(page, one, change=sunday_of_the_radiator(rt))
     opened(page)
     choose_day(page, one, "monday", temp)
@@ -1168,7 +1082,7 @@ def test_without_a_choice_for_the_room_left_its_week_is_the_present_one(page, ca
     one = shown_rooms()[0]
     rt = radiator(one)
     temp = other_temp(one["value"]["program"]["monday"])
-    stub_plan(page, (one,), [])
+    stub_config_plan(page, (one,), [])
     with_wall(page, one, change=sunday_of_the_radiator(rt))
     opened(page)
     choose_day(page, one, "monday", temp)
