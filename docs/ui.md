@@ -1327,15 +1327,12 @@ nothing, on the app's connect page as on the server's (UiCleanup.D107-A).
 The header's row has Massimo's logo at the left,
 the M as tall as the page buttons; at the right, the pile,
 a pill that starts with the server's sign and shows every Cube's problems;
-the Cube choice,
-the cube in the colour of the server's link to it and the chosen Cube's name;
-then the house, **Home**, and **☰**, the menu of every other page,
-the Cube choice as near to them as they are to each other.
+then the house, **Home**, and **☰**, the menu of every other page.
 They all end on one line, the logo's baseline and the buttons' lower edge.
+The header chooses no Cube: each card is its Cube's,
+and a page that shows one Cube chooses it itself (see "The Cube seen last").
 Where the row is short, it folds step by step, as far as it must:
 first the logo becomes its M, the M with the clock in its V;
-then the Cube choice becomes a button with the cube alone,
-whose tooltip names the chosen Cube and which opens the same list;
 then the pile goes to a row of its own under them, at the left.
 The M stays at every width.
 The row is measured as if ↑ were there,
@@ -1356,70 +1353,11 @@ above its title.
 
 The header stays at the top while the page scrolls.
 Scrolled, it keeps its rows as they are, the logo too,
-and the lines under them go until the page is back at its top,
-expert mode's line of the Cube's radio budget apart.
+and the lines under them go until the page is back at its top.
 The compacted header has **↑**, back to the top, first of the page buttons:
 ↑ ⌂ ☰.
 
-- **Cube**:
-  a menu that chooses the Cube when the server has several.
-  Closed it shows the cube in the colour of how the server stands with the Cube,
-  then the chosen Cube's name (its serial where it has none):
-  green while connected,
-  amber while its lost connection is held open or it reboots,
-  red while it holds the server's old connection, another client has it,
-  or it is gone; its tooltip adds the serial, the address and the link in words,
-  and the pile shows the link's sign with its mark where it is not connected (see Signs,
-  under How the page is built).
-  Open, the Cubes are in the order of their cards (see Rooms),
-  each with the cube, its name, its sign after it, always,
-  then an icon for each kind of problem it has (the radio, a battery,
-  a window open too long, a device's link and,
-  for one who may change the settings, the cog,
-  and the disk while the Cube's settings or the settings of one of its rooms'
-  virtual wall thermostats are unsaved or a save of them failed),
-  each in its worst colour, and under it its serial and address,
-  the list as wide as they need; the arrow keys move between them.
-  Closed, it opens at Alt+ArrowDown, Alt+ArrowUp and F4 too,
-  as a browser's list, and at ArrowDown, as every menu,
-  the focus on the chosen Cube,
-  and the page does not scroll (AP ServerLimits, D16-A);
-  open, it keeps a menu's keys:
-  ArrowDown and ArrowUp move between its entries that can be chosen,
-  the Cubes, the Cubes found, the search and, in the app, Select server,
-  Alt+ArrowUp as ArrowUp, and Escape closes it, but F4 and Alt+ArrowUp do not.
-  Wherever a Cube is named with its sign, the cube is before its name,
-  in the text's colour, and the sign after it;
-  a blue cube is the sign of the Cubes found and not served.
-  Open, it stays open when data comes in, the focus where it was,
-  and shows what came: a Cube's new name, a problem, a Cube found.
-  In the app the list ends with **Select server**, which shows the app's
-  servers (docs/app.md).
-  The search's entry, **Search for new Cubes…**,
-  asks the server to look for Cubes on the LAN (about two seconds;
-  the server also looks every 30 minutes by itself),
-  and reads **Searching…** meanwhile.
-  What it found shows in a message at the page's foot ("Toasts"):
-  the number of Cubes found and not set up,
-  with **Show**, for a role that may add Cubes,
-  which opens them in System settings and stays until closed;
-  or that none was found;
-  a failed search as an error, with the server's reason.
-  Where the search went well and only the list cannot be read after it,
-  the message says what was found all the same,
-  then why the list cannot be loaded,
-  with **Show** only where the list as it stood holds one of the Cubes found.
-  Cubes it finds but does not serve are listed in the choice under "Found,
-  not configured",
-  as long as they answer: one that a search or the server's own look no
-  longer hears leaves the list at the page's next poll.
-  For a role that may add Cubes, a found Cube in the choice
-  opens System settings with **Cubes** in view and its found list open,
-  which lists them with **Add** and the lines for the server's settings file;
-  for others the choice's entries cannot be chosen.
-  A Cube the server finds by itself appears without reloading the page,
-  and in the log.
-- **The pile**, before the Cube choice:
+- **The pile**:
   a pill that starts with the server's sign (below),
   then a green check where nothing is wrong on any Cube; where something is,
   an icon per kind (a Cube's link, the radio, a battery, a window open too long,
@@ -1487,7 +1425,7 @@ The compacted header has **↑**, back to the top, first of the page buttons:
 - **⌂** shows the home page, **Cubes**, the header's one page button.
 - **☰** holds every other page, at every width,
   each for the roles that may open it and with the icon of its page: **Log**;
-  **Cube settings**, the chosen Cube's, for a role with `cubes` or with `pair`,
+  **Cube settings**, for a role with `cubes` or with `pair`,
   **System settings**, for a role with one of its capabilities, **Maintenance**,
   for those and a role with `backup`, `settings`, `update`,
   `restart` or `reboot`,
@@ -1617,12 +1555,16 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   else the new origin asks for its own sign-in.
   After an update the page reloads by itself only when nothing is open:
   no setting being edited, no panel and none of the settings pages.
-- In expert mode a line under the first shows the chosen Cube's name,
-  how long ago it was read and the server replied, as under Refresh now,
-  its duty cycle, free slots and radiograms pending,
-  and the commands queued while there are any.
+- Expert mode adds no line: a Cube's radio budget is in its card,
+  when it was last read in its card's ⋯,
+  and when the server last replied under Refresh now.
   The server's facts are in ☰ → **System info**,
   the Cube's in its panel under System settings → **Cubes**.
+- A Cube found on the LAN and not set up is a problem in the pile's list,
+  which opens System settings with **Cubes** and its found list;
+  **Search for new Cubes…** is on System settings → **Cubes**
+  (for a role with `cubes`),
+  and in the app **Select server** is in ☰.
 - With a certificate of the server's own, signed by the box's CA
   (`massimo serve -tls self-signed`) or by itself,
   the browser warned once, and a line under the header,
@@ -1645,6 +1587,18 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   get from Let's Encrypt yet, is a warning in the same line.
   The duty cycle and the free memory slots limit how many radio commands the
   Cube can send.
+
+## The Cube seen last
+
+The browser keeps the Cube a person looked at last (`massimo.serial`),
+and nothing else writes it: opening a card or its ⋯,
+a card's row or its **Cube settings**, a room opened,
+a restore, and a choice on Cube settings or in the log.
+Cube settings shows it, the log and the setpoint history start with it,
+and under `page.cubes_loaded` `one` it is the Cube read and followed.
+Where none is stored, or the stored one is no longer served,
+the first Cube the server lists stands for it, unstored.
+No write, message or title goes by it: each names its own Cube.
 
 ## Rooms
 
@@ -1681,7 +1635,7 @@ A card's **⋯** holds **Move up** and **Move down**
 (the first card has no Move up, the last no Move down),
 and My settings lists the cards with the same two buttons
 (see Personal settings).
-The row, the menu, the cards and the header's Cube choice all go by it.
+The row, the menu, the cards and every choice of a Cube go by it.
 Cubes it does not name, such as one just added, come last,
 as the server lists them;
 a Cube that is gone keeps its place for when it is back.
@@ -1795,12 +1749,12 @@ the choices for several cards (`massimo.cards`) stay as they are.
 With every card closed the stream of the Cube seen last stays,
 for the server's events and the notifications.
 A change of the setting is taken while the page is open, with no reload:
-to `one`, the chosen Cube's card stays open, else the first open one's.
-On a page other than Cubes the chosen Cube stays the chosen one,
+to `one`, the card of the Cube seen last stays open, else the first open one's.
+On a page other than Cubes the Cube seen last stays it,
 since what is shown is its own, and another Cube's open card closes.
 
 **A write goes to the Cube of the card it was made on**,
-whichever Cube the header has chosen by then:
+whichever Cube was looked at since:
 a value stepped, a form opened before the choice,
 a panel's Send and Copy to their last room.
 A room number and a radio address repeat across Cubes,
@@ -2955,10 +2909,10 @@ After an update that brought the stored state, and after a restore of the histor
 the server works the open alerts out first, for minutes on a large log:
 meanwhile ☰'s sign and count stay as they were,
 and "open alerts" says that they are being worked out.
-Under **this Cube** it shows this Cube's alone;
+Under one Cube it shows that Cube's alone;
 while the other Cubes or the server have open alerts that the other choices show,
 the Cubes choice is amber and its all Cubes says how many, "all Cubes (3 more)",
-and where this Cube has none to show,
+and where that Cube has none to show,
 the lines give way to "Check all Cubes for more alerts" with **Show all Cubes**.
 With one Cube, and so no Cubes choice, the server's are shown with the Cube's.
 **Clear** goes back to "info and above".
@@ -2984,7 +2938,8 @@ The server keeps its log in its store across restarts and updates,
 for the days `log.keep_days` says (30 by default; docs/api-v1.md,
 "GET and PUT /api/v1/settings").
 With more than one Cube, a **Cubes** choice comes first in the head:
-**this Cube**, the header's, with the server's own lines (the default),
+the Cubes by name, in the order of their cards, the Cube seen last chosen,
+each with the server's own lines (a choice marks that Cube seen),
 or **all Cubes**,
 every Cube's lines with the server's own once (`GET /api/v1/log`).
 Under all Cubes a line names its Cube first ("Upstairs › Kitchen › Window"),
@@ -3910,9 +3865,13 @@ a move to another page inside the app (`pagehide` first) keeps it.
 
 ## Cube settings
 
-☰ → **Cube settings** shows the panel of the Cube chosen in the header,
+☰ → **Cube settings** shows the panel of one Cube,
 as System settings → Cubes draws it, for a role with `cubes` or with `pair`
-(the pairing alone for `pair`).
+(the pairing alone for `pair`): of the Cube seen last,
+and with several Cubes the page's title row has a choice of the Cube,
+closed the Cube's icon and name (the icon alone on a narrow screen),
+open every Cube in the order of the cards with its sign and serial.
+A card's ⋯ → **Cube settings** opens the page for that card's Cube.
 The page's row, **Cube settings** filled among the settings pages,
 stays under the header as the page scrolls, as every page's does,
 with **Sections** at its right end: the Cube and Backup and restore.
@@ -3922,7 +3881,7 @@ right-most, at the head's top right, the menu **⋯** of its actions,
 is its first row, and a click on it folds nothing.
 Where the pill does not fit beside the name, serial and radio budget
 it goes under ⋯ and ends where ⋯ does (see "The head row").
-The page follows the Cube choice and every poll, as the card does,
+The page follows its Cube choice and every poll, as the card does,
 and what it saves shows in System settings.
 The panel is built once and follows every poll in place:
 its problem list stays open and follows the data,
@@ -4238,7 +4197,7 @@ settings forms and have none of it.
   the Cubes the server serves, kept in its store;
   above them, for a role with `cubes`,
   the button **Search for new Cubes…**, which searches the LAN
-  as the Cube choice's entry does and says what it found
+  and says what it found
   in the same message (AP HomePage, D4-B);
   the card's head counts them, at every poll whether a panel is open or not:
   how many are served, those not connected as their signs show them
@@ -4398,7 +4357,7 @@ settings forms and have none of it.
   its settings and history stay in the store with its removed row,
   and it is listed as found while discovery hears it;
   the focus goes to the ⋯ of the Cube next in the list, else the one before,
-  and on Cube settings to the header's Cube choice.
+  and on Cube settings to the title row's Cube choice, else its sections menu.
   Under the panels, what discovery found and the server does not serve is one fold,
   **Found on the network, not set up**, closed at first:
   its head the found Cubes' sign and how many Cubes and Massimo proxies; open,
@@ -5634,7 +5593,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   a fold per Cube, the cube, its name and serial, its sign,
   and how many backups the server keeps of it in its head, a single Cube's open;
   the card's head counts them all.
-  In each, and on Cube settings for the chosen Cube,
+  In each, and on Cube settings for the Cube shown,
   **Download backup** saves the Cube as it is now, as YAML or JSON (**Format**).
   The server keeps the Cube's backups in its store,
   listed newest first with why each was taken (after a change, by hand,
@@ -6013,7 +5972,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 
 | Region | Directory | Where it draws | What the plain code calls (`MassimoParts.…`) |
 |---|---|---|---|
-| the header | `header/` | `#header-pile`, `#header-cube`, `#header-times`, `#tls-slot`, `#home-notice`, `#app-old-slot` (the notice that the app is older than the server needs, `AppOld.tsx`) | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
+| the header | `header/` | `#header-pile`, `#header-times`, `#tls-slot`, `#home-notice`, `#app-old-slot` (the notice that the app is older than the server needs, `AppOld.tsx`) | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
 | the page's chrome | `chrome/` | ☰ in `#nav`, each page's `[data-bar]` row, the cards' heads, ↑ | `chrome.version`, `chrome.reveal` and `chrome.appMin` (header.js), `chrome.showCard` (components.js), `chrome.log` (the log's part) |
 | the rooms | `rooms/` | `#rooms`, `#house-slot`, `#unlisted-devices` | `rooms.render`, `rooms.loaded`, `rooms.result`, `rooms.ui`, `rooms.houseOpen`, `rooms.closeHouse` (app.js, rooms.js, header.js, login.js) |
 | the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
@@ -6347,7 +6306,7 @@ each of them (the table is of the web page's; `conn`'s are in `connect/`):
 | Field | Written by | A part reads it as |
 |---|---|---|
 | `state.cubes`, `state.found` | `loadCubes`, `addFound` (home.js, the stream's `cube_found`), `clearCubeData` | a signal: the header, the Cubes, Cube backups' folds, the log's choices, the cards |
-| `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `selectCube`; `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known, the chosen Cube's asked at each load until it has them, another card's connected Cube whose read failed asked again a minute later at the earliest and at once as it reconnects (`readZone`); `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
+| `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `seeCube` (the Cube seen last); `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known, that Cube's asked at each load until it has them, another card's connected Cube whose read failed asked again a minute later at the earliest and at once as it reconnects (`readZone`); `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
 | `state.data`, a record per Cube | `loadRooms` (`setCubeData`), `loadCubes` (a Cube gone), `clearCubeData`; a record's `rooms`, a room's `devices`, `vwt`, `ready`, `stale` and `unlisted` also by `updateDevice` (rooms.js) | the map a signal, and each record's `rooms`, `unlisted` and `loaded` their own; each room a `live` item, so that a state event draws its tile alone; a part reads it by `roomsOfCube` and its neighbours; a reader across all rooms (a card's panel, a room's copy, the log's names, `rfLabel`) reads the devices `untracked` and follows the list; a card's lowest and highest read each room's `vwt`, in a part of their own |
 | `state.settings` | `loadSettings` (at the start and at every applying of the settings), `setSetting` | a `live` object, a signal per setting |
 | `state.device` | `loadSettings` (as this browser keeps them), `storeDeviceOverrides` | the settings kept for this device alone, a signal |
@@ -6453,7 +6412,7 @@ in the order the page loads them:
   the event stream's connection and its kinds, each handed to its part,
   the language and `init`;
 - `header.js`, what stays plain of the header:
-  the chosen Cube's radio budget line, the server's clock and its last answer,
+  the server's clock and its last answer,
   a Cube's link's sign and word, the version check, the certificate's text,
   the server's state, the address at home and the session's handover token
   (`loadHomeAddress`, `keepHandover`, `homeLink`);
@@ -6535,32 +6494,31 @@ under its serial (`state.data`; `roomsOfCube`, `unlistedOfCube`, `cubeLoaded`,
 `roomOfCube`), and shows each Cube's in its card.
 A read of a Cube's rooms keeps the events of that Cube that come meanwhile
 (`duringRead`) and applies them to the answer.
-A load opens the stream where none serves the Cube chosen (`openStream`)
+A load opens the stream where none serves the Cube seen last (`openStream`)
 and waits for it, 1 s at most (`STREAM_WAIT_MS`), or until it fails,
 and not again after a wait in vain until a stream has opened (`streamSilent`),
-then reads the chosen Cube's rooms, first and alone,
+then reads that Cube's rooms, first and alone,
 and the other Cubes' (`pageCubes`) in turn.
 A stream that resumes nothing says nothing of what changed before it,
 so as it opens every Cube read by then is read again,
-the chosen one among them, but where a load waits for that opening to read it.
+the one seen last among them, but where a load waits for that opening to read it.
 A Cube the stream's cursor lacks, as one added, is read at its `resync`.
 A ticket asked for one stream opens no other:
 where another is due once it comes, it is dropped,
 and the poll moves a stream that follows another than the page does.
 The other Cubes are read in turn (`readCubes`), one after another,
-each after a read of the chosen Cube under way;
-a Cube a person chooses does not wait for the others,
+each after a read of the Cube seen last under way;
+a Cube a person looks at does not wait for the others,
 only for a read of its own under way.
 A `resync` or `connected` of another Cube has the Cubes' list read before its rooms;
 where that read fails, no rooms are read and the poll takes them up.
-A Cube chosen in the header has its card opened, which shows what is held,
-and is read again,
+A Cube looked at (`seeCube`) shows what is held and is read again,
 since a device's out of date is worked out as the server answers,
 and no event tells it (D5-A).
-The poll reads every card's rooms, one after another, the chosen Cube's first,
+The poll reads every card's rooms, one after another, the Cube seen last's first,
 while the stream is not open and at **Refresh now**,
 and as ⌂ is shown from another page;
-it reads the chosen Cube's while what is held of it may be behind (a read failed),
+it reads that Cube's while what is held of it may be behind (a read failed),
 and while the stream is open the other Cubes not read or behind
 (`readMissing`), one whose read failed after a wait that doubles each time,
 up to ten minutes.
@@ -6570,12 +6528,13 @@ Its `state`, `config` and `battery` change that Cube's data (`updateDevice`,
 and `metadata`, `paired`, `device_forgotten`, `unconfirmed`, `mismatch`, `clock`
 and a `state` that reports a thermostat anew read its rooms again;
 `hello`, `disconnected`, `slots` and `cube_clock` are `loadCubes`,
-and `connected` reads the chosen Cube by `refresh`, another in turn, the list first.
-The log, the pairing, a restore and `MassimoParts.serverEvent`
-take the events of the chosen Cube and the server's own alone,
+and `connected` reads the Cube seen last by `refresh`, another in turn, the list first.
+The pairing, a restore and `MassimoParts.serverEvent` take every Cube's events,
+each by its own serial;
+the log takes those of the Cube seen last and the server's own,
 an event without `cube_serial` only of a kind the server writes itself
 (`SERVER_KINDS`), since a Cube whose serial is not known yet sends its own without;
-`resync` of the chosen Cube is `refresh`
+`resync` of the Cube seen last is `refresh`
 with `MassimoParts.backups.resynced` and `MassimoParts.serverEvent`,
 and of another reads first the Cubes' list and then, in turn, its rooms:
 a Cube the server has not greeted yet answers no rooms,
@@ -6673,8 +6632,9 @@ A user who is gone takes back every line the plain scripts wrote
 (`forgetLines`, called by `forgetSession`), so that the next user sees nothing
 of what the page said to the one before, a success's time included,
 which runs only while its line is seen;
-a Cube chosen (`selectCube`) takes back the message line alone,
-since it is about the Cube left, but for the outcomes that name their Cube;
+a Cube chosen on Cube settings or in the log (`chooseCube`) takes back the message line,
+since it is about the Cube left, but for the outcomes that name their Cube,
+and a Cube merely looked at (`seeCube`) takes back a failed read's text;
 a read that works and a reconnect of the stream leave it.
 A server's settings let go of their line as they close (`dropResult`,
 `MassimoParts.resultOut`).
@@ -6738,7 +6698,7 @@ the error `apiRequest` and `apiRaw` throw (`refusalError`)
 has as its message the text of the answer's `code` in the page's tables (`err.<code>`),
 with its `params` filled in,
 a room and a device by the names the page has for them
-where the request was for the chosen Cube
+where the request was for the Cube seen last
 (a room so for a parameter whose name ends in `_room` too),
 a duration as the page's lists name it, "15 min" for the API's "15m",
 where the code's params are durations (`REFUSAL_DURATIONS`:
@@ -6813,7 +6773,7 @@ Such a part knows the API's data and sends its own requests,
 and still knows no region:
 it imports none, its texts are keys of its own (`put.…`, `repair.…`, `name.…`),
 and it reads no id or class of a region's markup it does not draw itself.
-`cube.tsx` holds the Cube chosen in the header (`chosenCube`),
+`cube.tsx` holds the choice of a Cube (`CubeChoice`),
 a Cube's address split into host and port (`hostPort`),
 the cube before its name (`CubeIcon`), its network sign (`CubeSign`),
 its link's row in its own pill's list (`CubeLink`) and its problems as an entry
@@ -7283,7 +7243,6 @@ The header (`ui/src/header/`) is the second:
 `index.tsx` draws the pile in `#header-pile` (`Pile.tsx`: every Cube's problems,
 `CubeProblems.tsx`, led by the server's sign, `ServerSign.tsx`,
 with Refresh now and the reads' times, `Times.tsx`),
-the Cube choice in `#header-cube`,
 the reads' times of expert mode's line in `#header-times`,
 the certificate's line in `#tls-slot` and the home notice inside `#home-notice`,
 and registers `render` and `tls`,
@@ -7394,7 +7353,7 @@ the room's opened from its tile's ⋯ by `toggleRepair`,
 a device's from the Repair… item of its row's ⋯, its box under its row,
 its listing offering the name its room's devices leave free;
 the form that puts a device without a room into one is the shared `PutForm`,
-over the chosen Cube's rooms, what it holds kept while it is open.
+over its own Cube's rooms, what it holds kept while it is open.
 The menus are `Dropdown`s, their items `MenuItem`s, the problems a `Problems`,
 the info and the cog `IconButton`s,
 the holiday form's temperature a `Stepper` and its end a `DateTime`,
@@ -7740,7 +7699,7 @@ After a 401, the sign-in of `askLogin` forgets every form (`settleSignIn` of `lo
 which calls `forgetSession`, the page's part of `logout`,
 and with it `MassimoParts.signedOut`) where the user who signs in is not the one who was,
 by `/me`'s user or mode, before the reads that waited for it are sent again.
-Moving inside the page (the pages' store, the Cube choice) unloads nothing,
+Moving inside the page (the pages' store, a choice of a Cube) unloads nothing,
 so nothing asks there.
 The sign-in is a region of its own (`ui/src/signin/`, AP UiParts' Block 14),
 drawn once as `parts.js` loads and from then on by its signals:

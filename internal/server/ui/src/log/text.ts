@@ -22,7 +22,7 @@ import { fmtSetpoint, TEMP_OFF } from "../shared/setpoint";
 
 /**
  * logRoomsOf are the rooms and the unlisted list loaded of a Cube, by its
- * S/N, the header's Cube for none: the page's own where it has read that
+ * S/N, the Cube seen last for none: the page's own where it has read that
  * Cube's, else those All Cubes loaded (logLoadCubeRooms); null while
  * there are none, as before the first read of the Cube's,
  * since a radio address names a device on its own Cube only.
@@ -687,7 +687,7 @@ function logDriftText(s: Loose): string {
 /**
  * logTargetText names what a change concerns: a device by its name, else
  * its S/N; a room by its name, of the Cube of the line (its S/N, the
- * header's for none); a user, role or key as the line names it.
+ * the one seen last for none); a user, role or key as the line names it.
  */
 function logTargetText(s: Loose, serial: string): string {
   const target: string = s.target || "";

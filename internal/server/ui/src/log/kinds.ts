@@ -35,7 +35,7 @@ export const LOG_RANGES = ["20", "10m", "1h", "today", "week", "month", "all"];
 export const LOG_COUNT_RANGE = "20";
 export const LOG_COUNT = 20;
 
-/** LOG_POLL_MS is how often the log asks for new lines under All Cubes, where the stream, which is the header's Cube's, brings none (D9-A). */
+/** LOG_POLL_MS is how often the log asks for new lines under All Cubes, where the stream, which gives one Cube's, brings none (D9-A). */
 export const LOG_POLL_MS = 10000;
 
 /**

@@ -309,7 +309,7 @@ def load(page, url):
         d.stale = true;
         d.last_seen = iso;
         for (const k of Object.keys(d.received || {})) d.received[k] = iso;
-        updateDevice(d);
+        updateDevice(d, state.serial);
       }
     }""", STALE_TIME)
 

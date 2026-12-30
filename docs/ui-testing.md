@@ -283,10 +283,14 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `icon_after_last_line`:
   whether the copy icon follows the text's last line.
   ("A copy checked")
-- `cube_item`:
-  an entry of the Cube choice by its value.
-- `choose_cube`:
-  the Cube choice opened and an entry chosen, as a user does.
+- `look_at_cube`:
+  a look at a Cube as a card's row makes it: the Cube seen last (`seeCube`),
+  its card opened and brought into view.
+- `pick_page_cube`:
+  Cube settings' choice in the title row opened and a Cube chosen.
+- `search_for_cubes`, `search_done`, `SEARCH_BUTTON`:
+  System settings → Cubes' button **Search for new Cubes…** pressed,
+  and the wait until the search is over.
 - `dots_button`:
   the button ⋯ of a row, or of what else has one such menu;
   with `own`, of the menu of the element itself, in its head or directly in it,
@@ -1271,9 +1275,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   and the rooms' read as a URL.
 - `LOG_PROBE`, `CUBE_LOG`, `LOG_ALERTS`: what the log's tests look for:
   the page's probe, the Cube log's and the alerts' URLs.
-- `ICON_PLACE`, `CUBE_ITEM`, `KEY_WATCH`, `KEY_TRAIL`, `KEY_DONE`, `KEY_QUIET`:
+- `ICON_PLACE`, `KEY_WATCH`, `KEY_TRAIL`, `KEY_DONE`, `KEY_QUIET`:
   the scripts and selectors of the copy icon,
-  the Cube choice and the watched keys.
+  the watched keys.
 - `LOGIN_CARD`, `LOGIN_CARD_LOOK`, `LOGIN_BOX`:
   the page scripts that measure the sign-in card.
 - `VIEWER`, `VIEW_BUTTON`, `VIEW_MENU`, `VIEW_CARD`, `VIEW_SECTION`,
@@ -3458,7 +3462,7 @@ before the mark (AP TestSpeed, D9-A).
 ### What it checks
 
 The file's table, `REGIONS`, cuts the page into its regions:
-the header's Cube choice, its problems list and ☰ with the facts,
+the header's problems list and ☰ with the facts, Cube settings' choice of the Cube,
 the home notice, the room tiles, a tile's configuration, a card's summary,
 the devices without a room, the Cubes list, Cube settings, pairing,
 users, roles, capabilities, providers, integrations, backups, the log,
@@ -3543,7 +3547,7 @@ they are filled in place, or drawn again only by the user's own action,
 which the guard does not apply.
 The Cubes list and Cube settings left the list with their move to parts (AP UiParts,
 Block 5), the header's problems list with the header's (Block 6),
-with a view of the list open and one of the Cube choice open with the Cubes found,
+with a view of the list open,
 the room tiles and the House tile with theirs (Block 7).
 The devices without a room left it with the rooms too:
 their view answers `GET …/devices` with the server's answer and one device

@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/log/store.ts
  *
  * What the log is drawn from, read and kept (AP UiParts, Block 11; line
- * for line from log.js): the selected Cube's events from GET …/log, or
+ * for line from log.js): one Cube's events from GET …/log, or
  * every Cube's from GET /api/v1/log under All Cubes, newest first, a page
  * at a time with Older at the bottom back through the server's log, the
  * live events of the stream coming in at the top (under All Cubes those a
@@ -13,7 +13,7 @@
  * device, level, who and how far back (the range). Under Open alerts
  * (the level LOG_OPEN, AP OpenAlerts, Block 3) the lines are the open
  * alerts' (alerts.ts), every Cube's and the server's, through the other
- * choices, under this Cube this Cube's alone (D11-A); no range, no
+ * choices, under one Cube that Cube's alone (D11-A); no range, no
  * Older, no live line: they follow the alerts' answers.
  *
  * The lines are logState.lines; view is the lines drawn, newest first,
@@ -31,6 +31,7 @@ import { computed, signal } from "@preact/signals";
 import { can, me } from "../shared/me";
 import { setAddress } from "../shared/pages";
 import { session, stillSession } from "../shared/session";
+import { cubePath } from "../shared/path";
 import { LOG_COUNT, LOG_COUNT_RANGE, LOG_LEVELS, LOG_MAX_LINES, LOG_OPEN, LOG_PAGE, LOG_POLL_MS, LOG_POLL_PAGES } from "./kinds";
 import { errorLine, type LogEvent, type LogLine, logLine } from "./lines";
 import { type CubeRooms, type LogUser, logState } from "./state";
@@ -106,8 +107,8 @@ function logAtLevel(line: LogLine): boolean {
 
 /**
  * logOfCube reports whether a line is of the Cubes chosen, under Open
- * alerts, whose lines are every Cube's and the server's: under this Cube
- * this Cube's alone (D11-A), but where the Cubes choice is left out, with
+ * alerts, whose lines are every Cube's and the server's: under one Cube
+ * that Cube's alone (D11-A), but where the Cubes choice is left out, with
  * one Cube, every one, the server's with the Cube's. Elsewhere the server
  * answers for the Cubes chosen.
  */
@@ -238,9 +239,9 @@ function logCursor(): string | null {
   return first.id ? String(first.id) : first.at || null;
 }
 
-/** logURL is where a page of the log comes from: every Cube's under All Cubes, else the header's Cube's. */
+/** logURL is where a page of the log comes from: every Cube's under All Cubes, else the one chosen Cube's. */
 function logURL(): string {
-  return logState.cubes === "all" ? "api/v1/log" : base() + "/log";
+  return logState.cubes === "all" ? "api/v1/log" : cubePath(state.serial || "") + "/log";
 }
 
 /**
@@ -734,9 +735,18 @@ export function filterTyped(text: string): void {
   draw();
 }
 
-/** chooseCubes takes the Cubes choice, all for All Cubes, and loads the log again: the devices of every Cube's, or the header's alone. */
+/**
+ * chooseCubes takes the Cubes choice, a Cube's S/N or all for All Cubes,
+ * and loads the log again: that Cube's or every Cube's, the devices with
+ * it. A Cube chosen is the one seen (chooseCube).
+ */
 export function chooseCubes(v: string): void {
   logState.cubes = v === "all" ? "all" : "";
+  if (v !== "all" && v !== state.serial) {
+    chooseCube(v); // another Cube's log, started over and loaded (logCubeChanged)
+    logPollSet();
+    return;
+  }
   fillLogSelects();
   logChoicesChanged();
 }
@@ -793,7 +803,7 @@ export function clearLogFilter(): void {
   logState.source = "";
   logState.user = "";
   logState.level = "info";
-  fillLogSelects(); // the devices of the header's Cube again
+  fillLogSelects(); // the devices of the one Cube again
   logChoicesChanged();
 }
 

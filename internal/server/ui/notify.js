@@ -62,11 +62,10 @@ function notifyKind(n) {
 }
 
 // notifyTitle is the title of a notification's message: with its Cube's
-// name, as the header gives it, where the text names no Cube, the user has
-// several and the page shows another. The page's message alone: a push keeps
-// notifytext.js's title.
+// name, where the text names no Cube and the user has several. The page's
+// message alone: a push keeps notifytext.js's title.
 function notifyTitle(n, title) {
-  if (!NOTIFY_UNNAMED.has(n.kind) || state.cubes.length < 2 || n.cube === state.serial) return title;
+  if (!NOTIFY_UNNAMED.has(n.kind) || state.cubes.length < 2) return title;
   const cube = state.cubes.find((c) => c.serial === n.cube);
   return cube ? title + " · " + (cube.name || cube.serial) : title;
 }

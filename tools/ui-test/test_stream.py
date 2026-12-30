@@ -63,12 +63,12 @@ def test_one_stream_across_a_cube_switch(page, watch, after_pages):
         assert wait_until(page, "state.eventsOpen && cubeFresh(%s)" % json.dumps(SECOND), 15), "the second Cube's rooms read and followed"
         since = len(watch.streams)
         for serial in (SECOND, SERIAL):
-            page.evaluate("(s) => { selectCube(s); }", serial)
+            page.evaluate("(s) => { seeCube(s); }", serial)
             assert wait_until(page, "state.roomsOf === %s && state.eventsOpen" % json.dumps(serial), 10), "the Cube shown"
         assert watch.streams[since:] == [], f"no other stream: {watch.streams[since:]}"
         assert "api/v1/events?" in page.evaluate("state.events.url"), "the stream of every Cube"
     finally:
-        page.evaluate("(s) => { if (state.serial !== s) selectCube(s); }", SERIAL)
+        page.evaluate("(s) => { if (state.serial !== s) seeCube(s); }", SERIAL)
         wait_until(page, "state.roomsOf === %s" % json.dumps(SERIAL), 10)
         if added:
             after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))

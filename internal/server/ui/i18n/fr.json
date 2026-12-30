@@ -1236,7 +1236,6 @@
   "log.kindAria": "type d'événement",
   "log.allDevices": "toutes les sources",
   "log.cubesAria": "Cubes",
-  "log.thisCube": "ce Cube",
   "log.allCubes": "tous les Cubes",
   "log.allCubesMore": "tous les Cubes ({n} de plus)",
   "log.deviceAria": "source ou appareil",

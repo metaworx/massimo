@@ -69,7 +69,7 @@ export const logState = live({
   /** The lowest level shown, one of LOG_LEVELS but error; or LOG_OPEN, the open alerts (Open alerts). */
   level: "info",
   /**
-   * Under Open alerts and this Cube, the open alerts the Cubes choice
+   * Under Open alerts and one Cube, the open alerts the Cubes choice
    * leaves out, the other Cubes' and the server's, which the other
    * choices show: what All Cubes would add (AP OpenAlerts, D4-A, D11-A);
    * 0 otherwise.
@@ -85,7 +85,7 @@ export const logState = live({
   openCommands: new Set<number>(),
   /** A command's detail as GET /api/v1/commands/{id} answered it, or {error}, by number (a new map at each change). */
   commands: new Map<number, Loose>(),
-  /** "" for the header's Cube, "all" for every Cube (GET /api/v1/log). */
+  /** "" for one Cube, the one seen last, "all" for every Cube (GET /api/v1/log). */
   cubes: "",
   /** Under All Cubes, each Cube's rooms by S/N, null while asked or not answered. */
   cubeRooms: new Map<string, CubeRooms | null>(),

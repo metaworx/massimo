@@ -545,7 +545,8 @@ def test_log_of_every_cube(page, case, after_pages):
         new = page.locator("#log-lines .log-line.kind-config").first.locator(".log-device")
         assert new.inner_text() == "Second › MEQ0000999", f"the other Cube's device ({new.inner_text()!r})"
         page.locator("#log-clear").click()  # the stub stays: the page then reads this Cube's own log, which its route does not match
-        assert wait_until(page, "MassimoParts.log.state.cubes === '' && !location.hash.includes('cubes=')", 5) and choice.input_value() == "", "Clear: this Cube again"
+        assert wait_until(page, "MassimoParts.log.state.cubes === '' && !location.hash.includes('cubes=')", 5) \
+            and choice.input_value() == page.evaluate("state.serial"), "Clear: this Cube again"
         answered(page)  # nothing of the second Cube's still being read as it goes
         api_call("DELETE", f"api/v1/cubes/{SECOND_CUBE}")
         page.evaluate("loadCubes()")
@@ -1377,7 +1378,7 @@ def test_log_answers(page, case):
     page.locator("#log-device").select_option(sn)
     assert "device=" + sn in held(), "the device chosen asked for, by its S/N"
     answer([])
-    page.evaluate("selectCube(state.serial)")
+    page.evaluate("MassimoParts.log.cubeChanged()")
     assert "device=" not in held(), "a Cube switch asks for all devices"
     assert page.evaluate("MassimoParts.log.state.device === '' && document.getElementById('log-device').value === ''"), \
         "a Cube switch takes the device chosen back to all"

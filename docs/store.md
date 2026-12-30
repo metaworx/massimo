@@ -42,7 +42,7 @@ and both lose it:
   A restart, including the one every update does, empties all of it.
 
 The UI's own settings (poll interval, expert mode, clock, language,
-the chosen Cube, the token) are in the browser's `localStorage`, per browser,
+the Cube seen last, the token) are in the browser's `localStorage`, per browser,
 so a phone and a laptop never agree,
 and the colour schemes of the proposal's section 2 would join them there.
 
@@ -4869,7 +4869,7 @@ Implemented on 2026-11-07 (AP StoreBackups v1.0).
   with the count and the newest's time,
   both from one grouped query by serial (`KeptBackups`).
 - UI: Maintenance → Cube backups, and Cube settings → Backup and restore
-  for the chosen Cube: the download as YAML or JSON,
+  for the Cube seen last: the download as YAML or JSON,
   a backup by hand, the list with download, the comparison with the one before,
   restore and delete, a restore from a file; a restore shows its plan first,
   then each step as the Cube took it.

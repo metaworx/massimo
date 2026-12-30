@@ -15,7 +15,7 @@
  * readUnloaded). After the served Cubes' folds, Cube backups has one for
  * each Cube the server keeps backups of and does not serve (unserved),
  * whose list the page's showing reads, and their backups as theirs are.
- * The plain code calls MassimoParts.backups (app.js selectCube and its
+ * The plain code calls MassimoParts.backups (app.js seeCube and its
  * stream); the cards' heads count the backups kept, Cube backups' those
  * of the Cubes not served too.
  */
@@ -73,7 +73,7 @@ function quiet(): void {
   }
 }
 
-/** showPage draws Cube settings' card and reads the chosen Cube's list again. */
+/** showPage draws Cube settings' card and reads the list of the Cube it shows again. */
 function showPage(): void {
   if (!can("backup")) return;
   mountPage();
@@ -82,7 +82,7 @@ function showPage(): void {
 
 /** The functions the plain code calls, MassimoParts.backups. */
 const backups = register("backups", {
-  /** cubeChanged follows the Cube choice on Cube settings (app.js selectCube). */
+  /** cubeChanged follows the Cube Cube settings shows (app.js seeCube). */
   cubeChanged(): void {
     if (isShown("cube")) showPage();
   },

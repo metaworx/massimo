@@ -94,7 +94,7 @@ def test_server_gone(page, case, watch):
       const r = state.rooms.find((r) => r.devices.some((d) => d.type === "shutter_contact"));
       const d = JSON.parse(JSON.stringify(r.devices.find((d) => d.type === "shutter_contact")));
       d.state.window_open = true;
-      updateDevice(d);
+      updateDevice(d, state.serial);
     }""")
     safe_route(page, "**/healthz", lambda route: route.fulfill(status=503, body="gone"))
     try:

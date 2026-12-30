@@ -210,7 +210,7 @@ function keepOpen(ev: TargetedMouseEvent<HTMLElement>) {
  * questions of its ⋯ (useCubeAsk), which its head draws, and gives the focus
  * a way out where a Remove answered Yes takes the panel away (Fold's leaveTo):
  * in the list the next Cube's ⋯, else the one before's, else the card's
- * title; on Cube settings the Cube choice of the header.
+ * title; on Cube settings the title row's Cube choice, else its sections menu.
  */
 export function Panel({ c, page }: { c: Cube; page: boolean }) {
   useLook();
@@ -224,7 +224,9 @@ export function Panel({ c, page }: { c: Cube; page: boolean }) {
   const editable = !!c.source && c.source !== "flag";
   return (
     <Fold cls="panel cube-panel" data={{ serial: c.serial }} open={page || ui.open} onToggle={toggle} summary={<Head c={c} page={page} editable={editable} a={a} />}
-      leaveTo={() => [document.querySelector<HTMLElement>(page ? "#cube-choice" : "#sys-cubes-h .section-fold")]}
+      leaveTo={() => (page ? [state.cubes.length > 1 ? document.querySelector<HTMLElement>("[data-bar=cube] .page-cube > summary") : null,
+        document.querySelector<HTMLElement>("[data-bar=cube] .sec-menu > summary")]
+        : [document.querySelector<HTMLElement>("#sys-cubes-h .section-fold")])}
       summaryProps={page ? { tabIndex: -1, onClick: keepOpen } : undefined}>
       <TopLine c={c} />
       <LinkState c={c} />

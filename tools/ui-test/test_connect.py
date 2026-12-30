@@ -7086,14 +7086,9 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
     assert len(bridge_calls(page, "login.keep")) == 2, "Try again asks again"
     assert not page.evaluate("document.getElementById('login-dialog').open"), "and the page is signed in"
 
-    # Signed in: the Cube choice ends with Select server, and the main ☰
-    # has it after Personal settings, App settings and This server's
-    # settings, between two rules, Sign out last (AP MobileApp, Block 20).
-    page.locator("#cube-menu summary").click()
-    entry = page.locator("#cube-menu .menu-items button[data-value='__servers']")
-    entry.wait_for(state="visible")
-    entry.click()
-    assert connects(page, 4), "the Cube choice's Select server"
+    # Signed in: the main ☰ has Select server after Personal settings, App
+    # settings and This server's settings, between two rules, Sign out last
+    # (AP MobileApp, Block 20).
     page.locator("#nav-menu summary").click()
     servers = page.locator("#menu-servers")
     servers.wait_for(state="visible")
@@ -7103,7 +7098,7 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
         f"the app's two settings, then Select server, between two rules, Sign out last: {order}"
     assert servers.inner_text().strip() == SELECT_SERVER[case.lang], "named as the card's ☰ names it"
     servers.click()
-    assert connects(page, 5), "the main ☰'s Select server"
+    assert connects(page, 4), "the main ☰'s Select server"
 
 
 REBIND = {"status": {"can": True, "user": "", "rebind": True, "bound": False, "ask": "start", "plain": False}, "keepAs": "operator"}

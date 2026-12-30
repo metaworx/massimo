@@ -10,7 +10,7 @@ import json
 import pytest
 
 from conftest import api_call
-from helpers import (CUBES, NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER, choose_cube, choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames, has_focus, sign_off,
+from helpers import (look_at_cube, answered, CUBES, NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER, choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames, has_focus, sign_off,
                      press_house, safe_route, shown_order, scroll_settled, sent_requests, show_view, stub_me, wait_held, wait_rooms,
                      wait_until)
 
@@ -100,7 +100,7 @@ def test_a_write_from_a_card_reaches_its_cube_alone(page, cubes, case):
     tile_of(page, SECOND, room).locator(".mode-manual").click()
     cubes.wrote(1)
     # the Cube seen last changes while the write is under way
-    choose_cube(page, FIRST)
+    look_at_cube(page, FIRST)
     cubes.release()
     assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{SECOND}\"] .room[data-id=\"{room}\"] .tile-result')"
                       f" && document.querySelector('.cube-card[data-cube=\"{SECOND}\"] .room[data-id=\"{room}\"] .tile-result').textContent !== ''", 5), \
@@ -206,12 +206,12 @@ def test_figures_for_an_expert_only(page, cubes):
     assert card(page, FIRST).locator(".card-figures").is_visible()
 
 
-def test_the_header_choice_opens_the_card_and_empties_nothing(page, cubes, case):
+def test_a_card_brought_into_view_empties_nothing(page, cubes, case):
     press_house(card(page, FIRST), "manu")
     field = panel(page, FIRST).locator("input[type=number]")
     field.fill("23")
     assert not is_open(page, SECOND)
-    choose_cube(page, SECOND)
+    look_at_cube(page, SECOND)
     assert wait_until(page, f"state.serial === '{SECOND}'", 5)
     assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{SECOND}\"].open .card-rooms .room')", 10), "its card open"
     assert is_open(page, FIRST), "the other stays open"
@@ -339,7 +339,7 @@ def test_a_form_opened_of_another_cube_is_in_sight(page, cubes, case):
     field.fill("23.5" if field.input_value() != "23.5" else "24.0")
     fold(page, SECOND).click()
     open_card(page, FIRST)
-    choose_cube(page, FIRST)
+    look_at_cube(page, FIRST)
     page.locator("#cube-problems .problems-sum").click()
     page.locator("#cube-problems .problems-list .problem-action").first.click()
     assert wait_until(page, "document.activeElement && document.activeElement.name === 'comfort_temp'", 5), "the focus in the form"
@@ -633,7 +633,7 @@ def test_the_setting_changes_over_while_the_page_is_open(page, cubes):
     room = room_of(cubes)
     open_card(page, FIRST)
     open_card(page, SECOND)
-    choose_cube(page, FIRST)
+    look_at_cube(page, FIRST)
     press_house(card(page, FIRST), "manu")
     field = panel(page, FIRST).locator("input[type=number]")
     field.fill("22.5")
@@ -993,9 +993,9 @@ def test_one_cube_all_again_shows_nothing_old(page, one):
 
 
 def test_the_setting_on_cube_settings_keeps_the_cube(page, cubes):
-    choose_cube(page, FIRST)
-    fold(page, FIRST).click()  # chosen, its card closed: the other's is the open one
     open_card(page, SECOND)
+    look_at_cube(page, FIRST)
+    fold(page, FIRST).click()  # seen last, its card closed: the other's is the open one
     assert not is_open(page, FIRST) and page.evaluate("state.serial") == FIRST
     show_view(page, "cube")
     try:
@@ -1463,7 +1463,7 @@ def test_move_up_and_down_moves_the_card_and_keeps_what_it_holds(page, cubes, ca
     assert not panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked()
     assert page.evaluate(f"window.__card === document.querySelector('.cube-card[data-cube=\"{FIRST}\"]')"), "the card moved, not drawn anew"
     assert [e.strip() for e in page.locator("#rooms-bar .cube-toc").all_text_contents()][0] == "Second", "the menu in the same order"
-    assert page.locator("#cube-menu .menu-items [data-value]").first.get_attribute("data-value") == SECOND, "and the header's choice"
+    assert page.locator("#log-cubes option").first.get_attribute("value") == SECOND, "and the log's choice"
     dots_button(card(page, SECOND).locator(".cube-card-head")).click()
     assert card(page, SECOND).locator(".card-up").count() == 0 and card(page, SECOND).locator(".card-down").count() == 1, "the first has no Move up"
     dots_button(card(page, SECOND).locator(".cube-card-head")).click()  # closed again
@@ -1538,3 +1538,15 @@ def test_to_top_gives_the_list_of_the_cards_the_focus(page, cubes):
         assert has_focus(page, "#rooms-bar .sec-menu > summary", 5), "as on the settings pages"
     finally:
         page.set_viewport_size(size)
+
+
+def test_opening_a_closed_card_reads_it_once(page, one):
+    """With one Cube read at a time, a closed card opened asks for its rooms
+    once (AP HomePage, Block 8): nothing else reads them a second time."""
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if r.url.endswith(f"/cubes/{SECOND}/rooms?devices=all") else None)
+    open_card(page, SECOND)
+    assert wait_until(page, f"cubeFresh('{SECOND}') && {QUIET}", 10), "read"
+    answered(page)
+    frames(page)
+    assert len(asked) == 1, asked

@@ -100,6 +100,10 @@ const log = register("log", {
   prune: pruneLogRange,
   cubesPolled: logCubesPolled,
   cubeChanged: logCubeChanged,
+  /** cubeKnown loads the log shown before the page knew a Cube (app.js loadCubes): nothing of its choices is reset. */
+  cubeKnown(): void {
+    if (logState.open) void loadLog();
+  },
   selects: fillLogSelects,
   choicesChanged: logChoicesChanged,
   loadAlerts: loadLogAlerts,

@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import api_call
-from helpers import (ends_by_menu, CUBES, answered, boxes, choose_cube, choose_dots, dots_button, frames, has_focus, hold, load_cubes, released, safe_route, scroll_width, settled,
+from helpers import (pick_page_cube, ends_by_menu, CUBES, answered, boxes, choose_dots, dots_button, frames, has_focus, hold, load_cubes, released, safe_route, scroll_width, settled,
                      show_view, stub_me, undo, unhold, wait_held, wait_until)
 
 SERIAL = "KEQ0000100"
@@ -726,22 +726,23 @@ def test_remove_leaves_the_focus_on_the_next_cubes_menu(page, case, after_pages)
     show_view(page, "tiles")
 
 
-def test_remove_on_cube_settings_leaves_the_focus_on_the_cube_choice(page, case, after_pages):
+def test_remove_on_cube_settings_leaves_the_focus_on_the_page(page, case, after_pages):
     """On Cube settings of a second Cube, Remove answered Yes takes its
-    panel; the focus is on the header's Cube choice."""
+    panel; one Cube left, the title row has no choice, and the focus is on
+    the page's sections menu."""
     after_pages(lambda: undo(f"the Cube {SECOND}", lambda: api_call("DELETE", "api/v1/cubes/" + SECOND)))
     api_call("POST", "api/v1/cubes", {"serial": SECOND, "address": "127.0.0.1:9", "name": "Second"})
     page.evaluate("loadCubes()")
     try:
         show_view(page, "cube")
         assert wait_until(page, "!!document.querySelector('#cube-page .cube-panel')", 5), "the panel"
-        choose_cube(page, SECOND)
+        pick_page_cube(page, SECOND)
         assert wait_until(page, "!!document.querySelector(\"#cube-page .cube-panel[data-serial='%s']\")" % SECOND, 5), "the page follows the choice"
         panel = page.locator(PANELS["page"])
         choose_dots(panel, ".remove-cube", own=True)
         panel.locator(".confirm-yes").click()
         assert wait_until(page, "!document.querySelector(\"#cube-page .cube-panel[data-serial='%s']\")" % SECOND, 5), "the Cube removed"
-        assert wait_until(page, "document.activeElement === document.getElementById('cube-choice')", 5), "the focus on the Cube choice"
+        assert wait_until(page, "document.activeElement === document.querySelector('[data-bar=cube] .sec-menu > summary')", 5), "the focus on the sections menu"
     finally:
-        page.evaluate("selectCube('%s')" % SERIAL)
+        page.evaluate("seeCube('%s')" % SERIAL)
     show_view(page, "tiles")

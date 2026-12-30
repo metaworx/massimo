@@ -4,10 +4,9 @@
 /**
  * @file internal/server/ui/src/header/store.ts
  *
- * What the header's parts are drawn from beside the page's state.cubes,
- * state.found and state.serial, signals underneath (shared/data.ts): the
- * certificate the server serves, with whether the app pinned it. The Cube
- * chosen is the model's (chosenCube of model/cube.tsx).
+ * What the header's parts are drawn from beside the page's state.cubes and
+ * state.found, signals underneath (shared/data.ts): the certificate the
+ * server serves, with whether the app pinned it.
  */
 
 import { signal } from "@preact/signals";

@@ -1,15 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""System settings → Cubes: a new name is saved and shown in the header, the
+"""System settings → Cubes: a new name is saved and shown in the Cube's card, the
 settings file's differing name is offered and taken back; hiding the
 devices of a room makes its tile go, showing them again brings it back;
 a Cube found on the LAN is added and removed again, and is then listed
-as found, with its removed row to restore; the header's Cube choice, by
-the mouse and by the keys. Each test puts the server's store back as it was, since every
+as found, with its removed row to restore; Cube settings' choice of the
+Cube, by the mouse and by the keys. Each test puts the server's store back as it was, since every
 case uses the same server; nothing is sent to the fake Cube."""
 import json
 
-from helpers import (ends_by_menu, CUBES, answer_invented_cube, assert_busy, boxes, busy_state, choose_cube, choose_dots, click_aside, configured_only, cube_item, dots_button, has_focus, hold,
+import pytest
+
+from helpers import (ends_by_menu, pick_page_cube, search_done, search_for_cubes, CUBES, answer_invented_cube, assert_busy, boxes, busy_state, choose_dots, click_aside, configured_only, dots_button, has_focus, hold,
                      named_buttons, open_by_key, open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, unhold,
                      wait_held, wait_until)
 
@@ -27,7 +29,7 @@ def test_name_saved_and_taken_back(page, case):
     form.locator("input[name=name]").fill("Renamed")
     form.locator("button[type=submit]").click()
     assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000100' && c.name === 'Renamed')", 5), "the new name is saved"
-    assert "Renamed" in cube_item(page, "KEQ0000100").text_content(), "the Cube choice shows the new name"
+    assert "Renamed" in page.locator(".cube-card[data-cube='KEQ0000100'] .card-title").text_content(), "its card shows the new name"
     # The panel is drawn again after the state changed: waited for.
     take = panel.locator(".take-file[data-field=name]")
     assert wait_until(page, f"!!document.querySelector(\"{PANEL} .take-file[data-field=name]\")", 5) and \
@@ -73,8 +75,8 @@ def test_found_cube_added_and_removed(page):
     The server keeps what a search found; where nothing was searched yet,
     this test searches."""
     if not page.evaluate("state.found.some((c) => c.serial === 'KEQ0000000')"):
-        choose_cube(page, "__discover")
-        assert wait_until(page, "!document.querySelector(\"#cube-menu button[data-value='__discover']\").disabled", 10), "the search done"
+        search_for_cubes(page)
+        search_done(page)
     show_view(page, "system")
     open_found(page)
     found = page.locator(".cube-found-row[data-serial='KEQ0000000']")
@@ -83,7 +85,7 @@ def test_found_cube_added_and_removed(page):
     restore = found.locator(".restore-cube")
     (restore.first if restore.count() else found.locator(".add-cube")).click()
     assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000000')", 5), "Add or Restore serves the found Cube"
-    assert page.evaluate("state.serial") == "KEQ0000100", "the selected Cube stays"
+    assert page.evaluate("state.serial") == "KEQ0000100", "the Cube seen last stays"
     other = page.locator(".cube-panel[data-serial='KEQ0000000']")
     choose_dots(other, ".remove-cube", own=True)
     confirm = other.locator(".confirm-box")
@@ -105,21 +107,21 @@ def test_found_cube_added_and_removed(page):
 
 def test_a_removal_on_cube_settings_asks_nothing_about_the_next_cube(page):
     """The found Cube served, chosen and removed on Cube settings, whose
-    panel then shows the Cube chosen next: no question is left there, for
-    that Cube was not asked about, and the focus is handed to the header's
-    Cube choice. It is restored where an earlier case removed it, else
+    panel then shows the other Cube: no question is left there, for that
+    Cube was not asked about, and the focus is handed to the sections menu,
+    one Cube leaving no choice there. It is restored where an earlier case removed it, else
     added, as above."""
     if not page.evaluate("state.found.some((c) => c.serial === 'KEQ0000000')"):
-        choose_cube(page, "__discover")
-        assert wait_until(page, "!document.querySelector(\"#cube-menu button[data-value='__discover']\").disabled", 10), "the search done"
+        search_for_cubes(page)
+        search_done(page)
     show_view(page, "system")
     open_found(page)
     found = page.locator(".cube-found-row[data-serial='KEQ0000000']")
     restore = found.locator(".restore-cube")
     (restore.first if restore.count() else found.locator(".add-cube")).click()
     assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000000')", 5), "the found Cube is served"
-    choose_cube(page, "KEQ0000000")
     show_view(page, "cube")
+    pick_page_cube(page, "KEQ0000000")
     body = page.locator("#cube-page-body")
     choose_dots(body.locator(".cube-panel[data-serial='KEQ0000000']"), ".remove-cube", own=True)
     body.locator(".confirm-box .confirm-yes").click()
@@ -127,136 +129,9 @@ def test_a_removal_on_cube_settings_asks_nothing_about_the_next_cube(page):
     assert wait_until(page, "!!document.querySelector(\"#cube-page-body .cube-panel[data-serial='KEQ0000100'] .remove-cube\")", 5), \
         "the next Cube's panel, with Remove in place"
     assert body.locator(".confirm-box").count() == 0, "no question about the next Cube"
-    assert has_focus(page, "#cube-choice", 5), "the focus handed on to the Cube's choice"
+    assert page.locator(".page-cube").count() == 0, "one Cube: no choice"
+    assert has_focus(page, "[data-bar=cube] .sec-menu > summary", 5), "the focus handed on to the page's sections menu"
     show_view(page, "tiles")
-
-
-def test_redraw_of_an_open_panel_loads_nothing(page, case):
-    """A redraw of System settings → Cubes, as after a save, keeps the open
-    panel and asks for nothing again, so that no answer arriving later
-    draws the pairing again under the user's typing; the test holds such
-    a request until it has typed."""
-    panel, form = open_cube_panel(page)
-    assert wait_until(page, "!!document.querySelector(%r)" % (PANEL + " .pair-open"), 5), "the pairing is drawn"
-    page.wait_for_timeout(500)  # the panel's own loads are in
-    held = []
-    safe_route(page, "**/api/v1/cubes/KEQ0000100/pairing", lambda route: held.append(route))
-    try:
-        page.evaluate("MassimoParts.cubes.render()")
-        choose_dots(panel, ".pair-open", own=True)
-        seconds = "pair-seconds-KEQ0000100"
-        assert wait_until(page, "document.activeElement && document.activeElement.id === %r" % seconds, 5), "the time has the focus"
-        page.keyboard.press("End")
-        page.keyboard.type("5")
-        asked = len(held)
-        for route in held:
-            released(page, route)
-        assert page.evaluate("document.activeElement && document.activeElement.id") == seconds, "the focus stays in the time"
-        page.keyboard.type("0")
-        assert page.locator("#" + seconds).input_value() == "6050", "every key typed is in the time"
-        assert asked == 0, f"a redraw asks for the pairing again: {asked} request(s)"
-    finally:
-        page.unroute("**/api/v1/cubes/KEQ0000100/pairing")
-    show_view(page, "tiles")
-
-
-def test_hide_and_show_keep_what_is_typed(page, case):
-    """Hide and Show again change the list of hidden devices in place:
-    the name and the proxy address typed in the same form stay. Nothing
-    is saved."""
-    panel, form = open_cube_panel(page)
-    rf = page.evaluate("state.rooms[0].devices[0].rf_address")
-    form.locator("input[name=name]").fill("Typed, not saved")
-    form.locator("input[name=proxy]").fill("127.0.0.1:62999")
-    form.locator("input[name=hide]").fill(rf)
-    form.locator(".cube-hide-add button").click()
-    assert form.locator(".cube-hidden-list li").count() == 1 and rf in form.locator(".cube-hidden-list").inner_text(), "the device listed to hide"
-    assert form.locator("input[name=name]").input_value() == "Typed, not saved", "the name typed stays after Hide"
-    assert form.locator("input[name=proxy]").input_value() == "127.0.0.1:62999", "the proxy typed stays after Hide"
-    form.locator(".cube-hidden-list button").first.click()
-    assert wait_until(page, "!document.querySelector(%r)" % (PANEL + " .cube-hidden-list button"), 5), "Show again takes it off the list"
-    assert form.locator("input[name=name]").input_value() == "Typed, not saved", "the name typed stays after Show again"
-    assert form.locator("input[name=proxy]").input_value() == "127.0.0.1:62999", "the proxy typed stays after Show again"
-    assert page.evaluate("state.cubes.find((c) => c.serial === 'KEQ0000100').name") == "Fake Cube", "nothing saved"
-    show_view(page, "tiles")
-
-
-def test_save_is_off_until_a_change_and_turns(page, case):
-    """A Cube's Save is off while nothing differs from the Cube's
-    settings, and also once a hidden device is added and shown again;
-    held, it turns and a second click sends nothing. The PUT is answered
-    with a stub, so the store keeps its name."""
-    panel, form = open_cube_panel(page)
-    save = form.locator("button[type=submit]")
-    assert save.is_disabled(), "Save is off while nothing differs"
-    form.locator("input[name=hide]").fill("0abcde")
-    form.locator(".cube-hide-add button").click()
-    assert save.is_enabled(), "a device to hide turns Save on"
-    form.locator(".cube-hidden-list button").first.click()
-    assert save.is_disabled(), "shown again, nothing differs"
-    held, sent = [], []
-    hold(page, "**/api/v1/cubes/KEQ0000100", "PUT", held, sent)
-    try:
-        form.locator("input[name=name]").fill("Held name")
-        assert save.is_enabled(), "a changed name turns Save on"
-        save.click()
-        assert wait_held(page, held), "the PUT is sent"
-        assert_busy(page, PANEL + " form.cube-form button[type=submit]", "Save")
-        save.click(force=True)
-        page.wait_for_timeout(300)
-        assert sent == [{"name": "Held name"}], f"one PUT, with the name: {sent}"
-        for route in held:
-            route.fulfill(status=200, content_type="application/json", body="{}")
-        assert wait_until(page, "(() => { const b = document.querySelector(%r); return b && !b.classList.contains('busy'); })()"
-                          % (PANEL + " form.cube-form button[type=submit]"), 5), "Save stops turning once answered"
-    finally:
-        unhold(page, "**/api/v1/cubes/KEQ0000100", held)
-    assert busy_state(page, PANEL + " form.cube-form button[type=submit]")[0], "the Cube's name as it was: nothing differs"
-    show_view(page, "tiles")
-
-
-def test_cube_choice_menu(page, case):
-    """The Cube choice is a menu of the page: closed the cube in the
-    link's colour and the chosen Cube's name, no sign, its tooltip the
-    serial, address and link, its name for a screen reader the link too;
-    open the cube, the name, the sign after it and under it the serial and
-    address per Cube, the chosen
-    one marked and focused, the arrow keys moving between the entries;
-    choosing the Cube shown closes it and keeps it."""
-    summary = page.locator("#cube-choice")
-    assert summary.locator(".picker-icon .cube-icon.tone-ok").count() == 1, "the chosen Cube connected: the cube before the name, green"
-    assert summary.locator(".conn-sign").count() == 0, "no network sign in the closed choice"
-    link = page.evaluate("linkWord(state.cubes.find((c) => c.serial === 'KEQ0000100'))")
-    assert link in (summary.get_attribute("aria-label") or ""), "the link named for a screen reader"
-    green = page.evaluate("getComputedStyle(document.querySelector('#cube-choice .cube-icon')).color")
-    assert green == page.evaluate("(() => { const p = document.createElement('i'); p.style.color = 'var(--ok)'; document.body.appendChild(p);"
-                                  " const c = getComputedStyle(p).color; p.remove(); return c; })()"), f"in the link's colour: {green}"
-    title = summary.get_attribute("data-tip") or ""
-    assert "KEQ0000100" in title and "127.0.0.1" in title, f"the tooltip has the serial and the address ({title!r})"
-    assert summary.get_attribute("title") is None, "the page's tooltip, no title of the browser's"
-    summary.click()
-    item = cube_item(page, "KEQ0000100")
-    assert item.get_attribute("aria-current") == "true", "the chosen Cube marked"
-    assert wait_until(page, "document.activeElement === document.querySelector(\"#cube-menu button[data-value='KEQ0000100']\")", 3), \
-        "the focus on the chosen Cube"
-    assert "KEQ0000100" in item.locator(".menu-item-sub").inner_text(), "under the name, the serial and the address"
-    page.keyboard.press("ArrowDown")
-    assert page.evaluate("document.activeElement.closest('#cube-menu') !== null && document.activeElement.tagName === 'BUTTON'"), \
-        "ArrowDown moves within the list"
-    widths = page.evaluate("[document.querySelector('#cube-menu .menu-items').offsetWidth, document.querySelector('#cube-choice').offsetWidth]")
-    assert widths[0] >= widths[1], f"the list at least as wide as the closed choice ({widths})"
-    item.click()
-    assert page.locator("#cube-menu").get_attribute("open") is None, "a choice closes the menu"
-    assert page.evaluate("state.serial") == "KEQ0000100", "the Cube stays chosen"
-
-
-# The keys that open the closed Cube choice (AP ServerLimits, D16-A):
-# ArrowDown and Alt+ArrowDown as every menu, Alt+ArrowUp and F4 as a
-# select opens its list, the choice being one.
-CHOICE_KEYS = ("ArrowDown", "Alt+ArrowDown", "Alt+ArrowUp", "F4")
-
-# The chosen Cube's entry of the choice.
-CHOSEN = "#cube-menu .menu-items > button[data-value='KEQ0000100']"
 
 
 def cube_before(cubes):
@@ -265,36 +140,86 @@ def cube_before(cubes):
     return [dict(configured_only(cubes)[0], serial="KEQ0000200", name="Cube before")] + cubes
 
 
-def test_cube_choice_by_keyboard(page, case, reads, watch):
-    """The closed Cube choice opens at ArrowDown, Alt+ArrowDown,
-    Alt+ArrowUp and F4 on it, the page not scrolling, the focus on the
-    chosen Cube at once, and neither first nor after on the entry before
-    it (AP ServerLimits, D16-A); Escape closes it, the focus back on the choice, and so does a click
-    outside. ArrowUp alone and a key with Shift or Ctrl leave it closed.
-    The Cube before the chosen one is in the page's reads of the Cubes
-    (helpers.Reads)."""
+# Cube settings' choice of the Cube, in the page's title row, and the
+# entry of the page's own Cube in it.
+CHOICE = "#cube-page .page-cube, .page-bar .page-cube"
+CHOSEN = ".page-cube .menu-items > button[data-value='KEQ0000100']"
+
+
+@pytest.fixture
+def two_listed(page, reads):
+    """Cube settings with a second Cube in the page's reads of the Cubes
+    (helpers.Reads), listed before the page's own."""
     answer_invented_cube(page, "KEQ0000200")
+    show_view(page, "cube")
+    assert page.locator(".page-cube").count() == 0, "one Cube: no choice"
     reads.change(CUBES, cube_before)
-    menu = page.locator("#cube-menu")
     try:
         page.evaluate("loadCubes()")
-        assert wait_until(page, "document.querySelector('#cube-menu .menu-items button')?.dataset.value === 'KEQ0000200'", 5), \
-            "another Cube the choice's first entry"
-        assert page.evaluate("state.serial") == "KEQ0000100", "the page's own Cube still chosen"
-        for key in CHOICE_KEYS:
-            open_by_key(page, "#cube-menu", key, CHOSEN)
-            page.keyboard.press("Escape")
-            assert menu.get_attribute("open") is None, f"{key}: Escape closes the choice"
-            assert page.evaluate("document.activeElement === document.getElementById('cube-choice')"), f"{key}: the focus back on the choice"
-        for key in ("ArrowUp", "Shift+ArrowDown", "Control+ArrowDown", "Shift+F4"):
-            press_prevented(page, key)
-            assert menu.get_attribute("open") is None, f"{key} leaves the choice closed"
-        open_by_key(page, "#cube-menu", "F4", CHOSEN)
-        click_aside(page)
-        assert menu.get_attribute("open") is None, "a click outside closes the choice"
+        page.locator(".page-cube").wait_for(state="visible")
+        yield
     finally:
         reads.clear(CUBES)
         page.evaluate("loadCubes()")
+
+
+def test_the_choice_on_cube_settings(page, case, two_listed):
+    """Cube settings' choice, with two Cubes, in the title row: closed the
+    cube and the shown Cube's name (below 900 px the cube alone), its
+    tooltip the serial, address and link, its name for a screen reader the
+    link too; open, each Cube with its name, its sign and under it the
+    serial and address, the shown one marked and focused, the arrow keys
+    moving between the entries; choosing the Cube shown closes it and keeps
+    it. The row fits."""
+    summary = page.locator(".page-cube > summary")
+    assert summary.locator(".picker-icon .cube-icon").count() == 1
+    assert summary.locator(".picker-label").is_visible() == (case.width >= 900), "the name where there is room"
+    link = page.evaluate("linkWord(state.cubes.find((c) => c.serial === 'KEQ0000100'))")
+    assert link in (summary.get_attribute("aria-label") or ""), "the link named for a screen reader"
+    title = summary.get_attribute("data-tip") or ""
+    assert "KEQ0000100" in title and "127.0.0.1" in title, f"the tooltip has the serial and the address ({title!r})"
+    assert scroll_width(page) <= case.width, "the title row fits"
+    summary.click()
+    item = page.locator(CHOSEN)
+    assert item.get_attribute("aria-current") == "true", "the shown Cube marked"
+    assert wait_until(page, "document.activeElement === document.querySelector(\"%s\")" % CHOSEN, 3), "the focus on it"
+    assert "KEQ0000100" in item.locator(".menu-item-sub").inner_text(), "under the name, the serial and the address"
+    assert item.locator(".conn-sign").count() == 1, "and its link's sign"
+    left, right = page.locator(".page-cube .menu-items").evaluate("(e) => { const r = e.getBoundingClientRect(); return [r.left, r.right]; }")
+    assert left >= 0 and right <= case.width, f"the list in the window: {left}, {right}"
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.activeElement.closest('.page-cube') !== null && document.activeElement.tagName === 'BUTTON'"), \
+        "ArrowDown moves within the list"
+    item.click()
+    assert page.locator(".page-cube").get_attribute("open") is None, "a choice closes the menu"
+    assert page.evaluate("state.serial") == "KEQ0000100", "the Cube stays shown"
+
+
+# The keys that open the closed Cube choice (AP ServerLimits, D16-A):
+# ArrowDown and Alt+ArrowDown as every menu, Alt+ArrowUp and F4 as a
+# select opens its list, the choice being one.
+CHOICE_KEYS = ("ArrowDown", "Alt+ArrowDown", "Alt+ArrowUp", "F4")
+
+
+def test_cube_choice_by_keyboard(page, case, two_listed, watch):
+    """The closed Cube choice opens at ArrowDown, Alt+ArrowDown,
+    Alt+ArrowUp and F4 on it, the page not scrolling, the focus on the
+    shown Cube at once, and neither first nor after on the entry before
+    it (AP ServerLimits, D16-A); Escape closes it, the focus back on the choice, and so does a click
+    outside. ArrowUp alone and a key with Shift or Ctrl leave it closed."""
+    menu = page.locator(".page-cube")
+    assert page.locator(".page-cube .menu-items button").first.get_attribute("data-value") == "KEQ0000200", "another Cube the first entry"
+    for key in CHOICE_KEYS:
+        open_by_key(page, ".page-cube", key, CHOSEN)
+        page.keyboard.press("Escape")
+        assert menu.get_attribute("open") is None, f"{key}: Escape closes the choice"
+        assert page.evaluate("document.activeElement === document.querySelector('.page-cube > summary')"), f"{key}: the focus back on the choice"
+    for key in ("ArrowUp", "Shift+ArrowDown", "Control+ArrowDown", "Shift+F4"):
+        press_prevented(page, key)
+        assert menu.get_attribute("open") is None, f"{key} leaves the choice closed"
+    open_by_key(page, ".page-cube", "F4", CHOSEN)
+    click_aside(page)
+    assert menu.get_attribute("open") is None, "a click outside closes the choice"
 
 
 DUTY = {"en": "Duty cycle", "de": "Duty Cycle"}

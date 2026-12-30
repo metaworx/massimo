@@ -48,7 +48,7 @@ SET_MODE = """([mode, until, one, rid]) => {
     d.state = Object.assign({}, d.state, { mode });
     if (until) d.state.until = until;
     else delete d.state.until;
-    updateDevice(d);
+    updateDevice(d, state.serial);
   }
   return r.id;
 }"""

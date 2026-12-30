@@ -130,14 +130,7 @@ def test_pile_list_follows_its_pill(page, case, reads):
 
 
 def test_menus_fit(page, case):
-    """The Cube choice and ☰ open inside the window."""
-    page.locator("#cube-choice").click()
-    sel = "#cube-menu > .menu-items"
-    assert wait_until(page, "document.querySelector(%r).getBoundingClientRect().width > 0" % sel, 3)
-    page.wait_for_timeout(100)
-    b = page.evaluate(BOX, sel)
-    assert inside(b), f"the Cube choice inside the window ({b})"
-    page.keyboard.press("Escape")
+    """☰ opens inside the window."""
     page.locator("#nav-menu > summary").click()
     page.wait_for_timeout(100)
     b = page.evaluate(BOX, "#nav-menu > .menu-items")

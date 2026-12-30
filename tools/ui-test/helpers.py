@@ -2269,21 +2269,35 @@ def icon_after_last_line(page, sel):
     return after or below, m
 
 
-CUBE_ITEM = "#cube-menu .menu-items button[data-value='%s']"
+def look_at_cube(page, serial):
+    """A look at a Cube, as a tap on its card's name or on Home's row makes
+    it: the Cube the one seen last (seeCube, app.js), its card opened and
+    brought into view (showCard)."""
+    page.evaluate("(s) => { seeCube(s); MassimoParts.rooms.showCard(s); }", serial)
 
 
-def cube_item(page, value):
-    """An entry of the Cube choice by its value: a Cube's serial,
-    found:<serial>, or __discover; in the page whether open or not."""
-    return page.locator(CUBE_ITEM % value)
-
-
-def choose_cube(page, value):
-    """The Cube choice opened and an entry chosen, as a user does."""
-    menu = page.locator("#cube-menu")
+def pick_page_cube(page, serial):
+    """Cube settings' choice in the title row opened and a Cube chosen, as
+    a user does; there where the page has several Cubes."""
+    menu = page.locator("#cube-page .page-cube, .page-bar .page-cube")
     if menu.get_attribute("open") is None:
-        menu.locator("summary").click()
-    cube_item(page, value).click()
+        menu.locator(":scope > summary").click()
+    menu.locator(".menu-items button[data-value='%s']" % serial).click()
+
+
+def search_for_cubes(page):
+    """The search for new Cubes started by the button in System settings →
+    Cubes, as a user does; the page stays there."""
+    show_view(page, "system")
+    page.locator(SEARCH_BUTTON).click()
+
+
+SEARCH_BUTTON = "#cubes-list .search-cubes"
+
+
+def search_done(page):
+    """Waits until the search for Cubes can run again."""
+    assert wait_until(page, "!document.querySelector('%s').disabled" % SEARCH_BUTTON, 10), "the search done"
 
 
 def _dots_menu(at, own=False):
@@ -3872,7 +3886,7 @@ STATE_EVENTS_JS = """() => {
         state.events.dispatchEvent(new MessageEvent("state", { data: JSON.stringify({
           kind: "state", device: copy.rf_address, state: copy, time: new Date().toISOString() }) }));
       } else {
-        updateDevice(copy);
+        updateDevice(copy, state.serial);
       }
     }
   }"""
@@ -5420,10 +5434,10 @@ def maintenance_shown(page):
 def nothing_busy(page):
     """Nothing of the next user's page waits on a request of the user
     before: no control busy, turning or off for it (aria-busy, the class
-    busy), and the header's search for Cubes free to run."""
+    busy)."""
     left = page.evaluate("() => [...document.querySelectorAll('[aria-busy=true], button.busy')].map((e) => e.id || e.className)")
     assert not left, f"nothing of the next user's page busy: {left}"
-    search = page.evaluate("() => { const e = document.querySelector(\"#cube-menu button[data-value='__discover']\"); return e ? e.disabled : false; }")
+    search = page.evaluate("(s) => { const e = document.querySelector(s); return e ? e.disabled : false; }", SEARCH_BUTTON)
     assert not search, "the next user's search for Cubes can run"
 
 
@@ -5636,7 +5650,7 @@ class TwoCubes:
         return self.page.evaluate(f"state.cubes.find((c) => c.serial === '{TWO_FIRST}').name")
 
     def choose_second(self, held=True, fold=True):
-        """The second Cube chosen in the header, what the page holds of its
+        """The second Cube looked at (look_at_cube), what the page holds of its
         rooms (it follows every Cube) forgotten first, so that they are read
         as the test answers them now; held, they do not come. Its card
         opens; with fold, the first Cube's card is then closed, so that the
@@ -5644,7 +5658,7 @@ class TwoCubes:
         assert wait_until(self.page, f"!roomsRuns.has('{TWO_SECOND}') && !wanted.has('{TWO_SECOND}')", 20), "the second Cube not being read"
         self.holding_read = held
         self.page.evaluate(f"forgetCubeData('{TWO_SECOND}')")
-        choose_cube(self.page, TWO_SECOND)
+        look_at_cube(self.page, TWO_SECOND)
         if held:
             assert wait_held(self.page, self.reads), "the second Cube's rooms asked for"
         else:

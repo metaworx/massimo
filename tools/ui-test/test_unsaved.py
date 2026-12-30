@@ -38,7 +38,7 @@ import time
 import pytest
 
 from conftest import URL, api_call
-from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll,
+from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, look_at_cube, describe_event, focus_in_turn, found_only, held_poll,
                      held_stream, frames, held_timers, hold, open_cube_panel, open_personal_page, show_view, sign_out, unhold, wait_held, wait_until,
                      sign_in, expire, expert, LEAVING_DIALOG, config_tab, first_thermostat_room, in_tile, save_state, wait_save, own_page,
                      open_vwt, vwt_room)
@@ -414,7 +414,7 @@ def test_vwt_settings_kept_and_the_disk_opens_them(page, case, reads, stream):
         reads.change(room["path"], stored_elsewhere)
         try:
             page.evaluate("state.details = {}")
-            page.evaluate("(id) => { const r = state.rooms.find((x) => x.id === id); updateDevice(JSON.parse(JSON.stringify(r.vwt))); return loadRooms(); }", room["id"])  # a device reports, the rooms load
+            page.evaluate("(id) => { const r = state.rooms.find((x) => x.id === id); updateDevice(JSON.parse(JSON.stringify(r.vwt)), state.serial); return loadRooms(); }", room["id"])  # a device reports, the rooms load
             assert wait_until(page, "[...document.querySelectorAll(%s)].some((e) => e.textContent.includes(%s))"
                               % (json.dumps(field_meanwhile), json.dumps(meanwhile)), 5), "the form says the address stored meanwhile"
             assert value(page, room, "rf_address") == OTHER_ADDRESS, "the draft kept at a device's report and a load of the rooms"
@@ -593,7 +593,7 @@ def test_vwt_disk_under_its_cube(page, case, after_pages):
         added = True
         page.evaluate("loadCubes()")
         assert wait_until(page, "state.cubes.some((c) => c.serial === %s)" % json.dumps(SECOND), 5), "the second Cube listed"
-        page.evaluate("(s) => selectCube(s)", SECOND)
+        page.evaluate("(s) => seeCube(s)", SECOND)
         assert wait_until(page, "state.roomsOf === %s" % json.dumps(SECOND), 5), "the second Cube's rooms shown"
         show_view(page, "system")
         page.locator("#cube-problems .problems-sum").click()
@@ -605,7 +605,7 @@ def test_vwt_disk_under_its_cube(page, case, after_pages):
         assert value(page, room, "rf_address") == OTHER_ADDRESS, "the draft kept across the choice"
         open_vwt(page, room).locator(".form-reset").click()
     finally:
-        page.evaluate("() => { if (state.serial !== 'KEQ0000100') selectCube('KEQ0000100'); }")
+        page.evaluate("() => { if (state.serial !== 'KEQ0000100') seeCube('KEQ0000100'); }")
         if added:
             after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
         expert(page, False)
@@ -1156,13 +1156,13 @@ def test_moving_inside_asks_nothing(page, case, after_pages):
         page.evaluate("loadCubes()")
         assert wait_until(page, "state.cubes.some((c) => c.serial === %s)" % json.dumps(SECOND), 5), "the second Cube listed"
         show_view(page, "tiles")
-        choose_cube(page, SECOND)
+        look_at_cube(page, SECOND)
         assert wait_until(page, "state.serial === %s" % json.dumps(SECOND), 5), "the second Cube chosen"
         page.wait_for_timeout(300)
         assert seen == [] and not dialog_open(page), f"nothing asked: {seen}"
         assert page.evaluate("MassimoParts.leaving.changes()"), "the draft kept"
     finally:
-        page.evaluate("() => { if (state.serial !== 'KEQ0000100') selectCube('KEQ0000100'); }")
+        page.evaluate("() => { if (state.serial !== 'KEQ0000100') seeCube('KEQ0000100'); }")
         if added:
             after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
 

@@ -66,8 +66,5 @@ def test_header_problems(page, case):
                   " return r.left >= 0 && r.right <= document.documentElement.clientWidth; })()")
         assert wait_until(page, within, 3), f"the list within the page ({page.locator('#cube-problems .problems-list').bounding_box()})"
         page.keyboard.press("Escape")
-        page.locator("#cube-choice").click()
-        assert page.locator("#cube-menu .menu-items .conn-sign").count() >= 1, "the choice's list keeps each Cube's sign"
-        page.keyboard.press("Escape")
     finally:
         cubes_restored(page)

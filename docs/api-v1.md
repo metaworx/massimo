@@ -190,7 +190,7 @@ the page icons a navigation with the current page marked,
 every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
 At its right end the header has the server's sign with every Cube's problems,
-the Cube choice, the Rooms button (a house) and ☰.
+the Rooms button (a house) and ☰.
 ☰ holds the pages the role may open: the log, Cube settings, System settings,
 Maintenance, System info and Personal settings;
 its first row is the server's version.
@@ -198,18 +198,16 @@ The log lists the Cube's recent events from `GET …/log` and then the live ones
 one line each with the local time, kind, device and a short state text,
 with a filter box and a clear that only empties the view;
 the tiles keep their state meanwhile.
-The Cube choice shows the Cube's name when one is configured.
+A Cube's card and its choice of the log and Cube settings show its name when one is configured.
 My settings, on the personal page ☰'s Personal settings opens,
 has the poll interval (10 s by default;
 the header is refreshed on it,
 and the rooms as well while the event stream is down;
 **Refresh now**, in the list of the server's sign, runs the same refresh
 at once, rooms included,
-and shows how long ago the chosen Cube was read and the server last replied),
+and shows how long ago the server last replied),
 the Expert mode switch (off by default; on,
-a line under the header shows the Cube's name, those two times,
-the duty cycle, free slots, pending radiograms and queued commands,
-and the tiles show radio addresses and device types;
+the tiles show radio addresses and device types;
 the Cube's firmware, addresses and clock are in its facts),
 and whether the Cube clock is shown in the browser's time zone or the Cube's own;
 that page says who is signed in and signs out.
@@ -226,7 +224,7 @@ otherwise the server's sign turns amber
 and its list offers "Reload the page for the new version".
 The Cube clock is converted from the Cube's time zone rules (`config.tz_winter`
 and `tz_summer` of the cube detail); hovering it shows the same instant as UTC.
-The selected Cube and the settings are kept in the browser;
+The Cube seen last and the settings are kept in the browser;
 the settings of a signed-in user with the capability `preferences`
 follow the user too.
 Results of every action appear in the tile,

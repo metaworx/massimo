@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from conftest import api_call
-from helpers import LOG_FIRST, ROOMS, StubLog, answered, choose_cube, choose_dots, dots_button, frames, has_focus, isolate_log, log_event
+from helpers import LOG_FIRST, ROOMS, StubLog, answered, choose_dots, dots_button, frames, has_focus, isolate_log, log_event
 from helpers import page_text, reads_of, scroll_width, settled, show_view, stub_me, undo, wait_log_live, wait_until
 
 # Noon two days back: the rows are in the past and every one within "all".
@@ -470,9 +470,12 @@ def test_a_room_or_device_that_is_not_here(page):
     show_view(page, "tiles")
 
 
-def test_another_cube_ends_the_view(page, after_pages):
-    """The plain log on All Cubes, then a room's view, then another Cube in
-    the header: the view ends, and the plain log's address and lines come."""
+def test_the_view_lists_the_cubes_and_shows_the_one_chosen(page, after_pages):
+    """The plain log on All Cubes, then a room's view: its head names the
+    Cubes, the view's chosen. Another Cube chosen there, the view is that
+    Cube's whole, the room dropped with the Cube it was on, read from that
+    Cube's log; Whole log goes back to All Cubes. A Cube removed while the
+    view shows it ends the view."""
     room = page.evaluate(ROOM)
     log = SetpointLog(page, [])
     api_call("POST", "api/v1/cubes", {"serial": SECOND, "address": "127.0.0.1:9", "name": "Second"})
@@ -484,17 +487,26 @@ def test_another_cube_ends_the_view(page, after_pages):
     assert wait_until(page, "location.hash.includes('cubes=all')", 5)
     show_view(page, "tiles")
     open_view(page, "setpoints=all&room=" + room["uid"])
-    with page.expect_response(lambda r: urlparse(r.url).path.endswith("/api/v1/log")):
-        choose_cube(page, SECOND)
+    choice = page.locator("#sp-cube")
+    assert choice.input_value() == "KEQ0000100", "the Cube the view is of"
+    assert choice.locator("option").evaluate_all("(o) => o.map((x) => x.value)") == ["KEQ0000100", SECOND]
+    assert scroll_width(page) <= page.viewport_size["width"], "the head with its choice fits"
+    with page.expect_response(lambda r: urlparse(r.url).path.endswith("/api/v1/cubes/%s/log" % SECOND)):
+        choice.select_option(SECOND)
+    assert wait_until(page, "location.hash === '#log?setpoints=all' && state.serial === '%s'" % SECOND, 5), \
+        page.evaluate("location.hash")
+    assert choice.input_value() == SECOND
+    page.locator("#sp-whole").click()
     assert wait_until(page, "location.hash === '#log?cubes=all' && !!document.querySelector('#log-kind')", 5), \
         page.evaluate("location.hash")
-    assert wait_until(page, "!MassimoParts.log.state.loading && !MassimoParts.log.state.setpoints", 5)
-    page.locator("#log-clear").click()
-    choose_cube(page, "KEQ0000100")
-    log.off()
-    answered(page)  # nothing of the second Cube's still being read as it goes
+    open_view(page, "setpoints=all")
     api_call("DELETE", "api/v1/cubes/" + SECOND)
     page.evaluate("loadCubes()")
+    assert wait_until(page, "!MassimoParts.log.state.setpoints && location.hash === '#log?cubes=all'", 5), "the view ended with its Cube"
+    assert wait_until(page, "!MassimoParts.log.state.loading", 5)
+    log.off()
+    answered(page)  # nothing of the second Cube's still being read
+    page.locator("#log-clear").click()
     show_view(page, "tiles")
 
 

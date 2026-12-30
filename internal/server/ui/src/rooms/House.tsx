@@ -360,7 +360,7 @@ function holidayLine(ended: Holiday[]): string {
 
 /**
  * readAnew reads the rooms of the Cube cube, a press's, again (loadRooms),
- * and gives the rooms read. A Cube chosen again while it reads is read once
+ * and gives the rooms read. A Cube looked at again while it reads (seeCube) is read once
  * more: its rooms may have changed since the read was asked for.
  */
 async function readAnew(cube: string): Promise<PageRoom[]> {

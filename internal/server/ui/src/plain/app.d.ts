@@ -73,6 +73,8 @@ declare global {
     repliedAt: number;
     /** The event stream is open: the server reports the chosen Cube's changes as they come. */
     eventsOpen: boolean;
+    /** The one Cube the open stream follows, null for every Cube. */
+    eventsCube: string | null;
     /** The server's page.cubes_loaded in effect, "one": one card open at a time, its Cube alone read and followed. */
     cubesLoaded: "all" | "one";
     /** Who the page is signed in as (GET /api/v1/me), null before it is read and after a sign-out. */
@@ -146,8 +148,9 @@ declare global {
   function loadAllRooms(): Promise<boolean>;
   /** Asks the server for the current state now, the rooms too with rooms. */
   function poll(rooms?: boolean): Promise<void>;
-  /** Chooses the Cube the page shows, by its serial, and loads it. */
-  function selectCube(serial: string): void;
+  /** Notes the Cube a person looks at, the Cube seen last: what Cube settings shows, and under "one" the Cube read and followed. */
+  function seeCube(serial: string): void;
+  function chooseCube(serial: string): void;
   /** Whether an entry of GET /api/v1/cubes is a Cube the server serves. */
   function isConfigured(c: Cube | FoundCube): boolean;
   /** A number with its unit, short, in the page's language ("8 sec"). */
@@ -158,8 +161,8 @@ declare global {
   function timeOf(iso?: string): Date | null;
   /** How old a value received at ms is, in the page's language ("3 min"); since marks one already there when the server first heard from the Cube. */
   function fmtAge(ms: number, since: boolean): string;
-  /** When the server first heard from the chosen Cube, in milliseconds; NaN before. */
-  function observedSince(serial?: string): number;
+  /** When the server first heard from the Cube, in milliseconds; NaN before. */
+  function observedSince(serial: string): number;
   /** How long after observedSince a value counts as already there. */
   const SINCE_MS: number;
   /** How the server stands with a Cube: connected, held, stale, busy, rebooting or offline. */
@@ -172,8 +175,6 @@ declare global {
   function deviceName(d: Device): string;
   /** Whether a device is a radiator or a wall thermostat. */
   function isThermostat(d: Device): boolean;
-  /** The API path of the chosen Cube. */
-  function base(): string;
   /** The API path of a room of the Cube cube. */
   function roomPath(cube: string, id: number): string;
   /** The API path of a device of the Cube cube. */

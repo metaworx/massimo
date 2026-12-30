@@ -176,7 +176,7 @@ function CardMenu({ c, name }: { c: Cube; name: string }) {
       <p class="card-updated muted small">{t("header.cubeRead")} <Age at={onBrowserClock(c.updated)} plain /></p>
       {settings && (
         <MenuItem cls="card-settings" label={t("nav.cubeTitle")} onClick={() => {
-          selectCube(c.serial);
+          seeCube(c.serial); // Cube settings shows this one
           showView("cube");
         }} />
       )}

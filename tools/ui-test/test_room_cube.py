@@ -12,7 +12,7 @@ import pytest
 
 from conftest import api_call
 from helpers import TwoCubes, TWO_FIRST as FIRST, TWO_SECOND as SECOND, TWO_OTHER as OTHER, EMPTY_ROOM as EMPTY, NO_READ as QUIET, cube_card as card
-from helpers import (press_house, connect_second, StubLog, choose_cube, choose_dots, expert, frames, has_focus, held_poll, log_event, pause_clock,
+from helpers import (press_house, connect_second, StubLog, look_at_cube, choose_dots, expert, frames, has_focus, held_poll, log_event, pause_clock,
                      question_box, safe_route, settled, show_view, wait_held, wait_until)
 
 # The virtual thermostat's method as its row shows it.
@@ -184,7 +184,7 @@ def test_no_tile_takes_over_another_cubes_state(page, case, cubes):
     assert message.is_visible() and message.text_content() == text, "a later read leaves it"
     cubes.holding = False
     cubes.release()
-    page.evaluate(f"() => selectCube('{FIRST}')")
+    page.evaluate(f"() => seeCube('{FIRST}')")
     assert wait_until(page, f"state.roomsOf === '{FIRST}'", 5), "back on the first Cube"
     assert page.evaluate(f"({wait})({waiting['id']})"), "its wait is there"
 
@@ -450,7 +450,7 @@ def test_a_refusal_ends_the_tiles_waiting(page, case, cubes, watch):
     cubes.refuse()
     cubes.holding = False
     assert says(page, f"{cubes.name()}, {room['name']}: ")
-    page.evaluate(f"() => selectCube('{FIRST}')")
+    page.evaluate(f"() => seeCube('{FIRST}')")
     cubes.release_reads()
     assert wait_until(page, f"state.roomsOf === '{FIRST}'", 5)
     assert tile(page, room, ".tile-result").first.is_hidden(), tile(page, room, ".tile-result").first.text_content()
@@ -528,7 +528,8 @@ def test_a_failed_read_stays_under_a_later_success(page, case, cubes, watch):
         page.locator("#message").text_content()
     page.clock.run_for(5500)
     said = page.locator("#message").text_content()
-    assert page.locator("#message").is_visible() and said.startswith(text), said
+    first_line = said.split("\n")[0]
+    assert page.locator("#message").is_visible() and first_line.startswith(f"Second: {text}") and said == first_line, said
 
 
 @pytest.mark.parametrize("cube", [SECOND, FIRST])
@@ -809,7 +810,7 @@ def test_a_kept_failure_stays_through_a_choice_a_read_and_a_not_sent_line(page, 
     read works, and when lines of writes not sent are taken back."""
     said = lock_refused(page, cubes, watch)
     for serial in (FIRST, SECOND):
-        choose_cube(page, serial)
+        look_at_cube(page, serial)
         assert wait_until(page, f"state.roomsOf === '{serial}'", 5), "read"
         assert page.locator("#message").is_visible() and page.locator("#message").text_content() == said
     page.evaluate("async () => { sayElsewhere('Second: ' + notSentText(), false); await refresh(); }")
@@ -1139,7 +1140,7 @@ def test_house_send_goes_on_to_its_cube_where_another_is_chosen_while_it_reads(p
     assert wait_held(page, cubes.first_held), "the press reads the rooms"
     cubes.choose_second(held=way == "held", fold=False)
     if way == "back":
-        choose_cube(page, FIRST)
+        look_at_cube(page, FIRST)
         assert wait_until(page, f"state.roomsOf === '{FIRST}'", 5), "the first Cube's rooms shown again"
     cubes.release_first()
     cubes.wrote(n)
@@ -1182,7 +1183,8 @@ def test_house_send_keeps_the_newer_rooms_where_its_cube_is_chosen_again(page, c
     page.locator(SEND).click()
     assert wait_held(page, cubes.first_held), "the press reads the rooms"
     name = on_holiday(cubes.first, 0, "2031-04-01 12:00")
-    choose_cube(page, FIRST)
+    look_at_cube(page, FIRST)
+    assert wait_until(page, f"!!(roomsRuns.get('{FIRST}') || {{}}).next", 5), "a further read of the first Cube asked for, behind the held one"
     cubes.json(cubes.first_held.pop(0), older)
     assert wait_until(page, SEND_IDLE, 8), "the reads are answered"
     assert cubes.writes == [], cubes.writes
@@ -1236,7 +1238,7 @@ def test_a_cube_held_is_shown_before_its_read_is_answered(page, case, cubes):
     for room in cubes.second:
         room["name"] = "Read " + room["name"]
     cubes.holding_read = True
-    choose_cube(page, SECOND)
+    look_at_cube(page, SECOND)
     assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{SECOND}\"] .room-name')", 5), "the second Cube's rooms drawn from what is held"
     name = card(page, SECOND).locator(".room-name").first
     assert name.text_content().startswith(OTHER), name.text_content()
@@ -1421,14 +1423,18 @@ SPY = """() => { window.taken = [];
 
 
 @pytest.mark.parametrize("kind", ["config", "pairing_started", "restore_done"])
-def test_another_cubes_event_is_not_the_pages(page, case, cubes, kind):
-    """A config, pairing_started and restore_done event of a Cube not chosen
-    reach neither the log nor a panel; the chosen Cube's do."""
+def test_another_cubes_event_is_its_own(page, case, cubes, kind):
+    """An event of a Cube that is not the one seen last: a config one does
+    not reach the log, which shows the Cube seen; a pairing_started or
+    restore_done one reaches its part with its own Cube, whose panel is kept
+    by the Cube."""
     page.evaluate(SPY)
     cubes.event(kind, {"kind": kind, "cube_serial": SECOND, "changed": [], "mark": "other"})
-    assert page.evaluate("window.taken") == [], "nothing of another Cube's"
+    taken = page.evaluate("window.taken.map(([name, a]) => [name, typeof a === 'string' ? a : a.cube_serial])")
+    want = {"config": [], "pairing_started": [["pairingEvent", SECOND]], "restore_done": [["restoreEvent", SECOND]]}[kind]
+    assert taken == want, f"of the other Cube: {taken}"
     cubes.event(kind, {"kind": kind, "cube_serial": FIRST, "changed": [], "mark": "own"})
-    assert page.evaluate("window.taken.length") > 0, "the chosen Cube's is taken"
+    assert page.evaluate("window.taken.length") > len(want), "the Cube seen's is taken"
 
 
 def test_an_event_without_a_serial_is_the_servers_by_its_kind(page, case, cubes):
@@ -1468,7 +1474,7 @@ def test_what_is_typed_for_another_cubes_room_outlives_a_restart(page, case, cub
         field = tile(page, room, "form.cfg-device input[type=text]").first
         field.fill("Typed here")
         leave_field(page)
-        choose_cube(page, FIRST)
+        look_at_cube(page, FIRST)
         assert wait_until(page, f"state.roomsOf === '{FIRST}' && {QUIET}", 10)
 
         kept, cubes.second = cubes.second, []
@@ -1478,7 +1484,7 @@ def test_what_is_typed_for_another_cubes_room_outlives_a_restart(page, case, cub
         greeted[0] = True
         cubes.second = kept
         page.evaluate(f"async () => {{ await loadCubes(); await loadRooms('{SECOND}'); }}")
-        choose_cube(page, SECOND)
+        look_at_cube(page, SECOND)
         assert wait_until(page, f"state.roomsOf === '{SECOND}'", 5)
         if not field.is_visible():
             open_tab(page, room, "devices")
@@ -1644,7 +1650,7 @@ def test_the_other_cubes_are_read_in_turn(page, case, cubes, after_pages):
     assert wait_held(page, cubes.reads), "then the second"
     frames(page)
     assert reads[third] == [], "one after another"
-    choose_cube(page, third)
+    look_at_cube(page, third)
     assert wait_held(page, reads[third]), "a chosen Cube is read at once"
     reads["hold"] = False
     for route in reads[third]:

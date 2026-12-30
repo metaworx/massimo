@@ -60,7 +60,7 @@ WINDOW_TIMES = """(ago) => {
   const iso = (m) => new Date(since + m * 60000).toISOString();
   d.state.window_open = true;
   d.window = { open_since: iso(0), warn_at: iso(5), alert_at: iso(10) };
-  updateDevice(d);
+  updateDevice(d, state.serial);
   return { rf: d.rf_address, window: d.window };
 }"""
 
@@ -116,7 +116,7 @@ def test_open_window(page, case, reads):
       const d = JSON.parse(JSON.stringify(r.devices.find((d) => d.type === "shutter_contact")));
       d.window = { open_since: new Date(Date.now() - 299500).toISOString(), warn_at: new Date(Date.now() + 500).toISOString(),
         alert_at: new Date(Date.now() + 300500).toISOString() };
-      updateDevice(d);
+      updateDevice(d, state.serial);
       return { rf: d.rf_address, window: d.window };
     }""")
     reads.device(w["rf"], window=w["window"])
@@ -136,7 +136,7 @@ def test_open_window(page, case, reads):
       const r = state.rooms.find((r) => r.devices.some((d) => d.type === "shutter_contact"));
       const d = JSON.parse(JSON.stringify(r.devices.find((d) => d.type === "shutter_contact")));
       d.state.window_open = false;
-      updateDevice(d);
+      updateDevice(d, state.serial);
       return d.rf_address;
     }""")
     reads.device(rf, state={"window_open": False})
@@ -153,7 +153,7 @@ RADIO_FAULTS = """([failed, link]) => {
   const d = JSON.parse(JSON.stringify(r.devices.find((d) => isThermostat(d) && d.reported)));
   Object.assign(d.state, { error: true, link_error: link, failed_radiogram: failed });
   if (!failed) delete d.state.failed_radiogram;
-  updateDevice(d);
+  updateDevice(d, state.serial);
   return { room: r.name, name: deviceName(d), rf: d.rf_address };
 }"""
 
@@ -257,11 +257,11 @@ def test_problems_in_the_heads(page, case, reads):
       const da = JSON.parse(JSON.stringify(a));
       Object.assign(da.state, { error: true, battery_low: true, mode: "manual" });
       da.battery = "weak";
-      updateDevice(da);
+      updateDevice(da, state.serial);
       if (b) {
         const db = JSON.parse(JSON.stringify(b));
         db.state.mode = "auto";
-        updateDevice(db);
+        updateDevice(db, state.serial);
       }
       return { a: a.rf_address, b: b ? b.rf_address : null, vwt: r.vwt ? r.vwt.rf_address : null };
     }""")
@@ -303,7 +303,7 @@ def test_problems_in_the_heads(page, case, reads):
       if (!r.vwt) return;
       const v = JSON.parse(JSON.stringify(r.vwt));
       Object.assign(v.state, { error: true });
-      updateDevice(v);
+      updateDevice(v, state.serial);
     }""")
     if told["vwt"]:
         reads.device(told["vwt"], state={"error": True})
@@ -373,10 +373,7 @@ def test_stale_and_expert(page, case, reads):
     assert tile.locator(".device.virtual .device-type-icon use").first.get_attribute("href") == "#icon-room", \
         "the virtual thermostat's icon a room's"
     assert tile.locator(".device-seen").first.is_visible(), "last seen in expert mode"
-    stats = page.locator("#cube-stats")
-    assert stats.is_visible() and page.locator("#stats-cube").inner_text() == page.evaluate(
-        "(() => { const c = state.cubes.find((x) => x.serial === state.serial); return c.name || c.serial; })()"), \
-        "the Cube's name and its radio budget in the header in expert mode"
+    assert page.locator(".cube-card .card-figures").first.is_visible(), "the radio budget in the card in expert mode"
     assert scroll_width(page) <= case.width, "no horizontal scroll in expert mode"
     page.evaluate("() => { state.settings.expert = false; applySettings(); }")
     tile.locator(".room-name-btn").click()
@@ -749,7 +746,7 @@ def test_out_of_date_device(page, case, reads):
       d.last_known = Object.assign({}, d.state, { setpoint: 18.5 });
       delete d.state;
       delete d.battery;
-      updateDevice(d);
+      updateDevice(d, state.serial);
       return { rf: d.rf_address, last_known: d.last_known };
     }""")
     reads.device(told["rf"], reported=False, out_of_date=True, last_known=told["last_known"], state=None, battery=None)
@@ -763,7 +760,7 @@ def test_out_of_date_device(page, case, reads):
       cls: r.querySelector('.device-vals').getAttribute('class') || '', vals: r.querySelector('.device-vals').innerText })""", timeout=look_ms()),
                       lambda g: out_of_date in g["badges"] and not_reported not in g["badges"] and "out-of-date" in g["cls"] and "18" in g["vals"])
     assert ok, f"the badge out of date, not 'not reported'; the values greyed, the last report's setpoint: {got}"
-    page.evaluate("() => updateDevice(window.__dev)")
+    page.evaluate("() => updateDevice(window.__dev, state.serial)")
 
 
 def test_not_ready_line(page, case, reads):

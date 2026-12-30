@@ -7,7 +7,7 @@
  * The Cubes as a part (AP UiParts, Block 5): System settings → Cubes, for
  * cubes the button that searches for new Cubes (AP HomePage v1.0, D4-B), the
  * served Cubes each in its panel and the fold of those found, and Cube
- * settings, the chosen Cube's panel alone, open. A panel is drawn in one
+ * settings, the panel of the Cube seen last alone, open. A panel is drawn in one
  * place at a time, as its ids are its serial's. The plain code calls
  * MassimoParts.cubes (app.js' loads and stream, home.js showFound); the
  * panels follow the Cubes' list in place, the settings typed for a Cube
@@ -17,7 +17,7 @@
 
 import { useEffect } from "preact/hooks";
 import type { Cube } from "../api";
-import { chosenCube, cubeFormKey, roomFormKey } from "../model/cube";
+import { cubeFormKey, roomFormKey } from "../model/cube";
 import { forgetForms } from "../shared/forms";
 import { mounter, register } from "../shared/region";
 import { forgetPairing, loadCubeRooms, loadPairing, pairingEvent, pairingJoined } from "./flow";
@@ -54,7 +54,7 @@ function List() {
   );
 }
 
-/** pageLoaded is the serial Cube settings has loaded the pairing and the devices for since it was last shown: its showing loads them, and its panel where another Cube is chosen while it is shown. */
+/** pageLoaded is the serial Cube settings has loaded the pairing and the devices for since it was last shown: its showing loads them, and its panel where another Cube is shown while it is open. */
 let pageLoaded = "";
 
 /**
@@ -77,11 +77,16 @@ function PagePanel({ c }: { c: Cube }) {
   );
 }
 
-/** Page is Cube settings: the panel of the Cube chosen in the header, open, or that no Cube is configured. */
+/** seen is the Cube Cube settings shows, the one seen last; undefined while there is none. */
+function seen() {
+  return state.cubes.find((c) => c.serial === state.serial);
+}
+
+/** Page is Cube settings: the panel of one Cube, the one seen last, open, or that no Cube is configured. */
 function Page() {
   useLook();
   if (place.value !== "page") return null;
-  const c = chosenCube();
+  const c = seen();
   if (!c) return <p class="muted small">{t("cubes.none")}</p>;
   return <PagePanel key={c.serial} c={c} />;
 }
@@ -129,9 +134,9 @@ const cubes = register("cubes", {
   openFound(): void {
     folds.found = true;
   },
-  /** pairingEvent takes the shown Cube's pairing_started and pairing_ended (app.js connectEvents): its pairing state is asked for. */
+  /** pairingEvent takes a Cube's pairing_started and pairing_ended (app.js connectEvents): its pairing state is asked for. */
   pairingEvent,
-  /** pairingJoined takes a paired event of the shown Cube (app.js connectEvents): the device is listed at once. */
+  /** pairingJoined takes a paired event of a Cube (app.js connectEvents): the device is listed at once. */
   pairingJoined,
 });
 
@@ -181,7 +186,7 @@ onView("cube", () => {
   cubes.render();
   // each showing loads what the panel shows, the page drawn again or not:
   // the place and the Cube may be what they were at the last showing
-  const c = chosenCube();
+  const c = seen();
   pageLoaded = c ? c.serial : "";
   if (c) panelLoads(c.serial);
 });

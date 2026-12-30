@@ -463,12 +463,14 @@ export async function abortRestore(place: string, serial: string): Promise<boole
 export interface RestoreEvent {
   kind?: string;
   cube?: string;
+  /** The stream's name of the event's Cube. */
+  cube_serial?: string;
   summary?: Record<string, unknown>;
 }
 
-/** restoreEvent reads the restore of the event's Cube again, the stream's Cube where the event names none. */
+/** restoreEvent reads the restore of the event's Cube again. */
 export function restoreEvent(ev: RestoreEvent): void {
-  const serial = ev?.cube || state.serial;
+  const serial = ev?.cube || ev?.cube_serial;
   if (serial && known.has(serial)) void readRestore(serial);
 }
 

@@ -54,7 +54,7 @@ from typing import Callable
 
 import pytest
 
-from helpers import (card_dots, LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, dots_button, log_lines,
+from helpers import (CUBES, answer_invented_cube, configured_only, card_dots, LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, dots_button, log_lines,
                      open_fold, open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
                      IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house)
 
@@ -315,19 +315,19 @@ def house_panel(page):
 
 
 def cube_choice(page):
-    on_rooms(page)
-    page.locator("#cube-choice").click()
-    page.locator("#cube-menu .menu-items").wait_for(state="visible")
-
-
-def cube_choice_found(page):
-    """The Cube choice open, the Cube with problems and the Cubes found
-    listed (stub_cubes)."""
-    stub_cubes(page)
-    on_rooms(page)
-    if page.locator("#cube-menu").get_attribute("open") is None:
-        page.locator("#cube-choice").click()
-    page.locator("#cube-menu .menu-items button[data-value^='found:']").first.wait_for(state="visible")
+    """Cube settings' choice of the Cube open: a second Cube listed in the
+    page's reads, the choice being there with several."""
+    if not getattr(page, "_guard_two", False):
+        answer_invented_cube(page, "KEQ0000200")
+        reads_of(page).change(CUBES, lambda cubes: cubes + [dict(configured_only(cubes)[0], serial="KEQ0000200", name="Second")])
+        page._guard_two = True
+        page.evaluate("loadCubes()")
+    if not page.locator("#cube-page").is_visible():
+        show_view(page, "cube")
+    answered(page)
+    if page.locator(".page-cube").get_attribute("open") is None:
+        page.locator(".page-cube > summary").click()
+    page.locator(".page-cube .menu-items").wait_for(state="visible")
 
 
 def header_problems(page):
@@ -1245,9 +1245,8 @@ def card_menu(page):
 # views run one after the other in one page, each from where the one
 # before left it.
 REGIONS = (
-    Region("cube-choice", ("#cube-menu",), (
-        View("the Cube choice open", cube_choice),
-        View("the Cube choice open with the Cubes found", cube_choice_found),
+    Region("cube-choice", (".page-cube",), (
+        View("Cube settings' Cube choice open", cube_choice),
     )),
     Region("pile", (".pile",), (
         View("every Cube's problem list open", header_problems),

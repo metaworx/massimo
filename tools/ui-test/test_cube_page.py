@@ -9,7 +9,7 @@ sees the pairing."""
 import json
 
 from conftest import api_call
-from helpers import VIEWER, boxes, choose_cube, dots_button, safe_route, scroll_width, show_view, wait_until
+from helpers import VIEWER, boxes, dots_button, pick_page_cube, safe_route, scroll_width, show_view, wait_until
 
 PAGE_PANEL = "#cube-page .cube-panel"
 SECOND = "KEQ0000200"
@@ -96,8 +96,8 @@ def test_cube_page_saves_as_system_settings_shows(page, case):
     assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000100' && c.name === 'Fake Cube')", 5), "the file's name back"
 
 
-def test_cube_page_follows_the_choice(page, case, after_pages):
-    """Another Cube chosen in the header, the page shows its panel; the
+def test_cube_page_follows_its_choice(page, case, after_pages):
+    """Another Cube chosen in the title row, the page shows its panel; the
     first chosen again, the page follows back. The second Cube never
     connects."""
     api_call("POST", "api/v1/cubes", {"serial": SECOND, "address": "127.0.0.1:9", "name": "Second"})
@@ -105,14 +105,14 @@ def test_cube_page_follows_the_choice(page, case, after_pages):
         page.evaluate("loadCubes()")
         show_view(page, "cube")
         assert wait_until(page, "!!document.querySelector(\"#cube-page .cube-panel[data-serial='KEQ0000100']\")", 5), "the first Cube"
-        choose_cube(page, SECOND)
+        pick_page_cube(page, SECOND)
         assert wait_until(page, "!!document.querySelector(\"#cube-page .cube-panel[data-serial='%s']\")" % SECOND, 5), \
             "the page follows the choice"
         assert page.locator(PAGE_PANEL).count() == 1, "one panel"
-        choose_cube(page, "KEQ0000100")
+        pick_page_cube(page, "KEQ0000100")
         assert wait_until(page, "!!document.querySelector(\"#cube-page .cube-panel[data-serial='KEQ0000100']\")", 5), "and back"
     finally:
-        page.evaluate("selectCube('KEQ0000100')")
+        page.evaluate("seeCube('KEQ0000100')")
         after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
 
 
