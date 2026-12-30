@@ -976,7 +976,7 @@ keeps its own words as `error`, with the cause's code.
 An error of no cause the server knows keeps no code,
 and a client shows its text.
 
-The web UI says each code in the page's language (docs/ui.md,
+The web UI says each code in the page's language (docs/ui-internals.md,
 "Signs, texts and buttons").
 
 A room command is discarded by the Cube while it holds no state for a device in that room:
@@ -3122,7 +3122,7 @@ it decides nothing else.
 `massimo user` checks against the user's names and the host's name;
 the web UI, which sends a `record`,
 checks against the host it was opened by and, in the app,
-the name the app gives the server, not the host's own name (docs/ui.md).
+the name the app gives the server, not the host's own name (docs/use/web-start.md).
 A `record` is not checked: the server never sees the password in it,
 so a client that registers by OPAQUE holds its users to the rule itself,
 the list included.
@@ -3229,7 +3229,7 @@ the ask), so a refused change ends nothing.
 The box logs one line at info, `own password set, other sessions and keys
 ended`, with the user, the count and the address, and no token.
 The web page's My profile offers it as a box ticked by default
-(`docs/ui.md`);
+(`docs/use/web-account.md`);
 the password step of a sign-in with a one-time code
 (`POST /api/v1/login/second`) is no change from a session
 and takes no `end_others`.
@@ -5619,7 +5619,7 @@ says that a server without regular users is kept open on purpose,
 and applies at once: `GET /api/v1/me` then says `kept_open`,
 and the web UI does not ask for the first owner.
 The web UI sets it from the sign-in card once the page's own address is entered,
-and System settings → Users turns it off again (docs/ui.md).
+and System settings → Users turns it off again (docs/use/web-settings.md).
 It changes nothing about who is let in:
 the local network alone, as on any open server (Authentication).
 It counts only while the server has no regular users:
@@ -5642,7 +5642,7 @@ and applies at once (AP MobileApp, D84-A): off, no field shows one,
 the browser's own eye hidden either way;
 `GET /healthz` says it as `password_reveal`,
 since the sign-in reads it before anyone signs in,
-and System settings → Users has its switch (docs/ui.md).
+and System settings → Users has its switch (docs/use/web-settings.md).
 `announce`, `auto` by default,
 says whether the server announces itself on the LAN by mDNS (docs/admin/server.md,
 "The announcement on the LAN"):
@@ -8405,7 +8405,7 @@ The server takes the first that fits:
 |----------|------------|----------|
 | `unseen` | the first state after the server could not watch the device differs from the last one known: after its start, a disconnect, a restart of the Cube that a user asked for, a time without a state, or while the device was hidden | that it changed: sure; how and when: not known |
 | `end` | a boost or a holiday ran out; in auto, to the week programme's temperature now | good; a boost switched off early at the device without turning the wheel, back to the mode it began in, reads so too |
-| `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back from it, to the setpoint from before or, in auto, to the week programme's | good with a contact; a turn up by hand from the window-open temperature just after a window closed looks the same |
+| `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back from it, to the setpoint from before or, in auto, to the week programme's; the configuration and the Cube's room and device list name the same room for the RT or WT and for the contact | good with a contact; a turn up by hand from the window-open temperature just after a window closed looks the same |
 | `program` | in auto, or in a boost that began in auto, the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it; each switch point once | good; a turn at the device to that temperature at that time looks the same |
 | `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches, both in auto; each one's configuration and the Cube's room and device list name the same room. Either that one came to it by its own week programme, or by following another's, whose switch is at most 5 minutes ago, and this one was not turned away since (it follows); or this device's own programme switched it away from that setpoint at most 5 minutes ago, and the other held it all the time, as its own programme says (it is set back) | good; a turn by hand to exactly the setpoint of a device with another programme within those 5 minutes looks the same |
 | `device` | none of the above, while the server watched | by elimination: the wheel or a button of this device or a linked one, or a cause the rules do not know |
@@ -8414,8 +8414,10 @@ A boost that began while a mode sent was not shown yet (`mode_before_boost`)
 began in that mode or in the one the device showed,
 since nothing tells whether it took the write:
 for `end`, `program` and `linked`, either of the two counts.
-Two window cases read `device`: an RT that finds an open window by itself,
+Three window cases read `device`: an RT that finds an open window by itself,
 without a contact, cannot be told;
+after a move of the RT, the WT or the contact to another room,
+the window's changes read so until the Cube's configuration names that room too;
 and where a device's lower setpoint arrives before its contact's report,
 the opening reads `device` and only the closing reads `window`.
 Where the devices of a room hold different week programmes,

@@ -57,7 +57,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.42.3)
+# Massimo — Project Contract (v1.42.4)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -299,7 +299,7 @@ the ones an agent trips over most come first:
     which knows no region (`TestSharedPartsKnowNoRegion`):
     a region writes no copy of one,
     and the change that first needs one that is missing writes it there,
-    with its row in `docs/ui.md` ("How the page is built").
+    with its row in `docs/ui-internals.md` ("How the page is built").
     `make ui-check` type-checks the parts and checks their hooks:
     a hook is called at the top of a part's drawing and is known by its name,
     and an effect lists what it reads or says why not in a `biome-ignore`
@@ -318,7 +318,7 @@ the ones an agent trips over most come first:
     `rooms.js` (a device's state), `header.js` (the server's answer,
     a new version),
     `login.js` (who is in) and `theme.js` and the scheme editor (the colour schemes);
-    `docs/ui.md` ("The data") names each field's.
+    `docs/ui-internals.md` ("The data") names each field's.
     A part that draws from them follows them, and reads nothing again
     because they were written (`test_data_updates.py`).
     Who is in is `shared/me.ts`', the settings `state.settings`'.
@@ -374,7 +374,7 @@ the ones an agent trips over most come first:
   the pages under `docs/admin/` for the command line,
   `docs/api-v1.md` and the OpenAPI file for every route,
   `packaging/` and `docs/update-windows.md` for the installers,
-  `docs/ui.md` for the UI,
+  `docs/use/web-*.md` and `docs/ui-internals.md` for the UI,
   `docs/roadmap.md` and the session handover, `GUIDELINES/wip/HANDOVER.md`
   (a standing document: rewritten in place, never dated),
   at the end of a session by the coordinating session only,

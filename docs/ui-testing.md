@@ -1,4 +1,4 @@
-# Testing the web UI (v1.76.0)
+# Testing the web UI (v1.76.1)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -2090,7 +2090,7 @@ Block 7):
 - **The levels of the page's headings** (`heading_levels`, `HEADINGS`,
   `HEADING_LEVEL` of `helpers.py`, AP UiCleanup, Block 8; `test_headings.py`,
   and the help of the messages in `test_toast_help.py`):
-  the headers have four levels (`docs/ui.md`, "Headers and their levels"),
+  the headers have four levels (`docs/ui-internals.md`, "Headers and their levels"),
   and `heading_levels(page, where)` is the one walk of them:
   it reads every heading the page draws now, in the order of the page
   (a heading in a closed fold or not drawn is left out, one that only a screen
@@ -3235,7 +3235,7 @@ the server's and the test's, in order,
   `settle_failed_sign_ins`, `conftest.py`, AP FailedSignIns v1.0, Block 2):
   a refused sign-in stays open until a person settles it,
   and the page tells the user of the name of it,
-  in a notice at the top of every page (`docs/ui.md`,
+  in a notice at the top of every page (`docs/use/web-log.md`,
   "Failed sign-ins on one's own name").
   The tests that refuse a sign-in on purpose do it on the operator's name too
   (`test_login.py`, `test_sign_in_updates.py`, `test_password_eye.py`),
@@ -4012,7 +4012,7 @@ In all three the page's own setting is simpler and tests the page's path:
 ### Where they are kept
 
 - **Committed under `docs/screenshots/`**:
-  a small set for README.md and docs/ui.md, in English, light and dark,
+  a small set for README.md and docs/use/screenshots.md, in English, light and dark,
   at the two widths: eight to twelve pictures.
   A PNG of these pages should be 50 to 200 KB (an estimate),
   so the set is 1 to 2 MB, and every retake adds that to the history;

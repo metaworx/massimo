@@ -8,7 +8,7 @@
  * into ui/parts.js, loaded after the plain scripts. The plain code reaches
  * a part through window.MassimoParts.<region>: each region that becomes a
  * part registers its functions there (shared/region.ts register) and is
- * imported here (docs/ui.md, "How the page is built"). What every part
+ * imported here (docs/ui-internals.md, "How the page is built"). What every part
  * shares is in shared/; the plain globals a part calls are declared in
  * plain/, a file per script.
  */
