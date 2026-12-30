@@ -779,6 +779,7 @@ def test_a_new_week_nobody_edited_takes_a_second_press(page, case):
 
 def test_two_thermostats_of_a_room_are_chosen_and_taken_back_apart(page, case):
     one = shown_rooms()[0]
+    stub_plan(page, (one,), [])
     with_wall(page, one, walls=(WALL, WALL2))
     opened(page)
     first, second = (page.locator(f"{ROOMS}[data-room='{one['id']}'] .week-device[data-rf='{rf}']") for rf in (WALL, WALL2))
@@ -820,6 +821,7 @@ def test_a_choice_the_device_has_goes_once_a_read_shows_it(page, case):
 
 def test_a_thermostat_moved_to_another_room_is_not_drawn_chosen_there(page, case):
     one, two = shown_rooms()[:2]
+    stub_plan(page, (one,), [])
     at = with_wall(page, one)
     opened(page)
     page.locator(f"{ROOMS}[data-room='{one['id']}'] .week-device[data-rf='{WALL}'] .week-take").click()
@@ -1115,6 +1117,7 @@ def two_walls(change):
 def test_a_week_given_to_the_room_stays_it_with_one_taken_back(page, case):
     one = shown_rooms()[0]
     rt = radiator(one)
+    stub_plan(page, (one,), [])
     with_wall(page, one, walls=(WALL, WALL2), change=two_walls)
     opened(page)
     thermostat(page, one, WALL).locator(".week-give").click()
@@ -1129,6 +1132,7 @@ def test_a_week_given_to_the_room_stays_it_with_one_taken_back(page, case):
 
 def test_one_thermostats_own_choice_is_not_the_rooms(page, case):
     one = shown_rooms()[0]
+    stub_plan(page, (one,), [])
     with_wall(page, one, walls=(WALL, WALL2), change=two_walls)
     opened(page)
     for rf in (WALL, WALL2):
@@ -1147,6 +1151,7 @@ def test_the_rooms_only_radiator_taken_back_gets_the_rooms_new_week(page, case):
     one = shown_rooms()[0]
     rt = radiator(one)
     temp = other_temp(one["value"]["program"]["monday"])
+    stub_plan(page, (one,), [])
     with_wall(page, one, change=sunday_of_the_radiator(rt))
     opened(page)
     choose_day(page, one, "monday", temp)
@@ -1163,6 +1168,7 @@ def test_without_a_choice_for_the_room_left_its_week_is_the_present_one(page, ca
     one = shown_rooms()[0]
     rt = radiator(one)
     temp = other_temp(one["value"]["program"]["monday"])
+    stub_plan(page, (one,), [])
     with_wall(page, one, change=sunday_of_the_radiator(rt))
     opened(page)
     choose_day(page, one, "monday", temp)
