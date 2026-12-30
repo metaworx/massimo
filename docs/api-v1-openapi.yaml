@@ -763,6 +763,95 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/auth/invalidation:
+    get:
+      summary: What a step of the invalidation for all would end
+      x-capability: owner
+      description: |
+        For an owner: the counts and ways back of a step, as massimo user
+        end-sessions and remove-passwords print them before they ask, with
+        the caller's session, and at the passwords' step the caller's user,
+        left out (docs/api-v1.md, "Invalidating for all from the page").
+        It changes nothing.
+      parameters:
+        - {name: step, in: query, required: true, schema: {type: string, enum: [sessions, passwords]}}
+      responses:
+        "200":
+          description: The counts
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InvalidationPlan"}
+        "400": {description: "A step it is not", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429":
+          description: The address is locked out
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/auth/end-sessions:
+    post:
+      summary: End every session but the caller's
+      x-capability: owner
+      description: |
+        For an owner's own session alone, not an API key, with the password
+        entered on it in the last 5 minutes or a proof of it (docs/api-v1.md,
+        "The password asked again"). Every other session of every user ends,
+        the caller's other ones among them, with their push subscriptions
+        and handovers. One entry of the password runs one step.
+      responses:
+        "200":
+          description: The sessions ended
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Invalidated"}
+        "400": {description: "A body the route does not know", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429":
+          description: The address is locked out
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/auth/remove-passwords:
+    post:
+      summary: Remove every password but give the caller a new one
+      x-capability: owner
+      description: |
+        For an owner's own session alone, not an API key, with the password
+        entered on it in the last 5 minutes or a proof of it (docs/api-v1.md,
+        "The password asked again"). The step of end-sessions, and every
+        user's password and open one-time code goes, but the caller's, whose
+        password the body replaces in the same step. The answer holds a
+        one-time code for each other enabled owner, once, with
+        Cache-Control no-store; no replay with the same Idempotency-Key
+        gives it again. A password that is refused changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "The caller's new password, either record with ksf or password"
+              properties:
+                record: {type: string, description: "The registration record of POST /api/v1/me/profile/register"}
+                ksf: {type: string}
+                password: {type: string, description: "A typed password, where the server takes one"}
+      responses:
+        "200":
+          description: The passwords removed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Invalidated"}
+        "400": {description: "No password, two, or one the rule refuses", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429":
+          description: The address is locked out
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {description: "The server is busy checking passwords", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
   /api/v1/login/key:
     post:
       summary: A session from the API key that makes the call
@@ -12121,6 +12210,41 @@ components:
           type: array
           items: {type: string}
           description: Radio addresses of room members without state, when that caused the discard
+    InvalidationPlan:
+      type: object
+      required: [step, sessions, subscriptions, passwords, codes, ways]
+      properties:
+        step: {type: string, enum: [sessions, passwords]}
+        sessions: {type: integer, description: "The live sessions the step would end, the caller's left out"}
+        subscriptions: {type: integer, description: "Their push subscriptions"}
+        passwords: {type: integer, description: "The users who would lose a password, the caller left out; 0 at the sessions' step"}
+        codes: {type: integer, description: "The open one-time codes that would stop working; 0 at the sessions' step"}
+        ways:
+          type: object
+          description: "The enabled users but the caller, by how each gets in again without a password"
+          required: [users, provider, code, box]
+          properties:
+            users: {type: integer}
+            provider: {type: integer, description: "With a linked account at a sign-in provider that is on"}
+            code: {type: integer, description: "With a one-time code from a manager or an owner above them"}
+            box: {type: integer, description: "With a one-time code of the server's command line alone, the owners among them"}
+    Invalidated:
+      type: object
+      required: [sessions, passwords, codes, owners]
+      properties:
+        sessions: {type: integer}
+        passwords: {type: integer}
+        codes: {type: integer}
+        owners:
+          type: array
+          description: "The other enabled owners' one-time codes, shown this once; empty at the sessions' step"
+          items:
+            type: object
+            required: [name, code, expires_at]
+            properties:
+              name: {type: string}
+              code: {type: string}
+              expires_at: {type: string, format: date-time}
     Affects:
       allOf:
         - {$ref: "#/components/schemas/Error"}

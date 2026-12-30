@@ -2976,6 +2976,55 @@ export interface Error {
   no_state?: string[];
 }
 
+export interface InvalidationPlan {
+  step: "sessions" | "passwords";
+  /** The live sessions the step would end, the caller's left out */
+  sessions: number;
+  /** Their push subscriptions */
+  subscriptions: number;
+  /**
+   * The users who would lose a password, the caller left out; 0 at the
+   * sessions' step
+   */
+  passwords: number;
+  /**
+   * The open one-time codes that would stop working; 0 at the sessions' step
+   */
+  codes: number;
+  /**
+   * The enabled users but the caller, by how each gets in again without a
+   * password
+   */
+  ways: {
+    users: number;
+    /** With a linked account at a sign-in provider that is on */
+    provider: number;
+    /** With a one-time code from a manager or an owner above them */
+    code: number;
+    /**
+     * With a one-time code of the server's command line alone, the owners among
+     * them
+     */
+    box: number;
+  };
+}
+
+export interface Invalidated {
+  sessions: number;
+  passwords: number;
+  codes: number;
+  /**
+   * The other enabled owners' one-time codes, shown this once; empty at the
+   * sessions' step
+   */
+  owners: {
+    name: string;
+    code: string;
+    /** @format date-time */
+    expires_at: string;
+  }[];
+}
+
 export interface Affects extends Error {
   /**
    * With 2fa_affects: the users affected, besides the caller, whom the caller

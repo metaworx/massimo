@@ -15,6 +15,7 @@
  */
 
 import { mounter } from "../shared/region";
+import { forgetForAll } from "./ForAll";
 import { Limits } from "./Limits";
 import { Maintenance } from "./Maintenance";
 import { forgetSwitch } from "./Switch";
@@ -29,6 +30,7 @@ const mountLimits = mounter("sys-limits-body", () => <Limits />);
 /** signedOut forgets what the card kept of the user who was signed in (MassimoParts.signedOut, index.ts). */
 export function signedOut(): void {
   forgetSwitch();
+  forgetForAll();
   forgetMaintenance();
 }
 

@@ -5981,6 +5981,26 @@ From before the request until a load of the page or a sign-out,
 the first refusal stops the poll and the stream, and the key stays;
 where the switch fails, the card comes then.
 
+**For all users** (AP IncidentTools v1.3,
+Block 7; `ui/src/maintenance/ForAll.tsx`) follows the switch in the Maintenance card,
+for an owner signed in by their own session, the maintenance session among them;
+not for a key, and not on a server without users.
+**End all sessions…** reads what the step would end
+(`GET /api/v1/auth/invalidation`) and asks with those counts;
+the server then asks for the password,
+and the row's line says how many sessions ended.
+**Remove all passwords…** opens the fields of the owner's new password,
+twice, held to the rule as every new password is;
+**Remove all passwords** asks with the counts and the other users' ways back,
+and the server for the current password.
+The other owners' one-time codes then stand under the row,
+each with its copy and its end,
+until **I have kept them** or a sign-out;
+the page keeps them in no storage, so a reload loses them too.
+In maintenance mode a line says they sign in once it is off.
+Nothing is read until a button is pressed.
+The **Server backups** card's warning comes as after the command.
+
 The apps' connect page lists a server whose probe says `maintenance` as
 **in maintenance**, and its ⋯ then offers no sign-in and no page of the server;
 a tap opens it, to the card.

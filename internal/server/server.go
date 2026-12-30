@@ -81,6 +81,7 @@
 //	GET  /api/v1/me/stays                            the caller's own stays, of any date
 //	POST /api/v1/maintenance/on  an owner switches the maintenance mode on (maintenance.go)
 //	POST /api/v1/maintenance/enter, /maintenance/off  the maintenance mode's two doors (maintenance.go)
+//	GET  /api/v1/auth/invalidation, POST /auth/end-sessions, /auth/remove-passwords  an owner's buttons of the invalidation for all (invalidate_api.go)
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
@@ -654,6 +655,9 @@ type Server struct {
 	integFound foundIntegrations // integrations_found.go
 	logins     opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
 	factorMu   sync.Mutex        // one code of a second factor judged at a time (second_api.go)
+	// invalidateMu holds one of an owner's steps of the invalidation at a
+	// time, so that one entry of the password runs one (invalidate_api.go)
+	invalidateMu sync.Mutex
 	// enrolments are the new secrets waiting for their first code, by
 	// user; under factorMu.
 	enrolments map[int64]pendingEnrolment
@@ -1268,12 +1272,20 @@ func (rt *runtime) sendUser(userID int64, ev event) {
 // on every Cube's stream; a Cube without a row in the store keeps it in
 // its ring, its log being the ring's, with an id of each ring's own,
 // taken under one hold of the lock.
-func (s *Server) logServer(ev event) {
+func (s *Server) logServer(ev event) { s.keepServer(ev, true) }
+
+// publishServer is logServer without the store's row, for a line the store
+// already has, written in the transaction of what it tells
+// (invalidate_api.go).
+func (s *Server) publishServer(ev event) { s.keepServer(ev, false) }
+
+// keepServer is logServer's work, the store's row where store says so.
+func (s *Server) keepServer(ev event, keep bool) {
 	ev.settle()
 	ev.server = true
 	s.nameUser(context.Background(), &ev)
 	eventLine(s.opts.Logger, "", ev)
-	if st := s.opts.Store; st != nil {
+	if st := s.opts.Store; st != nil && keep {
 		st.AddEvent(storedEvent(0, ev))
 	}
 	rts := s.runtimes()
@@ -2289,6 +2301,9 @@ func (s *Server) routes() {
 	api("POST /api/v1/maintenance/enter", "none", s.maintenanceEnter)
 	api("POST /api/v1/maintenance/on", "owner", s.maintenanceOn)
 	api("POST /api/v1/maintenance/off", "any", s.maintenanceOff)
+	api("GET /api/v1/auth/invalidation", "owner", s.getInvalidation)
+	api("POST /api/v1/auth/end-sessions", "owner", s.postEndSessions)
+	api("POST /api/v1/auth/remove-passwords", "owner", s.postRemovePasswords)
 	api("GET /api/v1/audit", "audit", s.getAudit)
 	apiFiltered("GET /api/v1/commands/{id}", "read", s.getCommand)
 	apiFiltered("GET /api/v1/demand", "read", s.getDemand)

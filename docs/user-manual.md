@@ -678,6 +678,25 @@ Once it is ended there, the page loads itself anew and the key goes.
 Your sign-in, like everybody's, waits until the mode has ended.
 An app on a phone that runs its own server has no such switch.
 
+## Ending everybody's sign-ins
+
+After an incident an owner can, under **☰** → **Maintenance**,
+in the card **Maintenance**, **For all users**:
+
+- **End all sessions…**:
+  everybody is signed out, on every device, also you elsewhere.
+  You stay signed in where you are.
+- **Remove all passwords…**:
+  everybody is signed out, and their passwords go.
+  You type your own new password there, twice.
+  The page then shows a one-time code for each other owner, **once**:
+  copy each and give it to that owner.
+  Everybody else asks an owner or a manager for a one-time code.
+
+The page first says how much it would end, and asks for your password.
+Neither can be taken back.
+API keys stay.
+
 ## When all passwords were removed
 
 After an incident whoever runs the server can remove every password.

@@ -175,7 +175,8 @@ var settleRules = map[string]settleRule{
 	// Block 10, D26-A)
 	"password_reset": {},
 	// everybody's sessions, passwords or keys ended on the command line
-	// (invalidate.go of cmd/massimo): a person's settle
+	// (invalidate.go of cmd/massimo) or by an owner's button
+	// (invalidate_api.go): a person's settle
 	"invalidated": {},
 	// the maintenance mode on at a start: the line that says it went off,
 	// or the next start's, which is the alert then

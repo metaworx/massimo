@@ -74,6 +74,8 @@ var actions = map[string]string{
 	"POST /api/v1/maintenance/enter":                             "maintenance.enter",
 	"POST /api/v1/maintenance/on":                                "maintenance.on",
 	"POST /api/v1/maintenance/off":                               "maintenance.off",
+	"POST /api/v1/auth/end-sessions":                             "auth.end_sessions",
+	"POST /api/v1/auth/remove-passwords":                         "auth.remove_passwords",
 	"POST /api/v1/cubes":                                         "cube.add",
 	"PUT /api/v1/cubes/{sn}":                                     "cube.update",
 	"DELETE /api/v1/cubes/{sn}":                                  "cube.remove",
@@ -287,6 +289,8 @@ var changeLines = map[string]string{
 	"push.subscribe": "", "push.unsubscribe": "", "identity.link.start": "", "identity.link.cancel": "",
 	// the sign-in's line, and the mode's own (maintenance.go)
 	"maintenance.enter": "", "maintenance.on": "system", "maintenance.off": "system",
+	// the step's own lines, written in its transaction (invalidate_api.go)
+	"auth.end_sessions": "system", "auth.remove_passwords": "system",
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
 	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "config.run": "system", "config.abort": "system", "log.settle": "system",
 	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "cube.clock": "change", "settings.update": "change",
@@ -365,6 +369,9 @@ var noCommand = map[string]bool{"unit.describe": true, "unit.delete": true, "uni
 	"password_reset.request": true, "password_reset.redeem": true,
 	// its body is a pending step, whose hash no row keeps
 	"second_factor.ask": true,
+	// their bodies hold a password, and an answer the owners' one-time
+	// codes, shown once
+	"auth.end_sessions": true, "auth.remove_passwords": true,
 	// an invitation's answer holds its code, in its links and QR code too
 	"user.invite": true}
 

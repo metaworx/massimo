@@ -185,7 +185,7 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     after the home page work has changed the head rows.
 31. **AP IncidentTools, Stage 2** (the plan's Blocks 7 to 9;
     the owner, 2026-12-26), after AP Mail:
-    the owner's buttons (sessions, passwords);
+    the owner's buttons (sessions, passwords), built;
     notices by mail, the command line's runs included;
     reset by mail as a way back for a user whose password a step removed;
     "Confirm your address again", with its restore rule.

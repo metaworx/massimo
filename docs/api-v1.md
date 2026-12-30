@@ -520,6 +520,9 @@ A user's own user and the routes of `/api/v1/users/{name}` with the user's
 own name are open to it for its display name and its password.
 The own account's routes are also under `/api/v1/me/profile`,
 needing no capability ("Your own profile").
+`GET /api/v1/auth/invalidation`, `POST /api/v1/auth/end-sessions`
+and `POST /api/v1/auth/remove-passwords` are the owner's alone,
+like `POST /api/v1/maintenance/on` ("Invalidating for all from the page").
 The keys of the server's backups and their restore are the owner's alone,
 a user of the role `owner` and never a call through an integration:
 no capability gives them (`x-capability: owner` in the OpenAPI file;
@@ -1007,6 +1010,8 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/integrations/{uuid}/users/{id}` | a user linked | null |
 | `DELETE /api/v1/integrations/{uuid}` | – | always |
 | `POST /api/v1/maintenance/on` | always, from a session alone | – |
+| `POST /api/v1/auth/end-sessions` | always, from a session alone | – |
+| `POST /api/v1/auth/remove-passwords` | always, from a session alone | – |
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
 | `PUT /api/v1/mail` | always; where mail goes, silencing it and the reset ask the password itself | – |
 | `POST /api/v1/mail/dismiss` | the password itself | – |
@@ -1316,6 +1321,7 @@ each with the statuses it comes with and its `params`;
 | `maintenance_session` | 403 | – | a session the maintenance key opened asks for a session, a key or a token that would outlive the mode |
 | `maintenance_on_session_only` | 403 | – | `POST /api/v1/maintenance/on` with an API key, the settings file's among them |
 | `maintenance_not_here` | 403 | – | `POST /api/v1/maintenance/on` on the server an app carries on a phone |
+| `invalidation_session_only` | 403 | – | `POST /api/v1/auth/end-sessions` or `/remove-passwords` with an API key, the settings file's among them |
 
 **The lookups** every request to a Cube, a room or a device passes:
 
@@ -2917,6 +2923,72 @@ a session of the maintenance key is `403` `maintenance_session`.
 that may use this route.
 The switch writes the log's `maintenance` warning, with who and from where,
 and the audit's `maintenance.on`.
+
+### Invalidating for all from the page: GET /api/v1/auth/invalidation, POST /api/v1/auth/end-sessions and /remove-passwords
+
+An owner's two buttons of "Invalidating for all" (docs/server.md;
+AP IncidentTools v1.3, Block 7).
+The command's steps spare nobody;
+these spare who calls them.
+There is no route for the keys' step.
+All three are routes of the owner's alone:
+another role, a limited session and an integration are `403`,
+and so is a server without a signed-in user, such as an open one
+(`capability_owner_only`).
+
+`GET /api/v1/auth/invalidation?step=sessions` or `?step=passwords`
+answers what a step would end, and changes nothing:
+`{"step": "passwords", "sessions": 4, "subscriptions": 1,
+"passwords": 3, "codes": 1, "ways": {"users": 3, "provider": 1,
+"code": 1, "box": 1}}`.
+The caller's session, and at the passwords' step the caller's user,
+are left out of every count.
+`ways` says how the other enabled users get in again without a password,
+as the command says it before it asks.
+Another `step` is `400`.
+
+The two `POST` routes are for a session alone (an API key,
+the settings file's among them, is `403` `invalidation_session_only`),
+with the password entered on it in the last 5 minutes
+or a proof of it in `X-Massimo-Password-Proof` ("The password asked again";
+else `403` `password_needed`).
+One entry of the password runs one step.
+A session the maintenance key opened may call both.
+
+`end-sessions` takes no body, or `{}`.
+It ends every session of every user but the caller's,
+the caller's other ones among them,
+with their notification subscriptions and handovers;
+the ended sessions' event streams close.
+
+`remove-passwords` takes the caller's new password:
+`{"record": "…", "ksf": "…"}`, a registration record of
+`POST /api/v1/me/profile/register`,
+or `{"password": "…"}`, typed, where the server takes one.
+It is checked as every new password,
+and one that is refused changes nothing and spends nothing.
+The step ends what `end-sessions` ends,
+removes every other user's password and ends their open one-time codes,
+and writes the caller's new password, all in one transaction.
+The write counts as the caller's own change of the password:
+a caller who had one waits for nothing before changing the e-mail settings,
+and one who had none waits as after a first password;
+the caller's one-time code that stood in its place ends,
+and a mail tells the change where the server sends such mails.
+Nobody else is mailed by the step.
+
+Both answer `200`
+`{"sessions": 4, "passwords": 3, "codes": 1,
+"owners": [{"name": "olga", "code": "…", "expires_at": "…"}]}`,
+with `Cache-Control: no-store`.
+`owners` holds a one-time code for each other enabled owner,
+given this once; it is empty at the sessions' step.
+No line, row or alert holds a code or a password,
+and the same `Idempotency-Key` does not give the codes again.
+The audit has a row `auth.end_sessions` or `auth.remove_passwords` with the caller,
+the address and the counts,
+and the log the warning `invalidated` with who and from where,
+as the command's runs write it with `"via": "cli"`.
 
 ### POST /api/v1/maintenance/enter and /api/v1/maintenance/off
 

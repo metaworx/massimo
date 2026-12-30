@@ -325,6 +325,15 @@ For 14 days the sign-in card says when the passwords were removed.
 A running server refuses the ended sessions and keys at once
 and ends their event streams within 30 seconds.
 
+An owner does the first two on the page too, without a shell:
+**☰** → **Maintenance** → **For all users**,
+**End all sessions** and **Remove all passwords**.
+The page spares who presses: their session stays,
+at the passwords' step they set their new password with it,
+and the other owners' one-time codes are shown there once
+instead of one for each enabled owner.
+The page has no button for `end-keys`.
+
 `end-keys` cannot end the settings file's `MASSIMO_API_TOKEN`,
 which the next start would not bring back:
 change that line in the settings file and reload or restart the server.
@@ -434,6 +443,12 @@ Remove it, or note it to remove once you are done.
 | the key file or a copy of the store | `massimo store new-key` with the service stopped ("A stolen key"), then `massimo user end-keys -all` | the above, and new certificates and push key; the Cubes are free for other clients while the service is stopped |
 | a sign-in provider's account | change its password at the provider, or switch the provider off (**System settings** → **Sign-in providers**) | whoever signs in by it, until it is on again |
 
+Without a shell, an owner runs `end-sessions` and `remove-passwords` on the page,
+signed in with the maintenance key
+(**☰** → **Maintenance** → **For all users**):
+the page's own session stays, and the others' codes are shown there once.
+`end-keys` needs the box.
+
 Each of the three `user` steps includes the ones before it,
 says what stops working and asks once.
 `new-key` removes every password and open one-time code,
@@ -441,7 +456,8 @@ so run it before `end-keys`, whose codes would otherwise stop working.
 The mode stays on across the restart.
 `remove-passwords` and `end-keys` print a one-time code for each enabled owner,
 once.
-A step ends the maintenance key's sessions too; the key enters again.
+A step run on the box ends the maintenance key's sessions too;
+the key enters again.
 After the steps that remove passwords,
 the server backups' card on the **Maintenance** page warns, for `audit`,
 that a backup made before restores no password,

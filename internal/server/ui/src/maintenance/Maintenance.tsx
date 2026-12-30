@@ -17,7 +17,9 @@
  * start refuses, which blocks nothing (with restart); the computer's
  * reboot with its delay, which asks naming it, and Take the reboot back
  * (with reboot); for an owner, the switch for the maintenance mode
- * (Switch.tsx, AP IncidentTools v1.1, Block 10); and a Cube's factory
+ * (Switch.tsx, AP IncidentTools v1.1, Block 10); for an owner, "For all
+ * users", its sessions ended and its passwords removed (ForAll.tsx, AP
+ * IncidentTools v1.3, Block 7); and a Cube's factory
  * reset, which asks for the Cube's serial to be typed (with
  * factory.reset; FactoryReset.tsx). A load that comes in leaves the delay typed, a question and
  * the focus where they are; the card's head counts what waits for the
@@ -31,6 +33,7 @@ import type { Refusal, Setting } from "../api";
 import { Notice, ResultLine, StateLine } from "../shared/badge";
 import { durationLabel, parseGoDuration } from "../shared/duration";
 import { MaintenanceSwitch } from "./Switch";
+import { ForAll } from "./ForAll";
 import { BY_APP } from "../shared/fixedby";
 import { NumberField, Select } from "../shared/field";
 import { Choices } from "../shared/choices";
@@ -352,6 +355,7 @@ export function Maintenance() {
       <Restart />
       <Reboot />
       <MaintenanceSwitch />
+      <ForAll />
       <FactoryReset />
     </>
   );
