@@ -11,7 +11,7 @@ It runs on your own hardware, with no account and no cloud.
 [Start here](docs/start.md): what it needs, what is supported
 and what it writes to your Cube.
 
-![The Rooms page](docs/screenshots/rooms-1100-light-en.png)
+![The home page, a card per Cube](docs/screenshots/rooms-1100-light-en.png)
 
 Status: early development;
 every release is a pre-release on the `alpha` channel (see [Versions](#versions)).
@@ -45,7 +45,7 @@ the release line that brings it.
 
 - **The web UI**:
   rooms as tiles with the measured and the set temperature, modes and setpoints,
-  the House panel, the week programme editor, the device list and the log;
+  each Cube's panel, the week programme editor, the device list and the log;
   light and dark, colour schemes of your own, six languages,
   phone and desktop
   ([docs/use/web-start.md](docs/use/web-start.md)).

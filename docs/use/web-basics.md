@@ -765,7 +765,7 @@ The compacted header has **↑**, back to the top, first of the page buttons:
 - Each page comes back at the place it was left,
   by its button and by back and forward alike;
   a page opened for the first time starts at its top.
-- **Rooms** shown from another page,
+- **The home page** shown from another page,
   by its button, by back and forward or by the address,
   and by the page itself,
   for a room's form left unsaved, opened by its item from another page,

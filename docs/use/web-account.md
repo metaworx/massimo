@@ -361,7 +361,7 @@ without the switches.
 - **Poll every**:
   how often the page asks the server for the state.
   Device changes arrive in between as they happen.
-  Rooms shown from another page polls at once, the rooms with it,
+  The home page shown from another page polls at once, the rooms with it,
   and the next poll comes a whole interval after it (see [Header](web-basics.md#header)).
 - **Expert mode**:
   radio addresses, device types, the Cube's budget and the server version.

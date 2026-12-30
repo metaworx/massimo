@@ -132,10 +132,10 @@ configuration, one of the two at a time,
 a click on the highlighted one closes it.
 The ⋯ menu holds Boost, lock and unlock of the room's thermostats,
 Wake up, Repair… and, for an empty room, deletion.
-A House tile sets every room to ECO or COMFORT (manual at the room's eco
+A Cube's panel sets the rooms chosen of that Cube to ECO or COMFORT (manual at the room's eco
 or comfort temperature from its thermostat's configuration), AUTO, MANU
 or HOLIDAY;
-each of its buttons opens an inline panel with everything on one screen,
+the mode in the Cube's card head opens it, with everything on one screen,
 no wizard: the mode (ECO, AUTO, COMFORT, or MANU or HOLIDAY
 with a temperature),
 "Permanently" or "Until" a date and time (not for AUTO, and HOLIDAY has
@@ -190,7 +190,7 @@ the page icons a navigation with the current page marked,
 every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
 At its right end the header has the server's sign with every Cube's problems,
-the Cube choice, the Rooms button (a house) and ☰.
+the Cube choice, the home button (a house) and ☰.
 ☰ holds the pages the role may open: the log, Cube settings, System settings,
 Maintenance, System info and Personal settings;
 its first row is the server's version.

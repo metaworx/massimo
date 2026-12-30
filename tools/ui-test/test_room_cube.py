@@ -385,10 +385,10 @@ def test_lock_of_a_device_without_a_room_names_its_cube(page, case, cubes, watch
 
 
 class Run:
-    """The first Cube's settings run as the test answers it: its plan, its
-    start, kept in held while holding, and what GET says of it."""
+    """A Cube's settings run as the test answers it: its plan, its start,
+    kept in held while holding, and what GET says of it."""
 
-    def __init__(self, page, rooms):
+    def __init__(self, page, rooms, cube=FIRST):
         self.page = page
         self.rooms = rooms
         self.plans = []
@@ -396,7 +396,7 @@ class Run:
         self.held = []
         self.run = {"state": "none"}
         self.reads = 0
-        safe_route(page, f"**/api/v1/cubes/{FIRST}/config/**", self.handle)
+        safe_route(page, f"**/api/v1/cubes/{cube}/config/**", self.handle)
 
     def handle(self, route):
         request = route.request
@@ -457,6 +457,48 @@ def test_a_copy_its_lock_and_its_failure_stay_with_their_cube(page, case, cubes)
     cubes.event("config_run", {"cube_serial": FIRST, "id": "stubbed", "state": "done"})
     assert says(page, f"{name}: "), page.locator("#message").text_content()
     cubes.all_first()
+
+
+def test_a_copy_from_the_other_card_is_of_that_cube(page, case, cubes):
+    """Both cards open and the first Cube chosen, a room of the second
+    Cube's card copied: the rooms offered, the review, the start, the lock
+    and the failure are the second Cube's, and the first is sent nothing."""
+    source, one, two = cubes.rooms()[:3]
+    others = [r["name"] for r in cubes.second if r["id"] in (one["id"], two["id"])]
+    first, run = Run(page, (one, two)), Run(page, (one, two), SECOND)
+    for room in (source, one):
+        for part in ("config", "program"):
+            answer = api_call("GET", f"api/v1/cubes/{FIRST}/rooms/{room['id']}/{part}")
+            safe_route(page, f"**/api/v1/cubes/{SECOND}/rooms/{room['id']}/{part}", lambda route, body=answer: TwoCubes.json(route, body))
+    # the review reads the Cube's settings, which the second never read from a Cube
+    overview = api_call("GET", f"api/v1/cubes/{FIRST}/config")
+    safe_route(page, f"**/api/v1/cubes/{SECOND}/config", lambda route: TwoCubes.json(route, overview))
+    cubes.choose_second(held=False, fold=False)
+    choose_cube(page, FIRST)
+    name = page.evaluate(f"cubeName('{SECOND}')")
+    open_tab(page, source, "copy", SECOND)
+    form = tile(page, source, ".config-body form", SECOND)
+    for room in others:
+        form.get_by_text(room, exact=True).click()
+    tile(page, source, ".config-body button[type=submit]", SECOND).click()
+    review = page.locator("dialog.house-dialog[open]")
+    send = review.locator(".house-send:enabled")
+    send.wait_for()
+    said = review.text_content()
+    assert name in said and all(room in said for room in others), said
+    send.click()
+    assert wait_held(page, run.held), "the run's start is on its way"
+    assert [c["room_id"] for c in run.plans[0]["changes"]] == [one["id"], two["id"]], run.plans
+    run.start()
+    assert run.starts == [f"cubes/{SECOND}/config/run?plan=stubbed"], run.starts
+    review.locator(".house-cancel, .house-close").first.click()
+    assert tile(page, source, ".copy-result", SECOND).is_visible(), "the run opens from its room's tab"
+    assert held_eco(page, one, SECOND), "the second Cube's settings are held"
+    assert not held_eco(page, one), "the first Cube's settings are free"
+    run.run = run_of("done", (one, two), "failed")
+    cubes.event("config_run", {"cube_serial": SECOND, "id": "stubbed", "state": "done"})
+    assert says(page, f"{name}: "), page.locator("#message").text_content()
+    assert (first.plans, first.starts) == ([], []), "the first Cube is sent nothing"
 
 
 def test_one_cube_followed_reads_another_cubes_run_on_a_timer(page, case, cubes):

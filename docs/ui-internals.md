@@ -94,7 +94,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 |---|---|---|---|
 | the header | `header/` | `#header-pile`, `#header-cube`, `#header-times`, `#tls-slot`, `#home-notice`, `#app-old-slot` (the notice that the app is older than the server needs, `AppOld.tsx`) | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
 | the page's chrome | `chrome/` | ☰ in `#nav`, each page's `[data-bar]` row, the cards' heads, ↑ | `chrome.version`, `chrome.reveal` and `chrome.appMin` (header.js), `chrome.showCard` (components.js), `chrome.log` (the log's part) |
-| the rooms | `rooms/` | `#rooms`, `#house-slot`, `#unlisted-devices` | `rooms.render`, `rooms.loaded`, `rooms.result`, `rooms.ui`, `rooms.houseOpen`, `rooms.closeHouse` (app.js, rooms.js, header.js, login.js) |
+| the rooms | `rooms/` | `#rooms` | `rooms.render`, `rooms.loaded`, `rooms.result`, `rooms.ui`, `rooms.houseOpen`, `rooms.closeHouse` (app.js, rooms.js, header.js, login.js) |
 | the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
 | the users, roles and providers | `admin/` | `#sys-users-body`, `#sys-roles-body`, `#sys-caps-body`, `#sys-providers-body` | `users.load` (My profile) |
 | the integrations | `integrations/` | `#sys-integrations-body` | — |
@@ -530,7 +530,7 @@ in the order the page loads them:
   the Cube clock), and a setpoint as the devices show it, OFF for 4.5 °C,
   for the plain scripts (`fmtSetpoint`, the week programme's kit;
   the parts' is `shared/setpoint.tsx`'), the loads, the poll,
-  Rooms' poll when it is shown from another page (`homeShown`),
+  the home page's poll when it is shown from another page (`homeShown`),
   the event stream's connection and its kinds, each handed to its part,
   the language and `init`;
 - `header.js`, what stays plain of the header:
@@ -668,7 +668,7 @@ A `change` of a window limit or a stale threshold has the maintenance region
 call `loadAllRooms` on every page,
 so that the tiles' signs follow at once (AP ServerLimits, D5-A):
 the server sends a `change` to every stream, whatever the role holds.
-Rooms shown from another page reads them too, in a whole poll,
+The home page shown from another page reads them too, in a whole poll,
 `poll(true)`, then `restartPolling`,
 in `homeShown`, on the page store's `onView` (D17-A);
 the `change`'s read stays for a page that stays on Rooms,
@@ -1141,7 +1141,7 @@ caption inside takes the caption's look.
 | `minuteNow`, `windowNow`, `clockTick`, `holdClock` | `clock.ts` | the page's clock as signals, raised by its timer: the minute an age follows and an open window's next time; it touches no global of the web page, so the connect page's bundle can take it (`data.ts` is the web page's) | — |
 | `durationLabel`, `daysLabel`, `parseGoDuration`, `apiDurationLabel` | `duration.ts` | how long a setting lasts, as a list of steps names it, by one rule in the page's short units (`fmtUnit`; AP ServerLimits v1.1, D13-A): seconds under a minute, minutes under an hour, hours up to and including 48 hours, days up to 366 days, years beyond, a value not whole in its unit with the units below it ("1 hr, 30 min", "2 days, 2 hr"); a count of days in days up to 366, then in years; 0 the row's word; a duration as the API writes it ("1h30m") in seconds, NaN for none, and named by the same rule, a text that is none as it is (`MassimoParts.apiDuration`, a refusal's durations in `refusalText` of `app.js`) | `sec`, `zero`; `days`, `zero`; `text`; `text` |
 | `Switch` | `field.tsx` | a checkbox drawn as a switch (`switchEl`), in its own row with its help where asked (`fieldRow` without a label) | `name`, `label`, `checked` and `onChange`, or `draft` and `show`; `words` (`{ text, take }`: the keys of the "changed meanwhile" notice's text, with `{value}`, and of its button, where the stored value is not the server's: the connect page's `connect.keptMeanwhile`, `connect.takeKept`), `row`, `help`, `rowCls` (classes its own row adds, a capability's `needs-…`), `cls` (the switch's classes), `id`, `disabled`, `title`, `aria` (its name where `label` is empty, which draws no text: My settings' "only on this device"), `data` (the checkbox's `data-` attributes), `badge` (inside the switch after its label, a capability's state), children after the switch |
-| `Choices` | `choices.tsx` | a choice of several among a list: a group of switches under its heading, All and None as buttons where asked (the configuration's Copy tab), under a legend (an integration's maximum) or without a heading (a role's capabilities, Capabilities for every role), or of checkboxes, All a checkbox first (`look` `check`, the House panel); an option locked shows whether it is chosen and is off (the owner's set, a capability while its request runs), an option held shows chosen and is off whatever is chosen, its why in a badge, and All chooses it not (a capability another chosen one includes) | `title`, `legend` (a fieldset under it), `label` (the group's name for a screen reader), `id`, `cls` (a class the group adds, `cap-grid`, `integration-caps`), `options` (`[value, label, disabled, { title, badge, lock, held }]`, the last for switches alone, `held` the why), `chosen`, `set(chosen)`, `all` (`{ all, none }`, their labels, `none` left out for All alone), `empty` (said where there is no option), `look` (`switch`, the default, or `check`) |
+| `Choices` | `choices.tsx` | a choice of several among a list: a group of switches under its heading, All and None as buttons where asked (the configuration's Copy tab), under a legend (an integration's maximum) or without a heading (a role's capabilities, Capabilities for every role), or of checkboxes, All a checkbox first (`look` `check`, a Cube's panel); an option locked shows whether it is chosen and is off (the owner's set, a capability while its request runs), an option held shows chosen and is off whatever is chosen, its why in a badge, and All chooses it not (a capability another chosen one includes) | `title`, `legend` (a fieldset under it), `label` (the group's name for a screen reader), `id`, `cls` (a class the group adds, `cap-grid`, `integration-caps`), `options` (`[value, label, disabled, { title, badge, lock, held }]`, the last for switches alone, `held` the why), `chosen`, `set(chosen)`, `all` (`{ all, none }`, their labels, `none` left out for All alone), `empty` (said where there is no option), `look` (`switch`, the default, or `check`) |
 | `ChoiceGroup` | `choices.tsx` | the frame of a choice of several drawn as switches, which `Choices` is drawn with and a region uses where each switch is a part of its own (Capabilities for every role, each switch saved at once) | `id`, `cls`, `label` (the group's name for a screen reader), `legend` (a fieldset under it), `head`, the switches as children |
 | `Tabs` | `tabs.tsx` | a row of tabs: a tab list of buttons, each with its key in `data-tab`, the one shown active and selected, a `mark` drawn inside it after its label (the connect page's "changed here" disk and Login's dot), its `id` and the `aria-controls` of the panel it controls, and what follows the list (a close button); a tab marked `off` is unavailable, greyed with `aria-disabled`, and a click, a tap, Enter or Space on it picks nothing and shows `why` in a tip under it (`useTipOn`; a room's configuration without an RT or WT) | `cls` (the row's class), `listCls`, `label` (the list's name), `tabs` (`{ key, label, cls, off, id, controls, mark }`), `current`, `onPick(key)`, `why`, `tabCls` (the button's class, `tab` where not given; the connect page's `page-link server-tab`), `currentCls` (the shown one's, `active`; `current` there), `labelCls` (wraps each label in a span of that class: `page-link-label`), children after the list |
 | `Stepper` | `field.tsx` | a number field between − and +, the step within its range; its buttons are named for a temperature, half a degree less and more, and the first user of another unit adds their names | `value`, `set`, `min`, `max`, `step`, `id` and `cls` of the field, `hidden` (the whole kept in its place unseen), `disabled` (the field and its buttons off, the field no part of its form's check: one hidden with a value off its step), children after the + (a unit) |
@@ -1451,7 +1451,7 @@ the room's notices among them, a device's badges in words); `Tile.tsx` the tile,
 `SetValue.tsx` its SET with the chevron and its list,
 `Presets.tsx` MORE's Eco and Comfort with their boxes,
 and the next switch point they name (`useNextSwitch`,
-`useNextSwitches` for the House panel's rooms),
+`useNextSwitches` for a Cube's panel's rooms),
 `Devices.tsx` a device's row and a tile's device list,
 `Config.tsx` a tile's configuration with its tabs,
 `ConfigDevices.tsx` its Devices tab,
@@ -1927,7 +1927,7 @@ A sign-out, and another user's sign-in after a 401 (`forgetSession` of `login.js
 clears who is in for the plain code and for the parts in one turn (`state.me`,
 then `MassimoParts.signedOut`, which raises the session's number first),
 then forgets the settings that followed the user,
-the lines saying a write was not sent, the House's panel,
+the lines saying a write was not sent, a Cube's panel,
 the stream and the Cubes' data, shows the tiles,
 and only then awaits the signed-out language's table (UiParts D211):
 nothing of the user who left is drawn, shown, read or answered while it loads.
@@ -1941,7 +1941,7 @@ as Blocks 10 to 13 built it and as the regions moved before them do since (UiPar
 the Cubes' pairing and rooms, a Cube's devices and the Cubes' actions,
 a room's configuration, a device's detail and the virtual thermostat's settings,
 the devices without a room,
-the House panel's writes (which stop at the next room), the repairs,
+a Cube's panel's writes (which stop at the next room), the repairs,
 the form that puts a device into a room and the header's search for Cubes.
 The plain loads hold the rule too: the Cubes (`loadCubes`, `loadTimeZone`),
 the rooms (`loadRooms`, `refresh`), a device's detail (`deviceDetail`),
