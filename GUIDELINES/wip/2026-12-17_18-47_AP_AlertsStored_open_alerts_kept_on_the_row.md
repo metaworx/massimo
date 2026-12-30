@@ -1,4 +1,4 @@
-# AP AlertsStored v1.18: Open alerts kept on the row
+# AP AlertsStored v1.19: Open alerts kept on the row
 
 ## TL;DR
 
@@ -37,6 +37,9 @@ and the list reads only the open rows.
   a counted line settles the older ones like it → 3 open rows at most
   that a room's command reads, however long a flood lasts;
   measured after 130 000 failures: 0.5 ms, before 2.3 s
+- open, D16: a client can fail commands for devices of its choosing at no cost,
+  and leaves up to 5 760 open rows a day with a device;
+  A recommended, such a refused line counts as one of no device
 - `massimo maintenance off` settles the maintenance warning too
   (`server.SettleAlertsIn`)
 - the Pi 1 pass mark (30 s) is not clearly met (28.7 to 34.1 s emulated,
@@ -384,8 +387,10 @@ The owner, 2026-12-25: D7-A and D8-A.
   the equal ones of 5 minutes in one count line.
   That bounds the rows of one window, not their sum.
   A client that keeps failing leaves a first row and a count row
-  each 5 minutes, and a third where it names more than ten devices:
-  576 to 864 open rows a day for a Cube, whatever it varies
+  without a device each 5 minutes,
+  and a third where it names more than ten devices:
+  576 to 864 open rows a day that a room's command of the Cube reads,
+  whatever the client varies; those with a device are D16's
   (Analysis, "A proxy client's failed commands").
   They stay open until `log.keep_days` takes them (D13-A),
   and every acknowledged room command still reads them all.
@@ -443,6 +448,55 @@ The owner, 2026-12-25: D7-A and D8-A.
   the medians are 0.2 to 0.3 ms above, the read of the two open rows,
   and do not grow with the failures before.
   The host was not quiet.
+
+### Failures for devices of a client's choosing, asked at v1.19
+
+- **D16.
+  What becomes of a proxy client's line that is refused before it is sent,
+  and that names a device?**
+  Up to v1.18 this plan said that a failure at no cost has no device.
+  That is wrong; both reviewers of Block 4 reproduced the contrary.
+  `cube.CheckZero` refuses an `s:` to radio address 000000,
+  and also one that adds or removes the link partner 000000,
+  whatever device the line is for.
+  Its step fails with that device as the target, and nothing was sent.
+  A client can so fail commands for any address it likes,
+  one the Cube does not know among them.
+  As Block 4 is built, ten devices have lines of their own in 5 minutes,
+  a first and a count each, which only a line of the same device settles:
+  5 760 open rows a day where the client names new devices all the time,
+  about 173 000 after 30 days of `log.keep_days`.
+  They are open alerts of the list and of its count.
+  A room's command still reads 3 rows at most,
+  but passes over these in the index;
+  what that takes with so many is not measured.
+  The figures are worked out from the window and the cap.
+  - **A (recommended).**
+    A proxy client's line refused before it is sent (`cube.ErrZeroAddress`)
+    is logged and counted as one of no device, with the empty key.
+    The refused lines are then one written line and one count,
+    whatever devices they name, and D15-B's bound of 3 open rows holds for them.
+    Why: it needs one condition where the line is made,
+    no new kind and no new rule, and the command keeps its row,
+    where the device it named can be read.
+    Against it: the log's line does not name the device,
+    and any acknowledged command without a device of any client settles it,
+    as it does an `s:` to 000000 today.
+  - B.
+    The proxy refuses such a line before a command is made of it,
+    and counts it as a line of its own, as its other refusals
+    (`proxyCounter`; AP ProxyLimits, Block 1).
+    It also saves the two debug lines and the two rows of `commands`
+    that each refused line costs today.
+    Against it: the proxy's line needs its own words, in the six languages,
+    and its place among the settling rules,
+    and the refused line has no row in `commands`.
+  - C.
+    It stays as built, and the documents say so:
+    a client of the LAN proxy can leave ten devices' failed lines open
+    each 5 minutes, until `log.keep_days` takes them or a person settles them.
+
+  Open; Block 4 is built without an answer to it.
 
 ### Asked at v1.0
 
@@ -952,8 +1006,12 @@ for Block 4.
   whose lines are the proxy's own (`proxyEvent`).
 - **What fails at no cost.**
   The Cube client refuses a line to radio address 000000 before it is
-  sent (`cube.CheckZero`, `cubelan/client.go`): the step fails,
-  and its line has no device, since the target is 0.
+  sent (`cube.CheckZero`, `cubelan/client.go`), and the step fails.
+  The line of an `s:` to that address, and of a `t:`, `r:` or `z:` that names it,
+  has no device.
+  An `s:` that adds or removes 000000 as a link partner is refused as well,
+  whatever device it is for, and its line has that device:
+  a client can fail commands for devices of its choosing at no cost (D16).
   The proxy lets an address send 30 radio commands a minute
   (`proxy/limits.go`), which is D14's 43 000 rows a day;
   the limit is by address, so a client with several addresses,
@@ -981,7 +1039,7 @@ for Block 4.
   - not the payload, which the step's line does not hold.
 
   Reconnecting changes nothing: the counting is a Cube's, not a connection's.
-  What a client can still vary is the device, by commands that really fail:
+  What a client can still vary is the device, at no cost (D16):
   ten devices are written in a window,
   and the further ones counted in one line without a device, as
   `proxyCounter` caps its differing lines.
@@ -1423,11 +1481,12 @@ merging it is the owner's (Discussion, "The run").
   `asked`, `remote`, `more`, `like` and `rest`; "Alerts":
   what settles a `command`), `docs/proxy.md` ("The log's repeated lines"),
   `docs/store.md` (section 9 (d), where it names what settles a command),
-  `docs/ui.md` (the count line's words).
+  `docs/use/web-log.md` (the count line's words).
 - **CHANGELOG:**
-  `CHANGELOG.d/0.21/Fixed/claude-alertsstored-commands-counted.md`:
+  `CHANGELOG.d/0.21/Changed/claude-alertsstored-commands-counted.md`:
   a LAN proxy client's repeated failed commands are counted in one line
-  of the log, so that they no longer slow every command down.
+  of the log.
+  The slowness is not named: it came with Block 2, which no release has.
 - **Verification:**
   the focused Go tests of `internal/server` and `internal/store` at
   `nice -n 10`, `gofmt -l .`, `go vet` for the three platforms,
@@ -1461,6 +1520,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ### Open points
 
+- **D16 is open** (Discussion, "Failures for devices of a client's choosing").
 - **The follow-up of D14-A is Block 4, built and not merged.**
   This plan retires only once it is merged,
   or once another plan has taken it over and says so in its own text;
@@ -1475,8 +1535,8 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 - **Rows with a device** that proxy clients' failures leave are two a
   device at most under D15-B, and ten new devices in 5 minutes at most.
   A room's command passes over them in the index.
-  A client can cause them only while its commands really fail,
-  as with the Cube's link down; this is not bounded further.
+  A client can cause them at will, by lines that are refused before they are
+  sent (D16); no more bounds them until D16 is answered.
 - **The Pi 1 pass mark** of the migration's statements (Analysis,
   "Measured in Block 1"), 30 s.
   Measured again on 2026-12-26 on 0302, 1,000,000 rows, `qemu-arm` arm1176,
@@ -1495,7 +1555,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.18`
+The plan: `chore(aps): +AlertsStored v1.19`
 
 Block 1:
 
@@ -1634,3 +1694,10 @@ fix(server): A counted command settles the counted ones before it
   Found while building: a restore did not move the `like` of a command's
   count line, which Block 4 mends; successes in between still leave a line
   for each failure, settled; `retried` does not occur for a proxy client.
+- v1.19 (2026-12-30): after the reviews of Block 4.
+  D16 asked: a failure at no cost can name a device of the client's choosing,
+  by an `s:` that links or unlinks 000000,
+  which the plan denied up to v1.18; its passages are corrected.
+  The words of the count line are in `docs/use/web-log.md`,
+  to which `main` moved the log's text,
+  and the CHANGELOG names the new behaviour alone, under Changed.
