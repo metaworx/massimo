@@ -1294,7 +1294,7 @@ massimo [-data <dir>] maintenance <command> [options]
 ```
 <!-- END GENERATED -->
 
-The mode is kept in `serve`'s store:
+The mode (since 0.21) is kept in `serve`'s store:
 a server without one is shut by stopping its service.
 What is refused and who still gets in is in
 ["Maintenance mode"](../server.md#maintenance-mode).

@@ -11,7 +11,8 @@
 The blocks are read from the pages themselves, never copied here: every
 block of PAGES fenced as bash, sh, shell, console or without a language,
 the fragment a page includes read in the fragment
-(docs/fragments/_apt-sources.md), not in the generated copy. BLOCKS names
+(docs/fragments/_apt-sources.md and _service-install.md), not in the
+generated copy. BLOCKS names
 each by a text only that block holds, and says which scenario runs it or
 why none does; a block that none runs is held by a digest of its whole
 text. A finding is a block no entry names, an entry that no block or two
@@ -43,7 +44,9 @@ import sys
 import tempfile
 
 PAGES = ('docs/install/linux.md', 'docs/install/debian.md')
-FRAGMENT = 'docs/fragments/_apt-sources.md'
+APT = 'docs/fragments/_apt-sources.md'
+SERVICE = 'docs/fragments/_service-install.md'
+FRAGMENTS = (APT, SERVICE)
 LINUX, DEBIAN = PAGES
 USER = 'anna'
 
@@ -51,7 +54,7 @@ USER = 'anna'
 # not, and for one that none runs the digest of its text)
 BLOCKS = [
     (LINUX, '-listen 127.0.0.1:8099\n', ('try', 'service'), ''),
-    (LINUX, 'massimo-linux-arm64 install -dry-run', ('service',), ''),
+    (SERVICE, 'massimo-linux-arm64 install -dry-run', ('service',), ''),
     (LINUX, 'user add <name> -role owner', ('service',), ''),
     (LINUX, 'massimo update -restart massimo.service', None,
      'journalctl -f never ends and update needs the network and a newer release; start, stop and status could run and are not scripted', '5389e26668f8'),
@@ -73,7 +76,7 @@ BLOCKS = [
     (DEBIAN, 'Dpkg::Options::=--force-confold', ('apt',), ''),
     (DEBIAN, 'store downgrade -to <N>', None, 'needs an earlier release chosen by hand', '388a2f03f63f'),
     (DEBIAN, 'metaworx.github.io/massimo/apt', None, 'no scenario has a source of the old address for the sed to rewrite; not scripted', 'a8d61a43cd70'),
-    (FRAGMENT, 'massimo.sources', ('apt',), ''),
+    (APT, 'massimo.sources', ('apt',), ''),
 ]
 # The scenarios, each with what is checked after its blocks.
 SCENARIOS = {
@@ -137,7 +140,7 @@ def classify(root):
     """{(page, key): (line, lines)} of the entries of BLOCKS, and the
     findings."""
     found, findings = {}, []
-    for page in PAGES + (FRAGMENT,):
+    for page in PAGES + FRAGMENTS:
         try:
             text = read(root, page)
         except OSError as err:
@@ -335,7 +338,7 @@ def self_test():
             return 'run %s' % key if key.endswith('\n') else 'echo %s\n' % key
 
         def pages(extra=''):
-            for path in PAGES + (FRAGMENT,):
+            for path in PAGES + FRAGMENTS:
                 text = '# X\n'
                 for p, key, *_ in BLOCKS:
                     if p == path:

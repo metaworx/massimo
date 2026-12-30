@@ -53,7 +53,8 @@ so that no real hardware is reached.
   `python3 tools/doccheck/links.py` says what is missing.
 - The Linux install blocks are run against the last release
   by `tools/install-test/test.sh`, with Docker;
-  a new block of `docs/install/linux.md` or `debian.md`
+  a new block of `docs/install/linux.md` or `debian.md`,
+  or of a fragment of theirs that `blocks.py` reads,
   (fenced as `bash`, `sh`, `shell`, `console` or unmarked)
   has its entry in `tools/install-test/blocks.py`,
   and a changed block that no scenario runs a new digest there;
