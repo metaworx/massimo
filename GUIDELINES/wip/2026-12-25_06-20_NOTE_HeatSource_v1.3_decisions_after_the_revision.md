@@ -163,6 +163,7 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
 - **D33-A (Block 5)**, taken by the owner on 2026-12-29.
   Asked: how are the deleted units bounded that log lines keep?
   Taken: at most 32 deleted units without commands kept per integration.
+  A deleted unit that an open alert names is kept outside the 32 too.
   Rejected: B, a description put writes no line;
   C, the description emptied at the delete;
   D, the names written into each line.
@@ -195,5 +196,10 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   a unit's log lines have kinds of their own;
   `settleVersion` is 3;
   a unit has 8 open commands at most;
-  an accepted unit command replays its `202`.
+  an accepted unit command replays its `202`;
+  the lines a source alone can cause, of its unit's mode, description and delete,
+  are at most 5 in 10 minutes for one source key of an integration
+  and 64 for all of its keys,
+  and the newest left out, one of the unit and one of its mode,
+  is written when the 10 minutes end.
 - The next free decision number is D38.
