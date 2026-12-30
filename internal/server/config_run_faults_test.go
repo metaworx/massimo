@@ -456,6 +456,34 @@ func TestConfigRunSplitsAtTheCeiling(t *testing.T) {
 	}
 }
 
+// A room the estimate of the run's own sends holds goes once a fresh
+// greeting shows that they cost less; while the Cube's own figure holds
+// it, the budget is read ever less often.
+func TestConfigRunReadsTheDutyAgainSoon(t *testing.T) {
+	t.Parallel()
+	soon := quick(func(o *runTimes) { o.fresh, o.lag, o.reread = 50*time.Millisecond, time.Millisecond, time.Hour })
+	day := `{"program":{"monday":` + longDay(18, 3) + `}}`
+	both := changes([3]string{"1", "", day}, [3]string{"2", "", day})
+
+	r := startServer(t, rooms(), soon, withFake(func(fc *fakecube.Server) { fc.SetDuty(62) }))
+	n := r.fc.Connections()
+	r.startRun(both)
+	r.awaitRun(runDone, "", unitConfirmed, unitConfirmed)
+	if r.fc.Connections() == n {
+		t.Error("the second room sent above the ceiling without a fresh greeting")
+	}
+
+	r = startServer(t, rooms(), soon, withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }))
+	n = r.fc.Connections()
+	r.startRun(both)
+	r.awaitRun(runWaiting, whyBudget, unitWaiting, unitWaiting)
+	testkit.Eventually(t, "a fresh greeting", func() bool { return r.fc.Connections() > n })
+	// Reads after 50, 100, 200 and 400 ms, not every 50 ms.
+	if testkit.Within(700*time.Millisecond, func() bool { return r.fc.Connections() > n+5 }) {
+		t.Errorf("%d reads of the budget in 0.7 s", r.fc.Connections()-n)
+	}
+}
+
 // What a run sent shortly before a greeting counts beside the greeting's
 // duty cycle, which may not show it yet.
 func TestConfigRunCountsSendsBeforeAGreeting(t *testing.T) {
