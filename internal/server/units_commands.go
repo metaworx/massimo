@@ -494,7 +494,10 @@ func unitResult(code *errCode, text string) json.RawMessage {
 }
 
 // expireUnitCommand ends a command whose time is up: lost where it never
-// reached the source, else unanswered. Each raises the alert (D36-C).
+// reached the source, else unanswered. Each raises the alert (D36-C),
+// but where a command made later for the same item was confirmed
+// meanwhile: the unit is then as last wished, and the line is at info,
+// which is no alert.
 func (s *Server) expireUnitCommand(id int64) {
 	if s.track() == nil {
 		return // stopping: the next start ends it
@@ -527,7 +530,15 @@ func (s *Server) expireUnitCommand(id int64) {
 		if h := s.opts.unitCommandEnded; h != nil {
 			h(p.event.Command)
 		}
-		s.logUnitCommand(p.line, result, "")
+		line := p.line.line(result, "")
+		later, err := s.opts.Store.UnitItemConfirmedAfter(context.Background(), p.line.Unit.ID, p.line.Item, id)
+		if err != nil {
+			s.log.Warn("api: a unit's later commands not read", "command", p.event.Command, "error", err)
+		}
+		if later {
+			line.Level = "info"
+		}
+		s.logUnitLine(line)
 	}
 }
 

@@ -6838,7 +6838,7 @@ and their streams) as lines of the server's own:
 |--------|---------|------|
 | `unit_acknowledged` | info | a command was confirmed |
 | `unit_refused` | info | the source refused a command |
-| `unit_unanswered` | warn | a command got no confirmation in time (`result` `timeout`) or did not reach the source (`lost`); the only alert of a unit |
+| `unit_unanswered` | warn | a command got no confirmation in time (`result` `timeout`) or did not reach the source (`lost`); the only alert of a unit. It is at info, and no alert, where a command made later for the same field or action was confirmed before this one's time was up |
 | `unit_late` | info | a success confirmed after that |
 | `unit_cancelled` | info | the server ended a command: `reason` is `unit_deleted`, `integration_disabled` or `restart` |
 | `unit_mode` | info | the value of the field with the role `mode` changed |

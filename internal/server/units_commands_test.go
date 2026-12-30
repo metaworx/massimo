@@ -734,6 +734,28 @@ func TestUnitCommandEndTriedAgain(t *testing.T) {
 	}
 }
 
+// A command that runs out of time after a later one of the same item was
+// confirmed leaves no alert open; one of another item, or confirmed before
+// it was made, does.
+func TestUnitCommandTimeoutAfterALaterSuccess(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	c.confirm(t, c.setUnit(t, "eco", "true"), `{"ok":true}`)
+	first := c.setUnit(t, "eco", "false")
+	c.confirm(t, c.setUnit(t, "eco", "true"), `{"ok":true}`)
+	other := c.setUnit(t, "note", `"x"`)
+	c.clock.Add(unitCommandTimeout)
+	c.ended(t, first, store.StateDropped, "unit_lost")
+	c.ended(t, other, store.StateDropped, "unit_lost")
+	levels := map[any]string{}
+	for _, l := range c.lines(t, "unit_unanswered") {
+		levels[l.Summary["item"]] = l.Level
+	}
+	if levels["field:eco"] != "info" || levels["field:note"] != "warn" || c.alerts(t) != 1 {
+		t.Errorf("levels %v, %d alerts", levels, c.alerts(t))
+	}
+}
+
 // What a server before left waiting is ended at the start, with its line,
 // and a replay still answers its 202.
 func TestUnitCommandRestart(t *testing.T) {

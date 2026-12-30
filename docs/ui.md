@@ -2734,6 +2734,8 @@ the value or parameters and who asked ("Boiler, Mode = Standby: done",
 "…: not delivered, or the answer was lost", "…: confirmed late, it was done",
 "…: ended without an answer, the unit was removed",
 "its integration was switched off" or "the server restarted");
+a command without an answer is no alert
+where a later one for the same field or action was confirmed meanwhile;
 a change of the unit's operating mode (old → new;
 a mode that flaps is written at most 5 times in 10 minutes,
 and the next line says how many changes were not logged);

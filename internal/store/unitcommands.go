@@ -29,6 +29,18 @@ const (
 	countOpenOfUnit = `SELECT count(*) FROM commands c WHERE ` + openUnitCommands + ` AND +c.unit_id = ?`
 )
 
+// UnitItemConfirmedAfter reports whether a command of the unit's item made
+// after the command id was acknowledged.
+func (s *Store) UnitItemConfirmedAfter(ctx context.Context, unitID int64, item string, id int64) (bool, error) {
+	var yes bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM commands WHERE unit_id = ? AND id > ? AND parent_id IS NULL
+		AND state = ? AND json_extract(request, '$.item') = ?)`, unitID, id, StateAcknowledged, item).Scan(&yes)
+	if err != nil {
+		return false, fmt.Errorf("store: unit commands: %w", err)
+	}
+	return yes, nil
+}
+
 // OpenUnitCommands lists the unit's commands that are queued or sent, of
 // every unit for 0, the oldest first, so that two writes of one field keep
 // their order.
