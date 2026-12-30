@@ -1762,6 +1762,12 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		return p, false // the audit names who was refused
 	}
 	p = q
+	// Every request of an integration's own key is its sign of life
+	// (HeatSource.D42-B). Here and not where a stream asks again, which is
+	// no request.
+	if ownSourceKey(p) {
+		s.hearSource(ctx, p.integration.ID)
+	}
 	// A scoped principal's answers are not kept, and its route's mode is
 	// applied before the capability, so that the answer is the same whatever
 	// the principal holds (AP Apartments v1.5, Block 10, part 10e).

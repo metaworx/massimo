@@ -251,7 +251,7 @@ func (s *Server) snapUnit(ctx context.Context, u store.Unit, sources map[int64]s
 		}
 		sources[u.IntegrationID] = i
 	}
-	return &unitSnap{unit: u, source: i, connected: s.unitCmds.connected(u.IntegrationID)}, nil
+	return &unitSnap{unit: u, source: i, connected: s.unitCmds.connected(u.IntegrationID, s.clock().Now())}, nil
 }
 
 // readUnits reads the snapshots of all units.

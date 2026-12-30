@@ -67,9 +67,10 @@ func (c cmdRig) post(t *testing.T, tail, key, body string, headers map[string]st
 	return callWith(t, c.r.ts, "POST", "/api/v1/units/"+c.unit+tail, key, body, headers)
 }
 
-// sourceJustLeft has a stream of the source open and end at the clock's
-// time, so that commands are taken for the grace from now (HeatSource.D40-A).
+// sourceJustLeft has a stream of the source heard, open and ended at the
+// clock's time, so that commands are taken for the grace from now (HeatSource.D40-A).
 func (c cmdRig) sourceJustLeft() {
+	c.r.s.hearSource(context.Background(), c.i.ID)
 	d := &c.r.s.unitCmds
 	d.leave(d.join(c.i.ID), c.clock.Now())
 }

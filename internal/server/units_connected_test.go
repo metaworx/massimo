@@ -162,6 +162,7 @@ func TestUnitCommandSourceAway(t *testing.T) {
 
 	_, cut := openSource(t, c)
 	c.clock.Add(time.Hour)
+	c.heartbeat(t)
 	c.setUnit(t, "eco", "true")
 	c.disconnect(t, cut)
 	c.clock.Add(unitSourceGrace)
@@ -195,4 +196,91 @@ func TestUnitSourceAwayAfterARestart(t *testing.T) {
 	c.setUnit(t, "eco", "true")
 	c.clock.Add(time.Nanosecond)
 	c.refusedAway(t, "after a restart")
+}
+
+// heartbeat is a request of the source that changes nothing: an empty state
+// patch.
+func (c cmdRig) heartbeat(t *testing.T) {
+	t.Helper()
+	writtenUnit(t, c.r, "PATCH", unitPath+"/state", c.key, `{}`)
+}
+
+// toldConnected waits for the next unit_state of the unit after from and
+// fails unless it says connected as want.
+func (c cmdRig) toldConnected(t *testing.T, w eventStream, from testkit.Cursor, want bool) testkit.Cursor {
+	t.Helper()
+	_, data, next := unitEventOf(t, w, from, unitStateEvent, c.unit)
+	if data["connected"] != want {
+		t.Errorf("the event: connected %v, want %v", data["connected"], want)
+	}
+	return next
+}
+
+// signRig is a cmdRig with the source's stream open and a reader's, the
+// reader told that the unit is connected.
+func signRig(t *testing.T) (c cmdRig, reader eventStream, from testkit.Cursor) {
+	t.Helper()
+	c = startCmdRig(t)
+	reader = openUnits(t, c.r, "", c.owner, nil)
+	_, _, from = unitEventOf(t, reader, 0, unitEvent, c.unit)
+	openSource(t, c)
+	return c, reader, c.toldConnected(t, reader, from, true)
+}
+
+// A source that makes no request for 90 s reads as not connected while its
+// stream is open (HeatSource.D42-B), and its next request says it is there
+// again; a reader is told both, and a caller without sight neither.
+func TestUnitSignOfLife(t *testing.T) {
+	t.Parallel()
+	c, reader, from := signRig(t)
+	_, otherKey := registerHAAt(t, c.r.st, strings.Repeat("9", 32), integrationCeiling)
+	blind := openUnits(t, c.r, "", otherKey, nil)
+
+	c.clock.Add(unitSignOfLife - time.Nanosecond)
+	if !c.connected(t) {
+		t.Error("not connected before the time is up")
+	}
+	// neither a call for a user nor a reader's request is the source's
+	unitsOf(t, c.r, c.key, as(haAnna, LevelAdmin))
+	unitsOf(t, c.r, c.owner, nil)
+	c.clock.Add(time.Nanosecond)
+	if c.connected(t) {
+		t.Error("connected without a sign of life")
+	}
+	from = c.toldConnected(t, reader, from, false)
+
+	// any request of the source's own key counts
+	if resp, text := callWith(t, c.r.ts, "GET", "/api/v1/unit-source-keys", c.key, "", nil); resp.StatusCode != 200 {
+		t.Fatalf("the keys: %d %s", resp.StatusCode, text)
+	}
+	if !c.connected(t) {
+		t.Error("not connected after a request")
+	}
+	from = c.toldConnected(t, reader, from, true)
+
+	// an empty patch within the time keeps it so, past the first 90 s
+	for range 3 {
+		c.clock.Add(60 * time.Second)
+		c.heartbeat(t)
+		if !c.connected(t) {
+			t.Fatal("not connected with a sign of life each minute")
+		}
+	}
+	reader.HasNot(t, from, "a change of connected", func(e testkit.Event) bool { return e.Kind == unitStateEvent })
+	c.clock.Add(unitSignOfLife)
+	c.toldConnected(t, reader, from, false)
+	noUnitEvents(t, blind, 0, "another integration", c.unit)
+}
+
+// A command is refused once the source has made no request for 90 s and
+// then the grace.
+func TestUnitCommandWithoutASignOfLife(t *testing.T) {
+	t.Parallel()
+	c, _, _ := signRig(t)
+	c.clock.Add(unitSignOfLife + unitSourceGrace)
+	c.setUnit(t, "eco", "true")
+	c.clock.Add(time.Nanosecond)
+	c.refusedAway(t, "without a sign of life")
+	c.heartbeat(t)
+	c.setUnit(t, "eco", "true")
 }

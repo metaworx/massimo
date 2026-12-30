@@ -1950,7 +1950,7 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 | `unit_body_too_large` | 413 | `max` | a body of a unit route over 64 KiB |
 | `unit_limit` | 409 | `max` | a new unit of an integration that has 32 |
 | `unit_unavailable` | 409 | – | a command to a unit that is not available |
-| `unit_not_connected` | 409 | – | a command to a unit whose source has had no units stream open for longer than 15 s |
+| `unit_not_connected` | 409 | – | a command to a unit whose source has been not connected for longer than 15 s |
 | `unit_no_control` | 422 | – | a set of a field the unit does not have or that is not writable, or a run of an action it does not have; `403` where the caller may not control it |
 | `unit_value_invalid` | 400 | `key`, `reason` | a value or an action's parameter that the description does not allow; `reason` is `type`, `option`, `min`, `max`, `step`, `control` or `missing` |
 | `unit_param_unknown` | 400 | – | an action's parameter that the action does not have |
@@ -6736,24 +6736,29 @@ and is available as any new unit is.
 ```
 
 `available` is what the source last said of its unit,
-and `connected` what the server sees of the source:
-true while a units stream of the source's own key is open
-("GET /api/v1/units/events", below).
-Neither changes the other,
+and `connected` what the server sees of the source.
+It is `true` while both hold:
+a units stream of the source's own key is open
+("GET /api/v1/units/events", below),
+and the source has made a request with that key within the last 90 s.
+Neither member changes the other,
 so that a source that dies without saying so leaves `available` as it was
-and `connected` false.
-After a server start every unit reads as not connected
-until its source opens the stream.
-A source that crashes or is stopped closes its connection,
-and shows at once.
-One that loses power or the network closes nothing:
-the stream's keep-alive, every 30 s, is written into the kernel's buffer
-and succeeds,
-so its units read as `connected` `true`,
-and their commands are accepted and end unanswered,
-until the operating system gives the connection up,
-about 15 minutes on Linux defaults
-(behind a reverse proxy, for as long as the proxy holds its side).
+and `connected` `false`.
+
+**A source sends a request at least every 60 s**,
+for instance the state patch `{}`, which changes nothing and writes nothing.
+Every request made with the integration's own key counts:
+opening the stream or taking its ticket, a description, a state patch,
+a delete, a confirmation, the list of its keys, any other.
+A call for one of its users (`X-MassimoHA-On-Behalf-Of`),
+a request with a key of a user it made,
+and an open stream by itself do not.
+A source that crashes or is stopped closes its stream, and shows at once;
+one that loses power or the network closes nothing,
+and shows 90 s after its last request.
+After 15 s more, commands to its units are refused.
+After a server start every unit reads as not connected,
+until its source has made a request and has its stream open.
 
 Every `label` is the owner's in the caller's language
 (the `ui` preference, else `Accept-Language`),
@@ -6818,7 +6823,7 @@ The refusals, none of which repeats a value or a parameter sent:
 | 400 | – | a body that is not the one above, an unknown member among them |
 | 404 | `unit_unknown` | no unit of that id, or one the caller does not see |
 | 409 | `unit_unavailable` | the unit is not available |
-| 409 | `unit_not_connected` | the unit's source has had no units stream open for longer than 15 s (after a server start, counted from it) |
+| 409 | `unit_not_connected` | the unit's source has been not connected (no units stream open, or no request for 90 s) for longer than 15 s; after a server start, counted from it |
 | 409 | `unit_command_limit` | 8 commands of the unit wait already (`max`) |
 | 413 | `unit_body_too_large` | a body over 64 KiB |
 | 422 | `unit_no_control` | no such field, a field that is not writable, or no such action |
@@ -6872,7 +6877,7 @@ One that no stream has been written yet,
 made while the source was not connected,
 goes to the next stream that connects, the oldest first,
 while its time lasts.
-Such a command is taken only within 15 s of the source going
+Such a command is taken only within 15 s of the source ceasing to be connected
 (or of the server's start):
 after that it is refused with `409` `unit_not_connected`.
 A client that repeats an `Idempotency-Key` gets the earlier answer again,
@@ -7040,7 +7045,7 @@ data: {"id":"<uuid>"}
 | Event | Data | When |
 |-------|------|------|
 | `unit` | the unit, as `GET /api/v1/units/{id}` answers it | on connect; its description or labels changed; the caller sees it from now on |
-| `unit_state` | the unit, likewise | its values or availability changed, or its source connected or went away |
+| `unit_state` | the unit, likewise | its values or availability changed, or `connected` did |
 | `unit_gone` | `{"id"}` | the source deleted it, or the caller sees it no more: the client takes it away |
 | `unit_command` | a command ("A command at the unit's source") | to the unit's source alone, without an `id` |
 

@@ -3485,7 +3485,11 @@ export interface Unit {
   label: string;
   /** What the unit's source last said of it */
   available: boolean;
-  /** A units stream of the source's own key is open */
+  /**
+   * A units stream of the source's own key is open, and the source made a
+   * request with that key within the last 90 s; it sends one at least every 60
+   * s, for instance the state patch {}
+   */
   connected: boolean;
   /** @format date-time */
   updated_at: string;

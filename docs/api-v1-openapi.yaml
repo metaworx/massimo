@@ -1350,7 +1350,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "No unit of that id that the caller sees (unit_unknown)"}
-        "409": {description: "The unit is not available (unit_unavailable), its source has had no units stream for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
+        "409": {description: "The unit is not available (unit_unavailable), its source has been not connected for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
         "429": {$ref: "#/components/responses/LockedOut"}
@@ -1386,7 +1386,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "No unit of that id that the caller sees (unit_unknown)"}
-        "409": {description: "The unit is not available (unit_unavailable), its source has had no units stream for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
+        "409": {description: "The unit is not available (unit_unavailable), its source has been not connected for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
         "429": {$ref: "#/components/responses/LockedOut"}
@@ -1575,7 +1575,8 @@ paths:
         The source integration's own key alone, as for the description.
         The changed values only; null takes a field's value back, so that the
         unit holds none; a value its field does not allow, or of no field (a
-        null too), refuses the whole patch. It writes no audit row and no
+        null too), refuses the whole patch. An empty object changes nothing
+        and serves as the source's sign of life. It writes no audit row and no
         command row, and a line of the unit's log only where the operating
         mode changed.
       parameters: [{$ref: "#/components/parameters/unitSourceKey"}]
@@ -12160,7 +12161,7 @@ components:
         kind: {type: string}
         label: {type: string}
         available: {type: boolean, description: "What the unit's source last said of it"}
-        connected: {type: boolean, description: "A units stream of the source's own key is open"}
+        connected: {type: boolean, description: "A units stream of the source's own key is open, and the source made a request with that key within the last 90 s; it sends one at least every 60 s, for instance the state patch {}"}
         updated_at: {type: string, format: date-time}
         groups: {type: array, items: {$ref: "#/components/schemas/UnitGroup"}}
         fields: {type: array, items: {$ref: "#/components/schemas/UnitField"}}

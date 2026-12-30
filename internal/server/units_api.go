@@ -221,7 +221,7 @@ type unitView struct {
 	Kind      string           `json:"kind"`
 	Label     string           `json:"label"`
 	Available bool             `json:"available"`
-	Connected bool             `json:"connected"` // a units stream of the source's own key is open
+	Connected bool             `json:"connected"` // the source has a units stream and made a request lately
 	UpdatedAt time.Time        `json:"updated_at"`
 	Groups    []unitGroupView  `json:"groups"`
 	Fields    []unitFieldView  `json:"fields"`
@@ -307,7 +307,7 @@ func (s *Server) getUnits(w http.ResponseWriter, r *http.Request) error {
 		if !visible {
 			continue
 		}
-		v, err := s.viewUnit(r.Context(), viewer, u, s.unitCmds.connected(u.IntegrationID))
+		v, err := s.viewUnit(r.Context(), viewer, u, s.unitCmds.connected(u.IntegrationID, s.clock().Now()))
 		if err != nil {
 			return fail(http.StatusInternalServerError, "%v", err)
 		}
@@ -337,7 +337,7 @@ func (s *Server) getUnit(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return refuse(http.StatusNotFound, codeUnitUnknown, units.Cut(id, units.MaxEcho))
 	}
-	v, err := s.viewUnit(r.Context(), viewer, u, s.unitCmds.connected(u.IntegrationID))
+	v, err := s.viewUnit(r.Context(), viewer, u, s.unitCmds.connected(u.IntegrationID, s.clock().Now()))
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
