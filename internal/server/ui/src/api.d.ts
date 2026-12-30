@@ -3271,6 +3271,8 @@ export interface Setting {
   /** What this run uses; a serve flag wins for one run */
   in_effect?: string;
   applies?: "now" | "restart";
+  /** page.cubes_loaded alone: what auto is on this server */
+  auto?: "all" | "one";
   read_only?: boolean;
   /**
    * What decides this run's value instead of the setting: -announce,
@@ -3563,9 +3565,15 @@ export interface State {
 
 /**
  * A room of the apartment's view (GET …/apartments/{id}/rooms): the Cube's
- * own view of the room, with the keyed part of its Cube
+ * own view of the room, with the keyed part of its Cube and whether the
+ * connection to that Cube is lost
  */
 export interface ApartmentViewRoom extends Room {
+  /**
+   * False while the connection to the room's Cube is lost, its states then the
+   * last ones read; a reconnect on purpose does not show
+   */
+  connected: boolean;
   /**
    * The keyed part of the room's Cube, 12 hexadecimal digits (HMAC-SHA-256 of
    * the Cube's serial under the server's current tenant.id, cut to 48 bits;

@@ -66,7 +66,6 @@ var uiPartials = []struct {
 	{"maint", []string{"software.html", "maintenance.html", "limits.html", "server-backups.html", "backup.html"}},
 	{"info", []string{"system-info.html"}},
 	{"cube-page", []string{"cube-page.html"}},
-	{"unlisted", []string{"unlisted.html"}},
 	{"toast", []string{"toast.html"}},
 }
 

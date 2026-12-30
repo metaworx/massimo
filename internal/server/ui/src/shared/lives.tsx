@@ -25,6 +25,7 @@
  * life ends with it (a warning), an ended one's does not (normal).
  */
 
+import { GroupTitle } from "./grouptitle";
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import type { Device, DeviceDetail, DeviceLifeEntry, DevicePredecessor, RepairPlan, RepairResult } from "../api";
@@ -354,12 +355,11 @@ export function LifeBox({ scope, at = "row" }: { scope: string; at?: LifePlace }
   const kind = box.kind;
   return (
     <div class={"panel repair-box life-box" + NEEDS[kind]} role="group" data-life={kind}>
-      <div class="repair-head">
-        <h3 class="repair-title">{t("life." + kind + "Title", { device: name })}</h3>
+      <GroupTitle title={t("life." + kind + "Title", { device: name })} end={(
         <button type="button" class="repair-close" aria-label={t("life.close")} onClick={() => toggleLife(scope, kind, box.serial, box.dev, at)}>
           {t("action.close")}
         </button>
-      </div>
+      )} />
       <p class="muted small repair-help">{t("life." + kind + "Help")}</p>
       {it.result && <p class={"repair-result " + (it.result.ok ? "ok" : "bad")}>{it.result.text}</p>}
       {kind === "replace" && it.state !== "none" && <ReplaceChoices box={box} />}

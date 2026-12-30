@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
 
@@ -114,4 +115,86 @@ func TestApartmentStreamAndASettingsRun(t *testing.T) {
 	if text := strings.Join(seen, "\n"); strings.Contains(text, "config_run") || strings.Contains(text, "run-of-the-house") {
 		t.Errorf("the guest's stream tells of the run: %s", text)
 	}
+}
+
+// A guest reads a change back at midnight as the week programme's, and a
+// device of the room that follows it, whose own programme holds another
+// temperature then, as linked, with the partner.
+func TestScopedLogAtMidnight(t *testing.T) {
+	t.Parallel()
+	clock := testkit.NewClock(time.Now())
+	v := startViewRigWith(t, clock, nil, confirming(time.Hour, 0), cubeAt(0, 1),
+		ownProgrammes(t, map[cube.RFAddress][]cube.SwitchPoint{linkedWT: flat(19), linkedRT: flat(17), linkedRT2: flat(19)}))
+	deafen(v.rig, linkedDevices...)
+	guest, token := v.guest(t, "gast", "guest", 0)
+	v.stayNow(t, v.st.Now(), "casa", guest.Name)
+	reading(t, v.rig, "auto", map[cube.RFAddress]float64{linkedWT: 19, linkedRT: 6, linkedRT2: 6})
+	clock.Add(time.Second)
+	isUnsent(t, stateOf(t, v.rig, "secret", linkedRT, "", 17), setByProgram)
+	isLinked(t, stateOf(t, v.rig, "secret", linkedRT2, "", 17), linkedRT)
+	var lines []map[string]any
+	testkit.Eventually(t, "both changes in the guest's log", func() bool {
+		lines = logLinesOf(t, v.ts, token, "?level=debug&limit=200", nil)
+		var program, linked bool
+		for _, l := range lines {
+			state, _ := l["state"].(map[string]any)
+			now, _ := state["state"].(map[string]any)
+			if now["setpoint"] != 17.0 {
+				continue
+			}
+			switch l["device"] {
+			case linkedRT.String():
+				program = l["set_by"] == setByProgram
+			case linkedRT2.String():
+				summary, _ := l["summary"].(map[string]any)
+				linked = l["set_by"] == setByLinked && summary["partner"] == linkedRT.String()
+			}
+		}
+		return program && linked
+	})
+}
+
+// A guest reads of each room whether the connection to its Cube is lost; a
+// reconnect on purpose does not show.
+func TestScopedApartmentRoomsSayConnected(t *testing.T) {
+	t.Parallel()
+	v := startViewRig(t)
+	guest, token := v.guest(t, "gast", "guest", 0)
+	v.stayNow(t, v.st.Now(), "casa", guest.Name)
+	of := map[string]string{v.room["KEQ0000100"][1]: "KEQ0000100", v.room["KEQ0000300"][2]: "KEQ0000300"}
+	read := func() map[string]any {
+		code, text := callAPI(t, v.ts, "GET", "/api/v1/apartments/casa/rooms", token, "")
+		var rooms []map[string]any
+		if err := json.Unmarshal([]byte(text), &rooms); err != nil || code != 200 {
+			t.Fatalf("the rooms: %d %s", code, text)
+		}
+		got := map[string]any{}
+		for _, r := range rooms {
+			got[of[r["room_uid"].(string)]] = r["connected"]
+		}
+		return got
+	}
+	if got := read(); got["KEQ0000100"] != true || got["KEQ0000300"] != true {
+		t.Fatalf("both Cubes connected: %v", got)
+	}
+	// a reconnect on purpose, held at the greeting
+	v.fc2.SetSilent(true)
+	done := make(chan error, 1)
+	go func() { done <- v.rt2.client.Reconnect(t.Context()) }()
+	testkit.Eventually(t, "the second Cube's reconnect under way", func() bool { return !v.rt2.client.Connected() })
+	if got := read(); got["KEQ0000300"] != true {
+		t.Errorf("during a reconnect on purpose: %v", got)
+	}
+	v.fc2.SetSilent(false)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got["KEQ0000300"] != true {
+		t.Errorf("after it: %v", got)
+	}
+	v.fc2.Close()
+	testkit.Eventually(t, "the second Cube's room not connected", func() bool {
+		got := read()
+		return got["KEQ0000100"] == true && got["KEQ0000300"] == false
+	})
 }

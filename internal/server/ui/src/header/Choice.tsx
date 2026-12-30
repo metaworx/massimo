@@ -76,10 +76,14 @@ function pick(v: string): void {
   if (v.startsWith(APT)) {
     const a = listed().find((x) => APT + x.uid === v);
     selectApartment(v.slice(APT.length), a ? a.name || a.key : "");
+    window.MassimoParts.rooms.showCard(v);
   } else if (v === DISCOVER) discoverCubes();
   else if (v === SERVERS) connectOf()?.().catch(() => {});
   else if (v.startsWith("found:")) showFound();
-  else selectCube(v);
+  else {
+    selectCube(v);
+    window.MassimoParts.rooms.showCard(v); // the header's choice alone brings a card into view
+  }
 }
 
 /**

@@ -291,6 +291,7 @@ function applyCaps() {
   body.classList.toggle("no-sync", !canSync());
   body.classList.toggle("cubeless", cubeless()); // what needs a Cube's route is hidden (needs-cube-route, style.css)
   body.classList.toggle("no-stays", !(state.me && state.me.has_stays)); // My stays is for a user that holds stays
+  renderHomeTitle(); // home.js: the home page's title, which waits for who is in
   body.classList.toggle("no-system", !hasSettingsPage());
   body.classList.toggle("no-maint", !hasSystem());
   const pages = MassimoParts.pages;
@@ -715,7 +716,7 @@ async function forgetSession(synced, another = false) {
   forgetNotSent();
   state.homeAddress = ""; // header.js loadHomeAddress: read anew at the next sign-in
   dropHandover(); // header.js: the handover token of the session that ended
-  MassimoParts.rooms.closeHouse();
+  MassimoParts.rooms.dropHouses(); // every view's, the one left among them
   clearToasts(); // components.js: nothing a message says of the user who left stays, one that would stay until closed neither
   closeEvents();
   clearCubeData(); // app.js: nothing of this session behind the sign-in; the poll stops
@@ -1113,11 +1114,12 @@ function afterLogin(read = true) {
       MassimoParts.notify.renew(); // ui/src/notify/
       startPolling(); // app.js: stopped where another user's sign-in forgot the session
       loadHomeAddress().then(keepHandover); // header.js
+      closeEvents(); // app.js: a stream left open is the session's before; the load opens this one's
       refresh().then((fresh) => {
         if (!fresh) return; // answered after the session ended: the next sign-in starts the data again
         if (!cubeless()) store("massimo.serial", state.serial); // as the page's start does, which another user's sign-in may have cut short
         if (said && $("message").classList.contains("hidden")) showMessage(said, false);
-        return connectEvents();
+        return followStream();
       });
     });
 }
@@ -1196,7 +1198,7 @@ async function signOut(toAccept) {
   await loadMeAndPreferences();
   settleApartment(); // app.js
   startPolling();
-  refresh().then((fresh) => fresh && connectEvents());
+  refresh().then((fresh) => fresh && followStream());
 }
 
 // --- the user's settings on the server ---------------------------------

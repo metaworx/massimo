@@ -50,9 +50,12 @@ an apartment that has it already keeps it.
 
 A user with the capability `apartments` (and `read`) sees the apartments
 in the Cube choice in the header, in a group **Apartments** after the Cubes.
-Choose one, and the page shows its rooms in place of a Cube's,
-the rooms of every Cube it holds side by side as tiles,
-with the House tile above them for the apartment.
+Choose one, and the page, then titled **Apartments**,
+shows that apartment's card alone in place of the Cubes' cards,
+with the rooms of every Cube it holds side by side as tiles.
+The card is always open and has no ⋯;
+at its head are the apartment's name
+and the modes for the whole apartment.
 They work as a Cube's do: set a temperature, choose AUTO or MANU,
 Eco, Comfort, Holiday, Boost, lock and unlock the thermostats and,
 where your role may configure, open a tile's cog
@@ -66,7 +69,8 @@ and shows it again when you reload.
 If the apartment is removed, or you are no longer allowed to see it,
 the page goes back to the Cube you chose before.
 
-Some things stay in the Cube's own view, which you reach by choosing the Cube:
+Some things stay on the Cube's card,
+which you reach by choosing the Cube in the header:
 deleting a room, **Wake up**, **Repair…**, renaming a room,
 a device's New batteries, its replacement, its settings restore and its history,
 the **Devices**, **Room** and **Copy** tabs of a tile's cog,
@@ -192,6 +196,9 @@ A guest is a user with a stay of any date in an apartment,
 or whose role has the guest flag (the built-in **guest** has it),
 or who was made by a guest, whose own stays then bound it.
 It needs no `apartments` capability to see its apartment, but it does need `read`.
+For a user limited to apartments the page is titled **Apartments**
+and shows the card of an apartment alone, never a Cube's;
+**Cubes loaded at once** (System settings) changes nothing for it.
 The page never offers it the list of all apartments: it is shown its own.
 
 - **One apartment.**

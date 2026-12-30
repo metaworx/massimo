@@ -4044,7 +4044,7 @@ def test_connect_password_that_does_not_open_answers_nothing(new_context, case, 
     sign_new(page, "not-the-password")
     signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
     assert signin_calls(page) == ["signInStart", "signInDrop"]
-    assert page.locator("#login-password").input_value() == ""
+    assert wait_until(page, "document.getElementById('login-password').value === ''", 5), "the field is emptied"
     assert wait_until(page, "document.activeElement.id === 'login-password'", 5), "the focus where it goes on"
     assert page.locator("#signin-other").is_visible(), "another way stays for an address typed"
     assert_unproven_silent(page, "a password that does not open")

@@ -32,9 +32,11 @@ from urllib.parse import parse_qsl, urlsplit
 import pytest
 
 from conftest import CUBE, api_call
-from helpers import (show_toast, toast_cards, own_page, TOAST, close_toasts, make_apartment, pause_clock, expert, log_event, OPERATOR_PASSWORD, sign_in, sign_out_asked, answered, apartment_item, apartment_tile, apartment_with_rooms, choose_apartment, choose_cube, choose_dots, config_tab, cube_item, frames,
-                     held_poll, hold, unhold, held_stream, in_tile, first_thermostat_room, named_buttons, open_by_key, page_text, safe_route, scroll_width, sent_requests, settled,
-                     show_view, stub_me, undo, wait_held, wait_log_live, wait_until, LEAVING_DIALOG)
+from helpers import (LEAVING_DIALOG, OPERATOR_PASSWORD, TOAST, TWO_FIRST, answered, apartment_item, apartment_tile, apartment_with_rooms, choose_apartment,
+                     choose_cube, choose_dots, close_toasts, config_tab, cube_card, cube_item, days_ahead, expert, first_thermostat_room, frames, held_poll,
+                     held_stream, hold, in_tile, log_event, make_apartment, named_buttons, open_by_key, own_page, page_text, pause_clock, press_house,
+                     safe_route, scroll_width, sent_requests, settled, show_toast, show_view, sign_in, sign_out_asked, stub_me, toast_cards, undo, unhold,
+                     wait_held, wait_log_live, wait_until, scaled_ms, stream_tickets)
 
 JSON = "application/json"
 SECOND_PART = "5ec0d0000002"
@@ -178,19 +180,20 @@ def test_the_choice_is_used_by_keyboard(page, case, after_pages):
 def test_an_apartment_shows_a_tile_per_room_by_its_uid(page, case, after_pages):
     """The apartment's rooms are the tiles of a Cube's view, kept by the
     room's uid: the real Cube's rooms and the second Cube's room, which
-    has the number of a real room, each its own tile; the House tile
+    has the number of a real room, each its own tile; its card
     follows; what has no route is not offered; a Cube's view still offers
     it."""
     view = View(page, case, after_pages)
     loft = view.open()
-    uids = page.evaluate("[...document.querySelectorAll('#rooms .room')].map((t) => t.dataset.id)")
+    uids = page.evaluate("[...document.querySelectorAll('#rooms .apt-card .room')].map((t) => t.dataset.id)")
     assert sorted(uids) == sorted([r["room_uid"] for r in view.real] + [LOFT]), f"a tile per room, by its uid: {uids}"
     same = page.evaluate("state.rooms.filter((r) => r.id === %d).map((r) => r.cube || '-')" % view.like)
     assert len(same) == 2 and SECOND_PART in same, f"two rooms of the number {view.like}, one of each Cube: {same}"
     assert page.evaluate("state.rooms.every((r) => !!r.cube)"), "every room carries its Cube's part"
-    assert page.locator("#house").is_visible(), "the House tile"
-    assert page.locator("#house .house-name").inner_text() == "Casa", "which names the apartment"
-    assert page.locator("#unlisted").is_hidden(), "no devices without a room"
+    assert page.locator("#rooms section.apt-card").is_visible(), "the apartment's card"
+    assert page.locator("#rooms .apt-card .card-title .card-name").inner_text() == "Casa", "which names the apartment"
+    assert page.locator("#rooms section.cube-card:not(.apt-card):not(.hidden)").count() == 0, "no visible Cube's card"
+    assert page.locator(".apt-card .unlisted").count() == 0 and page.locator(".unlisted:visible").count() == 0, "no devices without a room"
     assert loft.locator(".room-name").inner_text() == "Loft", "the second Cube's room by its name"
     # the ⋯ menu offers what the apartment's routes serve
     for tile in (loft, apartment_tile(page, view.real[0]["room_uid"])):
@@ -218,7 +221,7 @@ def test_an_apartment_shows_a_tile_per_room_by_its_uid(page, case, after_pages):
     # a Cube's view has them all again
     choose_cube(page, CUBE)
     assert wait_until(page, "state.apt === null && state.roomsOf === state.serial && state.rooms.every((r) => !r.cube)", 10), "the Cube's rooms"
-    tile = page.locator("#rooms .room").first
+    tile = page.locator("#rooms .cube-card:not(.hidden) .room").first
     tile.locator("details.dots > summary").first.click()
     assert tile.locator(".menu-repair").count() == 1, "a Cube's tile offers Repair…"
     tile.locator("details.dots > summary").first.click()
@@ -580,7 +583,7 @@ def test_a_forms_disk_opens_it_in_the_view_it_was_drawn_in(page, case, after_pag
     assert wait_until(page, f"state.apt && state.apt.uid === '{view.uid}' && state.roomsOf === 'apt:{view.uid}'", 10), "the form's apartment chosen again"
     assert wait_until(page, "document.querySelector('#cube-choice .picker-label').textContent === 'Casa'", 10), "with its own name, not Beta"
     assert wait_until(page, "localStorage.getItem('massimo.aptName') === 'Casa'", 5), "and its name stored under its uid"
-    assert page.evaluate("document.querySelector('#house .house-name').textContent") == "Casa", "the House tile names it"
+    assert page.evaluate("document.querySelector('#rooms .apt-card .card-title .card-name').textContent") == "Casa", "its card names it"
     page.locator(tile + " .config-body form .form-reset").click()
 
 
@@ -623,7 +626,7 @@ def test_a_reload_restores_the_apartment_and_a_gone_one_leaves(page, case, after
 
 def test_the_apartment_takes_the_name_the_list_has_now(page, case, after_pages):
     """A rename, read from the list at the Apartments card, is the name the
-    choice, the House tile and the stored choice have."""
+    choice, its card and the stored choice have."""
     view = View(page, case, after_pages)
     view.open()
     api_call("PUT", "api/v1/apartments/" + view.key, {"name": "Casa Nuova"})
@@ -631,7 +634,7 @@ def test_the_apartment_takes_the_name_the_list_has_now(page, case, after_pages):
     assert wait_until(page, "state.apt && state.apt.name === 'Casa Nuova'", 10), "named as the list has it now"
     assert page.evaluate("localStorage.getItem('massimo.aptName')") == "Casa Nuova", "and stored so"
     show_view(page, "tiles")
-    assert page.locator("#house .house-name").inner_text() == "Casa Nuova", "the House tile shows it"
+    assert page.locator("#rooms .apt-card .card-title .card-name").inner_text() == "Casa Nuova", "its card shows it"
 
 
 def test_the_apartment_is_settled_by_a_sign_in_and_a_sign_out(new_context, case, watch, guard, after_pages):
@@ -692,8 +695,9 @@ def test_a_403_for_the_capability_leaves_the_apartment(page, case, after_pages, 
 
 
 def test_the_home_notice_of_the_cube_is_not_shown_above_an_apartment(page, case, after_pages):
-    """A Cube not connected shows the home notice on its own rooms and not
-    above an apartment's, whose rooms carry their own rule."""
+    """A Cube not connected says so on its own card and not on an
+    apartment's, whose rooms carry their own rule; the home notice, for a
+    house with no Cube, shows on neither."""
     view = View(page, case, after_pages)
 
     def down(route):
@@ -706,11 +710,17 @@ def test_the_home_notice_of_the_cube_is_not_shown_above_an_apartment(page, case,
     try:
         page.evaluate("() => { loadCubes(); }")
         assert wait_until(page, f"state.cubes.some((c) => c.serial === '{CUBE}' && !c.connected)", 5), "the Cube is not connected"
-        assert wait_until(page, "!document.getElementById('home-notice').classList.contains('hidden')", 5), "its notice shows on its own rooms"
+        notice = ".card-offline, .card-notice, .home-notice-check"  # a card folded, open, and open with no other network
+        said = page.locator(f".cube-card.offline[data-cube='{CUBE}']").locator(notice).first
+        hidden = "document.getElementById('home-notice').classList.contains('hidden')"
+        said.wait_for(state="visible")
+        assert page.evaluate(hidden), "no home notice with a Cube configured"
         choose_apartment(page, view.uid)
-        assert wait_until(page, "document.getElementById('home-notice').classList.contains('hidden')", 5), "and not above the apartment's"
+        assert not page.locator(notice).filter(visible=True).count() and page.evaluate(hidden), "nothing of it above or on the apartment's card"
+        assert not apartment_card(page).locator(notice).count() and "offline" not in apartment_card(page).get_attribute("class")
         choose_cube(page, CUBE)
-        assert wait_until(page, "state.apt === null && !document.getElementById('home-notice').classList.contains('hidden')", 10), "it shows again on the Cube's"
+        said.wait_for(state="visible")
+        assert page.evaluate(hidden), "nor there"
     finally:
         page.unroute("**/api/v1/cubes")
         page.evaluate("() => { loadCubes(); }")
@@ -740,14 +750,14 @@ def test_the_setpoint_changes_item_in_an_apartments_menus(page, case, after_page
     a role that only reads too, whose menu it is then drawn for."""
     view = View(page, case, after_pages)
     view.open()
-    page.evaluate("document.querySelectorAll('.room .tile-info').forEach((b) => b.click())")
+    page.evaluate("document.querySelectorAll('.apt-card .room .tile-info').forEach((b) => b.click())")
     row = ".room .device[data-rf]:not(.virtual)"
     assert wait_until(page, "document.querySelectorAll(%r).length > 0" % row, 5), "the device lists are open"
     stub_me(page, ["read", "apartments"])  # no lock, no setpoint: nothing else is left for a menu
     every = """(() => {
-      const rooms = [...document.querySelectorAll('#rooms .room[data-id]')];
+      const rooms = [...document.querySelectorAll('#rooms .apt-card .room[data-id]')];
       const of = (r) => state.rooms.find((x) => x.room_uid === r.dataset.id);
-      const rows = [...document.querySelectorAll('.room .device[data-rf]:not(.virtual)')];
+      const rows = [...document.querySelectorAll('.apt-card .room .device[data-rf]:not(.virtual)')];
       const thermostat = (d) => d.type === 'radiator_thermostat' || d.type === 'wall_thermostat';
       const shown = (e) => !!e && getComputedStyle(e).display !== 'none' && !e.classList.contains('hidden');
       return rooms.length > 0 && rooms.every((r) => {
@@ -817,7 +827,7 @@ def test_an_apartments_setpoint_list_reads_the_apartments_log(page, case, after_
     assert wait_until(page, there, 10), "the log's view of the device"
     assert page.evaluate("state.apt && state.apt.uid") == view.uid, "no Cube chosen by it"
     page.go_back()
-    assert wait_until(page, "!location.hash.includes('setpoints') && !!document.querySelector('#rooms .room')", 10), "back to the rooms"
+    assert wait_until(page, "!location.hash.includes('setpoints') && !!document.querySelector('#rooms .apt-card .room')", 10), "back to the rooms"
     page.go_forward()
     assert wait_until(page, there, 10), "and forward to the view"
     page.reload()
@@ -844,14 +854,19 @@ def one_change(page, uid):
 
 @pytest.mark.parametrize("chosen", ["cube", "apartment"])
 def test_an_apartments_tile_reads_its_own_log_whatever_is_chosen(page, case, after_pages, chosen):
-    """A room's list and More … of an apartment's tile go by the tile's
-    apartment, not by what is chosen at the tap: a Cube or another apartment
-    whose rooms are not read yet."""
+    """The setpoint changes of an apartment's tile are read from that
+    apartment's log; once another view is chosen, its rooms not read yet, the
+    tile and its list are gone with its card, and no other log is asked."""
     view = View(page, case, after_pages)
     room = room_of(view)
     second = baita(case, after_pages, room)
     view.open()
     asked, cube_log = one_change(page, room)
+    choose_dots(apartment_tile(page, room).locator(".tile-head"), ".menu-setpoints")
+    loaded = ".sp-box:not(.hidden) .sp-list[aria-busy=false]"
+    assert wait_until(page, "!!document.querySelector(%r)" % loaded, 5), "the list"
+    assert page.locator(loaded + " .sp-entry").count() == 1, page.locator(loaded).inner_text()
+    assert [q.get("room") for q in asked] == [room] and not cube_log, (asked, cube_log)
     held, sent = [], []
     url = "**/api/v1/apartments/%s/rooms*" % second if chosen == "apartment" else "**/api/v1/cubes/*/rooms*"
     hold(page, url, "GET", held, sent)
@@ -861,35 +876,38 @@ def test_an_apartments_tile_reads_its_own_log_whatever_is_chosen(page, case, aft
             page.evaluate("(sn) => { selectCube(sn); }", CUBE)
         else:
             page.evaluate("(uid) => { selectApartment(uid, 'Baita'); }", second)
-        choose_dots(apartment_tile(page, room).locator(".tile-head"), ".menu-setpoints")
-        loaded = ".sp-box:not(.hidden) .sp-list[aria-busy=false]"
-        assert wait_until(page, "!!document.querySelector(%r)" % loaded, 5), "the list"
-        assert page.locator(loaded + " .sp-entry").count() == 1, page.locator(loaded).inner_text()
+        assert wait_until(page, "!document.querySelector('.sp-box:not(.hidden)')", 5), "the list goes with the view"
+        assert not apartment_tile(page, room).count(), "and the tile"
+        frames(page)
         assert [q.get("room") for q in asked] == [room] and not cube_log, (asked, cube_log)
-        page.locator(".sp-box:not(.hidden) .sp-more").click()
-        assert wait_until(page, "state.apt && state.apt.uid === %s && location.hash.includes('setpoints=all&room=')" % json.dumps(view.uid), 5), \
-            "More … opens the tile's apartment: " + page.evaluate("JSON.stringify([state.apt, location.hash])")
     finally:
         unhold(page, url, held)
 
 
 def test_a_cubes_tile_opens_its_cubes_view_after_an_apartment_is_chosen(page, case, after_pages):
-    """More … of a Cube's tile opens the Cube's view, an apartment chosen
-    meanwhile whose rooms are not read yet."""
+    """An apartment chosen, its rooms not read yet: the Cube's tiles and
+    their open list are not there to be used; back at the Cube, More … of a
+    tile opens the Cube's view."""
     view = View(page, case, after_pages)
     wait_until(page, "state.roomsOf === state.serial && state.rooms.length > 0", 10)
-    number = view.like
+    tile = page.locator('.cube-card[data-cube="%s"] .room[data-id="%s"]' % (CUBE, view.like))
     held, sent = [], []
     url = "**/api/v1/apartments/%s/rooms*" % view.uid
     hold(page, url, "GET", held, sent)
     try:
+        choose_dots(tile.locator(".tile-head"), ".menu-setpoints")
+        page.locator(".sp-box:not(.hidden)").wait_for()
         page.evaluate("(uid) => { selectApartment(uid, 'Casa'); }", view.uid)
-        choose_dots(page.locator('.room[data-id="%s"] .tile-head' % number), ".menu-setpoints")
-        page.locator(".sp-box:not(.hidden) .sp-more").click()
-        assert wait_until(page, "!state.apt && state.serial === %s && location.hash.includes('setpoints=all&room=')" % json.dumps(CUBE), 5), \
-            page.evaluate("JSON.stringify([state.apt, state.serial, location.hash])")
+        assert wait_until(page, "![...document.querySelectorAll('.sp-box:not(.hidden)')].some((b) => b.checkVisibility())", 5), "the list is not shown"
+        assert not tile.is_visible(), "the Cube's tile is not shown beside the apartment"
     finally:
         unhold(page, url, held)
+    choose_cube(page, CUBE)
+    if not page.locator(".sp-box:not(.hidden) .sp-more").is_visible():  # the Cube's card keeps what was open on it
+        choose_dots(tile.locator(".tile-head"), ".menu-setpoints")
+    page.locator(".sp-box:not(.hidden) .sp-more").click()
+    assert wait_until(page, "!state.apt && state.serial === %s && location.hash.includes('setpoints=all&room=')" % json.dumps(CUBE), 5), \
+        page.evaluate("JSON.stringify([state.apt, state.serial, location.hash])")
 
 
 def test_a_deleted_apartment_leaves_a_managers_messages(page, case, after_pages, watch):
@@ -1054,3 +1072,283 @@ def test_an_apartment_offers_no_factory_reset(page, case, after_pages):
         page.locator(row).wait_for(state="attached")
     finally:
         expert(page, False)
+
+
+# --- the apartment's card (AP Apartments v1.6, over AP HomePage's cards) ---
+
+ALL_IDS = "[...document.querySelectorAll('[id]')].map((e) => e.id)"
+
+
+def apartment_card(page):
+    """The one card of the apartment shown."""
+    return page.locator("#rooms section.cube-card.apt-card")
+
+
+def stub_setpoints(page, uid):
+    """Every setpoint written through the apartment answered by the test; the
+    rooms' uids in the order written."""
+    written = []
+
+    def answer(route):
+        written.append(route.request.url.split("/rooms/", 1)[1].split("/", 1)[0])
+        route.fulfill(status=200, content_type=JSON, body="{}")
+
+    safe_route(page, f"**/api/v1/apartments/{uid}/rooms/*/setpoint", answer)
+    return written
+
+
+def heated(rooms):
+    """The uids of the rooms with a thermostat."""
+    return {r["room_uid"] for r in rooms if any(d["type"].endswith("thermostat") or d["type"].endswith("plus") for d in r["devices"])}
+
+
+def send_auto(page):
+    press_house(apartment_card(page), "auto")
+    panel = apartment_card(page).locator(".house-panel")
+    panel.wait_for()
+    return panel
+
+
+def test_an_apartment_shows_its_card_alone_and_the_cubes_cards_come_back(page, case, after_pages, cubes):
+    """One card with the apartment's name and no Cube's; AUTO for all of it
+    goes to the apartment's route for each of its rooms and nowhere else;
+    back at a Cube, the cards are as they were left, with the value typed."""
+    view = View(page, case, after_pages)
+    room = cubes.rooms()[0]
+    tile = page.locator(f".cube-card[data-cube='{TWO_FIRST}'] .room[data-id='{room['id']}']")
+    form = config_tab(tile, "temps")
+    field = form.locator("input[name=eco_temp]")
+    typed = str(float(field.input_value()) + 0.5)
+    field.fill(typed)
+    field.press("Tab")
+    view.open()
+    assert page.locator("#rooms section.cube-card:not(.hidden)").count() == 1, "the apartment's card alone"
+    assert apartment_card(page).locator(".card-title .card-name").inner_text() == "Casa"
+    written = stub_setpoints(page, view.uid)
+    send_auto(page).locator("button[type=submit]").click()
+    wanted = heated(view.real) | {LOFT}
+    assert settled(page, lambda: set(written), lambda got: got == wanted)[0], f"a write per room: {written}"
+    frames(page)
+    assert len(written) == len(wanted), written
+    assert not cubes.writes, f"nothing to a Cube's route: {cubes.writes}"
+    choose_cube(page, TWO_FIRST)
+    tile.wait_for()
+    assert apartment_card(page).count() == 0, "the apartment's card is gone"
+    assert page.locator("#rooms section.cube-card[data-cube]").count() == 2, "a card per Cube again"
+    assert tile.locator("input[name=eco_temp]").input_value() == typed, "what was typed is still there"
+
+
+def test_two_rooms_of_one_number_stay_apart_on_the_apartments_card(page, case, after_pages):
+    """Rooms of two Cubes with the same number: a tick taken off one leaves
+    the other's, its write and result are the other room's alone, and no id
+    is on the page twice, with both rooms' settings open."""
+    view = View(page, case, after_pages)
+    view.open()
+    like = next(r for r in view.real if r["id"] == view.like)
+    written = stub_setpoints(page, view.uid)
+    panel = send_auto(page)
+    box = lambda name: panel.locator(".checks label", has_text=name).locator("input")  # noqa: E731
+    box(like["name"]).uncheck()
+    assert box("Loft").is_checked(), "the other room of that number is ticked still"
+    panel.locator("button[type=submit]").click()
+    wanted = (heated(view.real) - {like["room_uid"]}) | {LOFT}
+    assert settled(page, lambda: set(written), lambda got: got == wanted)[0], f"written: {written}"
+    frames(page)
+    assert like["room_uid"] not in written, "the unticked room is not written"
+    loft = apartment_tile(page, LOFT)
+    other = apartment_tile(page, like["room_uid"])
+    ok, said = settled(page, panel.locator(".tile-result").inner_text, lambda got: "Loft" in got)
+    assert ok, f"the written room's outcome: {said!r}"
+    assert like["name"] not in said, f"none for the unticked room: {said!r}"
+    for tile in (loft, other):
+        config_tab(tile, "temps")
+    ids = page.evaluate(ALL_IDS)
+    assert not sorted({i for i in ids if ids.count(i) > 1}), "no id twice"
+
+
+def test_one_cube_an_apartment_keeps_the_cubes_stream_and_reads_no_rooms(page, case, after_pages, cubes):
+    """With one Cube loaded at once, an apartment's view of a user who has
+    the Cubes keeps the chosen Cube's stream, opens the apartment's and
+    reads no Cube's rooms; the log then reads the chosen Cube's."""
+    view = View(page, case, after_pages)
+    asked = []
+    api_call("PUT", "api/v1/settings", {"page.cubes_loaded": "one"})
+    try:
+        view.open()
+        page.on("request", lambda r: asked.append(r.url) if r.url.endswith("/rooms?devices=all") and "/cubes/" in r.url else None)
+        page.reload()
+        apartment_tile(page, LOFT).wait_for()
+        assert wait_until(page, f"state.eventsOpen && state.eventsCube === '{TWO_FIRST}' && state.aptEventsOpen", 20), "both streams"
+        answered(page)
+        assert not asked, f"no Cube's rooms read: {asked}"
+        show_view(page, "log")
+        assert wait_until(page, f"roomsOfCube('{TWO_FIRST}').length > 0", 20), "the log reads the chosen Cube's"
+        answered(page)
+        assert asked and all(f"/cubes/{TWO_FIRST}/" in u for u in asked), asked
+    finally:
+        api_call("PUT", "api/v1/settings", {"page.cubes_loaded": None})
+
+
+NEXT_SWITCH = {"next_switch": "2031-03-05 17:00", "cube_now": "2031-03-05 12:00:00"}
+
+
+def test_an_open_holiday_form_keeps_what_was_typed_over_an_apartment_and_back(page, case, after_pages):
+    """A tile's holiday form open with a temperature and an end typed: an
+    apartment shown and the Cube chosen again, the form is open with them."""
+    view = View(page, case, after_pages)
+    room = first_thermostat_room(page)
+    tile = page.locator(in_tile(room))
+    tile.locator(".more-sum").click()
+    tile.locator(".menu-holiday").click()
+    temp, until = tile.locator(".vacation-temp"), tile.locator("input.vacation-until")
+    temp.fill("23.5")
+    until.fill(days_ahead(page, 3, "11:30"))
+    typed = (temp.input_value(), until.input_value())
+    view.open()
+    choose_cube(page, CUBE)
+    assert wait_until(page, "state.apt === null && state.roomsOf === state.serial", 10), "the Cube's view"
+    tile.locator(".vacation-panel").wait_for()
+    assert (temp.input_value(), until.input_value()) == typed, "what was typed is there"
+
+
+def send_until_switch(page, card, held_programs):
+    """The card's panel on Eco until the next switch, Send pressed, the
+    programmes it then reads (held_programs, a pattern) held; returns what
+    lets them be answered."""
+    press_house(card, "eco")
+    panel = card.locator(".house-panel")
+    panel.locator("input[name^=house-duration][value=switch]").check()
+    label = panel.locator("label:has(input[name^=house-duration][value=switch]) span")
+    want = page.evaluate("t('room.presetUntilTime', {time: '17:00'})")
+    assert settled(page, label.text_content, lambda got: got == want)[0], "the choice names the switch point"
+    held, holding = [], [True]
+
+    def program(route):
+        if holding[0]:
+            held.append(route)
+        else:
+            route.fulfill(status=200, content_type=JSON, body=json.dumps(NEXT_SWITCH))
+
+    safe_route(page, held_programs, program)
+    panel.locator("button[type=submit]").click()
+    assert wait_held(page, held, 10), "the programmes are being read"
+
+    def release():
+        holding[0] = False
+        while held:
+            held.pop(0).fulfill(status=200, content_type=JSON, body=json.dumps(NEXT_SWITCH))
+    return release
+
+
+def stub_house_answers(page):
+    """Programmes answered and every setpoint write, a Cube's and an
+    apartment's, answered by the test; the paths written after api/v1/."""
+    written = []
+
+    def write(route):
+        written.append(route.request.url.split("/api/v1/", 1)[1].split("?")[0])
+        route.fulfill(status=200, content_type=JSON, body="{}")
+
+    safe_route(page, "**/rooms/*/program", lambda r: r.fulfill(status=200, content_type=JSON, body=json.dumps(NEXT_SWITCH)))
+    safe_route(page, "**/rooms/*/setpoint", write)
+    return written
+
+
+def test_a_send_in_a_cubes_panel_goes_to_its_rooms_though_an_apartment_is_chosen(page, case, after_pages):
+    """Send in the Cube's panel, an apartment chosen before the programmes
+    it reads are answered: the writes go to that Cube's rooms."""
+    view = View(page, case, after_pages)
+    want = {f"cubes/{CUBE}/rooms/{i}/setpoint" for i in page.evaluate("state.rooms.filter(roomThermostat).map((r) => r.id)")}
+    written = stub_house_answers(page)
+    release = send_until_switch(page, cube_card(page, CUBE), f"**/api/v1/cubes/{CUBE}/rooms/*/program")
+    page.evaluate("(a) => { selectApartment(a, 'Casa'); }", view.uid)
+    apartment_tile(page, LOFT).wait_for()
+    release()
+    assert settled(page, lambda: set(written), lambda got: got == want)[0], f"each of the Cube's rooms, and nothing else: {written}"
+
+
+def test_a_send_in_an_apartments_panel_left_for_a_cube_is_never_silent(page, case, after_pages):
+    """Send in the apartment's panel, a Cube chosen before the programmes it
+    reads are answered: the apartment's rooms are written, or the page says
+    that nothing was sent."""
+    view = View(page, case, after_pages)
+    view.open()
+    written = stub_house_answers(page)
+    release = send_until_switch(page, apartment_card(page), f"**/api/v1/apartments/{view.uid}/rooms/*/program")
+    choose_cube(page, CUBE)
+    assert wait_until(page, "state.apt === null && state.roomsOf === state.serial", 10), "the Cube's view"
+    release()
+    want = {f"apartments/{view.uid}/rooms/{uid}/setpoint" for uid in heated(view.real) | {LOFT}}
+    said = page.locator(TOAST)
+    ok = settled(page, lambda: (set(written), said.count()), lambda got: got[0] == want or (not got[0] and got[1]), 15)[0]
+    assert ok, f"sent to the apartment's rooms or said as not sent: {written}, {said.all_inner_texts()}"
+    assert not [w for w in written if not w.startswith("apartments/")], f"nothing to a Cube's room: {written}"
+
+
+def test_an_apartments_open_window_warns_at_its_time(page, case, after_pages):
+    """An open window in an apartment's view whose warning falls due turns
+    into one by the clock, with no read of the rooms (planWindows)."""
+    view = View(page, case, after_pages)
+    at = datetime.now(timezone.utc)
+    window = {"since": at.isoformat(), "warn_at": (at + timedelta(seconds=25)).isoformat(), "alert_at": (at + timedelta(hours=1)).isoformat()}
+    reads = []
+
+    def rooms(route):
+        reads.append(route.request.url)
+        got = route.fetch().json()
+        loft = second_room(got, view.like)
+        contact = dict(copy.deepcopy(loft["devices"][0]), uid=LOFT_DEVICES % 91, rf_address="0a01f1", serial="LEQ0000091", type="shutter_contact", name="Window",
+                       reported=True, state={"window_open": True}, window=window, virtual=False)
+        loft["devices"] = loft["devices"] + [contact]
+        route.fulfill(status=200, content_type=JSON, body=json.dumps(got + [loft]))
+
+    safe_route(page, f"**/api/v1/apartments/{view.uid}/rooms?devices=all", rooms)
+    tile = view.open()
+    tile.locator(".tile-info").click()
+    tile.locator(".flag.fill-open").filter(visible=True).first.wait_for()
+    assert wait_until(page, "state.aptEventsOpen && state.eventsOpen", 10), "both streams are open"
+    answered(page)  # what an opened stream reads again is in
+    assert not tile.locator(".flag.warn").filter(visible=True).count(), "not warning yet"
+    with held_poll(page), held_stream(page):  # neither reads meanwhile: the clock alone is left
+        before = len(reads)
+        tile.locator(".flag.warn", has_text=page_text(page, "badge.open")).filter(visible=True).first.wait_for(timeout=scaled_ms(40))
+        assert len(reads) == before, "by the clock alone, not by a read"
+
+
+def test_leaving_an_apartment_opens_no_second_stream_of_the_cube(page, case, after_pages):
+    """The Cube's stream goes on while an apartment is shown: choosing the
+    Cube again asks for no stream ticket."""
+    view = View(page, case, after_pages)
+    view.open()
+    assert wait_until(page, "state.eventsOpen && state.aptEventsOpen", 20), "both streams"
+    answered(page)
+    tickets = stream_tickets(page)
+    choose_cube(page, CUBE)
+    assert wait_until(page, "state.apt === null && state.roomsOf === state.serial && state.eventsOpen", 10), "the Cube's view"
+    answered(page)
+    frames(page)
+    assert not tickets, f"no ticket asked for: {tickets}"
+
+
+def test_a_read_of_the_cubes_leaves_the_apartment_drawn(page, case, after_pages):
+    """loadCubes(), with an apartment shown, a tile's settings open and its
+    result standing: the same elements stand there after it, and the
+    apartment's rooms are not read again."""
+    view = View(page, case, after_pages)
+    loft = view.open()
+    assert wait_until(page, "state.aptEventsOpen && state.eventsOpen", 10), "both streams are open"
+    with held_poll(page), held_stream(page):
+        loft.locator(".mode-auto").click()
+        view.wait("PUT", f"rooms/{LOFT}/setpoint")
+        loft.locator(".tile-result").wait_for()
+        config_tab(loft, "temps")
+        answered(page)
+        stood = page.evaluate_handle("[...document.querySelectorAll('.apt-card, .apt-card .room, .apt-card .tile-result, .apt-card .config-body form')]")
+        reads = view.reads
+        page.evaluate("loadCubes()")
+        answered(page)
+        frames(page)
+        assert page.evaluate("""(els) => { const now = [...document.querySelectorAll('.apt-card, .apt-card .room, .apt-card .tile-result, .apt-card .config-body form')];
+            return now.length === els.length && els.every((e, i) => e === now[i]); }""", stood), "the same elements stand there"
+        assert view.reads == reads, "and nothing is read again"
+

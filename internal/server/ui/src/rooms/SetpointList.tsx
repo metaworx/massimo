@@ -183,7 +183,7 @@ export function SetpointsItem({ cube, apt, room, device, name }: Named & { name:
     return () => menu?.removeEventListener("keydown", once);
   }, []);
   const query = queryOf({ room, device });
-  const id = "setpoints-" + (room || device);
+  const id = "setpoints-" + (cube ?? apt) + "-" + (room || device);
   return (
     <>
       <MenuItem cls="menu-setpoints" buttonRef={button} box={{ id, open }} label={t("setpoints.title")} keepOpen

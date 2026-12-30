@@ -26,9 +26,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import CUBE, URL, api_call, api_open
-from helpers import (GUEST_PASSWORD, LONG_AGO, LONG_OVER, GuestSet, Stay, guest_session, own_page, make_apartment, own_id, remove_user, answered, apartment_item, apartment_tile, choose_apartment, choose_dots, frames, open_main_menu,
-                     page_text, pause_clock, safe_route, wait_toast, close_toasts, sent_requests, settled, show_view, sign_in, sign_out, stub_me, remove_role, hold, unhold, wait_held, wait_until,
-                     apartment_with_rooms, DIALOG_OPEN, LEAVING_DIALOG)
+from helpers import (choose_cube, TWO_FIRST, open_house, press_house, GUEST_PASSWORD, LONG_AGO, LONG_OVER, GuestSet, Stay, guest_session, own_page, make_apartment, own_id,
+                     remove_user, answered, apartment_item, apartment_tile, choose_apartment, choose_dots, frames, open_main_menu, page_text, pause_clock,
+                     safe_route, wait_toast, close_toasts, sent_requests, settled, show_view, sign_in, sign_out, stub_me, remove_role, hold, unhold, wait_held,
+                     wait_until, apartment_with_rooms, DIALOG_OPEN, LEAVING_DIALOG, answer_all, expire)
 
 JSON = "application/json"
 LATER = "2099-07-12T15:00"
@@ -511,7 +512,10 @@ def test_the_next_user_on_the_page_gets_its_own_cube_not_a_guests_apartment(new_
     assert page.evaluate("localStorage.getItem('massimo.serial')") == CUBE, "the Cube stored stays stored"
     safe_route(page, "**/api/v1/cubes", lambda route: first_other(route) if route.request.method == "GET" else route.continue_())
     sign_out(page)
-    sign_in(page, key=True)
+    # no wait of the kit's: it asks for the devices of every Cube listed, and the server knows none of the stubbed one
+    sign_in(page, key=True, wait=None)
+    assert wait_until(page, "!document.getElementById('login-dialog').open && !document.body.classList.contains('signed-out')"
+                      f" && state.roomsOf === '{CUBE}'", 30), "the owner is in, the stored Cube's rooms read"
     assert page.evaluate("state.apt") is None, "the owner is not in the guest's apartment"
     assert page.evaluate("state.cubes[0].serial") == "KEQ0000999", "the list names another Cube first"
     assert page.evaluate("state.serial") == CUBE, "the owner gets the Cube it had stored"
@@ -1004,7 +1008,7 @@ def test_a_room_of_both_keeps_its_open_form_and_drops_the_value_of_the_ended(new
 # programmes, the rooms read again and the writes go by the apartment's routes.
 NEXT = {"next_switch": "2031-03-05 17:00", "cube_now": "2031-03-05 12:00:00"}
 PROGRAMS, SETPOINTS = "**/rooms/*/program", "**/rooms/*/setpoint"
-SEND = "#house-panel button[type=submit]"
+SEND = ".house-panel button[type=submit]"
 
 
 def stub_house(page):
@@ -1026,9 +1030,9 @@ def stub_house(page):
 
 
 def press_eco_until_switch(page):
-    page.locator("#house-eco").click()
-    page.locator("#house-panel input[name=house-duration][value=switch]").check()
-    label = page.locator("#house-panel label:has(input[name=house-duration][value=switch]) span")
+    press_house(page.locator(".apt-card"), "eco")
+    page.locator(".house-panel input[name^=house-duration][value=switch]").check()
+    label = page.locator(".house-panel label:has(input[name^=house-duration][value=switch]) span")
     want = page.evaluate("t('room.presetUntilTime', {time: '17:00'})")
     ok, got = settled(page, label.text_content, lambda g: g == want)
     assert ok, f"the choice reads {want!r}: {got!r}"
@@ -1051,13 +1055,13 @@ def test_house_until_the_next_switch_goes_by_the_apartments_routes(page, new_con
     press_eco_until_switch(page)
     page.locator(SEND).click()
     ok, got = settled(page, lambda: list(written), lambda g: len(g) == 1)
-    assert ok, f"one room is written: {got}, {page.locator('#house-panel').inner_text()!r}"
+    assert ok, f"one room is written: {got}, {page.locator('.house-panel').inner_text()!r}"
     path = f"apartments/{s.uid(0)}/rooms/{room}"
     assert [p.split("?")[0] for p, _ in written] == [path + "/setpoint"], written
     body = written[0][1]
     assert body["mode"] == "auto" and isinstance(body["temp"], (int, float)) and set(body) == {"mode", "temp"}, body
     assert asked and set(asked) == {path + "/program"}, asked
-    result = page.locator("#house-panel .tile-result")
+    result = page.locator(".house-panel .tile-result")
     ok, text = settled(page, result.inner_text, lambda g: "17:00" in g)
     assert ok, f"the result names the switch point: {text!r}"
 
@@ -1065,8 +1069,8 @@ def test_house_until_the_next_switch_goes_by_the_apartments_routes(page, new_con
 @pytest.mark.cases("390-en", "1100-de")
 @pytest.mark.parametrize("then", ["another", "gone"])
 def test_house_send_holds_to_its_apartment(new_context, guard, watch, case, after_pages, then):
-    """Another apartment chosen before Send, its rooms not yet there: the
-    rooms of the panel's are written. Its stay ending while Send reads:
+    """Another apartment chosen while Send reads, its rooms not yet there:
+    the rooms of the panel's are written. Its stay ending while Send reads:
     nothing is written and nothing said of it."""
     s = GuestSet(case, after_pages)
     stays = [s.stay(0), s.stay(1)]
@@ -1081,13 +1085,20 @@ def test_house_send_holds_to_its_apartment(new_context, guard, watch, case, afte
     hold(page, away, "GET", held, sent)
     try:
         if then == "another":
-            page.evaluate("(uid) => { selectApartment(uid, 'Stay1'); }", s.uid(1))
-            assert wait_held(page, held, 10), "B's rooms are being read"
-            title = page.locator(".house-title").text_content()
-            assert title == "Stay0", f"the panel is named after the rooms drawn: {title!r}"
-            page.locator(SEND).click()
-            ok, got = settled(page, lambda: list(written), lambda g: len(g) == 1)
-            assert ok and got[0][0].startswith(f"apartments/{s.uid(0)}/rooms/{room}/setpoint"), written
+            title = page.locator(".house-panel-title").text_content()
+            assert title == page.evaluate("t('house.roomsOf', {cube: 'Stay0'})"), f"the panel is named after the rooms drawn: {title!r}"
+            programmes, reading = f"**/api/v1/apartments/{s.uid(0)}/rooms/*/program", []
+            hold(page, programmes, "GET", reading, sent)
+            try:
+                page.locator(SEND).click()
+                assert wait_held(page, reading, 10), "Send reads A's programmes"
+                page.evaluate("(uid) => { selectApartment(uid, 'Stay1'); }", s.uid(1))
+                assert wait_held(page, held, 10), "B's rooms are being read"
+                answer_all(reading, NEXT)
+                ok, got = settled(page, lambda: list(written), lambda g: len(g) == 1)
+                assert ok and got[0][0].startswith(f"apartments/{s.uid(0)}/rooms/{room}/setpoint"), written
+            finally:
+                unhold(page, programmes, reading)
         else:
             page.locator(SEND).click()
             assert wait_held(page, held, 10), "A's rooms are being read"
@@ -1099,7 +1110,7 @@ def test_house_send_holds_to_its_apartment(new_context, guard, watch, case, afte
             page.unroute(away)
             while held:
                 held.pop(0).continue_()  # the server refuses A's rooms, and the press's reads are in
-            assert wait_until(page, "!document.querySelector('#house-panel button[type=submit]').classList.contains('busy')", 10), "the press is over"
+            answered(page)  # the press is over: its reads are in, and its panel went with its apartment
             assert not wait_until(page, "document.body.innerText.includes('Stay0')", 2), "nothing is said of A"
             assert not written, written
     finally:
@@ -1188,8 +1199,112 @@ def test_an_apartment_lost_while_its_read_is_on_its_way_keeps_nothing(new_contex
             held.pop(0).fulfill(response=answer)
         assert wait_until(page, "!roomsRuns.size", 10)
         frames(page)
-        assert not page.evaluate("(uid) => 'apt:' + uid in state.data || state.drawn === 'apt:' + uid", s.uid(0)), "nothing of A is kept"
+        assert not page.evaluate("(uid) => 'apt:' + uid in state.data || viewOf() === 'apt:' + uid", s.uid(0)), "nothing of A is kept"
         assert apartment_tile(page, s.rooms[0]["room_uid"]).count() == 0, "no tile of A"
     finally:
         watch.expected.append(("/rooms?devices=all", 404))
         unhold(page, url, held)
+
+
+# --- the page "Apartments" (AP Apartments v1.6, over AP HomePage's cards) ----
+
+
+@pytest.mark.cases("390-en", "1100-de")
+@pytest.mark.parametrize("loaded", ["one", "all"])
+def test_a_guests_page_is_apartments_and_names_no_cube(new_context, guard, watch, case, after_pages, loaded):
+    """A guest's page is titled Apartments, holds the word Cube nowhere and
+    asks for no route of a Cube, however many Cubes a page loads at once."""
+    s = GuestSet(case, after_pages, 1)
+    s.stay(0)
+    api_call("PUT", "api/v1/settings", {"page.cubes_loaded": loaded})
+    after_pages(lambda: api_call("PUT", "api/v1/settings", {"page.cubes_loaded": None}))
+    page = s.page(new_context, guard, watch)
+    apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
+    answered(page)
+    assert page.locator("#rooms-title").inner_text() == page_text(page, "apartments.title")
+    said = page.evaluate("document.body.innerText + ' ' + document.title")
+    assert not re.search("cube", said, re.IGNORECASE), f"the word is on the page: {said}"
+    assert not cube_calls(page), cube_calls(page)
+
+
+def test_a_user_limited_with_a_card_and_its_panel_open_keeps_nothing(page, cubes):
+    """Limited while a Cube's card and its panel are open and a read is held
+    back: card, panel and names go at once, and the late answer brings
+    nothing."""
+    card = page.locator(f".cube-card[data-cube='{TWO_FIRST}']")
+    open_house(card)
+    cubes.holding_first = True
+    page.evaluate(f"() => {{ loadRooms('{TWO_FIRST}'); }}")
+    assert wait_held(page, cubes.first_held), "the read is on its way"
+    stub_me(page, ["read"], scope={"apartments": []})
+    stays = """() => Object.entries({
+        "no notice of no stay": !document.querySelector('#stay-none'),
+        "a Cube's card": document.querySelector('.cube-card'),
+        "the panel": document.querySelector('.house-panel'),
+        "rooms held": Object.keys(state.data).join(' '),
+        "the stream": state.eventsCube !== null || state.events,
+    }).filter(([, left]) => left).map(([what, left]) => typeof left === 'string' ? what + ': ' + left : what)"""
+    ok, left = settled(page, lambda: page.evaluate(stays), lambda got: not got, 15)
+    assert ok, f"nothing of the Cubes stays: {left}"
+    names = [r["name"] for r in cubes.first if r["name"] != "Empty"]
+    cubes.release_first()
+    frames(page)
+    assert wait_until(page, "!roomsRuns.size", 10)
+    left = page.evaluate(stays)
+    assert not left, f"nothing after the late answer: {left}"
+    said = page.evaluate("document.body.innerText")
+    assert not [n for n in names if n in said], f"no room's name: {[n for n in names if n in said]}"
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_nothing_of_a_send_stays_for_the_next_user(page, case, after_pages, watch):
+    """Send in a Cube's panel with its writes held, an apartment chosen, the
+    session ending and another user signing in: no panel is open, and nothing
+    of what the first user chose is on the page."""
+    s = GuestSet(case, after_pages, 2, role="operator")
+    held, sent = [], []
+    hold(page, "**/rooms/*/setpoint", "PUT", held, sent)
+    try:
+        press_house(page.locator(f".cube-card[data-cube='{CUBE}']"), "manu")
+        panel = page.locator(".house-panel")
+        panel.locator("input[type=number]").first.fill("23.5")
+        panel.locator("button[type=submit]").click()
+        assert wait_held(page, held, 10), "a write is out"
+        page.evaluate("(a) => { selectApartment(a, 'Stay0'); }", s.uid(0))
+        # the session that ends, and the next user's read of the apartment the page still has chosen, which is not theirs
+        rooms = f"/api/v1/apartments/{s.uid(0)}/rooms?devices=all"
+        watch.expected += [("/api/v1/me", 401), (rooms, 401), (rooms, 403)]
+        expire(page)
+        sign_in(page, user=s.name, password=GUEST_PASSWORD)
+        answer_all(held)
+        frames(page)
+        assert not page.locator(".house-panel:visible").count(), "no panel is open"
+        assert page.evaluate("state.apt") is None or page.evaluate("state.apt.uid") != s.uid(0), "not the first user's view"
+        choose_cube(page, CUBE)
+        assert not page.locator(".house-panel:visible").count(), "nor on the Cube's card"
+        assert not page.evaluate("[...document.querySelectorAll('.house-panel input')].some((i) => i.value === '23.5')"), "nor the value"
+    finally:
+        unhold(page, "**/rooms/*/setpoint", held)
+
+
+def test_a_guest_reloading_its_setpoint_changes_has_the_list(new_context, guard, watch, case, after_pages):
+    """A guest on the setpoint changes of a room reloads: the list is drawn
+    once the apartment's rooms are read, with no event to draw it again."""
+    s = GuestSet(case, after_pages, 1)
+    s.stay(0)
+    room = s.rooms[0]
+    temp = 13.5 + (case.width < 500) + 2 * (case.lang == "de")
+    api_call("PUT", f"api/v1/cubes/{CUBE}/rooms/{room['id']}/setpoint", {"temp": temp, "mode": "manual"})
+
+    def read():
+        api_call("POST", f"api/v1/cubes/{CUBE}/refresh")
+        return [e for e in api_call("GET", f"api/v1/cubes/{CUBE}/log?setpoints=all&limit=50&room={room['room_uid']}") or []
+                if (e.get("changes") or {}).get("setpoint", {}).get("to") == temp]
+
+    page = s.page(new_context, guard, watch)
+    assert settled(page, read, bool, 30)[0], "the change is logged"
+    page.evaluate("(h) => { location.hash = h; }", "#log?setpoints=all&range=1h&room=" + room["room_uid"])
+    assert wait_until(page, "!!document.querySelector('#sp-lines .sp-entry')", 15), "the list"
+    page.reload()
+    assert wait_until(page, "!!document.querySelector('#sp-lines .sp-entry')", 30), "the list after the reload"
+

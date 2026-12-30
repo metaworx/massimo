@@ -21,7 +21,7 @@ import { chosenCube, cubeFormKey, roomFormKey } from "../model/cube";
 import { forgetForms } from "../shared/forms";
 import { mounter, register } from "../shared/region";
 import { forgetPairing, loadCubeRooms, loadPairing, pairingEvent, pairingJoined } from "./flow";
-import { msg } from "./send";
+import { msg, searchCube } from "./send";
 import { Found } from "./Found";
 import { Panel } from "./Panel";
 import { ServerProxySwitch } from "./ProxySwitch";
@@ -126,6 +126,8 @@ const cubes = register("cubes", {
     mountPage();
     forgetGone();
   },
+  /** search searches the LAN for a Cube that is not connected (Search again of its card). */
+  search: searchCube,
   /** openFound opens the fold of the Cubes found (showFound). */
   openFound(): void {
     folds.found = true;

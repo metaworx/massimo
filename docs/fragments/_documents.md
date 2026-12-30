@@ -40,7 +40,7 @@ nor named in `packaging/site/site.py` as left unlisted.
 - [docs/use/web-basics.md](docs/use/web-basics.md):
   the web UI's menus, messages and header
 - [docs/use/web-rooms.md](docs/use/web-rooms.md):
-  the Rooms page and repairs
+  the home page, its Cubes' cards and rooms, and repairs
 - [docs/use/web-programmes.md](docs/use/web-programmes.md):
   the week programmes of all rooms
 - [docs/use/web-apartments.md](docs/use/web-apartments.md):

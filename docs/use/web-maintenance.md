@@ -167,7 +167,7 @@ The server's sign, when it says an update is out, opens it at Software update.
   which `update` and `reboot` include (docs/api-v1.md, "Authentication"),
   `reboot` for its reboot, or `settings` for its announcement,
   its time zone, its Cube intervals and its last two parts), in this order:
-  **Announce on the LAN**,
+  **Announce on the LAN**, **Cubes loaded at once**,
   **Time zone** (with `settings`; AP Apartments v1.4, Block 4, D51-E): a text field
   (`#server-zone`) with the zone names the browser knows as its list,
   saved when the field is left or Enter is pressed, its line saying "Saved: {zone}."
@@ -249,6 +249,10 @@ The server's sign, when it says an update is out, opens it at Software update.
   decides, the choice is read-only and names it, the app in words of the
   page's language (`docs/api-v1.md`,
   "GET and PUT /api/v1/settings").
+  **Cubes loaded at once** (with `settings`) chooses **Automatic**, **All**
+  or **One** for the setting `page.cubes_loaded` (below, "One Cube at a time");
+  **Automatic** says what it is on this server,
+  and the page follows a change at once.
   **Poll the Cubes every**,
   **Refresh the Cubes every** and **Look for Cubes every** (with `settings`)
   choose the intervals `poll_interval` (10 s to 1 h, 10 s by default),

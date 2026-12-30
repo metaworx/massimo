@@ -20,6 +20,8 @@
  */
 
 import type { ComponentChildren, Ref } from "preact";
+import { useContext } from "preact/hooks";
+import { HeadingDepth } from "./caption";
 import { useOwnId } from "./ownid";
 
 /**
@@ -33,10 +35,11 @@ import { useOwnId } from "./ownid";
  */
 export function GroupTitle({ title, id, end, titleRef }: { title: string; id?: string; end?: ComponentChildren; titleRef?: Ref<HTMLHeadingElement> }) {
   const textId = useOwnId("group-title");
+  const Tag = `h${4 + useContext(HeadingDepth)}` as "h4" | "h5";
   return (
-    <h4 id={id} ref={titleRef} class="group-title" tabIndex={-1} aria-labelledby={end ? textId : undefined}>
+    <Tag id={id} ref={titleRef} class="group-title" tabIndex={-1} aria-labelledby={end ? textId : undefined}>
       <span id={end ? textId : undefined} class="group-title-text">{title}</span>
       {end ? <span class="group-title-end">{end}</span> : null}
-    </h4>
+    </Tag>
   );
 }

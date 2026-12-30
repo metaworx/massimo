@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from conftest import api_call
-from helpers import (CHANGES, StubLog, answered, expert, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
+from helpers import (CHANGES, TWO_SECOND, StubLog, answered, expert, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
                      undo, wait_held, wait_log_live, wait_until)
 
 OLDER = {"en": "Older events", "de": "Ältere Ereignisse"}
@@ -1865,3 +1865,28 @@ def test_log_proxy_limit_lines(page, case, reads):
         line.first.wait_for()
         assert line.first.locator(".log-text").inner_text() == says
     show_view(page, "tiles")
+
+
+def test_a_line_of_every_cubes_log_names_devices_by_its_own_cube(page, cubes):
+    """Under All Cubes a structure and a mismatch line name a device by the
+    rooms of the line's Cube, not of the header's."""
+    device = next(d for r in cubes.second for d in r["devices"] if d.get("name") and not d.get("virtual"))
+    rf = device["rf_address"]
+    device["name"] = "Second's own"
+    page.evaluate(f"loadRooms('{TWO_SECOND}')")
+    assert wait_until(page, f"roomsOfCube('{TWO_SECOND}').some((r) => r.devices.some((d) => d.name === \"Second's own\"))", 5)
+    now = time.time()
+    lines = [{"id": 1, "kind": "structure", "time": iso(now - 20), "cube_serial": TWO_SECOND,
+              "summary": {"action": "add", "outcome": "done", "free_slots": 40, "minutes": 1, "flagged": [rf]}},
+             {"id": 2, "kind": "mismatch", "time": iso(now - 10), "cube_serial": TWO_SECOND, "summary": {"finding": "no_config", "device": rf, "list_room": 1}},
+             {"id": 3, "kind": "structure", "time": iso(now - 5), "cube_serial": TWO_SECOND,
+              "summary": {"action": "add", "outcome": "done", "free_slots": 40, "minutes": 1, "link_error": [rf]}}]
+    show_view(page, "log")
+    safe_route(page, every_cubes_log, lambda route: answer_log(route, lines, []))
+    try:
+        open_every_cubes_log(page, "cubes=all", "MassimoParts.log.state.lines.some((l) => l.id === 3)")
+        said = page.locator("#logview .log-line").all_inner_texts()
+        assert len(said) == 3 and all("Second's own" in line for line in said), said
+    finally:
+        page.unroute(every_cubes_log)
+        show_view(page, "tiles")

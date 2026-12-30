@@ -7,7 +7,7 @@ and how to change several at once.
 
 The page is for those who may set up a Cube.
 A user who is limited to apartments does not have it,
-whatever the role allows: its address shows the rooms instead
+whatever the role allows: its address shows the home page instead
 ([Apartments and guests](web-apartments.md)).
 For anyone else it shows the Cubes' rooms,
 also where the header has an apartment chosen.

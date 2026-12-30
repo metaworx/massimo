@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from helpers import (answered, boxes, choose_dots, dots_button, frames, held_poll, hold, mark, replaced, safe_route, wait_held, wait_until, days_ahead,
+from helpers import (press_house, answered, boxes, choose_dots, dots_button, frames, held_poll, hold, mark, replaced, safe_route, wait_held, wait_until, days_ahead,
                      open_house, first_thermostat_room, in_tile, unlisted_row)
 from helpers import settled as looked_until
 
@@ -512,15 +512,18 @@ def test_new_setpoint_is_shown(page, case):
 
 
 def test_house_named_after_the_cube(page, case):
-    """The House tile is named after the chosen Cube, the cube before its
-    name; its tooltip and its name for a screen reader say that it is all
-    the Cube's rooms (AP GlobalMenu, D193-A)."""
+    """The card is named after its Cube, the cube before its name, and the
+    panel of its modes says to a screen reader that it is all the Cube's
+    rooms (AP GlobalMenu, D193-A)."""
     name = page.evaluate("(() => { const c = state.cubes.find((x) => x.serial === state.serial); return c.name || c.serial; })()")
-    title = page.locator("#house .tile-head h3.house-title")
+    title = page.locator(".cube-card h3.card-title")
     assert title.inner_text().strip() == name, f"the Cube's name: {title.inner_text()!r}"
     assert title.locator(".cube-icon use[href='#icon-cube3d']").count() == 1, "the cube before it"
+    held(page)
+    open_house(page)
     whole = page.evaluate("(n) => t('house.roomsOf', {cube: n})", name)
-    assert title.get_attribute("title") == whole and title.get_attribute("aria-label") == whole, "all the Cube's rooms, its tooltip"
+    assert page.locator(".house-panel").get_attribute("aria-label") == whole, "all the Cube's rooms"
+    page.locator(".house-panel .form-cancel").click()
 
 
 def test_house_room_unticked_stays(page, case):
@@ -528,11 +531,11 @@ def test_house_room_unticked_stays(page, case):
     of the rooms."""
     held(page)
     open_house(page)
-    box = page.locator("#house-rooms .check:not(.check-all) input").first
+    box = page.locator(".house-panel .checks .check:not(.check-all) input").first
     box.uncheck()
     rooms_loaded(page)
-    checked = page.locator("#house-rooms .check:not(.check-all) input").first.is_checked()
-    page.locator("#house-panel .form-cancel").click()
+    checked = page.locator(".house-panel .checks .check:not(.check-all) input").first.is_checked()
+    page.locator(".house-panel .form-cancel").click()
     assert not checked, "the room is still unticked"
 
 
@@ -541,10 +544,10 @@ def test_house_focus_stays(page, case):
     reload of the rooms."""
     held(page)
     open_house(page)
-    page.locator("#house-rooms .check:not(.check-all) input").first.focus()
+    page.locator(".house-panel .checks .check:not(.check-all) input").first.focus()
     rooms_loaded(page)
-    focus = page.evaluate("document.activeElement === document.querySelector('#house-rooms .check:not(.check-all) input')")
-    page.locator("#house-panel .form-cancel").click()
+    focus = page.evaluate("document.activeElement === document.querySelector('.house-panel .checks .check:not(.check-all) input')")
+    page.locator(".house-panel .form-cancel").click()
     assert focus, f"the focus on the room's checkbox: {active(page)}"
 
 
@@ -553,12 +556,12 @@ def test_house_focus_stays(page, case):
 
 def house_mode(page):
     """The House form's mode chosen, its radio button's value."""
-    return page.evaluate("(() => { const e = document.querySelector('#house-panel input[name=house-mode]:checked'); return e ? e.value : null; })()")
+    return page.evaluate("(() => { const e = document.querySelector('.house-panel input[name^=house-mode]:checked'); return e ? e.value : null; })()")
 
 
 def durations_shown(page):
     """The durations the House form shows, its radio buttons' values, and the one chosen."""
-    boxes = page.locator("#house-panel input[name=house-duration]")
+    boxes = page.locator(".house-panel input[name^=house-duration]")
     shown = [boxes.nth(i).get_attribute("value") for i in range(boxes.count()) if boxes.nth(i).is_visible()]
     chosen = [boxes.nth(i).get_attribute("value") for i in range(boxes.count()) if boxes.nth(i).is_visible() and boxes.nth(i).is_checked()]
     return shown, chosen
@@ -570,22 +573,21 @@ def first_setpoint(page):
 
 
 def test_house_holiday_opens_with_its_defaults(page, case):
-    """The House tile's Holiday, its case icon in the modes' row, opens the
+    """The head's Holiday, its case icon in the badge's menu, opens the
     form with Holiday chosen: the temperature OFF (4.5), Until chosen and
     Permanently not offered, the end a week ahead at 06:00, shown (D6-A,
     D7-A). Fails on the page before, which had no Holiday."""
     held(page)
-    button = page.locator("#house .house-modes #house-holiday")
-    assert button.locator("use[href='#icon-suitcase']").count() == 1, "the case icon"
-    button.click()
-    page.locator("#house-panel").wait_for(state="visible")
+    assert page.locator(".mode-menu .choice-holiday use[href='#icon-suitcase']").count() == 1, "the case icon, in the badge's menu"
+    press_house(page, "holiday")
+    page.locator(".house-panel").wait_for(state="visible")
     assert house_mode(page) == "vacation", f"Holiday chosen: {house_mode(page)}"
-    assert page.locator("#house-temp").is_visible() and page.locator("#house-temp").input_value() == "4.5", \
-        f"the temperature OFF: {page.locator('#house-temp').input_value()}"
+    assert page.locator(".house-panel input[type=number]").is_visible() and page.locator(".house-panel input[type=number]").input_value() == "4.5", \
+        f"the temperature OFF: {page.locator('.house-panel input[type=number]').input_value()}"
     assert durations_shown(page) == (["until"], ["until"]), f"Until alone, chosen: {durations_shown(page)}"
-    until = page.locator("#house-until")
+    until = page.locator(".house-panel input.house-until")
     assert until.is_visible() and until.input_value() == days_ahead(page, 7, "06:00"), f"a week ahead at 06:00: {until.input_value()}"
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
 
 
 def test_house_manu_after_holiday_offers_permanently(page, case):
@@ -593,18 +595,18 @@ def test_house_manu_after_holiday_offers_permanently(page, case):
     chosen, the temperature the first room's setpoint, the date hidden;
     Holiday chosen again: OFF and a week ahead once more (D7-A, D8-A)."""
     held(page)
-    page.locator("#house-holiday").click()
-    page.locator("#house-panel").wait_for(state="visible")
-    page.locator("#house-panel input[name=house-mode][value=manual]").check()
+    press_house(page, "holiday")
+    page.locator(".house-panel").wait_for(state="visible")
+    page.locator(".house-panel input[name^=house-mode][value=manual]").check()
     assert durations_shown(page) == (["permanent", "until"], ["permanent"]), f"Permanently again, chosen: {durations_shown(page)}"
-    assert page.locator("#house-temp").input_value() == first_setpoint(page), \
-        f"the first room's setpoint: {page.locator('#house-temp').input_value()} for {first_setpoint(page)}"
-    assert not page.locator("#house-until").is_visible(), "no date while Permanently"
-    page.locator("#house-panel input[name=house-mode][value=vacation]").check()
-    assert page.locator("#house-temp").input_value() == "4.5", "Holiday's OFF again"
+    assert page.locator(".house-panel input[type=number]").input_value() == first_setpoint(page), \
+        f"the first room's setpoint: {page.locator('.house-panel input[type=number]').input_value()} for {first_setpoint(page)}"
+    assert not page.locator(".house-panel input.house-until").is_visible(), "no date while Permanently"
+    page.locator(".house-panel input[name^=house-mode][value=vacation]").check()
+    assert page.locator(".house-panel input[type=number]").input_value() == "4.5", "Holiday's OFF again"
     assert durations_shown(page) == (["until"], ["until"]), f"Until alone: {durations_shown(page)}"
-    assert page.locator("#house-until").input_value() == days_ahead(page, 7, "06:00"), "a week ahead again"
-    page.locator("#house-panel .form-cancel").click()
+    assert page.locator(".house-panel input.house-until").input_value() == days_ahead(page, 7, "06:00"), "a week ahead again"
+    page.locator(".house-panel .form-cancel").click()
 
 
 def test_house_eco_and_comfort_offer_the_next_switch(page, case):
@@ -614,59 +616,59 @@ def test_house_eco_and_comfort_offer_the_next_switch(page, case):
     after them (AP SetpointModes v1.0, Block 6). Fails on the page before,
     which offered two."""
     held(page)
-    page.locator("#house-eco").click()
-    page.locator("#house-panel").wait_for(state="visible")
+    press_house(page, "eco")
+    page.locator(".house-panel").wait_for(state="visible")
     three = ["permanent", "until", "switch"]
     assert durations_shown(page) == (three, ["permanent"]), f"ECO's three, Permanently chosen: {durations_shown(page)}"
-    page.locator("#house-panel input[name=house-duration][value=switch]").check()
-    assert not page.locator("#house-until").is_visible(), "no date until the next switch point"
-    page.locator("#house-panel input[name=house-mode][value=comfort]").check()
+    page.locator(".house-panel input[name^=house-duration][value=switch]").check()
+    assert not page.locator(".house-panel input.house-until").is_visible(), "no date until the next switch point"
+    page.locator(".house-panel input[name^=house-mode][value=comfort]").check()
     assert durations_shown(page) == (three, ["switch"]), f"COMFORT's too, the choice kept: {durations_shown(page)}"
-    page.locator("#house-panel input[name=house-mode][value=manual]").check()
+    page.locator(".house-panel input[name^=house-mode][value=manual]").check()
     assert durations_shown(page) == (["permanent", "until"], ["permanent"]), f"MANU's two: {durations_shown(page)}"
-    page.locator("#house-panel input[name=house-mode][value=vacation]").check()
+    page.locator(".house-panel input[name^=house-mode][value=vacation]").check()
     assert durations_shown(page) == (["until"], ["until"]), f"Holiday's one: {durations_shown(page)}"
-    page.locator("#house-panel input[name=house-mode][value=eco]").check()
+    page.locator(".house-panel input[name^=house-mode][value=eco]").check()
     assert durations_shown(page) == (three, ["switch"]), f"ECO's choice as it was: {durations_shown(page)}"
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
 
 
 def test_house_keeps_a_typed_temperature(page, case):
     """A temperature typed in the form stays when another choice with a
     temperature is chosen; one untouched takes the choice's default."""
     held(page)
-    page.locator("#house-manu").click()
-    page.locator("#house-panel").wait_for(state="visible")
-    temp = page.locator("#house-temp")
+    press_house(page, "manu")
+    page.locator(".house-panel").wait_for(state="visible")
+    temp = page.locator(".house-panel input[type=number]")
     assert temp.input_value() == first_setpoint(page), f"MANU's the first room's setpoint: {temp.input_value()}"
-    page.locator("#house-panel input[name=house-mode][value=vacation]").check()
+    page.locator(".house-panel input[name^=house-mode][value=vacation]").check()
     assert temp.input_value() == "4.5", f"untouched, Holiday's OFF: {temp.input_value()}"
-    page.locator("#house-panel input[name=house-mode][value=manual]").check()
+    page.locator(".house-panel input[name^=house-mode][value=manual]").check()
     assert temp.input_value() == first_setpoint(page), f"untouched, MANU's setpoint again: {temp.input_value()}"
     temp.fill("23.5")
-    page.locator("#house-panel input[name=house-mode][value=vacation]").check()
+    page.locator(".house-panel input[name^=house-mode][value=vacation]").check()
     assert temp.input_value() == "23.5", "the typed temperature stays for Holiday"
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
 
 
 def test_house_keeps_a_changed_date(page, case):
     """An end the user changed stays when another choice is chosen, Holiday
     and COMFORT with Until; one untouched takes the choice's default."""
     held(page)
-    page.locator("#house-manu").click()
-    page.locator("#house-panel").wait_for(state="visible")
-    page.locator("#house-panel input[name=house-duration][value=until]").check()
-    until = page.locator("#house-until")
+    press_house(page, "manu")
+    page.locator(".house-panel").wait_for(state="visible")
+    page.locator(".house-panel input[name^=house-duration][value=until]").check()
+    until = page.locator(".house-panel input.house-until")
     assert until.input_value() == days_ahead(page, 1, "06:00"), f"untouched, tomorrow morning: {until.input_value()}"
-    page.locator("#house-panel input[name=house-mode][value=vacation]").check()
+    page.locator(".house-panel input[name^=house-mode][value=vacation]").check()
     assert until.input_value() == days_ahead(page, 7, "06:00"), f"untouched, Holiday's week ahead: {until.input_value()}"
     changed = days_ahead(page, 10, "18:00")
     until.fill(changed)
-    page.locator("#house-panel input[name=house-mode][value=manual]").check()
+    page.locator(".house-panel input[name^=house-mode][value=manual]").check()
     assert until.input_value() == changed, f"the changed end stays for MANU: {until.input_value()}"
-    page.locator("#house-panel input[name=house-mode][value=comfort]").check()
+    page.locator(".house-panel input[name^=house-mode][value=comfort]").check()
     assert until.is_visible() and until.input_value() == changed, f"and for COMFORT with Until: {until.input_value()}"
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
 
 
 def test_house_untouched_date_at_each_open(page, case):
@@ -674,32 +676,19 @@ def test_house_untouched_date_at_each_open(page, case):
     each open: MANU's tomorrow morning, then Holiday's week ahead, then
     MANU's tomorrow morning once more, not the end the form held."""
     held(page)
-    until = page.locator("#house-until")
-    page.locator("#house-manu").click()
-    page.locator("#house-panel input[name=house-duration][value=until]").check()
+    until = page.locator(".house-panel input.house-until")
+    press_house(page, "manu")
+    page.locator(".house-panel input[name^=house-duration][value=until]").check()
     assert until.input_value() == days_ahead(page, 1, "06:00"), f"MANU's tomorrow morning: {until.input_value()}"
-    page.locator("#house-panel .form-cancel").click()
-    page.locator("#house-holiday").click()
+    page.locator(".house-panel .form-cancel").click()
+    press_house(page, "holiday")
     assert until.input_value() == days_ahead(page, 7, "06:00"), f"Holiday's week ahead at the next open: {until.input_value()}"
-    page.locator("#house-panel .form-cancel").click()
-    page.locator("#house-manu").click()
-    assert until.is_visible() and until.input_value() == days_ahead(page, 1, "06:00"), f"MANU's tomorrow morning again: {until.input_value()}"
-    page.locator("#house-panel .form-cancel").click()
-
-
-def test_house_forgets_a_past_end(page, case):
-    """An end the user typed that has passed by the next open is forgotten
-    there: the choice's default instead. Fails on the page before, which
-    kept a typed end however old."""
-    held(page)
-    page.locator("#house-manu").click()
-    page.locator("#house-panel input[name=house-duration][value=until]").check()
-    page.locator("#house-until").fill("2020-01-02T18:00")
-    page.locator("#house-panel .form-cancel").click()
-    page.locator("#house-manu").click()
-    until = page.locator("#house-until")
-    assert until.is_visible() and until.input_value() == days_ahead(page, 1, "06:00"), f"tomorrow morning, not 2020: {until.input_value()}"
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
+    press_house(page, "manu")
+    assert until.is_hidden(), "Cancel forgot the duration: permanently again"
+    page.locator(".house-panel input[name^=house-duration][value=until]").check()
+    assert until.input_value() == days_ahead(page, 1, "06:00"), f"MANU's tomorrow morning again: {until.input_value()}"
+    page.locator(".house-panel .form-cancel").click()
 
 
 # Tomorrow morning across a change of the clocks: the page in Zurich's
@@ -728,11 +717,11 @@ def test_tomorrow_morning_across_a_change_of_the_clocks(page, case, now, local, 
     page.clock.set_system_time(now)
     seen = page.evaluate("[Intl.DateTimeFormat().resolvedOptions().timeZone, localDateTimeValue(new Date())]")
     assert seen == [ZURICH, local], f"the page in {ZURICH} at {local}: {seen}"
-    page.locator("#house-manu").click()
-    page.locator("#house-panel").wait_for(state="visible")
-    page.locator("#house-panel input[name=house-duration][value=until]").check()
-    house_end = page.locator("#house-until").input_value()
-    page.locator("#house-panel .form-cancel").click()
+    press_house(page, "manu")
+    page.locator(".house-panel").wait_for(state="visible")
+    page.locator(".house-panel input[name^=house-duration][value=until]").check()
+    house_end = page.locator(".house-panel input.house-until").input_value()
+    page.locator(".house-panel .form-cancel").click()
     tile = in_tile(first_thermostat_room(page))
     page.locator(tile + " .more-sum").click()
     page.locator(tile + " .menu-holiday").click()
@@ -747,22 +736,22 @@ def test_house_date_hidden_while_permanently(page, case):
     chosen and shown with Until (D8-A); for AUTO the duration and the date
     are hidden. Fails on the page before, where the date was only off."""
     held(page)
-    page.locator("#house-manu").click()
-    page.locator("#house-panel").wait_for(state="visible")
-    page.locator("#house-panel input[name=house-duration][value=permanent]").check()
-    assert not page.locator("#house-until").is_visible(), "no date while Permanently"
-    page.locator("#house-panel input[name=house-duration][value=until]").check()
-    assert page.locator("#house-until").is_visible(), "the date with Until"
-    page.locator("#house-panel input[name=house-mode][value=auto]").check()
+    press_house(page, "manu")
+    page.locator(".house-panel").wait_for(state="visible")
+    page.locator(".house-panel input[name^=house-duration][value=permanent]").check()
+    assert not page.locator(".house-panel input.house-until").is_visible(), "no date while Permanently"
+    page.locator(".house-panel input[name^=house-duration][value=until]").check()
+    assert page.locator(".house-panel input.house-until").is_visible(), "the date with Until"
+    page.locator(".house-panel input[name^=house-mode][value=auto]").check()
     assert durations_shown(page) == ([], []), f"no duration for AUTO: {durations_shown(page)}"
-    assert not page.locator("#house-until").is_visible(), "no date for AUTO"
-    page.locator("#house-panel .form-cancel").click()
+    assert not page.locator(".house-panel input.house-until").is_visible(), "no date for AUTO"
+    page.locator(".house-panel .form-cancel").click()
 
 
-# The House tile's lowest and highest (D9-A, D10-A): under the modes' row,
-# from the rooms' virtual wall thermostats.
+# The summary's lowest and highest (D9-A, D10-A), from the rooms' virtual
+# wall thermostats.
 
-RANGE = "#house .house-range"
+RANGE = ".house .house-range"
 
 
 def vwt_range(page, field):
@@ -783,7 +772,7 @@ def range_texts(page, row):
 
 
 def test_house_lowest_and_highest(page, case):
-    """Under the House tile's modes, the thermometer with IS and its tip,
+    """In the summary of the card, the thermometer with IS and its tip,
     the rooms' lowest and highest measured temperature, and the gauge with
     SET and its tip, their lowest and highest setpoint, OFF where it is,
     from the rooms' virtual wall thermostats; no room's name. The values
@@ -850,7 +839,7 @@ RANGE_LOOK = """() => {
   const measured = vwts.filter((v) => typeof v.actual === "number");
   const used = measured.some((v) => !v.stale) ? measured.filter((v) => !v.stale) : measured;
   const a = used.map((v) => v.actual), s = vwts.map((v) => v.setpoint).filter((x) => typeof x === "number");
-  const el = (row, which) => document.querySelector("#house .house-range ." + row + " .range-" + which);
+  const el = (row, which) => document.querySelector(".house .house-range ." + row + " .range-" + which);
   return { vwts,
     want: { is: [fmtTemp(Math.min(...a), "°"), fmtTemp(Math.max(...a), "°")], set: [fmtSetpoint(Math.min(...s), "°"), fmtSetpoint(Math.max(...s), "°")] },
     is: [el("range-is", "low").textContent.trim(), el("range-is", "high").textContent.trim()],
@@ -948,6 +937,7 @@ def test_the_house_follows_a_room_renamed(page, case, reads):
     the House panel's list of rooms. Fails on the page where the House
     tile read the rooms' list untracked and followed a load of the Cubes
     alone."""
+    open_house(page)  # its panel is drawn from the first opening on
     with held_poll(page):
         rid = page.evaluate("state.rooms.find(roomThermostat).id")
 
@@ -962,13 +952,14 @@ def test_the_house_follows_a_room_renamed(page, case, reads):
         assert wait_until(page, "state.rooms.some((r) => r.name === 'Renamed room')", 5), "the rooms read again"
         assert wait_until(page, "document.querySelector('#rooms').textContent.includes('Renamed room')", 5), "the tile follows"
         frames(page)
-        house = page.evaluate("document.getElementById('house-rooms').textContent")
+        house = page.evaluate("document.querySelector('.house-panel .checks').textContent")
         assert "Renamed room" in house, f"the House panel's rooms follow: {house!r}"
 
 
 def test_the_house_follows_a_room_removed(page, case, reads):
     """A room gone, as a metadata event's load of the rooms brings it: the
     House panel no longer offers it."""
+    open_house(page)  # its panel is drawn from the first opening on
     with held_poll(page):
         gone = page.evaluate("state.rooms.filter(roomThermostat)[0].name")
         rid = page.evaluate("state.rooms.filter(roomThermostat)[0].id")
@@ -976,5 +967,5 @@ def test_the_house_follows_a_room_removed(page, case, reads):
         page.evaluate("loadRooms()")
         assert wait_until(page, "!state.rooms.some((r) => r.id === %d)" % rid, 5), "the rooms read again"
         frames(page)
-        house = page.evaluate("document.getElementById('house-rooms').textContent")
+        house = page.evaluate("document.querySelector('.house-panel .checks').textContent")
         assert gone not in house, f"the House panel no longer offers {gone!r}: {house!r}"

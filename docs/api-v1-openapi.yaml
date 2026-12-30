@@ -45,6 +45,7 @@ paths:
                     additionalProperties: {type: string, pattern: "^[0-9]+\\.[0-9]+$", example: "1.0"}
                   tls: {$ref: "#/components/schemas/CertStatus"}
                   password_reveal: {type: boolean, description: "The setting auth.password_reveal: the web UI's password fields offer their eye, which shows the password as it is typed; true without a store. The sign-in learns it here, before anyone is signed in."}
+                  cubes_loaded: {type: string, enum: [all, one], description: "The value in effect of the setting page.cubes_loaded: how many Cubes a page loads at once. A server that leaves the field out loads all."}
                   common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is to be refused; false where serve's -common-passwords=off or MASSIMO_COMMON_PASSWORDS=off turned the list off. The web UI's check of a new password follows it. True also where the server itself cannot check, SHA-1 being refused (GODEBUG=fips140=only): GET /api/v1/system then says so."}
   /ca.crt:
     get:
@@ -7503,6 +7504,7 @@ paths:
                 proxy.enabled: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
                 auth.reset_settle_by_other: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
                 auth.user_names: {value: any, default: any, set: false, in_effect: any, applies: now}
+                page.cubes_loaded: {value: auto, default: auto, set: false, in_effect: all, applies: now, auto: all}
                 announce: {value: auto, default: auto, set: false, in_effect: "off", applies: restart}
                 update.channel: {value: alpha, default: alpha, set: false, in_effect: alpha, applies: now}
                 update.auto: {value: "off", default: "off", set: false, in_effect: "off", applies: now}
@@ -7566,7 +7568,10 @@ paths:
         false, whether the finding of a reset of a second factor that a user
         made is settled by an owner alone
         (true by default; settling it takes audit either way; only an owner
-        writes it, 403 setting_owner_only); announce, auto, on or off,
+        writes it, 403 setting_owner_only); page.cubes_loaded,
+        auto, all or one, how many Cubes a page loads at once (auto is one on
+        a box of one ARM processor core, else all; at once; GET /healthz says
+        the value in effect as cubes_loaded); announce, auto, on or off,
         the announcement on the LAN at the next start; update.channel, devel, nightly, alpha, beta, rc or stable,
         the releases the box takes (its own flavour's and every more
         stable one's; the default is the build's flavour); update.auto, off
@@ -11488,6 +11493,7 @@ components:
         set: {type: boolean, description: The store holds a value}
         in_effect: {type: string, description: What this run uses; a serve flag wins for one run}
         applies: {type: string, enum: [now, restart]}
+        auto: {type: string, enum: [all, one], description: "page.cubes_loaded alone: what auto is on this server"}
         read_only: {type: boolean}
         fixed_by: {type: string, description: "What decides this run's value instead of the setting: -announce, MASSIMO_ANNOUNCE or 'the app' that carries the server (announce), -poll, -refresh, -discover-interval or -stale-after (the intervals); -proxy (proxy.enabled)"}
     FileDifference:
@@ -11639,12 +11645,13 @@ components:
         panel_locked: {type: boolean, description: Key lock active on the device; present when true}
         consistent: {type: boolean, description: "A virtual wall thermostat's alone: false while the room's thermostats disagree on mode, setpoint or until"}
     ApartmentViewRoom:
-      description: "A room of the apartment's view (GET …/apartments/{id}/rooms): the Cube's own view of the room, with the keyed part of its Cube"
+      description: "A room of the apartment's view (GET …/apartments/{id}/rooms): the Cube's own view of the room, with the keyed part of its Cube and whether the connection to that Cube is lost"
       allOf:
         - $ref: "#/components/schemas/Room"
         - type: object
-          required: [cube]
+          required: [cube, connected]
           properties:
+            connected: {type: boolean, description: "False while the connection to the room's Cube is lost, its states then the last ones read; a reconnect on purpose does not show"}
             cube: {type: string, description: "The keyed part of the room's Cube, 12 hexadecimal digits (HMAC-SHA-256 of the Cube's serial under the server's current tenant.id, cut to 48 bits; bits 66 to 113 of the uid of a device life made under that tenant.id): it names the Cube without its serial or its name"}
     Device:
       type: object

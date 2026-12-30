@@ -22,7 +22,7 @@ Every release is a pre-release so far.
 **Devices.**
 
 - Radiator thermostats (RT), wall thermostats (WT)
-  and shutter contacts are supported.
+  and window contacts are supported.
 - The RT+ is expected to work, untested.
 - The eco button is shown and kept, not operated.
 - Pairing is supported.
@@ -38,7 +38,7 @@ Several Cubes are served.
 
 ## What it looks like
 
-![The Rooms page](screenshots/rooms-1100-light-en.png)
+![The home page, a card per Cube](screenshots/rooms-1100-light-en.png)
 
 ![A room's tile with its week programme](screenshots/config-week-1100-light-en.png)
 

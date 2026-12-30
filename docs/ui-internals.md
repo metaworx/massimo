@@ -94,7 +94,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 |---|---|---|---|
 | the header | `header/` | `#header-pile`, `#header-cube`, `#header-times`, `#tls-slot`, `#home-notice`, `#app-old-slot` (the notice that the app is older than the server needs, `AppOld.tsx`) | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
 | the page's chrome | `chrome/` | ☰ in `#nav`, each page's `[data-bar]` row, the cards' heads, ↑ | `chrome.version`, `chrome.reveal` and `chrome.appMin` (header.js), `chrome.showCard` (components.js), `chrome.log` (the log's part) |
-| the rooms | `rooms/` | `#rooms`, `#house-slot`, `#unlisted-devices` | `rooms.render`, `rooms.loaded`, `rooms.result`, `rooms.ui`, `rooms.route`, `rooms.houseOpen`, `rooms.closeHouse` (app.js, rooms.js, tiles.js, header.js, login.js) |
+| the rooms | `rooms/` | `#rooms` | `rooms.render`, `rooms.loaded`, `rooms.result`, `rooms.ui`, `rooms.route`, `rooms.houseOpen`, `rooms.closeHouse` (app.js, rooms.js, tiles.js, header.js, login.js) |
 | the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
 | the users, roles and providers | `admin/` | `#sys-users-body`, `#sys-roles-body`, `#sys-caps-body`, `#sys-providers-body` | `users.load` (My profile) |
 | the integrations | `integrations/` | `#sys-integrations-body` | — |
@@ -428,10 +428,9 @@ each of them (the table is of the web page's; `conn`'s are in `connect/`):
 
 | Field | Written by | A part reads it as |
 |---|---|---|
-| `state.cubes`, `state.found` | `loadCubes`, `addFound` (home.js, the stream's `cube_found`), `clearCubeData` | a signal: the header, the Cubes, Cube backups' folds, the log's choices, the House tile's name |
-| `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `selectCube`; `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known; `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
-| `state.data`, a record per view (a Cube's serial, or `apt:<uid>`) | `loadRooms` (`setCubeData`), `loadCubes` (a Cube gone), `drawCube` (an apartment left), `forgetViews`, `clearCubeData`; a record's `rooms`, a room's `devices`, `vwt`, `ready`, `stale` and `unlisted` also by `updateDevice` (rooms.js) | the map a signal, and each record's `rooms`, `unlisted` and `loaded` their own; each room a `live` item, so that a state event draws its tile alone; a part reads it by `roomsOfCube` and its neighbours; a reader across all rooms (the House tile, a room's copy, the log's names, `rfLabel`) reads the devices `untracked` and follows the list; the House tile's lowest and highest read each room's `vwt`, in a part of their own |
-| `state.drawn` | `drawCube`, `forgetView` (app.js), `clearCubeData` | a signal: the view (a Cube or an apartment) whose tiles, devices without a room and House tile are shown |
+| `state.cubes`, `state.found` | `loadCubes`, `addFound` (home.js, the stream's `cube_found`), `clearCubeData` | a signal: the header, the Cubes, Cube backups' folds, the log's choices, the cards |
+| `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `selectCube`; `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known, the chosen Cube's asked at each load until it has them, another card's connected Cube whose read failed asked again a minute later at the earliest and at once as it reconnects (`readZone`); `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
+| `state.data`, a record per view (a Cube's serial, or `apt:<uid>`) | `loadRooms` (`setCubeData`), `loadCubes` (a Cube gone), an apartment left, `forgetViews`, `clearCubeData`; a record's `rooms`, a room's `devices`, `vwt`, `ready`, `stale` and `unlisted` also by `updateDevice` (rooms.js) | the map a signal, and each record's `rooms`, `unlisted` and `loaded` their own; each room a `live` item, so that a state event draws its tile alone; a part reads it by `roomsOfCube` and its neighbours; a reader across all rooms (a card's panel, a room's copy, the log's names, `rfLabel`) reads the devices `untracked` and follows the list; a card's lowest and highest read each room's `vwt`, in a part of their own |
 | `state.settings` | `loadSettings` (at the start and at every applying of the settings), `setSetting` | a `live` object, a signal per setting |
 | `state.device` | `loadSettings` (as this browser keeps them), `storeDeviceOverrides` | the settings kept for this device alone, a signal |
 | `state.me` | `loadMe` and a sign-out's `forgetSession` (login.js); `shareLanguages` of `maintenance/store.ts` sets its `label_languages` where the setting changes (`me.ts` has no setter, the signal is written whole) | the signal `me` of `shared/me.ts` itself |
@@ -532,7 +531,7 @@ in the order the page loads them:
   the Cube clock), and a setpoint as the devices show it, OFF for 4.5 °C,
   for the plain scripts (`fmtSetpoint`, the week programme's kit;
   the parts' is `shared/setpoint.tsx`'), the loads, the poll,
-  Rooms' poll when it is shown from another page (`homeShown`),
+  the home page's poll when it is shown from another page (`homeShown`),
   the event stream's connection and its kinds, each handed to its part,
   the language and `init`;
 - `header.js`, what stays plain of the header:
@@ -601,41 +600,68 @@ no script uses `innerHTML`.
 opened with a ticket, none while a card the user opened holds a running page still
 (`connectEvents`, AP FirstOwner D35);
 It is open in a Cube's view and in an apartment's alike;
-a Cube or an apartment chosen opens it only where none is open, waiting to retry
-or being opened (`ensureCubeEvents`).
+a Cube or an apartment chosen opens no second one where one is open,
+waiting to retry or being opened.
 A user limited to apartments (`cubeless`) has none, and asks for no ticket.
+Under `one` (`state.cubesLoaded`, above) it follows one Cube alone,
+`GET /api/v1/cubes/{sn}/events` with that route's ticket (`state.eventsCube`),
+opened anew where another Cube is chosen,
+in an apartment's view too, where it brings the server's events
+and the notifications;
+`pageCubes` is then the chosen Cube while its card is open or the log,
+Cube settings or Week programmes is shown, else none,
+`cubeFresh` holds only for the Cube followed,
+and what was held of a Cube not followed is marked old (`state.data[sn].old`)
+and drawn by no card until read anew.
+An event of the Cube followed, its card closed, marks what is held of it as behind,
+which the log, Cube settings and the card read where they show it.
+A part that needs the rooms of another Cube reads them on demand
+with `loadRooms(serial)`, which keeps them in `state.data`
+without following that Cube, so they are not current after the answer.
 The page keeps each view's rooms, devices without a room and whether they were read
 under its key, a Cube's serial or `apt:<uid>` for an apartment's
 (`viewOf`; `state.data`; `roomsOfCube`, `unlistedOfCube`, `cubeLoaded`,
 and, for a Cube's alone, `roomOfCube`, since the Cubes of an apartment repeat
-room numbers), and shows those of one view (`state.drawn`).
+room numbers), and shows each Cube's in its card,
+or an apartment's in its one card.
 An apartment's record is made by its read (`fetchApartmentRooms`)
-and kept only while the apartment is chosen or drawn:
+and kept only while the apartment is chosen:
 no stream of all Cubes follows it, so it is never current (`cubeFresh`)
 and is read before it is drawn.
+A load opens the stream where none serves the Cube chosen (`openStream`)
+and waits for it, 1 s at most (`STREAM_WAIT_MS`), or until it fails,
+and not again after a wait in vain until a stream has opened (`streamSilent`),
+then reads the chosen Cube's rooms, first and alone,
+and the other Cubes' (`pageCubes`) in turn.
+In an apartment's view the load waits for no Cube's rooms:
+it reads the apartment's, then opens its stream,
+and the Cubes behind it are read afterwards, under `one` none
+unless something shows them (the log, Cube settings, Week programmes).
+A stream that resumes nothing says nothing of what changed before it,
+so as it opens every Cube read by then is read again,
+the chosen one among them, but where a load waits for that opening to read it.
+A Cube the stream's cursor lacks, as one added, is read at its `resync`.
+A ticket asked for one stream opens no other:
+where another is due once it comes, it is dropped,
+and the poll moves a stream that follows another than the page does.
 A read of a Cube's rooms keeps the events of that Cube that come meanwhile
 (`duringRead`) and applies them to the answer.
-It reads the chosen view's at its load, first and alone,
-and the other Cubes' (`pageCubes`; in an apartment's view every Cube, the header's
-among them) once the stream opens,
-all of them again at a stream that resumes nothing,
-and a Cube the stream's cursor lacks, as one added, at its `resync`.
 The other Cubes are read in turn (`readCubes`), one after another,
 each after a read of the chosen view under way;
 a Cube a person chooses does not wait for the others,
 only for a read of its own under way.
 A `resync` or `connected` of another Cube has the Cubes' list read before its rooms;
 where that read fails, no rooms are read and the poll takes them up.
-A Cube chosen whose data are current (`cubeFresh`: read, no read failed
-and no event lost since, and the stream open) is drawn at once;
-else the Cube before is shown until its rooms are there.
-Either way it is read again,
+A Cube chosen in the header has its card opened, which shows what is held,
+and is read again,
 since a device's out of date is worked out as the server answers,
 and no event tells it (D5-A).
-The poll reads the chosen Cube's rooms while the stream is not open,
-and while what is held of them may be behind (a read failed),
-and an apartment's at every interval, since its stream carries no Cube-level event;
-while the stream is open it reads the other Cubes not read or behind
+The poll reads every card's rooms, one after another, the chosen Cube's first,
+while the stream is not open and at **Refresh now**,
+and as ⌂ is shown from another page;
+it reads the chosen Cube's while what is held of it may be behind (a read failed),
+and an apartment's at every interval, since its stream carries no Cube-level event,
+and while the stream is open the other Cubes not read or behind
 (`readMissing`), one whose read failed after a wait that doubles each time,
 up to ten minutes.
 Every event of a Cube names it (`cube_serial`).
@@ -663,7 +689,7 @@ A `change` of a window limit or a stale threshold has the maintenance region
 call `loadAllRooms` on every page,
 so that the tiles' signs follow at once (AP ServerLimits, D5-A):
 the server sends a `change` to every stream, whatever the role holds.
-Rooms shown from another page reads them too, in a whole poll,
+The home page shown from another page reads them too, in a whole poll,
 `poll(true)`, then `restartPolling`,
 in `homeShown`, on the page store's `onView` (D17-A);
 the `change`'s read stays for a page that stays on Rooms,
@@ -696,7 +722,7 @@ over HTTP/2 (a TLS reverse proxy, `docs/reverse-proxy.md`) there is no such limi
 A user who becomes limited to apartments while the page runs, or loses one,
 keeps nothing of the views it may not see any more (`lostView`, `forgetViews`):
 their records, the reads waiting and under way, whose answers are dropped,
-what their tiles keep, their House panels, forms and clocks (`state.tz`),
+what their tiles keep, their panels, forms and clocks (`state.tz`),
 the log's rooms read, the pairings and the restore runs (`forgetLost`,
 `forgetView`, `cubeModeFollows`).
 
@@ -1061,20 +1087,19 @@ so that a screen reader's list of headings is in order.
 | Level | What it titles | Element | Look |
 |---|---|---|---|
 | Page | a page | `h2` | the page bar's title |
-| Card | a section of the page that folds or stands alone, a tile included | `h3` | the cards' titles |
-| Group | a titled part of a card | `h4` | `GroupTitle`: muted, 1 rem, weight 600, a line above it |
-| Caption | a small title over a list or a set of fields, in a group, a panel or a form | `h4`, inside a group `h5` | `Caption`: 0.9 rem, weight 600, no line |
+| Card | a section of the page that folds or stands alone, a tile and a Cube's card included | `h3` | the cards' titles |
+| In a Cube's card | a room, in a closed card's line and on its tile, and Devices without a room | `h4` | as a tile's title, a line's smaller |
+| Group | a titled part of a card | `h4`, in a room's tile `h5` | `GroupTitle`: muted, 1 rem, weight 600, a line above it |
+| Caption | a small title over a list or a set of fields, in a group, a panel or a form | `h4`, inside a group `h5`; in a room's tile `h5` and `h6` | `Caption`: 0.9 rem, weight 600, no line |
 
 The product's name in the header is the page's `h1`.
 A page's title is the page bar's (`chrome/Bar.tsx`); the log's, which has
 a tile of its own, is the `h2` in its head; the app's page has Servers, an
-`h2` that only a screen reader meets, and Rooms has one too
-(`h2#rooms-title`, the class `visually-hidden`, the text of the Rooms
-button's name, shown with the page, and before the home notice that says why
-the page is empty, so that a screen reader that jumps to it passes no reason):
-the House tile, the room tiles and
-Devices without a room are cards, so that the page has its `h2` also where
-the House tile is not shown (a Cube without a thermostat).
+`h2` that only a screen reader meets.
+The home page's is **Cubes** (`h2#rooms-title`), shown with the page
+and before the home notice that says why the page is empty,
+so that a screen reader that jumps to it passes no reason;
+the Cubes' cards under it are `h3`, and their rooms `h4`.
 Cube settings draws the Cube's panel in no card, under the page's `h2`, so
 that the panel has a card's title for the screen reader alone:
 `h3.cube-page-name`, the class `visually-hidden`, the Cube's name as the panel
@@ -1083,9 +1108,10 @@ Cube), so that the Cube's repairs, a group, follow an `h3` as a room's do; the
 focus a line gives back to the first title shown (`shared/result.tsx`) skips
 every title of the class `visually-hidden`.
 A card's title is the `h3` of its head, in the HTML partials
-(`button.section-fold` folds it) or, for a tile (the House tile, a room's,
-Devices without a room, the app's phone card), the `h3` of its
-`header.tile-head`, drawn as the `h2` it was (`.tile-head:not(.section-head) h3`
+(`button.section-fold` folds it), a Cube's card's, or, for the app's phone
+card, the `h3` of its `header.tile-head`;
+a room's tile and Devices without a room, in a Cube's card, are titled by an `h4`.
+That head's title is drawn as the `h2` it was (`.tile-head:not(.section-head) h3`
 in `style.css`); the app's Add page has no head, and its **On this network**
 is its one `h3`, as it was.
 A group is `GroupTitle` (`shared/grouptitle.tsx`): My profile's **Sessions and keys**
@@ -1101,8 +1127,10 @@ A caption is `Caption` (`shared/caption.tsx`), an `h4`, or with `group` an `h5`
 for one that stands under a group's title, a repair's name under the repair
 box's title; where it stands, `style.css` gives it its place by the context
 (`.config-body .caption`, `.choices-head .caption`) and never another look.
-The plain scripts write the same element and class, `h4.caption`
-(`week-program.js`, which cannot import a part),
+In a room's tile, under the room's `h4`, a group's title is an `h5`
+and a caption an `h5` or `h6` (`HeadingDepth`).
+The plain scripts write the same class: `h5.caption`
+(`week-program.js`, in a tile, which cannot import a part),
 as the app's connect page's Info does (`ui/src/connect/infosection.tsx`):
 a plain script's title takes one of the four levels and its class too,
 and `tools/ui-test/test_headings.py` fails on a heading of none.
@@ -1131,8 +1159,8 @@ caption inside takes the caption's look.
 | `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges`, `menu` (a `Dots` at the head's top right: the head is then a head row of the class `panel-head` with the menu over its top right, which keeps the panel from folding through `keepFold`); `Fold`'s `leaveTo`, for a fold in a list of folds: the elements a panel taken from the page with the focus in it gives it to after the next panel's ⋯ and the one before's (`useHandover`) |
 | `useHandover`, `useFocusTrail`, `useFocusReturn`, `cardHead` | `handover.ts` | where the focus goes when what holds it goes (AP Dropdowns v1.3, Blocks 10 to 13): the one hand-over for a panel of a list of panels (`Fold`'s `leaveTo`) and a row of a list of rows, taken from the page by a Yes, a poll or another browser, or as a list goes with its last row; the focus counts as the item's where it is in it as it goes or was last put there (`useFocusTrail`: a press counts, a click on plain text takes it out) and is on the body now, as a Yes leaves it; it goes, without scrolling the page where the target is in view, to the first of these that is in the page, not off and drawn: the next sibling's ⋯, its head where the item is a panel, the previous sibling's, and then the elements `fallback` gives, in order (the list's Add button, its title, `cardHead` of what stays of its card); a sibling is of the item's kind, its ⋯ found under it by `dots` read with the item as `:scope` (`:scope > summary > details.dots > summary` for a panel), so that a row that holds rows of its own gives its own selector (a `ListRow`'s head's, `:scope > .list-row-head > details.dots > summary`, is the one of the device rows, a device head of a room's settings, a server backup key's and a device of Your devices); the item is judged as it goes and the focus given in a microtask, after the drawing, to the first candidate still in the page; `useFocusReturn` gives the focus back to `to` as a box that held it closes (a repairs box, its Close pressed) where it is on the body | `item` (the item's ref), `dots`, `fallback()`, `on`; `shown`, `within`, `to`; `within`, `on` (`useFocusTrail`'s: the hook's ref holds whether the focus was last put in the element); `el` |
 | `Foldable` | `fold.tsx` | a plain fold of one class, `foldable` (AP Dropdowns v1.3, Block 8): a `Fold` with a muted summary of 0.9 rem and the chevron of a panel's head, which turns as it opens, for what is rarely used and sits in a card's flow: My profile's **Change password** and **Second factor (2FA)**, **New API key** at the top of Sessions and keys (`Tokens`, class `key-new`) and a role's **Capabilities** (`RoleForm`, class `role-caps-fold`; AP Dropdowns v1.3, Block 9), whose state each caller keeps live, per place and user, or per role (`profile.keyOpen`, `userUI`'s `keyOpen`, `roleUI`'s `capsOpen`); the plain fold of `sys-sub` is another class; it reads no global of the web page | `Fold`'s, but `cls` is the caller's classes beside `foldable` |
-| `GroupTitle` | `grouptitle.tsx` | the group's title, the third level of the headers (AP Dropdowns v1.3, Block 8; AP UiCleanup, Block 8, "Headers and their levels"): one `h4` of the class `group-title`, muted, 1 rem, weight 600, a line above it (none above the first of Notifications' groups, the repair box's title nor in a column's group row, which draws its own), named by its text alone; it takes `tabIndex` -1, so that a part can give it the focus by script where the row that held it goes, without its being a stop of the Tab key; used by My profile's **Sessions and keys** and **Linked accounts** (a user's panel's and an integration's user's too), Notifications' **On this device**, **What notifies you** and **Your devices**, My settings' **Appearance** (`ColumnGroup`), Maintenance's **Backups**, **Targets** and **Keys** of the server backups, Integrations' **Waiting for approval** and **Seen on the LAN**, Software update's **Last updates** and the repair box's title (with its Close as `end`); not the cards' own titles (`section-title`, an `h3`), `ColumnHead`, nor a caption (`Caption`); it reads no global of the web page | `title` (its text), `id` (a section's `aria-labelledby`), `end` (content at the right end of its row, an ⓘ or a ⋯; the title is then the heading's name alone, by an id of its text from a counter, since `useId` restarts in each root the page draws), `titleRef` (the heading's element, a component's own `ref` being no prop: where the row that held the focus goes, the part gives it to the title) |
-| `Caption` | `caption.tsx` | the caption, the fourth level of the headers (AP UiCleanup, Block 8, "Headers and their levels"): the small title over a list or a set of fields, in a group, a panel, a form or a box, an `h4` of the class `caption` (0.9 rem, weight 600, no line; its place is the context's, in `style.css`), or with `group` an `h5` for one that stands under a group's title; used by a room's configuration (**Radiator thermostats of the room**, **Devices**, the week program's day copy, the copy's choices), the users inside an Integrations panel, a repair's name, the sections of the help of the messages; the plain scripts write the same `h4.caption`; it reads no global of the web page | `title` (its text), `group` (an `h5`), `cls` (a class of the caller's, besides `caption`), `id` |
+| `GroupTitle` | `grouptitle.tsx` | the group's title, the third level of the headers (AP Dropdowns v1.3, Block 8; AP UiCleanup, Block 8, "Headers and their levels"): one `h4` (in a room's tile an `h5`) of the class `group-title`, muted, 1 rem, weight 600, a line above it (none above the first of Notifications' groups, the repair box's title nor in a column's group row, which draws its own), named by its text alone; it takes `tabIndex` -1, so that a part can give it the focus by script where the row that held it goes, without its being a stop of the Tab key; used by My profile's **Sessions and keys** and **Linked accounts** (a user's panel's and an integration's user's too), Notifications' **On this device**, **What notifies you** and **Your devices**, My settings' **Appearance** (`ColumnGroup`), Maintenance's **Backups**, **Targets** and **Keys** of the server backups, Integrations' **Waiting for approval** and **Seen on the LAN**, Software update's **Last updates** and the repair box's title (with its Close as `end`); not the cards' own titles (`section-title`, an `h3`), `ColumnHead`, nor a caption (`Caption`); it reads no global of the web page | `title` (its text), `id` (a section's `aria-labelledby`), `end` (content at the right end of its row, an ⓘ or a ⋯; the title is then the heading's name alone, by an id of its text from a counter, since `useId` restarts in each root the page draws), `titleRef` (the heading's element, a component's own `ref` being no prop: where the row that held the focus goes, the part gives it to the title) |
+| `Caption` | `caption.tsx` | the caption, the fourth level of the headers (AP UiCleanup, Block 8, "Headers and their levels"): the small title over a list or a set of fields, in a group, a panel, a form or a box, an `h4` of the class `caption` (0.9 rem, weight 600, no line; its place is the context's, in `style.css`), or with `group` an `h5` for one that stands under a group's title, each a level lower in a room's tile (`HeadingDepth`); used by a room's configuration (**Radiator thermostats of the room**, **Devices**, the week program's day copy, the copy's choices), the users inside an Integrations panel, a repair's name, the sections of the help of the messages; the plain scripts write the same element of the class `caption`; it reads no global of the web page | `title` (its text), `group` (an `h5`), `cls` (a class of the caller's, besides `caption`), `id` |
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
 | `Dropdown` | `menu.tsx` | a menu that drops down, a `details.menu` whose list is a floating box (`float`) while it is open, with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; it is placed again, the page not scrolled, where its list changes its size while it is open; a click on any button of its list closes it, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT); with `focusBack` a click on a button of its list, but one marked `data-keep-open`, gives its summary the focus before the button's own handler runs, which may open what takes it from there | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `icon` (the summary shows an icon or a character and no word: its tooltip is the page's, `data-tip`, and it has no `title`; ☰, Sections, ⋯ and the Cube choice at its narrow widths), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `focusBack`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
 | `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `greyed` (`useTipOn`'s: an item that cannot be used now is shown, `aria-disabled`, its reason its description and its click showing it in a tip, the menu staying open: a device's Replaces… and Restore settings), `onClick`; for an item with a floating box of its own, `buttonRef` (the box's button) and `box` (`{ id, open }`, which gives it `aria-haspopup`, `aria-expanded` and `aria-controls`), with `keepOpen`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `describedBy` (the id of a line that describes it: Test's "Save first"), `labelId` and `after` (a mark at its end) where the page names them |
@@ -1140,7 +1168,7 @@ caption inside takes the caption's look.
 | `ListRow`, `RowHead` | `listrow.tsx` | a list row's head as one part (AP Dropdowns v1.5, Block 19; D54-A, D55-B): the head's left to right, the icon (a sprite symbol in a `span` of the class `iconCls`; with an `iconLabel` the span is an image named by it: its `title`, `aria-label` and `role="img"`, as the device row's type icon; without one, or with the empty text, the icon is decorative, the span `aria-hidden="true"` with no role, `title` or `aria-label`, which a screen reader skips and axe's `role-img-alt` has no image to ask a name for, as the app's server row's (AP Dropdowns v1.5, Block 19; D60-A), so that its button's name begins with the server's name; the same span either way, the attributes alone differ; no `icon`, none drawn), the who (`title`, then `badges`; a `title` given as a text, which is the plain code's, is drawn in a `span` of the classes `titleCls` and `list-row-title`, a node is drawn as it is and never wrapped, so that the five rows' markup is as it was) and the menu **⋯** (`Dots` of the caller's `items`, `label`, `busy`, `menuRef`, `menuCls`, `menuSummaryCls`; no item, no ⋯), which is always the head's right-most item, stated once in style.css (`.list-row-head`, `.list-row-who`, `.list-row-icon`); the sub-line (`sub`) under the head, a sibling of it (a text in a `span` of the classes `subCls` and `list-row-sub`, as the title); with `main` `"button"` and `onOpen` the icon, the title, the sub-line and the badges are ONE `button` (`openCls`, `.list-row-open`) with ⋯ beside it, outside it, so that the sub-line is phrasing content there; `headCls` and `whoCls` beside the part's own. `RowHead` is the head alone, and the sub-line after it where the head is plain; `ListRow` is the root, the head and what follows it as children: `as` (`div`, `li` or `form`), `cls` (the root's classes, first, the part's `list-row` after them), `rootRef`, `rootProps` (its other attributes: `data-…`, a form's `onSubmit` and `useForm`'s props but the ref), and the row's focus, `useHandover` with `dots` (the head's own ⋯ where not given) and `fallback`, and `useFocusReturn` for `focusBack`, so that no row keeps its own selector. A redraw is an update in place: every slot keeps its place, so that the same nodes, the focus on ⋯ and an open ⋯ stay. The app's server row (`serverhead.tsx`, AP AppPages, Block 14, D27-D: `main` `"button"`, its own `Dots` items and hand-over), the device row (`rooms/Devices.tsx`), a device's head in a room's settings (`rooms/ConfigDevices.tsx`), a server backup key's row (`serverbackups/Keys.tsx`), a device of Your devices (`notify/Notify.tsx`, whose head gained `div.notify-device-head`) and a target's state (`TargetState`, `serverbackups/Targets.tsx`, whose who gained `span.sb-target-what`; it has no ⋯) draw it, each with the classes it had. | `icon`, `iconCls`, `iconLabel`, `title`, `titleCls`, `badges`, `sub`, `subCls`, `items`, `label`, `busy`, `menuRef`, `menuCls`, `menuSummaryCls`, `onMenu` (told, true and false, as ⋯'s menu opens and closes: a device row reads what greys its life items only while it is open), `main`, `onOpen`, `openCls`, `headCls`, `whoCls`; `ListRow`: `as`, `cls`, `rootRef`, `rootProps`, `dots`, `fallback`, `focusBack`, the row's children |
 | `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `onOpen` (told each time it opens, `Dropdown`'s: the Cube choice reads the apartments with it), `shown` (`{ icon, label, title, aria }`) |
 | `useTipOn` | `tip.tsx` | a tip for buttons that are there already, which cannot be used now and say why (a room tile's controls without an RT or WT, its configuration's tabs, `Tabs`; AP Dropdowns v1.0, Block 1): `greyed`, spread on each of them in place of what it does, makes it greyed with `aria-disabled` (never `disabled`, which would swallow the tap), names the tip as its description and opens the tip under the button pressed, by a click, a tap, Enter or Space, the same button closing it; the tip is placed again at every drawing while open, and what holds its box (a tile, the tabs' row) is positioned meanwhile, so that it follows its button; the click goes no further, a menu's summary opening nothing; `box` is the one tip, drawn once near the buttons; a floating box as `Tip`'s | `text` (the tip's, "" for none: the box left out and an open tip closed); gives `{ greyed, box }`; a `Greyed` is what `greyed` is |
-| `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, the House tile's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a floating box (`usePopup`): one open at a time, the menus among them, Escape closing it alone, the focus staying on the button, a click outside, a change of page and a sign-out closing it; the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `keepOpen` (in a menu's box: its click leaves the menu open), `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |
+| `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, a card's summary's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a floating box (`usePopup`): one open at a time, the menus among them, Escape closing it alone, the focus staying on the button, a click outside, a change of page and a sign-out closing it; the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `keepOpen` (in a menu's box: its click leaves the menu open), `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |
 | `usePopup`, `useFloating`, `float`, `across`, `modalOf`, `placePopups`, `dismissPopups`, `closePopups`, `openPopups`, `closeTopPopup`, `onTopPopup`, `watchPopups`, `joinDialog` | `popup.ts` | the floating box (AP Dropdowns v1.0, Block 2), which every menu, tip and a room tile's SET list is: a box that floats from a button, in its caller's markup beside it, taken while it is open. One is open at a time, but for one opened from a button inside another, which stays. A click outside closes it and, with `leave`, the focus moving out of it, and a Tab without Shift on its last control; Escape closes the one opened last and nothing else (seen first and stopped there), the focus back on its button where it was in it, but is left to a modal dialog the box is not in (the password prompt over a box that has sent), whose clicks are not outside it either, so that the prompt's Cancel leaves the form that asked; a change of page (`dismissPopups`, which `showView` calls) and a sign-out (`closePopups`, `MassimoParts.signedOut`) close them; while `held` (something is being sent) a sign-out alone does, an Escape pressed in it doing nothing. A box whose button is gone from the page is closed as it would be placed. It is placed under its button, kept 16 px inside the window's sides, one placed `under` lined up with its button's left edge, or with `align: "right"` its right one, and moved from there just far enough to be inside; where it does not fit above the window's bottom the page scrolls until it does, lengthened by an empty element where the box ends it, at most until the button is just under what is pinned at the window's top (`header.top`, `.page-bar`), and only then does it scroll inside, in `scroll`'s element where one is given, 160 px at least; a button that is pinned itself scrolls no page; no box of the stack opens upward (`across`, its placing, is exported for the tooltip, which is placed above its button where there is room, centred on it, in the modal dialog the button is in: `modalOf`), but one placed `under` whose button is in a modal dialog, which would cut it off at its edge: it is fixed in the window there, past that edge, placed again as the dialog scrolls or changes its size, and moved up where it would end below the window. It is placed again, the page not scrolled (but where it fitted the window and not even its 160 px do any more, grown or the window shrunk: then as at the opening), at a resize, by `placePopups` (the header's row folded) and by `place`. The app's Back reads the stack (AP AppPages v1.1, Block 3): `openPopups()` counts the boxes shown and still in the page (an entry whose box has gone, as after a redraw that removed its button, is not counted) and the open dialogs that joined; `closeTopPopup()` closes the one opened last as Escape does, the focus back on its button where it was in it, a held one staying open, and says whether there was one; `placed` of a `Floating` is told after every placing whether the box took the whole window over its button (`whole`), and with false when it is taken off where it did, so that its part draws a button of its own there; `watchPopups(fn)` calls `fn` whenever a box opens or goes, returning what stops it; `joinDialog({ box, backdrop, close, held })` puts a modal dialog on the stack for those three alone (`Modal` and `PageModal` do while they are shown; `close` is what Back does to it, the dialog's own `close()` where not given; `backdrop` gives the element of its own that dims the page behind it, where it draws one, a click on which is one on the dialog): no click, focus or change of page closes or places it. A dialog that joined counts as modal for the rest of the file as one in the top layer (`:modal`) does, so that `PageModal`, which is not in it, keeps its Escape and its clicks from the boxes it is not over and has the boxes opened in it placed in the window; `onTopPopup(box)` says whether a box is the one opened last that is counted. `popup.ts` imports Preact and its signals alone, so that a bundle of its own can have it | `usePopup(prefix, { button, box, scroll, held, leave, under, align })` for a part whose own button opens it (`button`, `box` and `scroll` functions giving elements; `under` puts a box under the button wherever the markup holds it, else the style sheet places it), giving `{ id, open, toggle, close, place }`; `useFloating(open, { …, close, placed })` where the state is the caller's, giving `place`; `float({ …, close })` outside a drawing (a menu's `details`), giving `{ place(page), off() }`; `place(true)` scrolls the page as at the opening; `placePopups(root)`; `openPopups()`, `closeTopPopup()`, `watchPopups(fn)`, `joinDialog({ box, backdrop, close, held })`, `onTopPopup(box)` |
 | `Tooltip`, `mountTooltip` | `tooltip.tsx` | the tooltip of every icon-only button (AP UiCleanup, Block 9; D83-B, D114-A), one box that shows an element's `data-tip` ([Menus and tips](use/web-basics.md#menus-and-tips)), on hover 0.4 s after a real move of the mouse, at once on keyboard focus and after a hold of 0.5 s on a touch screen, above the button and under it where there is no room above, in the modal dialog the button is in; no part of the popup stack, so that it closes no menu and no Back; each page's entry point calls `mountTooltip` once (`index.ts`, `connect.tsx`), and it listens on the window, so that a button of the plain scripts is served as one of a part | none |
 | `Float` | `float.tsx` | the floating box for any content, on `useFloating`: a `div.float` in the caller's markup beside its button, shown while `open`, lined up with its button's right edge, or with `align="left"` the left one, and moved just far enough where the window lacks the room; its children scroll where the box does not fit the window, `foot` (a question's answers) staying in view under them; `onClose` is asked by Escape, a click outside, a change of page, a sign-out and another box opening, by a sign-out alone while `held`. The caller sets its button's `aria-expanded` and `aria-controls`, and moves the focus back where one of its actions closes it. The focus moves into it as it opens by `focus`, a selector of what in it takes it, or by a layout effect of the component that draws `Float` (the parent's: one of its content would run before the box is placed). With `keep` its content stays drawn, hidden, while it is closed, so that what was typed is there when it opens again, until a sign-out drops it. With `above` it lies over a button at the window's foot; with `whole` (px) it takes the whole window, 16 px inside it, over its button where the room above the button is less than that; `leave` closes it where the focus moves out of it to anything but its button, and where Tab, without Shift, is pressed on its last control, which may leave the page for the browser's own controls (the focus is not given back); `placed` is told after each placing whether it took the whole window, over its button; `scrolls` puts its body in the Tab order, for a text without a control of its own, which a keyboard could not scroll else; `quiet` sets `aria-live="off"`, so that a box that opens in a live region (the column of messages) is not read out as it comes. It imports `popup.ts` and `cls.ts` alone beside Preact | `button` (a ref), `boxRef` (holds the box), `align` ("right" by default), `above`, `whole`, `open`, `onClose`, `held`, `keep`, `focus` (a selector), `leave`, `placed`, `grown` (a value whose change scrolls the page for the box again, for content read after it opened), `scrolls`, `quiet`, `id`, `cls`, `role` ("dialog" by default), `label`, `labelledBy`, `foot`, the content as children |
@@ -1203,7 +1231,7 @@ caption inside takes the caption's look.
 | `minuteNow`, `windowNow`, `clockTick`, `holdClock` | `clock.ts` | the page's clock as signals, raised by its timer: the minute an age follows and an open window's next time; it touches no global of the web page, so the connect page's bundle can take it (`data.ts` is the web page's) | — |
 | `durationLabel`, `daysLabel`, `parseGoDuration`, `apiDurationLabel` | `duration.ts` | how long a setting lasts, as a list of steps names it, by one rule in the page's short units (`fmtUnit`; AP ServerLimits v1.1, D13-A): seconds under a minute, minutes under an hour, hours up to and including 48 hours, days up to 366 days, years beyond, a value not whole in its unit with the units below it ("1 hr, 30 min", "2 days, 2 hr"); a count of days in days up to 366, then in years; 0 the row's word; a duration as the API writes it ("1h30m") in seconds, NaN for none, and named by the same rule, a text that is none as it is (`MassimoParts.apiDuration`, a refusal's durations in `refusalText` of `app.js`) | `sec`, `zero`; `days`, `zero`; `text`; `text` |
 | `Switch` | `field.tsx` | a checkbox drawn as a switch (`switchEl`), in its own row with its help where asked (`fieldRow` without a label) | `name`, `label`, `checked` and `onChange`, or `draft` and `show`; `words` (`{ text, take }`: the keys of the "changed meanwhile" notice's text, with `{value}`, and of its button, where the stored value is not the server's: the connect page's `connect.keptMeanwhile`, `connect.takeKept`), `row`, `help`, `rowCls` (classes its own row adds, a capability's `needs-…`), `cls` (the switch's classes), `id`, `disabled`, `title`, `aria` (its name where `label` is empty, which draws no text: My settings' "only on this device"), `data` (the checkbox's `data-` attributes), `badge` (inside the switch after its label, a capability's state), `inputRef` (the checkbox's, which a question's `useSetRow` gives the focus back to), children after the switch |
-| `Choices` | `choices.tsx` | a choice of several among a list: a group of switches under its heading, All and None as buttons where asked (the configuration's Copy tab), under a legend (an integration's maximum) or without a heading (a role's capabilities, Capabilities for every role), or of checkboxes, All a checkbox first (`look` `check`, the House panel); an option locked shows whether it is chosen and is off (the owner's set, a capability while its request runs), an option held shows chosen and is off whatever is chosen, its why in a badge, and All chooses it not (a capability another chosen one includes) | `title`, `legend` (a fieldset under it), `label` (the group's name for a screen reader), `id`, `cls` (a class the group adds, `cap-grid`, `integration-caps`), `options` (`[value, label, disabled, { title, badge, lock, held }]`, the last for switches alone, `held` the why), `chosen`, `set(chosen)`, `all` (`{ all, none }`, their labels, `none` left out for All alone), `empty` (said where there is no option), `look` (`switch`, the default, or `check`) |
+| `Choices` | `choices.tsx` | a choice of several among a list: a group of switches under its heading, All and None as buttons where asked (the configuration's Copy tab), under a legend (an integration's maximum) or without a heading (a role's capabilities, Capabilities for every role), or of checkboxes, All a checkbox first (`look` `check`, a Cube's panel); an option locked shows whether it is chosen and is off (the owner's set, a capability while its request runs), an option held shows chosen and is off whatever is chosen, its why in a badge, and All chooses it not (a capability another chosen one includes) | `title`, `legend` (a fieldset under it), `label` (the group's name for a screen reader), `id`, `cls` (a class the group adds, `cap-grid`, `integration-caps`), `options` (`[value, label, disabled, { title, badge, lock, held }]`, the last for switches alone, `held` the why), `chosen`, `set(chosen)`, `all` (`{ all, none }`, their labels, `none` left out for All alone), `empty` (said where there is no option), `look` (`switch`, the default, or `check`) |
 | `ChoiceGroup` | `choices.tsx` | the frame of a choice of several drawn as switches, which `Choices` is drawn with and a region uses where each switch is a part of its own (Capabilities for every role, each switch saved at once) | `id`, `cls`, `label` (the group's name for a screen reader), `legend` (a fieldset under it), `head`, the switches as children |
 | `Tabs` | `tabs.tsx` | a row of tabs: a tab list of buttons, each with its key in `data-tab`, the one shown active and selected, a `mark` drawn inside it after its label (the connect page's "changed here" disk and Login's dot), its `id` and the `aria-controls` of the panel it controls, and what follows the list (a close button); a tab marked `off` is unavailable, greyed with `aria-disabled`, and a click, a tap, Enter or Space on it picks nothing and shows `why` in a tip under it (`useTipOn`; a room's configuration without an RT or WT) | `cls` (the row's class), `listCls`, `label` (the list's name), `tabs` (`{ key, label, cls, off, id, controls, mark }`), `current`, `onPick(key)`, `why`, `tabCls` (the button's class, `tab` where not given; the connect page's `page-link server-tab`), `currentCls` (the shown one's, `active`; `current` there), `labelCls` (wraps each label in a span of that class: `page-link-label`), children after the list |
 | `Stepper` | `field.tsx` | a number field between − and +, the step within its range; its buttons are named for a temperature, half a degree less and more, and the first user of another unit adds their names | `value`, `set`, `min`, `max`, `step`, `id` and `cls` of the field, `hidden` (the whole kept in its place unseen), `disabled` (the field and its buttons off, the field no part of its form's check: one hidden with a value off its step), children after the + (a unit) |
@@ -1497,14 +1525,15 @@ are the page's chrome's (`ui/src/chrome/`),
 and the home notice's place is shown and hidden by the plain code (and by the
 pages' store, `ui/src/shared/pages.ts`), the part drawing inside it.
 The rooms (`ui/src/rooms/`) are the third:
-`index.tsx` draws the House tile's modes and panel in `#house-slot`,
-a tile per room of the Cube or apartment shown in `#rooms`,
-kept by the Cube and the room's key (`roomKey`, below),
-and the devices without a room in `#unlisted-devices`, and registers `render`,
-`result`, `ui`, `route`, `loaded`, `houseOpen` and `closeHouse`,
+`index.tsx` draws a card per Cube in `#rooms`,
+or, where an apartment is chosen, that apartment's card alone
+(always open, without ⋯, a Cube's notice, figures or devices without a room),
+a tile kept by the Cube and the room's key (`roomKey`, below),
+and registers `render`, `result`, `ui`, `route`, `loaded`,
+`cardOpen`, `showCard`, `houseOpen` and `closeHouse`,
 which `rooms.js` calls in `renderRooms`, `showTileResult` and `roomUI`,
 `app.js` after a load of the rooms,
-`header.js` and `login.js` for the House tile; the rooms are those of
+`header.js` and `login.js` for the cards' panels; the rooms are those of
 `state.data`, `live` rooms (UiParts D216),
 so that a state event of a device draws its room's tile alone;
 `route.ts` is where a room's and a device's requests go
@@ -1522,7 +1551,7 @@ are kept by, its Cube's serial and its number (`<serial>:<number>`)
 in a Cube's view and its `room_uid` in an apartment's,
 since the Cubes' room numbers repeat
 (`state.ui`, `roomOf`, `showTileResult`,
-the configuration's state, the House tile's ticks);
+the configuration's state, a panel's ticks);
 `roomDom(room)` is the tile's `data-id` and the pickers' values,
 the number or the `room_uid`;
 `roomScope(room)` is the first half of its form keys
@@ -1534,23 +1563,26 @@ chooses that Cube or that apartment again where another is shown;
 the plain scripts reach it as `MassimoParts.rooms.route`;
 `store.ts` holds what a tile keeps (`newUI`,
 the live object `roomUI` gives the plain actions,
-which set it as before) and what each Cube's House panel keeps (`houseOf`:
+which set it as before) and what each Cube's panel keeps (`houseOf`:
 the mode, the duration, the temperature and the end,
 whether the user changed either, the rooms unticked, the last result,
 a Send under way),
 across its close too, and the timer of an open window's next state by the clock;
+`Card.tsx` a Cube's card, `cards.ts` which are open, `heat.tsx` the flame,
+`CardNotice.tsx` the notice of a Cube not connected,
 `facts.ts` what the rooms alone read of a room and its devices (a mode's badge,
 the problems of a tile's head and of a device's row with their label,
 the room's notices among them, a device's badges in words); `Tile.tsx` the tile,
 `SetValue.tsx` its SET with the chevron and its list,
 `Presets.tsx` MORE's Eco and Comfort with their boxes,
 and the next switch point they name (`useNextSwitch`,
-`useNextSwitches` for the House panel's rooms),
+`useNextSwitches` for a Cube's panel's rooms),
 `Devices.tsx` a device's row and a tile's device list,
 `Config.tsx` a tile's configuration with its tabs,
 `ConfigDevices.tsx` its Devices tab,
 `configuration.ts` what the configuration keeps and sends,
-`House.tsx` the House tile, its temperature a `Stepper`, its end a `DateTime`,
+`House.tsx` an open card's summary and the Cube's panel, a `Float`,
+its temperature a `Stepper`, its end a `DateTime`,
 its mode and its duration a choice of radio buttons side by side of its own (`Segments`),
 the mode's choice giving the others their defaults (`choose`),
 its lowest and highest a part of their own (`Range`),
@@ -1561,12 +1593,21 @@ its Send and Cancel a `FormFooter`; `Unlisted.tsx` the devices without a room,
 each row a device's row (`DeviceRow`),
 its menu ⋯ with Put into a room…, Remove from the Cube and Repair…,
 the question under ⋯;
-the section of the devices without a room is shown and hidden by `rooms.js`,
-its message line, `#unlisted-msg` of the partial, an `actionRunner`'s,
-and the House tile's section is shown and hidden by `rooms.js` too,
-its title the part's.
+each card's section of devices without a room has its own message line,
+an `actionRunner`'s.
 **The apartment's view** (AP Apartments v1.4, Block 7c) shows an apartment's rooms
-with the one tile and the one House tile, not copies.
+in one card in place of the Cubes' cards,
+built from the same parts as theirs (the head's mode, the summary,
+the tiles, the panel), for the view `apt:<uid>`, not copies.
+The card is always open and has no button to close it;
+nothing of it is kept in `massimo.cards`.
+Its head has the apartment's icon and name and the mode,
+and no Cube's signs and no ⋯;
+it has no notice of a Cube, no figures and no devices without a room.
+The page's title reads **Apartments** then,
+and for a user limited to apartments whatever it sees.
+`page.cubes_loaded` changes nothing for such a user,
+for whom no Cube's route is asked.
 The Cube choice (`header/Choice.tsx`) lists the apartments
 (`GET /api/v1/apartments`, read by `header/store.ts` each time the choice opens
 and where the page restores an apartment, through `MassimoParts.header.loadApartments`;
@@ -1577,8 +1618,8 @@ in a group of their own after the Cubes, for a holder of `apartments` and `read`
 the apartments of `me.scope.apartments` alone, which the choice reads from who is in
 (`listed()` of `header/store.ts`) and never from the list route,
 each value `apt:<uid>`, its icon the window
-(`APARTMENT_ICON` of `shared/icon.tsx`: the house is the Rooms button's,
-beside the choice, and the House tile shows the same).
+(`APARTMENT_ICON` of `shared/icon.tsx`: the house is the home button's,
+beside the choice; an apartment's card shows the window too).
 Choosing one calls `selectApartment(uid, name)` of `app.js`,
 which sets `state.apt` (`{uid, name}`, a signal;
 `state.serial` stays the Cube chosen last)
@@ -1593,10 +1634,10 @@ settle it by who is in (`settleApartment`): kept for a holder of `apartments`
 and `read`, dropped for another; for a user `me.scope` bounds, kept while it is
 among `me.scope.apartments`, else the one apartment it has where it has one alone,
 else none.
-The home notice of the Cube chosen last is hidden above an apartment's rooms.
+The home notice about a missing Cube is hidden where an apartment is shown.
 The view's key is `apt:<uid>` then, and `loadRooms` reads
 `GET …/apartments/{id}/rooms?devices=all` (`fetchApartmentRooms`:
-no devices without a room, `#unlisted` hidden) in place of a Cube's.
+no devices without a room) in place of a Cube's.
 A read or ticket answered 404, or 403 with the code `capability_required`
 (the apartment is gone or no longer the caller's), leaves the view
 (`leavesApartment`): `apartmentGone` reads who is in and the choice's list again
@@ -1626,7 +1667,7 @@ Where it is in the page:
   (`#stay-choice`, `stays/Home.tsx`, drawn into `#stay-home` above the rooms;
   `selectApartment` on a click).
   The Cube choice lists the same apartments.
-  With none, Rooms shows **You have no current stay.** (`#stay-none`),
+  With none, the page shows **You have no current stay.** (`#stay-none`),
   with **Your next stay is in … Start: …** where `me/stays` lists a coming one,
   the soonest, its start in the local time of its apartment (the zone named),
   and **Show my stays** (`#stay-show`, to My stays) where the user has stays.
@@ -1730,7 +1771,7 @@ and takes no Cube's ticket:
 - System info and Cube settings are not offered:
   their entries in ☰ (`needs-cube-route`,
   hidden by `body.cubeless`) and their addresses,
-  which show Rooms instead (`PAGE_VIEWS`);
+  which show the home page instead (`PAGE_VIEWS`);
   `loadSystemInfo` and `loadAppLink` read nothing for it;
 - the log is read through `/api/v1/log`, as under All Cubes,
   with no Cubes choice and no Cube to follow (`logAll` of `log/state.ts`);
@@ -1763,7 +1804,7 @@ closed, as a guest has no read of the Cubes to take it back by.
 What it loses is what came over the stream of all Cubes alone:
 the log's live lines (the log's poll reads it every few seconds,
 and on opening), a pairing, a restore's progress, and the header's Cube events.
-Rooms follow the apartment's stream and the poll as before.
+The rooms follow the apartment's stream and the poll as before.
 
 The tile's actions stay plain (`rooms.js`, `tiles.js`) and set `roomUI`,
 which the tile follows:
@@ -2236,7 +2277,7 @@ A sign-out, and another user's sign-in after a 401 (`forgetSession` of `login.js
 clears who is in for the plain code and for the parts in one turn (`state.me`,
 then `MassimoParts.signedOut`, which raises the session's number first),
 then forgets the settings that followed the user,
-the lines saying a write was not sent, the House's panel,
+the lines saying a write was not sent, a Cube's panel,
 the stream and the Cubes' data, shows the tiles,
 and only then awaits the signed-out language's table (UiParts D211):
 nothing of the user who left is drawn, shown, read or answered while it loads.
@@ -2250,7 +2291,7 @@ as Blocks 10 to 13 built it and as the regions moved before them do since (UiPar
 the Cubes' pairing and rooms, a Cube's devices and the Cubes' actions,
 a room's configuration, a device's detail and the virtual thermostat's settings,
 the devices without a room,
-the House panel's writes (which stop at the next room), the repairs,
+a Cube's panel's writes (which stop at the next room), the repairs,
 the form that puts a device into a room and the header's search for Cubes.
 The plain loads hold the rule too: the Cubes (`loadCubes`, `loadTimeZone`),
 the rooms (`loadRooms`, `refresh`), a device's detail (`deviceDetail`),

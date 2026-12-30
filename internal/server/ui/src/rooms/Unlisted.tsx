@@ -18,6 +18,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Device } from "../api";
 import { actionRunner } from "../shared/action";
+import { hid } from "../shared/cls";
 import { can } from "../shared/me";
 import { MenuItem } from "../shared/menu";
 import { newPut, PutForm } from "../shared/put";
@@ -34,7 +35,27 @@ import { removeFromCube } from "./send";
  * says, never runs: the removal's answer and the put form's after a
  * sign-out are dropped where they come (below, and shared/put.tsx).
  */
-const said = actionRunner({ where: () => ($("unlisted")?.classList.contains("hidden") ? $("message") : $("unlisted-msg")) });
+const runners = new Map<string, ReturnType<typeof actionRunner>>();
+
+function said(cube: string) {
+  let runner = runners.get(cube);
+  if (!runner) {
+    const section = () => document.querySelector<HTMLElement>('.cube-card[data-cube="' + cube + '"] .unlisted');
+    runner = actionRunner({
+      where: () => {
+        const el = section();
+        return !el || el.classList.contains("hidden") || el.closest(".cube-card.hidden") ? $("message") : el.querySelector<HTMLElement>(".unlisted-msg");
+      },
+    });
+    runners.set(cube, runner);
+  }
+  return runner;
+}
+
+/** forgetRunner forgets the Cube's runner, as the Cube is no longer the user's. */
+export function forgetRunner(cube: string): void {
+  runners.delete(cube);
+}
 
 /**
  * sayOf says how an action on a device of the Cube cube went: by said, or,
@@ -44,7 +65,7 @@ const said = actionRunner({ where: () => ($("unlisted")?.classList.contains("hid
 function sayOf(cube: string): (text: string, ok: boolean) => void {
   const name = cubeName(cube);
   return (text, ok) => {
-    if (cubeShown(cube)) said.say(text, ok);
+    if (cubeShown(cube)) said(cube).say(text, ok);
     else sayElsewhere(t("result.elsewhereCube", { cube: name, text }), ok);
   };
 }
@@ -57,9 +78,8 @@ function sayOf(cube: string): (text: string, ok: boolean) => void {
  * is a refusal where the device went into its room all the same (a copy
  * that stopped).
  */
-function Put({ d, done, cancel }: { d: Device; done: () => void; cancel: () => void }) {
+function Put({ cube, d, done, cancel }: { cube: string; d: Device; done: () => void; cancel: () => void }) {
   const [put] = useState(newPut);
-  const cube = state.drawn || ""; // the Cube this form is of
   const say = sayOf(cube);
   return (
     <PutForm id={"pair-" + cube + "-" + d.rf_address} serial={cube} dev={d} rooms={roomsOfCube(cube)} put={put} reload={() => loadRooms(cube)}
@@ -82,7 +102,7 @@ function Put({ d, done, cancel }: { d: Device; done: () => void; cancel: () => v
  * items off while it removes. Cancel puts the focus back on ⋯, which opened
  * the form or the question.
  */
-function UnlistedRow({ d }: { d: Device }) {
+function UnlistedRow({ cube, d }: { cube: string; d: Device }) {
   const [form, setForm] = useState(false);
   const ask = useAsk<HTMLElement>();
   const back = useRef(false);
@@ -93,7 +113,6 @@ function UnlistedRow({ d }: { d: Device }) {
     ask.ref.current?.focus();
   }, [form, ask.ref]);
   const label = deviceName(d);
-  const cube = state.drawn || ""; // the Cube this row is of
   const say = sayOf(cube);
   const items = !form && can("structure") && (
     <>
@@ -103,7 +122,7 @@ function UnlistedRow({ d }: { d: Device }) {
     </>
   );
   return (
-    <DeviceRow d={d} items={items} menuRef={ask.ref} busy={ask.sending.busy}>
+    <DeviceRow cube={cube} d={d} items={items} menuRef={ask.ref} busy={ask.sending.busy}>
       {!form && ask.asking && (
         <Question ask={ask} kind="warning" text={t("device.removeConfirm", { device: label })} yes={t("device.remove")} onYes={async () => {
           const n = session();
@@ -112,7 +131,7 @@ function UnlistedRow({ d }: { d: Device }) {
           if (res && stillSession(n)) say(res.text, res.ok); // an answer after a sign-out says nothing
         }} />
       )}
-      {form && <Put d={d} done={() => setForm(false)} cancel={() => {
+      {form && <Put cube={cube} d={d} done={() => setForm(false)} cancel={() => {
         back.current = true;
         setForm(false);
       }} />}
@@ -120,8 +139,20 @@ function UnlistedRow({ d }: { d: Device }) {
   );
 }
 
-/** Unlisted is the list of the devices without a room, in #unlisted-devices; its section is shown and hidden by rooms.js. */
-export function Unlisted() {
+/**
+ * Unlisted is a card's devices without a room, shown only where there are
+ * some; its message line stays in the page with it.
+ */
+export function Unlisted({ cube }: { cube: string }) {
   useLook(); // one of them reported: the Cube's list, a signal (shared/data.ts)
-  return <>{unlistedOfCube(state.drawn).map((d) => <UnlistedRow key={(state.drawn || "") + ":" + d.rf_address} d={d} />)}</>;
+  const list = unlistedOfCube(cube);
+  return (
+    <section class={"tile unlisted" + hid(!list.length)}>
+      <header class="tile-head">
+        <h4>{t("unlisted.title")}</h4>
+      </header>
+      <div class="devices unlisted-devices">{list.map((d) => <UnlistedRow key={cube + ":" + d.rf_address} cube={cube} d={d} />)}</div>
+      <p class="small unlisted-msg hidden" role="status" />
+    </section>
+  );
 }

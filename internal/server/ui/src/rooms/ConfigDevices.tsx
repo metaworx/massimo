@@ -56,7 +56,7 @@ import {
   type DeviceChanges,
 } from "./configuration";
 import { unsetReason } from "./facts";
-import { roomDom, roomScope, lockCube } from "./route";
+import { roomIdPart, roomScope, lockCube } from "./route";
 import { cfgFormKey } from "./store";
 import { useLook } from "../shared/look";
 import { confirmFieldsText, confirmItem } from "../model/room";
@@ -74,7 +74,7 @@ export function NumberRows({ room, rows, drafts }: { room: PageRoom; rows: Numbe
         const d = drafts[r.f];
         if (!d) return null;
         return (
-          <NumberField key={r.f} label={t(r.label)} id={"cfg-" + roomDom(room) + "-" + r.f} name={r.f} help={r.help} min={r.min} max={r.max} step={r.step}
+          <NumberField key={r.f} label={t(r.label)} id={"cfg-" + roomIdPart(room) + "-" + r.f} name={r.f} help={r.help} min={r.min} max={r.max} step={r.step}
             unit={r.unit ? (r.unit.startsWith("unit.") ? t(r.unit) : r.unit) : "°C"} draft={d} />
         );
       })}
@@ -106,7 +106,7 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   const s = sending(cs, "valves");
   const day = drafts.decalc_day;
   const hour = drafts.decalc_hour;
-  const id = (f: string) => "cfg-" + roomDom(room) + "-" + f;
+  const id = (f: string) => "cfg-" + roomIdPart(room) + "-" + f;
   const lock = useLock(lockCube(room));
   const unset = !!unsetReason(room); // kept for its changes alone, once the thermostats have left
   const submit = (ev: Event) => {
@@ -194,7 +194,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const s = sending(cs, key);
   const target = roomOfCube(room.cubeSerial, Number(inRoom.value));
   const unconfirmed = confirmItem(d);
-  const id = (f: string) => "cfg-" + room.id + "-" + d.rf_address + "-" + f;
+  const id = (f: string) => "cfg-" + roomIdPart(room) + "-" + d.rf_address + "-" + f;
   // another write of the configuration under way: nothing is sent, and that is no failed save
   // the device's changes first, then the changed translations of its name
   const send = () => (cs.sending ? Promise.resolve(false) : saving(form, () => configWrite(cs, key, async () => (!sends || (await sendDevice(room, cs, d, changes))) && (await sendLabels(cs, labels, sends)))));

@@ -45,7 +45,7 @@ import { busyProps } from "../shared/question";
 import { Tabs } from "../shared/tabs";
 import { ConfigDevices, NumberRows, type NumberRow } from "./ConfigDevices";
 import { unsetReason } from "./facts";
-import { roomRoute, lockCube } from "./route";
+import { roomRoute, lockCube, roomIdPart } from "./route";
 import {
   cancelOf,
   changedFields,
@@ -102,7 +102,7 @@ function RoomTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   };
   return (
     <form {...form.props} class="cfg-form" onSubmit={submit}>
-      <NameField labels={labels} label={t("cfg.roomName")} id={"cfg-" + room.id + "-name"} name="name" help="roomName" maxLength={NAME_BYTES} required hint={t("cfg.nameHint", { n: NAME_BYTES })} draft={name} />
+      <NameField labels={labels} label={t("cfg.roomName")} id={"cfg-" + roomIdPart(room) + "-name"} name="name" help="roomName" maxLength={NAME_BYTES} required hint={t("cfg.nameHint", { n: NAME_BYTES })} draft={name} />
       <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || labels.invalid} locked={held} />
       {lock.hint}
     </form>

@@ -33,7 +33,7 @@ import { Float } from "../shared/float";
 import { Icon } from "../shared/icon";
 import { MenuItem } from "../shared/menu";
 import { session, stillSession } from "../shared/session";
-import { roomRoute } from "./route";
+import { roomIdPart, roomRoute } from "./route";
 import { fmtSetpoint } from "../shared/setpoint";
 
 export type PresetName = "eco" | "comfort";
@@ -199,7 +199,7 @@ export function Preset({ room, which, temp, seen, reread, holiday, off, open, to
   tile: () => HTMLElement | null;
 }) {
   const button = useRef<HTMLButtonElement>(null);
-  const id = "preset-" + room.id + "-" + which;
+  const id = "preset-" + roomIdPart(room) + "-" + which;
   const name = t("room." + which);
   const latest = useRef({ off, holiday });
   latest.current = { off, holiday };

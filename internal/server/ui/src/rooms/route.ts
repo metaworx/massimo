@@ -21,6 +21,7 @@
  * MassimoParts.rooms.route.
  */
 
+import type { ApartmentViewRoom } from "../api";
 import { cubelessOf } from "../shared/me";
 import type { Device } from "../api";
 
@@ -50,6 +51,25 @@ export function roomScope(room: PageRoom): string {
 /** roomView is what a room is of, as openRoom names it: "apt:<uid>" for a room of an apartment's view, else its Cube's serial. */
 export function roomView(room: PageRoom): string {
   return room.cube ? "apt:" + (room.apt ?? "") : room.cubeSerial;
+}
+
+/**
+ * roomConnected says whether the room's Cube is connected, undefined where
+ * the page cannot know. An apartment's room says it itself (connected; a
+ * server that answers without it says nothing), a Cube's view's room by the
+ * list of Cubes.
+ */
+export function roomConnected(room: PageRoom): boolean | undefined {
+  if (inApartment(room)) return (room as PageRoom & Partial<ApartmentViewRoom>).connected;
+  return !!state.cubes.find((c) => c.serial === room.cubeSerial)?.connected;
+}
+
+/**
+ * roomIdPart names a room in the ids of its forms: its uid in an apartment's view, else its Cube and its number, so that
+ * no two rooms of one card have one id.
+ */
+export function roomIdPart(room: PageRoom): string {
+  return room.cube ? (room.room_uid ?? "") : room.cubeSerial + "-" + room.id;
 }
 
 /** aptPath is the API path of the apartment a room or device was read through, rest after it. */

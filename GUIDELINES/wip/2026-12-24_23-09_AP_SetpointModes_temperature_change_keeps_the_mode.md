@@ -1,4 +1,4 @@
-# AP SetpointModes v1.5: A temperature keeps the mode
+# AP SetpointModes v1.6: A temperature keeps the mode
 
 ## TL;DR
 
@@ -16,11 +16,14 @@ and two thermostats that differ can be made to match again.
 - House ECO, COMFORT: "Until auto"
 - House: rooms on holiday are named before a send ends their holiday
 - next switch point: a temperature change → midnight too, always
+- log, auto: back to the programme's temperature at midnight
+  → `program`, not `device`
 
 Blocks 1 to 4 go into maint/0.18,
 block 5 into maint/0.20 since its cut,
 block 6 into main (0.21) since 0.20's freeze (D20-A),
-blocks 7 and 8, fixes, into maint/0.20 and upward.
+blocks 7 and 8, fixes, into maint/0.20 and upward,
+block 9 into main alone, which only has `set_by`.
 One pull request each, none merged by the run.
 Real devices: tries of 2026-12-28 and 29 (D21, D26, D27).
 
@@ -34,6 +37,7 @@ Real devices: tries of 2026-12-28 and 29 (D21, D26, D27).
 6. House ECO and COMFORT until the next switch point
 7. A mode sent and not yet shown is the mode before a boost
 8. Midnight counts as a switch point
+9. A change at midnight reads as the week programme's
 
 ## Discussion
 
@@ -110,6 +114,31 @@ Taken during the run and after it:
 | D25-B | A countdown of a boost, in the room's head too: roadmap item 34, not this plan. |
 | D26 | Answered by the owner's own try on real devices: setting a temperature ends a boost straight away. |
 | D27-A | Taken on 2026-12-29: "count midnight as a switch, into maint/0.20; nothing else changes" (Block 8). |
+| D28-A | Taken on 2026-12-30: in auto, a setpoint change to the programme's own temperature at midnight reads `program` (Block 9). |
+
+D28-A: within 5 minutes of midnight,
+by the Cube's clock and the device's offset, as the other switch points,
+a midnight once from midnight on, by the device's clock:
+one still ahead is not marked used,
+so before 00:00 a hand's turns to that temperature each read `program`,
+as before any switch point.
+The same change at another time of day, a change to another temperature,
+manual mode, a change the window rule takes
+and the end of a boost or a holiday read as before.
+It widens the `program` rule of AP SetpointHistory,
+which counts a switch point only where the programme's temperature changes.
+
+Two side effects of it, kept:
+
+- In a room whose devices hold different week programmes,
+  a change that read `linked` can read `program`, with no partner,
+  around midnight, where the device's own programme holds the new temperature:
+  where the other device's programme switches at 00:00,
+  and where it switched at 23:55 and this one follows at 23:57.
+- A window case the window rule does not take reads `program`, not `device`:
+  the return of an RT to the programme's temperature
+  from an open window it found by itself,
+  and a hand's turn to that temperature while a contact is open.
 
 D23-A's other limit that still holds stays dropped:
 a thermostat that never takes a repair leaves both directions open
@@ -183,6 +212,19 @@ and `programOfRoom` the room's programme.
 Block 5 built `roomorder.NextSwitch`, which counts midnight
 only where the temperature changes there,
 so "Until {time}" named 06:00 for an end that came at 00:00.
+
+**Source of a change.** `set_by` is `program`
+where `switchNear` (`internal/server/setby.go`) finds a switch point,
+and `devclock.Switches` lists one only where the temperature changes,
+so a temporary temperature that ends at midnight,
+between two equal temperatures, read `device`.
+`switched`, which calls it, has three callers:
+the `program` rule itself, and in the linked rule
+the device's own switch (a turn back by hand is no follow)
+and `programBrings` (a partner whose row is still to come).
+All three are to count the midnight, as they do every switch point.
+`devclock.Switches` also serves the estimate of the devices' clocks
+(`Match`, `HasSwitch`), which is to stay as it is.
 
 **Release lines.** A staged fragment must sit on the branch's line
 (`GUIDELINES/shared/COMMIT.md` §5.6).
@@ -656,17 +698,59 @@ At the upward merge, `main` also has Block 6's House tile,
 whose documents and comments say that a programme that never changes
 has no switch point: they are corrected there.
 
+### Block 9: A change at midnight reads as the week programme's
+
+Branch `claude/setpointmodes-midnight-setby`, base `main` (D28-A).
+
+1. `switchNear` takes a midnight as a switch point too
+   where the programme holds the new temperature at it,
+   whether the temperature changes there or not,
+   within `switchWithin` by the Cube's clock and the device's offset,
+   a midnight once from midnight on, by the device's clock.
+2. Only where the device is in auto:
+   not during a boost that began in auto,
+   since the end of a temporary temperature at midnight was seen in auto alone.
+3. The linked rule counts it too, both its calls:
+   a partner that follows a change at midnight reads `linked`,
+   and a hand's turn back to what midnight brought does not.
+   A setpoint that another device's programme takes back
+   within 5 minutes of it reads `linked`, as after any switch point.
+4. `devclock.Switches` and `roomorder.NextSwitch` stay as they are.
+5. The comment on `roomProgram.next` (`etag.go`)
+   says what `NextSwitch` gives since Block 8.
+
+Docs: `docs/api-v1.md` (the `program` row of `set_by`).
+Fragment: none. `set_by` is in no release,
+and the fragments of AP SetpointHistory on it stay true.
+
+Tests: `internal/server/setby_unasked_test.go`
+(`TestSetByMidnight`, `TestSetByMidnightsTime`,
+`TestSetByMidnightWithAWindowOpen`, `TestSetByAPartnerAtMidnight`,
+the midnight cases of `TestSetBySwitchNear`).
+
+**Verification:** on the fake Cube at 00:01,
+a device in auto that goes from 6 °C back to the 17 °C its programme holds
+on both sides of midnight reads `program`.
+
 ## Proposed commit message
 
-    chore(aps): +SetpointModes v1.5
+    fix(server): A setpoint change back at midnight reads as the week programme's
 
-    Block 8 is added: midnight counts as the next switch point, a fix for maint/0.20 (D27-A).
+    A temporary temperature ends at midnight also where the week programme holds one temperature on both sides of it, and the log said of the change back that it was made at the device (`set_by` `device`). In auto it now reads `program` (AP SetpointModes v1.6, Block 9, D28-A).
 
     Key changes:
-    - The plan records D27-A and what the tries of 2026-12-29 showed.
-    - Block 8 joins the TL;DR, the Blocks and the Implementation Plan.
+    - A midnight within 5 minutes, by the Cube's clock and the device's offset, counts as a switch point to the temperature the week programme holds there, in auto, a midnight once from midnight on, by the device's clock.
+    - The linked rule counts it too: a partner that follows a change at midnight reads `linked`, and a hand's turn back to what midnight brought does not.
+    - `devclock.Switches` and `roomorder.NextSwitch` are unchanged, and so is the estimate of the devices' clocks.
+    - docs/api-v1.md says it in the `program` row and under the `set_by` table, and the comment on a room programme's `next` says what `NextSwitch` gives.
+    - AP SetpointModes v1.6 records D28-A and adds Block 9, which widens the `program` rule of AP SetpointHistory.
+    - No CHANGELOG fragment: `set_by` is in no release yet, and the fragments on it stay true.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-24_23-09_AP_SetpointModes_temperature_change_keeps_the_mode.md::v1.5::2026-12-29::TL;DR, Discussion, Analysis, Implementation Plan, Block 8, Change History::D27-A taken, midnight counts as a switch point
+    Midnight does not count during a boost that began in auto, since the end of a temporary temperature there was seen in auto alone. Since the change at midnight is now the programme's, a setpoint that another device's programme takes back within 5 minutes of it reads `linked`, as after any switch point. A midnight still ahead is not used up, so before 00:00 a hand's turns to that temperature each read `program`, as before any switch point.
+
+    Two side effects are kept. In a room whose devices hold different week programmes, a change that read `linked` can read `program` with no partner around midnight, where the device's own programme holds the new temperature: where the other device's programme switches at 00:00, and where it switched at 23:55 and this one follows at 23:57. And a window case the window rule does not take reads `program` instead of `device`: the return of an RT from an open window it found by itself, and a hand's turn to the programme's temperature while a contact is open.
+
+    File-revision-v1: GUIDELINES/wip/2026-12-24_23-09_AP_SetpointModes_temperature_change_keeps_the_mode.md::v1.6::2026-12-30::TL;DR, Discussion, Analysis, Implementation Plan, Block 9, Change History::D28-A taken, a change at midnight reads program
     Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
@@ -684,3 +768,5 @@ has no switch point: they are corrected there.
   folds in NOTE SetpointModes v1.3: run as built.
 - **v1.5** (2026-12-29): D27-A;
   Block 8, midnight counts as a switch point.
+- **v1.6** (2026-12-30): D28-A;
+  Block 9, a change at midnight reads as the week programme's.
