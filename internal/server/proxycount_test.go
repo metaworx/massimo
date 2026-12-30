@@ -653,7 +653,7 @@ func TestProxyZeroAddressInTheLog(t *testing.T) {
 	before := row()
 	lines := []cube.Message{direct}
 	for i := range devices {
-		lines = append(lines, cube.CmdLinkPartner(cube.Target{RFAddress: cube.RFAddress(0x0b0000 + i)}, i%2 == 0, cube.ZeroAddress, cube.DeviceWallThermostat))
+		lines = append(lines, cube.CmdLinkPartner(cube.Target{RFAddress: cube.RFAddress(0x0a01c0 + i)}, i%2 == 0, cube.ZeroAddress, cube.DeviceWallThermostat))
 	}
 	for _, m := range lines {
 		if _, err := conn.Write([]byte(m.Wire())); err != nil {

@@ -33,7 +33,7 @@ func TestProxyRefusesTheZeroAddress(t *testing.T) {
 	}
 	go p.ServeTCP(ctx, ln)
 	conn, r := greetedClient(t, p, ln)
-	const device, unknown = cube.RFAddress(0x0a010a), cube.RFAddress(0x0b0001)
+	const device, unknown = cube.RFAddress(0x0a010a), cube.RFAddress(0x0a01f0)
 	set := func(to cube.Target) cube.Message {
 		m, err := cube.CmdSetTemperature(to, 21, cube.ModeManual, cube.Until{})
 		if err != nil {
