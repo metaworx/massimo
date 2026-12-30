@@ -1,11 +1,113 @@
-# The Rooms page of the web UI
+# The home page of the web UI
 
-The rooms' tiles, what they show and set, and repairs.
+The Cubes' cards, their rooms' tiles, what they show and set, and repairs.
+
+
+## The home page
+
+⌂ shows a card for each of your Cubes.
+With one Cube the card is open; with several they are closed,
+and the browser remembers which you opened.
+A closed card has a line per room: a flame, filled while the room is heating,
+the temperature measured, the temperature set, and the room's name.
+Open a card with its name to see its rooms in full
+and to change them.
+
+With several Cubes on a small box, the page may load one Cube at a time:
+one card is open, opening another closes it,
+and a closed card shows no room lines and no mode.
+What you have typed stays for when you open the card again.
+The switch is under **☰** → **Maintenance**, **Cubes loaded at once**:
+**Automatic** picks one at a time on a Raspberry Pi 1 or the first Pi Zero.
+
+At the top of each card is the mode the house is in: **AUTO**, **MANU**,
+**HOLIDAY**, or **Mixed** where the rooms differ
+(on a wide screen, a button for each).
+This is where you set the whole house or some rooms:
+press the mode and choose, or press its button, ECO and COMFORT among them.
+Nothing changes until you press **Send**.
+A click beside the panel closes it while you have changed nothing in it;
+after that, **Send** what you chose, or give it up with **Cancel** or Escape.
+The signs beside a card's name tell of an open window, a weak battery
+or a device that is not reached by radio.
+
+A card drawn in grey belongs to a Cube the server cannot reach at the moment.
+Its mode and temperatures are the last ones known.
+Its **⋯** offers **Search again**, if you may use it.
 
 ## Rooms
 
-When the Cube chosen is not connected, a notice above the rooms says so,
-naming it by its name and giving its serial: first why,
+The page at ⌂ (**Home**), titled **Cubes**, shows a card per Cube.
+A single card starts open, several start closed;
+the browser keeps what was left (`massimo.cards`),
+and a Cube added later starts closed without closing the others.
+Without a Cube, a notice says that none is configured,
+with a button to System settings → Cubes for a role with `cubes`.
+
+**A card's head** has the button that opens and closes it,
+with the cube and the Cube's name, then the Cube's signs,
+the **mode in effect**, and **⋯**, on the shared head row (below).
+The signs are the Cube's own and those of the problems of its devices,
+as the pile draws them, and an open window from the moment it opens.
+Where the head is narrow, the signs and the mode take a second line,
+the signs under the name.
+A long name takes a second line and is not cut.
+
+The mode in effect is that of the Cube's rooms with an RT or WT,
+a boost counted as MANU.
+Below 900 px it is a badge, **AUTO**, **MANU** or **HOLIDAY** where all rooms agree,
+else **Mixed**, dashed, whose menu offers ECO, AUTO, COMFORT, MANU and Holiday
+and marks the mode in effect.
+From 900 px it is those five as buttons:
+AUTO, MANU and Holiday are filled where in effect and dashed where rooms differ;
+ECO and COMFORT never fill.
+Where no RT or WT has reported a mode, the badge says **Mode** and no button is marked.
+The badge or a button is the only way to the commands for the whole Cube:
+a choice opens the Cube's panel (below) as a floating box under the mode in the head;
+nothing is sent before **Send**.
+While the Cube is not connected, they show the last mode read, greyed,
+and say "Not connected" where pressed.
+For a user who may not set temperatures the mode is a plain sign.
+
+**⋯** says when the Cube was last read, to everyone,
+and holds **Cube settings** (of this Cube, for `cubes` or `pair`)
+and, while the Cube is not connected, **Search again** (for `discover`),
+which searches the LAN and connects at once.
+Where Search again goes while it has the focus, ⋯ takes it.
+
+**Closed**, a card has a line per room:
+the flame, the measured and the set temperature, and the name.
+The flame is filled where an RT whose values are current reports an open valve,
+an outline where none does,
+and a dash where that is not known:
+the Cube not connected, every RT stale, or no RT.
+
+**Open**, a card has, in this order:
+for a Cube that is not connected, the notice below;
+the note of radio commands not yet acknowledged;
+in expert mode the duty cycle, free slots, commands pending and queued;
+the summary of the Cube (below) with the flame and "Heating in 2 of 6 rooms",
+every room with an RT counted;
+a tile per room, each with its flame, edge to edge on a phone;
+and the devices without a room.
+An open card's tiles stay drawn while it is closed,
+so that what is typed, ticked or open is kept.
+
+While a card's rooms are missing for more than 2 s, or their last read failed,
+a line on the card, open or closed, says so, muted while they are only missing,
+in the error colour with the error of a failed read.
+The page opens the event stream before it reads the rooms,
+so that what changes after a read is told;
+where the stream has not opened within 1 s, it reads them without it,
+and again once the stream opens;
+after such a wait in vain it does not wait again until a stream has opened.
+Where a card goes with the focus in it (its Cube no longer served),
+the focus goes to the next card's name, else to the page's title.
+
+The card of a Cube that is not connected is greyed, its values the last the server had,
+and its closed card says so with the time of the last read.
+Open, it has a notice inside, naming the Cube by its name
+and giving its serial: first why,
 where the server knows (its connection held open,
 or the Cube refusing the server, as in System settings → Cubes),
 the address the server tries,
@@ -15,24 +117,52 @@ for a Cube whose address lies outside this machine's networks (`other_network`
 of `docs/api-v1.md`), that the server reaches it only through a router,
 that a Cube without a DHCP lease uses 192.168.0.222,
 and the `massimo cube network` line with its serial that gives it a fixed address,
-which copies; the rooms the server still has stay under it.
-Without a Cube, it says that none is configured.
+which copies.
 For a role with `cubes` its button opens System settings → Cubes.
 
-**A write goes to the Cube of the tile it was made on**,
+Choosing a Cube in the header opens its card, scrolls to it,
+and makes it the Cube the log, the header's figures and ☰'s pages are about;
+it empties nothing on any card.
+
+**One Cube at a time.**
+The setting `page.cubes_loaded` says how many Cubes a page loads at once
+(System settings → Maintenance; `GET /healthz` `cubes_loaded`,
+read at the page's start and at each poll; missing, as `all`).
+The page's start waits 2 s for that answer at most,
+loads as `all` without it, and moves over as it comes.
+Under `one` the page shows every card all the same, one open at a time:
+opening one closes the other,
+a single card starts open and stays so as a Cube is added,
+and only the open card's rooms are read and only its Cube is followed;
+the log, Cube settings and Week programmes read the chosen Cube's rooms as well.
+A closed card shows the name, the signs, **⋯** and, for a Cube not connected,
+that it is and when it was last read, as `GET /api/v1/cubes` says, at each poll;
+no room lines, no flame and no mode.
+Nothing typed, ticked or chosen is dropped by closing a card:
+it shows again as it was once the card is opened and the Cube read anew,
+never with what was read before.
+A write under way on a card that is closed ends on its own Cube,
+and the message line says how it went.
+The browser keeps whether the one card is open (`massimo.card.one`),
+the choices for several cards (`massimo.cards`) stay as they are.
+With every card closed the stream of the Cube seen last stays,
+for the server's events and the notifications.
+A change of the setting is taken while the page is open, with no reload:
+to `one`, the chosen Cube's card stays open, else the first open one's.
+On a page other than Cubes the chosen Cube stays the chosen one,
+since what is shown is its own, and another Cube's open card closes.
+
+**A write goes to the Cube of the card it was made on**,
 whichever Cube the header has chosen by then:
 a value stepped, a form opened before the choice,
-the House tile's Send to its last room,
+a panel's Send to its last room,
 and a Copy to the Cube it was chosen on.
-A room number is one Cube's,
-so what a tile keeps and the House panel's unticked rooms are kept by Cube and room.
-Choosing another Cube closes what is open on the tiles as that Cube's rooms are drawn,
-and keeps a value waiting to be sent, a write under way
-and a wait for the thermostats for the Cube they are of.
+A room number and a radio address repeat across Cubes,
+so what a tile keeps and a panel's unticked rooms are kept by Cube and room.
 Where a tile's setpoint, mode or lock, **Wake up**, **Delete room**, **New batteries**,
 a device's **Lock**, **Remove** or **Put into a room** without a room,
-**Make them match** or the House tile's Send
-is answered for a Cube that is not the one shown,
+or **Make them match**
+is answered for a Cube whose card is closed,
 the page's message line says how it went,
 with the Cube's name and, where there is one, the room's
 (for **New batteries** the device's),
@@ -40,14 +170,11 @@ as they were at the tap.
 The latest five failures stay, a line each,
 until another message takes the line, its × or a sign-out;
 a success goes after its time and takes no failure away.
-Of the House tile's Send it names the rooms that failed,
-or, where none did, every room.
-The House tile's Send says it there too
-where its panel is closed as the last room is answered, by **Cancel** as well.
+A panel's Send says it there
+where its panel is closed as the last room is answered, by **Cancel** as well,
+naming the rooms that failed, or, where none did, every room.
 A failed read of the rooms is said below them and taken back once a read works.
 A form's **Save** is not said there: the header's problem list names it.
-As the rooms of another Cube are drawn, the House tile's panel closes
-and forgets its temperature and end.
 
 Every room has a tile:
 
@@ -191,12 +318,12 @@ Every room has a tile:
   else its first radiator thermostat. 4.5 °C reads **OFF**,
   as the devices' displays show it (there is no ON for 30.5 °C),
   here and wherever a setpoint is written: the device list,
-  More's Eco and Comfort, the tile's and the House tile's result,
+  More's Eco and Comfort, the tile's and a panel's result,
   what a device not confirming a write shows,
   the week programme's bar and the members' line below;
   the log adds the temperature, "OFF (4.5 °C)".
   The fields that take a temperature keep 4.5: the holiday form,
-  the House tile's, the programme's switch points, the configuration.
+  a panel's, the programme's switch points, the configuration.
   Right after the value, a small superscript in the accent colour of SET's icon,
   a mark says where it is one of the room's presets, as a display does:
   a crescent moon at its eco temperature,
@@ -300,7 +427,7 @@ Every room has a tile:
   It stays away while they may differ for a while for a reason of their own,
   as a room command reaches the devices one by one:
   while a write of the tile to the room's setpoint runs;
-  from the answer of the tile's or the House tile's write the Cube took until
+  from the answer of the tile's or a panel's write the Cube took until
   every thermostat shows it, five minutes at most,
   the server's confirmation's time (a write without a temperature, such as AUTO,
   or one that replaces a waiting write of another mode,
@@ -619,7 +746,7 @@ Every room has a tile:
     and the week programme as the last **Send** of the Week programme tab left it.
     What the room's stored settings lack is left out,
     as is what a room without a radiator thermostat does not take.
-    It is a command, as the House tile's panel is, and no settings form:
+    It is a command, as a Cube's panel is, and no settings form:
     what is chosen stays while the configuration is open and when it closes,
     marks nothing unsaved, and a run started clears the rooms chosen,
     what is copied staying as it was set.
@@ -664,11 +791,29 @@ Every room has a tile:
   with the factory values from the eQ-3 manuals;
   an explanation shown stays shown when its tab is drawn again.
 
-The **House** tile, named after the chosen Cube with the cube before its name
-("All rooms of …" its tooltip), sets several rooms at once in one form,
-opened by a button of its modes' row:
-ECO, AUTO, COMFORT, MANU, or **Holiday**, its case before it,
-outlined in the accent colour.
+**A Cube's panel** sets several of its rooms at once in one form,
+a floating box opened by a choice of the card's head:
+ECO, AUTO, COMFORT, MANU, or **Holiday**.
+While nothing in it was changed since it opened,
+it closes as every floating box does, on Escape, a click outside and a change of page.
+Once something was changed, only **Cancel** and Escape close it
+(and the app's Back, which is Escape, and a sign-out);
+after a **Send** that reached every room it closes as before,
+unless something was changed while it was sent.
+Escape closes it on the Cubes page alone:
+left for another page, it is there as it was on the way back.
+A click outside and a change of page never close it while it sends,
+and a choice in the card's head on a changed panel takes that choice alone,
+what was typed staying.
+The menus of the cards' heads open above it.
+Whatever closes it forgets what was chosen in it,
+the temperature, the duration, the end and the rooms ticked alike,
+one closed while it sends as soon as the send has ended.
+Opened again before that, it starts anew all the same,
+and the send under way goes on with what it was started with.
+The focus goes back to the control that opened it,
+to the one in its place where the window has crossed 900 px meanwhile,
+else to the card's name.
 The form's choice of the five sets what it offers and its defaults:
 
 | Choice | Temperature | Duration |
@@ -735,29 +880,21 @@ A screen reader is told of the line.
 A choice with an end, **Until** a date or **Holiday**,
 sends a holiday, which takes the place of the room's, and names none.
 
-With a choice that sends `auto` or `manual`,
-**Send** reads the rooms once more,
+With every choice **Send** reads the rooms once more,
 and the week programmes it goes by,
-those of the Cube whose rooms are drawn,
+those of its own Cube,
 and judges them by that Cube's clock.
-Where other rooms would then be on holiday,
+Where other rooms would then be on holiday, of those the line names,
 where the rooms ticked would be others,
 or where the choice until the next switch point, chosen, would read otherwise,
 as after a holiday or a programme changed elsewhere
 or in a tab that slept,
 the panel follows, nothing is sent and the result line says so.
 Where the rooms cannot be read, nothing is sent either.
-Another Cube chosen in the header while those reads are out,
-or before **Send**, its rooms not yet there, drops nothing:
-the rooms of the Cube the form was of are written to,
-as **Send** was pressed.
-Where the form has closed with the other Cube's rooms,
-that Cube is read once more, and where nothing is sent to it,
-the message line says so with the Cube's name.
-The message line says it too while the form still shows that Cube's rooms
-and another is chosen.
+Another Cube chosen in the header meanwhile drops nothing:
+the rooms of the card's Cube are written to, as **Send** was pressed.
 A press is dropped where the form is closed,
-or the mode, the duration, the rooms ticked
+or the mode, the duration, the end, the rooms ticked
 or the temperature, where the mode takes it, are changed,
 while those reads are out, and by a sign-out;
 and for half a second after that line's rooms,
@@ -781,7 +918,8 @@ and keeps those the user typed or stepped;
 the date and time are shown only with **Until**,
 never while **Permanently** is chosen,
 and a field hidden is no part of what is sent.
-An end that has passed is refused at **Send**, the field marked and saying why;
+An end that has passed is refused at **Send**, the field marked and saying why,
+and so is one that passes while the rooms are read;
 one the user typed that has passed by the next open is forgotten there,
 the choice's default instead.
 Holiday sends each room ticked its holiday,
@@ -789,10 +927,9 @@ one room command after another,
 each room's outcome in the result line, as the other choices do.
 Its **Send** is off while no room is ticked,
 the rooms a choice of checkboxes with **All rooms** first.
-What its form holds stays when the rooms load again and when it closes:
-the rooms ticked, the mode, the end typed.
+What its form holds stays while the rooms load again.
 
-Under the modes' row, two rows give the house's lowest and highest:
+In an open card's summary, two rows give the house's lowest and highest:
 the thermometer with **IS**, the lowest and the highest measured temperature,
 and the gauge with **SET**, the lowest and the highest setpoint,
 OFF where it is,
@@ -825,7 +962,7 @@ the one clicked turning, so that a second click sends nothing;
 a value of the chevrons stays shown, with **Save** turning, until the answer.
 The tile shows the result when it is done: "ok", or what failed.
 While radio commands wait for the devices' acknowledgement,
-the header says how many are pending.
+the Cube's card says how many are pending.
 
 A tile is drawn once and follows the data in place:
 a menu open, the focus, a click under way, a text selected, the result line,

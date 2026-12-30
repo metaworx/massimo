@@ -64,7 +64,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
-from helpers import choose_dots, open_personal_page, page_defaults, show_view, wait_rooms
+from helpers import press_house, choose_dots, open_personal_page, page_defaults, show_view, wait_rooms
 from helpers import wait_until as holds
 
 OUT = Path(__file__).resolve().parents[2] / "docs" / "screenshots"
@@ -166,7 +166,7 @@ PAGES = {
     "config-devices": ".room",
     "config-week": ".room",
     "config-copy": ".room",
-    "house": "#house",
+    "house": ".house-panel",
     "log": None,                                    # its lines run the full width
     "me": None,                                     # the personal page, ☰'s, at its top
     "cube-choice": None,                            # the Cube choice open over the rooms
@@ -422,9 +422,9 @@ def step(page, which):
         tabs = {"config-temperatures": 1, "config-devices": 2, "config-week": 3, "config-copy": 4}
         open_config(page, tabs[which])
     elif which == "house":
-        page.locator("#house-manu").click()
-        page.locator("#house-panel").wait_for(state="visible")
-        to_top(page, page.locator("#house"))
+        press_house(page, "manu")
+        page.locator(".house-panel").wait_for(state="visible")
+        to_top(page, page.locator(".house"))
     elif which == "log":
         show_view(page, "log")
         page.wait_for_selector("#logview .log-line")

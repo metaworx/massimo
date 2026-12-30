@@ -17,7 +17,7 @@ every release is a pre-release on the `alpha` channel (see
 [Updating](docs/admin/updates.md)).
 <!-- END GENERATED PARTIAL docs/fragments/_opening.md -->
 
-![The Rooms page](docs/screenshots/rooms-1100-light-en.png)
+![The home page, a card per Cube](docs/screenshots/rooms-1100-light-en.png)
 
 This README describes the branch it stands on.
 The documentation of each release, per update channel,
@@ -48,7 +48,7 @@ the release line that brings it.
 
 - **The web UI**:
   rooms as tiles with the measured and the set temperature, modes and setpoints,
-  the House panel, the week programme editor, the device list and the log;
+  each Cube's panel, the week programme editor, the device list and the log;
   light and dark, colour schemes of your own, six languages,
   phone and desktop
   ([docs/use/web-start.md](docs/use/web-start.md)).
@@ -119,7 +119,7 @@ nor named in `packaging/site/site.py` as left unlisted.
 - [docs/use/web-basics.md](docs/use/web-basics.md):
   the web UI's menus, messages and header
 - [docs/use/web-rooms.md](docs/use/web-rooms.md):
-  the Rooms page and repairs
+  the home page, its Cubes' cards and rooms, and repairs
 - [docs/use/web-programmes.md](docs/use/web-programmes.md):
   the week programmes of all rooms
 - [docs/use/web-log.md](docs/use/web-log.md): the log page

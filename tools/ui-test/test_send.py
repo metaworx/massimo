@@ -11,7 +11,8 @@ nothing reaches the fake Cube and its state stays as the other tests
 expect it."""
 import pytest
 
-from helpers import (ROOMS, sent_requests, assert_busy, busy_state, hold, safe_route, scroll_settled, settled,
+from conftest import CUBE
+from helpers import (press_house, ROOMS, sent_requests, assert_busy, busy_state, hold, safe_route, scroll_settled, settled,
                      unhold, wait_held, wait_until, answer_all, first_tile, pause_clock, days_ahead,
                      config_tab, tell_next)
 
@@ -189,30 +190,30 @@ def test_copy_send_is_off_until_a_room_is_ticked(page, case):
 def test_house_send_turns_and_needs_a_room(page, case):
     """The House panel's Send is off while no room is ticked; held, it
     turns, and a second click sends nothing."""
-    page.locator("#house-auto").click()
-    send = page.locator("#house-panel button[type=submit]")
-    page.locator("#house-rooms .check-all input").uncheck()
+    press_house(page, "auto")
+    send = page.locator(".house-panel button[type=submit]")
+    page.locator(".house-panel .checks .check-all input").uncheck()
     assert send.is_disabled(), "Send is off with no room ticked"
-    page.locator("#house-rooms .check-all input").check()
+    page.locator(".house-panel .checks .check-all input").check()
     assert send.is_enabled(), "All rooms turns Send on"
     held, sent = [], []
     hold(page, "**/rooms/*/setpoint", "PUT", held, sent)
     try:
         send.click()
         assert wait_held(page, held), "the first room's PUT is sent"
-        assert_busy(page, "#house-panel button[type=submit]", "the House panel's Send")
+        assert_busy(page, ".house-panel button[type=submit]", "the House panel's Send")
         send.click(force=True)
         page.wait_for_timeout(300)
         assert len(sent) == 1, f"one PUT at a time, the second click sending nothing: {sent}"
         def answered_all():
             answer_all(held)
-            return busy_state(page, "#house-panel button[type=submit]")[1]
+            return busy_state(page, ".house-panel button[type=submit]")[1]
 
         settled(page, answered_all, lambda busy: busy is False)
-        assert busy_state(page, "#house-panel button[type=submit]") == [False, False, None], "Send is back once every room answered"
+        assert busy_state(page, ".house-panel button[type=submit]") == [False, False, None], "Send is back once every room answered"
     finally:
         unhold(page, "**/rooms/*/setpoint", held)
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
 
 
 def test_house_holiday_sends_vacation_to_each_room(page, case):
@@ -222,12 +223,12 @@ def test_house_holiday_sends_vacation_to_each_room(page, case):
     7, D6-A, D7-A); each room's outcome in the result line. Every PUT is
     held at its route and answered with a stub. Fails on the page before,
     which had no Holiday."""
-    page.locator("#house-holiday").click()
-    page.locator("#house-panel").wait_for(state="visible")
+    press_house(page, "holiday")
+    page.locator(".house-panel").wait_for(state="visible")
     rooms = page.evaluate("state.rooms.filter(roomThermostat).map((r) => r.id)")
     assert len(rooms) >= 3, f"the fake Cube's rooms with a thermostat: {rooms}"
-    page.locator("#house-rooms .check-all input").check()
-    page.locator("#house-rooms .check:not(.check-all) input").first.uncheck()
+    page.locator(".house-panel .checks .check-all input").check()
+    page.locator(".house-panel .checks .check:not(.check-all) input").first.uncheck()
     ticked = rooms[1:]
     until = page.evaluate("""(() => {
       const d = new Date(), p = (n) => String(n).padStart(2, "0");
@@ -246,26 +247,26 @@ def test_house_holiday_sends_vacation_to_each_room(page, case):
 
     safe_route(page, "**/rooms/*/setpoint", handle)
     try:
-        page.locator("#house-panel button[type=submit]").click()
+        page.locator(".house-panel button[type=submit]").click()
         for n in range(1, len(ticked) + 1):
             assert wait_held(page, held), f"room {n} of {len(ticked)} is sent"
             assert len(bodies) == n, f"one room after another: {bodies}"
             answer_all(held)
-        assert wait_until(page, "!document.querySelector('#house-panel button[type=submit]').classList.contains('busy')", 5), "every room answered"
+        assert wait_until(page, "!document.querySelector('.house-panel button[type=submit]').classList.contains('busy')", 5), "every room answered"
         page.wait_for_timeout(300)
     finally:
         unhold(page, "**/rooms/*/setpoint", held)
     want = [(rid, {"mode": "vacation", "temp": 4.5, "until": until}) for rid in ticked]
     assert bodies == want, f"holiday at OFF until a week ahead to each room ticked: {bodies}"
-    result = page.locator("#house-panel .tile-result").inner_text()
+    result = page.locator(".house-panel .tile-result").inner_text()
     assert len(result.strip().splitlines()) == len(ticked), f"each room's outcome: {result!r}"
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
 
 
 def one_room_ticked(page):
     """The House form's first room alone ticked; its id."""
-    page.locator("#house-rooms .check-all input").uncheck()
-    page.locator("#house-rooms .check:not(.check-all) input").first.check()
+    page.locator(".house-panel .checks .check-all input").uncheck()
+    page.locator(".house-panel .checks .check:not(.check-all) input").first.check()
     return page.evaluate("state.rooms.filter(roomThermostat)[0].id")
 
 
@@ -275,10 +276,10 @@ def send_held(page):
     held, sent = [], []
     hold(page, "**/rooms/*/setpoint", "PUT", held, sent)
     try:
-        page.locator("#house-panel button[type=submit]").click()
+        page.locator(".house-panel button[type=submit]").click()
         wait_held(page, held, seconds=3)
         answer_all(held)
-        wait_until(page, "!document.querySelector('#house-panel button[type=submit]').classList.contains('busy')", 5)
+        wait_until(page, "!document.querySelector('.house-panel button[type=submit]').classList.contains('busy')", 5)
         page.wait_for_timeout(300)
         answer_all(held)
     finally:
@@ -291,16 +292,16 @@ def test_house_sends_with_a_hidden_date_off_its_step(page, case):
     the hidden date is no part of the form, and Send sends MANU at the
     first room's setpoint. Fails on the page before, where the hidden field
     was checked all the same and Send did nothing."""
-    page.locator("#house-manu").click()
-    page.locator("#house-panel").wait_for(state="visible")
+    press_house(page, "manu")
+    page.locator(".house-panel").wait_for(state="visible")
     one_room_ticked(page)
-    page.locator("#house-panel input[name=house-duration][value=until]").check()
-    page.locator("#house-until").fill(days_ahead(page, 1, "18:15"))
-    page.locator("#house-panel input[name=house-duration][value=permanent]").check()
+    page.locator(".house-panel input[name^=house-duration][value=until]").check()
+    page.locator(".house-panel input.house-until").fill(days_ahead(page, 1, "18:15"))
+    page.locator(".house-panel input[name^=house-duration][value=permanent]").check()
     setpoint = page.evaluate("roomState(state.rooms.find(roomThermostat)).setpoint")
     sent = send_held(page)
     assert sent == [{"mode": "manual", "temp": setpoint}], f"MANU sent, the hidden date no hindrance: {sent}"
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
 
 
 def test_house_sends_with_a_hidden_temperature_off_its_step(page, case):
@@ -308,41 +309,41 @@ def test_house_sends_with_a_hidden_temperature_off_its_step(page, case):
     its steps typed for MANU, then AUTO: neither hidden field is part of the
     form, and Send sends AUTO. Fails on the page before, where the hidden
     fields were checked all the same and Send did nothing."""
-    page.locator("#house-manu").click()
-    page.locator("#house-panel").wait_for(state="visible")
+    press_house(page, "manu")
+    page.locator(".house-panel").wait_for(state="visible")
     one_room_ticked(page)
-    page.locator("#house-temp").fill("21.3")
-    page.locator("#house-panel input[name=house-duration][value=until]").check()
-    page.locator("#house-until").fill(days_ahead(page, 1, "18:15"))
-    page.locator("#house-panel input[name=house-mode][value=auto]").check()
+    page.locator(".house-panel input[type=number]").fill("21.3")
+    page.locator(".house-panel input[name^=house-duration][value=until]").check()
+    page.locator(".house-panel input.house-until").fill(days_ahead(page, 1, "18:15"))
+    page.locator(".house-panel input[name^=house-mode][value=auto]").check()
     sent = send_held(page)
     assert sent == [{"mode": "auto"}], f"AUTO sent, the hidden fields no hindrance: {sent}"
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
 
 
 def test_house_refuses_a_past_end(page, case):
     """A holiday whose end has passed is refused at Send: nothing is sent,
     the field is marked and says why, the focus on it; a later end clears
     the mark. Fails on the page before, which sent it to every room."""
-    page.locator("#house-holiday").click()
-    page.locator("#house-panel").wait_for(state="visible")
+    press_house(page, "holiday")
+    page.locator(".house-panel").wait_for(state="visible")
     one_room_ticked(page)
-    until = page.locator("#house-until")
+    until = page.locator(".house-panel input.house-until")
     until.fill("2020-01-02T18:00")
     sent = send_held(page)
     assert sent == [], f"nothing sent: {sent}"
     assert until.get_attribute("aria-invalid") == "true", "the field marked"
-    limit = page.locator("#house-until-limit")
+    limit = page.locator(".house-panel .field-limit")
     assert limit.is_visible() and limit.inner_text().strip() == page.evaluate("t('house.untilPast')"), f"why: {limit.inner_text()!r}"
-    assert until.get_attribute("aria-describedby") == "house-until-limit", "the field described by why"
-    assert page.evaluate("document.activeElement === document.getElementById('house-until')"), "the focus on the field"
+    assert until.get_attribute("aria-describedby") == "house-until-%s-limit" % CUBE, "the field described by why"
+    assert page.evaluate("document.activeElement === document.querySelector('.house-panel input.house-until')"), "the focus on the field"
     until.fill(days_ahead(page, 1, "18:00"))
     assert until.get_attribute("aria-invalid") is None and not limit.is_visible(), "a later end clears the mark"
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
 
 
 # The text of the House panel's duration until the next switch point.
-SWITCH_TEXT = "#house-panel label:has(input[name=house-duration][value=switch]) span"
+SWITCH_TEXT = ".house-panel label:has(input[name^=house-duration][value=switch]) span"
 
 
 def switch_says(page, key, params=None):
@@ -367,11 +368,11 @@ def send_each(page, rooms):
 
     safe_route(page, "**/rooms/*/setpoint", handle)
     try:
-        page.locator("#house-panel button[type=submit]").click()
+        page.locator(".house-panel button[type=submit]").click()
         for n in range(1, rooms + 1):
             assert wait_held(page, held), f"room {n} of {rooms} is sent"
             answer_all(held)
-        assert wait_until(page, "!document.querySelector('#house-panel button[type=submit]').classList.contains('busy')", 5), "every room answered"
+        assert wait_until(page, "!document.querySelector('.house-panel button[type=submit]').classList.contains('busy')", 5), "every room answered"
     finally:
         unhold(page, "**/rooms/*/setpoint", held)
     return bodies
@@ -393,18 +394,18 @@ def test_house_until_the_next_switch(page, case, reads):
     at = "2031-03-05 17:00"
     later = "2031-03-07 06:00"
     nxt = {rid: tell_next(page, reads, rid) for rid in ids}
-    boxes = page.locator("#house-rooms .check:not(.check-all) input")
+    boxes = page.locator(".house-panel .checks .check:not(.check-all) input")
     try:
         for rid in ids:
             nxt[rid][:] = [at, "2031-03-05 12:00:00"]
-        page.locator("#house-eco").click()
-        page.locator("#house-rooms .check-all input").check()
+        press_house(page, "eco")
+        page.locator(".house-panel .checks .check-all input").check()
         switch_says(page, "room.presetUntilTime", {"time": "17:00"})
-        page.locator("#house-panel .form-cancel").click()
+        page.locator(".house-panel .form-cancel").click()
 
         nxt[ids[1]][0] = later
         nxt[ids[2]][0] = ""
-        page.locator("#house-eco").click()
+        press_house(page, "eco")
         later_text = page.evaluate("fmtUntil(%r)" % later)
         switch_says(page, "room.presetUntilTime", {"time": "17:00–" + later_text})
         for i in range(boxes.count()):
@@ -414,10 +415,10 @@ def test_house_until_the_next_switch(page, case, reads):
         boxes.nth(2).check()
         boxes.nth(1).uncheck()
         switch_says(page, "room.presetUntilSwitch")
-        page.locator("#house-rooms .check-all input").check()
+        page.locator(".house-panel .checks .check-all input").check()
         switch_says(page, "room.presetUntilTime", {"time": "17:00–" + later_text})
 
-        page.locator("#house-panel input[name=house-duration][value=switch]").check()
+        page.locator(".house-panel input[name^=house-duration][value=switch]").check()
         bodies = send_each(page, len(ids))
         assert bodies == [(rid, {"mode": "auto", "temp": temps[rid]["eco"]}) for rid in ids], f"auto with each room's eco: {bodies}"
 
@@ -427,21 +428,21 @@ def test_house_until_the_next_switch(page, case, reads):
               return t("house.roomOk", { room: state.rooms.find((r) => r.id === rid).name, what: t(key, Object.assign(temps, params)) });
             }""", [rid, temp, key, params])
 
-        lines = page.locator("#house-panel .tile-result").inner_text().strip().splitlines()
+        lines = page.locator(".house-panel .tile-result").inner_text().strip().splitlines()
         want = [said(rid, temps[rid]["eco"], "house.tempUntilTime", {"time": "17:00"}) for rid in ids]
         want[1] = said(ids[1], temps[ids[1]]["eco"], "house.tempUntil", {"until": later_text})
         want[2] = said(ids[2], temps[ids[2]]["eco"], "label.presetAuto", {})
         assert lines == want, f"each room's time: {lines}"
 
-        page.locator("#house-panel input[name=house-mode][value=comfort]").check()
+        page.locator(".house-panel input[name^=house-mode][value=comfort]").check()
         bodies = send_each(page, len(ids))
         assert bodies == [(rid, {"mode": "auto", "temp": temps[rid]["comfort"]}) for rid in ids], f"auto with each room's comfort: {bodies}"
 
-        page.locator("#house-panel input[name=house-mode][value=manual]").check()
-        temp = float(page.locator("#house-temp").input_value())
+        page.locator(".house-panel input[name^=house-mode][value=manual]").check()
+        temp = float(page.locator(".house-panel input[type=number]").input_value())
         bodies = send_each(page, len(ids))
         assert bodies == [(rid, {"mode": "manual", "temp": temp}) for rid in ids], f"MANU permanently: {bodies}"
-        page.locator("#house-panel .form-cancel").click()
+        page.locator(".house-panel .form-cancel").click()
     finally:
         for rid in ids:
             reads.clear("**/rooms/%d/program" % rid)
@@ -459,14 +460,14 @@ def test_house_without_the_switch_points(page, case, watch):
         route.fulfill(status=500, content_type="application/json", body='{"error": "no"}')
 
     safe_route(page, "**/rooms/*/program", failed)
-    page.locator("#house-eco").click()
+    press_house(page, "eco")
     assert wait_held(page, asked, n=page.evaluate("state.rooms.filter(roomThermostat).length")), "each room's programme is asked for"
     one_room_ticked(page)
     switch_says(page, "room.presetUntilSwitch")
-    page.locator("#house-panel input[name=house-duration][value=switch]").check()
+    page.locator(".house-panel input[name^=house-duration][value=switch]").check()
     bodies = send_each(page, 1)
     assert [b["mode"] for _, b in bodies] == ["auto"] and "temp" in bodies[0][1], f"auto with the room's eco: {bodies}"
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
 
 
 # The Cube's clock at the read and a switch point: whether the House panel
@@ -487,7 +488,7 @@ def test_house_writes_an_end_within_24_hours_as_its_time(page, case, reads):
     that clock is unknown."""
     ids = page.evaluate("state.rooms.filter(roomThermostat).map((r) => r.id)")
     nxt = {rid: tell_next(page, reads, rid) for rid in ids}
-    result = page.locator("#house-panel .tile-result")
+    result = page.locator(".house-panel .tile-result")
 
     def written(end, alone):
         return end[11:] if alone else page.evaluate("fmtUntil(%r)" % end)
@@ -507,14 +508,14 @@ def test_house_writes_an_end_within_24_hours_as_its_time(page, case, reads):
         for now, end, alone in HOUSE_ENDS:
             for rid in ids:
                 nxt[rid][:] = [end, now]
-            page.locator("#house-eco").click()
+            press_house(page, "eco")
             one_room_ticked(page)
             switch_says(page, *choice(end, alone))
-            page.locator("#house-panel input[name=house-duration][value=switch]").check()
+            page.locator(".house-panel input[name^=house-duration][value=switch]").check()
             send_each(page, 1)
             want = said(end, alone)
             assert result.inner_text().strip() == want, f"the clock {now!r}, {end}: {want!r}, not {result.inner_text()!r}"
-            page.locator("#house-panel .form-cancel").click()
+            page.locator(".house-panel .form-cancel").click()
 
         # a range: each end by the rule, the words by its first
         now = "2031-03-05 20:00:00"
@@ -523,11 +524,11 @@ def test_house_writes_an_end_within_24_hours_as_its_time(page, case, reads):
             for rid in ids:
                 nxt[rid][:] = [last, now]
             nxt[ids[0]][0] = first
-            page.locator("#house-eco").click()
-            page.locator("#house-rooms .check-all input").check()
+            press_house(page, "eco")
+            page.locator(".house-panel .checks .check-all input").check()
             time = written(first, alone) + "–" + written(last, False)
             switch_says(page, "room.presetUntilTime" if alone else "room.presetUntilDate", {"time" if alone else "date": time})
-            page.locator("#house-panel .form-cancel").click()
+            page.locator(".house-panel .form-cancel").click()
     finally:
         for rid in ids:
             reads.clear("**/rooms/%d/program" % rid)
@@ -558,16 +559,16 @@ def test_house_reads_the_switch_points_again(page, case, reads):
     try:
         # 90 s before the first room's switch point: named, until a minute before it
         tell("2031-03-05 22:00", later, "2031-03-05 21:58:30")
-        page.locator("#house-eco").click()
-        page.locator("#house-rooms .check-all input").check()
+        press_house(page, "eco")
+        page.locator(".house-panel .checks .check-all input").check()
         switch_says(page, "room.presetUntilTime", {"time": "22:00\u201306:00"})
         tell("2031-03-05 22:00", later, "2031-03-05 21:59:01")
         page.clock.run_for(30_500)
         switch_says(page, "room.presetUntilSwitch")
-        page.locator("#house-panel input[name=house-duration][value=switch]").check()
+        page.locator(".house-panel input[name^=house-duration][value=switch]").check()
         page.clock.run_for(600)  # past the half second of the choice's change
         send_each(page, len(ids))
-        lines = page.locator("#house-panel .tile-result").inner_text().strip().splitlines()
+        lines = page.locator(".house-panel .tile-result").inner_text().strip().splitlines()
         want = [said(ids[0], "label.presetAuto", {})] + [said(rid, "house.tempUntilTime", {"time": "06:00"}) for rid in ids[1:]]
         assert lines == want, f"a time that has come is not named: {lines}"
 
@@ -577,7 +578,7 @@ def test_house_reads_the_switch_points_again(page, case, reads):
         tell(later, later, "2031-03-05 22:01:00")
         page.clock.run_for(60_500)
         switch_says(page, "room.presetUntilTime", {"time": "06:00"})
-        page.locator("#house-panel .form-cancel").click()
+        page.locator(".house-panel .form-cancel").click()
     finally:
         for rid in ids:
             reads.clear("**/rooms/%d/program" % rid)
@@ -592,7 +593,7 @@ def test_house_takes_a_switch_point_a_minute_off_as_come(page, case, reads):
     is timed for it."""
     ids = page.evaluate("state.rooms.filter(roomThermostat).map((r) => r.id)")
     nxt = {rid: tell_next(page, reads, rid) for rid in ids}
-    first = page.locator("#house-rooms .check:not(.check-all) input").first
+    first = page.locator(".house-panel .checks .check:not(.check-all) input").first
     both = {"time": "22:00\u201306:00"}
 
     def tell(now):
@@ -602,21 +603,21 @@ def test_house_takes_a_switch_point_a_minute_off_as_come(page, case, reads):
     try:
         pause_clock(page)  # no time passes between a read and what shows it
         tell("2031-03-05 21:59:00")
-        page.locator("#house-eco").click()
-        page.locator("#house-rooms .check-all input").check()
+        press_house(page, "eco")
+        page.locator(".house-panel .checks .check-all input").check()
         first.uncheck()
         switch_says(page, "room.presetUntilTime", {"time": "06:00"})  # the reads are in
         first.check()
         switch_says(page, "room.presetUntilSwitch")
-        page.locator("#house-panel .form-cancel").click()
+        page.locator(".house-panel .form-cancel").click()
 
         tell("2031-03-05 21:58:59")  # a second earlier: not yet
-        page.locator("#house-eco").click()
+        press_house(page, "eco")
         switch_says(page, "room.presetUntilTime", both)
         tell("2031-03-05 21:59:00")
         page.clock.run_for(1_100)
         switch_says(page, "room.presetUntilSwitch")
-        page.locator("#house-panel .form-cancel").click()
+        page.locator(".house-panel .form-cancel").click()
     finally:
         for rid in ids:
             reads.clear("**/rooms/%d/program" % rid)
@@ -638,7 +639,7 @@ def record_setpoints(page):
     return sent
 
 
-SEND_IDLE = "!document.querySelector('#house-panel button[type=submit]').classList.contains('busy')"
+SEND_IDLE = "!document.querySelector('.house-panel button[type=submit]').classList.contains('busy')"
 
 
 def room_lines(page, times):
@@ -651,7 +652,7 @@ def room_lines(page, times):
 
 def result_says(page, want):
     """Waits until the House panel's result line reads want."""
-    result = page.locator("#house-panel .tile-result")
+    result = page.locator(".house-panel .tile-result")
     ok, got = settled(page, lambda: result.inner_text().strip() if result.count() else "", lambda g: g == want)
     assert ok, f"the result line says {want!r}: {got!r}"
 
@@ -670,14 +671,14 @@ def test_house_send_after_a_sleep_sends_nothing_unread(page, case, reads):
         for rid in ids:
             nxt[rid][:] = [end, now]
 
-    send = page.locator("#house-panel button[type=submit]")
+    send = page.locator(".house-panel button[type=submit]")
     sent = record_setpoints(page)
     try:
         tell("2031-03-05 17:00", "2031-03-05 12:00:00")
-        page.locator("#house-eco").click()
-        page.locator("#house-rooms .check-all input").check()
+        press_house(page, "eco")
+        page.locator(".house-panel .checks .check-all input").check()
         switch_says(page, "room.presetUntilTime", {"time": "17:00"})
-        page.locator("#house-panel input[name=house-duration][value=switch]").check()
+        page.locator(".house-panel input[name^=house-duration][value=switch]").check()
         pause_clock(page)
         tell("2031-03-05 22:00", "2031-03-05 17:05:00")
         page.clock.set_system_time((page.evaluate("Date.now()") + 5 * 3_600_000 + 300_000) / 1000)
@@ -714,13 +715,13 @@ def test_house_send_names_what_it_has_just_read(page, case, reads):
     times[ids[0]], times[ids[1]] = "18:00", "19:00"
     for rid in ids:
         nxt[rid][:] = ["2031-03-05 " + times[rid], "2031-03-05 12:00:00"]
-    send = page.locator("#house-panel button[type=submit]")
+    send = page.locator(".house-panel button[type=submit]")
     sent = record_setpoints(page)
     try:
-        page.locator("#house-eco").click()
-        page.locator("#house-rooms .check-all input").check()
+        press_house(page, "eco")
+        page.locator(".house-panel .checks .check-all input").check()
         switch_says(page, "room.presetUntilTime", {"time": "18:00\u201322:00"})
-        page.locator("#house-panel input[name=house-duration][value=switch]").check()
+        page.locator(".house-panel input[name^=house-duration][value=switch]").check()
         times[ids[1]] = "20:00"  # between the first and the last
         nxt[ids[1]][0] = "2031-03-05 20:00"
         send.click()
@@ -752,21 +753,21 @@ def test_house_drops_a_send_whose_read_is_out(page, case, reads, change):
     sent = record_setpoints(page)
     reading = []
     try:
-        page.locator("#house-eco").click()
-        page.locator("#house-rooms .check-all input").check()
+        press_house(page, "eco")
+        page.locator(".house-panel .checks .check-all input").check()
         switch_says(page, "room.presetUntilTime", {"time": "17:00"})
-        page.locator("#house-panel input[name=house-duration][value=switch]").check()
+        page.locator(".house-panel input[name^=house-duration][value=switch]").check()
         hold(page, "**/rooms/*/program", "GET", reading, [], fallback=True)
-        page.locator("#house-panel button[type=submit]").click()
+        page.locator(".house-panel button[type=submit]").click()
         assert wait_held(page, reading, n=len(ids)), "the press reads the programmes"
         if change == "closed":
-            page.locator("#house-panel .form-cancel").click()
+            page.locator(".house-panel .form-cancel").click()
         elif change == "rooms":
-            page.locator("#house-rooms .check:not(.check-all) input").first.uncheck()
+            page.locator(".house-panel .checks .check:not(.check-all) input").first.uncheck()
         elif change == "mode":
-            page.locator("#house-panel input[name=house-mode][value=comfort]").check()
+            page.locator(".house-panel input[name^=house-mode][value=comfort]").check()
         else:
-            page.locator("#house-panel input[name=house-duration][value=permanent]").check()
+            page.locator(".house-panel input[name^=house-duration][value=permanent]").check()
         for route in reading:
             route.fallback()
         assert wait_until(page, SEND_IDLE, 5), "the read is answered"
@@ -786,12 +787,12 @@ def test_house_drops_a_send_where_the_temperature_changes_while_it_reads(page, c
     sent = record_setpoints(page)
     reading = []
     try:
-        page.locator("#house-manu").click()
-        page.locator("#house-rooms .check-all input").check()
-        temp = page.locator("#house-temp")
+        press_house(page, "manu")
+        page.locator(".house-panel .checks .check-all input").check()
+        temp = page.locator(".house-panel input[type=number]")
         temp.fill("20")
         hold(page, ROOMS, "GET", reading, [])
-        page.locator("#house-panel button[type=submit]").click()
+        page.locator(".house-panel button[type=submit]").click()
         assert wait_held(page, reading), "the press reads the rooms"
         temp.fill("2")  # on the way to 21
         for route in reading:
@@ -800,7 +801,7 @@ def test_house_drops_a_send_where_the_temperature_changes_while_it_reads(page, c
         assert not sent, f"the press is dropped: {sent}"
         page.unroute(ROOMS)
         temp.fill("21")
-        page.locator("#house-panel button[type=submit]").click()
+        page.locator(".house-panel button[type=submit]").click()
         assert wait_held(page, sent, n=len(ids)), f"the next press sends: {sent}"
         assert sent == [(rid, {"mode": "manual", "temp": 21}) for rid in ids], f"what the field holds: {sent}"
     finally:
@@ -822,15 +823,15 @@ def test_house_names_no_time_where_a_room_cannot_be_read(page, case, reads, watc
         route.fulfill(status=500, content_type="application/json", body='{"error": "no"}')
 
     safe_route(page, program, failed)
-    first = page.locator("#house-rooms .check:not(.check-all) input").first
+    first = page.locator(".house-panel .checks .check:not(.check-all) input").first
     try:
-        page.locator("#house-eco").click()
-        page.locator("#house-rooms .check-all input").check()
+        press_house(page, "eco")
+        page.locator(".house-panel .checks .check-all input").check()
         first.uncheck()
         switch_says(page, "room.presetUntilTime", {"time": "17:00"})  # the reads are in
         first.check()
         switch_says(page, "room.presetUntilSwitch")
-        page.locator("#house-panel .form-cancel").click()
+        page.locator(".house-panel .form-cancel").click()
     finally:
         for rid in ids:
             reads.clear("**/rooms/%d/program" % rid)
@@ -844,24 +845,24 @@ def test_house_reads_the_programmes_it_needs(page, case, reads):
     ids = page.evaluate("state.rooms.filter(roomThermostat).map((r) => r.id)")
     asked = []
     page.on("request", lambda r: asked.append(r.url) if r.url.endswith("/program") else None)
-    page.locator("#house-auto").click()
+    press_house(page, "auto")
     for mode in ("manual", "vacation", "auto"):
-        page.locator("#house-panel input[name=house-mode][value=%s]" % mode).check()
+        page.locator(".house-panel input[name^=house-mode][value=%s]" % mode).check()
     page.evaluate("api('GET', base() + '/rooms')")  # a round trip: a request made before it has been noted
     assert not asked, f"no programme is read without a holiday: {asked}"
-    page.locator("#house-panel input[name=house-mode][value=eco]").check()
+    page.locator(".house-panel input[name^=house-mode][value=eco]").check()
     assert wait_held(page, asked, n=len(ids)), f"ECO reads each room's: {asked}"
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
 
     try:
         tell_holiday(page, reads, ids[1], "2031-04-01 12:00")
         page.evaluate("loadRooms()")
         del asked[:]
-        page.locator("#house-auto").click()
+        press_house(page, "auto")
         assert wait_held(page, asked), "AUTO reads the room on holiday"
         page.evaluate("api('GET', base() + '/rooms')")
         assert [url.split("/rooms/")[1] for url in asked] == ["%d/program" % ids[1]], f"that room's alone: {asked}"
-        page.locator("#house-panel .form-cancel").click()
+        page.locator(".house-panel .form-cancel").click()
     finally:
         reads.clear(ROOMS)
 
@@ -886,7 +887,7 @@ def holiday_line(page, rooms):
 
 def line_says(page, want):
     """Waits until the House panel's line of the holidays reads want, "" for none."""
-    line = page.locator("#house-panel .house-holidays")
+    line = page.locator(".house-panel .house-holidays")
     ok, got = settled(page, lambda: line.text_content(), lambda g: g == want)
     assert ok, f"the line of the holidays says {want!r}: {got!r}"
 
@@ -924,18 +925,18 @@ def test_house_names_the_holidays_a_send_ends(page, case, reads):
         return holiday_line(page, rows) if rows else ""
 
     def box(rid):
-        return page.locator("#house-rooms .check:not(.check-all) input").nth(ids.index(rid))
+        return page.locator(".house-panel .checks .check:not(.check-all) input").nth(ids.index(rid))
 
     def chosen(mode, duration=None):
-        page.locator("#house-panel input[name=house-mode][value=%s]" % mode).check()
+        page.locator(".house-panel input[name^=house-mode][value=%s]" % mode).check()
         if duration:
-            page.locator("#house-panel input[name=house-duration][value=%s]" % duration).check()
+            page.locator(".house-panel input[name^=house-duration][value=%s]" % duration).check()
 
     try:
-        page.locator("#house-auto").click()
-        page.locator("#house-rooms .check-all input").check()
+        press_house(page, "auto")
+        page.locator(".house-panel .checks .check-all input").check()
         line_says(page, line())
-        assert page.locator("#house-panel .house-holidays [role=status]").text_content() == line(), "a screen reader is told"
+        assert page.locator(".house-panel .house-holidays [role=status]").text_content() == line(), "a screen reader is told"
         chosen("vacation")
         line_says(page, "")
         for mode in ("manual", "eco", "comfort"):
@@ -950,7 +951,7 @@ def test_house_names_the_holidays_a_send_ends(page, case, reads):
         for rid in (far, none, mixed):
             box(rid).uncheck()
         line_says(page, "")
-        page.locator("#house-rooms .check-all input").check()
+        page.locator(".house-panel .checks .check-all input").check()
         chosen("auto")
         line_says(page, line())
         # with AUTO the rooms on holiday alone are read: fewer of them, and the answers in stand while the new reads are out
@@ -985,15 +986,15 @@ def test_house_send_after_a_holiday_set_elsewhere_sends_nothing(page, case, read
     nxt = {rid: tell_next(page, reads, rid) for rid in ids}
     for rid in ids:
         nxt[rid][:] = ["2031-03-05 17:00", "2031-03-05 12:00:00"]
-    send = page.locator("#house-panel button[type=submit]")
+    send = page.locator(".house-panel button[type=submit]")
     sent = record_setpoints(page)
     try:
-        page.locator({"auto": "#house-auto", "manual": "#house-manu"}.get(choice, "#house-eco")).click()
-        page.locator("#house-rooms .check-all input").check()
+        press_house(page, {"auto": "auto", "manual": "manu"}.get(choice, "eco"))
+        page.locator(".house-panel .checks .check-all input").check()
         if choice in ("switch", "eco"):
             switch_says(page, "room.presetUntilTime", {"time": "17:00"})  # the reads are in
         if choice == "switch":
-            page.locator("#house-panel input[name=house-duration][value=switch]").check()
+            page.locator(".house-panel input[name^=house-duration][value=switch]").check()
         line_says(page, "")
         pause_clock(page)
         tell_holiday(page, reads, ids[1], "2031-04-01 12:00")  # set elsewhere: the page has not read it
@@ -1033,11 +1034,11 @@ def test_house_names_a_holiday_whose_programme_cannot_be_read(page, case, reads,
         tell_holiday(page, reads, rid, "2031-04-01 12:00")
         page.evaluate("loadRooms()")
         safe_route(page, "**/rooms/%d/program" % rid, failed)
-        page.locator("#house-auto").click()
-        page.locator("#house-rooms .check-all input").check()
+        press_house(page, "auto")
+        page.locator(".house-panel .checks .check-all input").check()
         unread = page.evaluate("(rid) => t('house.holidayUnchecked', { rooms: state.rooms.find((r) => r.id === rid).name })", rid)
         line_says(page, holiday_line(page, [[rid, "date", "2031-04-01 12:00"]]) + " " + unread)
-        page.locator("#house-panel .form-cancel").click()
+        page.locator(".house-panel .form-cancel").click()
     finally:
         reads.clear(ROOMS)
 
@@ -1053,17 +1054,17 @@ def test_house_sends_nothing_where_the_rooms_cannot_be_read(page, case, watch):
         asked.append(route.request.url)
         route.fulfill(status=500, content_type="application/json", body='{"error": "the rooms are not to be had"}')
 
-    page.locator("#house-auto").click()
-    page.locator("#house-rooms .check-all input").check()
+    press_house(page, "auto")
+    page.locator(".house-panel .checks .check-all input").check()
     safe_route(page, ROOMS, failed)
-    page.locator("#house-panel button[type=submit]").click()
+    page.locator(".house-panel button[type=submit]").click()
     assert wait_held(page, asked), "Send reads the rooms"
-    result = page.locator("#house-panel .tile-result")
+    result = page.locator(".house-panel .tile-result")
     ok, got = settled(page, lambda: result.inner_text() if result.count() else "", lambda g: "not to be had" in g)
     assert ok, f"the result line says why: {got!r}"
     assert wait_until(page, SEND_IDLE, 5), "Send is back"
     assert not sent, f"nothing is sent: {sent}"
-    page.locator("#house-panel .form-cancel").click()
+    page.locator(".house-panel .form-cancel").click()
 
 
 @pytest.mark.clock
@@ -1081,10 +1082,10 @@ def test_house_holiday_leaves_the_line_as_its_end_comes(page, case, reads):
     tell_holiday(page, reads, ids[0], "2031-03-05 12:00")
     page.evaluate("loadRooms()")
     try:
-        page.locator("#house-eco").click()
-        page.locator("#house-rooms .check-all input").check()
+        press_house(page, "eco")
+        page.locator(".house-panel .checks .check-all input").check()
         switch_says(page, "room.presetUntilDate", {"date": page.evaluate("fmtUntil('2031-03-07 06:00')")})
-        page.locator("#house-panel input[name=house-duration][value=switch]").check()
+        page.locator(".house-panel input[name^=house-duration][value=switch]").check()
         line_says(page, holiday_line(page, [[ids[0], "time", "2031-03-05 12:00"]]))
         pause_clock(page)  # from here on 30.5 s alone run: short of the minute after which the programmes are read anyway
         tell("2031-03-05 11:59:01")
@@ -1092,7 +1093,7 @@ def test_house_holiday_leaves_the_line_as_its_end_comes(page, case, reads):
         page.clock.run_for(30_500)
         assert wait_held(page, asked), "the programme is read again a minute before the holiday's end"
         line_says(page, "")
-        page.locator("#house-panel .form-cancel").click()
+        page.locator(".house-panel .form-cancel").click()
     finally:
         for rid in ids:
             reads.clear("**/rooms/%d/program" % rid)

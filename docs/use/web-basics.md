@@ -531,7 +531,7 @@ the M as tall as the page buttons; at the right, the pile,
 a pill that starts with the server's sign and shows every Cube's problems;
 the Cube choice,
 the cube in the colour of the server's link to it and the chosen Cube's name;
-then the house, **Rooms**, and **☰**, the menu of every other page,
+then the house, **Home**, and **☰**, the menu of every other page,
 the Cube choice as near to them as they are to each other.
 They all end on one line, the logo's baseline and the buttons' lower edge.
 Where the row is short, it folds step by step, as far as it must:
@@ -632,10 +632,9 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   Its first item is **Refresh now**,
   which asks the server for the current state now,
   turns while it asks and leaves the list open; under it, a row each,
-  a label and its time, the times right-aligned: **Cube read**,
-  how long ago the chosen Cube was read (the last message the server took from it,
-  measured on the server's clock), **Server replied**,
-  how long ago the server last answered the page,
+  a label and its time, the times right-aligned: **Server replied**,
+  how long ago the server last answered the page
+  (when a Cube was last read is in its card's ⋯, below),
   each "14 sec ago" in the page's language with its time of day as its tooltip,
   and **Current time** in the browser's time zone; they move on each second.
   While the server's sign offers something to do,
@@ -688,7 +687,7 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   the Cube tells it when the server connects, to the minute,
   and the page moves it on from then;
   a clock that was off by 90 s or more says by how much ("3 min ahead").
-- **The house** shows **Rooms**, the header's one page button.
+- **⌂** shows the home page, **Cubes**, the header's one page button.
 - **☰** holds every other page, at every width,
   each for the roles that may open it and with the icon of its page: **Log**;
   **Cube settings**, the chosen Cube's, for a role with `cubes` or with `pair`,
@@ -766,7 +765,7 @@ The compacted header has **↑**, back to the top, first of the page buttons:
 - Each page comes back at the place it was left,
   by its button and by back and forward alike;
   a page opened for the first time starts at its top.
-- **Rooms** shown from another page,
+- **The home page** shown from another page,
   by its button, by back and forward or by the address,
   and by the page itself,
   for a room's form left unsaved, opened by its item from another page,
@@ -796,7 +795,6 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   (the list's second item reloads the page);
   the open plug, blinking, the pill filled red, after a poll without an answer:
   the page's other signs are greyed, their state not known,
-  Cube read says how long ago the last update came,
   and the page tries again at every poll,
   as **Refresh now** does at once.
   In the app the list's second item is then **Back to the server list**,

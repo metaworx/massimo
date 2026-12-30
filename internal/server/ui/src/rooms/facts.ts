@@ -74,8 +74,8 @@ export function deviceItems(d: Device, withWindow?: boolean): Item[] {
 }
 
 /** mismatchWords are a finding's words on its device: those of the device row's badge, "in Office for the Cube". */
-export function mismatchWords(m: Mismatch): string {
-  return t("mismatchBadge." + m.finding, mismatchArgs(m));
+export function mismatchWords(m: Mismatch, serial: string): string {
+  return t("mismatchBadge." + m.finding, mismatchArgs(m, serial));
 }
 
 /**
@@ -86,12 +86,11 @@ export function mismatchWords(m: Mismatch): string {
  * programme opens the room's week programme tab, which offers Make them
  * match, for a user who may configure.
  */
-function mismatchItem(m: Mismatch, whole?: boolean): Item {
-  const text = whole ? mismatchText(m) : mismatchWords(m);
-  const item: Item = { kind: "mismatch", icon: "icon-sliders", tone: "warn", text, title: whole ? undefined : mismatchText(m), since: m.since };
+function mismatchItem(serial: string, m: Mismatch, whole?: boolean): Item {
+  const text = whole ? mismatchText(m, serial) : mismatchWords(m, serial);
+  const item: Item = { kind: "mismatch", icon: "icon-sliders", tone: "warn", text, title: whole ? undefined : mismatchText(m, serial), since: m.since };
   const room = m.room;
   if (m.finding === "programme" && room !== undefined && can("configure")) {
-    const serial = state.drawn || "";
     item.action = () => openForm(serial, room, "program", cfgFormKey(serial, room, "program"));
   }
   return item;
@@ -119,7 +118,7 @@ function roomOwnItems(room: PageRoom): Item[] {
   if (!room.ready) items.push(notReadyItem(t("room.notReady")));
   if (room.stale && !room.devices.some((d) => d.stale)) items.push(staleItem(t("room.stale")));
   const own = new Set(room.devices.map((d) => d.rf_address));
-  for (const m of room.mismatches || []) if (!m.device || !own.has(m.device)) items.push(mismatchItem(m, true));
+  for (const m of room.mismatches || []) if (!m.device || !own.has(m.device)) items.push(mismatchItem(room.cubeSerial, m, true));
   items.push(...unsavedItems(cfgFormKey(room.cubeSerial, room.id)));
   return items;
 }
@@ -147,7 +146,7 @@ export function roomEntries(room: PageRoom): Entry[] {
     if (d.stale) items.push(staleItem(staleText(d)));
     // As the device's row says it (deviceBadges): out of date with its age, or not reported.
     if (!room.ready && !d.reported) items.push(notReadyItem(t(d.out_of_date ? "badge.outOfDate" : "badge.notReported"), d.out_of_date ? d.last_seen : undefined));
-    for (const m of room.mismatches || []) if (m.device === d.rf_address) items.push(mismatchItem(m));
+    for (const m of room.mismatches || []) if (m.device === d.rf_address) items.push(mismatchItem(room.cubeSerial, m));
     const s = d.state || {};
     if (isThermostat(d) && s.mode === "vacation") {
       items.push({ kind: "holiday", icon: "icon-suitcase", tone: modeTone(s.mode), text: t("room.holidayUntil", { until: fmtUntil(s.until) }) });

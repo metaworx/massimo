@@ -201,6 +201,10 @@ function CubePart({ serial, shown }: { serial: string; shown: string[] }) {
   const [error, setError] = useState("");
   const live = isLive(run);
   const aborting = live && !!run?.id && runs.of(serial).aborting === run.id;
+  // the rooms' and devices' names: a page that follows one Cube has not read another's (cubes_loaded "one")
+  useEffect(() => {
+    if (!cubeLoaded(serial)) loadRooms(serial).catch(() => {});
+  }, [serial]);
   if (!run || run.kind === "restore") {
     return (
       <section class="house-cube" aria-label={name}>

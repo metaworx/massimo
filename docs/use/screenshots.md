@@ -11,9 +11,9 @@ Moved to [docs/use/web-start.md](web-start.md#the-web-ui-in-brief).
 The web UI against the fake Cube, light and dark,
 and a room's tile with its week programme:
 
-![The Rooms page, light](../screenshots/rooms-1100-light-en.png)
+![The home page, light](../screenshots/rooms-1100-light-en.png)
 
-![The Rooms page, dark](../screenshots/rooms-1100-dark-en.png)
+![The home page, dark](../screenshots/rooms-1100-dark-en.png)
 
 ![A room's tile with its week programme](../screenshots/config-week-1100-light-en.png)
 

@@ -490,7 +490,7 @@ STALE_BADGE = {"en": "old connection", "de": "alte Verbindung"}
 def test_cube_link_stale(page, case, reads):
     """A Cube that refuses the server while it holds the server's old
     connection (link stale, stubbed): the panel's badge says so, the open
-    panel a notice above its facts with since when, and Rooms' notice
+    panel a notice above its facts with since when, and its card's notice
     the same first; the notice goes once the Cube is connected again."""
     reads.cube("KEQ0000100", connected=False, link={"state": "stale", "since": "2026-11-13T21:41:24+01:00"})
     try:
@@ -506,8 +506,8 @@ def test_cube_link_stale(page, case, reads):
         assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
         panel.locator(":scope > summary").click()
         show_view(page, "tiles")
-        assert wait_until(page, "document.querySelector('#home-notice .home-notice-detail').textContent.includes(%s)"
-                          % json.dumps(STALE[case.lang]), 5), "Rooms' notice says it"
+        assert wait_until(page, "document.querySelector('.card-notice .home-notice-detail').textContent.includes(%s)"
+                          % json.dumps(STALE[case.lang]), 5), "the card's notice says it"
     finally:
         reads.clear(CUBES)
     page.evaluate("loadCubes()")

@@ -132,10 +132,10 @@ configuration, one of the two at a time,
 a click on the highlighted one closes it.
 The ⋯ menu holds Boost, lock and unlock of the room's thermostats,
 Wake up, Repair… and, for an empty room, deletion.
-A House tile sets every room to ECO or COMFORT (manual at the room's eco
+A Cube's panel sets the rooms chosen of that Cube to ECO or COMFORT (manual at the room's eco
 or comfort temperature from its thermostat's configuration), AUTO, MANU
 or HOLIDAY;
-each of its buttons opens an inline panel with everything on one screen,
+the mode in the Cube's card head opens it, with everything on one screen,
 no wizard: the mode (ECO, AUTO, COMFORT, or MANU or HOLIDAY
 with a temperature),
 "Permanently" or "Until" a date and time (not for AUTO, and HOLIDAY has
@@ -190,7 +190,7 @@ the page icons a navigation with the current page marked,
 every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
 At its right end the header has the server's sign with every Cube's problems,
-the Cube choice, the Rooms button (a house) and ☰.
+the Cube choice, the home button (a house) and ☰.
 ☰ holds the pages the role may open: the log, Cube settings, System settings,
 Maintenance, System info and Personal settings;
 its first row is the server's version.
@@ -1755,6 +1755,10 @@ it stays the same across restarts and updates.
 `true` without a store: whether the web UI's password fields offer their eye;
 the page reads it here, before anyone signs in,
 so that the sign-in card shows the eye or not from its first drawing.
+`cubes_loaded` is the value in effect of the setting `page.cubes_loaded`
+(below), `all` or `one`, `auto` without a store or a choice resolved:
+the page reads it at its start and at each poll;
+where the field is missing, as on an older server, the page loads all.
 `common_passwords` is whether a new password that is one of the commonest
 is to be refused (see "Users"):
 `false` where `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
@@ -5648,6 +5652,14 @@ the browser's own eye hidden either way;
 `GET /healthz` says it as `password_reveal`,
 since the sign-in reads it before anyone signs in,
 and System settings → Users has its switch (docs/use/web-settings.md).
+`page.cubes_loaded`, `auto` by default, says how many Cubes a page loads at once:
+`all`, every Cube served, or `one`, one card open at a time,
+whose rooms alone are read and followed (docs/use/web-rooms.md);
+`auto` is `one` on a box of one processor core and an ARM processor,
+a Raspberry Pi 1 or the first Pi Zero, else `all`.
+It applies at once, `in_effect` saying `all` or `one`,
+and `auto` saying what `auto` is on this server.
+The server reads every Cube whatever it says.
 `announce`, `auto` by default,
 says whether the server announces itself on the LAN by mDNS (docs/admin/server.md,
 "The announcement on the LAN"):
@@ -5674,7 +5686,8 @@ with `null` for the default and `"0"` to switch the refresh or the periodic disc
 A number setting takes a JSON number, or the number as a string,
 `auth.password_login`, `integrations.requests`, `auth.keep_open`,
 `auth.password_reveal` and `auth.reset_settle_by_other` `true` or `false`,
-`announce` `auto`, `on` or `off`, `update.channel` a name,
+`announce` `auto`, `on` or `off`, `page.cubes_loaded` `auto`, `all` or `one`,
+`update.channel` a name,
 `update.auto` `off` or `night`, `update.auto_window` a window as above,
 and `serverbackup.time` a time `HH:MM`.
 The ranges: `stale_after` and `stale_after_wall` 1h to 720h,

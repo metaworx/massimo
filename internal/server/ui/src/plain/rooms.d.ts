@@ -52,12 +52,10 @@ declare global {
   function tileAt(room: PageRoom): TileAt;
   /** The Cube's name, its serial number where it has none. */
   function cubeName(serial: string): string;
-  /** Whether the Cube is the one chosen and drawn. */
+  /** Whether the Cube's card is open, its tiles on the page. */
   function cubeShown(serial: string): boolean;
   /** Adds an outcome for a Cube not shown to the page's message line, a line that names the Cube. */
   function sayElsewhere(line: string, ok?: boolean): void;
-  /** Closes what is open on the tiles of every Cube but serial. */
-  function closeOtherTiles(serial: string): void;
   /** A temperature step of the tile's chevrons and of a temperature's stepper, 0.5 °C. */
   const STEP: number;
   /** The lowest temperature a thermostat takes, 4.5 °C. */

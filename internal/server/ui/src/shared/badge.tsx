@@ -11,8 +11,8 @@
  * it reads as a signal.
  */
 
-import type { ComponentChildren } from "preact";
-import { useCallback, useState } from "preact/hooks";
+import { type ComponentChildren, createContext } from "preact";
+import { useCallback, useState, useContext } from "preact/hooks";
 import type { Outcome } from "./action";
 import { minuteNow } from "./clock";
 import { Mark, Sign } from "./icon";
@@ -154,6 +154,9 @@ export function useError(): [Outcome | null, (text: string, from?: Outcome["from
   return [error, useCallback((text: string, from?: Outcome["from"]) => set(text ? { text, ok: false, from } : null), [])];
 }
 
+/** CubeOfAge is the Cube whose values an Age inside it shows, a card's; "" for the chosen one. */
+export const CubeOfAge = createContext("");
+
 /**
  * Age is how old a value is that the server received at at (an API
  * time): the age, the exact time as its tooltip and in expert mode after
@@ -161,10 +164,11 @@ export function useError(): [Outcome | null, (text: string, from?: Outcome["from
  * time that is no device value. Nothing without a time.
  */
 export function Age({ at, stale, plain }: { at?: string; stale?: boolean; plain?: boolean }) {
+  const cube = useContext(CubeOfAge);
   void minuteNow.value; // how old it is moves on with the page's minute
   const ms = Date.parse(at || "");
   if (isNaN(ms)) return null;
-  const since = ms - observedSince();
+  const since = ms - observedSince(cube);
   const already = !plain && since >= 0 && since < SINCE_MS;
   return (
     <span class={"age" + (stale ? " stale" : "")} data-at={String(ms)} data-since={already ? "1" : undefined}

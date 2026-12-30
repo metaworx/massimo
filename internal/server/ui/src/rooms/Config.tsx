@@ -92,7 +92,7 @@ function RoomTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   };
   return (
     <form {...form.props} class="cfg-form" onSubmit={submit}>
-      <TextField label={t("cfg.roomName")} id={"cfg-" + room.id + "-name"} name="name" help="roomName" maxLength={NAME_BYTES} required draft={name} />
+      <TextField label={t("cfg.roomName")} id={"cfg-" + room.cubeSerial + "-" + room.id + "-name"} name="name" help="roomName" maxLength={NAME_BYTES} required draft={name} />
       <p class="muted small">{t("cfg.nameHint", { n: NAME_BYTES })}</p>
       <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other} locked={held} />
       {lock.hint}

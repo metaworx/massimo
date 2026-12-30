@@ -516,8 +516,8 @@ SET_READ = """async ([ago, skew]) => {
   state.cubes = state.cubes.map((c) => (c.serial === state.serial ? { ...c, updated } : c));
   MassimoParts.header.render();
   await new Promise((done) => setTimeout(done)); // the part draws after the call
-  const v = document.querySelector('#cube-problems .read-times > :nth-child(2)');
-  return [v.textContent, v.title, fmtTimeOfDay(new Date(Date.parse(updated) - skew))];
+  const v = document.querySelector('#cube-stats .cube-read > span:last-child');
+  return [v.textContent, v.parentElement.title, fmtTimeOfDay(new Date(Date.parse(updated) - skew))];
 }"""
 # How long ago, in the page's language, as the header says it.
 AGO = "([n, unit]) => new Intl.RelativeTimeFormat(i18n.lang, {numeric: 'always', style: 'short'}).format(-n, unit)"
@@ -525,12 +525,12 @@ AGO = "([n, unit]) => new Intl.RelativeTimeFormat(i18n.lang, {numeric: 'always',
 # counts on may show any of them at a look. One second alone shows for a
 # second only, which a browser that stalls on a busy runner skips.
 SECONDS_FROM = "(start) => Array.from({length: 60 - start}, (_, i) => (%s)([start + i, 'second']))" % AGO
-# What the list says of the Cube's read, its tooltip the read's time of day,
+# What the expert line says of the Cube's read, its tooltip the read's time of day,
 # and whether it is open: for a failure's words, since the test closes the
 # list before the screenshot is taken.
 SAID = """() => {
-  const v = document.querySelector('#cube-problems .read-times > :nth-child(2)');
-  return {says: v.textContent, readAt: v.title, open: document.querySelector('#cube-problems details').open};
+  const v = document.querySelector('#cube-stats .cube-read > span:last-child');
+  return {says: v.textContent, readAt: v.parentElement.title, open: document.querySelector('#cube-problems details').open};
 }"""
 # The values of the list's times and of the expert line's, as they show.
 TIMES = """() => [
@@ -561,10 +561,10 @@ def test_reads_times_ago(page, case):
             assert text == page.evaluate(AGO, [1, "minute"]), f"on the server's clock, a minute ahead: {text!r}"
             _, written, _ = page.evaluate(SET_READ, [3, 0])
             later = json.dumps(page.evaluate(SECONDS_FROM, 5))
-            assert wait_until(page, "%s.includes(document.querySelector('#cube-problems .read-times > :nth-child(2)').textContent)" % later, 4), \
+            assert wait_until(page, "%s.includes(document.querySelector('#cube-stats .cube-read > span:last-child').textContent)" % later, 4), \
                 f"it counts on from the read written at {written}: {page.evaluate(SAID)}"
             listed, expert = page.evaluate(TIMES)
-            assert expert == listed[:2], f"the expert line's times are the list's: {expert} vs {listed}"
+            assert expert[1] == listed[0], f"the expert line's time of the reply is the list's: {expert} vs {listed}"
     finally:
         page.keyboard.press("Escape")
         page.evaluate("() => { state.settings.expert = false; applySettings(); poll(true); }")  # the Cube's own time back
@@ -587,8 +587,8 @@ ROOMS_READ = "/rooms?devices=all"
 
 
 def test_refresh_now_keeps_the_list_open(page, case):
-    """The pile's list starts with Refresh now, under it three rows of a
-    label and its time: Cube read, Server replied, Current time, the times
+    """The pile's list starts with Refresh now, under it two rows of a
+    label and its time: Server replied, Current time, the times
     right-aligned under each other, the current time moving on while the
     list is open. A click polls, the rooms too, turns while it waits for
     the server and leaves the list open, which then shows the server's
@@ -601,14 +601,14 @@ def test_refresh_now_keeps_the_list_open(page, case):
         assert "refresh-now" in (first.get_attribute("class") or ""), "Refresh now first"
         assert first.locator(".menu-item-label").inner_text() == page.evaluate("t('header.refreshTitle')"), "named so"
         cells = first.locator(".read-times > span")
-        labels = [cells.nth(i).inner_text() for i in (0, 2, 4)]
-        assert labels == page.evaluate("['header.cubeRead', 'header.serverReplied', 'header.timeNow'].map((k) => t(k))"), f"the labels: {labels}"
-        rights = boxes(page, *(cells.nth(i) for i in (1, 3, 5)))
+        labels = [cells.nth(i).inner_text() for i in (0, 2)]
+        assert labels == page.evaluate("['header.serverReplied', 'header.timeNow'].map((k) => t(k))"), f"the labels: {labels}"
+        rights = boxes(page, *(cells.nth(i) for i in (1, 3)))
         assert max(b["x"] + b["width"] for b in rights) - min(b["x"] + b["width"] for b in rights) <= 1, f"the times right-aligned: {rights}"
         ys = [b["y"] for b in rights]
         assert ys == sorted(ys) and ys[1] - ys[0] > 8, f"a row each: {ys}"
-        now = cells.nth(5).inner_text()
-        assert wait_until(page, "document.querySelector('#cube-problems .read-times > :nth-child(6)').textContent !== %r" % now, 3), \
+        now = cells.nth(3).inner_text()
+        assert wait_until(page, "document.querySelector('#cube-problems .read-times > :nth-child(4)').textContent !== %r" % now, 3), \
             "the current time moves on"
         replied = page.evaluate("state.repliedAt")
         rooms_read = []
@@ -629,7 +629,7 @@ def test_refresh_now_keeps_the_list_open(page, case):
                 route.continue_()
             page.unroute(CUBES)
         assert rooms_read, "the click's poll reads the rooms too, as the page's own poll does not while the stream is open"
-        assert wait_until(page, "document.querySelector('#cube-problems .read-times > :nth-child(4)').title "
+        assert wait_until(page, "document.querySelector('#cube-problems .read-times > :nth-child(2)').title "
                                 "=== fmtTimeOfDay(new Date(state.repliedAt))", 3), "the list shows the server's answer"
         assert page.evaluate("document.querySelector('#cube-problems details').open"), "and leaves the list open"
         page.keyboard.press("Escape")
