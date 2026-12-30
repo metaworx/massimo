@@ -1,4 +1,4 @@
-# AP AlertsStored v1.19: Open alerts kept on the row
+# AP AlertsStored v1.20: Open alerts kept on the row
 
 ## TL;DR
 
@@ -37,9 +37,12 @@ and the list reads only the open rows.
   a counted line settles the older ones like it → 3 open rows at most
   that a room's command reads, however long a flood lasts;
   measured after 130 000 failures: 0.5 ms, before 2.3 s
-- open, D16: a client can fail commands for devices of its choosing at no cost,
-  and leaves up to 5 760 open rows a day with a device;
-  A recommended, such a refused line counts as one of no device
+- D16-B (the owner, 2026-12-30):
+  a proxy client's command to radio address 000000, or that links a device to it
+  → refused by the proxy, no command made, a proxy line of its own;
+  before, 5 760 open rows a day with devices of the client's choosing
+- open, D16-D: failed commands for made-up devices while the Cube is away;
+  20 devices a loss at most; recommended, not to build it
 - `massimo maintenance off` settles the maintenance warning too
   (`server.SettleAlertsIn`)
 - the Pi 1 pass mark (30 s) is not clearly met (28.7 to 34.1 s emulated,
@@ -449,7 +452,7 @@ The owner, 2026-12-25: D7-A and D8-A.
   and do not grow with the failures before.
   The host was not quiet.
 
-### Failures for devices of a client's choosing, asked at v1.19
+### Failures for devices of a client's choosing, B taken at v1.20
 
 - **D16.
   What becomes of a proxy client's line that is refused before it is sent,
@@ -462,41 +465,52 @@ The owner, 2026-12-25: D7-A and D8-A.
   Its step fails with that device as the target, and nothing was sent.
   A client can so fail commands for any address it likes,
   one the Cube does not know among them.
-  As Block 4 is built, ten devices have lines of their own in 5 minutes,
-  a first and a count each, which only a line of the same device settles:
+  As Block 4 was built then, ten devices had lines of their own in 5 minutes,
+  a first and a count each, which only a line of the same device settled:
   5 760 open rows a day where the client names new devices all the time,
   about 173 000 after 30 days of `log.keep_days`.
-  They are open alerts of the list and of its count.
-  A room's command still reads 3 rows at most,
-  but passes over these in the index;
-  what that takes with so many is not measured.
+  They were open alerts of the list and of its count.
+  A room's command still read 3 rows at most,
+  but passed over these in the index;
+  what that takes with so many was not measured.
   The figures are worked out from the window and the cap.
-  - **A (recommended).**
+  - A, not taken.
     A proxy client's line refused before it is sent (`cube.ErrZeroAddress`)
     is logged and counted as one of no device, with the empty key.
-    The refused lines are then one written line and one count,
-    whatever devices they name, and D15-B's bound of 3 open rows holds for them.
-    Why: it needs one condition where the line is made,
-    no new kind and no new rule, and the command keeps its row,
-    where the device it named can be read.
-    Against it: the log's line does not name the device,
-    and any acknowledged command without a device of any client settles it,
-    as it does an `s:` to 000000 today.
-  - B.
+    It needs one condition where the line is made and no new kind,
+    but the two debug lines and the two rows of `commands` stay for each,
+    and any acknowledged command without a device settles the alert.
+  - **B (taken; the owner, 2026-12-30: "EXEC D16-B").**
     The proxy refuses such a line before a command is made of it,
     and counts it as a line of its own, as its other refusals
     (`proxyCounter`; AP ProxyLimits, Block 1).
-    It also saves the two debug lines and the two rows of `commands`
-    that each refused line costs today.
-    Against it: the proxy's line needs its own words, in the six languages,
-    and its place among the settling rules,
-    and the refused line has no row in `commands`.
-  - C.
-    It stays as built, and the documents say so:
-    a client of the LAN proxy can leave ten devices' failed lines open
-    each 5 minutes, until `log.keep_days` takes them or a person settles them.
-
-  Open; Block 4 is built without an answer to it.
+    It saves the two debug lines and the two rows of `commands`
+    that each refused line cost,
+    and no line of a device comes of it.
+    The proxy asks `cube.CheckZero` itself, on the lines as they would go,
+    so that it and the Cube client cannot differ.
+  - C, not taken.
+    It stays as built, and the documents say so.
+  - D (open; asked at v1.20).
+    Beside B: a proxy client's failed command for a device that the Cube
+    does not know is logged and counted as one of no device.
+    What it would still change was tried in Block 4 with the fake Cube away:
+    25 `s:` lines to 25 made-up addresses left ten failed lines,
+    each with its made-up device, and one line that counts the other 15.
+    A client can do so only while the server's connection to its Cube is down,
+    or the Cube silent and not yet taken as lost,
+    and only on a connection it already had:
+    the proxy closes these two minutes after the loss (`Options.LostGrace`)
+    and greets no new one.
+    Two minutes touch two windows at most,
+    so that one loss leaves 20 made-up devices at most,
+    a first line and a count each.
+    A line that the Cube discards is no failure of a proxy client's
+    and writes no warning.
+    For D: no line then names a device that nobody has.
+    Against it: a device just paired, which the server does not list yet,
+    would lose its name in the log, for a case that an outage alone opens.
+    Recommended: not to build it, since B took what was free at any time.
 
 ### Asked at v1.0
 
@@ -1004,14 +1018,16 @@ for Block 4.
   the queue does not send a `Passthrough` command again.
   They go through `rt.emit`, not through `proxyCounter`,
   whose lines are the proxy's own (`proxyEvent`).
-- **What fails at no cost.**
+- **What failed at no cost** (before D16-B; the proxy refuses it since).
   The Cube client refuses a line to radio address 000000 before it is
   sent (`cube.CheckZero`, `cubelan/client.go`), and the step fails.
   The line of an `s:` to that address, and of a `t:`, `r:` or `z:` that names it,
   has no device.
   An `s:` that adds or removes 000000 as a link partner is refused as well,
   whatever device it is for, and its line has that device:
-  a client can fail commands for devices of its choosing at no cost (D16).
+  a client could fail commands for devices of its choosing at no cost (D16).
+  The client got no reply to any of these, tried on the fake Cube,
+  and gets none now.
   The proxy lets an address send 30 radio commands a minute
   (`proxy/limits.go`), which is D14's 43 000 rows a day;
   the limit is by address, so a client with several addresses,
@@ -1039,7 +1055,8 @@ for Block 4.
   - not the payload, which the step's line does not hold.
 
   Reconnecting changes nothing: the counting is a Cube's, not a connection's.
-  What a client can still vary is the device, at no cost (D16):
+  What a client can still vary is the device,
+  by commands that fail while the Cube is away (D16-D):
   ten devices are written in a window,
   and the further ones counted in one line without a device, as
   `proxyCounter` caps its differing lines.
@@ -1068,7 +1085,7 @@ for Block 4.
   in the six languages.
 - **Successes in between** (found while building).
   A client's command without a device, such as `m:` or `z:`,
-  has the device and the key of an `s:` to 000000: none, and the empty one.
+  has the device and the key of a failed one like it: none, and the empty one.
   Each one acknowledged settles the failures before it and ends their
   counting, so that a client that fails and succeeds in turn
   still has one warning line written for each failure.
@@ -1428,6 +1445,20 @@ merging it is the owner's (Discussion, "The run").
     and the later one's `like` is not the alert.
   - `settleVersion` stays 1; `TestSettleVersion` gets the new sum and the
     names of the new functions.
+- **The refusal** (D16-B; `proxy/proxy.go`, `passthrough`):
+  - a client's line that `cube.CheckZero` refuses is not passed on:
+    an `s:` to 000000 without the room flag, one that adds or removes 000000
+    as a link partner, a `t:`, an `r:` and a `z:` that name it.
+    It is asked of the lines as they would go,
+    after the virtual wall thermostats and the hidden devices.
+  - No command is made, so that there is no row and no line of one,
+    and the client gets no reply, as before.
+  - The line is `proxy_command_refused` at warn, with the client's `remote`,
+    the `line`'s letter and `why` `zero_address`, and no device,
+    which a client could vary; the server's own log has the whole command
+    at debug.
+  - It is settled by a person, or leaves by its age (`byAge`, as D9-A).
+    `settleVersion` stays 1: no line of a log written before is one.
 - **UI and texts:**
   - `ui/src/log/text.ts`: a `command` line with `more` reads
     "{n} more failed commands of proxy clients like #{like}",
@@ -1451,9 +1482,13 @@ merging it is the owner's (Discussion, "The run").
     the open `command` rows without a device are 3 at most after each window
     and at the end,
     and the log has no more than 3 `command` rows at warn for each window;
-  - through the proxy and the fake Cube: a client's burst of `s:` lines to
-    000000 leaves one failed line at once and, the window over,
+  - through the proxy and the fake Cube: a client's burst while the Cube is
+    away leaves one failed line at once and, the window over,
     one count of the others; the commands' rows are all there, each failed;
+  - through the proxy and the fake Cube, each case of `CheckZero`:
+    nothing reaches the Cube, no command is made, the client gets no reply;
+    links of 15 made-up devices to 000000 are one line and one count,
+    which a person settles;
   - a counted failure and then an acknowledged command of the same device
     and key: the alert list has neither the line nor its count;
   - unchanged: a failed command of a user, of the API and of a schedule is
@@ -1520,7 +1555,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ### Open points
 
-- **D16 is open** (Discussion, "Failures for devices of a client's choosing").
+- **D16-D is open** (Discussion, "Failures for devices of a client's choosing").
 - **The follow-up of D14-A is Block 4, built and not merged.**
   This plan retires only once it is merged,
   or once another plan has taken it over and says so in its own text;
@@ -1535,8 +1570,8 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 - **Rows with a device** that proxy clients' failures leave are two a
   device at most under D15-B, and ten new devices in 5 minutes at most.
   A room's command passes over them in the index.
-  A client can cause them at will, by lines that are refused before they are
-  sent (D16); no more bounds them until D16 is answered.
+  Since D16-B a client can cause them only while the Cube is away,
+  for 20 devices a loss at most (D16-D).
 - **The Pi 1 pass mark** of the migration's statements (Analysis,
   "Measured in Block 1"), 30 s.
   Measured again on 2026-12-26 on 0302, 1,000,000 rows, `qemu-arm` arm1176,
@@ -1555,7 +1590,7 @@ The owner merges; Block 2's pull request says that it follows Block 1's.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +AlertsStored v1.19`
+The plan: `chore(aps): +AlertsStored v1.20`
 
 Block 1:
 
@@ -1579,11 +1614,12 @@ Key changes:
 Assisted-by: claude-code:claude-opus-5-6
 ```
 
-Block 4, two commits:
+Block 4, three commits:
 
 ```text
 fix(server): A proxy client's repeated failed commands are counted in one line
 fix(server): A counted command settles the counted ones before it
+fix(proxy): A client's command to radio address 000000 is refused before a command is made
 ```
 
 ## Change History
@@ -1701,3 +1737,8 @@ fix(server): A counted command settles the counted ones before it
   The words of the count line are in `docs/use/web-log.md`,
   to which `main` moved the log's text,
   and the CHANGELOG names the new behaviour alone, under Changed.
+- v1.20 (2026-12-30): D16-B taken (the owner, 2026-12-30) and built:
+  the proxy refuses what `cube.CheckZero` refuses before a command is made,
+  by a line of its own.
+  D16-D asked: failed commands for devices the Cube does not know,
+  which a client can still cause while the Cube is away, found by a trial.
