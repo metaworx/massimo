@@ -1587,7 +1587,7 @@ func (r *restorer) logNames(ctx context.Context) error {
 			return err
 		}
 		if _, err := r.exec(ctx, `UPDATE main.log SET data = json_set(data, '$.summary.line', json_extract(data, '$.summary.line') + ?)
-			WHERE kind = 'settled' AND json_valid(data) AND json_type(data, '$.summary.line') = 'integer'`, by); err != nil {
+			WHERE kind IN ('settled', 'unit_settled') AND json_valid(data) AND json_type(data, '$.summary.line') = 'integer'`, by); err != nil {
 			return err
 		}
 	}

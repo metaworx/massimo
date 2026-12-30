@@ -570,6 +570,9 @@ type Server struct {
 	// ring is the lock and the ids of the runtimes' rings, the log of a
 	// Cube without a row in the store (log.go).
 	ring logRing
+	// unitModes bounds the log's lines of the heating units' mode changes
+	// (unit_log.go).
+	unitModes modeLines
 	// notify runs the notification rules (push_api.go), nil without a
 	// store; vapidMu makes the VAPID key once; webPush delivers what the
 	// rules decide, and pushSlots bound the deliveries under way.
@@ -1047,8 +1050,12 @@ type event struct {
 	// scoped reader's linked line is held against them (partnerInRoom).
 	cubeRow, roomRow int64
 	// audit marks an event only a user with audit sees (the log's
-	// visibility audit).
+	// visibility audit). A heating unit's line is stored as such, and read
+	// by who sees the unit instead (unit_log.go).
 	audit bool
+	// unitID is the row (units.id) of the heating unit a line is of, 0 for
+	// no unit's and for one whose unit's row is gone.
+	unitID int64
 	// room is the Cube's room number of a room's own event (a room
 	// setpoint, configuration, programme, rename or repair), set where
 	// the event is emitted; 0 for the Cube's own. A device's event, and
@@ -3216,9 +3223,20 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	ls.reset()
+	// write writes a published event; a heating unit's line only where the
+	// caller sees the unit now.
+	write := func(ev event) {
+		if isUnitLine(ev) {
+			var ok bool
+			if ev, ok = s.unitLineFor(r, p, ls, ev); !ok {
+				return
+			}
+		}
+		writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
+	}
 	if resumed {
 		for _, ev := range replay {
-			writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
+			write(ev)
 		}
 	} else {
 		if last != "" {
@@ -3278,7 +3296,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 		case <-stopped:
 			return nil
 		case ev := <-ch:
-			writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
+			write(ev)
 			fl.Flush()
 		case <-sub.gone:
 			// Fell behind: the events still queued go out, then the
@@ -3286,7 +3304,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 			for {
 				select {
 				case ev := <-ch:
-					writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
+					write(ev)
 					continue
 				default:
 				}

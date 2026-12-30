@@ -408,11 +408,16 @@ func (s *Server) putUnit(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	key := r.PathValue("id")
-	u, _, err := st.PutUnit(r.Context(), p.integration.ID, key, body, p.userID())
+	u, changed, err := st.PutUnit(r.Context(), p.integration.ID, key, body, p.userID())
 	if err != nil {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}
 	auditTarget(r, "unit:"+u.UUID)
+	auditUnit(r, u.ID)
+	auditSubject(r, unitSummary(u, ""))
+	if !changed {
+		auditUnchanged(r)
+	}
 	s.announceUnit(r.Context(), u.UUID, false)
 	writeJSON(w, http.StatusOK, unitWritten{ID: u.UUID, SourceKey: u.SourceKey, Available: u.Available})
 	return nil
@@ -420,7 +425,8 @@ func (s *Server) putUnit(w http.ResponseWriter, r *http.Request) error {
 
 // patchUnitState handles PATCH /api/v1/units/{source key}/state:
 // {"values": {...}, "available": bool}, the changed values alone. It writes
-// no audit row, and so no command row and no log line.
+// no audit row and no command row; a change of the unit's operating mode is
+// a line of its log (logUnitMode).
 func (s *Server) patchUnitState(w http.ResponseWriter, r *http.Request) error {
 	p, err := unitSource(r)
 	if err != nil {
@@ -450,9 +456,12 @@ func (s *Server) patchUnitState(w http.ResponseWriter, r *http.Request) error {
 	if _, err := dec.Token(); err != io.EOF {
 		return fail(http.StatusBadRequest, "bad body: more than one value")
 	}
-	u, _, err := st.PatchUnitState(r.Context(), p.integration.ID, key, req.Values, req.Available, p.userID())
+	u, mode, err := st.PatchUnitState(r.Context(), p.integration.ID, key, req.Values, req.Available, p.userID())
 	if err != nil {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
+	}
+	if mode != nil {
+		s.logUnitMode(u, *mode, p.userID())
 	}
 	s.announceUnit(r.Context(), u.UUID, false)
 	writeJSON(w, http.StatusOK, unitWritten{ID: u.UUID, SourceKey: u.SourceKey, Available: u.Available})
@@ -462,7 +471,8 @@ func (s *Server) patchUnitState(w http.ResponseWriter, r *http.Request) error {
 // deleteUnit handles DELETE /api/v1/units/{source key}: the source removes
 // its unit, which is then in no read and counts no more against
 // units.MaxUnits; its row stays for the history that names it
-// (store.DeleteUnit). It writes an audit row, no command row and no log line.
+// (store.DeleteUnit). It writes an audit row, no command row, and with the
+// delete a line of the unit's log.
 // The units' stream sends unit_gone to who saw it (unit_events.go).
 func (s *Server) deleteUnit(w http.ResponseWriter, r *http.Request) error {
 	p, err := unitSource(r)
@@ -477,12 +487,17 @@ func (s *Server) deleteUnit(w http.ResponseWriter, r *http.Request) error {
 	if !units.ValidKey(key) {
 		return fail(http.StatusBadRequest, "%q is no source key", units.Cut(key, units.MaxEcho))
 	}
-	uuid, err := st.DeleteUnit(r.Context(), p.integration.ID, key, p.userID(), nil)
+	var line event
+	uuid, err := st.DeleteUnit(r.Context(), p.integration.ID, key, p.userID(), func(u store.Unit) (store.Event, error) {
+		line = unitDeleteLine(u, p.userID(), p.realUserID())
+		return storedEvent(0, line), nil
+	})
 	if err != nil {
 		return unitFail(err, units.Cut(key, units.MaxEcho))
 	}
 	auditTarget(r, "unit:"+uuid)
 	s.announceUnit(r.Context(), uuid, false)
+	s.sendUnitLine(line) // kept by the delete itself
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	return nil
 }

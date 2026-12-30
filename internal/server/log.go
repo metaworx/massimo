@@ -43,6 +43,7 @@ var eventKinds = []string{
 	"cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
 	"update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
 	"key_file", "key_file_ok", "time_zone", "time_zone_ok", "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_pending", "login_failed", "second_factor_reset", "locked_out", "audit_pruned", "maintenance", "invalidated",
+	"unit_acknowledged", "unit_refused", "unit_unanswered", "unit_late", "unit_cancelled", "unit_mode", "unit_label", "unit_label_remove", "unit_describe", "unit_delete", "unit_change", "unit_settled",
 	"proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning", "proxy_apartments", "proxy_reset_refused",
 }
 
@@ -69,7 +70,7 @@ func storedEvent(cubeID int64, ev event) store.Event {
 		vis = store.VisibilityAudit
 	}
 	return store.Event{CubeID: cubeID, Time: ev.Time, Kind: ev.Kind, Source: ev.Source, Level: level, Device: ev.Device, Serial: ev.Serial,
-		EffectiveUserID: userID, RealUserID: ev.realUserID, Data: data, CommandID: ev.Command, SetBy: ev.SetBy, Visibility: vis, Ref: ev.ref, Like: ev.like}
+		EffectiveUserID: userID, RealUserID: ev.realUserID, Data: data, CommandID: ev.Command, SetBy: ev.SetBy, Visibility: vis, UnitID: ev.unitID, Ref: ev.ref, Like: ev.like}
 }
 
 // learnStoreID finds the row of a runtime that has none yet, at its
@@ -126,6 +127,9 @@ type logQuery struct {
 	// page of windows.
 	setpointUsers []int64
 	open          bool // the store's alone: the warnings and errors nothing has settled
+	// units are the rows of heating units the caller reads (unitRows); nil
+	// reads none, so that a reader that does not say fails closed.
+	units *store.UnitRows
 	// auditKinds, without audit, are kinds whose audit rows are read too.
 	auditKinds []string
 	minLevel   int
@@ -260,6 +264,9 @@ func (s *Server) getLog(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if id := rt.storeID.Load(); id != 0 && rt.store != nil {
+		if lq.units, err = s.unitRows(r.Context(), rt.store, principalOf(r)); err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
 		evs, err := s.storedLog(r.Context(), rt.store, map[int64]string{id: ""}, lq)
 		if err != nil {
 			return err
@@ -324,6 +331,9 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 			if id := rt.storeID.Load(); id != 0 {
 				cubes[id] = rt.cubeSerial()
 			}
+		}
+		if lq.units, err = s.unitRows(r.Context(), st, principalOf(r)); err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
 		}
 		evs, err := s.storedLog(r.Context(), st, cubes, lq)
 		if err != nil {
@@ -619,7 +629,11 @@ func (s *Server) storedRows(ctx context.Context, st *store.Store, cubes map[int6
 	}
 	minLevel := lq.minLevel
 	ids := slices.Sorted(maps.Keys(cubes))
-	rows, err := st.Events(ctx, store.EventQuery{CubeIDs: ids, Server: roomID == 0, AfterID: lq.after, Forward: lq.forward, BeforeID: lq.beforeID,
+	unitRows := lq.units
+	if unitRows == nil {
+		unitRows = &store.UnitRows{Kinds: unitLogKinds}
+	}
+	rows, err := st.Events(ctx, store.EventQuery{Units: unitRows, CubeIDs: ids, Server: roomID == 0, AfterID: lq.after, Forward: lq.forward, BeforeID: lq.beforeID,
 		Before: lq.before, Since: lq.since, Kind: lq.kind, Source: lq.source, Device: lq.device, Serial: lq.serial, UserID: lq.userID,
 		CommandID: lq.command, RoomID: roomID, Setpoints: lq.setpoints, NoProgram: lq.noProgram, MinLevel: &minLevel, Audit: lq.audit, AuditKinds: lq.auditKinds, Open: lq.open, Windows: lq.windows, SetpointUsers: lq.setpointUsers, Limit: lq.limit})
 	if errors.Is(err, store.ErrBeyondNewest) {
@@ -637,6 +651,7 @@ func (s *Server) eventsOf(ctx context.Context, st *store.Store, cubes map[int64]
 	n := st.Namer()
 	ls := labelsOf(ctx)
 	out := make([]event, 0, len(rows))
+	known := map[int64]*store.Unit{} // the units named, read once
 	for i := range rows {
 		var ev event
 		if err := json.Unmarshal(rows[i].Data, &ev); err != nil {
@@ -650,7 +665,10 @@ func (s *Server) eventsOf(ctx context.Context, st *store.Store, cubes map[int64]
 		if ev.Serial == "" {
 			ev.Serial = rows[i].Serial
 		}
-		ev.cubeRow, ev.roomRow = rows[i].CubeID, rows[i].RoomID
+		ev.cubeRow, ev.roomRow, ev.unitID = rows[i].CubeID, rows[i].RoomID, rows[i].UnitID
+		if isUnitLine(ev) {
+			s.nameUnitLine(ctx, ls, &ev, known)
+		}
 		if id := rows[i].CubeID; id != 0 {
 			ev.CubeSerial = cubes[id]
 		}
@@ -702,7 +720,9 @@ func filterEvents(all []event, lq logQuery) []event {
 			lq.serial != "" && ev.Serial != lq.serial || lq.device != "" && ev.Device != lq.device ||
 			lq.userID != 0 && ev.userID != lq.userID && ev.realUserID != lq.userID || lq.command != 0 && ev.Command != lq.command ||
 			lq.room != "" && ev.roomUID != lq.room || lq.setpoints && ev.SetBy == "" || lq.noProgram && (ev.SetBy == setByProgram || ev.SetBy == setByLinked) ||
-			ev.audit && !lq.audit || level < lq.minLevel {
+			ev.audit && !lq.audit || level < lq.minLevel ||
+			// a ring keeps no unit's line (sendUnitLine): one that did is read by nobody
+			isUnitLine(ev) {
 			continue
 		}
 		out = append(out, ev)

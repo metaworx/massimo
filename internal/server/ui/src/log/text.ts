@@ -305,6 +305,58 @@ function logServerBackupText(s: Loose): string {
   return t("log.sum.serverBackupCopied", { id, target });
 }
 
+/** logUnitValue is a value of a heating unit's field: an option by its name, a switch as on or off, a number with the decimals it has. */
+function logUnitValue(v: unknown, name: unknown): string {
+  if (name) return String(name);
+  if (v === null || v === undefined || v === "") return "–";
+  if (typeof v === "boolean") return t(v ? "log.on" : "log.off");
+  if (typeof v === "number") return fmtNum(v, Math.min(3, (String(v).split(".")[1] || "").length));
+  return String(v);
+}
+
+/**
+ * logUnitText is a heating unit's line (internal/server, unit_log.go): the
+ * unit and the item by the names the server gives, the value set or the
+ * action's parameters, and how a command ended; a change of its mode, its
+ * labels or its description; its removal; its alert settled.
+ */
+function logUnitText(kind: string, s: Loose): string {
+  const unit = String(s.name || s.unit || "–");
+  let what = s.item_name ? t("log.unit.item", { unit, item: String(s.item_name) }) : unit;
+  if (s.value !== undefined) what += " = " + logUnitValue(s.value, s.value_name);
+  if (s.params) what += " (" + Object.entries(s.params as Loose).map(([k, v]) => k + ": " + logUnitValue(v, "")).join(", ") + ")";
+  // a label's line: from and to, "" for none, in the label's language but the one for all
+  const label = (s.changes && s.changes.label) || {};
+  const inLang = (text: string) => (s.lang && s.lang !== "default" ? t("log.sum.unitLabelLang", { text, lang: s.lang }) : text);
+  switch (kind) {
+    case "unit_acknowledged":
+      return t("log.sum.unitDone", { what });
+    case "unit_refused":
+      return s.error ? t("log.sum.unitRefusedError", { what, error: s.error }) : t("log.sum.unitRefused", { what });
+    case "unit_unanswered":
+      return t(s.result === "lost" ? "log.sum.unitLost" : "log.sum.unitTimeout", { what });
+    case "unit_late":
+      return t("log.sum.unitLate", { what });
+    case "unit_cancelled":
+      return t("log.sum.unitCancelled", { what, why: logWord("log.unitWhy.", s.reason) });
+    case "unit_mode": {
+      const text = t("log.sum.unitMode", { what, from: logUnitValue(s.from, s.from_name), to: logUnitValue(s.to, s.to_name) });
+      return s.left_out ? t("log.sum.unitModeLeftOut", { text, n: s.left_out }) : text;
+    }
+    case "unit_label":
+      return inLang(t("log.sum.unitLabel", { what, from: label.from || "–", to: label.to || "–" }));
+    case "unit_label_remove":
+      return inLang(t("log.sum.unitLabelRemoved", { what, from: label.from || "–" }));
+    case "unit_describe":
+      return t("log.sum.unitDescribed", { unit });
+    case "unit_delete":
+      return t("log.sum.unitRemoved", { unit });
+    case "unit_settled":
+      return t("log.sum.unitSettled", { line: String(s.line ?? "–"), kind: s.kind ? logKind(s.kind) : "–", what });
+  }
+  return t("log.sum.unitChanged", { unit });
+}
+
 /**
  * logSummaryText is what a line says of itself where it names no
  * differences: a connection's devices, rooms, firmware, budget and how
@@ -313,6 +365,7 @@ function logServerBackupText(s: Loose): string {
  */
 function logSummaryText(kind: string, s: Loose, serial: string): string {
   const num = (v: unknown) => (v === undefined || v === null ? "–" : String(v));
+  if (kind.startsWith("unit_")) return logUnitText(kind, s);
   switch (kind) {
     case "connected": {
       let text = t("log.sum.connected", { devices: num(s.devices), rooms: num(s.rooms), firmware: s.firmware || "–", duty: num(s.duty_cycle_pct), slots: num(s.free_memory_slots) });

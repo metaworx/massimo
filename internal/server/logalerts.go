@@ -129,6 +129,10 @@ var settleRules = map[string]settleRule{
 	// acknowledged for the same device later, or a person, since a
 	// command may never be sent again (D15-A)
 	"command": {by: []string{"command"}, when: says("state", "acknowledged"), match: sameCommand, device: true, hand: true, byAge: true},
+	// a heating unit's command without an answer (unit_log.go; AP
+	// HeatSource v1.3, D36-C): a later success of the same unit and item,
+	// its own late confirmation among them, or a person
+	"unit_unanswered": {by: []string{"unit_acknowledged", "unit_late"}, when: says("result", "ok"), match: sameUnitItem, hand: true, byAge: true},
 	// the radio held for the duty cycle or the memory slots, till then
 	"hold": {ends: holdEnds},
 	// the Cube's memory slots short or full for an hour: the next slots
@@ -352,7 +356,7 @@ func bySettle(kind string) bool {
 // of the same Cube, or the server's for the server's own, whose line is
 // the alert's id.
 func settledBy(alert, later *event) bool {
-	return later.Kind == "settled" && later.ID > alert.ID && later.CubeSerial == alert.CubeSerial && summaryID(later, "line") == alert.ID
+	return (later.Kind == "settled" || later.Kind == "unit_settled") && later.ID > alert.ID && later.CubeSerial == alert.CubeSerial && summaryID(later, "line") == alert.ID
 }
 
 // sameCommand: a later command, acknowledged, for the same device and key.
@@ -565,6 +569,8 @@ type alertReader struct {
 	// others.
 	named   []string
 	byOther bool // auth.reset_settle_by_other
+	// units are the rows of heating units the reader sees (unitRows).
+	units *store.UnitRows
 }
 
 func (s *Server) alertReaderOf(ctx context.Context, st *store.Store, p *principal) (alertReader, error) {
@@ -578,6 +584,9 @@ func (s *Server) alertReaderOf(ctx context.Context, st *store.Store, p *principa
 	if rd.rights, err = s.signInRightsOf(ctx, st, p); err != nil {
 		return rd, err
 	}
+	if rd.units, err = s.unitRows(ctx, st, p); err != nil {
+		return rd, fail(http.StatusInternalServerError, "%v", err)
+	}
 	if !rd.audit && (p.has("users") || p.has("guests")) {
 		// A reset of a second factor is not among them (D128-A).
 		rd.named = signInKinds
@@ -586,9 +595,10 @@ func (s *Server) alertReaderOf(ctx context.Context, st *store.Store, p *principa
 }
 
 // sees reports whether a line, of a row that is the audit's or not, is
-// among the reader's alerts.
+// among the reader's alerts. A heating unit's line is one the store's page
+// gave by rd.units, which judges it, whatever the row's visibility.
 func (rd *alertReader) sees(line *event, audit bool) bool {
-	return !audit || rd.audit || slices.Contains(rd.named, line.Kind) && rd.rights.manages(line)
+	return isUnitLine(*line) || !audit || rd.audit || slices.Contains(rd.named, line.Kind) && rd.rights.manages(line)
 }
 
 // alert is a line's alert as the reader has it: one of namedKinds has
@@ -653,7 +663,7 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal, q
 // openPage reads the log's part of a page of the alerts: the open rows of
 // every Cube and of the server that the reader sees (openRun).
 func (s *Server) openPage(ctx context.Context, st *store.Store, rd *alertReader, q alertQuery) (alertPage, error) {
-	base := logQuery{audit: rd.audit, auditKinds: rd.named}
+	base := logQuery{audit: rd.audit, auditKinds: rd.named, units: rd.units}
 	return s.openRun(ctx, st, rd.cubes, base, q, func(line *event, audit bool) (logAlert, bool) {
 		if !rd.sees(line, audit) {
 			return logAlert{}, false
@@ -718,7 +728,9 @@ func (s *Server) openRun(ctx context.Context, st *store.Store, cubes map[int64]s
 // and where alertPageReads ends that read before one is found, the level
 // is warn, since an older one may be the reader's.
 func (s *Server) alertLevel(ctx context.Context, st *store.Store, rd *alertReader, page, flags []logAlert) (string, error) {
-	worst, err := st.OpenLevel(ctx, slices.Sorted(maps.Keys(rd.cubes)), rd.audit, timedKinds())
+	// The units' rows are judged by their units, which the store's aggregate
+	// cannot: they are read beside it, as the timed kinds.
+	worst, err := st.OpenLevel(ctx, slices.Sorted(maps.Keys(rd.cubes)), rd.audit, slices.Concat(timedKinds(), unitLogKinds))
 	if err != nil {
 		return "", fail(http.StatusInternalServerError, "%v", err)
 	}
@@ -726,7 +738,7 @@ func (s *Server) alertLevel(ctx context.Context, st *store.Store, rd *alertReade
 		level, _ := store.ParseLevel(a.Level)
 		worst = max(worst, level)
 	}
-	kinds := timedKinds()
+	kinds := append(timedKinds(), unitAlertKinds...)
 	if worst < store.LevelWarn {
 		kinds = append(kinds, rd.named...)
 	}
@@ -734,7 +746,7 @@ func (s *Server) alertLevel(ctx context.Context, st *store.Store, rd *alertReade
 	for _, kind := range kinds {
 		var before int64
 		for n := range alertPageReads {
-			rows, err := s.storedRows(ctx, st, rd.cubes, logQuery{open: true, kind: kind, minLevel: max(worst+1, store.LevelWarn), beforeID: before, audit: rd.audit, auditKinds: rd.named, limit: maxAlertPage})
+			rows, err := s.storedRows(ctx, st, rd.cubes, logQuery{open: true, kind: kind, minLevel: max(worst+1, store.LevelWarn), beforeID: before, audit: rd.audit, auditKinds: rd.named, units: rd.units, limit: maxAlertPage})
 			if err != nil {
 				return "", err
 			}
@@ -1112,6 +1124,18 @@ func (s *Server) alertByID(ctx context.Context, st *store.Store, p *principal, i
 	if err != nil {
 		return a, false, fail(http.StatusInternalServerError, "%v", err)
 	}
+	// A unit's row is judged by the store's own rule: the page of that one
+	// row, which is empty for a reader that does not see its unit.
+	if found && isUnitLine(event{Kind: row.Kind, unitID: row.UnitID}) {
+		rows, err := s.storedRows(ctx, st, rd.cubes, logQuery{open: true, minLevel: store.LevelWarn, after: id - 1, beforeID: id + 1,
+			audit: rd.audit, units: rd.units, limit: 1})
+		if err != nil {
+			return a, false, err
+		}
+		if found = len(rows) == 1; !found {
+			return a, false, nil
+		}
+	}
 	if _, served := rd.cubes[row.CubeID]; found && (served || row.CubeID == 0) {
 		lines := s.eventsOf(ctx, st, rd.cubes, []store.Event{row})
 		if len(lines) == 0 || ended(&lines[0], time.Now()) {
@@ -1191,6 +1215,19 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 		if err := s.zoneSettledByHand(r.Context()); err != nil {
 			return fail(http.StatusInternalServerError, "the time zone alert's record not written: %v", err)
 		}
+	}
+	if a.line != nil && isUnitLine(*a.line) {
+		var userID, realUserID int64
+		if p.named() {
+			userID, realUserID = p.user.ID, p.realUserID()
+		}
+		ev := unitSettledLine(a.line, userID, realUserID)
+		if au := auditOf(r); au != nil {
+			ev.Command = au.commandID
+		}
+		s.logUnitLine(ev)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return nil
 	}
 	ev := systemEvent("settled", 0, map[string]any{"line": a.ID, "kind": a.Kind})
 	// An alert of namedKinds is the audit's line, and so is its settle

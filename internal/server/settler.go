@@ -23,7 +23,7 @@ import (
 // settleVersion is the version of what settles what: raise it with every
 // change of settleRules or of a function it names, so that the backfill
 // runs again over the alerts still open (TestSettleVersion).
-const settleVersion = 2
+const settleVersion = 3
 
 // alertBackfillRetry is how long the server waits after a backfill that
 // failed before it tries again.
@@ -62,7 +62,7 @@ func timedKinds() []string {
 // settle no alert, as most of a settling kind, it says so by itself, and
 // the store reads none for it.
 func alertSettler() store.Settler {
-	by := store.Settler{Rules: settleVersion, Kinds: []string{"settled"}, Timed: timedKinds()}
+	by := store.Settler{Rules: settleVersion, Kinds: []string{"settled", "unit_settled"}, Timed: timedKinds()}
 	settled := map[string][]string{} // the kinds a kind of line may settle
 	for kind, rule := range settleRules {
 		for _, k := range rule.by {
@@ -91,7 +91,7 @@ func alertSettler() store.Settler {
 		if err != nil {
 			return store.Settling{}, err
 		}
-		if l.Kind == "settled" {
+		if l.Kind == "settled" || l.Kind == "unit_settled" {
 			return store.Settling{Line: summaryID(&l, "line")}, nil
 		}
 		what := store.Settling{SameDevice: true, Match: func(alert store.Event) (bool, error) {

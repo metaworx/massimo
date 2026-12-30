@@ -157,10 +157,17 @@ func (sub *subscriber) holdsRoom(ev event) bool {
 // is sent in the gap before the stream's timer ends it; the replay asks the
 // same.
 func (sub *subscriber) sees(ev event, user int64) bool {
+	// A heating unit's line is never an apartment's stream's. Any other
+	// stream's write loop judges it by its unit (unitLineFor), which reads
+	// the store and so cannot be asked here, under the lock.
+	unit := isUnitLine(ev)
+	if unit && sub.rooms != nil {
+		return false
+	}
 	if !sub.until.IsZero() && !ev.Time.Before(sub.until) {
 		return false
 	}
-	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit) && (!sub.bound || sub.holdsAll(ev.needs)) && !sub.lacks(ev.needs) && sub.shows(ev) && sub.holdsRoom(ev)
+	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit || unit) && (!sub.bound || sub.holdsAll(ev.needs)) && !sub.lacks(ev.needs) && sub.shows(ev) && sub.holdsRoom(ev)
 }
 
 // replays reports whether the ring's event ev goes to sub as it resumes,

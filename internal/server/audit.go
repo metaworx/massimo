@@ -307,12 +307,9 @@ var changeLines = map[string]string{
 	// the plan change nothing of the store
 	"serverbackup.newbox_restore": "system", "serverbackup.newbox_upload": "", "serverbackup.newbox_list": "", "serverbackup.newbox_fetch": "",
 	"serverbackup.newbox_plan": "",
-	// no line yet: it would reach every holder of read before the log is
-	// filtered by who sees the unit (AP HeatSource, D8-A, Block 5)
-	"unit.describe":     "",
-	"unit.delete":       "",
-	"unit.label":        "",
-	"unit.label_remove": "",
+	// a heating unit's lines, read by who sees the unit (unit_log.go): a
+	// delete's is written with it (Store.DeleteUnit)
+	"unit.describe": "change", "unit.delete": "system", "unit.label": "change", "unit.label_remove": "change",
 }
 
 // noCommand are the actions that are audited but are no command: they
@@ -413,6 +410,10 @@ type auditInfo struct {
 	// affected counts the users the change made need a second factor
 	// (auditAffected).
 	affected int
+	// unit is the row (units.id) of the heating unit the request changed
+	// (auditUnit); unchanged says that it changed nothing (auditUnchanged).
+	unit      int64
+	unchanged bool
 	// detail is what a handler adds to the row's detail (auditHandover).
 	detail map[string]any
 }
@@ -453,6 +454,22 @@ func auditChange(r *http.Request, name string, from, to any) {
 			a.changes = map[string]view.Change{}
 		}
 		a.changes[name] = view.Change{From: from, To: to}
+	}
+}
+
+// auditUnit tells the request's change line the row (units.id) of the unit
+// it is of.
+func auditUnit(r *http.Request, id int64) {
+	if a := auditOf(r); a != nil {
+		a.unit = id
+	}
+}
+
+// auditUnchanged tells the request that it changed nothing, so that it
+// writes no change line.
+func auditUnchanged(r *http.Request) {
+	if a := auditOf(r); a != nil {
+		a.unchanged = true
 	}
 }
 
@@ -824,7 +841,7 @@ func (s *Server) endAudit(ctx context.Context, a *auditInfo, remote string) {
 	if a.commandID != 0 {
 		s.endCommand(ctx, a, status)
 	}
-	if result == store.ResultOK && changeLines[a.action] == "change" {
+	if result == store.ResultOK && changeLines[a.action] == "change" && !a.unchanged {
 		s.logChange(a)
 	}
 }
@@ -924,6 +941,12 @@ func (s *Server) logChange(a *auditInfo) {
 	}
 	if a.affected > 0 {
 		summary["affected"] = a.affected
+	}
+	// A unit's change is the unit's line, whatever its action, so that a
+	// forgotten one is not read by the holders of read.
+	if strings.HasPrefix(a.target, "unit:") {
+		s.logUnitChange(a, summary)
+		return
 	}
 	ev := event{Kind: "change", Source: "config", Time: a.started, Summary: summary, Command: a.commandID}
 	if a.p.named() {

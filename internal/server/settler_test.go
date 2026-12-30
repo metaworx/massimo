@@ -327,7 +327,7 @@ func settleSource(t *testing.T) (string, []string) {
 // and writes the new sum here.
 func TestSettleVersion(t *testing.T) {
 	t.Parallel()
-	const version, sum = 2, "737ddc92393805e6"
+	const version, sum = 3, "e376047d942fc7f3"
 	source, names := settleSource(t)
 	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
 		if !slices.Contains(names, name) {
@@ -426,7 +426,7 @@ func TestOldAlertsAnybodyCausesArePruned(t *testing.T) {
 		insertLine(t, r.st, 0, event{Kind: kind, Source: "server", Level: "warn", Time: old, audit: ofName(kind), Summary: map[string]any{"user": "gast"}})
 		// the shared-LAN alert is the server's own line, which no client
 		// can have written any number of times
-		if slices.Contains([]string{"login_failed", "command", "unconfirmed"}, kind) || strings.HasPrefix(kind, "proxy_") && kind != kindProxyApartments {
+		if slices.Contains([]string{"login_failed", "command", "unconfirmed", "unit_unanswered"}, kind) || strings.HasPrefix(kind, "proxy_") && kind != kindProxyApartments {
 			aged = append(aged, kind)
 		} else {
 			stay = append(stay, kind)

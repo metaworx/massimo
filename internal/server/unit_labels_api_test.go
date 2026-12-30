@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -460,7 +461,8 @@ func TestUnitLabelPathsNotCleaned(t *testing.T) {
 }
 
 // A label written is an audit row without its body, of a refused one with
-// the error's code alone, and neither a command row nor a log line. Its path
+// the error's code alone, and no command row; a label that changed is a line
+// of the unit's log. Its path
 // holds no option's value and no text that is no item, however long.
 func TestUnitLabelAudit(t *testing.T) {
 	t.Parallel()
@@ -533,8 +535,14 @@ func TestUnitLabelAudit(t *testing.T) {
 		t.Fatalf("a role's label: %d %s", code, text)
 	}
 	logAfter(t, m, "the role label's line", func(e event) bool { return e.Summary["action"] == "role.label" })
-	if got := logLines(t, m, func(e event) bool { s, _ := e.Summary["action"].(string); return strings.HasPrefix(s, "unit.") }); len(got) != 0 {
-		t.Errorf("a unit's label wrote a log line: %+v", got)
+	lines := logLines(t, m, func(e event) bool { s, _ := e.Summary["action"].(string); return strings.HasPrefix(s, "unit.") })
+	if len(lines) == 0 {
+		t.Error("no line of the unit's labels")
+	}
+	for _, l := range lines {
+		if !slices.Contains([]string{"unit_describe", "unit_label", "unit_label_remove"}, l.Kind) {
+			t.Errorf("a unit's change is a line of the kind %q", l.Kind)
+		}
 	}
 }
 
