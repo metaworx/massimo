@@ -4,7 +4,7 @@
 package store
 
 // "Confirm your address again" (AP IncidentTools v1.3, Block 9; D13-A,
-// D14-A; docs/store.md, "Confirm the addresses again"): every user's
+// D14-A; docs/server.md, "Confirm the addresses again"): every user's
 // verified address is set back to one that waits for its verification, by
 // massimo user confirm-addresses -all or an owner's button, and by a restore
 // of the users from a backup older than that (restore_invalidated.go). It is
