@@ -4158,7 +4158,8 @@ its target is `unit:<uuid>` (or what a refused request named),
 and a row refused before its target was known has the unit's route
 in `detail.path` alone.
 A caller through an integration is listed such a row
-only where the target names a unit, not deleted, that it sees
+only where the target names a unit that it sees,
+a deleted one still kept too, and so none of a pruned one
 (HeatSource.D38-A; `AuditListSeen`, `internal/store/audit.go`);
 the filter is part of the query, as for the log's rows.
 Every other caller is listed every row.

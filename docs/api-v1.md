@@ -6272,7 +6272,8 @@ Needs `audit`, which only `owner` has by default; `503` without a store.
 A caller through an integration (its key, also acting for a user,
 or the key of a user it made) is listed a unit's row
 only while it sees the unit ("Who sees a unit", under "Units"),
-and so none of a unit that is deleted or unknown.
+a deleted one that is still kept too,
+and so none of a unit that is unknown, as a pruned one is.
 A unit's row is one with the target `unit:…`,
 or of a request below `/api/v1/units/`
 (a write another site's page sent is refused before its target is known).

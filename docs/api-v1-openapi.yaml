@@ -1987,7 +1987,8 @@ paths:
         IntegrationLeftovers, D29-A). Paged by time with before, filtered
         by user. A caller through an integration is listed a heating
         unit's row (target unit:..., or a request below /api/v1/units/)
-        only while it sees the unit, so none of a deleted or unknown one
+        only while it sees the unit, a deleted one still kept too, so none
+        of an unknown one
         (HeatSource.D38-A); a row left out takes no place on a page.
       parameters:
         - {name: before, in: query, description: "Rows before this time, RFC 3339", schema: {type: string, format: date-time}}
