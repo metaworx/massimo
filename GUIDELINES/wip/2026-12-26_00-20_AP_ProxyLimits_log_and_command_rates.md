@@ -125,6 +125,15 @@ and each client address gets a limit on what it may ask.
     six languages and tests.
   - B.
     Settings, with these values as defaults.
+- **D15.
+  Massimo's own factory reset in the maintenance mode.**
+  The mode lets in a session the maintenance key opened
+  and the settings file's key from the box.
+  - **A (recommended).**
+    Kept for them: the mode shuts LAN clients and other users out,
+    not the person at work in it.
+  - B.
+    Blocked too: no factory reset while the mode is on.
 
 ## Analysis
 
@@ -343,4 +352,5 @@ The plan: `chore(aps): +ProxyLimits v1.0`
 - v1.4 (2026-12-28): D14-A, the pacing of Massimo's own radio commands in
   Block 2 (the owner's word).
 - v1.5 (2026-12-30): the maintenance mode closes a factory reset's window
-  and passes no client's `a:`, in Block 3 (the owner's order).
+  and passes no client's `a:`, in Block 3 (the owner's order);
+  D15 asked.
