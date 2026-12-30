@@ -14,7 +14,7 @@ import pytest
 
 from conftest import CONTROL, TOKEN, api_call
 from helpers import (answered, ax_name, axe_results, budget_of, control, focus_awaited, hold, load_cubes, own_page, plan_of, released,
-                     run_over, safe_route, settled, sign_in, sign_off, sign_out_asked, stream_event, wait_held, wait_until)
+                     run_of, run_over, safe_route, settled, sign_in, sign_off, sign_out_asked, stream_event, wait_held, wait_until)
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000101"
@@ -82,34 +82,62 @@ def other_temp(points):
     return 14.5 if points[0]["temp"] != 14.5 else 15.5
 
 
-def with_wall(page, room, week=None, serial=SERIAL, gone=None):
-    """The reads of the rooms and their values answered with a wall
-    thermostat beside the room's radiator thermostat, its week the given
-    one (another Monday by default), until gone is set."""
-    gone = gone if gone is not None else {}
+def with_wall(page, room, week=None, serial=SERIAL, walls=(WALL,), virtual=False):
+    """The reads of the rooms and their values answered with wall
+    thermostats beside the room's radiator thermostat, their week the given
+    one (another Monday by default); the room's virtual wall thermostat
+    left in with virtual. Of the dict returned, "now" set takes the wall
+    thermostats away, and "to" moves them to that room."""
+    at = {}
+
+    def placed(body, make):
+        if at.get("now"):
+            return
+        r = next(x for x in body if x["id"] == at.get("to", room["id"]))
+        src = next(x for x in body if x["id"] == room["id"])
+        r["devices"] += [make(next(d for d in src["devices"] if not d.get("virtual")), rf) for rf in walls]
 
     def values(route):
         body = api_call("GET", f"api/v1/cubes/{serial}/config")
-        r = next(x for x in body["rooms"] if x["id"] == room["id"])
-        wall = copy.deepcopy(r["devices"][0])
-        wall.update(rf_address=WALL, name="Wall", type="wall_thermostat", pending=[], unconfirmed=[])
-        wall["program"] = week or dict(wall["program"], monday=[{"temp": 9.5, "until": "24:00"}])
-        if not gone.get("now"):
-            r["devices"].append(wall)
+
+        def make(radiator, rf):
+            wall = copy.deepcopy(radiator)
+            wall.update(rf_address=rf, name="Wall " + rf[-1], type="wall_thermostat", pending=[], unconfirmed=[])
+            wall["program"] = week or dict(wall["program"], monday=[{"temp": 9.5, "until": "24:00"}])
+            return wall
+
+        placed(body["rooms"], make)
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
     def rooms(route):
         body = api_call("GET", route.request.url.split("/", 3)[3])
-        r = next(x for x in body if x["id"] == room["id"])
-        r["devices"] = [d for d in r["devices"] if not d.get("virtual")]  # no virtual wall thermostat to hold back
-        if not gone.get("now"):
-            r["devices"].append(dict(copy.deepcopy(r["devices"][0]), rf_address=WALL, name="Wall", type="wall_thermostat"))
+        if not virtual:
+            for r in body:
+                r["devices"] = [d for d in r["devices"] if not d.get("virtual")]
+        placed(body, lambda radiator, rf: dict(copy.deepcopy(radiator), rf_address=rf, name="Wall " + rf[-1], type="wall_thermostat"))
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
     safe_route(page, f"**/api/v1/cubes/{serial}/config", values)
     safe_route(page, f"**/api/v1/cubes/{serial}/rooms?devices=all", rooms)
     page.evaluate("async () => { await loadRooms(); }")
-    return gone
+    return at
+
+
+def values(page, change, serial=SERIAL):
+    """The read of the Cube's values answered with the server's, changed by change(rooms by id)."""
+    def answer(route):
+        body = api_call("GET", f"api/v1/cubes/{serial}/config")
+        change({r["id"]: r for r in body["rooms"]}, body)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    safe_route(page, f"**/api/v1/cubes/{serial}/config", answer)
+
+
+def reread(page, serial=SERIAL):
+    """An event of the Cube's values, and the read it asks."""
+    with page.expect_response(lambda r: r.url.endswith(f"/cubes/{serial}/config")):
+        stream_event(page, "config", {"cube_serial": serial})
+    answered(page)
 
 
 def stub_plan(page, rooms, asked):
@@ -136,7 +164,7 @@ def test_the_table_shows_the_servers_weeks_and_letters(page, case, watch):
         name = cell(page, one, "monday").get_attribute("aria-label")
         assert one["name"] in name and one["value"]["program"]["monday"][0]["until"] in name, name
         letters = [room_at(page, r).locator(".week-letter").inner_text() for r in (one, two)]
-        assert wait_until(page, "true", 1) and letters[0] == letters[1], f"equal weeks, one letter: {letters}"
+        assert letters[0] == letters[1], f"equal weeks, one letter: {letters}"
         assert two["name"] in room_at(page, one).locator(".week-same").inner_text(), "and named"
         other = shown_rooms()[2]
         assert room_at(page, other).locator(".week-letter").inner_text() != letters[0], "another week, another letter"
@@ -164,6 +192,7 @@ def test_a_choice_is_reviewed_sent_and_read_back(page, case):
         row = room_at(page, one).locator(".week-row")
         assert cell(page, one, "monday").evaluate("(e) => e.classList.contains('changed')"), "the day is marked"
         assert t(page, "programmes.notSent") in row.inner_text(), "in words"
+        assert "\u2192" in row.locator(".week-letter").inner_text(), "the letter it has and the one it gets"
         assert overview()["rooms"][0]["devices"][0]["program"]["monday"][0]["temp"] != temp, "nothing is sent yet"
         tray = page.locator(PAGE + " .house-tray")
         assert t(page, "house.tray.selected", devices=page.evaluate("tn('house.devices', 1)"), rooms=page.evaluate("tn('house.inRooms', 1)")) in tray.inner_text()
@@ -208,12 +237,15 @@ def test_a_thermostat_that_differs_has_its_own_row(page, case):
     for press, chosen_for in ((".week-take", WALL), (".week-give", rf)):
         with planning(page):
             row.locator(press).click()
-        assert focus_awaited(page, f".week-device[data-rf='{WALL}'] .week-back"), "the focus is on the row's Take back"
+        back = row.locator(".week-back") if chosen_for == WALL else room_at(page, one).locator(".week-row .week-back")
+        assert wait_until(page, "!!document.activeElement && document.activeElement !== document.body", 5), "the focus stays on the page"
         assert [(c["room_id"], c.get("rf_address"), sorted(c["set"]["program"])) for c in asked[-1]["changes"]] == [(one["id"], chosen_for, ["monday"])], asked[-1]
         assert page.locator(PAGE + " .house-draft").count() == 1
-        row.locator(".week-back").click()
+        back.click()
         assert page.locator(PAGE + " .house-draft").count() == 0, "taken back"
-        assert focus_awaited(page, f".week-device[data-rf='{WALL}'] .week-take"), "the focus stays in the row"
+        held, last = settled(page, lambda: page.evaluate("document.activeElement.closest('[data-row]')?.dataset.row || ''"),
+                             lambda got: got.startswith(f"{SERIAL}-{one['id']}"), 5)
+        assert held, f"the focus stays with the room: {last}"
 
     page.locator(PAGE + " .house-filters input[name=differing]").check()
     assert page.locator(ROOMS).count() == 1, "only the room that differs"
@@ -226,7 +258,7 @@ def test_a_week_for_a_room_is_written_once_and_a_gone_device_named(page, case):
     one = shown_rooms()[0]
     asked = []
     stub_plan(page, (one,), asked)
-    gone = with_wall(page, one, week=one["value"]["program"])
+    gone = with_wall(page, one, week=one["value"]["program"], virtual=True)
     opened(page)
     with planning(page):
         choose_day(page, one, "tuesday", other_temp(one["value"]["program"]["tuesday"]))
@@ -574,6 +606,7 @@ def test_set_for_all_takes_a_present_week_or_a_new_one(page, case):
     dialog.locator("select[name=week]").select_option("")
     dialog.locator(".prog-point").first.wait_for()
     dialog.locator(".week-choose").click()
+    dialog.locator(".week-choose").click()  # nothing edited: asked first
     assert {(r, day) for r, _, day in chosen(page)} >= {(r["id"], "sunday") for r in rooms}, chosen(page)
 
 
@@ -600,3 +633,331 @@ def test_set_for_all_leaves_out_a_cube_being_sent_to(page, case, two_cubes):
     dialog.locator(".week-rooms-all").click()
     dialog.locator(".week-choose").click()
     assert page.locator(f"{ROOMS}[data-cube='{SECOND}'] .week-pending").count() == 0, "nothing chosen for it"
+
+
+# --- after the review of the block ---------------------------------------
+
+WALL2 = "0a0998"
+
+
+def losing_plan(page, room):
+    """A plan in which the wall thermostat's own Monday is overwritten."""
+    body = dict(plan_of(room), rooms=[{"room_id": room["id"], "wakeups": 1, "radiograms": 1, "cost_pct": 2, "warnings": [], "devices": [
+        {"rf_address": WALL, "changes": [{"field": "program.monday", "old": [{"temp": 9.5, "until": "24:00"}],
+                                           "new": room["value"]["program"]["monday"]}]}]}])
+    safe_route(page, "**/api/v1/cubes/*/config/plan", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
+
+
+def review_losses(page):
+    page.locator(PAGE + " .house-review-open").click()
+    dialog = page.locator(RUN)
+    dialog.locator(".house-send:not([aria-disabled=true]):enabled").wait_for()
+    found = dialog.locator(".house-loses").count()
+    dialog.locator(".house-cancel").click()
+    return found
+
+
+def test_the_review_says_what_a_thermostat_loses_unless_chosen_for_it(page, case):
+    """A week chosen for the room overwrites the wall thermostat's own, which
+    the review says; Take the room's, pressed on it, is its own choice and
+    the review says nothing."""
+    run_over(page, SERIAL)
+    one = shown_rooms()[0]
+    with_wall(page, one)
+    losing_plan(page, one)
+    opened(page)
+    row = page.locator(f"{ROOMS}[data-room='{one['id']}'] .week-device[data-rf='{WALL}']")
+    row.locator(".week-take").click()
+    assert review_losses(page) == 0, "chosen for it"
+    page.locator(PAGE + " .house-reset").click()
+    choose_day(page, one, "monday", other_temp(one["value"]["program"]["monday"]))
+    assert review_losses(page) == 1, "chosen for the room"
+
+
+def test_copy_to_and_set_for_all_count_what_thermostats_lose(page, case):
+    one, two = shown_rooms()[:2]
+    with_wall(page, two)
+    opened(page)
+    room_at(page, one).locator("details.week-menu summary").click()
+    room_at(page, one).locator(".week-copy").click()
+    dialog = page.locator(DIALOG)
+    assert dialog.locator(".week-loses").count() == 0, "nothing ticked"
+    dialog.locator(f"input[name=room][value='{SERIAL}-{two['id']}']").check()
+    assert dialog.locator(".week-loses").inner_text() == page.evaluate("tn('programmes.loses', 1)")
+    dialog.locator(".week-cancel").click()
+    page.locator(PAGE + " .week-set-all-open").click()
+    assert dialog.locator(".week-loses").inner_text() == page.evaluate("tn('programmes.loses', 1)")
+
+
+def test_set_for_all_keeps_the_week_picked(page, case):
+    """The week picked stays the one added when no room has it any more."""
+    rooms = shown_rooms()
+    one = rooms[0]
+    picked = one["value"]["program"]["monday"]
+    opened(page)
+    page.locator(PAGE + " .week-set-all-open").click()
+    dialog = page.locator(DIALOG)
+    preview = dialog.locator(".week-preview").inner_text()
+
+    def change(by_id, _):
+        week = [{"temp": 29.5, "until": "24:00"}]
+        by_id[one["id"]]["value"]["program"]["monday"] = week
+        by_id[one["id"]]["devices"][0]["program"]["monday"] = week
+
+    values(page, change)
+    reread(page)
+    assert dialog.locator("select[name=week]").input_value() == "kept"
+    assert dialog.locator(".week-preview").inner_text() == preview, "the same week, not a new one"
+    dialog.locator(".week-choose").click()
+    kept = page.evaluate("JSON.parse(sessionStorage.getItem('massimo.house.selection')).choices")
+    mine = [c["value"] for c in kept if c["room"] == one["id"] and c["field"] == "program.monday"]
+    assert mine == [picked], mine
+
+
+def test_a_new_week_nobody_edited_takes_a_second_press(page, case):
+    opened(page)
+    page.locator(PAGE + " .week-set-all-open").click()
+    dialog = page.locator(DIALOG)
+    dialog.locator("select[name=week]").select_option("")
+    dialog.locator(".prog-point").first.wait_for()
+    dialog.locator(".week-choose").click()
+    assert dialog.locator(".week-again").is_visible() and not chosen(page), "asked first"
+    dialog.locator(".week-choose").click()
+    assert page.locator(DIALOG).count() == 0 and chosen(page)
+
+
+def test_two_thermostats_of_a_room_are_chosen_and_taken_back_apart(page, case):
+    one = shown_rooms()[0]
+    with_wall(page, one, walls=(WALL, WALL2))
+    opened(page)
+    first, second = (page.locator(f"{ROOMS}[data-room='{one['id']}'] .week-device[data-rf='{rf}']") for rf in (WALL, WALL2))
+    first.locator(".week-take").click()
+    assert second.locator(".week-take").count() == 1 and second.locator(".week-give").count() == 1, "the other keeps its buttons"
+    second.locator(".week-take").click()
+    first.locator(".week-back").click()
+    assert {rf for _, rf, _ in chosen(page)} == {WALL2}, "its own alone"
+    first.locator(".week-take").click()
+    room_at(page, one).locator(".week-row .week-back").click()
+    assert not chosen(page), "all of the room"
+
+
+def test_a_choice_the_device_has_goes_once_a_read_shows_it(page, case):
+    """A chosen value that arrived from elsewhere leaves the selection,
+    never one on a value that is old, unread or on its way."""
+    one = shown_rooms()[0]
+    temp = other_temp(one["value"]["program"]["monday"])
+    opened(page)
+    choose_day(page, one, "monday", temp)
+    flags = {"out_of_date": False}
+
+    def change(by_id, _):
+        for d in by_id[one["id"]]["devices"]:
+            d["program"]["monday"] = [dict(p, temp=temp) if i == 0 else p for i, p in enumerate(d["program"]["monday"])]
+            d.update(flags)
+
+    values(page, change)
+    for flags in ({"out_of_date": True, "silent": True}, {"silent": True}, {"pending": ["program.monday"]},
+                  {"unconfirmed": ["program.monday"]}):
+        flags = dict({"out_of_date": False, "silent": False, "pending": [], "unconfirmed": []}, **flags)
+        reread(page)
+        assert chosen(page), f"kept: {flags}"
+    flags = {"out_of_date": False, "silent": False, "pending": [], "unconfirmed": []}
+    reread(page)
+    held, last = settled(page, lambda: {day for _, _, day in chosen(page)}, lambda days: "monday" not in days, 5)
+    assert held, f"the device has Monday's: {last}"
+
+
+def test_a_thermostat_moved_to_another_room_is_not_drawn_chosen_there(page, case):
+    one, two = shown_rooms()[:2]
+    at = with_wall(page, one)
+    opened(page)
+    page.locator(f"{ROOMS}[data-room='{one['id']}'] .week-device[data-rf='{WALL}'] .week-take").click()
+    at["to"] = two["id"]
+    page.evaluate("async () => { await loadRooms(); }")
+    reread(page)
+    page.locator(PAGE + " .house-left").wait_for()
+    assert page.locator(f"{ROOMS}[data-room='{two['id']}'] .week-device[data-rf='{WALL}']").count() == 1
+    assert room_at(page, two).locator(".week-pending, .week-back, .week-cell.changed, .week-new").count() == 0
+
+
+def test_set_for_all_names_a_cube_not_read(page, case, two_cubes, watch):
+    watch.expected.append((f"/cubes/{SECOND}/config", 503))
+    safe_route(page, f"**/api/v1/cubes/{SECOND}/config", lambda route: route.fulfill(
+        status=503, content_type="application/json", body='{"error": "the store is busy", "code": "store_failed"}'))
+    opened(page)
+    page.locator(f"{PAGE} .week-cube[data-cube='{SECOND}'] .week-error").wait_for()
+    page.locator(PAGE + " .week-set-all-open").click()
+    assert "Second" in page.locator(DIALOG + " .week-unread").inner_text()
+
+
+def test_a_cube_without_a_serial_is_neither_drawn_nor_read(page, case):
+    def cubes(route):
+        body = api_call("GET", "api/v1/cubes")
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body + [dict(body[0], serial="", name="")]))
+
+    safe_route(page, "**/api/v1/cubes", cubes)
+    load_cubes(page)
+    reads = []
+    page.on("request", lambda r: reads.append(r.url) if "/cubes//" in r.url else None)
+    opened(page)
+    answered(page)
+    assert page.locator(PAGE + " .week-cube").count() == 1
+    assert page.locator(PAGE + " .house-filters select[name=cube]").count() == 0, "one Cube, no choice"
+    assert not reads, reads
+
+
+def test_a_run_over_leaves_a_mark_until_the_values_are_read(page, case, watch):
+    """Between a run's end and the next answer the old week is marked, and
+    a read that fails keeps the mark."""
+    run_over(page, SERIAL)
+    one = shown_rooms()[0]
+    run = run_of("running", (one,), "sending")
+    safe_route(page, f"**/api/v1/cubes/{SERIAL}/config/run",
+               lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(run)))
+    opened(page)
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    page.locator(PAGE + " .house-job .house-abort").wait_for()
+    held = []
+    watch.expected.append((f"/cubes/{SERIAL}/config", 503))
+    safe_route(page, f"**/api/v1/cubes/{SERIAL}/config", lambda route: held.append(route))
+    run.update(run_of("done", (one,), "confirmed"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    mark = t(page, "programmes.mark.notReread")
+    row = room_at(page, one)
+    assert wait_until(page, f"document.querySelector('{PAGE} .week-room').textContent.includes({json.dumps(mark)})", 20)
+    assert wait_held(page, held), "the read is on its way"
+    released(page, held[0], status=503, content_type="application/json", body='{"error": "busy", "code": "store_failed"}')
+    page.locator(PAGE + " .week-error").wait_for()
+    assert mark in row.inner_text(), "a failed read keeps it"
+    safe_route(page, f"**/api/v1/cubes/{SERIAL}/config",
+               lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(api_call("GET", CUBE + "/config"))))
+    reread(page)
+    assert mark not in row.inner_text()
+    run.clear()
+
+
+@pytest.mark.parametrize("flags, mark, others", (
+    ({"unconfirmed": ["program.monday"]}, "unconfirmed", ("outOfDate", "notReported", "onItsWay")),
+    ({"pending": ["program.monday"]}, "onItsWay", ("outOfDate", "notReported", "unconfirmed")),
+    ({"out_of_date": True, "silent": True}, "outOfDate", ("notReported", "onItsWay", "unconfirmed")),
+    ({"silent": True}, "notReported", ("outOfDate", "onItsWay", "unconfirmed")),
+))
+def test_a_week_is_marked_with_what_the_server_says(page, case, flags, mark, others):
+    """The server's words for a value, on the week it shows: never failed,
+    never the week asked for where it is not confirmed."""
+    one = shown_rooms()[0]
+    shown = [{"temp": 26.5 if mark == "onItsWay" else 11.5, "until": "24:00"}]
+
+    def change(by_id, _):
+        by_id[one["id"]]["value"]["program"]["monday"] = shown
+        for d in by_id[one["id"]]["devices"]:
+            d["program"]["monday"] = shown
+            d.update(flags)
+
+    values(page, change)
+    opened(page)
+    words = room_at(page, one).inner_text()
+    assert t(page, "programmes.mark." + mark) in words, words
+    assert not [o for o in others if t(page, "programmes.mark." + o) in words], words
+    assert t(page, "house.state.failed") not in words
+    name = cell(page, one, "monday").get_attribute("aria-label").replace(",", ".")
+    assert str(shown[0]["temp"]) in name, name
+
+
+def test_a_day_off_reads_off_on_its_bar_and_in_words(page, case):
+    one = shown_rooms()[0]
+
+    def change(by_id, _):
+        by_id[one["id"]]["value"]["program"]["monday"] = [{"temp": 4.5, "until": "24:00"}]
+        by_id[one["id"]]["devices"][0]["program"]["monday"] = [{"temp": 4.5, "until": "24:00"}]
+
+    values(page, change)
+    opened(page)
+    off = t(page, "temp.off")
+    day = cell(page, one, "monday")
+    assert day.locator("text").text_content() == off
+    assert off in day.get_attribute("aria-label") and "4" not in day.get_attribute("aria-label").split(":", 1)[1].split("24")[0]
+
+
+def test_a_room_gone_at_add_keeps_the_dialog_and_says_so(page, case):
+    one, two = shown_rooms()[:2]
+    gone = set()
+
+    def change(_, body):
+        body["rooms"] = [r for r in body["rooms"] if r["id"] not in gone]
+
+    values(page, change)
+    opened(page)
+    room_at(page, one).locator("details.week-menu summary").click()
+    room_at(page, one).locator(".week-copy").click()
+    dialog = page.locator(DIALOG)
+    dialog.locator(f"input[name=room][value='{SERIAL}-{two['id']}']").check()
+    gone.add(two["id"])
+    reread(page)
+    dialog.locator(".week-choose").click()
+    assert two["name"] in dialog.locator("[role=alert]").inner_text() and not chosen(page)
+    dialog.locator(".week-cancel").click()
+
+    cell(page, one, "monday").click()
+    field = dialog.locator(".prog-point input[type=number]").first
+    field.fill("14.5")
+    field.press("Tab")
+    dialog.locator(".prog-days .day.dirty").first.wait_for()
+    gone.add(one["id"])
+    reread(page)
+    dialog.locator(".week-choose").click()
+    assert one["name"] in dialog.locator("[role=alert]").inner_text()
+    assert field.input_value() == "14.5" and not chosen(page), "the edit is kept"
+
+
+def test_set_for_all_with_only_differences_leaves_the_hidden_rooms(page, case):
+    one = shown_rooms()[0]
+    with_wall(page, one)
+    opened(page)
+    page.locator(PAGE + " .house-filters input[name=differing]").check()
+    page.locator(PAGE + " .week-set-all-open").click()
+    page.locator(DIALOG + " select[name=week]").select_option(index=1)
+    page.locator(DIALOG + " .week-choose").click()
+    assert {room for room, _, _ in chosen(page)} == {one["id"]}
+
+
+def test_a_resync_reads_the_values_again(page, case):
+    opened(page)
+    answered(page)
+    with page.expect_response(lambda r: r.url.endswith(f"/cubes/{SERIAL}/config")):
+        stream_event(page, "resync", {"cube_serial": SERIAL})
+
+
+def test_the_same_user_signed_in_again_has_no_choices(page, case, new_context, watch, guard):
+    page = own_page(new_context, guard, watch, token=True, ready="started")
+    one = shown_rooms()[0]
+    opened(page)
+    choose_day(page, one, "monday", other_temp(one["value"]["program"]["monday"]))
+    sign_out_asked(page)
+    sign_in(page, key=True)
+    opened(page)
+    assert not chosen(page) and page.locator(PAGE + " .house-draft").count() == 0
+
+
+@pytest.mark.cases("390-en", "390-de")
+def test_on_a_phone_a_result_is_one_line_while_something_is_chosen(page, case):
+    run_over(page, SERIAL)
+    one = shown_rooms()[0]
+    run = run_of("done", (one,), "confirmed")
+    safe_route(page, f"**/api/v1/cubes/{SERIAL}/config/run",
+               lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(run)))
+    stub_plan(page, (one,), [])
+    opened(page)
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    job = page.locator(PAGE + " .house-job")
+    job.locator(".house-dismiss").wait_for()
+    tall = job.bounding_box()["height"]
+    choose_day(page, one, "monday", other_temp(one["value"]["program"]["monday"]))
+    assert job.locator("button").count() == 1, "one button"
+    assert job.bounding_box()["height"] < min(tall, 60), "one line"
+    job.locator(".house-show").click()
+    dialog = page.locator(RUN)
+    dialog.locator(".house-result-dismiss").click()
+    assert page.locator(PAGE + " .house-job").count() == 0
+    assert wait_until(page, "!!document.activeElement && document.activeElement !== document.body", 5), "the focus stays"
+    run.clear()

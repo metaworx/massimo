@@ -14,7 +14,7 @@
 
 import { effect, signal } from "@preact/signals";
 import { me } from "./me";
-import type { ConfigRun, Device, RunState } from "../api";
+import type { ConfigRun, RunState } from "../api";
 import type { RunChange, RunRequest } from "./runcost";
 import { isLive, runOf } from "./runs";
 
@@ -25,6 +25,8 @@ export interface Choice {
   rf: string;
   field: string;
   value: unknown;
+  /** Chosen for this one device (Take the room's), not for its room: the review says nothing of what it loses. */
+  own?: boolean;
   run?: string;
 }
 
@@ -113,12 +115,6 @@ export function forgetSelection(): void {
   owner = null;
 }
 
-/** inRoom are the room's devices and its virtual wall thermostat, which the page keeps apart: a room is written only where every one of them was chosen. */
-function inRoom(serial: string, room: number): Device[] {
-  const r = roomOfCube(serial, room);
-  return r ? [...r.devices, ...(r.vwt ? [r.vwt] : [])] : [];
-}
-
 /** left says whether the choice's device is in its room no more; not for a Cube whose rooms the page does not hold. */
 function left(c: Choice): boolean {
   if (!roomsOfCube(c.serial).length) return false;
@@ -163,10 +159,11 @@ function setOf(fields: [string, unknown][]): Record<string, unknown> {
 /**
  * changesOf are a room's changes: a value chosen alike for every
  * thermostat of the room that holds the setting is written once for the
- * room, which keeps the request short; the rest per device.
+ * room, which keeps the request short; the rest per device. A virtual wall
+ * thermostat counts for nothing: the server writes it in no run.
  */
 function changesOf(serial: string, room: number, list: Choice[]): RunChange[] {
-  const thermostats = inRoom(serial, room).filter(isThermostat);
+  const thermostats = (roomOfCube(serial, room)?.devices || []).filter(isThermostat);
   const whole: [string, unknown][] = [];
   const own = new Map<string, [string, unknown][]>();
   const alike = new Map<string, Choice[]>();
@@ -200,9 +197,9 @@ export function requestOf(serial: string): RunRequest | null {
   return changes.length ? { changes } : null;
 }
 
-/** chosenOf are the Cube's choices as "<radio address> <field>". */
+/** chosenOf are the Cube's choices made for one device alone, as "<radio address> <field>". */
 export function chosenOf(serial: string): Set<string> {
-  return new Set(unsent().filter((c) => c.serial === serial).map((c) => c.rf + " " + c.field));
+  return new Set(unsent().filter((c) => c.serial === serial && c.own).map((c) => c.rf + " " + c.field));
 }
 
 /** changedSince says whether a choice for a device of the run's room differs from what the run set. */

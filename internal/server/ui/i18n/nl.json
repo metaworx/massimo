@@ -4150,5 +4150,13 @@
   "programmes.all.ofLetter": "{letter}: {rooms}",
   "programmes.all.count.one": "{n} kamer krijgt hem.",
   "programmes.all.count.other": "{n} kamers krijgen hem.",
-  "programmes.all.left": "Overgeslagen tijdens verzending: {cubes}"
+  "programmes.all.left": "Overgeslagen tijdens verzending: {cubes}",
+  "programmes.mark.notReread": "niet opnieuw gelezen sinds het verzenden",
+  "programmes.roomGone": "{room} is er niet meer. Er is niets toegevoegd.",
+  "programmes.loses.one": "{n} thermostaat verliest zijn eigen week.",
+  "programmes.loses.other": "{n} thermostaten verliezen hun eigen week.",
+  "programmes.all.kept": "De gekozen week (geen kamer heeft hem nu)",
+  "programmes.all.unread": "Overgeslagen, waarden niet gelezen: {cubes}",
+  "programmes.all.again": "Er is niets gewijzigd. Druk nogmaals op “{add}” om de getoonde week te nemen.",
+  "house.tray.short": "{cube}: {ok}/{n} bevestigd"
 }

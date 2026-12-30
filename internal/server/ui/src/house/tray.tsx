@@ -13,26 +13,16 @@
  * on, the page is asked for the focus (back).
  */
 
-import { signal } from "@preact/signals";
 import type { ConfigRun } from "../api";
 import { can } from "../shared/me";
 import { StateLine } from "../shared/badge";
 import { useRef, useState } from "preact/hooks";
 import { replan, useSharedPlan } from "../shared/runcost";
+import { dismiss, dismissed } from "./dismissed";
 import { AbortButton, headText } from "./progress";
 import { leftDevices, leftWords } from "./review";
 import { type Choice, choices, chosenOf, discard, gone, requestOf, reset, unsent } from "../shared/runselection";
 import { isLive, review, runOf, runs, show } from "../shared/runs";
-
-const KEY = "house.dismissed";
-
-/** The ids of the results put away, the latest few. */
-const dismissed = signal<string[]>(String(readStored(KEY) || "").split(" ").filter(Boolean));
-
-function dismiss(id: string): void {
-  dismissed.value = [...dismissed.peek(), id].slice(-20);
-  store(KEY, dismissed.peek().join(" "));
-}
 
 /** lost gives the focus back where an action left it on the page's body. */
 function lost(back: () => void): void {
@@ -41,24 +31,33 @@ function lost(back: () => void): void {
   });
 }
 
-/** RunLine is a Cube's run at the foot. */
-function RunLine({ serial, run, back }: { serial: string; run: ConfigRun; back: () => void }) {
+/**
+ * RunLine is a Cube's run at the foot. short, a narrow window with
+ * something chosen: a result is one line and one button, Undo and Dismiss
+ * in its dialog.
+ */
+function RunLine({ serial, run, short, back }: { serial: string; run: ConfigRun; short: boolean; back: () => void }) {
   const live = isLive(run);
   const name = cubeName(serial);
   const manage = can("configure") && run.kind !== "restore";
   const aborting = live && runs.of(serial).aborting === run.id;
   const [refused, setRefused] = useState("");
   const open = useRef<HTMLButtonElement>(null);
+  const brief = short && !live && run.kind !== "restore";
+  const rooms = run.rooms || [];
+  const words = brief
+    ? t("house.tray.short", { cube: name, ok: rooms.filter((r) => r.state === "confirmed").length, n: rooms.length })
+    : name + ": " + (run.kind === "restore" ? t("house.restoreElsewhere") : headText(run, aborting));
   return (
     <div class="house-job" data-cube={serial}>
-      <span role="status">{name}: {run.kind === "restore" ? t("house.restoreElsewhere") : headText(run, aborting)}</span>
-      {run.kind !== "restore" && <button ref={open} type="button" class="house-show" onClick={() => show([serial])}>{t(live ? "house.showProgress" : "house.tray.result")}</button>}
+      <span role="status">{words}</span>
+      {run.kind !== "restore" && <button ref={open} type="button" class="house-show" onClick={() => show([serial], () => lost(back))}>{t(live ? "house.showProgress" : "house.tray.result")}</button>}
       {live && manage && !aborting && <AbortButton serial={serial} done={(error) => {
         setRefused(error);
         if (!error) open.current?.focus();
       }} />}
-      {!live && manage && run.kind === "send" && <button type="button" class="house-tray-undo" onClick={() => show([serial])}>{t("house.tray.undo")}</button>}
-      {!live && run.id && <button type="button" class="house-dismiss" onClick={() => {
+      {!live && !brief && manage && run.kind === "send" && <button type="button" class="house-tray-undo" onClick={() => show([serial])}>{t("house.tray.undo")}</button>}
+      {!live && !brief && run.id && <button type="button" class="house-dismiss" onClick={() => {
         dismiss(run.id || "");
         lost(back);
       }}>{t("house.tray.dismiss")}</button>}
@@ -125,7 +124,7 @@ function Draft({ hides, back }: { hides: (c: Choice) => boolean; back: () => voi
 }
 
 /** Tray is the foot, hides saying of a choice whether the page's filter hides it, back taking a focus left with nothing; nothing where there is nothing to say. */
-export function Tray({ hides, back }: { hides: (c: Choice) => boolean; back: () => void }) {
+export function Tray({ narrow, hides, back }: { narrow: boolean; hides: (c: Choice) => boolean; back: () => void }) {
   const jobs = state.cubes.flatMap((c) => {
     const run = runOf(c.serial);
     // a restore that is over is told where it was started (backups/)
@@ -134,7 +133,7 @@ export function Tray({ hides, back }: { hides: (c: Choice) => boolean; back: () 
   if (!jobs.length && !choices.value.length) return null;
   return (
     <section class="house-tray" aria-label={t("house.tray.label")}>
-      {jobs.map((j) => <RunLine key={j.serial} serial={j.serial} run={j.run} back={back} />)}
+      {jobs.map((j) => <RunLine key={j.serial} serial={j.serial} run={j.run} short={narrow && !!unsent().length} back={back} />)}
       <Draft hides={hides} back={back} />
     </section>
   );

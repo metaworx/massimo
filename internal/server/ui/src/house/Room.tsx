@@ -21,7 +21,7 @@ import { type Lock, useLock } from "../shared/runlock";
 import { refocus } from "./grid";
 import { sheet } from "./view";
 import { DayBar, dayText } from "./weekbar";
-import { type DayKey, days, differsOn, keyOfWeek, type Mark, type Row, setDays, takeBack, type Thermo, type Week } from "./weeks";
+import { choosable, type DayKey, days, differsOn, keyOfWeek, type Mark, type Row, setDays, takeBack, type Thermo, type Week } from "./weeks";
 import { fieldNames } from "./words";
 
 /** What the rows share: the letters, the rooms with the same week, and the days shown as columns. */
@@ -113,7 +113,7 @@ function RoomRow({ row, shared, lock }: { row: Row; shared: Shared; lock: Lock }
         {unsent && (
           <p class="small week-pending">
             <strong>{t(row.chosen ? "programmes.notSent" : "programmes.inRun")}</strong>
-            {row.chosen && !row.differing.length && (
+            {row.chosen && (
               <button type="button" class="week-back" data-nav="back" data-col="0" onClick={() => {
                 takeBack(row);
                 refocus(row.key);
@@ -152,26 +152,26 @@ function DeviceRow({ row, device, shared, lock }: { row: Row; device: Thermo; sh
   };
   const on = differsOn(row, device);
   const who = (device.wall ? "WT " : "RT ") + device.name;
-  const choosable = !row.chosen && !row.sending;
+  const can = choosable(row, device);
   return (
     <tr role="row" class="week-device" data-row={row.key + "-" + device.rf} data-rf={device.rf}>
       <th role="rowheader" scope="row">
         <p class="small week-differs">{t("programmes.differs", { device: who, days: fieldNames(on.map((d) => "program." + d)) })}</p>
         <Marks marks={device.marks} />
         <div class="week-actions">
-          {choosable && (
+          {can && (
             <button type="button" class="week-take" data-nav="take" data-col="0" aria-disabled={held(lock)}
-              onClick={(ev) => act(ev.currentTarget, () => setDays(row, [device], row.week as Week, days()))}>{t("programmes.takeRooms")}</button>
+              onClick={(ev) => act(ev.currentTarget, () => setDays(row, [device], row.week as Week, days(), true))}>{t("programmes.takeRooms")}</button>
           )}
-          {choosable && row.devices.length > 1 && (
+          {can && row.devices.length > 1 && (
             <button type="button" class="week-give" data-nav="give" data-col="0" aria-disabled={held(lock)}
               onClick={(ev) => act(ev.currentTarget, () => setDays(row, row.devices.filter((d) => d.rf !== device.rf), device.week, days()))}>
               {t("programmes.giveRoom")}
             </button>
           )}
-          {row.chosen && (
+          {device.chosen && (
             <button type="button" class="week-back" data-nav="back" data-col="0" onClick={() => {
-              takeBack(row);
+              takeBack(row, device.rf);
               refocus(row.key + "-" + device.rf);
             }}>{t("programmes.takeBack")}</button>
           )}

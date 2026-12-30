@@ -2322,7 +2322,7 @@
   "house.tray.about": "{cube}: etwa {cost} % Funkbudget",
   "house.tray.review": "Prüfen…",
   "house.devices.one": "{n} Gerät",
-  "house.devices.other": "{n} Geräten",
+  "house.devices.other": "{n} Geräte",
   "house.inRooms.one": "{n} Raum",
   "house.inRooms.other": "{n} Räumen",
   "house.tray.hidden.one": "{n} ausgewähltes Gerät ist durch den Filter verborgen.",
@@ -4149,5 +4149,13 @@
   "programmes.all.ofLetter": "{letter}: {rooms}",
   "programmes.all.count.one": "{n} Raum erhält sie.",
   "programmes.all.count.other": "{n} Räume erhalten sie.",
-  "programmes.all.left": "Ausgelassen, da gerade beschickt: {cubes}"
+  "programmes.all.left": "Ausgelassen, da gerade beschickt: {cubes}",
+  "programmes.mark.notReread": "seit dem Senden nicht neu gelesen",
+  "programmes.roomGone": "{room} ist nicht mehr da. Nichts wurde hinzugefügt.",
+  "programmes.loses.one": "{n} Thermostat verliert seine eigene Woche.",
+  "programmes.loses.other": "{n} Thermostate verlieren ihre eigene Woche.",
+  "programmes.all.kept": "Die gewählte Woche (kein Raum hat sie mehr)",
+  "programmes.all.unread": "Ausgelassen, Werte nicht gelesen: {cubes}",
+  "programmes.all.again": "Nichts wurde geändert. „{add}“ erneut drücken, um die Woche wie angezeigt zu nehmen.",
+  "house.tray.short": "{cube}: {ok}/{n} bestätigt"
 }

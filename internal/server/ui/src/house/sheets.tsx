@@ -15,7 +15,7 @@ import { StateLine } from "../shared/badge";
 import { lockOf } from "../shared/runs";
 import { checked, Editor, useEditor } from "./editor";
 import { DayBar, dayText } from "./weekbar";
-import { type DayKey, days, keyOfWeek, lettersOf, type Row, setDays, type Week } from "./weeks";
+import { type DayKey, days, keyOfWeek, lettersOf, losers, type Row, setDays, type Week } from "./weeks";
 import { dayName, lines } from "./words";
 
 /** How many rooms of a letter are named before the rest is counted. */
@@ -48,6 +48,11 @@ function Foot({ off, choose, close }: { off: boolean; choose: () => void; close:
   );
 }
 
+/** Losers says how many thermostats lose a week of their own, nothing for none. */
+function Losers({ n }: { n: number }) {
+  return n ? <p class="small week-loses">{tn("programmes.loses", n)}</p> : null;
+}
+
 /** toggled is the set with key in it or not. */
 function toggled<T>(set: Set<T>, key: T): Set<T> {
   const next = new Set(set);
@@ -56,17 +61,29 @@ function toggled<T>(set: Set<T>, key: T): Set<T> {
 }
 
 /** CopyWeek copies days of a room's week to the rooms ticked. */
-export function CopyWeek({ from, rows, close }: { from: Row; rows: Row[]; close: () => void }) {
+export function CopyWeek({ row, rows, close }: { row: () => Row | undefined; rows: Row[]; close: () => void }) {
+  // the rooms as they were opened and ticked, for naming one gone since
+  const [first] = useState(row);
+  const [names] = useState(() => new Map<string, string>());
+  for (const r of rows) names.set(r.key, r.name);
+  const [error, setError] = useState("");
   const [rooms, setRooms] = useState(new Set<string>());
   const [which, setDaysTicked] = useState(() => new Set(days()));
+  const from = row() || first;
+  if (!from?.next) return null;
+  const week = from.next;
   const others = rows.filter((r) => r.key !== from.key);
   const free = others.filter((r) => !lockOf(r.serial));
   const targets = free.filter((r) => rooms.has(r.key));
   const serials = [...new Set(others.map((r) => r.serial))];
-  const week = from.next;
-  if (!week) return null;
+  const ticked = days().filter((d) => which.has(d));
   const choose = () => {
-    for (const r of targets) setDays(r, r.devices, week, days().filter((d) => which.has(d)));
+    const gone = row() ? [...rooms].filter((key) => !rows.some((r) => r.key === key)) : [from.key];
+    if (gone.length) {
+      setError(t("programmes.roomGone", { room: gone.map((key) => names.get(key) || from.name).join(", ") }));
+      return setRooms(new Set([...rooms].filter((key) => !gone.includes(key))));
+    }
+    for (const r of targets) setDays(r, r.devices, week, ticked);
     close();
   };
   return (
@@ -105,7 +122,9 @@ export function CopyWeek({ from, rows, close }: { from: Row; rows: Row[]; close:
           </label>
         ))}
       </fieldset>
-      <Foot off={!targets.length || !which.size} choose={choose} close={close} />
+      <Losers n={losers(targets, week, ticked)} />
+      <StateLine text={error} ok={false} cls="small" role="alert" />
+      <Foot off={!rooms.size || !which.size} choose={choose} close={close} />
     </div>
   );
 }
@@ -123,24 +142,31 @@ function NewWeek({ made }: { made: (model: WeekModel) => void }) {
   return <Editor element={element} model={model} />;
 }
 
-/** SetAll chooses one week for every room shown, rows those, all the rows whose weeks can be taken. */
-export function SetAll({ rows, all, close }: { rows: Row[]; all: Row[]; close: () => void }) {
+/**
+ * SetAll chooses one week for every room shown, rows those, all the rows
+ * whose weeks can be taken, unread the Cubes whose values were not read.
+ * The week picked is kept itself, whatever the rooms have by then; a new
+ * week nobody edited is taken on a second press.
+ */
+export function SetAll({ rows, all, unread, close }: { rows: Row[]; all: Row[]; unread: string[]; close: () => void }) {
   const letters = [...lettersOf(all.map((r) => ({ ...r, next: r.week, differing: [] }))).entries()];
-  const [pick, setPick] = useState(() => letters[0]?.[0] || "");
+  const [pick, setPick] = useState<Week | null>(() => letters[0]?.[1].week || null);
   const [made] = useState<{ model?: WeekModel }>({});
   const [error, setError] = useState("");
+  const [again, setAgain] = useState(false);
   const targets = rows.filter((r) => !lockOf(r.serial));
   const left = [...new Set(rows.filter((r) => lockOf(r.serial)).map((r) => r.serial))];
   const several = new Set(all.map((r) => r.serial)).size > 1;
-  // a letter whose week no room has any more gives way to the new week
-  const present = letters.find(([key]) => key === pick)?.[1];
+  const picked = pick ? keyOfWeek(pick) : "";
+  const present = letters.some(([key]) => key === picked);
   const choose = () => {
-    let week: Week | undefined = present?.week;
+    let week = pick;
     if (!week) {
       const model = made.model;
       if (!model) return;
       const wrong = checked(model, days());
       if (wrong) return setError(wrong);
+      if (!again && !MassimoWeekProgram.dirtyDays(model).length) return setAgain(true);
       week = model.days as never;
     }
     for (const r of targets) setDays(r, r.devices, week as Week, days());
@@ -150,21 +176,27 @@ export function SetAll({ rows, all, close }: { rows: Row[]; all: Row[]; close: (
     <div class="week-set-all">
       <label class="week-pick-week">
         <span>{t("programmes.all.week")}</span>
-        <select name="week" value={present ? pick : ""} onChange={(ev) => {
-          setPick(ev.currentTarget.value);
+        <select name="week" value={!pick ? "" : present ? picked : "kept"} onChange={(ev) => {
+          const value = ev.currentTarget.value;
+          if (value !== "kept") setPick(letters.find(([key]) => key === value)?.[1].week || null);
           setError("");
+          setAgain(false);
         }}>
           {letters.map(([key, l]) => (
             <option key={key} value={key}>{t("programmes.all.ofLetter", { letter: l.letter, rooms: named(all.filter((r) => r.week && keyOfWeek(r.week) === key), several) })}</option>
           ))}
+          {pick && !present && <option value="kept">{t("programmes.all.kept")}</option>}
           <option value="">{t("programmes.all.new")}</option>
         </select>
       </label>
-      {present ? <div class="week-preview"><Days week={present.week} /></div> : <NewWeek made={(m) => {
+      {pick ? <div class="week-preview"><Days week={pick} /></div> : <NewWeek made={(m) => {
         made.model = m;
       }} />}
       <p class="week-count">{tn("programmes.all.count", targets.length)}</p>
+      <Losers n={losers(targets, pick, days())} />
       {!!left.length && <p class="small week-left-out">{t("programmes.all.left", { cubes: left.map(cubeName).join(", ") })}</p>}
+      {!!unread.length && <p class="small week-unread">{t("programmes.all.unread", { cubes: unread.map(cubeName).join(", ") })}</p>}
+      {again && <p class="small week-again" role="status">{t("programmes.all.again", { add: t("programmes.choose") })}</p>}
       <StateLine text={error} ok={false} cls="small" role="alert" />
       <Foot off={!targets.length} choose={choose} close={close} />
     </div>

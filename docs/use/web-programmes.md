@@ -28,6 +28,7 @@ which shows **One day** or the **Whole week**.
 Nothing on this page is sent at once.
 What you choose is marked **not sent yet**,
 and collects with the other choices at the foot.
+A choice the thermostat turns out to have already is dropped.
 **Review…** shows what would be sent and what it costs of the radio budget,
 and starts the run; the foot follows it.
 **Reset** drops the choices.
@@ -36,11 +37,21 @@ and starts the run; the foot follows it.
   The days you change are chosen for every thermostat of the room.
 - On a thermostat's own row, **Take the room's** chooses the room's week
   for it, **Give it to the room** chooses its week for the others,
-  and **Take back** drops the room's choices.
+  and **Take back** drops that thermostat's choices.
+  **Take back** on the room's row drops all of the room's.
 - **Copy to…**, in a room's ⋯, copies the days you tick
   to the rooms you tick.
 - **Set for all … rooms…** chooses a week that some room has, or a new one,
   for every room shown.
+  A new week that was not edited is added on a second press.
+- Both say how many thermostats lose a week of their own,
+  and so does **Review…**, except for one you chose **Take the room's** on.
+
+After a send, a room is marked **not read again since the send**
+until its values have been read again.
+In a narrow window, while something is chosen,
+a finished result is one line with **Result**;
+**Undo** and **Dismiss** are in its dialog.
 
 While a Cube is being sent to, its rooms cannot be changed;
 pressing one says so.

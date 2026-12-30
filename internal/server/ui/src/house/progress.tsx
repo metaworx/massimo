@@ -22,6 +22,7 @@ import { can } from "../shared/me";
 import { busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import { BudgetLine } from "./budget";
+import { dismiss, dismissed } from "./dismissed";
 import { Changes } from "./changes";
 import { CEILING, type RunRequest, usedPct, usePlan } from "../shared/runcost";
 import { changedSince } from "../shared/runselection";
@@ -247,6 +248,14 @@ function CubePart({ serial }: { serial: string }) {
       {/* a room unsent or left out may have arrived all the same (an aborted Retry): the server knows, and plans nothing where nothing did */}
       {!live && manage && run.id && run.kind === "send" && (
         <Again serial={serial} stamp={stamp} cls="house-undo" request={{ of: run.id, action: "undo" }} label={(cost) => t("house.undo", { cost })} sent={headFocus} />
+      )}
+      {!live && run.id && !dismissed.value.includes(run.id) && (
+        <div class="actions">
+          <button type="button" class="house-result-dismiss" onClick={() => {
+            dismiss(run.id || "");
+            closeView();
+          }}>{t("house.tray.dismiss")}</button>
+        </div>
       )}
     </section>
   );

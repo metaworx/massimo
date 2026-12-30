@@ -9,7 +9,7 @@
  * week it will have once what is chosen is sent, and the thermostats that
  * differ from it, each with its own two weeks; the letters that name equal
  * weeks; and what a choice of days puts into the selection. All values are
- * the server's (GET …/config/overview): the page guesses none.
+ * the server's (GET …/config): the page guesses none.
  */
 
 import type { ConfigOverview, OverviewDevice, SwitchPoint, WeekProgram } from "../api";
@@ -24,7 +24,7 @@ export const days = () => MassimoWeekProgram.DAYS as DayKey[];
 export type Week = Partial<Record<DayKey, SwitchPoint[]>>;
 
 /** What a week is marked with, in words, never by colour alone. */
-export type Mark = "outOfDate" | "notReported" | "onItsWay" | "unconfirmed";
+export type Mark = "outOfDate" | "notReported" | "onItsWay" | "unconfirmed" | "notReread";
 
 /** A thermostat: the week the server says it has, and the one it will have; chosen says a choice is not sent yet, sending that a run has one. */
 export interface Thermo {
@@ -65,29 +65,32 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** copyPoints are a day's switch points as the selection keeps and compares them. */
 const copyPoints = (points: SwitchPoint[]) => points.map((p) => ({ temp: p.temp, until: p.until }));
 
-const MARKS: Mark[] = ["outOfDate", "notReported", "onItsWay", "unconfirmed"];
+const MARKS: Mark[] = ["outOfDate", "notReported", "onItsWay", "unconfirmed", "notReread"];
 
-function marksOf(d: OverviewDevice): Mark[] {
+function marksOf(d: OverviewDevice, awaited: boolean): Mark[] {
   const day = (f: string) => f.startsWith("program.");
   const set: Record<Mark, boolean> = {
     outOfDate: d.out_of_date,
     notReported: d.silent && !d.out_of_date,
     onItsWay: d.pending.some(day),
     unconfirmed: d.unconfirmed.some(day),
+    notReread: awaited,
   };
   return MARKS.filter((m) => set[m]);
 }
 
-function thermoOf(serial: string, d: OverviewDevice, name: string): Thermo {
+function thermoOf(serial: string, room: number, d: OverviewDevice, name: string, awaited: boolean): Thermo {
   const next: Week = {};
   let chosen = false;
   let sending = false;
   for (const day of days()) {
-    const c = choiceOf(serial, d.rf_address, field(day));
+    const found = choiceOf(serial, d.rf_address, field(day));
+    // a choice made while the device was in another room is not this room's
+    const c = found?.room === room ? found : undefined;
     next[day] = c ? (c.value as SwitchPoint[]) : d.program[day];
     if (c) isSending(c) ? sending = true : chosen = true;
   }
-  return { rf: d.rf_address, name, wall: d.type === "wall_thermostat", week: d.program, next, chosen, sending, marks: marksOf(d) };
+  return { rf: d.rf_address, name, wall: d.type === "wall_thermostat", week: d.program, next, chosen, sending, marks: marksOf(d, awaited) };
 }
 
 /** differsOn are the days on which a thermostat differs from its room, now or once sent. */
@@ -95,13 +98,13 @@ export function differsOn(row: Row, d: Thermo): DayKey[] {
   return days().filter((day) => !!row.week && (!same(d.week[day], row.week[day]) || !same(d.next[day], row.next?.[day])));
 }
 
-/** rowsOf are the Cube's rows: the rooms with a thermostat, a virtual wall thermostat left out as no run writes it. */
-export function rowsOf(serial: string, overview: ConfigOverview): Row[] {
+/** rowsOf are the Cube's rows, the rooms with a thermostat; awaited are the rooms of a run over, not read since. */
+export function rowsOf(serial: string, overview: ConfigOverview, awaited: number[]): Row[] {
   return overview.rooms.flatMap((r) => {
     const own = roomOfCube(serial, r.id);
-    const devices = r.devices.filter((d) => d.rf_address !== own?.vwt?.rf_address).map((d) => {
+    const devices = r.devices.map((d) => {
       const known = own?.devices.find((x) => x.rf_address === d.rf_address);
-      return thermoOf(serial, d, known ? deviceName(known) : d.name || d.rf_address);
+      return thermoOf(serial, r.id, d, known ? deviceName(known) : d.name || d.rf_address, awaited.includes(r.id));
     });
     if (!devices.length) return [];
     const week: Week | null = r.value?.program || null;
@@ -159,20 +162,53 @@ export function lettersOf(rows: Row[]): Map<string, { letter: string; week: Week
   return out;
 }
 
-/** setDays chooses the days of week for each thermostat named; choosing what a thermostat has takes its choice away. */
-export function setDays(row: Row, devices: Thermo[], week: Week, which: DayKey[]): void {
+/** setDays chooses the days of week for each thermostat named; choosing what a thermostat has takes its choice away. own says it was chosen for that device alone. */
+export function setDays(row: Row, devices: Thermo[], week: Week, which: DayKey[], own = false): void {
   for (const d of devices) {
     for (const day of which) {
       const points = week[day];
       if (!points) continue;
       const present = d.week[day];
-      choose({ serial: row.serial, room: row.id, rf: d.rf, field: field(day), value: copyPoints(points) }, present ? copyPoints(present) : present);
+      choose({ serial: row.serial, room: row.id, rf: d.rf, field: field(day), value: copyPoints(points), own }, present ? copyPoints(present) : present);
     }
   }
 }
 
-/** takeBack takes away every choice of the room's days that no run is sending. */
-export function takeBack(row: Row): void {
-  const mine = (c: Choice) => c.serial === row.serial && c.room === row.id && c.field.startsWith("program.");
+/** takeBack takes away every choice of the room's days that no run is sending, with rf that device's alone. */
+export function takeBack(row: Row, rf?: string): void {
+  const mine = (c: Choice) => c.serial === row.serial && c.room === row.id && c.field.startsWith("program.") && (!rf || c.rf === rf);
   for (const c of unsent().filter(mine)) discard(c);
+}
+
+/** takes says whether a thermostat could be chosen the room's week: no choice of its own, and not the room's once sent. */
+export function choosable(row: Row, d: Thermo): boolean {
+  return !d.chosen && !d.sending && days().some((day) => !same(d.next[day], row.next?.[day]));
+}
+
+/**
+ * losers counts the thermostats of rows that lose a week of their own, one
+ * other than their room's, by the days which of week; without a week, one
+ * not made yet, every one that has its own on those days.
+ */
+export function losers(rows: Row[], week: Week | null, which: DayKey[]): number {
+  return rows.flatMap((r) => r.devices.filter((d) => which.some((day) => {
+    const has = d.week[day];
+    if (!r.week?.[day] || !has || same(has, r.week[day])) return false;
+    return !week || (!!week[day] && !same(copyPoints(has), copyPoints(week[day] as SwitchPoint[])));
+  }))).length;
+}
+
+/**
+ * settle takes away the choices whose device the read shows to have the
+ * value already; none on a value that is old, unread or on its way.
+ */
+export function settle(serial: string, overview: ConfigOverview): void {
+  for (const c of unsent().filter((x) => x.serial === serial)) {
+    const d = overview.rooms.find((r) => r.id === c.room)?.devices.find((x) => x.rf_address === c.rf);
+    if (!d || d.silent || d.out_of_date || d.pending.includes(c.field) || d.unconfirmed.includes(c.field)) continue;
+    const day = c.field.startsWith("program.") ? c.field.slice("program.".length) as DayKey : null;
+    const points = day && d.program[day];
+    const present = day ? points && copyPoints(points) : (d.config as unknown as Record<string, unknown>)[c.field];
+    if (present !== undefined && same(c.value, present)) discard(c);
+  }
 }

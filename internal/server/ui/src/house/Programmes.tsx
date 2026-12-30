@@ -118,8 +118,8 @@ function Page() {
   const f = filter.value;
   const shown = cubesShown(f);
   const cubes = shown.map((serial) => {
-    const { data, error } = overviewOf(serial);
-    return { serial, data, error, rows: data ? rowsOf(serial, data) : [] };
+    const { data, error, awaited } = overviewOf(serial);
+    return { serial, data, error, rows: data ? rowsOf(serial, data, awaited) : [] };
   });
   const all = cubes.flatMap((c) => c.rows);
   const visible = f.differing ? all.filter(differing) : all;
@@ -153,7 +153,7 @@ function Page() {
   const hides = (c: Choice) => !shown.includes(c.serial) || (!!overviewOf(c.serial).data && !keys.has(c.serial + "-" + c.room));
   const open = sheet.value;
   const rowOf = (key: string) => all.find((r) => r.key === key);
-  const copied = open?.kind === "copy" ? rowOf(open.row) : undefined;
+  const unread = cubes.filter((c) => !c.data).map((c) => c.serial);
   const close = () => {
     const was = sheet.peek();
     sheet.value = null;
@@ -205,11 +205,11 @@ function Page() {
           ];
         })}
       </table>
-      <Tray hides={hides} back={() => (grid.current?.querySelector<HTMLElement>('[tabindex="0"]') || heading())?.focus()} />
+      <Tray narrow={narrow.value} hides={hides} back={() => (grid.current?.querySelector<HTMLElement>('[tabindex="0"]') || heading())?.focus()} />
       <Modal shown={!!open} title={titleOf(open)} cls="house-dialog week-dialog" onClose={close}>
         {open?.kind === "week" && <WeekEditor row={() => rowOf(open.row)} day={open.day} close={close} />}
-        {copied && <CopyWeek from={copied} rows={all} close={close} />}
-        {open?.kind === "all" && <SetAll rows={visible} all={all} close={close} />}
+        {open?.kind === "copy" && <CopyWeek row={() => rowOf(open.row)} rows={all} close={close} />}
+        {open?.kind === "all" && <SetAll rows={visible} all={all} unread={unread} close={close} />}
       </Modal>
     </>
   );

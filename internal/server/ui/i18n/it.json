@@ -4151,5 +4151,13 @@
   "programmes.all.ofLetter": "{letter}: {rooms}",
   "programmes.all.count.one": "{n} stanza la riceve.",
   "programmes.all.count.other": "{n} stanze la ricevono.",
-  "programmes.all.left": "Esclusi durante l’invio: {cubes}"
+  "programmes.all.left": "Esclusi durante l’invio: {cubes}",
+  "programmes.mark.notReread": "non riletto dall’invio",
+  "programmes.roomGone": "{room} non c’è più. Nulla è stato aggiunto.",
+  "programmes.loses.one": "{n} termostato perde la propria settimana.",
+  "programmes.loses.other": "{n} termostati perdono la propria settimana.",
+  "programmes.all.kept": "La settimana scelta (nessuna stanza l’ha più)",
+  "programmes.all.unread": "Esclusi, valori non letti: {cubes}",
+  "programmes.all.again": "Nulla è stato modificato. Premi di nuovo «{add}» per prendere la settimana mostrata.",
+  "house.tray.short": "{cube}: {ok}/{n} confermate"
 }

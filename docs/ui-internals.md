@@ -694,7 +694,10 @@ The first of those pages is **Week programmes** (`Programmes.tsx`,
 when the page is opened, and again after the Cube's values change,
 after its run and at a resync, one read at a time, nothing while not shown.
 `weeks.ts` makes the rows of it, the server's values alone,
-and puts a choice of days into the selection;
+and puts a choice of days into the selection,
+marked `own` where it was made for one thermostat alone
+(the review names what any other thermostat loses);
+after each read it drops the choices a device turns out to have;
 `Room.tsx` draws a room's rows, `editor.tsx` the week editor of the tiles
 choosing into the selection, `sheets.tsx` Copy to… and Set for all,
 `grid.ts` the one stop of Tab and the arrow keys,

@@ -66,7 +66,9 @@ export function WeekEditor({ row, day, close }: { row: () => Row | undefined; da
     const wrong = checked(model, changed);
     if (wrong) return setError(wrong);
     const now = row();
-    if (now) setDays(now, now.devices, model.days as never, changed);
+    // the edit stays where its room is gone
+    if (!now) return setError(t("programmes.roomGone", { room: first?.name || "" }));
+    setDays(now, now.devices, model.days as never, changed);
     close();
   };
   if (!first) return null;

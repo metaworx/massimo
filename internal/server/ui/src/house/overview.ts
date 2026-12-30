@@ -4,13 +4,14 @@
 /**
  * @file internal/server/ui/src/house/overview.ts
  *
- * Each Cube's rooms with their values (GET …/config/overview), as the page
+ * Each Cube's rooms with their values (GET …/config), as the page
  * Week programmes shows them (AP HouseSettings, Block 6): read when the
  * page draws the Cube, and again once something says a week may have
  * changed (an event of the Cube, a run over, a resync), while the page is
  * shown and at no other time. A Cube is read once at a time, and once more
  * where something came meanwhile, so that an older answer never draws over
- * a newer; a sign-out forgets all of it.
+ * a newer; a sign-out forgets all of it. The rooms of a run over are
+ * awaited until a read asked after its end has answered.
  */
 
 import { useEffect } from "preact/hooks";
@@ -21,12 +22,13 @@ import { isShown } from "../shared/pages";
 import { cubePath } from "../shared/path";
 import { onRunEnd } from "../shared/runs";
 import { session, stillSession } from "../shared/session";
+import { settle } from "./weeks";
 
 /** The page's view (chrome/pages.ts). */
 export const VIEW = "programmes";
 
-/** What is known of a Cube: the answer last read, why the last read failed, and how often it was made stale. */
-const entries = liveMap(() => ({ data: null as ConfigOverview | null, error: "", stamp: 0 }));
+/** What is known of a Cube: the answer last read, why the last read failed, how often it was made stale, the runs seen to end and the rooms of them not read since. */
+const entries = liveMap(() => ({ data: null as ConfigOverview | null, error: "", stamp: 0, ends: 0, awaited: [] as number[] }));
 
 const readers = new Map<string, () => void>();
 
@@ -38,11 +40,14 @@ function readerOf(serial: string): () => void {
   if (!reader) {
     const ask = burstReader(async () => {
       const n = session();
+      const ends = entries.of(serial).ends;
       try {
         const data = await api<ConfigOverview>("GET", cubePath(serial) + "/config");
         if (!stillSession(n)) return;
         entries.of(serial).data = data;
         entries.of(serial).error = "";
+        if (entries.of(serial).ends === ends) entries.of(serial).awaited = [];
+        settle(serial, data);
       } catch (e) {
         if (stillSession(n)) entries.of(serial).error = (e as Error).message;
       }
@@ -53,7 +58,7 @@ function readerOf(serial: string): () => void {
 }
 
 /** overviewOf is what is known of a Cube. */
-export function overviewOf(serial: string): { data: ConfigOverview | null; error: string } {
+export function overviewOf(serial: string): { data: ConfigOverview | null; error: string; awaited: number[] } {
   return entries.of(serial);
 }
 
@@ -80,4 +85,9 @@ export function forgetOverviews(): void {
   entries.clear();
 }
 
-onRunEnd((serial) => stale(serial));
+onRunEnd((serial, run) => {
+  const entry = entries.of(serial);
+  entry.ends++;
+  entry.awaited = [...new Set([...entry.awaited, ...(run.rooms || []).map((r) => r.room_id)])];
+  stale(serial);
+});

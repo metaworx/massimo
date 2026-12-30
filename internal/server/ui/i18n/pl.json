@@ -4296,5 +4296,15 @@
   "programmes.all.count.few": "{n} pokoje go otrzymają.",
   "programmes.all.count.many": "{n} pokojów go otrzyma.",
   "programmes.all.count.other": "{n} pokoju go otrzyma.",
-  "programmes.all.left": "Pominięte z powodu wysyłania: {cubes}"
+  "programmes.all.left": "Pominięte z powodu wysyłania: {cubes}",
+  "programmes.mark.notReread": "nie odczytano ponownie od wysłania",
+  "programmes.roomGone": "{room}: już nie istnieje. Nic nie dodano.",
+  "programmes.loses.one": "{n} termostat straci własny tydzień.",
+  "programmes.loses.few": "{n} termostaty stracą własny tydzień.",
+  "programmes.loses.many": "{n} termostatów straci własny tydzień.",
+  "programmes.loses.other": "{n} termostatu straci własny tydzień.",
+  "programmes.all.kept": "Wybrany tydzień (żaden pokój już go nie ma)",
+  "programmes.all.unread": "Pominięte, wartości nieodczytane: {cubes}",
+  "programmes.all.again": "Nic nie zmieniono. Naciśnij ponownie „{add}”, aby przyjąć pokazany tydzień.",
+  "house.tray.short": "{cube}: {ok}/{n} potwierdzone"
 }

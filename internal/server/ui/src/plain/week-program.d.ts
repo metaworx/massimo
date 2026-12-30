@@ -43,6 +43,7 @@ declare global {
     /** The model of an API's week programme; null gives every day 17 °C. */
     static model(prog: unknown): WeekModel;
     /** A day's switch points copied. */
+    static minutesOf(until: string): number;
     static copyPoints(pts: WeekPoint[]): WeekPoint[];
     /** Every day's switch points copied. */
     static copyDays(days: Record<string, WeekPoint[]>): Record<string, WeekPoint[]>;

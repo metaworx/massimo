@@ -4149,5 +4149,13 @@
   "programmes.all.ofLetter": "{letter}: {rooms}",
   "programmes.all.count.one": "{n} room gets it.",
   "programmes.all.count.other": "{n} rooms get it.",
-  "programmes.all.left": "Left out while being sent to: {cubes}"
+  "programmes.all.left": "Left out while being sent to: {cubes}",
+  "programmes.mark.notReread": "not read again since the send",
+  "programmes.roomGone": "{room} is no longer there. Nothing was added.",
+  "programmes.loses.one": "{n} thermostat loses its own week.",
+  "programmes.loses.other": "{n} thermostats lose their own week.",
+  "programmes.all.kept": "The week picked (no room has it now)",
+  "programmes.all.unread": "Left out, values not read: {cubes}",
+  "programmes.all.again": "Nothing was edited. Press “{add}” again to take the week as shown.",
+  "house.tray.short": "{cube}: {ok}/{n} confirmed"
 }

@@ -172,8 +172,6 @@ declare global {
   function forgetDetails(path?: string): void;
   /** A temperature with one decimal and its unit, " °C" unless given; "–" when unknown. */
   function fmtTemp(v: number | undefined | null, unit?: string): string;
-  /** A setpoint as the devices' displays show it: OFF for 4.5 °C, else as fmtTemp. */
-  function fmtSetpoint(v: number | undefined | null, unit?: string): string;
   /** The keys of the settings' explanations shown (helpParts), the plain help buttons' and the parts'. */
   const helpOpen: Set<string>;
   /** A Date as a datetime-local input's value, the browser's time. */

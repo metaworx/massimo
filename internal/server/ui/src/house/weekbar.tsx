@@ -11,13 +11,8 @@
  */
 
 import type { SwitchPoint } from "../api";
+import { fmtSetpoint, TEMP_OFF } from "../shared/setpoint";
 import { valueText } from "./words";
-
-/** minutesOf are the minutes of "HH:MM" since midnight. */
-function minutesOf(until: string | undefined): number {
-  const [h, m] = (until || "24:00").split(":").map(Number);
-  return h * 60 + m;
-}
 
 /** How warm a temperature is on the one scale, 0 to 1. */
 const warm = (temp: number) => Math.max(0, Math.min(1, (temp - 10) / 14));
@@ -25,8 +20,8 @@ const warm = (temp: number) => Math.max(0, Math.min(1, (temp - 10) / 14));
 /** The shortest segment that says its temperature, in minutes. */
 const LABELLED = 300;
 
-/** label is a temperature as short as a bar takes it, OFF for 4.5 °C. */
-const label = (temp: number) => (temp === 4.5 ? t("temp.off") : fmtNum(temp, temp % 1 ? 1 : 0) + "°");
+/** label is a temperature as short as a bar takes it, OFF as everywhere. */
+const label = (temp: number) => (temp === TEMP_OFF ? fmtSetpoint(temp) : fmtNum(temp, temp % 1 ? 1 : 0) + "°");
 
 /** dayText is a day's programme in words. */
 export function dayText(points: SwitchPoint[] | undefined): string {
@@ -40,7 +35,7 @@ export function DayBar({ points, cls }: { points: SwitchPoint[] | undefined; cls
     <svg class={cls ? "week-bar " + cls : "week-bar"} aria-hidden="true" focusable="false">
       {(points || []).map((p) => {
         const from = start;
-        start = minutesOf(p.until);
+        start = MassimoWeekProgram.minutesOf(p.until || "24:00");
         const x = (from / 1440) * 100;
         const width = ((start - from) / 1440) * 100;
         return (

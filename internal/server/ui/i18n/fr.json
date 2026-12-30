@@ -4151,5 +4151,13 @@
   "programmes.all.ofLetter": "{letter} : {rooms}",
   "programmes.all.count.one": "{n} pièce la reçoit.",
   "programmes.all.count.other": "{n} pièces la reçoivent.",
-  "programmes.all.left": "Exclus pendant l’envoi : {cubes}"
+  "programmes.all.left": "Exclus pendant l’envoi : {cubes}",
+  "programmes.mark.notReread": "pas relu depuis l’envoi",
+  "programmes.roomGone": "{room} n’est plus là. Rien n’a été ajouté.",
+  "programmes.loses.one": "{n} thermostat perd sa propre semaine.",
+  "programmes.loses.other": "{n} thermostats perdent leur propre semaine.",
+  "programmes.all.kept": "La semaine choisie (aucune pièce ne l’a plus)",
+  "programmes.all.unread": "Exclus, valeurs non lues : {cubes}",
+  "programmes.all.again": "Rien n’a été modifié. Appuyez de nouveau sur « {add} » pour prendre la semaine affichée.",
+  "house.tray.short": "{cube} : {ok}/{n} confirmées"
 }
