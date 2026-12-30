@@ -61,6 +61,12 @@ const (
 
 	// maxUnitCommands bounds the open commands of one unit.
 	maxUnitCommands = 8
+
+	// unitEndRetry is the delay after which the end of a command that ran
+	// out of time is tried again where the store refused it, and
+	// unitEndRetries how often; the next start ends what is left.
+	unitEndRetry   = 5 * time.Second
+	unitEndRetries = 5
 )
 
 // unitCommandRoutes registers the commands' routes. The confirmation is for
@@ -111,6 +117,7 @@ type unitPending struct {
 	deadline    time.Time
 	sent        int
 	timer       notify.Timer
+	failed      int // how often the store refused its end
 }
 
 // unitSourceStream is a stream of a source's own key; wake asks it to write
@@ -192,6 +199,18 @@ func (d *unitDispatch) add(p *unitPending, clock notify.Clock, expire func(int64
 	id := p.id
 	p.timer = clock.AfterFunc(unitCommandTimeout, func() { expire(id) })
 	d.wakeNewest(p.integration)
+}
+
+// again keeps a command whose end was not written, to expire after delay.
+func (d *unitDispatch) again(p *unitPending, clock notify.Clock, delay time.Duration, expire func(int64)) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return
+	}
+	d.pending[p.id] = p
+	id := p.id
+	p.timer = clock.AfterFunc(delay, func() { expire(id) })
 }
 
 // take removes the command and stops its timer; nil where none waits.
@@ -495,8 +514,14 @@ func (s *Server) expireUnitCommand(id int64) {
 		result, code, state = unitResultLost, codeUnitLost, store.StateDropped
 	}
 	won, err := s.opts.Store.FinishCommand(context.Background(), id, state, http.StatusAccepted, unitResult(code, ""))
-	if err != nil {
-		s.log.Error("api: a unit command not ended", "command", p.event.Command, "error", err)
+	if err != nil && !won {
+		if p.failed++; p.failed == 1 {
+			s.log.Error("api: a unit command not ended, tried again", "command", p.event.Command, "error", err)
+		}
+		if p.failed <= unitEndRetries {
+			s.unitCmds.again(p, s.clock(), unitEndRetry, s.expireUnitCommand)
+		}
+		return
 	}
 	if won {
 		if h := s.opts.unitCommandEnded; h != nil {

@@ -23,6 +23,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // cmdDesc is a unit with a field of each kind of write and two actions.
@@ -705,6 +706,31 @@ func TestUnitCommandLateRepeated(t *testing.T) {
 	c.confirm(t, cmd, `{"ok":true}`)
 	if n := len(c.lines(t, "unit_late")); n != 1 {
 		t.Errorf("%d late lines", n)
+	}
+}
+
+// An end that the store refuses is tried again, so that the command does
+// not stay open and counted until a restart.
+func TestUnitCommandEndTriedAgain(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	cmd := c.setUnit(t, "eco", "true")
+	db := storekit.Raw(t, c.r.st)
+	if _, err := db.Exec(`CREATE TRIGGER no_end BEFORE UPDATE OF state ON commands BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+		t.Fatal(err)
+	}
+	c.clock.Add(unitCommandTimeout)
+	c.clock.Add(unitEndRetry)
+	if row, _, _ := c.r.st.CommandByUUID(t.Context(), cmd); row.State != store.StateSent || len(c.lines(t, "unit_unanswered")) != 0 {
+		t.Fatalf("refused, but %s", row.State)
+	}
+	if _, err := db.Exec(`DROP TRIGGER no_end`); err != nil {
+		t.Fatal(err)
+	}
+	c.clock.Add(unitEndRetry)
+	c.ended(t, cmd, store.StateDropped, "unit_lost")
+	if n := len(c.lines(t, "unit_unanswered")); n != 1 {
+		t.Errorf("%d lines", n)
 	}
 }
 
