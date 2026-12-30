@@ -28,12 +28,12 @@ import { Tile } from "./Tile";
 import { Unlisted } from "./Unlisted";
 import { useLook } from "../shared/look";
 import { roomDom, roomKey, route } from "./route";
-import { cfgFormKey, dropOpening, house, newUI, roomOf, takeOpening, vwtFormKey } from "./store";
+import { cfgFormKey, dropOpening, houseOf, newUI, roomOf, takeOpening, vwtFormKey } from "./store";
 
 /** Rooms is a tile per room, kept by its Cube and its key (roomKey: its id, in an apartment's view its uid, since the Cubes' numbers repeat) for as long as the room is there. */
 function Rooms() {
   useLook();
-  return <>{state.rooms.map((r) => <Tile key={(state.roomsOf || "") + ":" + roomKey(r)} room={r} />)}</>;
+  return <>{roomsOfCube(state.drawn).map((r) => <Tile key={(state.drawn || "") + ":" + roomKey(r)} room={r} />)}</>;
 }
 
 const mounts = [mounter("house-slot", () => <House />), mounter("rooms", () => <Rooms />), mounter("unlisted-devices", () => <Unlisted />)];
@@ -54,18 +54,16 @@ const loaded = new Map<string, Map<number, Loaded>>();
  * the room no longer has: deleted, hidden, moved or removed, by this page
  * or another client. It
  * runs at loaded alone, which loadRooms calls after a load that went
- * through, with the rooms of the Cube state.roomsOf names; a load that
+ * through, with the rooms of the Cube it was of; a load that
  * fails throws before it. It forgets only where that Cube is connected
  * with its greeting (connected of the Cubes' list): a Cube the server has
  * not greeted since it started answers no rooms at all, and a draft is not
  * forgotten at a disconnect. A Cube no longer served takes its rooms'
  * forms with it (the Cubes' forgetGone); a sign-out takes every form.
  */
-function forgetGone(): void {
-  const serial = state.roomsOf;
-  // an apartment's rooms forget nothing: its Cubes come and go with their rooms, and a draft is not forgotten at a disconnect
+function forgetGone(serial: string): void {
   if (!serial || !state.cubes.find((c) => c.serial === serial)?.connected) return;
-  const now = new Map(state.rooms.map((r): [number, Loaded] => [r.id, { vwt: !!r.vwt, devices: new Set(r.devices.map((d) => d.rf_address)) }]));
+  const now = new Map(roomsOfCube(serial).map((r): [number, Loaded] => [r.id, { vwt: !!r.vwt, devices: new Set(r.devices.map((d) => d.rf_address)) }]));
   for (const [id, was] of loaded.get(serial) || []) {
     const is = now.get(id);
     if (!is) {
@@ -90,8 +88,8 @@ const rooms = register("rooms", {
    * forgotten, and a virtual thermostat's settings asked to be opened
    * before its Cube's rooms were there are opened.
    */
-  loaded(): void {
-    forgetGone();
+  loaded(serial: string): void {
+    forgetGone(serial);
     takeOpening();
   },
   /**
@@ -102,8 +100,8 @@ const rooms = register("rooms", {
    * line then says.
    */
   result(at: TileAt, text: string, ok?: boolean, waiting?: boolean): boolean {
-    if (at.view !== viewOf() || at.view !== state.roomsOf) return false;
-    const room = roomOf(at.key);
+    if (at.view !== viewOf() || at.view !== state.drawn) return false;
+    const room = roomOf(at.view, at.key);
     if (!room || !document.querySelector('.room[data-id="' + roomDom(room) + '"]')) return false;
     roomUI(room).result = text ? { text, ok: !!ok, state: waiting } : null;
     return true;
@@ -123,23 +121,23 @@ const rooms = register("rooms", {
   },
   /** houseOpen says whether the House tile's panel is open (header.js somethingOpen, rooms.js closePanels). */
   houseOpen(): boolean {
-    return house.open;
+    return houseOf(state.drawn || "").open;
   },
   /** closeHouse closes the House tile's panel (rooms.js closePanels for Escape, login.js forgetSession). */
   closeHouse,
-  /** dropHouse closes it and forgets what was filled in, as another Cube's rooms are drawn (app.js readRooms). */
+  /** dropHouse closes a Cube's and forgets what was filled in, as another Cube's rooms are drawn (app.js drawCube). */
   dropHouse,
   /** forgetForms forgets the forms of a view's rooms, drawn or not. */
   forgetForms(view: string): void {
     forgetForms(roomFormKey(view));
     loaded.delete(view);
   },
-  /** forget forgets what is filled in for a view's rooms, which are not the caller's any more (app.js forgetView). */
+  /** forget forgets what is filled in for a view's rooms, which are not the caller's any more (app.js forgetViews). */
   forget(view: string): void {
     rooms.forgetForms(view);
-    dropOpening();
-    dropHouse();
-    house.ticks = {};
+    dropOpening(view);
+    dropHouse(view);
+    houseOf(view).ticks = {};
   },
 });
 

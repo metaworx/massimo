@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.124.1)
+# Massimo — CI Conventions (v1.125.2)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -320,7 +320,8 @@ Other paths stay out of the list because something tests them:
 the rolling notes use its `changelog.sh`),
 `.gitattributes` and `.gitignore` (line endings, what `make` counts as dirty),
 and `tools/**`.
-The Guidelines job runs `tools/identifiers` and `tools/doccheck` itself,
+The Guidelines job runs `tools/identifiers`, `tools/doccheck`
+and the command line page's test (section 4) itself,
 since those checks read the project's documents too.
 
 A change to the site's documents alone answers `site=true`, and `code=false`
@@ -344,7 +345,8 @@ it copies `site.css` and `privacy.html` as they are, whatever they hold,
 and never builds the docs.
 A new file under `packaging/site/` is code until it is listed.
 Only the Guidelines job and Site read them:
-Guidelines with `tools/identifiers`, `tools/doccheck`
+Guidelines with `tools/identifiers`, `tools/doccheck`,
+`TestCommandReference` of `cmd/massimo`
 and the guidelines' check of README's
 generated parts against `docs/fragments/`,
 Site by building the docs and checking every link.
@@ -1511,7 +1513,7 @@ Where CI differs, and why:
   The make targets a job runs after it build the bundle again,
   which leaves it as it is.
   The macOS job's Homebrew formula is built from `git archive`,
-  which holds no bundle: the formula builds it itself (packaging/README.md,
+  which holds no bundle: the formula builds it itself (docs/install/macos.md,
   "Homebrew").
 - UI types runs `make ui-check`, the type check and then the hooks lint,
   with the runner's Node.js and npm; no action installs them.
@@ -2039,7 +2041,27 @@ as the site's pages do.
 They are scripts and not Go tests,
 so that a change of documents alone stays a cheap run
 (AP ReaderDocs, Blocks 7 and 9).
-They are on `main` alone,
+The job ends, after the guidelines' own checks,
+with the step Command line's page, a Go test,
+`go test -count=1 -run '^TestCommandReference' ./cmd/massimo/`
+with `MASSIMO_ENV_FILE=/dev/null` (AP ReaderDocs, Block 16):
+the generated regions of the command line's page, `docs/admin/cli.md`,
+are what the program's commands and flags give,
+and its hand-written command lines name no command, subcommand or flag
+the program does not have;
+`make cli-docs` rewrites the regions.
+It runs here because a change of documents alone runs no Vet and test,
+which runs the same tests where code changed.
+The program embeds the web UI's bundle,
+so the job runs `.github/actions/ui-bundle` before the step.
+The modules' download and the build of the test (`go test -c`)
+are steps before it,
+so that each failure names its own cause:
+only the run's says that the page differs, and names `make cli-docs`.
+The job keeps no Go cache,
+so the test's build of `cmd/massimo` is cold in every run.
+
+The three scripts are on `main` alone,
 so a wrong link, citation or missing row made on a maintenance line
 shows only in its upward merge.
 

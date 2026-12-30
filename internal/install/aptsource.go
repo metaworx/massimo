@@ -12,7 +12,7 @@ import (
 // The files of the package massimo-archive-keyring that a massimo source's
 // Signed-By names: the numbered suites' key, and the rolling suites' (devel,
 // nightly), one key in each, so that the rolling key signs nothing a box on
-// a numbered suite accepts (packaging/README.md, "The apt repository").
+// a numbered suite accepts (docs/install/debian.md, "The apt repository").
 const (
 	AptKeyring        = "/usr/share/keyrings/massimo-archive-keyring.gpg"
 	AptRollingKeyring = "/usr/share/keyrings/massimo-rolling-archive-keyring.gpg"
@@ -26,7 +26,7 @@ var aptRepositories = []string{"https://massimo.metaworx.ch/apt", "https://metaw
 // AptSwitch returns the massimo source b with its suite changed to suite
 // and its Signed-By to the keyring file of that kind of suite (rolling for
 // devel and nightly), every other line as it was. It changes only a source
-// as packaging/README.md sets it up: one entry, one suite, the project's
+// as docs/install/debian.md sets it up: one entry, one suite, the project's
 // repository or a local one (file:, which only root can name, as only
 // root can write the source), and Signed-By one of the keyring package's
 // files; anything else is left to its owner, and the error says why.

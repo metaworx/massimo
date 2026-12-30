@@ -22,17 +22,17 @@ import { fmtSetpoint, TEMP_OFF } from "../shared/setpoint";
 
 /**
  * logRoomsOf are the rooms and the unlisted list loaded of a Cube, by its
- * S/N, the header's Cube for none: the page's own where they are that
+ * S/N, the header's Cube for none: the page's own where it has read that
  * Cube's, else those All Cubes loaded (logLoadCubeRooms); null while
- * there are none, as while a Cube switch has not brought the new Cube's,
+ * there are none, as before the first read of the Cube's,
  * since a radio address names a device on its own Cube only.
  */
 export function logRoomsOf(serial?: string | null): CubeRooms | null {
   const sn = serial || state.serial;
-  if (sn && sn === state.serial && state.roomsOf === sn) {
+  if (sn && cubeLoaded(sn)) {
     // the list followed, its rooms as they are now: a device's state event draws no line again
-    const rooms = state.rooms;
-    return { rooms: untracked(() => rooms.map((r) => ({ ...r }))), unlisted: state.unlisted };
+    const rooms = roomsOfCube(sn);
+    return { rooms: untracked(() => rooms.map((r) => ({ ...r }))), unlisted: unlistedOfCube(sn) };
   }
   return (sn && logState.cubeRooms.get(sn)) || null;
 }
@@ -427,6 +427,12 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "log_rotated":
       return t("log.sum.logRotated", { why: logWord("log.rotateWhy.", s.why), kept: num(s.kept) });
     case "config_run": {
+      if (s.kind === "restore") {
+        const restore = { state: logWord("log.runState.", s.state), sent: num(s.sent), steps: num(s.steps),
+          failed: num(s.failed), skipped: num(s.skipped), unsent: num(s.unsent), unknown: num(s.unknown) };
+        if (s.why) return t("log.sum.restoreRunWhy", { ...restore, why: logWord("log.runWhy.", s.why) });
+        return t("log.sum.restoreRun", restore);
+      }
       const run = { state: logWord("log.runState.", s.state), sent: num(s.sent), rooms: num(s.rooms),
         failed: num(s.failed), skipped: num(s.skipped), unsent: num(s.unsent), unknown: num(s.unknown) };
       if (s.why) return t("log.sum.configRunWhy", { ...run, why: logWord("log.runWhy.", s.why) });
@@ -542,6 +548,7 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "login_failed":
       return t("log.sum.loginFailed", { user: s.user || "–", remote: s.remote || "–" });
     case "maintenance":
+      if (s.via === "app") return t("log.viaApp", { text: t(s.on ? "log.sum.maintenanceOn" : "log.sum.maintenanceOff") });
       if (s.on) return s.by ? t("log.sum.maintenanceOnBy", { by: s.by }) : t("log.sum.maintenanceOn");
       if (s.via === "cli") return t("log.viaCli", { text: t("log.sum.maintenanceOff") });
       return t("log.sum.maintenanceOffBy", { by: s.by || "–" });

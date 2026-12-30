@@ -57,7 +57,7 @@ the files are re-read when they change,
 so a renewal by certbot or acme.sh needs no restart,
 only a deploy hook that copies the files where the service user can read them
 (`massimo install -tls-cert … -tls-key …` does that once,
-see [packaging/README.md](../../packaging/README.md)).
+see [docs/install/linux.md](../install/linux.md#install-with-massimo-install)).
 
 ## The box's certificate and its CA
 
@@ -207,7 +207,7 @@ and wildcards (`-tls-names '*.example.net,example.net'`) work;
 for a zone at Infomaniak or at Cloudflare (they need `curl` and `jq`);
 for any other provider an ACME client that knows its API,
 such as acme.sh, lego or certbot, writes the files of `-tls files` instead
-(see [packaging/README.md](../../packaging/README.md)).
+(see [docs/install/linux.md](../install/linux.md#install-with-massimo-install)).
 A certificate that ends within two weeks, or an order that has not succeeded,
 is a warning in the log, in `/healthz` and under the page's header.
 

@@ -278,9 +278,11 @@ func TestSetByViaRestorePlacementAndLink(t *testing.T) {
 		firstConnected(t, r.ts)
 		f := backupOf(t, r.ts)
 		manual, temp := cube.ModeManual, 22.0
+		// A state is restored per room, as most of its thermostats had it.
+		of, _ := f.Device(0x0a0204)
 		for i := range f.Devices {
-			if f.Devices[i].RFAddress == 0x0a0204 {
-				f.Devices[i].State.Mode, f.Devices[i].State.Setpoint = manual, &temp
+			if d := &f.Devices[i]; d.RoomID == of.RoomID && d.State != nil {
+				d.State.Mode, d.State.Setpoint = manual, &temp
 			}
 		}
 		hash := plan(t, r.ts, "?state", f)["plan"].(string)

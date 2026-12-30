@@ -1310,6 +1310,16 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the page script that waits for the page's reads to rest.
 - `TAKEN_KIT`, `PAGE_KIT`:
   the page scripts of `taken` and of the stream's record.
+- `STATE_ACCESS`: the one place where a test reads or writes the rooms
+  of the Cube (or apartment) shown, `state.rooms`, `state.unlisted`
+  and `state.roomsOf`;
+  the page keeps them per Cube (`roomsOfCube`).
+  `page_defaults` gives it to every context.
+  An event a test dispatches without a `cube_serial` is one of that Cube,
+  but for the kinds the server writes itself (`SERVER_KINDS`).
+- `answer_invented_cube`: the reads of the rooms and the devices
+  of a Cube a test invented in the page's list of Cubes, answered empty,
+  since the page reads every Cube it lists.
 - `PAGE_LIMIT`, `CLEAR_POLL`, `HOLD_TIMED`, `END_TIMED`, `HOLD_STREAM`,
   `RELEASE_STREAM`, `TIMED`, `CLOCK`: what the holds of the poll,
   the timers and the stream run in the page, and the timers' kinds.

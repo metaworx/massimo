@@ -9,7 +9,6 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"net"
 	"net/http"
@@ -73,25 +72,25 @@ func storedUpdateChannel() string {
 }
 
 func runUpdate(args []string) (err error) {
-	fs := flag.NewFlagSet("update", flag.ContinueOnError)
+	fs := newFlagSet("update")
 	check := fs.Bool("check", false, "only show whether a newer release is out")
-	ch := fs.String("channel", "", "update channel: devel, nightly, alpha, beta, rc or stable, which takes its own and every more stable flavour's releases (default MASSIMO_UPDATE_CHANNEL, else the setting update.channel, else the build's flavour)")
-	want := fs.String("version", "", "install this release tag instead of the newest, even an older one")
+	ch := fs.String("channel", "", "update `channel`: devel, nightly, alpha, beta, rc or stable, which takes its own and every more stable flavour's releases (default MASSIMO_UPDATE_CHANNEL, else the setting update.channel, else the build's flavour)")
+	want := fs.String("version", "", "install this release `tag` instead of the newest, even an older one")
 	rollback := fs.Bool("rollback", false, "go back to the binary before the last update (again: forward)")
-	binary := fs.String("binary", "", "the binary to replace (default: this one)")
-	restart := fs.String("restart", "", "restart this service afterwards: a systemd unit such as massimo.service, on macOS the LaunchDaemon "+install.Label+", on Windows the service massimo")
-	health := fs.String("health", "", "after the restart, wait until this URL (the server's /healthz) reports the new version, else roll back")
+	binary := fs.String("binary", "", "the `binary` to replace, by its path (default: this one)")
+	restart := fs.String("restart", "", "restart this `service` afterwards: a systemd unit such as massimo.service, on macOS the LaunchDaemon "+install.Label+", on Windows the service massimo")
+	health := fs.String("health", "", "after the restart, wait until this `URL` (the server's /healthz) reports the new version, else roll back")
 	healthWait := fs.Duration("health-timeout", 2*time.Minute, "how long to wait for -health")
-	request := fs.String("request", "", "helper mode: run only when this request file exists, take the channel from it and remove it; where apt owns massimo, run apt for the massimo source instead")
-	statusPath := fs.String("status", "", "write the progress to this file, for the server")
+	request := fs.String("request", "", "helper mode: run only when this request `file` exists, take the channel from it and remove it; where apt owns massimo, run apt for the massimo source instead")
+	statusPath := fs.String("status", "", "write the progress to this `file`, for the server")
 	yes := fs.Bool("yes", false, "do not ask before installing")
 	force := fs.Bool("force", false, "also replace a development or modified build")
 	noBackup := fs.Bool("no-backup", false, "do not take a backup of the server before installing (the running serve's, else on the store)")
 	fs.Usage = func() {
-		fmt.Fprint(os.Stderr, "usage: massimo update [-check] [-channel <name>] [-version <tag>] [-rollback] [-no-backup] [-restart <unit> [-health <url>]]\n\nFind the newest signed release on the update channel on GitHub, verify\nit and replace this binary with it (the old one is kept as <binary>.prev).\nA release is installed only when it is newer than the running version,\nunless -version names it. Before it installs, the server takes a backup\nof itself, kept 30 days: this box's serve, asked with the key of the\nservice's settings file, else on the store; without a key it goes on,\nwhere the backup fails it stops, unless -no-backup is given. Replacing an installed binary needs root (an\nadministrator on Windows, where the running .exe is renamed aside);\nsee packaging/README.md, also for the update helper that lets the web UI\nstart an update. Where a package manager owns massimo, update leaves the\ninstall to it, and the helper of the Debian package runs apt.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo update [-check] [-channel <name>] [-version <tag>] [-rollback] [-no-backup] [-restart <unit> [-health <url>]]\n\nFind the newest signed release on the update channel on GitHub, verify\nit and replace this binary with it (the old one is kept as <binary>.prev).\nA release is installed only when it is newer than the running version,\nunless -version names it. Before it installs, the server takes a backup\nof itself, kept 30 days: this box's serve, asked with the key of the\nservice's settings file, else on the store; without a key it goes on,\nwhere the backup fails it stops, unless -no-backup is given. Replacing an installed binary needs root (an\nadministrator on Windows, where the running .exe is renamed aside);\nsee docs/admin/updates.md, also for the update helper that lets the web UI\nstart an update. Where a package manager owns massimo, update leaves the\ninstall to it, and the helper of the Debian package runs apt.\n\n")
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if err := noLeftover(fs); err != nil {

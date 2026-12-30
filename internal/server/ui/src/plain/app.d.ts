@@ -25,6 +25,28 @@ declare global {
     /** The uid of the apartment the room was read through, set with cube (app.js stampCube): its requests go through that apartment, not the one chosen now. */
     apt?: string;
   };
+  /** What the page read of a Cube: its rooms, as the last load gave them and the state events since changed them, its devices in no room, whether it was read, and whether what is held may be behind. */
+  interface CubeData {
+    rooms: PageRoom[];
+    unlisted: Device[];
+    loaded: boolean;
+    stale: boolean;
+  }
+  /** Makes a Cube's or an apartment's record; shared/data.ts gives the one whose fields are signals. */
+  let makeCubeData: () => CubeData;
+  // In these names a Cube's serial may be a view's key: an apartment's is "apt:<uid>" (viewOf).
+  /** The view's rooms, none before it is read. */
+  function roomsOfCube(view: string | null): PageRoom[];
+  /** The Cube's devices without a room or unlisted. */
+  function unlistedOfCube(view: string | null): Device[];
+  /** Whether the view's rooms have been read. */
+  function cubeLoaded(view: string): boolean;
+  /** Whether the Cube's data is current: read, with nothing lost since, and followed by the open stream; never an apartment's. */
+  function cubeFresh(view: string): boolean;
+  /** The Cube's room of the id, undefined where it has none; not for an apartment's, whose Cubes repeat numbers. */
+  function roomOfCube(serial: string, id: number): PageRoom | undefined;
+  /** Keeps a read of a view. */
+  function setCubeData(view: string, rooms: PageRoom[], unlisted: Device[]): void;
   /** What the page loaded, as far as a part reads it (app.js state); the fields shared/data.ts adopts are signals underneath, written whole. */
   const state: {
     /** The Cubes the server serves, as the last load of GET /api/v1/cubes gave them. */
@@ -35,12 +57,10 @@ declare global {
     serial: string | null;
     /** The apartment chosen in the header instead of a Cube, null while a Cube is: its uid, and its name as the picker's list gave it ("" until it has). state.serial stays the last Cube. */
     apt: { uid: string; name: string } | null;
-    /** The chosen Cube's rooms, or the chosen apartment's, as the last load gave them and the state events since changed them. */
-    rooms: PageRoom[];
-    /** The chosen Cube's devices in no room. */
-    unlisted: Device[];
-    /** The Cube whose rooms and devices rooms and unlisted hold, once loaded; "apt:<uid>" for an apartment's. */
-    roomsOf: string | null;
+    /** What the page read of each view, by its key: a Cube's serial, or "apt:<uid>" for an apartment's. A part reads it by roomsOfCube and its neighbours. */
+    data: Record<string, CubeData | undefined>;
+    /** The view whose rooms and devices the page shows, which follows the one chosen once they are read. */
+    drawn: string | null;
     /** A device's detail by its path (devicePath), fetched on demand (deviceDetail); forgotten after a write that changes one (forgetDetails). */
     details: Record<string, DeviceDetail | undefined>;
     /** What each room's tile keeps, by the room's key: its Cube and its number, in an apartment's view its uid (rooms.js roomKey). */
@@ -121,8 +141,12 @@ declare global {
   function refresh(): Promise<boolean>;
   /** Loads the Cubes' list into state.cubes and state.found and draws what shows them. */
   function loadCubes(): Promise<boolean>;
-  /** Loads the chosen Cube's rooms and its devices in no room, and draws them; one load at a time, one more waiting behind it for every call meanwhile. */
-  function loadRooms(): Promise<boolean>;
+  /** Loads a view's rooms and, a Cube's, its devices in no room, the chosen one's without a key, and draws those of the one chosen; one load of a view at a time, one more waiting behind it for every call meanwhile. */
+  function loadRooms(view?: string | null): Promise<boolean>;
+  /** Keeps an event of a Cube that comes while its rooms are being read, to be applied again once the answer is kept. */
+  function duringRead(serial: string | null, apply: () => void): void;
+  /** Loads every Cube's rooms again, the chosen one's as the promise, the others in turn after it. */
+  function loadAllRooms(): Promise<boolean>;
   /** Asks the server for the current state now, the rooms too with rooms. */
   function poll(rooms?: boolean): Promise<void>;
   /** What the page shows the rooms of: "apt:<uid>" where an apartment is chosen, else the Cube's serial. */
@@ -191,6 +215,8 @@ declare global {
   function fetchApartmentRooms(uid: string): Promise<{ rooms: PageRoom[]; unlisted: Device[] }>;
   /** Whether the view (a Cube's serial, or "apt:<uid>") is not who is in's to see: nothing names it then. */
   function lostView(view: string): boolean;
+  /** Whether who is in is limited to apartments, for whom no Cube route is read. */
+  function cubeless(): boolean;
 }
 
 export {};

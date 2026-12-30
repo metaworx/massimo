@@ -216,3 +216,33 @@ func TestSetKeyOnlyAsksTheCallersRuleOnTheRowWritten(t *testing.T) {
 		t.Fatalf("SetKeyOnly of a user the check lets through: %+v %v", got, err)
 	}
 }
+
+// Every removal of a password records that there was one (users.factor_begun),
+// so that the user does not set a factor up as one of a provider alone; a
+// user who had none is left as it was (ANALYSIS ReviewThree, M1).
+func TestPasswordRemovedIsRecorded(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	for name, remove := range map[string]func(string) error{
+		"set":    func(n string) error { return s.SetPassword(ctx, n, "", 0) },
+		"keys":   func(n string) error { _, err := s.SetKeyOnly(ctx, n, 0, nil); return err },
+		"rename": func(n string) error { _, err := s.RenameUser(ctx, n, n+"-b", "", 0); return err },
+		// for everybody (massimo user remove-passwords and end-keys)
+		"all":      func(string) error { _, err := s.RemoveAllPasswords(ctx); return err },
+		"all-keys": func(string) error { _, err := s.EndAllKeys(ctx, ""); return err },
+	} {
+		for who, password := range map[string]string{name: "placeholder-pass-1", name + "-never": ""} {
+			u, err := s.AddUser(ctx, User{Name: who, Role: RoleViewer}, password, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := remove(who); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.FactorBegun(ctx, u.ID); err != nil || got != (password != "") {
+				t.Errorf("%s: recorded %v %v", who, got, err)
+			}
+		}
+	}
+}

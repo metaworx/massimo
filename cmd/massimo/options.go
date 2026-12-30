@@ -41,7 +41,7 @@ var (
 // no flag, so that the flags after it would be left unread.
 func noLeftover(fs *flag.FlagSet) error {
 	if fs.NArg() > 0 {
-		return fmt.Errorf("%s: unexpected argument %q", fs.Name(), fs.Arg(0))
+		return unexpectedArgument(fs.Name(), fs.Arg(0))
 	}
 	return nil
 }
@@ -57,6 +57,29 @@ func useDeviceSerial(serial string) {
 		fmt.Fprintf(os.Stderr, "warning: -sn %s given, but the cube at that address is %s; using %s\n", selectedSN, serial, serial)
 	}
 	selectedSN = serial
+}
+
+// globalOption is one option before the command, as the command line's
+// page lists it; TestCommandReference holds the table to globalOptions'
+// cases.
+type globalOption struct {
+	name, value string
+	aliases     []string // older names, which do the same
+	def, help   string   // the default, "" for none, and the meaning
+}
+
+// globalOptionList are the options globalOptions takes.
+func globalOptionList() []globalOption {
+	return []globalOption{
+		{name: "env", value: "file", def: "`MASSIMO_ENV_FILE`, else `.env` in the current directory; the service user's `/etc/massimo/env`", help: "read the settings from this file"},
+		{name: "no-env", help: "read no settings file"},
+		{name: "data", value: "dir", def: "`MASSIMO_DATA`, else the service user's `/var/lib/massimo`, else the current directory", help: "the data directory, where the store is"},
+		{name: "sn", value: "serial", def: "`MASSIMO_CUBE_SN`", help: "the Cube to use, by its serial number"},
+		{name: "log-level", value: "level", def: "`MASSIMO_LOG_LEVEL`, else `info`", help: "the level the commands log at: debug, info, warn or error"},
+		{name: "show-hidden", aliases: []string{"show-ghosts", "no-ignore"}, help: "show and touch the hidden devices for this run"},
+		{name: "direct", help: "connect to the Cube itself, not to a running serve's proxy"},
+		{name: "no-direct", help: "fail where the proxy does not answer, instead of connecting to the Cube"},
+	}
 }
 
 // globalOptions parses options that precede the command name:
@@ -148,7 +171,7 @@ func dataDir() string {
 // snFlag registers -sn on a command's flag set, so that both
 // "massimo -sn X cube" and "massimo cube -sn X" work.
 func snFlag(fs *flag.FlagSet) {
-	fs.Func("sn", "serial number of the Cube to use (default "+env.SN+")", func(v string) error {
+	fs.Func("sn", "`serial` number of the Cube to use (default "+env.SN+")", func(v string) error {
 		selectedSN, snExplicit = v, true
 		return nil
 	})

@@ -119,7 +119,7 @@ var aptKinds = map[string]bool{
 // holdsRoom reports whether an apartment's stream shows the event: of a
 // kind of a room and its devices, resolved to one of the held rooms
 // (markRoom). A Cube's own stream shows every event. The Cube's own
-// events and the server's are none of them. A Cube offline or back (cubeKinds) goes
+// events and the server's are none of them. A Cube offline or back (scopedCubeKinds) goes
 // to its Cube's subscriber where it holds a room (AP Apartments v1.5, Block 11,
 // D63-B). A notification is routed only
 // to a scoped caller's stream (notices): one with a Cube to that Cube's
@@ -138,7 +138,7 @@ func (sub *subscriber) holdsRoom(ev event) bool {
 		if n.Cube == "" {
 			return sub.notices && sub.first && ev.Kind == "notification"
 		}
-		if cubeKinds[n.Kind] {
+		if scopedCubeKinds[n.Kind] {
 			// a Cube-level notification, once per Cube: to that Cube's
 			// subscriber where the apartment holds a room of the scope on it
 			// by the store (uids, from aptMembers), not by the rooms the Cube
@@ -257,7 +257,7 @@ func (rt *runtime) markRoom(ev *event) {
 		// a notification is of the room its Cube's number names, on that
 		// Cube's runtime alone: every runtime carries a copy (streamNotification)
 		ev.inRoom = rt.notificationRoom(*ev.Notification)
-		ev.ofCube = cubeKinds[ev.Notification.Kind] && strings.EqualFold(ev.Notification.Cube, rt.cubeSerial())
+		ev.ofCube = scopedCubeKinds[ev.Notification.Kind] && strings.EqualFold(ev.Notification.Cube, rt.cubeSerial())
 	case ev.room != 0:
 		ev.inRoom = ev.room
 		// A device's step is of the room the device is in, as its log line

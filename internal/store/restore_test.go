@@ -1010,6 +1010,494 @@ func TestRestoreFactor(t *testing.T) {
 	}
 }
 
+// What was spent, replaced or reset of a second factor on this box since
+// the backup stays so, under either opaque.key.
+func TestRestoreKeepsFactorChanges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, takeKey := range map[string]bool{"the backup's opaque.key": true, "this server's opaque.key": false} {
+		t.Run(name, func(t *testing.T) {
+			from := open(t, t.TempDir())
+			if _, err := from.AddUser(ctx, User{Name: "root", Role: RoleOwner}, "", 0); err != nil {
+				t.Fatal(err)
+			}
+			names := []string{"spends", "renews", "reset", "again", "off"}
+			ids, codes := map[string]int64{}, map[string][]string{}
+			for _, n := range names {
+				u, c := withFactor(t, from, n, 41)
+				ids[n], codes[n] = u.ID, c
+			}
+			dir := backupDir(t, from)
+			// the box, with a key of its own, that has these users
+			to := open(t, t.TempDir())
+			if _, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir}); err != nil {
+				t.Fatal(err)
+			}
+			to = reopen(t, to, "")
+			for _, n := range names {
+				u, ok, err := to.User(ctx, n)
+				if err != nil || !ok {
+					t.Fatal(n, ok, err)
+				}
+				ids[n] = u.ID
+			}
+
+			// since the backup
+			if ok, _ := useRecovery(t, to, ids["spends"], codes["spends"][0]); !ok || !useStep(t, to, ids["spends"], 50) {
+				t.Fatal("a code and a step after the backup")
+			}
+			renewed, err := to.RenewRecovery(ctx, ids["renews"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := to.ResetFactor(ctx, ids["reset"]); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := to.ResetFactor(ctx, ids["again"]); err != nil {
+				t.Fatal(err)
+			}
+			newSecret := []byte("another secret of 20")
+			newCodes, err := to.SetFactor(ctx, ids["again"], newSecret, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := to.DropFactor(ctx, ids["off"], false); err != nil {
+				t.Fatal(err)
+			}
+
+			rep, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir, TakeKey: takeKey})
+			if err != nil || rep.Lost != 0 {
+				t.Fatalf("%v %+v", err, rep)
+			}
+			keys := ""
+			if takeKey {
+				keys = dir
+			}
+			to = reopen(t, to, keys)
+
+			if ok, _ := useRecovery(t, to, ids["spends"], codes["spends"][0]); ok {
+				t.Error("a code spent since the backup taken again")
+			}
+			if useStep(t, to, ids["spends"], 50) {
+				t.Error("a step spent since the backup taken again")
+			}
+			if ok, _ := useRecovery(t, to, ids["spends"], codes["spends"][1]); !ok {
+				t.Error("an unspent code refused")
+			}
+			if ok, _ := useRecovery(t, to, ids["renews"], codes["renews"][0]); ok {
+				t.Error("a replaced code taken again")
+			}
+			// two sets: every code is spent, the app's codes work
+			if ok, _ := useRecovery(t, to, ids["renews"], renewed[0]); ok {
+				t.Error("a code of the newer set taken")
+			}
+			if !useStep(t, to, ids["renews"], 60) {
+				t.Error("an app's code refused")
+			}
+			// turned off leaves no mark of a reset: the factor comes back,
+			// its recovery codes void
+			if _, ok, err := to.Factor(ctx, ids["off"]); err != nil || !ok {
+				t.Errorf("off: the backup's factor: %v %v", ok, err)
+			}
+			if left, _ := to.RecoveryLeft(ctx, ids["off"]); left != 0 {
+				t.Errorf("off: %d codes to use", left)
+			}
+			// the report counts what was taken: three factors, their
+			// codes, and no one-time code
+			for table, want := range map[string]int{"user_factors": 3, "recovery_codes": 30, "setup_codes": 0} {
+				if got := restored(rep, table); got.Restored != want || got.Removed != 0 && table != "recovery_codes" {
+					t.Errorf("%s: %+v, want %d restored", table, got, want)
+				}
+			}
+			for _, n := range []string{"reset"} {
+				if _, ok, err := to.Factor(ctx, ids[n]); err != nil || ok {
+					t.Errorf("%s: the factor is back: %v %v", n, ok, err)
+				}
+				if left, _ := to.RecoveryLeft(ctx, ids[n]); left != 0 {
+					t.Errorf("%s: %d codes are back", n, left)
+				}
+			}
+			if c, ok, err := to.SetupCodeOf(ctx, ids["reset"]); err != nil || !ok || !c.AtSignIn || !c.Good(time.Now()) {
+				t.Errorf("the reset's one-time code: %+v %v %v", c, ok, err)
+			}
+			f, ok, err := to.Factor(ctx, ids["again"])
+			if err != nil || !ok || f.SecretLost || string(f.Secret) != string(newSecret) {
+				t.Fatalf("the factor set up anew: %+v %v %v", f, ok, err)
+			}
+			if ok, _ := useRecovery(t, to, ids["again"], codes["again"][0]); ok {
+				t.Error("a code of the factor reset taken again")
+			}
+			if ok, _ := useRecovery(t, to, ids["again"], newCodes[0]); !ok {
+				t.Error("a code of the new factor refused")
+			}
+		})
+	}
+}
+
+// restored is the report's row of a table.
+func restored(rep RestoreReport, table string) RestoreTable {
+	for _, t := range rep.Tables {
+		if t.Table == table {
+			return t
+		}
+	}
+	return RestoreTable{}
+}
+
+// Where the box is behind the backup, or lost the factor without a reset,
+// a restore leaves neither a replaced code good nor the password alone.
+func TestRestoreFactorFromAhead(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const password = "a long password of anna 1"
+	for name, takeKey := range map[string]bool{"the backup's opaque.key": true, "this server's opaque.key": false} {
+		t.Run(name, func(t *testing.T) {
+			// source is a store with anna, who has a password and a factor.
+			source := func(t *testing.T) (*Store, int64, []string) {
+				s := open(t, t.TempDir())
+				if _, err := s.AddUser(ctx, User{Name: "root", Role: RoleOwner}, "", 0); err != nil {
+					t.Fatal(err)
+				}
+				u, err := s.AddUser(ctx, User{Name: "anna", Role: RoleOperator}, password, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				codes, err := s.SetFactor(ctx, u.ID, testSecret, 1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return s, u.ID, codes
+			}
+			// restore restores the users of dir onto s and opens it again,
+			// with anna's id there.
+			restore := func(t *testing.T, s *Store, dir string) (*Store, int64) {
+				rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir, TakeKey: takeKey})
+				if err != nil || rep.Lost != 0 {
+					t.Fatalf("%v %+v", err, rep)
+				}
+				keys := ""
+				if takeKey {
+					keys = dir
+				}
+				s = reopen(t, s, keys)
+				u, ok, err := s.User(ctx, "anna")
+				if err != nil || !ok {
+					t.Fatal(ok, err)
+				}
+				return s, u.ID
+			}
+			// check says what anna has: the factor, the codes left, and
+			// whether a password is there.
+			check := func(t *testing.T, s *Store, id int64, factor bool, left int) {
+				t.Helper()
+				_, ok, err := s.Factor(ctx, id)
+				if err != nil || ok != factor {
+					t.Errorf("factor %v %v, want %v", ok, err, factor)
+				}
+				if n, _ := s.RecoveryLeft(ctx, id); n != left {
+					t.Errorf("%d codes left, want %d", n, left)
+				}
+				if u, _, _ := s.User(ctx, "anna"); !u.HasPassword {
+					t.Error("no password")
+				}
+			}
+			refused := func(t *testing.T, s *Store, id int64, what, code string) {
+				t.Helper()
+				if ok, _ := useRecovery(t, s, id, code); ok {
+					t.Error("taken: " + what)
+				}
+			}
+
+			// The box was filled from an older backup and used since; the
+			// newer one holds renewed codes.
+			t.Run("behind, codes renewed in the backup", func(t *testing.T) {
+				s, id, old := source(t)
+				a := backupDir(t, s)
+				renewed, err := s.RenewRecovery(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b := backupDir(t, s)
+				box, id := restore(t, open(t, t.TempDir()), a)
+				useStep(t, box, id, 60)
+				useStep(t, box, id, 61)
+				box, id = restore(t, box, b)
+				check(t, box, id, true, 0)
+				refused(t, box, id, "a replaced code", old[0])
+				refused(t, box, id, "a code of a set nobody can date", renewed[0])
+				if !useStep(t, box, id, 99) || useStep(t, box, id, 61) {
+					t.Error("the app's codes: the next one taken, a spent step refused")
+				}
+			})
+			t.Run("behind, reset in the backup", func(t *testing.T) {
+				s, id, _ := source(t)
+				a := backupDir(t, s)
+				// a reset is told from the factor by its time
+				// Built by hand, not through testkit: a later millisecond, not an event (tools/helpers).
+				time.Sleep(testkit.Scale(2 * time.Millisecond))
+				if _, _, err := s.ResetFactor(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+				b := backupDir(t, s)
+				box, _ := restore(t, open(t, t.TempDir()), a)
+				box, id = restore(t, box, b)
+				check(t, box, id, false, 0)
+				if c, ok, _ := box.SetupCodeOf(ctx, id); !ok || !c.AtSignIn {
+					t.Errorf("the reset's code: %+v %v", c, ok)
+				}
+			})
+			t.Run("behind, one set", func(t *testing.T) {
+				s, id, codes := source(t)
+				a := backupDir(t, s)
+				useRecovery(t, s, id, codes[0])
+				useStep(t, s, id, 50)
+				useStep(t, s, id, 51)
+				b := backupDir(t, s)
+				box, id := restore(t, open(t, t.TempDir()), a)
+				useRecovery(t, box, id, codes[1])
+				box, id = restore(t, box, b)
+				refused(t, box, id, "a code spent in the backup", codes[0])
+				refused(t, box, id, "a code spent on the box", codes[1])
+				check(t, box, id, true, 8)
+			})
+			t.Run("ahead, a code spent in the backup, wrong codes", func(t *testing.T) {
+				s, id, codes := source(t)
+				useRecovery(t, s, id, codes[0])
+				dir := backupDir(t, s)
+				failFactor(t, s, id, FactorMaxFailures)
+				s, id = restore(t, s, dir)
+				refused(t, s, id, "a code spent before the backup", codes[0])
+				if f, _, _ := s.Factor(ctx, id); !f.CodesClosed() {
+					t.Error("a closed factor is open again")
+				}
+			})
+			t.Run("keys only since", func(t *testing.T) {
+				s, id, _ := source(t)
+				if err := s.SetProviderFactor(ctx, id, true); err != nil {
+					t.Fatal(err)
+				}
+				dir := backupDir(t, s)
+				if _, err := s.SetKeyOnly(ctx, "anna", 0, nil); err != nil {
+					t.Fatal(err)
+				}
+				s, id = restore(t, s, dir)
+				check(t, s, id, true, 0)
+				if on, err := s.ProviderFactor(ctx, id); err != nil || !on {
+					t.Errorf("provider_2fa %v %v", on, err)
+				}
+			})
+			t.Run("behind with a pending code", func(t *testing.T) {
+				s := open(t, t.TempDir())
+				if _, err := s.AddUser(ctx, User{Name: "root", Role: RoleOwner}, "", 0); err != nil {
+					t.Fatal(err)
+				}
+				u, _, _, err := s.AddCodeUser(ctx, User{Name: "anna", Role: RoleOperator}, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				a := backupDir(t, s)
+				if err := s.SetPassword(ctx, "anna", password, 0); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.SetFactor(ctx, u.ID, testSecret, 1); err != nil {
+					t.Fatal(err)
+				}
+				b := backupDir(t, s)
+				box, _ := restore(t, open(t, t.TempDir()), a)
+				box, id := restore(t, box, b)
+				check(t, box, id, true, 0)
+			})
+			t.Run("behind with an older reset", func(t *testing.T) {
+				s, id, _ := source(t)
+				if _, _, err := s.ResetFactor(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+				a := backupDir(t, s)
+				if _, err := s.SetFactor(ctx, id, testSecret, 1); err != nil {
+					t.Fatal(err)
+				}
+				b := backupDir(t, s)
+				box, _ := restore(t, open(t, t.TempDir()), a)
+				box, id = restore(t, box, b)
+				// the factor comes back; the box had one, so no code of it
+				check(t, box, id, true, 0)
+			})
+			t.Run("a password code after a reset", func(t *testing.T) {
+				s, id, _ := source(t)
+				dir := backupDir(t, s)
+				if _, _, err := s.ResetFactor(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+				code, _, err := s.GivePasswordCode(ctx, id, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s, id = restore(t, s, dir)
+				check(t, s, id, false, 0)
+				c, ok, _, err := s.JudgeSetupCode(ctx, id, code, false)
+				if err != nil || !ok || !c.AtSignIn || c.ReplacesPassword {
+					t.Errorf("the code beside the password: %+v %v %v", c, ok, err)
+				}
+			})
+			t.Run("a factor the backup lacks", func(t *testing.T) {
+				s := open(t, t.TempDir())
+				if _, err := s.AddUser(ctx, User{Name: "root", Role: RoleOwner}, "", 0); err != nil {
+					t.Fatal(err)
+				}
+				u, err := s.AddUser(ctx, User{Name: "anna", Role: RoleOperator}, password, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				bert, err := s.AddUser(ctx, User{Name: "bert", Role: RoleOperator}, password, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				dir := backupDir(t, s)
+				codes, err := s.SetFactor(ctx, u.ID, testSecret, 1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.SetProviderFactor(ctx, u.ID, true); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.SetFactor(ctx, bert.ID, testSecret, 1); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := s.ResetFactor(ctx, bert.ID); err != nil {
+					t.Fatal(err)
+				}
+				s, id := restore(t, s, dir)
+				check(t, s, id, true, RecoveryCodeCount)
+				if ok, _ := useRecovery(t, s, id, codes[0]); !ok {
+					t.Error("a code of the box's factor refused")
+				}
+				if begun, _ := s.FactorBegun(ctx, id); !begun {
+					t.Error("factor_begun is gone")
+				}
+				if on, _ := s.ProviderFactor(ctx, id); !on {
+					t.Error("provider_2fa is gone")
+				}
+				b, _, err := s.User(ctx, "bert")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if c, ok, _ := s.SetupCodeOf(ctx, b.ID); !ok || !c.AtSignIn {
+					t.Errorf("the reset's code: %+v %v", c, ok)
+				}
+				if begun, _ := s.FactorBegun(ctx, b.ID); !begun {
+					t.Error("bert's factor_begun is gone")
+				}
+			})
+			t.Run("removed in the backup", func(t *testing.T) {
+				s, _, _ := source(t)
+				a := backupDir(t, s)
+				if err := s.DeleteUser(ctx, "anna", 0); err != nil {
+					t.Fatal(err)
+				}
+				b := backupDir(t, s)
+				box, _ := restore(t, open(t, t.TempDir()), a)
+				if _, err := box.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: b, TakeKey: takeKey}); err != nil {
+					t.Fatal(err)
+				}
+				if n, m := rows(t, box, "user_factors"), rows(t, box, "recovery_codes"); n != 0 || m != 0 {
+					t.Errorf("%d factors and %d codes of a removed user", n, m)
+				}
+			})
+			t.Run("a password chosen and a reset since a password code", func(t *testing.T) {
+				s, id, _ := source(t)
+				if _, _, err := s.GivePasswordCode(ctx, id, 0); err != nil {
+					t.Fatal(err)
+				}
+				dir := backupDir(t, s)
+				// a reset is told from the factor by its time
+				// Built by hand, not through testkit: a later millisecond, not an event (tools/helpers).
+				time.Sleep(testkit.Scale(2 * time.Millisecond))
+				if err := s.SetPassword(ctx, "anna", password, 0); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := s.ResetFactor(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+				s, id = restore(t, s, dir)
+				u, _, _ := s.User(ctx, "anna")
+				c, ok, err := s.SetupCodeOf(ctx, id)
+				if err != nil || !ok || u.HasPassword || !c.ReplacesPassword || !c.AtSignIn {
+					t.Errorf("password %v, code %+v %v %v", u.HasPassword, c, ok, err)
+				}
+			})
+			t.Run("closed by wrong codes, renewed since", func(t *testing.T) {
+				s, id, _ := source(t)
+				dir := backupDir(t, s)
+				if _, err := s.RenewRecovery(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+				failFactor(t, s, id, FactorMaxFailures)
+				s, id = restore(t, s, dir)
+				check(t, s, id, true, 0)
+				if !useStep(t, s, id, 99) {
+					t.Error("an app's code refused, and no recovery code is left")
+				}
+			})
+			t.Run("closed in the backup, turned off since", func(t *testing.T) {
+				s, id, _ := source(t)
+				failFactor(t, s, id, FactorMaxFailures)
+				dir := backupDir(t, s)
+				if err := s.DropFactor(ctx, id, false); err != nil {
+					t.Fatal(err)
+				}
+				s, id = restore(t, s, dir)
+				check(t, s, id, true, 0)
+				if !useStep(t, s, id, 99) {
+					t.Error("an app's code refused, and no recovery code is left")
+				}
+			})
+			t.Run("a new factor since a reset, no password", func(t *testing.T) {
+				s := open(t, t.TempDir())
+				if _, err := s.AddUser(ctx, User{Name: "root", Role: RoleOwner}, "", 0); err != nil {
+					t.Fatal(err)
+				}
+				u, err := s.AddUser(ctx, User{Name: "anna", Role: RoleOperator}, "", 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.SetFactor(ctx, u.ID, testSecret, 1); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := s.ResetFactor(ctx, u.ID); err != nil {
+					t.Fatal(err)
+				}
+				dir := backupDir(t, s)
+				// a factor is told from the reset's backup by its time
+				// Built by hand, not through testkit: a later millisecond, not an event (tools/helpers).
+				time.Sleep(testkit.Scale(2 * time.Millisecond))
+				if _, err := s.SetFactor(ctx, u.ID, testSecret, 1); err != nil {
+					t.Fatal(err)
+				}
+				rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir, TakeKey: takeKey})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := restored(rep, "setup_codes"); got.Restored != 0 {
+					t.Errorf("the report: %+v", got)
+				}
+				if n, m := rows(t, s, "user_factors"), rows(t, s, "setup_codes"); n != 1 || m != 0 {
+					t.Errorf("%d factors and %d one-time codes, want the factor alone", n, m)
+				}
+			})
+			t.Run("removed since", func(t *testing.T) {
+				s, id, codes := source(t)
+				dir := backupDir(t, s)
+				useRecovery(t, s, id, codes[0])
+				if err := s.DeleteUser(ctx, "anna", 0); err != nil {
+					t.Fatal(err)
+				}
+				s, id = restore(t, s, dir)
+				check(t, s, id, true, 0)
+			})
+		})
+	}
+}
+
 // A restore undoes no revocation: an API key revoked since the backup
 // stays revoked, a backup key deleted since stays deleted.
 func TestRestoreKeepsRevocations(t *testing.T) {

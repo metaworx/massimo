@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -150,6 +151,14 @@ func passwordSet(ctx context.Context, tx *sql.Tx, name string) error {
 	return err
 }
 
+// SessionsEnd asks a password write to end the user's sessions with it.
+type SessionsEnd bool
+
+// EndSessions, given to a password write, ends the user's sessions in the
+// write's transaction, as a password set by someone else does: the password
+// is not stored unless they are ended with it. API keys stay.
+const EndSessions SessionsEnd = true
+
 // setCredential runs the one UPDATE of a user's password and, where it sets
 // one, takes the code that stood in its place away, in one transaction.
 // changes says that the password changes, which empties the user's handover
@@ -157,8 +166,9 @@ func passwordSet(ctx context.Context, tx *sql.Tx, name string) error {
 // row's password is compared first, in the same transaction: it holds the
 // file's one write lock from its start (_txlock immediate), so that nobody,
 // another process neither, writes between the two. ErrPasswordChanged where
-// it is another. It returns the state of the password as it left it.
-func (s *Store) setCredential(ctx context.Context, name string, expect *PasswordState, sets, changes bool, update string, args ...any) (PasswordState, error) {
+// it is another. With EndSessions among end, the user's sessions end in the
+// same transaction. It returns the state of the password as it left it.
+func (s *Store) setCredential(ctx context.Context, name string, expect *PasswordState, sets, changes bool, end []SessionsEnd, update string, args ...any) (PasswordState, error) {
 	var none PasswordState
 	failed := func(err error) (PasswordState, error) { return none, fmt.Errorf("store: user %s: %w", name, err) }
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -175,6 +185,11 @@ func (s *Store) setCredential(ctx context.Context, name string, expect *Password
 			return none, fmt.Errorf("%w: %s", ErrPasswordChanged, NormalName(name))
 		}
 	}
+	if !sets {
+		if err := passwordRemoved(ctx, tx, "name = ?", NormalName(name)); err != nil {
+			return failed(err)
+		}
+	}
 	res, err := tx.ExecContext(ctx, update, args...)
 	if err != nil {
 		return failed(err)
@@ -187,13 +202,21 @@ func (s *Store) setCredential(ctx context.Context, name string, expect *Password
 			return failed(err)
 		}
 	}
-	if changes {
+	ends := slices.Contains(end, EndSessions)
+	if changes || ends {
 		var id int64
 		if err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&id); err != nil {
 			return failed(err)
 		}
-		if err := endHandovers(ctx, tx, id); err != nil {
-			return failed(err)
+		if changes {
+			if err := endHandovers(ctx, tx, id); err != nil {
+				return failed(err)
+			}
+		}
+		if ends {
+			if err := s.revokeSessions(ctx, tx, id); err != nil {
+				return none, err
+			}
 		}
 	}
 	written, _, err := readPasswordState(ctx, tx, "name = ?", NormalName(name))

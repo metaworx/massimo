@@ -105,7 +105,7 @@ and the Cube shows `proxy_fixed_by`.
 A start without `-proxy` takes them, as it does a changed proxy address.
 The environment and the settings file have no line for the switches.
 
-With the proxy off, the other massimo commands (`massimo status`, `backup`,
+With the proxy off, the other massimo commands (`massimo cube status`, `cube backup`,
 and the rest) try the proxy first, as below, and then the Cube itself,
 which the running server holds, so they wait or fail until the proxy is on.
 
@@ -125,11 +125,13 @@ until the condition has ended and formed again.
 
 Set `MASSIMO_CUBE_<SERIAL>_PROXY=<server host>` in `.env`.
 Every command except `serve` then connects to the proxy when it answers within
-two seconds and to the Cube itself otherwise, so `status`, `backup`, `restore`,
-`cube` and `watch` work the same whether the server is running or not.
+two seconds and to the Cube itself otherwise,
+so the `cube` commands (`cube status`, `cube watch`, `cube backup`,
+`cube restore` and the raw lines)
+work the same whether the server is running or not.
 `-addr` bypasses this.
 While the server is not connected to its Cube, the proxy refuses them,
-and `status`, `backup` and `restore` end after 30 s with
+and `cube status`, `cube backup` and `cube restore` end after 30 s with
 `no greeting from <address> within 30 s` ("What a client gets").
 
 `massimo discover` lists the proxy among the Cubes, marked `proxy`,
@@ -217,13 +219,13 @@ The devices of room 255 and those on the server's hidden list
 (`MASSIMO_CUBE_<SERIAL>_IGNORE`,
 see docs/admin/configuration.md) are hidden from proxy clients too:
 they are left out of the greeting's metadata and C lines and of every L line,
-so `status` on another computer and the original software do not show them.
+so `cube status` on another computer and the original software do not show them.
 Room 255 itself is hidden as well;
 the original software allocates the lowest free id and never reaches 255,
 so it cannot reuse it.
 Any other room of hidden devices stays visible, empty.
 Park devices that never report in room 255 by editing a backup (the room id
-and the devices' `room_id`) and restoring it with `massimo -show-hidden restore`,
+and the devices' `room_id`) and restoring it with `massimo -show-hidden cube restore`,
 which moves the devices and sets the Cube's room byte for them.
 A metadata write from a client is forwarded with the hidden devices and their
 room put back, so a client that never saw them cannot remove them from the Cube;
@@ -346,9 +348,17 @@ has fallen: where the budget that discards is older than ten minutes,
 the server reads it again by reconnecting, which takes no air time,
 once in ten minutes at most.
 
-A `massimo restore` through the proxy is a client too, held to the limits below.
+A `massimo cube restore -direct` through the proxy is a client too,
+held to the limits below.
 Its first radio command answered as discarded ends it,
-as at 80 % duty cycle or above, or while a settings run has the settings locked.
+as at 80 % duty cycle or above,
+or while a settings run or a restore has the settings locked.
+
+While a restore of the server writes names and moves devices, the structure is locked too:
+a client's metadata write (`m:`) and deletion (`t:`) are answered as the Cube answers them
+and not sent, a link radiogram is answered as discarded,
+and pairing (`n:`) is not started.
+Each is logged as `proxy_discarded` with `why` `locked`.
 
 ## Limits
 
@@ -377,7 +387,7 @@ repeated ones counted as described above.
 A client with many addresses is not held back by these limits.
 
 Massimo's own senders keep to the rate of radio commands,
-so that a server or a `massimo restore` whose Cube is another server's proxy
+so that a server or a `massimo cube restore -direct` whose Cube is another server's proxy
 is not cut off:
 the queue sends 30 at once, then one each two seconds,
 its own `r:` resets and retries among them.
@@ -472,7 +482,7 @@ A program that keeps the port open with an IPv4 socket, shared,
 keeps the Cubes' answers to itself as long:
 the server then finds no Cube.
 A program that binds the port without sharing it keeps it to itself:
-`massimo discover` and `massimo netconfig` take another port beside a running server,
+`massimo discover` and `massimo cube network` take another port beside a running server,
 and where such a program holds the port first,
 the server runs without discovery and logs a warning;
 clients are then given the address by hand.

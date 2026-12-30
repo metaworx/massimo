@@ -243,7 +243,7 @@ VERSION=$keyring_version KEYRING=$keys/numbered.gpg ROLLING_KEYRING=$keys/rollin
 	$NFPM package -f "$root/packaging/apt/keyring.nfpm.yaml" -p deb \
 	-t "$apt/pool/keyring/massimo-archive-keyring_${keyring_version}_all.deb" >/dev/null
 # The same package under a name that does not change, for a box's first
-# install, before apt knows the repository (packaging/README.md).
+# install, before apt knows the repository (docs/install/debian.md).
 cp "$apt/pool/keyring/massimo-archive-keyring_${keyring_version}_all.deb" "$apt/massimo-archive-keyring.deb"
 
 # The pools of a suite: its own, every more stable channel's, and the
@@ -312,7 +312,7 @@ done
 snippet() { # <file> <suite> <keyring file> <what the repository holds>
 	cat >"$1" <<EOF
 # The Massimo apt repository (https://massimo.metaworx.ch,
-# packaging/README.md, "The apt repository"): $4; the key comes with the
+# docs/install/debian.md, "The apt repository"): $4; the key comes with the
 # package massimo-archive-keyring, installed first from
 # $base_url/massimo-archive-keyring.deb.
 Types: deb

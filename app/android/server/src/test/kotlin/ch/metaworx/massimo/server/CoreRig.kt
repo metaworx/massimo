@@ -22,7 +22,7 @@ class CoreRig(
     worker: Executor = Executor { it.run() },
     owned: Boolean = true,
 ) {
-    /** log is what the controller did to its surroundings, in order: `start <listen> <options>`, `stop`, `service start`, `service stop`, `users`, `createOwner <name>`, `setPassword <name> <off>`. */
+    /** log is what the controller did to its surroundings, in order: `start <listen> <options>`, `stop`, `service start`, `service stop`, `users`, `createOwner <name>`, `setPassword <name> <off>`, `setMaintenance <on>`. */
     val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     /** warnings are what the controller wrote to the phone's log. */
@@ -50,6 +50,20 @@ class CoreRig(
 
     @Volatile
     var answer = "{}"
+
+    /** inMaintenance is the core's maintenance mode, and [failMaintenance] the error its next read or switch fails with. */
+    @Volatile
+    var inMaintenance = false
+
+    @Volatile
+    var failMaintenance: Exception? = null
+
+    /** failAfterSwitch is the error a switch of the mode fails with after it has changed the store, null for none. */
+    @Volatile
+    var failAfterSwitch: Exception? = null
+
+    private fun maintenanceAnswer(): String =
+        if (inMaintenance) """{"on":true,"since":"2026-11-01T12:00:00Z"}""" else """{"on":false}"""
 
     /** failUsers is the error the next call on the users fails with, null for none. */
     @Volatile
@@ -131,6 +145,19 @@ class CoreRig(
             failUsers?.let { throw it }
             passwords += password
             return answer
+        }
+
+        override fun maintenance(dataDir: String): String {
+            failMaintenance?.let { throw it }
+            return maintenanceAnswer()
+        }
+
+        override fun setMaintenance(dataDir: String, on: Boolean): String {
+            log += "setMaintenance $on"
+            failMaintenance?.let { throw it }
+            inMaintenance = on
+            failAfterSwitch?.let { throw it }
+            return maintenanceAnswer()
         }
 
         override fun setPassword(dataDir: String, name: String, password: String, secondFactorOff: Boolean): String {

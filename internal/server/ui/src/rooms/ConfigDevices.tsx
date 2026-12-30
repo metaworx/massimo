@@ -189,7 +189,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const changed = sends || labels.changed;
   form.track(changed, [name, offset, display, inRoom, newRoom, life, labels.taker]);
   const s = sending(cs, key);
-  const target = state.rooms.find((r) => r.id === Number(inRoom.value));
+  const target = roomOfCube(room.cubeSerial, Number(inRoom.value));
   const unconfirmed = confirmItem(d);
   const id = (f: string) => "cfg-" + room.id + "-" + d.rf_address + "-" + f;
   // another write of the configuration under way: nothing is sent, and that is no failed save
@@ -231,7 +231,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
       )}
       {thermostat && wall && <Switch name="display_actual" label={t("cfg.displayActual")} help="displayActual" draft={display} />}
       <RoomChoice label={t("cfg.room")} id={id("room")} name="room_id" help="deviceRoom" cls="needs-structure" draft={inRoom} newName={newRoom}
-        rooms={state.rooms.map((r) => [String(r.id), r.id === room.id ? t("cfg.thisRoom", { name: r.name }) : r.name])} />
+        rooms={roomsOfCube(room.cubeSerial).map((r) => [String(r.id), r.id === room.id ? t("cfg.thisRoom", { name: r.name }) : r.name])} />
       {moving && can("structure") && (
         <Select label={t("cfg.life")} id={id("life")} name="life" help="deviceLife" cls="needs-structure" draft={life}
           options={[["keep", t("cfg.lifeKeep")], ["new", t("cfg.lifeNew")]]} />

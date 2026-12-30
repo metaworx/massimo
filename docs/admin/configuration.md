@@ -71,7 +71,7 @@ secrets redacted, as is the value of a name it does not know.
 or `MASSIMO_DATA`; else the current directory,
 so a terminal run puts it next to `.env`, or the service user's;
 the installed services pass the state directory,
-see [packaging/README.md](../../packaging/README.md#the-store)).
+see [docs/admin/updates.md](updates.md#the-store)).
 At every start `serve` adds to the store each Cube of the file it does not know yet,
 logged as `cube added from the settings file`;
 that is how the first start after the update takes the file over,
@@ -119,7 +119,7 @@ They are in [Restart, reboot and reload](server.md#restart-reboot-and-reload).
 | Variable (per-Cube form) | Meaning |
 |---|---|
 | `MASSIMO_CUBE_<SERIAL>_ADDRESS` | The Cube's address, host[:port]. `serve` serves every Cube that has one. |
-| `MASSIMO_CUBE_<SERIAL>_PROXY` | The address of a running `massimo serve` that answers as this Cube. Every command except `serve` connects to it instead of the Cube, because the Cube serves one client at a time and `serve` usually holds that connection; `serve` listens on it. When the proxy does not answer within two seconds, the command prints a warning and connects to the Cube's own address: during the few seconds `serve` restarts, for example after an update, that direct connection takes the Cube's only slot and keeps `serve` from reconnecting until the command ends. Before the command name, `-no-direct` (`massimo -no-direct status`, for scripts) makes that an error instead, and `-direct` skips the proxy and connects to the Cube itself even when the proxy answers; the two exclude each other, and `-addr` always wins. For `serve` the plain form only with a single Cube in the file. |
+| `MASSIMO_CUBE_<SERIAL>_PROXY` | The address of a running `massimo serve` that answers as this Cube. Every command except `serve`, and `cube restore` where the server does the restore, connects to it instead of the Cube, because the Cube serves one client at a time and `serve` usually holds that connection; `serve` listens on it. When the proxy does not answer within two seconds, the command prints a warning and connects to the Cube's own address: during the few seconds `serve` restarts, for example after an update, that direct connection takes the Cube's only slot and keeps `serve` from reconnecting until the command ends. Before the command name, `-no-direct` (`massimo -no-direct cube status`, for scripts) makes that an error instead, and `-direct` skips the proxy and connects to the Cube itself even when the proxy answers; the two exclude each other, and `-addr` always wins. For `cube restore`, `-direct` after the command restores without the server ([cli.md](cli.md#massimo-cube-restore)). For `serve` the plain form only with a single Cube in the file. |
 | `MASSIMO_CUBE_<SERIAL>_PROXY_SERIAL` | The serial `serve` uses in UDP discovery replies for this Cube, see [docs/proxy.md](../proxy.md). For `serve` the plain form only with a single Cube in the file. |
 | `MASSIMO_CUBE_<SERIAL>_IGNORE` | Radio addresses to hide, comma separated, in addition to room 255 (below). |
 | `MASSIMO_CUBE_<SERIAL>_NAME` | A user-friendly name the API and the UI show next to the serial. For `serve` the plain form only with a single Cube in the file. |
@@ -241,8 +241,8 @@ so the way out is to park it in room 255 on the Cube (edit a backup and restore 
 see docs/cube-protocol.md).
 Every massimo command,
 the API and the proxy then hide that room and its devices without any configuration,
-so `status` on another computer and the original software do not see them either,
-and `restore` keeps them exactly as the Cube has them.
+so `cube status` on another computer and the original software do not see them either,
+and `cube restore` keeps them exactly as the Cube has them.
 The devices in `MASSIMO_CUBE_<SERIAL>_IGNORE` (for `serve`,
 the Cube's hidden list in the store) are hidden in the same way.
 `-show-hidden` before the command name (`serve -show-hidden` for the server;

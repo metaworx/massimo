@@ -28,7 +28,8 @@ import (
 
 // freeFirstSetup reports whether a password sign-in of u sets a second
 // factor up without a one-time code: u has none and needs one, has never
-// signed in, and no code was ever made for it. This is D116 of AP
+// signed in, no code was ever made for it and no password of its removed
+// (users.factor_begun). This is D116 of AP
 // SecondFactor, built as its option A until the owner answers it; under B
 // this function and its one use go, and such a sign-in gets a session,
 // limited as any other without a factor.

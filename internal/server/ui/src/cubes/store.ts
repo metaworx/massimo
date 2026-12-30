@@ -15,7 +15,7 @@ import type { Device, Setting } from "../api";
 import type { Outcome } from "../shared/action";
 import { sharedReader } from "../shared/burst";
 import { live, liveMap } from "../shared/live";
-import { can } from "../shared/me";
+import { can, stillCube } from "../shared/me";
 import { cubePath } from "../shared/path";
 import { session, stillSession } from "../shared/session";
 import { loadCubeRooms, loadPairing } from "./flow";
@@ -54,7 +54,7 @@ async function readDevices(serial: string): Promise<void> {
   } catch {
     list = [];
   }
-  if (!stillSession(n)) return; // an answer after a sign-out: nothing of it for the next user
+  if (!stillCube(n)) return; // after a sign-out, or limited meanwhile: nothing of it is kept
   devices.value = { ...devices.value, [serial]: list };
 }
 

@@ -45,14 +45,14 @@ let resync = false;
 /** A load waits for the apartment's rooms, which say what to read. */
 let waiting = false;
 
-/** viewKey names what the view is of, as state.roomsOf names what the rooms are of: the apartment chosen, else the header's Cube. */
+/** viewKey names what the view is of, as viewOf of app.js does: the apartment chosen, else the header's Cube. */
 function viewKey(): string {
   return state.apt ? "apt:" + state.apt.uid : state.serial || "";
 }
 
 /** viewRooms are the rooms of what the view is of, null until they are loaded. */
 export function viewRooms(): PageRoom[] | null {
-  return viewKey() && state.roomsOf === viewKey() ? state.rooms : null;
+  return viewKey() && cubeLoaded(viewKey()) ? roomsOfCube(viewKey()) : null;
 }
 
 /** roomsKey names the rooms of the view, so that one added or lost is seen. */
@@ -71,7 +71,7 @@ export function shownDevice(key: string) {
   const rooms = viewRooms();
   if (!rooms) return undefined;
   const room = rooms.find((x) => x.devices.some(is));
-  const d = room ? room.devices.find(is) : state.apt ? undefined : state.unlisted.find(is);
+  const d = room ? room.devices.find(is) : state.apt ? undefined : unlistedOfCube(state.serial).find(is);
   return d && { d, room };
 }
 

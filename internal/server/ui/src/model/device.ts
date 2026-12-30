@@ -125,7 +125,7 @@ function clockItem(d: Device): Item | undefined {
  */
 export function rfLabel(rf: string): string {
   // the rooms by the list; a device's state event draws no name again
-  const rooms = state.rooms || [];
+  const rooms = roomsOfCube(state.drawn);
   return untracked(() => {
     for (const r of rooms) {
       for (const d of r.devices || []) {

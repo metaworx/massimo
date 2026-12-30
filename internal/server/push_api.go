@@ -628,7 +628,7 @@ func (s *Server) admitShaped(ctx context.Context, sub store.PushSubscription, n 
 // scopedKinds are the kinds of notification a scoped user is told, those that
 // name a device or a room (AP Apartments v1.5, Block 11, items 3 and 5): of a
 // room in its scope alone. The user's own account's second_factor is told too,
-// which names no room, and a Cube offline or back (cubeKinds, D63-B) for a
+// which names no room, and a Cube offline or back (scopedCubeKinds, D63-B) for a
 // Cube that holds a room of the scope. Every other kind (a device paired or
 // found, a release, a backup), and any kind added later, is dropped: they name
 // the house, not a room of the scope.
@@ -637,21 +637,21 @@ var scopedKinds = map[string]bool{
 	notify.KindDeviceError: true, notify.KindFrost: true, notify.KindDeviceStale: true,
 }
 
-// cubeKinds are the kinds of notification that name a Cube and no room, a
+// scopedCubeKinds are the kinds of notification that name a Cube and no room, a
 // scoped user being told them for a Cube that holds a room of its scope (AP
 // Apartments v1.5, Block 11, D63-B).
-var cubeKinds = map[string]bool{notify.KindCubeOffline: true, notify.KindCubeOnline: true}
+var scopedCubeKinds = map[string]bool{notify.KindCubeOffline: true, notify.KindCubeOnline: true}
 
 // scopeTold reports whether a notification goes to a user with the scope
 // sc: any to an unscoped one; to a scoped one only of a kind in scopedKinds
 // of a room of its scope, found by its Cube's serial and the room's number or
-// its device's; cubeKinds of a Cube that holds a room of its scope (D63-B);
+// its device's; scopedCubeKinds of a Cube that holds a room of its scope (D63-B);
 // and second_factor. It is the one place the policy lives.
 func (s *Server) scopeTold(sc *store.Scope, n notify.Notification) bool {
 	if sc == nil || n.Kind == notify.KindSecondFactor {
 		return true
 	}
-	cubeLevel := cubeKinds[n.Kind]
+	cubeLevel := scopedCubeKinds[n.Kind]
 	if !scopedKinds[n.Kind] && !cubeLevel {
 		return false
 	}

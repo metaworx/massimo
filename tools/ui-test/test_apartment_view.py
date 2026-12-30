@@ -9,9 +9,9 @@ room uid, a device's lock by its uid, configuration and programme by room
 uid); what has no route there is not offered (Delete, Wake up, Repair…,
 the device rows' batteries, repairs and lives, the Devices, Room and Copy
 tabs, the devices without a room); its stream is the apartment's own,
-open beside the Cube's (the last Cube chosen, which serves the log, a
-pairing, the notifications and the header's Cube-level events and whose
-room events are ignored while the apartment is shown), each dropping the
+open beside the stream of all Cubes (of which the header's Cube serves
+the log, a pairing, the notifications and the Cube-level events, and whose
+room events change no tile of an apartment), each dropping the
 events of a view no longer shown; the apartment's events find the tile by
 their Cube and room, and a resync reads the rooms; the poll reads the
 rooms with the stream open; a reload restores the choice and its name; an
@@ -286,7 +286,7 @@ def _poll(page, ok, seconds):
 
 def test_the_stream_and_the_poll_are_the_apartments(page, case, after_pages, watch):
     """The page asks for the apartment's ticket and opens its …/events
-    beside the Cube's stream, which stays open; an event of the apartment's
+    beside the stream of all Cubes, which stays open; an event of the apartment's
     carrying the second Cube's part changes its room alone, though a real
     room has the same number; a resync reads the rooms; the poll reads the
     rooms with the stream open (the page's own poll held while they are
@@ -298,7 +298,7 @@ def test_the_stream_and_the_poll_are_the_apartments(page, case, after_pages, wat
     assert len(tickets) >= 1, "the apartment's ticket asked for"
     assert any(f"/api/v1/apartments/{view.uid}/events?" in u and "ticket=" in u and "devices=all" in u for u in watch.streams), f"its stream opened: {watch.streams}"
     assert page.evaluate("state.aptEvents.url").split("?")[0].endswith(f"/api/v1/apartments/{view.uid}/events"), "the apartment's stream is the page's"
-    assert page.evaluate("state.events.url").split("?")[0].endswith(f"/api/v1/cubes/{CUBE}/events"), "the Cube's stream stays open beside it"
+    assert page.evaluate("state.events.url").split("?")[0].endswith("/api/v1/events"), "the stream of all Cubes stays open beside it"
     # the page's own poll and the server's events are held, so that neither a poll's read of Loft (which resets its setpoint) nor an event
     # makes or changes what is checked; the events the test dispatches go through
     with held_poll(page), held_stream(page):
@@ -320,7 +320,8 @@ def test_the_stream_and_the_poll_are_the_apartments(page, case, after_pages, wat
         assert mine == [b for b in before if b[0] != SECOND_PART], f"the other Cube's room of the same number is as it was: {before} -> {after}"
         assert page.evaluate(f"state.rooms.find((r) => r.room_uid === '{LOFT}').devices[0].uid") == first["uid"], "the device kept its uid"
         # the same device of a real room's Cube is not found by the second's part
-        page.evaluate("""([rf, cube]) => { updateDevice({ rf_address: rf, type: "radiator_thermostat", room_id: 99, state: {} }, cube); }""", [first["rf_address"], "0000000000aa"])
+        page.evaluate("""([rf, view, cube]) => { updateDevice({ rf_address: rf, type: "radiator_thermostat", room_id: 99, state: {} }, view, cube); }""",
+                      [first["rf_address"], "apt:" + view.uid, "0000000000aa"])
         assert page.evaluate(f"state.rooms.find((r) => r.room_uid === '{LOFT}').devices[0].state.setpoint") == 25.5, "an event of a Cube that holds no such room changes nothing"
         # the rooms' reads are counted with the page's own poll held, so that its timer makes none of them
         answered(page)
@@ -362,11 +363,12 @@ def real_device(page):
 
 
 def test_the_cube_stream_serves_the_cube_while_an_apartment_is_shown(page, case, after_pages, watch):
-    """The Cube chosen last keeps its stream beside the apartment's: its
-    notification shows a toast, its live line goes to the log, its pairing
-    events are followed; its room and device events are ignored (the tiles
-    take theirs from the apartment's stream alone), and nothing of the
-    apartment's stream reaches the log."""
+    """The stream of all Cubes goes on beside the apartment's: a notification
+    shows a toast, a live line of the header's Cube goes to the log, its
+    pairing events are followed; its room and device events change what is
+    held of the Cube, never the apartment's tiles (which take theirs from
+    the apartment's stream alone), and nothing of the apartment's stream
+    reaches the log."""
     view = View(page, case, after_pages)
     view.open()
     assert wait_until(page, "state.aptEventsOpen && state.eventsOpen", 10), "both streams are open"
@@ -376,14 +378,17 @@ def test_the_cube_stream_serves_the_cube_while_an_apartment_is_shown(page, case,
         # the poll and the server's own events are held: neither a poll's room read nor a server line is counted with the dispatched ones
         with held_poll(page), held_stream(page):
             dev = real_device(page)
-            # a room's event of the Cube's: its line for the log, nothing of the tiles'
-            calls = page.evaluate(SEND, ["cube", "state", {"device": dev["rf_address"], "state": dev, "changes": {"reported": True}, "time": "2026-12-17T10:00:00Z"}])
+            # a room's event of the header's Cube: its line for the log and what is held of the Cube, nothing of the apartment's tiles
+            tiles, n = page.evaluate("JSON.stringify(state.rooms)"), view.reads
+            calls = page.evaluate(SEND, ["cube", "state", {"device": dev["rf_address"], "state": dev, "time": "2026-12-17T10:00:00Z"}])
             assert calls["lines"] == ["state"], f"the live line goes to the log: {calls}"
-            assert calls["device"] == 0 and calls["rooms"] == 0, f"the tiles take nothing of it: {calls}"
+            assert page.evaluate("""(rf) => roomsOfCube(state.serial).flatMap((r) => r.devices).find((d) => d.rf_address === rf).state.setpoint""",
+                                 dev["rf_address"]) == 29.5, "what is held of the Cube takes it"
             for kind, data in (("metadata", {}), ("battery", {"device": dev["rf_address"], "battery": "low"}), ("config", {"device": dev["rf_address"], "state": dev,
                                "changed": ["temps"]}), ("device_forgotten", {}), ("unconfirmed", {}), ("mismatch", {}), ("clock", {})):
-                calls = page.evaluate(SEND, ["cube", kind, data])
-                assert calls["rooms"] == 0 and calls["device"] == 0 and calls["battery"] == 0, f"{kind} of the Cube's stream changes no tile: {calls}"
+                page.evaluate(SEND, ["cube", kind, data])
+                assert page.evaluate("JSON.stringify(state.rooms)") == tiles, f"{kind} of the header's Cube changes no tile of the apartment"
+            assert view.reads == n, "and none reads the apartment"
             # the Cube's own: a notification's toast, a pairing followed
             pairing = sent_requests(page, "GET", f"**/api/v1/cubes/{CUBE}/pairing")
             page.evaluate(SEND, ["cube", "pairing_started", {}])
@@ -395,19 +400,18 @@ def test_the_cube_stream_serves_the_cube_while_an_apartment_is_shown(page, case,
             close_toasts(page)
             # the apartment's own event changes its tile and is no line of the log
             cube = page.evaluate(f"state.rooms.find((r) => r.room_uid !== '{LOFT}').cube")
-            lines = page.evaluate("window.__spy.calls.lines.length")
+            lines, devices = page.evaluate("[window.__spy.calls.lines.length, window.__spy.calls.device]")
             calls = page.evaluate(SEND, ["apt", "state", {"device": dev["rf_address"], "state": dev, "cube": cube, "time": "2026-12-17T10:00:01Z"}])
-            assert calls["device"] == 1 and len(calls["lines"]) == lines, f"the apartment's event updates a device, and is no log line: {calls}"
+            assert calls["device"] == devices + 1 and len(calls["lines"]) == lines, f"the apartment's event updates a device, and is no log line: {calls}"
     finally:
         page.evaluate(UNSPY)
 
 
 def test_an_event_of_the_view_left_is_dropped(page, case, after_pages):
-    """A stream of the view left, still handing an event in the moment of
-    the switch, changes nothing of the view shown: apartment to Cube, the
-    old apartment stream's event is dropped and no line of it reaches the
-    log; Cube to apartment, the Cube stream's room event, which the Cube
-    view would take, is ignored."""
+    """The apartment's stream, still handing an event in the moment of the
+    switch to the Cube, changes nothing: its event is dropped and no line of
+    it reaches the log; back in the apartment, a room event of the Cube
+    changes no tile of the apartment's."""
     view = View(page, case, after_pages)
     view.open()
     assert wait_until(page, "state.aptEventsOpen && state.eventsOpen", 10), "both streams are open"
@@ -416,27 +420,24 @@ def test_an_event_of_the_view_left_is_dropped(page, case, after_pages):
     try:
         with held_poll(page), held_stream(page):
             dev = real_device(page)
-            page.evaluate("() => { window.__old = state.aptEvents; window.__oldCube = state.events; }")
-            # the switch and an event of each old stream at once (the streams are closed by the choice's first step)
+            page.evaluate("() => { window.__old = state.aptEvents; }")
+            # the switch and an event of the old stream at once (it is closed by the choice's first step)
             calls = page.evaluate("""([dev, cube]) => {
               selectCube(state.serial);
-              for (const [es, extra] of [[window.__old, { cube }], [window.__oldCube, {}]]) {
-                es.dispatchEvent(new MessageEvent("state", { data: JSON.stringify(Object.assign({ kind: "state", device: dev.rf_address, state: dev, changes: { reported: true } }, extra)) }));
-              }
+              window.__old.dispatchEvent(new MessageEvent("state", { data: JSON.stringify({ kind: "state", device: dev.rf_address, state: dev, changes: { reported: true }, cube }) }));
               return JSON.parse(JSON.stringify(window.__spy.calls));
             }""", [dev, SECOND_PART])
-            assert calls["device"] == 0, f"no event of the streams left changes a device: {calls}"
+            assert calls["device"] == 0, f"no event of the stream left changes a device: {calls}"
             assert calls["lines"] == [], f"and none reaches the log: {calls}"
             assert wait_until(page, "state.apt === null && state.roomsOf === state.serial && state.eventsOpen", 10), "the Cube's view"
-            # Cube to apartment: the Cube's stream goes on but its room events are ignored; the counters start anew (the switch's own
-            # refresh may have met some)
+            # the counters start anew (the switch's own refresh may have met some)
             page.evaluate("() => { const c = window.__spy.calls; c.device = 0; c.rooms = 0; c.battery = 0; c.lines.length = 0; }")
             calls = page.evaluate(SEND, ["cube", "state", {"device": dev["rf_address"], "state": dev, "changes": {"reported": True}}])
             assert calls["device"] == 1 and calls["rooms"] >= 1, f"the Cube's view takes its room event: {calls}"
             choose_apartment(page, view.uid)
-            page.evaluate("() => { const c = window.__spy.calls; c.device = 0; c.rooms = 0; c.battery = 0; c.lines.length = 0; }")
-            calls = page.evaluate(SEND, ["cube", "state", {"device": dev["rf_address"], "state": dev, "changes": {"reported": True}}])
-            assert calls["device"] == 0 and calls["rooms"] == 0, f"the apartment's view takes none of the Cube's: {calls}"
+            tiles = page.evaluate("JSON.stringify(state.rooms)")
+            page.evaluate(SEND, ["cube", "state", {"device": dev["rf_address"], "state": dev, "changes": {"reported": True}}])
+            assert page.evaluate("JSON.stringify(state.rooms)") == tiles, "no tile of the apartment takes the Cube's event"
     finally:
         page.evaluate(UNSPY)
 
@@ -455,6 +456,30 @@ def test_the_log_names_the_devices_of_its_cube_not_the_apartments(page, case, af
     assert wait_until(page, "[...document.querySelectorAll('#log-device option')].map((o) => o.value).sort().join() === %s" % json.dumps(",".join(cube_view)), 10), \
         f"the Cube's devices: {page.evaluate('[...document.querySelectorAll(' + chr(34) + '#log-device option' + chr(34) + ')].map((o) => o.value)')} not {cube_view}"
     assert not any(v.startswith("LEQ") for v in page.evaluate("[...document.querySelectorAll('#log-device option')].map((o) => o.value)")), "none of the second Cube's"
+
+
+def test_a_reload_in_an_apartment_without_the_stream_still_names_the_cubes_devices(page, case, after_pages, watch):
+    """A reload in an apartment with the Cubes' stream refused a ticket:
+    nothing reads the header's Cube behind the apartment, so the log reads
+    it for its device choice."""
+    view = View(page, case, after_pages)
+    options = "[...document.querySelectorAll('#log-device option')].map((o) => o.value).sort()"
+    show_view(page, "log")
+    page.locator("#log-device").wait_for()
+    cube_view = page.evaluate(options)
+    assert len(cube_view) > 1, f"the Cube's devices are listed: {cube_view}"
+    choose_apartment(page, view.uid)
+    watch.expected.append(("/api/v1/events/ticket", 500))
+    refused = safe_route(page, "**/api/v1/events/ticket", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "refused"}'))
+    try:
+        page.reload()
+        assert wait_until(page, "!!state.apt && state.roomsOf === 'apt:' + state.apt.uid", 10), "the apartment again"
+        show_view(page, "log")
+        assert wait_until(page, "%s.join() === %s" % (options, json.dumps(",".join(cube_view))), 10), \
+            f"the Cube's devices: {page.evaluate(options)} not {cube_view}"
+        assert not page.evaluate("state.eventsOpen"), "no stream of the Cubes"
+    finally:
+        page.unroute("**/api/v1/events/ticket", refused)
 
 
 def test_a_room_is_routed_by_the_apartment_it_was_read_through(page, case, after_pages):
@@ -832,6 +857,7 @@ def test_an_apartments_tile_reads_its_own_log_whatever_is_chosen(page, case, aft
     hold(page, url, "GET", held, sent)
     try:
         if chosen == "cube":
+            page.evaluate("(sn) => { forgetCubeData(sn); }", CUBE)  # else the Cube held current is drawn at once
             page.evaluate("(sn) => { selectCube(sn); }", CUBE)
         else:
             page.evaluate("(uid) => { selectApartment(uid, 'Baita'); }", second)

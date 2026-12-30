@@ -151,10 +151,7 @@ func (s *Server) apartmentEvents(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	p := principalOf(r)
-	ls := labelsOf(r.Context())
-	if lang := r.URL.Query().Get("lang"); lang != "" {
-		ls = s.newLabels(r.Context(), p.userID(), lang)
-	}
+	ls := s.streamLabels(r, p)
 	members := s.aptMembers(p, *a)
 	var cubes []mergedCube
 	uids := map[string][]string{} // each Cube's held rooms, by its part

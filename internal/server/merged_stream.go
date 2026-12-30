@@ -488,8 +488,12 @@ func (s *Server) allEvents(w http.ResponseWriter, r *http.Request) error {
 	}
 	p := principalOf(r)
 	remote := s.clientIP(r)
+	// the names as each Cube's stream resolves them (labels.go)
+	ls := s.streamLabels(r, p)
+	ls.reset()
 	m := &mergedStream{p: p, kind: kind, resumes: true, ended: changed, log: []any{"cube", "all", "remote", remote},
 		write: func(c mergedCube, ev event, id string) (any, string, bool) {
+			ev = ls.labelEvent(c.rt, ev)
 			if ev.copy == 0 {
 				ev.CubeSerial = c.part
 			}
@@ -501,7 +505,12 @@ func (s *Server) allEvents(w http.ResponseWriter, r *http.Request) error {
 			q, ok := s.streamAdmitted(r, p)
 			if !ok {
 				s.log.Info("event stream ended: its caller is not let in any more", "cube", "all", "remote", remote)
+				return q, ok
 			}
+			// a language or a label changed meanwhile, as a Cube's stream
+			// reads them again
+			ls.refreshLanguage(q.userID())
+			ls.reset()
 			return q, ok
 		},
 	}

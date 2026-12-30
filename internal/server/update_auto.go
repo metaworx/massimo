@@ -170,8 +170,8 @@ func (s *Server) radioBusy() string {
 			return name + ": a radio command waits"
 		case writing:
 			return name + ": a write waits for its devices to show it"
-		case rt.restoring() != nil:
-			return name + ": a restore runs"
+		case run != nil && run.sending() && run.restore != nil:
+			return name + ": a restore sends a step"
 		case run != nil && run.sending():
 			return name + ": a settings run sends a room"
 		case rt.client.Inclusion().Active:

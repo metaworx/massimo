@@ -301,6 +301,8 @@ var scopeTables = []scopeTable{
 	// its Cube are cleared or kept by the schema
 	{table: "config_runs"},
 	{table: "config_run_values"},
+	{table: "config_run_restores"},
+	{table: "config_run_steps"},
 }
 
 // sealedColumn is a column that holds sealed secrets (secret.go), with
@@ -917,6 +919,9 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.buildMaps(ctx); err != nil {
 		return err
 	}
+	if err := r.holdFactors(ctx); err != nil {
+		return err
+	}
 	if err := r.counts(ctx); err != nil {
 		return err
 	}
@@ -967,6 +972,9 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.logNames(ctx); err != nil {
 		return err
 	}
+	if err := r.keepFactors(ctx); err != nil {
+		return err
+	}
 	if err := r.reseal(ctx); err != nil {
 		return err
 	}
@@ -977,6 +985,9 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.withhold(ctx); err != nil {
+		return err
+	}
+	if err := r.keepBegun(ctx); err != nil {
 		return err
 	}
 	if err := r.repair(ctx, baseline); err != nil {
@@ -1013,9 +1024,16 @@ func (r *restorer) run(ctx context.Context) error {
 	// A settings run goes on over a restore of other scopes. After one of
 	// users or integrations its user and key ids may be somebody else's, so
 	// a live run is over: it ends as one whose starter may not send.
+	// A Cube's restore never ends for its starter, since one that stops half
+	// way leaves a mixed Cube (AP HouseSettings, D13-A): it goes on, and
+	// is no longer anybody's.
 	if r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations] {
+		if _, err := r.exec(ctx, `UPDATE main.config_runs SET user_id = NULL, token_id = NULL, identity_id = NULL, real_user_id = NULL,
+			command_id = NULL WHERE kind = 'restore' AND state IN (?, ?)`, ConfigRunRunning, ConfigRunWaiting); err != nil {
+			return err
+		}
 		if _, err := r.exec(ctx, `UPDATE main.config_runs SET state = ?, why = 'starter', ended = coalesce(ended, ?)
-			WHERE state IN (?, ?)`, configRunInterrupted, r.s.nowText(), ConfigRunRunning, ConfigRunWaiting); err != nil {
+			WHERE kind <> 'restore' AND state IN (?, ?)`, configRunInterrupted, r.s.nowText(), ConfigRunRunning, ConfigRunWaiting); err != nil {
 			return err
 		}
 	}
@@ -1270,8 +1288,8 @@ func (r *restorer) idBase(ctx context.Context, t string) (int64, error) {
 func (r *restorer) counts(ctx context.Context) error {
 	for _, e := range r.entries() {
 		qt := q(e.table)
-		bkSel := `SELECT rowid FROM bk.` + qt + ` WHERE ` + where(e, "bk")
-		liveSel := `SELECT rowid FROM main.` + qt + ` WHERE ` + where(e, "main") + ` AND NOT ` + r.keptLive(e.table)
+		bkSel := `SELECT rowid FROM bk.` + qt + ` WHERE ` + where(e, "bk") + ` AND ` + r.unheld(e.table, "bk")
+		liveSel := `SELECT rowid FROM main.` + qt + ` WHERE ` + where(e, "main") + ` AND NOT ` + r.keptLive(e.table) + ` AND ` + r.unheld(e.table, "main")
 		restored, err := r.count(ctx, `SELECT count(*) FROM (`+bkSel+`)`)
 		if err != nil {
 			return err

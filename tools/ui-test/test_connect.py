@@ -2280,6 +2280,54 @@ def test_connect_core_card_switches(new_context, case, watch, guard):
     assert page.evaluate("window.__fakeBridge.core.lan") is False, "the app kept it off"
 
 
+def test_connect_core_card_maintenance(new_context, case, watch, guard):
+    """The maintenance mode's switch is there where the app's status says `maintenance` and the server has an owner: on asks
+    once, in words that say what it shuts, and calls the app only at Yes; off is sent at once; the line of the state says "in
+    maintenance" while the mode is on (AP IncidentTools v1.2, Block 12)."""
+    for given in ({}, {"maintenance": False, "owner": False}):
+        page = open_connect(new_context, guard, watch, core_config(**given))
+        page.locator("#core-card").wait_for(state="visible")
+        core_says(page, "connect.coreStopped")
+        assert page.locator("#core-maintenance-row").is_hidden(), f"no switch for {given}"
+        page.context.close()
+
+    page = open_connect(new_context, guard, watch, core_config(mode="permanent", maintenance=False, **CORE_RUNS))
+    row = page.locator("#core-maintenance-row")
+    row.wait_for(state="visible")
+    switch, box = page.locator("#core-maintenance"), page.locator(".float.confirm-box")
+    assert page.locator("#core-maintenance-hint").inner_text() == page_text(page, "connect.coreMaintenanceHint")
+    assert not switch.is_checked()
+
+    row.locator(".switch").click()
+    assert box.locator(".confirm-text").inner_text() == page_text(page, "connect.coreMaintenanceQuestion")
+    assert box.locator(".confirm-yes").inner_text() == page_text(page, "maintMode.on")
+    assert core_calls(page) == [["core.status"]], "nothing sent while it asks"
+    box.locator(".confirm-no").click()
+    assert wait_until(page, "!document.getElementById('core-maintenance').checked", 3), "off again at Cancel"
+    assert core_calls(page) == [["core.status"]], "and nothing was sent"
+
+    row.locator(".switch").click()
+    box.locator(".confirm-yes").click()
+    running = page_text(page, "connect.coreRunning", address="127.0.0.1:8099")
+    core_says(page, "connect.coreInMaintenance", state=running)
+    assert switch.is_checked()
+    assert_axe(page, "the server on the phone in maintenance")
+
+    row.locator(".switch").click()
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    assert box.count() == 0, "off asks nothing"
+    assert not switch.is_checked()
+    assert core_calls(page) == [["core.status"], ["core.setMaintenance", True], ["core.status"],
+                                ["core.setMaintenance", False], ["core.status"]]
+
+    # a call the app refuses: its words in the toast, the switch as the status has it
+    page.evaluate("() => { window.__fakeBridgeConfig.coreFails = { setMaintenance: 'The choice could not be kept.' }; }")
+    row.locator(".switch").click()
+    box.locator(".confirm-yes").click()
+    wait_toast(page, page_text(page, "connect.coreFailed", error="The choice could not be kept."), bad=True)
+    assert wait_until(page, "!document.getElementById('core-maintenance').checked && document.getElementById('core-card').getAttribute('aria-busy') === 'false'", 3)
+
+
 def test_connect_core_card_hints(new_context, case, watch, guard):
     """Under Always the card says what the phone still lacks, a hint each for a notification permission and a battery exemption the
     status gives as false and none where it gives true or nothing; the other modes say neither, and a `core` event that brings

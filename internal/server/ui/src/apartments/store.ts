@@ -26,7 +26,7 @@ import type { Apartment, ApartmentDetail, Cube, Room, Stay, StayWrite } from "..
 import { actionRunner, type Outcome } from "../shared/action";
 import { forgetForms } from "../shared/forms";
 import { live, liveMap } from "../shared/live";
-import { can, cubelessOf } from "../shared/me";
+import { can, cubelessOf, stillCube } from "../shared/me";
 import { session, stillSession } from "../shared/session";
 
 /** A Cube with its rooms, as the room picker and the room names read them. */
@@ -135,7 +135,7 @@ export async function loadCubes(): Promise<void> {
       return null;
     }
   }));
-  if (!stillSession(n) || read !== newest.cubes) return;
+  if (!stillCube(n) || read !== newest.cubes) return;
   data.cubes = got.filter((c): c is CubeRooms => !!c);
 }
 

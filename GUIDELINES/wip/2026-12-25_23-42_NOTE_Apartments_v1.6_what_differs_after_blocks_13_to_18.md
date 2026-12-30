@@ -35,9 +35,12 @@ D73-A and D74-A on 2026-12-26.
   A development store that ran our old 0300 to 0305 does not open any more
   ("table devices already exists"), and a downgrade does not help:
   it is made anew, or replaced by a copy from before them. No release had them.
-  The same holds for a store this branch made before main's `0303_log_settled`,
-  though it opens: the store skips every number below the one the file is at,
-  so that the columns of 0303 are missing and no line of the log can be written.
+  The same holds for a store this branch made before it had main's `0303_log_settled`
+  and `0304_config_run_steps`, though it opens:
+  the store skips every number below the one the file is at.
+  Without 0303 no line of the log can be written;
+  without 0304 no restore of a Cube can be kept, and a rename of a room can answer `500`.
+  A store of main at 0304 is raised as it should be.
 - **A restore can limit a user** (Block 13):
   one whose role was a guest role before the restore, or in the backup, and is none after it,
   comes back with `users.scoped` set, owners excepted (as D56-A).
@@ -91,6 +94,23 @@ D73-A and D74-A on 2026-12-26.
 - The lines of a settings run are not in a scoped log (AP HouseSettings Block 10: a resident sees its rooms' progress).
 - `room_name`, a new room made by a device's move, answers `404`:
   a new room is in no apartment, and no plan says which it would join.
+- **A restore of a Cube is a run of steps, and every room keeps its apartment through it,**
+  aborted, resumed after a restart or retried: it removes no room, and matches them by number.
+  Where the number has become another room's since the backup, the restore gives that room
+  the old name and moves the devices into it, so that its apartment's guests see them.
+  The plan shows the new name and does not warn. That was so before the runs.
+- **A move of a restore asks the store before the device leaves its room,**
+  and one that has begun waits for a store that fails, until it answers or the run is aborted.
+  Main asks nothing there: with apartments, a list not written would leave the device
+  with the guest of the room it left.
+- **While a run holds a Cube's settings, a guest's writes of configuration, programme and lock
+  answer `409 config_locked`** without the run and without who started it;
+  temperature and mode stay free. The steps and the end of a restore are not in a scoped log.
+- **The page holds the rooms of every Cube, for who reads Cubes,** and follows one stream of them all,
+  the apartment's own beside it where one is shown.
+  Where the user becomes limited to apartments while the page is open,
+  all of it goes, and an answer that comes later is dropped.
+  An apartment's rooms are held only while it is chosen or shown.
 - A room the server makes takes over no deleted room's row, and so none of its apartments.
   A number that another program deletes and uses again before the server reads the list
   keeps its row: the list holds the number, the name and the master address alone,

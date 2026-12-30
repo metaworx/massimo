@@ -92,8 +92,8 @@ function mismatchItem(m: Mismatch, whole?: boolean): Item {
   const item: Item = { kind: "mismatch", icon: "icon-sliders", tone: "warn", text, title: whole ? undefined : mismatchText(m), since: m.since };
   const room = m.room;
   // not in an apartment's view, whose rooms are kept by their uid
-  if (m.finding === "programme" && room !== undefined && !state.apt && can("configure")) {
-    const serial = state.roomsOf || "";
+  if (m.finding === "programme" && room !== undefined && !state.drawn?.startsWith("apt:") && can("configure")) {
+    const serial = state.drawn || "";
     item.action = () => openForm(serial, serial + ":" + room, "program", cfgFormKey(serial, room, "program"));
   }
   return item;

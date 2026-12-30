@@ -334,7 +334,7 @@ async function runLife(box: Box): Promise<void> {
     it.pick = "";
     it.choice = "";
     lifeEpoch.value++; // the lives it may replace are others now
-    await loadRooms().catch(() => {});
+    await loadRooms(box.serial).catch(() => {}); // the box's Cube, whichever is chosen by now
     return;
   }
   if (open(box)) await loadPreview(box);
@@ -372,7 +372,7 @@ export function LifeBox({ scope, at = "row" }: { scope: string; at?: LifePlace }
 
 /** roomLabel is the room of a life: its name where the page has the rooms of that Cube, else its number. */
 function roomLabel(r: { cube?: string; room_id?: number }): string {
-  const known = r.cube === state.roomsOf ? state.rooms.find((x) => x.id === r.room_id)?.name : "";
+  const known = r.cube ? roomOfCube(r.cube, r.room_id ?? 0)?.name : "";
   return known || t("log.room", { id: r.room_id ?? 0 });
 }
 
@@ -453,7 +453,7 @@ function chooseWhat(box: Box, choice: "room0" | "remove"): void {
 
 /** roomOf names the room of a preview's offer: its name where the page has the Cube's rooms, else its number. */
 function roomOf(box: Box, id: number): string {
-  const r = box.serial === state.roomsOf ? state.rooms.find((x) => x.id === id) : undefined;
+  const r = roomOfCube(box.serial, id);
   return r?.name || t("log.room", { id });
 }
 

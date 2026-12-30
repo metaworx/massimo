@@ -134,6 +134,8 @@ const cubes = register("cubes", {
   pairingEvent,
   /** pairingJoined takes a paired event of the shown Cube (app.js connectEvents): the device is listed at once. */
   pairingJoined,
+  /** forgetPairing forgets every Cube's pairing and rooms, as a user limited to apartments reads none (app.js cubeModeFollows). */
+  forgetPairing,
 });
 
 /**

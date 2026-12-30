@@ -65,7 +65,7 @@ and `make fuzz` each fuzz target for `FUZZTIME` (10 s).
 A build from `main`, or any other branch, is of the flavour `devel`
 and follows the `devel` builds,
 unless `MASSIMO_UPDATE_CHANNEL` or the setting `update.channel` names another channel,
-see [packaging/README.md](../../packaging/README.md#updating).
+see [Updating](../admin/updates.md).
 
 **Uninstall.**
 A build installed with `install` is removed as a release's binary is:

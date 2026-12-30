@@ -363,12 +363,12 @@ def test_a_holder_of_apartments_is_unchanged(page, case, after_pages):
 
 # --- the page reads no Cube route for a scoped user (AP Apartments v1.5, Block 10, part 10a) ---
 
-CUBE_ROUTE = re.compile(r"/api/v1/(cubes|system)(/|$)")
+CUBE_ROUTE = re.compile(r"/api/v1/(cubes|events|system)(/|$)")
 
 
 def cube_calls(page):
     """The page's requests, since it was opened, to a route a user bounded by a stay may not be asked for: the Cubes and everything under
-    them (a Cube's ticket, its time zone, its rooms, its log) and System info's facts."""
+    them (its time zone, its rooms, its log), the stream of all Cubes with its ticket, and System info's facts."""
     return [(m, u) for m, u in page.requests if CUBE_ROUTE.search(urlsplit(u).path)]
 
 
@@ -531,7 +531,7 @@ def test_an_unscoped_user_still_reads_the_cubes_and_its_stream(new_context, guar
     page = own_page(new_context, guard, watch, token=True, ready="started")
     calls = cube_calls(page)
     assert any(m == "GET" and u.split("?")[0].endswith("/api/v1/cubes") for m, u in calls), f"the start reads the Cubes: {calls}"
-    assert any(m == "POST" and u.endswith("/events/ticket") for m, u in calls), f"a Cube's ticket is taken: {calls}"
+    assert any(m == "POST" and u.endswith("/events/ticket") for m, u in calls), f"the ticket of the stream of all Cubes is taken: {calls}"
     assert page.evaluate("state.eventsOpen"), "its stream is open"
     reads = sent_requests(page, "GET", "**/api/v1/cubes/*/log?*")
     show_view(page, "log")
@@ -1236,4 +1236,36 @@ def test_an_alerts_answer_on_its_way_as_an_apartment_is_lost_is_dropped(new_cont
         frames(page)
         assert not wait_until(page, "!!document.querySelector('summary .menu-count')", 2), "the old answer is not taken"
     finally:
+        unhold(page, url, held)
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_an_apartment_lost_while_its_read_is_on_its_way_keeps_nothing(new_context, guard, watch, case, after_pages):
+    """A guest chooses A again, and A's stay ends while its rooms are read;
+    the answer, from before the end, keeps and draws nothing."""
+    s = Set(case, after_pages)
+    ends = s.stay(0)
+    s.stay(1)
+    page = s.page(new_context, guard, watch)
+    choose_apartment(page, s.uid(1))
+    apartment_tile(page, s.rooms[1]["room_uid"]).wait_for()
+    held, sent = [], []
+    url = f"**/api/v1/apartments/{s.uid(0)}/rooms?devices=all"
+    hold(page, url, "GET", held, sent)
+    try:
+        page.evaluate("(uid) => { selectApartment(uid, 'Stay0'); }", s.uid(0))
+        assert wait_held(page, held, 10), "A's rooms are being read"
+        answer = held[0].fetch()  # as the server answered while the stay went on
+        assert s.rooms[0]["name"] in answer.text(), "the answer has A's room"
+        ends.end()
+        page.evaluate("() => { rereadScope(); }")
+        assert wait_until(page, "state.me.scope.apartments.length === 1", 10), "A has ended"
+        with page.expect_response(url):
+            held.pop(0).fulfill(response=answer)
+        assert wait_until(page, "!roomsRuns.size", 10)
+        frames(page)
+        assert not page.evaluate("(uid) => 'apt:' + uid in state.data || state.drawn === 'apt:' + uid", s.uid(0)), "nothing of A is kept"
+        assert apartment_tile(page, s.rooms[0]["room_uid"]).count() == 0, "no tile of A"
+    finally:
+        watch.expected.append(("/rooms?devices=all", 404))
         unhold(page, url, held)
