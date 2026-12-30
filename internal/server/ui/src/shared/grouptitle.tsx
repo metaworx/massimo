@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/shared/grouptitle.tsx
  *
  * The group's title, the third level of the headers (AP UiCleanup, Block 8,
- * D70-A; docs/ui.md, "Headers and their levels"): the title of a titled
+ * D70-A; docs/ui-internals.md, "Headers and their levels"): the title of a titled
  * part of a card, My profile's Sessions and keys and Linked accounts,
  * Notifications' groups, Appearance, the server backups' Backups, Targets
  * and Keys, Integrations' Waiting and Found, Update history, the repair
