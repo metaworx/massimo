@@ -7315,7 +7315,10 @@ It waits while the Cube is not connected or does not answer
 (a command left unanswered pauses the run for a minute),
 while the next command would take the budget above 70 %
 or the free memory slots are too few
-(counting what it has sent itself since the Cube's last report),
+(counting, by the estimate, what it has sent itself since the Cube's last greeting:
+the replies to its sends can lag far behind the real duty cycle,
+so the run reconnects for a fresh figure two minutes after its last send,
+and then ever less often, at the latest every ten minutes),
 and, up to an hour, while a member of the room fell silent after the run began
 and the room would otherwise get a radiogram to all its members.
 A room goes in parts where the free memory slots, read once more,
