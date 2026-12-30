@@ -663,3 +663,43 @@ func TestUnitValueTakenBack(t *testing.T) {
 		t.Errorf("a removal's line says to: %v", lines[i].Summary)
 	}
 }
+
+// A source's own key lists the keys of its units, the oldest first and no
+// deleted one (HeatSource.D41-A); every other caller is refused.
+func TestUnitSourceKeys(t *testing.T) {
+	t.Parallel()
+	r, _, key, _ := unitRig(t)
+	const path = "/api/v1/unit-source-keys"
+	_, other := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
+	writtenUnit(t, r, "PUT", "/api/v1/units/solar", key, unitDesc)
+	writtenUnit(t, r, "PUT", "/api/v1/units/a-pump", key, unitDesc)
+	deleteUnit(t, r, unitPath, key)
+	got := func(key string) string {
+		t.Helper()
+		resp, text := callWith(t, r.ts, "GET", path, key, "", nil)
+		if resp.StatusCode != 200 {
+			t.Fatalf("the keys: %d %s", resp.StatusCode, text)
+		}
+		var out any
+		if err := json.Unmarshal([]byte(text), &out); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(out)
+		return string(raw)
+	}
+	if text := got(key); text != `{"source_keys":["solar","a-pump"]}` {
+		t.Errorf("the source's: %s", text)
+	}
+	if text := got(other); text != `{"source_keys":[]}` {
+		t.Errorf("another integration's: %s", text)
+	}
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	for _, who := range []struct {
+		key     string
+		headers map[string]string
+	}{{owner, nil}, {key, as(haAnna, LevelAdmin)}} {
+		if resp, text := callWith(t, r.ts, "GET", path, who.key, "", who.headers); resp.StatusCode != 403 || answerCode(text) != "unit_source_only" {
+			t.Errorf("another caller: %d %s", resp.StatusCode, text)
+		}
+	}
+}

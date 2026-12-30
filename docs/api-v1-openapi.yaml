@@ -1227,6 +1227,24 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/unit-source-keys:
+    get:
+      summary: The keys of a source's own units
+      x-capability: any
+      description: |
+        The source integration's own key alone, as for the put: the source's
+        own keys of the units it has, the oldest first and no deleted one. A
+        source that lost track of its units reads them to remove them.
+      responses:
+        "200":
+          description: The source keys
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UnitSourceKeys"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/units/{id}:
     get:
       summary: One heating unit
@@ -12148,6 +12166,11 @@ components:
         fields: {type: array, items: {$ref: "#/components/schemas/UnitField"}}
         actions: {type: array, items: {$ref: "#/components/schemas/UnitAction"}}
         values: {type: object, additionalProperties: {}, description: "Field key to the value its source last reported"}
+    UnitSourceKeys:
+      type: object
+      required: [source_keys]
+      properties:
+        source_keys: {type: array, items: {type: string}}
     UnitGroup:
       type: object
       required: [key, label]

@@ -3496,6 +3496,10 @@ export interface Unit {
   values: Record<string, unknown>;
 }
 
+export interface UnitSourceKeys {
+  source_keys: string[];
+}
+
 export interface UnitGroup {
   key: string;
   label: string;

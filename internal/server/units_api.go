@@ -38,6 +38,9 @@ const (
 // the handlers admit the source's own key alone (unitSource).
 func (s *Server) unitRoutes(api func(string, string, func(http.ResponseWriter, *http.Request) error)) {
 	api("GET /api/v1/units", "units.read", s.getUnits)
+	// beside /units, not below it, so that no source key or id is mistaken
+	// for it (HeatSource.D41-A)
+	api("GET /api/v1/unit-source-keys", capAny, s.getUnitSourceKeys)
 	api("GET /api/v1/units/{id}", "units.read", s.getUnit)
 	api("PUT /api/v1/units/{id}", capAny, s.putUnit) // {id}: the source's key
 	api("PATCH /api/v1/units/{source_key}/state", capAny, s.patchUnitState)
@@ -342,6 +345,11 @@ func (s *Server) getUnit(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// unitSourceKeys is the answer of the source's list of its units.
+type unitSourceKeys struct {
+	SourceKeys []string `json:"source_keys"`
+}
+
 // unitSource is the integration whose own key makes the request: not a call
 // for one of its users, and not the key of a user it made, which carries no
 // integration of its own. A unit is looked up under that integration, so
@@ -352,6 +360,32 @@ func unitSource(r *http.Request) (*principal, error) {
 		return nil, refuse(http.StatusForbidden, codeUnitSourceOnly)
 	}
 	return p, nil
+}
+
+// getUnitSourceKeys handles GET /api/v1/unit-source-keys: the source's own
+// keys of the units it has, the oldest first and no deleted one, so that a
+// source that lost track of them can remove them (HeatSource.D41-A).
+func (s *Server) getUnitSourceKeys(w http.ResponseWriter, r *http.Request) error {
+	p, err := unitSource(r)
+	if err != nil {
+		return err
+	}
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	list, err := st.HistoryUnits(r.Context(), p.integration.ID)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	keys := []string{}
+	for _, u := range list {
+		if !u.Deleted {
+			keys = append(keys, u.SourceKey)
+		}
+	}
+	writeJSON(w, http.StatusOK, unitSourceKeys{keys})
+	return nil
 }
 
 // unitBody reads a body of at most units.MaxDescription bytes; a longer one

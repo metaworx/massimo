@@ -1946,7 +1946,7 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `unit_unknown` | 404 | `unit` | no unit of that id, or one the caller does not see; for a source, no unit under that source key |
-| `unit_source_only` | 403 | – | the write of a unit by anyone but the own key of the integration that provides it |
+| `unit_source_only` | 403 | – | the write of a unit, or the list of a source's keys, by anyone but the own key of the integration that provides it |
 | `unit_body_too_large` | 413 | `max` | a body of a unit route over 64 KiB |
 | `unit_limit` | 409 | `max` | a new unit of an integration that has 32 |
 | `unit_unavailable` | 409 | – | a command to a unit that is not available |
@@ -6667,6 +6667,11 @@ the same source key of another integration is another unit.
   Command rows that named the unit stay, and go on naming it;
   so do log lines while the unit is kept,
   after which they fall to holders of `audit`.
+
+- `GET /api/v1/unit-source-keys` lists the source's own keys of its units,
+  `{"source_keys": ["boiler"]}`, the oldest first and no deleted one,
+  so that a source that lost track of them can remove the ones it no longer has.
+  It answers nothing else of a unit, and writes no audit row.
 
 The writes of a description and a state answer
 `{"id": "<uuid>", "source_key": "boiler", "available": true}`,
