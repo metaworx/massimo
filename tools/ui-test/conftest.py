@@ -1178,7 +1178,12 @@ def provider(case):
 
 def server_ui():
     """The owner's ui preference on the server, None when there is none."""
-    return (api_call("GET", "api/v1/me/preferences") or {}).get("ui")
+    return server_pref("ui")
+
+
+def server_pref(key):
+    """The owner's preference of a key on the server, None when there is none."""
+    return (api_call("GET", "api/v1/me/preferences") or {}).get(key)
 
 
 def wait_server(page, check, seconds=5):
