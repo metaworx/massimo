@@ -192,9 +192,34 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     rate-limited perhaps, and nothing else,
     and a default mode, which applies every correction
     Massimo applies to its own writes.
-    Today a client's command gets some of that handling and not all of it:
-    its radio writes, for one, do not take the lock
-    of the configuration writes.
+    Today a client's command gets some of that handling and not all of it.
+    A radio write goes through the one command queue and is logged,
+    and a setpoint change it brings reads `proxy`.
+    Where the Cube takes it,
+    the server follows it up with re-reads and, where it decodes,
+    confirms it and reports what is not shown:
+    a setpoint, key lock or display mode by the devices' states,
+    a configuration by their C lines.
+    The mode it sends counts as the mode before a boost
+    that begins before the device shows it,
+    and its setpoint drops a re-send or a command of the room checks
+    still waiting for that room,
+    which the room checks leave alone while the write is pending.
+    It does not get:
+    the queue's wakeup of the room, reset of a communication error,
+    wait for the radio budget or retry after a discard;
+    the replacing of a write still waiting by a newer one;
+    the lock of the configuration writes,
+    which the server's configuration writes and key locks take;
+    the sending once more of a room setpoint that a member does not show;
+    or a place as the room's intended state in the room checks.
+    The proxy has handling of its own, which a transparent mode would drop too:
+    it answers a radio command as discarded at 80 % duty cycle,
+    over an address's rate, or while a settings run or a restore
+    has what it writes locked,
+    leaves the hidden devices out of what a client reads,
+    keeps them through its deletions and the metadata writes it understands,
+    and answers or redirects what names a virtual wall thermostat.
 34. **Boost** (no plan yet; the owner, 2026-12-28):
     show how long a boost still runs, in the room's head too.
     It is an estimate, "about N min",
