@@ -15,7 +15,7 @@
  */
 
 import { type Signal, signal } from "@preact/signals";
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { ownAddress, setAddress } from "../shared/pages";
 import { oneCube } from "../shared/runs";
 import type { Filter } from "./filterbar";
@@ -105,6 +105,7 @@ function nobodys(serial: string): boolean {
  * follows one Cube chooses the one its address named; else the address says
  * what is shown. A Cube nobody has is dropped once every Cube listed has its
  * serial number: one configured by its address has none until it answered.
+ * Another Cube chosen meanwhile ends the wait for the one named.
  */
 export function useCubeAddress(view: string, f: Signal<Filter>): void {
   const serial = shownCube();
@@ -114,6 +115,11 @@ export function useCubeAddress(view: string, f: Signal<Filter>): void {
   useEffect(() => {
     if (unknown) f.value = { ...f.peek(), cube: "" };
   }, [unknown]);
+  const before = useRef(serial);
+  useEffect(() => {
+    if (before.current && serial !== before.current) asked.value = "";
+    before.current = serial;
+  }, [serial]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked again once the mode, the address' Cube or the Cubes change
   useEffect(() => {
     const named = asked.peek();

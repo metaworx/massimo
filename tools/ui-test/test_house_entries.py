@@ -253,3 +253,34 @@ def test_a_cube_without_a_serial_number_has_no_entry_for_the_two_pages(page, cas
     answers()
     dots_button(head(page, SECOND)).click()
     assert head(page, SECOND).locator(".card-programmes, .card-roomsettings").count() == 2
+
+
+@pytest.mark.parametrize("loaded", ("one",), indirect=True)
+@pytest.mark.parametrize("view", list(PAGES))
+def test_a_cube_chosen_while_the_named_one_is_waited_for_stays(page, loaded, view):
+    third = {"serial": ""}
+
+    def cubes(route):
+        if route.request.method != "GET":
+            route.fallback()
+            return
+        got = route.fetch()
+        body = got.json()
+        route.fulfill(response=got, body=json.dumps(body + [dict(body[0], **third)]))
+
+    safe_route(page, "**/api/v1/cubes", cubes)
+    # the made-up Cube's run, as the first Cube's
+    run = json.dumps(api_call("GET", f"api/v1/cubes/{FIRST}/config/run"))
+    safe_route(page, "**/api/v1/cubes/KEQ0000102/config/run", lambda route: route.fulfill(status=200, content_type="application/json", body=run))
+    page.evaluate(f"history.replaceState(null, '', location.pathname + '#{view}?cube=KEQ0000102')")
+    page.reload()
+    shown_cubes(page, view, {FIRST})
+    page.evaluate(f"selectCube('{SECOND}')")
+    shown_cubes(page, view, {SECOND})
+    at(page, f"#{view}?cube={SECOND}")
+    third["serial"] = "KEQ0000102"
+    load_cubes(page)
+    assert wait_until(page, "state.cubes.every((c) => c.serial)", 5)
+    page.evaluate("new Promise((done) => requestAnimationFrame(() => setTimeout(done)))")
+    assert page.evaluate("state.serial") == SECOND
+    at(page, f"#{view}?cube={SECOND}")

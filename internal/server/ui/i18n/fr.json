@@ -4260,5 +4260,6 @@
   "house.lockNotSent.one": "Le verrouillage de {n} appareil n’est pas envoyé : vous n’avez plus le droit de le changer.",
   "house.lockNotSent.other": "Le verrouillage de {n} appareils n’est pas envoyé : vous n’avez plus le droit de le changer.",
   "roomsettings.aboveMax": "{value} dépasse le maximum {other} de {device}",
-  "roomsettings.belowMin": "{value} est sous le minimum {other} de {device}"
+  "roomsettings.belowMin": "{value} est sous le minimum {other} de {device}",
+  "connect.allRoomSettings": "Réglages de toutes les pièces"
 }
