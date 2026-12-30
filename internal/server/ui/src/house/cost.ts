@@ -15,7 +15,7 @@ import type { ConfigPlan } from "../api";
 import { liveMap } from "../shared/live";
 import { cubePath } from "../shared/path";
 import { session, stillSession } from "../shared/session";
-import { runOf } from "./store";
+import { isLive, runOf } from "./store";
 
 /** The share of the hour's budget a run never passes, until a plan or a run says its own. */
 export const CEILING = 70;
@@ -93,19 +93,29 @@ export function usePlan(serial: string, request: RunRequest | null, again: strin
 /** How long a Cube's choices rest before their plan is asked. */
 const PAUSE_MS = 300;
 
+/** Per Cube, how often its shared plan was made stale: by new values, a stream that lost events, or a press to ask again. */
+const stale = liveMap(() => ({ n: 0 }));
+
+/** replan has the Cube's shared plan asked again; without one named, every Cube's. */
+export function replan(serial?: string): void {
+  for (const s of serial ? [serial] : state.cubes.map((c) => c.serial)) stale.of(s).n++;
+}
+
 /** Per Cube, the one plan of its choices, which the strip and the foot both show. */
 const shared = liveMap(() => ({ plan: null as ConfigPlan | null, error: "", asked: "" }));
 const timers = new Map<string, number>();
 
 /**
  * useSharedPlan is the plan of the Cube's choices, one for all that show
- * it: asked once after a short pause in the choosing, the figures there
- * staying until the next have come.
+ * it: asked after a short pause in the choosing, and again once a run of
+ * the Cube ended or its values changed (replan), the figures there staying
+ * until the next have come.
  */
 export function useSharedPlan(serial: string, request: RunRequest | null): Planned {
   const entry = shared.of(serial);
-  const of = request ? JSON.stringify(request) : "";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: of holds the request
+  const run = runOf(serial);
+  const of = request ? [JSON.stringify(request), stale.of(serial).n, run?.id, isLive(run)].join() : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: of holds the request and what it was asked after
   useEffect(() => {
     if (entry.asked === of) return;
     entry.asked = of;
@@ -140,4 +150,5 @@ export function forgetPlans(): void {
   for (const t of timers.values()) window.clearTimeout(t);
   timers.clear();
   shared.clear();
+  stale.clear();
 }

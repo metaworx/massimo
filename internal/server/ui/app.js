@@ -2054,6 +2054,7 @@ async function connectEvents() {
   on("mismatch", logged((data) => reread(data.cube_serial)));
   on("config", logged((data) => {
     const cube = data && data.cube_serial;
+    if (cube) MassimoParts.house.valuesChanged(cube);
     // the device's entry with its new configuration (its eco and comfort
     // temperatures, which mark its setpoint), as a state event brings it
     if (cube && data.state && !data.state.virtual) updateDevice(data.state, cube);

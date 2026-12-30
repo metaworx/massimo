@@ -17,7 +17,7 @@ import type { ConfigRun } from "../api";
 import { can } from "../shared/me";
 import { StateLine } from "../shared/badge";
 import { useRef, useState } from "preact/hooks";
-import { useSharedPlan } from "./cost";
+import { replan, useSharedPlan } from "./cost";
 import { AbortButton, headText } from "./progress";
 import { leftWords } from "./review";
 import { type Choice, choices, chosenOf, discard, gone, requestOf, reset, unsent } from "./selection";
@@ -59,7 +59,14 @@ function RunLine({ serial, run }: { serial: string; run: ConfigRun }) {
 /** Cost is a Cube's share of the radio budget for what is chosen. */
 function Cost({ serial }: { serial: string }) {
   const { plan, error } = useSharedPlan(serial, requestOf(serial));
-  if (error) return <span class="small" role="alert">{cubeName(serial)}: {error}</span>;
+  if (error) {
+    return (
+      <span class="house-cost-error">
+        <span class="small" role="alert">{cubeName(serial)}: {error}</span>
+        <button type="button" class="house-replan" onClick={() => replan(serial)}>{t("house.askAgain")}</button>
+      </span>
+    );
+  }
   return plan ? <span class="muted small">{t("house.tray.about", { cube: cubeName(serial), cost: plan.cost_pct })}</span> : null;
 }
 

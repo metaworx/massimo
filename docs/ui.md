@@ -2584,11 +2584,13 @@ a value chosen alike for every thermostat of a room is written once, for the roo
 The **progress**, per Cube: the budget, how many rooms are confirmed,
 each room with its state,
 **Abort**, which asks first and says what stays,
-and once it is over **Retry** per room, its values above it
-(folded past four lines), and **Undo**, each with its cost.
-Neither shows where nothing would be sent; no Undo is asked
-for a run of which nothing was sent;
-a plan that cannot be made says why, with **Ask again**.
+and once it is over **Retry** per room, above it what its plan sends
+(under each device where they differ, folded past four lines),
+and **Undo**, each with its cost.
+Neither shows where the server plans nothing to send.
+Undo is asked for every ended run of **Send**:
+a room not sent after an aborted **Retry** may have got the first send.
+A plan that cannot be made says why, with **Ask again**.
 A room not confirmed is never said to have failed or to have been sent.
 Closed, the run goes on;
 the Copy tab opens it again (**Show progress**, then **Result**)
@@ -2628,6 +2630,8 @@ The **foot** (`tray.tsx`) holds the runs,
 with **Abort**, **Undo…** and **Dismiss** for a result, in this browser,
 and the selection with its share of the budget,
 how many devices the filter hides, **Reset** and **Review…**.
+The share is planned again once a run of the Cube ends
+or a device's configuration changes; a failed plan offers **Ask again**.
 
 The page reads each Cube's run when it knows the Cube,
 again at its events `config_run` and `config_run_room`, of any Cube,

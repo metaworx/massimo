@@ -17,7 +17,7 @@ import { mounter, register } from "../shared/region";
 import { Progress } from "./progress";
 import { Review } from "./review";
 import { forgetSelection } from "./selection";
-import { forgetPlans } from "./cost";
+import { forgetPlans, replan } from "./cost";
 import { useLock } from "./lock";
 import { setSettingsLock } from "../shared/held";
 import { arm, closeView, forgetRuns, isLive, loaded, resynced, runEvent, runOf, view } from "./store";
@@ -40,7 +40,13 @@ const mount = mounter("house-runs", () => <Host />);
 /** What the plain code calls of the runs. */
 const housePart = {
   runEvent,
-  resynced,
+  /** A lost stream: the runs are read again and the plans asked again. */
+  resynced(serial?: string) {
+    resynced(serial);
+    replan(serial);
+  },
+  /** A device's configuration changed: its Cube's plan is another. */
+  valuesChanged: replan,
   loaded,
   /** The stream closed: what its events would have said is read on a timer. */
   streamClosed: arm,

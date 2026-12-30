@@ -106,6 +106,7 @@ def test_copy_review_send_and_undo(page, case):
 
 def test_a_run_waits_locks_and_is_aborted_and_retried(page, case, new_context, watch, guard):
     over(page)
+    watch.expected.append(("/config/plan", 400))  # nothing sent: the server plans no Undo
     source, one, two = rooms_of_server()[:3]
     value = differing_eco(source)
     other = own_page(new_context, guard, watch, token=True, ready="started")
@@ -172,6 +173,8 @@ class Stub:
         self.refuse_plans = 0
         self.refuse_starts = 0
         self.plan = None
+        self.hold_starts = False
+        self.held = []
         safe_route(page, f"**/api/v1/cubes/{SERIAL}/config/**", self.handle)
 
     def handle(self, route):
@@ -182,10 +185,16 @@ class Stub:
                 self.refuse_plans -= 1
                 answer(route, 503, {"error": "the store is busy", "code": "store_failed"})
             else:
-                answer(route, 200, self.plan)
+                plan = self.plan(request.post_data_json) if callable(self.plan) else self.plan
+                if plan is None:
+                    answer(route, 400, {"error": "nothing to send", "code": "config_nothing_to_send"})
+                else:
+                    answer(route, 200, plan)
         elif request.method == "POST":
             self.starts.append(request.post_data_json)
-            if self.refuse_starts:
+            if self.hold_starts:
+                self.held.append(route)
+            elif self.refuse_starts:
                 self.refuse_starts -= 1
                 answer(route, 409, {"error": "the plan has changed", "code": "config_plan_changed"})
             else:
@@ -286,7 +295,27 @@ def test_the_result_stays_in_reach_and_the_focus_is_kept(page, case, watch):
     form.locator(".form-cancel").click()
 
 
-def test_nothing_sent_asks_no_undo(page, case):
+def test_nothing_sent_offers_no_undo(page, case, watch):
+    """The server plans nothing to undo of a run that sent nothing: no
+    button, and no word of it."""
+    over(page)
+    source, one = rooms_of_server()[:2]
+    stub = Stub(page)
+    stub.plan = lambda asked: None if asked.get("action") == "undo" else plan_of(one)
+    watch.expected.append(("/config/plan", 400))
+    stub.run = stubbed_run("aborted", (one, "unsent"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    copy_tab(page, source).locator(".copy-result").click()
+    page.locator(DIALOG + " .house-retry").wait_for()
+    held, last = settled(page, lambda: [p.get("action") for p in stub.plans], lambda got: "undo" in got, 5)
+    assert held, f"the server is asked: {last}"
+    assert page.locator(DIALOG + " .house-undo").count() == 0, "nothing to undo: no button"
+    assert page.locator(DIALOG + " .house-replan").count() == 0, "and no error"
+
+
+def test_an_aborted_retry_can_be_undone(page, case):
+    """A retry aborted before it sent leaves its room not sent, though the
+    first send may have arrived: Undo is offered and starts."""
     over(page)
     source, one = rooms_of_server()[:2]
     stub = Stub(page)
@@ -294,13 +323,108 @@ def test_nothing_sent_asks_no_undo(page, case):
     stub.run = stubbed_run("aborted", (one, "unsent"))
     stream_event(page, "config_run", {"cube_serial": SERIAL})
     copy_tab(page, source).locator(".copy-result").click()
-    page.locator(DIALOG + " .house-retry").wait_for()
-    assert [p.get("action") for p in stub.plans] == ["retry"], stub.plans
-    assert page.locator(DIALOG + " .house-undo").count() == 0, "nothing was sent: no Undo"
+    page.locator(DIALOG + " .house-undo").click()
+    held, last = settled(page, lambda: len(stub.starts), lambda n: n == 1, 5)
+    assert held, "the Undo is started"
+    assert stub.starts[0] == {"of": "stubbed", "action": "undo"}, stub.starts
 
 
-def test_a_late_abort_answer_does_not_bring_the_lock_back(page, case):
+def test_retry_lists_only_what_it_sends(page, case, watch):
+    """The values above Retry are its plan's, under each device where they
+    differ; a room with nothing to send shows neither."""
     over(page)
+    source, one, two = rooms_of_server()[:3]
+    stub = Stub(page)
+    rf = next(d["rf_address"] for d in one["devices"] if d["type"].startswith("radiator"))
+    sent = plan_of(one)
+    sent["rooms"][0]["devices"] = [{"rf_address": rf, "changes": [{"field": "eco_temp", "old": 17, "new": 16}]},
+                                   {"rf_address": "0a0999", "changes": [{"field": "eco_temp", "old": 17, "new": 14}]}]
+    stub.plan = lambda asked: sent if asked.get("room_id") == one["id"] else None
+    watch.expected.append(("/config/plan", 400))
+    stub.run = stubbed_run("done", (one, "failed"), (two, "skipped"))
+    stub.run["rooms"][0]["devices"][0]["changes"] += [{"field": f, "old": 1, "new": 2, "state": "confirmed"}
+                                                      for f in ("comfort_temp", "min_temp", "max_temp", "window_open_temp", "temp_offset")]
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    copy_tab(page, source).locator(".copy-result").click()
+    dialog = page.locator(DIALOG)
+    row = dialog.locator(f".house-rooms > li[data-room='{one['id']}']")
+    row.locator(".house-retry").wait_for()
+    assert row.locator(".house-changes li").count() == 2, "what the plan sends, once per device: " + row.inner_text()
+    assert row.locator(".house-values").count() == 0, "two lines are not folded"
+    assert row.locator("h6").count() == 2, "the devices named where their values differ: " + row.inner_text()
+    held, last = settled(page, lambda: len(stub.plans), lambda n: n >= 3, 5)
+    assert held, f"each room's retry and the undo are planned: {last}"
+    left = dialog.locator(f".house-rooms > li[data-room='{two['id']}']")
+    assert left.locator(".house-changes, .house-retry").count() == 0, "nothing to send: " + left.inner_text()
+
+
+def test_a_retry_answered_late_is_read_again(page, case):
+    """A read answered while the Retry's start is on its way knows the run
+    as it was; the run keeps its id, so it is read once more."""
+    over(page)
+    source, one = rooms_of_server()[:2]
+    stub = Stub(page)
+    stub.plan = plan_of(one)
+    stub.run = stubbed_run("done", (one, "failed"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    copy_tab(page, source).locator(".copy-result").click()
+    stub.hold_starts = True
+    page.locator(DIALOG + " .house-retry").click()
+    held, _ = settled(page, lambda: len(stub.held), lambda n: n == 1, 5)
+    assert held, "the start is on its way"
+    reads = stub.reads
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    held, _ = settled(page, lambda: stub.reads, lambda n: n > reads, 5)
+    assert held, "a read meanwhile"
+    wait_until(page, "false", 1)  # its answer is taken
+    stub.run = {**stub.run, "state": "running"}
+    reads = stub.reads
+    answer(stub.held[0], 202, {"id": "stubbed", "rooms": 1})
+    held, last = settled(page, lambda: stub.reads, lambda n: n > reads, 5)
+    assert held, f"read again once the start is answered: {last - reads} reads"
+    page.locator(DIALOG + " .house-abort").wait_for()
+
+
+@pytest.mark.parametrize("lang, until", [("fr", "jusqu’à 06:30"), ("it", "fino alle 06:30")])
+def test_a_days_times_read_as_times(page, case, lang, until):
+    over(page)
+    source, one = rooms_of_server()[:2]
+    stub = Stub(page)
+    stub.plan = plan_of(one)
+    stub.plan["rooms"][0]["devices"][0]["changes"] = [{"field": "program.monday", "old": [{"temp": 17, "until": "24:00"}],
+                                                       "new": [{"temp": 12, "until": "06:30"}, {"temp": 17, "until": "24:00"}]}]
+    form = choose_copy(page, source, (one,))
+    page.evaluate("(l) => setLanguage(l)", lang)
+    try:
+        form.locator("button[type=submit]").click()
+        line = page.locator(DIALOG + " .house-days .house-new")
+        line.wait_for()
+        assert until in line.inner_text(), line.inner_text()
+    finally:
+        page.evaluate("(l) => setLanguage(l)", case.lang)
+
+
+def test_a_lost_week_programme_is_named_by_its_days(page, case):
+    """A device that loses a programme of its own: the notice names the
+    days, their times are in the changes below."""
+    over(page)
+    source, one = rooms_of_server()[:2]
+    stub = Stub(page)
+    stub.plan = plan_of(one)
+    own = [{"temp": 5, "until": "03:45"}, {"temp": 6, "until": "24:00"}]
+    days = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    stub.plan["rooms"][0]["devices"][0]["changes"] = [{"field": "program." + d, "old": own, "new": [{"temp": 17, "until": "24:00"}]}
+                                                      for d in days]
+    choose_copy(page, source, (one,)).locator("button[type=submit]").click()
+    notice = page.locator(DIALOG + " .house-loses")
+    notice.wait_for()
+    short = page.evaluate("[t('dayShort.monday'), t('dayShort.sunday')]")
+    assert "–".join(short) in notice.inner_text() and "03:45" not in notice.inner_text(), notice.inner_text()
+
+
+def test_a_late_abort_answer_does_not_bring_the_lock_back(page, case, watch):
+    over(page)
+    watch.expected.append(("/config/plan", 400))  # the Undo asked of the ended run: nothing to send
     source, one = rooms_of_server()[:2]
     stub = Stub(page)
     stub.run = stubbed_run("running", (one, "sending"))

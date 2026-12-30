@@ -21,7 +21,7 @@ import { cubePath } from "../shared/path";
 import { busyProps } from "../shared/question";
 import { session, stillSession } from "../shared/session";
 import { BudgetLine } from "./budget";
-import { ChangeList } from "./changes";
+import { Changes } from "./changes";
 import { planRun, usedPct } from "./cost";
 import { lockWords } from "./lock";
 import { type Choice, discard, gone } from "./selection";
@@ -73,30 +73,13 @@ function losses(serial: string, plan: ConfigPlan, overview: ConfigOverview, chos
         return !chosen?.has(d.rf_address + " " + c.field) && room !== undefined && c.old !== null && JSON.stringify(c.old) !== JSON.stringify(room);
       });
       if (!own.length) return [];
-      return [{ key: d.rf_address, device: n.deviceName(d.rf_address), what: own.map((c) => fieldName(c.field) + " " + valueText(c.field, c.old)).join("; ") }];
+      // a week programme's days by their names alone: the changes below say what they are
+      const days = own.filter((c) => c.field.startsWith("program.")).map((c) => c.field);
+      const what = own.filter((c) => !c.field.startsWith("program.")).map((c) => fieldName(c.field) + " " + valueText(c.field, c.old));
+      if (days.length) what.push(fieldNames(days));
+      return [{ key: d.rf_address, device: n.deviceName(d.rf_address), what: what.join("; ") }];
     });
   });
-}
-
-/** Changes are a room's changes under the devices they are of, those with the same ones together; a room of one thermostat names none. */
-function Changes({ devices, deviceName, one }: { devices: ConfigPlan["rooms"][number]["devices"]; deviceName: (rf: string) => string; one: boolean }) {
-  const groups = new Map<string, { who: string[]; changes: (typeof devices)[number]["changes"] }>();
-  for (const d of devices) {
-    const key = JSON.stringify(d.changes.map((c) => [c.field, c.old, c.new]));
-    const group = groups.get(key) || { who: [], changes: d.changes };
-    group.who.push(deviceName(d.rf_address));
-    groups.set(key, group);
-  }
-  return (
-    <>
-      {[...groups].map(([key, g]) => (
-        <div key={key} class="house-device">
-          {(!one || groups.size > 1) && <h6>{g.who.join(", ")}</h6>}
-          <ChangeList changes={g.changes} />
-        </div>
-      ))}
-    </>
-  );
 }
 
 /** leftWords says that a chosen device is in its room no more. */

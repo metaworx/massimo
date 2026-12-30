@@ -107,6 +107,7 @@ function take(serial: string, answer: ConfigRun): void {
   const old = entry.run;
   const next = answer.state === "none" ? null : answer;
   entry.run = next;
+  if (next && isLive(next)) sentPolls.delete(next.id || ""); // a retry goes on under the run's id, its reads anew
   if (next && isLive(old) && !isLive(next)) ended(serial, next);
   if (!isLive(next)) entry.aborting = "";
   arm();
@@ -247,7 +248,10 @@ export async function send(serial: string, request: RunRequest, plan: ConfigPlan
   const r = readsOf(serial);
   const old = runs.of(serial).run;
   // a read asked after the start and answered before it knows the run better than the plan does
-  if (seq < r.taken && old?.id === res.id) return res.id;
+  if (seq < r.taken && old?.id === res.id) {
+    void read(serial); // that read may have been answered before the server started a retry, which keeps the id
+    return res.id;
+  }
   r.taken = ++r.asked; // over any read still on its way
   const kind = "action" in request ? (request.action === "undo" ? "undo" : old?.kind) : "send";
   // a retry goes on with the run held: its rooms stay

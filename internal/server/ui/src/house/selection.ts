@@ -61,7 +61,8 @@ function keep(next: Choice[]): void {
   }
 }
 
-// the tab's choices are its user's: taken up once who is in is known, dropped for another
+// the tab's choices are its user's: taken up once who is in is known, dropped for another;
+// by login name, the page knowing no id (GET /api/v1/me gives a user none)
 effect(() => {
   const who = me.value;
   if (!who) return;

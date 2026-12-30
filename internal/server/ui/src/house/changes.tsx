@@ -40,3 +40,24 @@ export function ChangeList({ changes }: { changes: Change[] }) {
     </ul>
   );
 }
+
+/** Changes are a room's changes under the devices they are of, those with the same ones together; a room of one thermostat names none. */
+export function Changes({ devices, deviceName, one }: { devices: { rf_address: string; changes: Change[] }[]; deviceName: (rf: string) => string; one: boolean }) {
+  const groups = new Map<string, { who: string[]; changes: Change[] }>();
+  for (const d of devices) {
+    const key = JSON.stringify(d.changes.map((c) => [c.field, c.old, c.new]));
+    const group = groups.get(key) || { who: [], changes: d.changes };
+    group.who.push(deviceName(d.rf_address));
+    groups.set(key, group);
+  }
+  return (
+    <>
+      {[...groups].map(([key, g]) => (
+        <div key={key} class="house-device">
+          {(!one || groups.size > 1) && <h6>{g.who.join(", ")}</h6>}
+          <ChangeList changes={g.changes} />
+        </div>
+      ))}
+    </>
+  );
+}

@@ -13,15 +13,16 @@
  * by its own view (backups/).
  */
 
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ConfigRun, RunState } from "../api";
+import type { ConfigPlan, ConfigRun, RunState } from "../api";
 import { Badge, Notice, StateLine } from "../shared/badge";
 import { Foldable } from "../shared/fold";
 import { can } from "../shared/me";
 import { busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import { BudgetLine } from "./budget";
-import { type Change, ChangeList } from "./changes";
+import { Changes } from "./changes";
 import { CEILING, type RunRequest, usedPct, usePlan } from "./cost";
 import { changedSince } from "./selection";
 import { abort, closeView, isLive, liveSerials, read, runOf, runs, send, type View } from "./store";
@@ -71,41 +72,46 @@ function whyLine(run: ConfigRun): string {
 /** How many lines of values a room shows before they are folded away. */
 const SHOWN = 4;
 
-/** values are what a room's run sets, each setting once. */
-function values(r: Room): Change[] {
-  const all = new Map(r.devices.flatMap((d) => d.changes.map((c) => [JSON.stringify([c.field, c.new]), { field: c.field, new: c.new }] as const)));
-  return [...all.values()];
-}
-
-/** Values are what a Retry would send to a room, a long list folded away. */
-function Values({ room }: { room: Room }) {
+/** Values are what a Retry's plan would send, under the devices where they differ, a long list folded away. */
+function Values({ serial, plan }: { serial: string; plan: ConfigPlan }) {
   const [open, setOpen] = useState(false);
-  const list = values(room);
-  if (!list.length) return null;
-  if (lines(list).length <= SHOWN) return <ChangeList changes={list} />;
   return (
-    <Foldable cls="house-values" open={open} onToggle={setOpen} summary={t("house.values", { n: list.length })}>
-      <ChangeList changes={list} />
-    </Foldable>
+    <>
+      {plan.rooms.map((r) => {
+        const devices = r.devices.map((d) => ({ rf_address: d.rf_address, changes: d.changes.map((c) => ({ field: c.field, new: c.new })) }));
+        const all = [...new Map(devices.flatMap((d) => d.changes.map((c) => [JSON.stringify(c), c] as const))).values()];
+        const own = roomOfCube(serial, r.room_id)?.devices || [];
+        const list = (
+          <Changes devices={devices} one={own.filter(isThermostat).length < 2} deviceName={(rf) => {
+            const d = own.find((x) => x.rf_address === rf);
+            return d ? deviceName(d) : rf;
+          }} />
+        );
+        return lines(all).length <= SHOWN ? <div key={r.room_id}>{list}</div> : (
+          <Foldable key={r.room_id} cls="house-values" open={open} onToggle={setOpen} summary={t("house.values", { n: all.length })}>
+            {list}
+          </Foldable>
+        );
+      })}
+    </>
   );
 }
-
-/** The states of a room of which nothing can have reached a device. */
-const NOTHING_SENT = new Set<RunState>(["waiting", "unsent", "skipped"]);
 
 /**
  * Again is a Retry or an Undo of the run that is over: a button with its
  * cost, which the plan says, none where the plan has nothing to send. A
  * plan that cannot be made says why and offers to ask again; one changed
- * meanwhile is made again and said. sent is told once it is started.
+ * meanwhile is made again and said. over is drawn above the button, of the
+ * plan; sent is told once it is started.
  */
-function Again({ serial, request, stamp, cls, label, name, sent }: {
+function Again({ serial, request, stamp, cls, label, name, over, sent }: {
   serial: string;
   request: Extract<RunRequest, { of: string }>;
   stamp: string;
   cls: string;
   label: (cost: number) => string;
   name?: (cost: number) => string;
+  over?: (plan: ConfigPlan) => ComponentChildren;
   sent: () => void;
 }) {
   const [turn, setTurn] = useState(0);
@@ -133,6 +139,7 @@ function Again({ serial, request, stamp, cls, label, name, sent }: {
   const used = usedPct(serial);
   return (
     <div class="house-again">
+      {over?.(plan)}
       <button ref={button} type="button" {...busyProps(cls, busy.busy)} aria-label={name?.(plan.cost_pct)} onClick={() => busy.run(async () => {
         setError("");
         try {
@@ -199,7 +206,6 @@ function CubePart({ serial }: { serial: string }) {
   // the plans of Retry and Undo are of the rooms as they are: asked again where one's state changes
   const stamp = [run.id, run.state, ...rooms.map((r) => r.state)].join();
   const headFocus = () => head.current?.focus();
-  const undoable = rooms.some((r) => !NOTHING_SENT.has(r.state));
   return (
     <section class="house-cube" aria-label={name}>
       <h4>{name}</h4>
@@ -219,11 +225,9 @@ function CubePart({ serial }: { serial: string }) {
               {!live && manage && run.id && RETRY.has(r.state) && (changedSince(serial, r)
                 ? <span class="muted small house-changed">{t("house.changedSince")}</span>
                 : (
-                  <>
-                    <Values room={r} />
-                    <Again serial={serial} stamp={stamp} cls="house-retry" request={{ of: run.id, action: "retry", room_id: r.room_id }}
-                      label={(cost) => t("house.retry", { cost })} name={(cost) => t("house.retryRoom", { room, cost })} sent={headFocus} />
-                  </>
+                  <Again serial={serial} stamp={stamp} cls="house-retry" request={{ of: run.id, action: "retry", room_id: r.room_id }}
+                    label={(cost) => t("house.retry", { cost })} name={(cost) => t("house.retryRoom", { room, cost })} sent={headFocus}
+                    over={(plan) => <Values serial={serial} plan={plan} />} />
                 ))}
             </li>
           );
@@ -240,7 +244,8 @@ function CubePart({ serial }: { serial: string }) {
           }} />
         </div>
       )}
-      {!live && manage && run.id && run.kind === "send" && undoable && (
+      {/* a room unsent or left out may have arrived all the same (an aborted Retry): the server knows, and plans nothing where nothing did */}
+      {!live && manage && run.id && run.kind === "send" && (
         <Again serial={serial} stamp={stamp} cls="house-undo" request={{ of: run.id, action: "undo" }} label={(cost) => t("house.undo", { cost })} sent={headFocus} />
       )}
     </section>
