@@ -375,7 +375,7 @@ that the web page registers (`helpHost` of `shared/help.tsx`, called by
 `index.ts` with `helpOpen` of `app.js`);
 the connect page registers none.
 **A server's pages in the row's ⋯** (AP AppPages v1.4, Block 20, F7, D32-A):
-the six pages of the server's ☰, their addresses, their entries' ids, icons
+the pages of the server's ☰, their addresses, their entries' ids, icons
 and name keys and who may open them, are ONE list, `MENU_ENTRIES` of
 `ui/src/shared/menupages.ts`, which the server's ☰ (`chrome/pages.ts`:
 `MENU_PAGES`, `PAGE_VIEWS`) and the app's ⋯ (`serverhead.tsx`, through
@@ -709,7 +709,15 @@ In a narrow window the strip keeps at its top only the Cubes with a run
 or a choice.
 
 The first of those pages is **Week programmes** (`Programmes.tsx`,
-`#programmes`, `?cube=`; no entry in ☰ yet).
+`#programmes`, `?cube=`).
+Both pages are entries of ☰ (`MENU_ENTRIES` of `shared/menupages.ts`)
+and of a Cube card's ⋯ (`rooms/Card.tsx`), which sets the address with `?cube=`:
+the page reads it as it does at a reload or at back and forward,
+so that the card calls nothing of `house/` and chooses no Cube itself.
+Arriving at an address that names a Cube, a page not shown before
+turns **Only differences** off (and Settings its value filters),
+so that the Cube's rooms show;
+a Cube nobody has is dropped once the Cubes are listed.
 `overview.ts` reads `GET /api/v1/cubes/{serial}/config` for the Cubes shown,
 when the page is opened, and again after the Cube's values change,
 after its run and at a resync, one read at a time, nothing while not shown.
@@ -723,8 +731,7 @@ choosing into the selection, `sheets.tsx` Copy to… and Set for all,
 `grid.ts` the one stop of Tab and the arrow keys,
 and `view.ts` what the user chose to see, forgotten at a sign-out.
 
-The second is **Settings** (`Settings.tsx`, `#roomsettings`, `?cube=`;
-no entry in ☰ yet).
+The second is **Settings** (`Settings.tsx`, `#roomsettings`, `?cube=`).
 It reads through `overview.ts` as Week programmes does,
 and shares its selection, head, strip and foot.
 `values.ts` says what each setting is, what a thermostat has and will have,

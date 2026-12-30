@@ -691,6 +691,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
 - **⌂** shows the home page, **Cubes**, the header's one page button.
 - **☰** holds every other page, at every width,
   each for the roles that may open it and with the icon of its page: **Log**;
+  [**Week programmes**](web-programmes.md) and [**Settings**](web-roomsettings.md),
+  every Cube's rooms side by side, for a role with `configure`; after a rule,
   **Cube settings**, the chosen Cube's, for a role with `cubes` or with `pair`,
   **System settings**, for a role with one of its capabilities, **Maintenance**,
   for those and a role with `backup`, `settings`, `update`,
