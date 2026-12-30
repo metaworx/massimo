@@ -2956,6 +2956,7 @@
   "mail.invalidated.intro": "All sign-ins on the Massimo server were ended, for all users. Sign in again as before.",
   "mail.invalidated_passwords.intro": "All passwords on the Massimo server were removed and all sign-ins ended, for all users. To get back in, ask a manager or an owner of the server for a one-time code, or sign in with a linked account at a sign-in provider.",
   "mail.invalidated_keys.intro": "All passwords and API keys on the Massimo server were removed and all sign-ins ended, for all users. To get back in, ask a manager or an owner of the server for a one-time code, or sign in with a linked account at a sign-in provider. Apps and integrations need a new key.",
+  "mail.invalidated.self": "If you did this yourself, you need do nothing more.",
   "mail.notice_restored.subject": "The users of your Massimo server were restored from a backup",
   "mail.notice_restored.intro": "The server's users were restored from a backup. Passwords, second factors, API keys and e-mail addresses are those of that time. An address that a sign-in provider confirmed no longer counts as your account's where that account or provider did not come back with it. If you did not expect this, tell an administrator of the server.",
   "mail.notice_restored.wait": "A restore on the box with the server stopped, or onto a new server, starts no wait. After a restore through a running server already in use, an owner whose password or role it changed can switch mail on again only 24 hours later. “massimo mail off” on the box works at once: it keeps mail off.",

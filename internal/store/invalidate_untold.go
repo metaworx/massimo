@@ -27,9 +27,6 @@ const InvalidationUntoldKey = "auth.invalidation_untold"
 type UntoldInvalidation struct {
 	Step string    `json:"step"`
 	At   time.Time `json:"at"`
-	// By is the user who ran it from the page, 0 for the command line. That
-	// user is not told (the server's tellInvalidated).
-	By int64 `json:"by,omitempty"`
 }
 
 // stepRank orders the steps, each with the one before; 0 for none.
@@ -37,11 +34,9 @@ func stepRank(step string) int {
 	return slices.Index([]string{StepSessions, StepPasswords, StepKeys}, step) + 1
 }
 
-// putUntold records in tx that step, run by the user by, is to be told. A
-// larger step that waits stays, with its time: it says all that this one
-// ended. By is that of the step that stands: where a larger one stays, its
-// runner is left out and this one's is told; else this one's.
-func (s *Store) putUntold(ctx context.Context, tx *sql.Tx, step string, by int64) error {
+// putUntold records in tx that step is to be told. A larger step that waits
+// stays, with its time: it says all that this one ended.
+func (s *Store) putUntold(ctx context.Context, tx *sql.Tx, step string) error {
 	var raw string
 	err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ? AND deleted_at IS NULL`, InvalidationUntoldKey).Scan(&raw)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -52,7 +47,7 @@ func (s *Store) putUntold(ctx context.Context, tx *sql.Tx, step string, by int64
 	if err == nil && json.Unmarshal([]byte(raw), &held) == nil && stepRank(held.Step) > stepRank(step) {
 		return nil
 	}
-	return s.putSetting(ctx, tx, InvalidationUntoldKey, UntoldInvalidation{Step: step, At: s.now().UTC().Truncate(time.Second), By: by})
+	return s.putSetting(ctx, tx, InvalidationUntoldKey, UntoldInvalidation{Step: step, At: s.now().UTC().Truncate(time.Second)})
 }
 
 // InvalidationUntold is the step that is to be told, with the setting's

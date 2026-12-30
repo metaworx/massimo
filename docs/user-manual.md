@@ -701,8 +701,8 @@ the other owners' codes are lost with it:
 give them new ones under **System settings** → **Users**.
 Neither can be taken back.
 API keys stay.
-Where the server sends mail, everybody else with a confirmed address
-then gets one mail that says what was ended and when,
+Where the server sends mail, everybody with a confirmed address,
+you too, then gets one mail that says what was ended and when,
 and how to get back in.
 
 ## When all passwords were removed

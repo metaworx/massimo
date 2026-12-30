@@ -67,7 +67,7 @@ func invalidated(t *testing.T, got []noticed, step string, secrets []string, to 
 			continue
 		}
 		have = append(have, m.to)
-		for _, want := range []string{en[intro], "The account's login name: ", "When: 2026-"} {
+		for _, want := range []string{en[intro], "The account's login name: ", "When: 2026-", en["mail.invalidated.self"]} {
 			if !strings.Contains(m.body, want) {
 				t.Errorf("no %q in %q", want, m.body)
 			}
@@ -208,8 +208,7 @@ func TestMailInvalidatedStartAndTick(t *testing.T) {
 	}
 }
 
-// A button's step is told at once, to everyone but whoever pressed; a
-// command's to everyone.
+// A button's step is told at once, to whoever pressed too.
 func TestMailInvalidatedButton(t *testing.T) {
 	t.Parallel()
 	n := startUntold(t)
@@ -217,21 +216,49 @@ func TestMailInvalidatedButton(t *testing.T) {
 	got := n.told(t, func() {
 		n.ok(t, 200, "POST", endSessionsPath, n.olgaSession, `{}`, n.olgaProof(t))
 	})
-	invalidated(t, got, store.StepSessions, nil, "ann@example.org")
+	invalidated(t, got, store.StepSessions, nil, "ann@example.org", "olga@example.org")
 
 	got = n.told(t, func() {
 		n.ok(t, 200, "POST", removePasswordsPath, n.olgaSession, `{"password":"placeholder-pass-2"}`, n.olgaProof(t))
 	})
-	invalidated(t, got, store.StepPasswords, []string{"placeholder-pass-2"}, "ann@example.org")
+	invalidated(t, got, store.StepPasswords, []string{"placeholder-pass-2"}, "ann@example.org", "olga@example.org")
 	if n.waiting(t) {
 		t.Error("the step still waits")
 	}
+}
 
-	got = n.told(t, func() {
-		n.stepped(t, store.StepSessions)
+// A queueing that fails keeps the step, is logged once and is not tried again
+// within invalidatedRetry.
+func TestMailInvalidatedRetry(t *testing.T) {
+	t.Parallel()
+	n := startUntold(t)
+	db := n.db(t)
+	if _, err := db.ExecContext(t.Context(), `CREATE TRIGGER no_mail BEFORE INSERT ON mail_outbox BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+		t.Fatal(err)
+	}
+	mark := n.log.Mark()
+	n.stepped(t, store.StepSessions)
+	n.s.tellInvalidated(t.Context())
+	n.clock.Add(invalidatedRetry)
+	n.s.tellInvalidated(t.Context())
+	failed := n.log.Since(mark, func(r testkit.Record) bool { return strings.Contains(r.Line, "notices of an invalidation not queued") })
+	if len(failed) != 1 || !n.waiting(t) {
+		t.Fatalf("waiting %v, lines %v", n.waiting(t), failed)
+	}
+	if _, err := db.ExecContext(t.Context(), `DROP TRIGGER no_mail`); err != nil {
+		t.Fatal(err)
+	}
+	// the attempt just failed: the next waits
+	n.clock.Add(invalidatedRetry - time.Second)
+	n.s.tellInvalidated(t.Context())
+	if !n.waiting(t) {
+		t.Fatal("tried again before its time")
+	}
+	got := n.told(t, func() {
+		n.clock.Add(time.Second)
 		n.s.tellInvalidated(t.Context())
 	})
-	invalidated(t, got, store.StepSessions, nil, "ann@example.org", "olga@example.org")
+	invalidated(t, got, store.StepSessions, nil, "ann@example.org")
 }
 
 // A record that does not read is cleared and warned of once, without its

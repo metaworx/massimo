@@ -3744,9 +3744,8 @@ which no API takes and no restore brings or removes.
 Each is later than the one before, by a second at least,
 also with a clock that went backwards.
 A step also writes in its transaction `auth.invalidation_untold`,
-`{"step": …, "at": …, "by": …}`, the user's id in `by`,
-left out for the command line, who is not mailed (AP IncidentTools v1.3,
-Block 8; `internal/store/invalidate_untold.go`):
+`{"step": …, "at": …}` (AP IncidentTools v1.3, Block 8;
+`internal/store/invalidate_untold.go`):
 the step whose notices by mail are not queued yet.
 A larger step that waits there stays, with its time;
 any other is replaced.

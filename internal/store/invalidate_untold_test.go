@@ -36,17 +36,14 @@ func TestInvalidationUntoldSteps(t *testing.T) {
 	if _, err := b.s.EndAllSessions(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if u, _ := untold(t, b.s); u.Step != StepSessions || u.At.IsZero() || u.By != 0 {
+	if u, _ := untold(t, b.s); u.Step != StepSessions || u.At.IsZero() {
 		t.Errorf("sessions: %+v", u)
 	}
-	by := b.users["anna"].ID
-	if _, err := b.s.RemoveAllPasswords(ctx, func(Invalidation) (AuditEntry, []Event) {
-		return AuditEntry{Action: "auth.remove_passwords", EffectiveUserID: by}, nil
-	}); err != nil {
+	if _, err := b.s.RemoveAllPasswords(ctx); err != nil {
 		t.Fatal(err)
 	}
 	u, held := untold(t, b.s)
-	if u.Step != StepPasswords || u.By != by {
+	if u.Step != StepPasswords {
 		t.Errorf("passwords: %+v", u)
 	}
 	if _, err := b.s.EndAllSessions(ctx); err != nil {

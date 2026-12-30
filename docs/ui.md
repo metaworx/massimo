@@ -5059,8 +5059,7 @@ the second factor after a provider sign-in switched, a key widened,
 a provider's issuer or client changed, sessions ended by another or all by the user,
 the users restored from a backup,
 or a reset of the second factor asked for at the sign-in (Block 8).
-It also mails every enabled user, but whoever ran it on the page,
-one notice of an invalidation for all,
+It also mails every enabled user one notice of an invalidation for all,
 a command's too (`invalidated`; AP IncidentTools v1.3, Block 8;
 docs/server.md, "Invalidating for all"),
 which goes with the switch off too,
