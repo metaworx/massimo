@@ -658,6 +658,11 @@ type Server struct {
 	// invalidateMu holds one of an owner's steps of the invalidation at a
 	// time, so that one entry of the password runs one (invalidate_api.go)
 	invalidateMu sync.Mutex
+	// untold holds one queueing of an invalidation's notices at a time, and
+	// untoldFailed, under it, says that the last one failed
+	// (tellInvalidated).
+	untold       sync.Mutex
+	untoldFailed bool
 	// enrolments are the new secrets waiting for their first code, by
 	// user; under factorMu.
 	enrolments map[int64]pendingEnrolment

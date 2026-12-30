@@ -307,8 +307,10 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, sp S
 	if plan {
 		return r, nil
 	}
+	var by int64 // who ran it: the command line's rows name no user
 	for _, rec := range record {
 		row, events := rec(r)
+		by = row.EffectiveUserID
 		if _, err := s.writeAudit(ctx, tx, row); err != nil {
 			return failed(err)
 		}
@@ -317,6 +319,9 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, sp S
 				return failed(err)
 			}
 		}
+	}
+	if err := s.putUntold(ctx, tx, step, by); err != nil {
+		return failed(err)
 	}
 	if err := tx.Commit(); err != nil {
 		return failed(err)

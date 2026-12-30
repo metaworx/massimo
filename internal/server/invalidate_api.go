@@ -241,8 +241,10 @@ func (s *Server) invalidateStep(w http.ResponseWriter, r *http.Request, step str
 	for _, ev := range lines {
 		s.publishServer(ev)
 	}
-	// one's own new password is told as any change of it; the step tells
-	// nobody else anything
+	// every user is told of the step by mail, as after a command's, without
+	// waiting for the tick
+	s.background(noticeInvalidated, 0, s.tellInvalidated)
+	// one's own new password is told as any change of it beside that
 	if step == store.StepPasswords {
 		s.tellPassword(p.user.ID, p.user.HasPassword, true, toldBy{cause: causeSession, from: remote, actor: actorName(p)})
 	}

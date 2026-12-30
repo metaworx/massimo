@@ -3743,6 +3743,16 @@ They write the times `auth.invalidated_at` and `auth.keys_invalidated_at`,
 which no API takes and no restore brings or removes.
 Each is later than the one before, by a second at least,
 also with a clock that went backwards.
+A step also writes in its transaction `auth.invalidation_untold`,
+`{"step": …, "at": …, "by": …}`, the user's id in `by`,
+left out for the command line (AP IncidentTools v1.3,
+Block 8; `internal/store/invalidate_untold.go`):
+the step whose notices by mail are not queued yet.
+A larger step that waits there stays, with its time;
+any other is replaced.
+The running server queues the notices and clears it in one transaction,
+so that a server that ends in between queues them at its next start.
+No API takes it and no restore brings or removes it.
 A step writes its audit row and log lines in its own transaction,
 and leaves every user's `updated_at` and `updated_by` as they are,
 so that `massimo user added` lists only the users somebody changed

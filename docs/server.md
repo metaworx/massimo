@@ -322,6 +322,17 @@ An invitation's code is such a one-time code and ends with them,
 also where the guest is signing in with it;
 the stays made with it remain, and let nobody in without a new code.
 For 14 days the sign-in card says when the passwords were removed.
+With mail set up, the running server also mails every enabled user
+with a confirmed address one notice of the step, a command's too
+(AP IncidentTools v1.3, D15-A):
+what was ended for all users, when, and how to get back in.
+It holds no link, no code and no name of who ran the step.
+It goes with the security notices switched off too,
+waits while mail is off,
+and several steps run before it is queued are told once, as the largest.
+The command queues nothing itself:
+a server that was stopped sends it at its next start.
+A mail that cannot go delays or fails no step.
 A running server refuses the ended sessions and keys at once
 and ends their event streams within 30 seconds.
 
@@ -462,6 +473,9 @@ After the steps that remove passwords,
 the server backups' card on the **Maintenance** page warns, for `audit`,
 that a backup made before restores no password,
 until the step's alert is settled in the log.
+
+With mail set up, the running server tells each user with a confirmed address
+of the step by mail ("Invalidating for all").
 
 ### 4. Change the settings file's key
 

@@ -33,9 +33,9 @@ type noticeRig struct {
 	sec secondRig
 }
 
-func startNotices(t *testing.T) *noticeRig {
+func startNotices(t *testing.T, change ...func(*Options)) *noticeRig {
 	t.Helper()
-	a := startAddress(t)
+	a := startAddress(t, change...)
 	n := &noticeRig{addressRig: a, sec: secondRig{rig: a.rig, st: a.st, opts: a.o, clock: &askClock{at: a.askAt}}}
 	n.confirmed(t, a.ann, "ann@example.org")
 	return n
