@@ -12,7 +12,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, forget_rules, operator_key, server_holds_settings, wait_server
 from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
-                     Refusal, released, safe_route, sent_requests, settled, show_view, sign_out, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page, fresh)
+                     Refusal, released, safe_route, sent_requests, settled, show_view, sign_out, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page, fresh, unhold)
 
 
 
@@ -832,6 +832,107 @@ def test_the_same_users_changes_are_saved_once_read_after_the_card_closed(new_co
         if token:
             for key in ("ui", "schemes", "notify"):
                 api_call("DELETE", "api/v1/me/preferences/" + key, token=token)
+
+
+RULES_PREF = "**/api/v1/me/preferences/notify"
+
+
+def late_answer(page, route, held, **answer):
+    """The held write released, or fulfilled with answer, and what the page does with its answer done."""
+    with page.expect_event("requestfinished", lambda request: request == route.request):
+        released(page, route, **answer)
+    page.clock.run_for(2000)
+    answered(page, held=held)
+
+
+def next_user_in(page, watch):
+    """A read of who is in fails, the session then ends and the operator
+    signs in on the card, all without a new session of the page; the
+    operator's token, its poll and rules as it stored them taken."""
+    watch.expected.append(("/api/v1/me", 401))
+    page.evaluate("() => { takeMe(null); }")
+    expire(page)
+    reads = who_is_held(page, "operator", OPERATOR_PASSWORD)
+    token = page.evaluate("state.token")
+    api_call("PATCH", "api/v1/me/preferences/notify", THEIR_RULES, token=token)
+    api_call("PATCH", "api/v1/me/preferences/ui", {"poll": 15}, token=token)
+    # a list of their own, empty: the browser's schemes are not handed over to them
+    api_call("PUT", "api/v1/me/preferences/schemes", {"format": "massimo-schemes/1", "schemes": []}, token=token)
+    released(page, reads[0])
+    theirs = f"state.settings.poll === 15 && document.querySelector({FROST!r}).value === '3'"
+    assert wait_until(page, theirs, 10), "the operator's poll and rules"
+    return token
+
+
+@pytest.mark.parametrize("late", ["answered", "failed"])
+def test_a_rules_save_answered_after_another_user_is_in_is_not_taken(new_context, case, watch, guard, late):
+    """The first user's save of the rules is still out as another user is in
+    without a new session: its late answer is not shown to them, and its
+    late failure marks nothing for them to send."""
+    page = own_page(new_context, guard, watch, **AT_WORK)
+    theirs = None
+    try:
+        notify_shown(page)
+        saves = []
+        hold(page, RULES_PREF, "PATCH", saves, [])
+        flip_stale(page)
+        assert wait_held(page, saves), "the first user's save, still out"
+        theirs = next_user_in(page, watch)
+        if late == "failed":
+            watch.expected.append(("/api/v1/me/preferences/notify", 500))
+            late_answer(page, saves[0], saves, status=500, content_type="application/json", body='{"error": "disk full"}')
+        else:
+            late_answer(page, saves[0], saves)
+        assert page.locator(FROST).input_value() == "3", "the operator's rules stay shown"
+        assert not page.locator(STALE_ROW).is_checked(), "and no rule of the first user's"
+        unhold(page, RULES_PREF, saves)
+        sent = sent_requests(page, "PATCH", RULES_PREF)
+        page.locator(PAIRED).evaluate("(i) => i.click()")
+        assert wait_held(page, sent), "the operator's own change saved"
+        assert [list(p.post_data_json) for p in sent] == [["paired"]], f"alone: {[p.post_data_json for p in sent]}"
+        ok, rules = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=theirs)["notify"],
+                            lambda r: r.get("paired", {}).get("on") is True)
+        assert ok, f"the change saved: {rules}"
+        assert rules["frost"]["below_c"] == 3 and not rules.get("device_stale", {}).get("on"), f"over their own: {rules}"
+    finally:
+        page.context.close()
+        if theirs:
+            clear_operator(theirs)
+        forget_rules()
+        clear_preferences()
+
+
+@pytest.mark.parametrize("what", ["setting", "scheme"])
+def test_a_push_at_leaving_answered_after_another_user_is_in_is_not_taken(new_context, case, watch, guard, what):
+    """The first user's push at leaving is still out as another user is in
+    without a new session: its late answer is not taken into their page."""
+    page = own_page(new_context, guard, watch, **AT_WORK)
+    theirs = None
+    name = f"First {case.width}-{case.lang}"
+    try:
+        saves = []
+        pref = f"**/api/v1/me/preferences/{'ui' if what == 'setting' else 'schemes'}"
+        hold(page, pref, "PATCH", saves, [])
+        if what == "setting":
+            page.evaluate("setSetting('poll', 41)")
+        else:
+            page.evaluate("(n) => { const d = schemeById('massimo'); putCustomScheme(n, d.light, d.dark); }", name)
+        page.evaluate(HIDE_PAGE)
+        assert wait_held(page, saves), "the push at leaving, still out"
+        notify_shown(page)
+        theirs = next_user_in(page, watch)
+        held = "[state.settings.poll, themeState.custom.map((c) => c.name)]"
+        before = page.evaluate(held)
+        for save in list(saves):
+            late_answer(page, save, saves)
+        assert page.evaluate(held) == before and before[0] == 15 and name not in before[1], \
+            f"the operator's page stays: {before} then {page.evaluate(held)}"
+    finally:
+        page.context.close()
+        if theirs:
+            clear_operator(theirs)
+        forget_rules()
+        clear_preferences()
 
 
 @pytest.mark.parametrize("first,read", [("rule-waits", "answered"), ("none-waits", "answered"), ("rule-waits", "failed"), ("none-waits", "late")])

@@ -11,7 +11,7 @@ import json
 
 import pytest
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, operator_key, server_pref, forget_rules
-from helpers import (OPERATOR_PASSWORD, frames, fresh, held_timers, hold, own_page, released, rule_row, safe_route, scaled_ms,
+from helpers import (HIDE_PAGE, OPERATOR_PASSWORD, frames, fresh, held_timers, hold, own_page, released, rule_row, safe_route, scaled_ms,
                      sent_requests, settled, show_view, sign_in, sign_out, unhold, wait_held, wait_rooms, wait_until)
 
 UI = "**/api/v1/me/preferences/ui"
@@ -367,8 +367,9 @@ def test_a_read_during_a_push(page, new_context, case):
     page.evaluate("() => { window.__read = loadPreferences(); }")
     assert wait_held(page, reads), "the read, answered by the server before the push"
     change_setting(page, "poll", 30)
+    page.evaluate(HIDE_PAGE)  # a push of its own would wait for the read
     wait_pref(page, "ui", lambda ui: ui.get("poll") == 30, "the poll pushed")
-    settle(page)
+    assert wait_until(page, "!prefsSync.changed.ui.size", 5), "its answer taken"
     answer_held(reads)
     page.evaluate("() => window.__read")
     holds(page, "after the overtaken read", poll=30)

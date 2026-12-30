@@ -86,7 +86,7 @@ async function send(request: typeof api): Promise<boolean> {
   const i = sending.indexOf(kinds); // gone where the user left meanwhile (dropSave)
   if (i >= 0) sending.splice(i, 1);
   answers++;
-  if (!stillSession(n)) return false;
+  if (!stillSession(n) || i < 0) return false; // i < 0: another user's page by now
   if (failed?.status === 401) {
     // said not sent: not sent later, nor the rule marked anew unchanged as the sign-in opens
     for (const kind of kinds) if (sameRule(notify.rules?.[kind], rules[kind])) changed.delete(kind);

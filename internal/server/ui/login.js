@@ -1464,7 +1464,8 @@ async function flushPreference(key) {
   } finally {
     leaving[key]--;
   }
-  if (!stored || !MassimoParts.stillSession(n)) return;
+  // forgetChanges replaced leaving: another user may be in without a new session, whose page this answer is not for
+  if (!stored || !MassimoParts.stillSession(n) || prefsSync.leaving !== leaving) return;
   for (const [name, value] of marks) if (prefsSync.changed[key].get(name) === value) prefsSync.changed[key].delete(name);
   await takeStored(key, stored);
 }
