@@ -16,7 +16,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Foldable } from "../shared/fold";
 import { useLook } from "../shared/look";
 import { page, setAddress } from "../shared/pages";
-import { oneCube } from "../shared/runs";
+import { useLock } from "../shared/runlock";
+import { lockOf, oneCube } from "../shared/runs";
 import type { Choice } from "../shared/runselection";
 import { Modal } from "../shared/dialog";
 import { BudgetStrip } from "./budget";
@@ -24,12 +25,11 @@ import { cubesShown, FilterBar } from "./filterbar";
 import { WeekEditor } from "./editor";
 import { refocus, useGrid } from "./grid";
 import { overviewOf, Reader, VIEW } from "./overview";
+import { CopyWeek, Days, SetAll } from "./sheets";
 import { Room, type Shared } from "./Room";
 import { Tray } from "./tray";
 import { addressOf, asked, filter, narrow, type Sheet, sheet, shownDay, whole } from "./view";
-import { DayBar, dayText } from "./weekbar";
 import { type DayKey, days, differing, keyOfWeek, lettersOf, type Row, rowsOf } from "./weeks";
-import { dayName, lines } from "./words";
 
 /** How many rooms with the same week are named before the rest is counted. */
 const NAMED = 3;
@@ -48,15 +48,7 @@ function Legend({ letters }: { letters: ReturnType<typeof lettersOf> }) {
           {[...letters.values()].map((l) => (
             <li key={l.letter} data-letter={l.letter}>
               <span class="week-letter">{l.letter}</span>
-              <ul>
-                {lines(days().map((d) => ({ field: "program." + d, new: l.week[d] }))).map((line) => (
-                  <li key={line.field}>
-                    <span class="week-legend-days">{(line.days || []).map(dayName).join(", ")}</span>
-                    <DayBar points={line.new as never} />
-                    <span class="small">{dayText(line.new as never)}</span>
-                  </li>
-                ))}
-              </ul>
+              <Days week={l.week} />
             </li>
           ))}
         </ul>
@@ -105,6 +97,22 @@ function titleOf(s: Sheet | null): string {
   return t(s.kind === "week" ? "programmes.editWeek" : s.kind === "copy" ? "programmes.copyTo" : "programmes.setAllTitle");
 }
 
+/** SetAllButton opens Set for all over the rows shown; with every one of their Cubes being sent to it says why not. */
+function SetAllButton({ rows }: { rows: Row[] }) {
+  const free = rows.filter((r) => !lockOf(r.serial));
+  const lock = useLock(free.length ? "" : rows[0]?.serial || "");
+  if (!rows.length) return null;
+  return (
+    <div class="week-all-rooms">
+      <button type="button" class="week-set-all-open" aria-disabled={lock.locked ? "true" : undefined} onClick={(ev) => {
+        if (lock.locked) return lock.press(ev.currentTarget);
+        sheet.value = { kind: "all" };
+      }}>{tn("programmes.setAll", free.length || rows.length)}</button>
+      {lock.hint}
+    </div>
+  );
+}
+
 /** Page is the page while it is shown. */
 function Page() {
   const f = filter.value;
@@ -145,6 +153,7 @@ function Page() {
   const hides = (c: Choice) => !shown.includes(c.serial) || (!!overviewOf(c.serial).data && !keys.has(c.serial + "-" + c.room));
   const open = sheet.value;
   const rowOf = (key: string) => all.find((r) => r.key === key);
+  const copied = open?.kind === "copy" ? rowOf(open.row) : undefined;
   const close = () => {
     const was = sheet.peek();
     sheet.value = null;
@@ -169,6 +178,7 @@ function Page() {
         filter.value = next;
       }} />
       <BudgetStrip shown={shown} narrow={narrow.value} />
+      <SetAllButton rows={visible} />
       {narrow.value && <DayChoice day={day} />}
       <Legend letters={letters} />
       <table ref={grid} class={one ? "week-grid one-day" : "week-grid"} role="grid" aria-label={t("programmes.gridLabel")}>
@@ -198,6 +208,8 @@ function Page() {
       <Tray hides={hides} back={() => (grid.current?.querySelector<HTMLElement>('[tabindex="0"]') || heading())?.focus()} />
       <Modal shown={!!open} title={titleOf(open)} cls="house-dialog week-dialog" onClose={close}>
         {open?.kind === "week" && <WeekEditor row={() => rowOf(open.row)} day={open.day} close={close} />}
+        {copied && <CopyWeek from={copied} rows={all} close={close} />}
+        {open?.kind === "all" && <SetAll rows={visible} all={all} close={close} />}
       </Modal>
     </>
   );

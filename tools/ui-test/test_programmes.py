@@ -521,3 +521,82 @@ def test_a_page_that_follows_one_cube_shows_the_headers(page, case, two_cubes):
     assert page.locator(f"{ROOMS}[data-cube='{SERIAL}']").count() == 0
     assert page.evaluate("location.hash") == "#programmes?cube=" + SECOND
     page.evaluate(f"selectCube('{SERIAL}')")
+
+
+def chosen(page):
+    """The changes the tab's selection holds, as (room, radio address, day)."""
+    kept = page.evaluate("JSON.parse(sessionStorage.getItem('massimo.house.selection') || '{}').choices || []")
+    return {(c["room"], c["rf"], c["field"].split(".")[1]) for c in kept}
+
+
+def test_copy_to_chooses_the_ticked_days_for_the_ticked_rooms(page, case):
+    """Copy to… from a room's menu puts its week, of the days ticked, into
+    the selection of the rooms ticked, sends nothing, and gives the focus
+    back to the room."""
+    one, two = shown_rooms()[:2]
+    opened(page)
+    room_at(page, one).locator("details.week-menu summary").click()
+    room_at(page, one).locator(".week-copy").click()
+    dialog = page.locator(DIALOG)
+    add = dialog.locator(".week-choose")
+    assert add.get_attribute("aria-disabled") == "true", "no room ticked"
+    assert one["name"] not in dialog.locator(".week-pick-rooms").inner_text(), "not onto itself"
+    dialog.locator(".week-days-none").click()
+    dialog.locator(f"input[name=room][value='{SERIAL}-{two['id']}']").check()
+    assert add.get_attribute("aria-disabled") == "true", "no day ticked"
+    dialog.locator("input[name=day][value=monday]").check()
+    add.click()
+    assert page.locator(DIALOG).count() == 0
+    assert chosen(page) == {(two["id"], two["devices"][0]["rf_address"], "monday")}
+    assert t(page, "programmes.notSent") in room_at(page, two).inner_text()
+    assert focus_awaited(page, f".week-room[data-room='{one['id']}'] *"), "back at the room"
+    assert api_call("GET", CUBE + "/config/run").get("state") not in ("running", "waiting"), "nothing sent"
+
+
+def test_set_for_all_takes_a_present_week_or_a_new_one(page, case):
+    """Set for all rooms shown: a present week for every other room, or a
+    new one, every day of it, for all."""
+    rooms = shown_rooms()
+    opened(page)
+    button = page.locator(PAGE + " .week-set-all-open")
+    assert button.inner_text() == page.evaluate("([n]) => tn('programmes.setAll', n)", [len(rooms)])
+    button.click()
+    dialog = page.locator(DIALOG)
+    assert dialog.locator(".week-count").inner_text() == page.evaluate("([n]) => tn('programmes.all.count', n)", [len(rooms)])
+    assert dialog.locator("select[name=week] option").first.inner_text().startswith("A"), "the weeks by their letters"
+    dialog.locator(".week-choose").click()
+    got = chosen(page)
+    assert {room for room, _, _ in got} == {r["id"] for r in rooms[1:]}, "all but the room that has it"
+    assert focus_awaited(page, ".week-set-all-open"), "back at the button"
+
+    page.locator(PAGE + " .house-reset").click()
+    button.click()
+    dialog.locator("select[name=week]").select_option("")
+    dialog.locator(".prog-point").first.wait_for()
+    dialog.locator(".week-choose").click()
+    assert {(r, day) for r, _, day in chosen(page)} >= {(r["id"], "sunday") for r in rooms}, chosen(page)
+
+
+def test_set_for_all_leaves_out_a_cube_being_sent_to(page, case, two_cubes):
+    """A Cube being sent to (its run stubbed) gets nothing from Set for all
+    and Copy to, which say so."""
+    run = {"id": "stubbed", "kind": "send", "state": "running", "ceiling_pct": 70, "rooms": []}
+    safe_route(page, f"**/api/v1/cubes/{SECOND}/config/run",
+               lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(run)))
+    stream_event(page, "config_run", {"cube_serial": SECOND})
+    rooms = shown_rooms()
+    opened(page)
+    held_name = page.locator(f"{ROOMS}[data-cube='{SECOND}'] .week-name").first
+    held_name.wait_for()
+    assert wait_until(page, f"document.querySelector(\"{ROOMS}[data-cube='{SECOND}'] .week-name\").getAttribute('aria-disabled') === 'true'", 20)
+    page.locator(PAGE + " .week-set-all-open").click()
+    dialog = page.locator(DIALOG)
+    assert "Second" in dialog.locator(".week-left-out").inner_text()
+    assert dialog.locator(".week-count").inner_text() == page.evaluate("([n]) => tn('programmes.all.count', n)", [len(rooms)])
+    dialog.locator(".week-cancel").click()
+    room_at(page, rooms[0]).locator("details.week-menu summary").click()
+    room_at(page, rooms[0]).locator(".week-copy").click()
+    assert dialog.locator(f".week-pick-cube[data-cube='{SECOND}'] input:not([disabled])").count() == 0
+    dialog.locator(".week-rooms-all").click()
+    dialog.locator(".week-choose").click()
+    assert page.locator(f"{ROOMS}[data-cube='{SECOND}'] .week-pending").count() == 0, "nothing chosen for it"
