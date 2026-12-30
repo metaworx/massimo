@@ -58,5 +58,8 @@ export const CARD_ADDRESSES: CardAddress[] = [
 /** The pages of ☰, in its order: the log, Week programmes, Settings, the settings pages, Personal settings (shared/menupages.ts, which the apps' ⋯ reads too). */
 export const MENU_PAGES: MenuPage[] = MENU_ENTRIES;
 
-/** The settings pages, in ☰'s order: Cube settings to System info, which each settings page's row lists. */
-export const SETTINGS_PAGES: MenuPage[] = MENU_PAGES.slice(3, 7);
+/** The pages of ☰ by group, in its order, a rule between the groups. */
+export const MENU_GROUPS: MenuPage[][] = [...new Set(MENU_PAGES.map((p) => p.group))].map((g) => MENU_PAGES.filter((p) => p.group === g));
+
+/** The settings pages, in ☰'s order, which each settings page's row lists. */
+export const SETTINGS_PAGES: MenuPage[] = MENU_PAGES.filter((p) => p.group === "settings");

@@ -756,7 +756,11 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   `#me` (Personal settings, or at a card `#profile`, `#prefs` and `#notify`;
   `#profile?key=<id>` marks a key, `#profile?password` opens Change password
   and `#profile?factor` sets a second factor up,
-  see [My profile](web-account.md#my-profile)), `#cube` (Cube settings),
+  see [My profile](web-account.md#my-profile)),
+  `#programmes` ([Week programmes](web-programmes.md))
+  and `#roomsettings` ([Settings](web-roomsettings.md)),
+  each with `?cube=<serial number>` where it shows one Cube,
+  `#cube` (Cube settings),
   `#system` (System settings),
   `#maintenance` (Maintenance) and `#info` (System info),
   so that a reload opens it again,

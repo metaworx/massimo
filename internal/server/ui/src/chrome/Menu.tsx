@@ -39,6 +39,7 @@
  * data.
  */
 
+import { Fragment } from "preact";
 import { toAppSettings, toServerSettings, toServers } from "../shared/app";
 import { hid } from "../shared/cls";
 import { unsavedTone } from "../shared/forms";
@@ -49,7 +50,7 @@ import { askOwner } from "../shared/owner";
 import { Dropdown, MENU_BUTTONS, MenuItem, mainMenuButton } from "../shared/menu";
 import { page, showView } from "../shared/pages";
 import { Question, useAsk } from "../shared/question";
-import { MENU_PAGES, SETTINGS_PAGES } from "./pages";
+import { MENU_GROUPS, MENU_PAGES } from "./pages";
 import { toTop } from "./scroll";
 import { VersionRow } from "../shared/server";
 import { logSign } from "./store";
@@ -148,11 +149,12 @@ function Menu({ view }: { view: string }) {
         }>
         <VersionRow id="version-short" />
         <hr class="menu-sep" />
-        {MENU_PAGES.slice(0, 3).map(entry)}
-        <hr class="menu-sep" />
-        {SETTINGS_PAGES.map(entry)}
-        <hr class="menu-sep" />
-        {entry(MENU_PAGES[7])}
+        {MENU_GROUPS.map((pages, i) => (
+          <Fragment key={pages[0]?.view}>
+            {i > 0 && <hr class="menu-sep" />}
+            {pages.map(entry)}
+          </Fragment>
+        ))}
         <hr id="menu-app-sep" class={"menu-sep" + hid(!inApp && !last)} />
         <MenuItem id="menu-app-settings" cls={appSettings ? undefined : "hidden"} icon={<Icon symbol="icon-sliders" cls="ni" />}
           label={t("app.appSettings")} onClick={toAppSettings} />

@@ -33,18 +33,20 @@ export interface MenuPage {
   forms: string[];
   /** Whether the answer of who is in may open it. */
   may: (m: Me | null) => boolean;
+  /** Which of ☰'s groups it stands in, a rule between them; a settings page is listed on each settings page's row too. */
+  group: "rooms" | "settings" | "own";
 }
 
 /** The pages of ☰, in its order: the log with Week programmes and Settings (the rooms of every Cube), the settings pages, Personal settings. */
 export const MENU_ENTRIES: MenuPage[] = [
-  { view: "log", hash: "#log", id: "menu-log", icon: "icon-log", key: "nav.logTitle", needs: "", forms: [], may: () => true },
-  { view: "programmes", hash: "#programmes", id: "menu-programmes", icon: "icon-week", key: "programmes.title", needs: "needs-configure", forms: [], may: (m) => can("configure", m) },
-  { view: "roomsettings", hash: "#roomsettings", id: "menu-roomsettings", icon: "icon-room", key: "roomsettings.title", needs: "needs-configure", forms: [], may: (m) => can("configure", m) },
-  { view: "cube", hash: "#cube", id: "menu-cube", icon: "icon-cube3d", key: "nav.cubeTitle", needs: "needs-cubes-or-pair", forms: ["cube"], may: (m) => can("cubes", m) || can("pair", m) },
-  { view: "system", hash: "#system", id: "menu-system", icon: "icon-cog", key: "nav.settingsTitle", needs: "needs-system", forms: ["users", "roles", "providers", "integrations"], may: (m) => settingsPageOf(m) },
-  { view: "maint", hash: "#maintenance", id: "menu-maint", icon: "icon-tool", key: "nav.maintTitle", needs: "needs-maint", forms: ["serverbackups"], may: (m) => systemOf(m) },
-  { view: "info", hash: "#info", id: "menu-info", icon: "icon-info", key: "nav.infoTitle", needs: "needs-read", forms: [], may: (m) => can("read", m) },
-  { view: "me", hash: "#me", id: "menu-me", icon: "icon-user", key: "nav.userTitle", needs: "", forms: ["profile", "scheme"], may: () => true },
+  { view: "log", hash: "#log", id: "menu-log", icon: "icon-log", key: "nav.logTitle", needs: "", forms: [], may: () => true, group: "rooms" },
+  { view: "programmes", hash: "#programmes", id: "menu-programmes", icon: "icon-week", key: "programmes.title", needs: "needs-configure", forms: [], may: (m) => can("configure", m), group: "rooms" },
+  { view: "roomsettings", hash: "#roomsettings", id: "menu-roomsettings", icon: "icon-room", key: "roomsettings.title", needs: "needs-configure", forms: [], may: (m) => can("configure", m), group: "rooms" },
+  { view: "cube", hash: "#cube", id: "menu-cube", icon: "icon-cube3d", key: "nav.cubeTitle", needs: "needs-cubes-or-pair", forms: ["cube"], may: (m) => can("cubes", m) || can("pair", m), group: "settings" },
+  { view: "system", hash: "#system", id: "menu-system", icon: "icon-cog", key: "nav.settingsTitle", needs: "needs-system", forms: ["users", "roles", "providers", "integrations"], may: (m) => settingsPageOf(m), group: "settings" },
+  { view: "maint", hash: "#maintenance", id: "menu-maint", icon: "icon-tool", key: "nav.maintTitle", needs: "needs-maint", forms: ["serverbackups"], may: (m) => systemOf(m), group: "settings" },
+  { view: "info", hash: "#info", id: "menu-info", icon: "icon-info", key: "nav.infoTitle", needs: "needs-read", forms: [], may: (m) => can("read", m), group: "settings" },
+  { view: "me", hash: "#me", id: "menu-me", icon: "icon-user", key: "nav.userTitle", needs: "", forms: ["profile", "scheme"], may: () => true, group: "own" },
 ];
 
 /**
