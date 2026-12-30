@@ -217,4 +217,33 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   since the list would no longer be a complete record for an administrator;
   C, the list left complete and the fact only documented,
   since an integration would still learn what was done to a unit it may not see.
-- The next free decision number is D39.
+- **D39-A (Block 5)**, taken by the owner on 2026-12-30.
+  Found, as D40 and D41 were,
+  by the Home Assistant side while it planned AP UnitExport.
+  Asked: how does a source take a value back?
+  Taken: a `null` for the field in the state patch removes the stored value;
+  a `null` for no field refuses the patch.
+  Rejected: B, leave it,
+  since the unit would go on showing the last value
+  after the source has none.
+- **D40-A (Block 5)**, taken by the owner on 2026-12-30.
+  Asked: how does a reader learn of a source that dies without saying so?
+  Taken: a unit reads as `connected` only while a units stream
+  of its source's own key is open, `available` staying the source's word,
+  and a command to a unit whose source is away beyond a grace is refused.
+  Rejected: B, the server sets `available` false after a time,
+  since the source would have to say true after each reconnect;
+  C, leave it,
+  since the unit would read as available and take commands that are lost.
+- **D41-A (Block 5)**, taken by the owner on 2026-12-30.
+  Asked: what does a source do that lost track of its units?
+  Taken: its own key lists the source keys of its units, and nothing more.
+  Rejected: B, a user who manages integrations may remove a unit,
+  since that needs a place in the UI;
+  C, both, which needs that place too;
+  D, leave it,
+  since a forgotten unit would count against the 32 for ever.
+- **Fixed by the build of D40-A, without a decision:**
+  the grace is 15 seconds,
+  counted from the end of the source's last stream or from the server's start.
+- The next free decision number is D42.
