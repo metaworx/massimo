@@ -2324,11 +2324,14 @@ function homeShown(left) {
 
 // --- events -----------------------------------------------------------
 
-// The kinds of event the server writes itself, which name no Cube.
+// The kinds of event the server writes itself, which name no Cube; a
+// heating unit's lines among them, a unit belonging to an integration.
 const SERVER_KINDS = new Set(["change", "cube_found", "cube_gone", "server_started", "server_stopping", "settings_read", "restart",
   "reboot", "reboot_cancelled", "update", "update_result", "update_postponed", "log_pruned", "log_rotated", "backups_pruned",
   "audit_pruned", "open_setup", "key_file", "key_file_ok", "server_backup", "settled", "maintenance", "login",
-  "login_pending", "login_failed", "second_factor_reset", "locked_out", "invalidated", "time_zone", "time_zone_ok", "proxy_apartments"]);
+  "login_pending", "login_failed", "second_factor_reset", "locked_out", "invalidated", "time_zone", "time_zone_ok", "proxy_apartments",
+  "unit_acknowledged", "unit_refused", "unit_unanswered", "unit_late", "unit_cancelled", "unit_mode", "unit_label", "unit_label_remove",
+  "unit_describe", "unit_delete", "unit_change", "unit_settled"]);
 
 // The page follows the server by two streams. The stream of all Cubes
 // (GET /api/v1/events) is open for whoever reads Cubes, in a Cube's view and in
