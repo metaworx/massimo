@@ -63,7 +63,8 @@ sudo systemctl start massimo
 ```
 
 or start it and create the owner in the web UI.
-With `-settings .env` it starts the service at once;
+With `-settings .env`, on a box without a settings file yet,
+it starts the service at once;
 a service that runs is restarted in any case.
 It listens on `:8099` on every interface.
 It warns when `MASSIMO_API_TOKEN` is missing,

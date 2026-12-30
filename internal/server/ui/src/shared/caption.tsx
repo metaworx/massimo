@@ -13,12 +13,18 @@
  * rem, weight 600, no line (style.css); its place is the context's. An h4,
  * and an h5 inside a group (the title of a GroupTitle above it, as a
  * repair's name is under the repair box's title), so that no level is
- * skipped. The plain scripts (week-program.js, src/connect/infosection.tsx) write the same
+ * skipped. In a box headed by an h4 itself, a room's tile under its Cube's
+ * card, both are one level lower (HeadingDepth), as is a group's title.
+ * The plain scripts (week-program.js, src/connect/infosection.tsx) write the same
  * element and class. It reads no global of the web page: the text is the
  * caller's.
  */
 
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, createContext } from "preact";
+import { useContext } from "preact/hooks";
+
+/** HeadingDepth is how many levels lower than under a card's title a group's title and a caption are: 1 in a room's tile. */
+export const HeadingDepth = createContext(0);
 
 /**
  * Caption is a caption of the text title. group makes it an h5, for one
@@ -28,6 +34,6 @@ import type { ComponentChildren } from "preact";
  * alone), id the heading's id.
  */
 export function Caption({ title, group, cls, id }: { title: ComponentChildren; group?: boolean; cls?: string; id?: string }) {
-  const Tag = group ? "h5" : "h4";
+  const Tag = `h${4 + useContext(HeadingDepth) + (group ? 1 : 0)}` as "h4" | "h5" | "h6";
   return <Tag id={id} class={cls ? "caption " + cls : "caption"}>{title}</Tag>;
 }

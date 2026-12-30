@@ -132,10 +132,10 @@ configuration, one of the two at a time,
 a click on the highlighted one closes it.
 The ⋯ menu holds Boost, lock and unlock of the room's thermostats,
 Wake up, Repair… and, for an empty room, deletion.
-A House tile sets every room to ECO or COMFORT (manual at the room's eco
+A Cube's panel sets the rooms chosen of that Cube to ECO or COMFORT (manual at the room's eco
 or comfort temperature from its thermostat's configuration), AUTO, MANU
 or HOLIDAY;
-each of its buttons opens an inline panel with everything on one screen,
+the mode in the Cube's card head opens it, with everything on one screen,
 no wizard: the mode (ECO, AUTO, COMFORT, or MANU or HOLIDAY
 with a temperature),
 "Permanently" or "Until" a date and time (not for AUTO, and HOLIDAY has
@@ -190,7 +190,7 @@ the page icons a navigation with the current page marked,
 every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
 At its right end the header has the server's sign with every Cube's problems,
-the Cube choice, the Rooms button (a house) and ☰.
+the Cube choice, the home button (a house) and ☰.
 ☰ holds the pages the role may open: the log, Cube settings, System settings,
 Maintenance, System info and Personal settings;
 its first row is the server's version.
@@ -1755,6 +1755,10 @@ it stays the same across restarts and updates.
 `true` without a store: whether the web UI's password fields offer their eye;
 the page reads it here, before anyone signs in,
 so that the sign-in card shows the eye or not from its first drawing.
+`cubes_loaded` is the value in effect of the setting `page.cubes_loaded`
+(below), `all` or `one`, `auto` without a store or a choice resolved:
+the page reads it at its start and at each poll;
+where the field is missing, as on an older server, the page loads all.
 `common_passwords` is whether a new password that is one of the commonest
 is to be refused (see "Users"):
 `false` where `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
@@ -4938,8 +4942,13 @@ and `result` how it went: `ok` for a 2xx, `refused` for a `401`, `403` or `429`,
 `failed` otherwise.
 `detail` keeps the method, the path, the status, the milliseconds,
 the body's size and, when it is JSON of at most 4 KB, the body with `password`,
-`current_password`, `token`, `code` and `recovery` replaced by `…`
-(and the `pending` of the second step),
+`current_password`, `token`, `code`, `recovery` and every other field that
+holds a secret replaced by `…`, wherever it sits in the body
+(and on a route of their own the `pending` and `request` of the second step,
+the `key` of `maintenance/enter`,
+and a push subscription's `endpoint`, `auth` and `p256dh`);
+a name is matched in any letter case the server itself reads it in,
+`Password` as `password`,
 and the error of a failed answer.
 A request refused for a known user (a capability it lacks,
 a disabled user or role) is a row with who was refused, without its body.
@@ -5643,6 +5652,14 @@ the browser's own eye hidden either way;
 `GET /healthz` says it as `password_reveal`,
 since the sign-in reads it before anyone signs in,
 and System settings → Users has its switch (docs/use/web-settings.md).
+`page.cubes_loaded`, `auto` by default, says how many Cubes a page loads at once:
+`all`, every Cube served, or `one`, one card open at a time,
+whose rooms alone are read and followed (docs/use/web-rooms.md);
+`auto` is `one` on a box of one processor core and an ARM processor,
+a Raspberry Pi 1 or the first Pi Zero, else `all`.
+It applies at once, `in_effect` saying `all` or `one`,
+and `auto` saying what `auto` is on this server.
+The server reads every Cube whatever it says.
 `announce`, `auto` by default,
 says whether the server announces itself on the LAN by mDNS (docs/admin/server.md,
 "The announcement on the LAN"):
@@ -5669,7 +5686,8 @@ with `null` for the default and `"0"` to switch the refresh or the periodic disc
 A number setting takes a JSON number, or the number as a string,
 `auth.password_login`, `integrations.requests`, `auth.keep_open`,
 `auth.password_reveal` and `auth.reset_settle_by_other` `true` or `false`,
-`announce` `auto`, `on` or `off`, `update.channel` a name,
+`announce` `auto`, `on` or `off`, `page.cubes_loaded` `auto`, `all` or `one`,
+`update.channel` a name,
 `update.auto` `off` or `night`, `update.auto_window` a window as above,
 and `serverbackup.time` a time `HH:MM`.
 The ranges: `stale_after` and `stale_after_wall` 1h to 720h,
@@ -6580,7 +6598,7 @@ Body:
 | mode       | fields                                   | effect                                        |
 |------------|------------------------------------------|-----------------------------------------------|
 | `manual`   | `temp` (4.5 … 30.5, steps of 0.5)        | hold `temp`                                   |
-| `auto`     | optional `temp`                          | follow the week program (`temp` until the next switch point) |
+| `auto`     | optional `temp`                          | follow the week program (`temp` until the next switch point, at the latest midnight) |
 | `vacation` | `temp`, `until` (`"YYYY-MM-DD HH:MM"`, half hours) | hold `temp` until `until`, then auto |
 | `boost`    | none (`temp` is ignored by the devices)  | open the valves by the thermostats' boost settings (`boost_minutes`, `boost_valve_pct`) for their boost time, then back to the mode they had |
 
@@ -7315,7 +7333,10 @@ It waits while the Cube is not connected or does not answer
 (a command left unanswered pauses the run for a minute),
 while the next command would take the budget above 70 %
 or the free memory slots are too few
-(counting what it has sent itself since the Cube's last report),
+(counting, by the estimate, what it has sent itself since the Cube's last greeting:
+the replies to its sends can lag far behind the real duty cycle,
+so the run reconnects for a fresh figure two minutes after its last send,
+and then ever less often, at the latest every ten minutes),
 and, up to an hour, while a member of the room fell silent after the run began
 and the room would otherwise get a radiogram to all its members.
 A room goes in parts where the free memory slots, read once more,
@@ -7489,12 +7510,17 @@ It is taken from the Cube's greeting, which gives the time to the minute,
 so it runs up to a minute behind the Cube's own,
 and is omitted where the Cube's time is unknown.
 `next_switch` is
-when the room's temperature next changes, `"2026-12-24 17:00"`,
-looking a week ahead;
-a switch point between two equal temperatures is no change,
-and midnight is one where the next day starts at another temperature.
-It is omitted where the Cube's time is unknown
-or the programme never changes.
+the room's next switch point, `"2026-12-24 17:00"`:
+the next time the temperature changes that day,
+else the midnight that ends the day, `"2026-12-25 00:00"`.
+A switch point within a day between two equal temperatures is no change.
+Midnight always counts, whether the temperature changes there or not,
+since a temperature sent in `auto` ends there
+([cube-protocol.md](cube-protocol.md),
+"How devices report");
+a programme that holds one temperature all week therefore names the next midnight.
+It is omitted where the Cube's time,
+or the programme's temperature at that time, is unknown.
 Neither is part of the tag.
 
 **The programme's tag.**
@@ -8407,7 +8433,7 @@ The server takes the first that fits:
 | `unseen` | the first state after the server could not watch the device differs from the last one known: after its start, a disconnect, a restart of the Cube that a user asked for, a time without a state, or while the device was hidden | that it changed: sure; how and when: not known |
 | `end` | a boost or a holiday ran out; in auto, to the week programme's temperature now | good; a boost switched off early at the device without turning the wheel, back to the mode it began in, reads so too |
 | `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back from it, to the setpoint from before or, in auto, to the week programme's; the configuration and the Cube's room and device list name the same room for the RT or WT and for the contact | good with a contact; a turn up by hand from the window-open temperature just after a window closed looks the same |
-| `program` | in auto, or in a boost that began in auto, the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it; each switch point once | good; a turn at the device to that temperature at that time looks the same |
+| `program` | in auto, or in a boost that began in auto, the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it; in auto, midnight within those 5 minutes counts as such a switch to the temperature the programme holds there, whether it changes there or not, since a temporary temperature ends at it; each switch point once, a midnight once from midnight on, by the device's clock | good; a turn at the device to that temperature at that time looks the same |
 | `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches, both in auto; each one's configuration and the Cube's room and device list name the same room. Either that one came to it by its own week programme, or by following another's, whose switch is at most 5 minutes ago, and this one was not turned away since (it follows); or this device's own programme switched it away from that setpoint at most 5 minutes ago, and the other held it all the time, as its own programme says (it is set back) | good; a turn by hand to exactly the setpoint of a device with another programme within those 5 minutes looks the same |
 | `device` | none of the above, while the server watched | by elimination: the wheel or a button of this device or a linked one, or a cause the rules do not know |
 
@@ -8415,12 +8441,18 @@ A boost that began while a mode sent was not shown yet (`mode_before_boost`)
 began in that mode or in the one the device showed,
 since nothing tells whether it took the write:
 for `end`, `program` and `linked`, either of the two counts.
-Three window cases read `device`: an RT that finds an open window by itself,
+Three window cases read `device`
+where the week programme explains them no better:
+an RT that finds an open window by itself,
 without a contact, cannot be told;
 after a move of the RT, the WT or the contact to another room,
 the window's changes read so until the Cube's configuration names that room too;
 and where a device's lower setpoint arrives before its contact's report,
 the opening reads `device` and only the closing reads `window`.
+Within 5 minutes of a switch point, or in auto of midnight,
+`program` takes what goes to the temperature the programme holds there:
+the return of an RT from an open window it found by itself,
+and a hand's turn to that temperature while a contact is open.
 Where the devices of a room hold different week programmes,
 one takes the setpoint that another's switch point set, or is set back to it:
 that mostly reads `linked`, and `summary.partner` is the radio address of the
@@ -8430,6 +8462,10 @@ within 5 minutes after a start of the server,
 after a move to another room until the Cube's configuration names that room too,
 and where a device that only followed is set back,
 or is set back after a loss of the connection.
+Around midnight a change that would read `linked` or `device` here
+reads `program`, with no partner,
+where it goes to the temperature the device's own programme holds there,
+such as after another device's switch at 23:55 or at 00:00.
 A turn by hand shows at both devices, and each of their rows reads `device`,
 but for the turn that looks the same.
 The mode of a change can arrive after its setpoint:

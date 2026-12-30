@@ -9,7 +9,7 @@
  * UiParts, Block 15): the load counter of every tile, a counter per room,
  * which a state event of one of its devices raises; what
  * a tile keeps (roomUI) is live state, made here for rooms.js, and so is
- * what the House tile's panel keeps; the keys a room's forms are kept by
+ * what a card's panel keeps; the keys a room's forms are kept by
  * (shared/forms.ts), and the opening of a room's form asked for from
  * anywhere: a virtual thermostat's settings, a tab of its configuration.
  */
@@ -22,6 +22,7 @@ import { clockTick, windowNow } from "../shared/clock";
 import { live, liveMap } from "../shared/live";
 import { windowState } from "../model/device";
 import { isShown, showView } from "../shared/pages";
+import { setCardOpen } from "./cards";
 
 
 /** newUI is what a room's tile keeps, live (rooms.js roomUI). */
@@ -31,7 +32,7 @@ export function newUI(): RoomUI {
 }
 
 /**
- * What the House tile's panel keeps, across its close too: open, the mode
+ * What a card's panel for its whole Cube keeps while it is open: open, the mode
  * chosen, the duration (permanently, until a date, or until the next switch
  * point), the temperature and the end, whether the user changed either
  * (tempTyped since the panel opened, untilTyped while the end typed is
@@ -50,6 +51,7 @@ const newHouse = () => ({
   tempTyped: false,
   untilTyped: false,
   untilRefused: false,
+  changed: false, // something chosen in the panel since it opened, not sent yet: a click outside leaves it open
   ticks: {} as Record<string, boolean>,
   result: null as Outcome | null,
   sending: false, // a Send under way
@@ -87,20 +89,19 @@ export function cfgFormKey(serial: string, id: number, form?: string): string {
 
 /**
  * A room's form asked to be opened (openRoom), by its Cube and its room,
- * with what opens it, until that Cube's rooms have loaded: what is open
- * on the Cube's tiles is kept only once its rooms are drawn
- * (closeOtherTiles), so the request waits for the load (takeOpening).
+ * with what opens it, until that Cube's rooms have loaded (takeOpening).
  */
 let opening: { serial: string; id: number; then: (room: PageRoom) => void } | null = null;
 
 /**
  * openRoom shows a form of a room from any page: its Cube chosen where
- * another is, the rooms shown, then, once that Cube's rooms are there,
+ * another is, its card opened, Home shown, then, once that Cube's rooms are there,
  * then(room) opens it.
  */
 export function openRoom(serial: string, id: number, then: (room: PageRoom) => void): void {
   opening = { serial, id, then };
   if (state.serial !== serial) selectCube(serial);
+  setCardOpen(serial, true);
   if (!isShown("tiles")) showView("tiles");
   takeOpening();
 }
@@ -130,7 +131,7 @@ export function takeOpening(): void {
     opening = null;
     return;
   }
-  if (state.drawn !== o.serial) return; // its rooms not shown yet
+  if (!cubeLoaded(o.serial) || state.data[o.serial]?.old) return; // its rooms not read yet
   opening = null;
   const room = roomOfCube(o.serial, o.id);
   if (room) o.then(room);
@@ -150,7 +151,7 @@ function planWindows(): void {
   windowTimer = null;
   const now = Date.now();
   let next = Infinity;
-  for (const r of roomsOfCube(state.drawn)) {
+  for (const r of state.cubes.flatMap((c) => roomsOfCube(c.serial))) {
     for (const d of r.devices) {
       if (!d.window || windowState(d) === "") continue;
       for (const at of [Date.parse(d.window.warn_at), Date.parse(d.window.alert_at)]) {

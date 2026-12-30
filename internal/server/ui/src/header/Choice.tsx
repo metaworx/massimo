@@ -63,7 +63,10 @@ function pick(v: string): void {
   if (v === DISCOVER) discoverCubes();
   else if (v === SERVERS) connectOf()?.().catch(() => {});
   else if (v.startsWith("found:")) showFound();
-  else selectCube(v);
+  else {
+    selectCube(v);
+    window.MassimoParts.rooms.showCard(v); // the header's choice alone brings a card into view
+  }
 }
 
 /**

@@ -535,6 +535,9 @@ type Server struct {
 	// ring is the lock and the ids of the runtimes' rings, the log of a
 	// Cube without a row in the store (log.go).
 	ring logRing
+	// cubesLoadedUnread notes that page.cubes_loaded could not be read, so
+	// that the log says it once (cubesLoaded).
+	cubesLoadedUnread atomic.Bool
 	// notify runs the notification rules (push_api.go), nil without a
 	// store; vapidMu makes the VAPID key once; webPush delivers what the
 	// rules decide, and pushSlots bound the deliveries under way.
@@ -1891,6 +1894,8 @@ func (s *Server) routes() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		h := map[string]any{"ok": true, "version": s.opts.Version, "started_at": s.started, "features": s.featuresOf(), "password_reveal": true,
+			// how many Cubes a page loads at once, all or one (store.CubesLoadedKey)
+			"cubes_loaded": s.cubesLoaded(r.Context()),
 			// whether the list of common passwords is on, which the page's check follows
 			"common_passwords": password.CommonOn(),
 			// the lowest app contract version the page works with (appcontract.go); it only shows a message

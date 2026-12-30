@@ -2735,6 +2735,8 @@ export interface Setting {
   /** What this run uses; a serve flag wins for one run */
   in_effect?: string;
   applies?: "now" | "restart";
+  /** page.cubes_loaded alone: what auto is on this server */
+  auto?: "all" | "one";
   read_only?: boolean;
   /**
    * What decides this run's value instead of the setting: -announce,
@@ -3570,9 +3572,10 @@ export interface ProgramWithTag extends WeekProgram {
   program_consistent?: boolean;
   /**
    * Read-only. A room's programme alone, a virtual wall thermostat's among
-   * them: when its temperature next changes, a time of the Cube's clock,
-   * looking a week ahead. Omitted where the Cube's time is unknown or the
-   * programme never changes
+   * them: its next switch point, a time of the Cube's clock: the next time the
+   * temperature changes that day, else the midnight that ends the day, whether
+   * it changes there or not. Omitted where the Cube's time, or the programme's
+   * temperature at it, is unknown
    */
   next_switch?: string;
   /**

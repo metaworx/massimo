@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.130.0)
+# Massimo — CI Conventions (v1.130.1)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2521,7 +2521,7 @@ Known limits of the rolling repository, as built:
   and the next run's index holds both releases.
 - The numbered site stays byte for byte the numbered one in `/fdroid/`
   and in the repository's files.
-  The home page `index.html` carries one sentence about the rolling repository's certificate
+  The install overview's page carries one sentence about the rolling repository's certificate
   even where the site has no rolling repository.
 - Block 23's gaps are open still:
   the index's `minSdkVersion`, `maxSdkVersion`, permissions, `nativecode` and `added`

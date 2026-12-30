@@ -1,4 +1,4 @@
-# AP HouseSettings v1.19: Programmes and settings of all rooms
+# AP HouseSettings v1.20: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -17,7 +17,9 @@ and send what was chosen in one run on the server per Cube.
 Blocks 1 to 6 and 8 are in main, for 0.21: the server part, Copy
 and the page Week programmes (by its address until Block 9).
 Block 10 is for 0.22.
-Radio figures are estimates; nothing has been tried on a real device.
+Radio figures are estimates.
+On a real Cube only one run was tried, by the owner (2026-12-30):
+the weeks of six rooms, all confirmed.
 No decision is open; Blocks 7, 9 and 10 wait for the owner's go.
 
 ### Blocks
@@ -56,6 +58,7 @@ No decision is open; Blocks 7, 9 and 10 wait for the owner's go.
 | D15-A | Where the page loads one Cube at a time (AP HomePage's Block 6c), **Week programmes** and **Settings** show one Cube, chosen in the head; the selection is kept for every Cube, and Review sends to all of them. The other Cubes' runs are read by `GET` every 10 s, while one is going (taken 2026-12-28). |
 | D16-B | `massimo restore` is refused where no server of this computer runs; only `-direct` goes straight to the Cube. The same holds for a Cube the running server does not manage. `-dry-run` sends nothing and is allowed in both cases without `-direct` (taken 2026-12-28). |
 | D17-A | `massimo restore` shows the server `MASSIMO_API_TOKEN` of the settings file or the environment, as `massimo store restore` does; none on an open server. Without a key, or with one that may not `restore`, the command ends, says what is missing and names `-direct` (taken 2026-12-28). |
+| D18-A | Where the ceiling holds a run, the Cube's budget is read again 2 minutes after the last send, not 10, the wait doubling up to 10 minutes; the cost estimate stays until a second run can be compared (taken 2026-12-30). |
 
 Also taken: a run never takes its Cube above **70 %** of the hour's budget;
 each Cube's budget stays in view, its values in columns;
@@ -235,6 +238,12 @@ a lock against writes during a run, a stream of all Cubes
 - The run's budget figure is `max(reported duty, duty of the latest H line
   + estimated cost of what the run sent since it)`,
   since the reply to a send can report the duty before its air time.
+  On a real Cube (2026-12-30, five rooms' weeks sent) the replies said 28 %,
+  the next H line, 9 minutes later, 46 %;
+  the estimate had counted about 59 points where the H lines showed about 39.
+- Where the ceiling holds the run, a reconnect reads the H line
+  2 minutes after the last send, so that no send counts beside it (D18-A);
+  the wait doubles up to 10 minutes while the ceiling goes on holding.
 - A room is sent only where that figure + its cost ≤ 70.
   A room costing more than 70 is split into commands by device or day.
 - It is an estimate: others' setpoints and the Cube's retries can add to it,
@@ -242,7 +251,7 @@ a lock against writes during a run, a stream of all Cubes
 - Free slots must be at least the need + 5; a room-addressed radiogram counts
   one per member, as `repairPlan.Slots` does.
   Where the slots alone are in the way,
-  the budget is read again after 45 s, not 10 minutes,
+  the budget is read again after 45 s,
   the wait doubling up to 10 minutes while they stay too few.
   A need still above them after that read, or above the Cube's,
   splits the command, once every part fits them.
@@ -414,7 +423,8 @@ whatever the kind.
    - wait outside both locks while the Cube is gone, the queue is holding,
      or ceiling or slots do not allow: state `waiting`, `why` `cube`,
      `budget`, `queue`, `reading` or `silent`;
-     the budget is read by a `Reconnect` command at most every 10 minutes;
+     the budget is read by a `Reconnect` command
+     (when: "Cost, ceiling and slots");
    - a budget never reported (`UpdatedAt` zero) is `budget` too,
      with one `Reconnect` at once;
    - take `lockStructure`, `lockConfig`, only while the room is built and sent;
@@ -1055,3 +1065,5 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   the lock and the Copy tab, and the choices made while building it.
 - **v1.19** (2026-12-30): Block 6 as built: the page Week programmes,
   and the choices made while building it.
+- **v1.20** (2026-12-30): D18-A taken and built, after the first run
+  on a real Cube: the budget is read again after 2 minutes.

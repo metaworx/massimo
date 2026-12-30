@@ -38,7 +38,7 @@ Several Cubes are served.
 
 ## What it looks like
 
-![The Rooms page](screenshots/rooms-1100-light-en.png)
+![The home page, a card per Cube](screenshots/rooms-1100-light-en.png)
 
 ![A room's tile with its week programme](screenshots/config-week-1100-light-en.png)
 

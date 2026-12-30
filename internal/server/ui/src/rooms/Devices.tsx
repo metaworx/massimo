@@ -264,7 +264,7 @@ function VirtualSettings({ v, room, serial, detail, error, saved }: {
   const [result, setResult] = useState<Outcome | null>(null);
   const changed = method.changed || addr.changed;
   if (ready) form.track(changed, [method, addr]); // before, the form keeps what it said last
-  const id = (f: string) => "vwt-" + v.rf_address + "-" + f;
+  const id = (f: string) => "vwt-" + serial + "-" + v.rf_address + "-" + f;
   const runner = actionRunner({ set: setResult, bound: true }); // an answer after a sign-out says nothing
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -313,8 +313,10 @@ function roomNames(cube: string, id: number): string[] {
  * `#cube-choice` (ListRow's useHandover); a repairs box that closes with the focus
  * last in the row, its Close pressed, gives the focus to ⋯ (its useFocusReturn).
  */
-export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
+export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }: {
   d: Device;
+  /** The Cube of a row without a room (the devices without one). */
+  cube?: string;
   ui?: RoomUI;
   room?: PageRoom;
   items?: ComponentChildren;
@@ -323,7 +325,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   children?: ComponentChildren;
 }) {
   useLook();
-  const serial = room?.cubeSerial || state.drawn || ""; // the Cube the row is of, also while another one's load is on its way
+  const serial = room?.cubeSerial || cube || ""; // the Cube the row is of
   // New batteries' outcome, kept by the row while its item goes with the level
   const [battery, setBattery] = useState<Outcome | null>(null);
   const batteries = useNewBatteries(serial, d, setBattery);
@@ -365,7 +367,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
         <span class="device-badges head-end">
           <Problems entries={[deviceEntry(d, rowItems)]} label={problemsLabel(rowItems)} />
           {(d.mismatches || []).map((m, i) => (
-            <Badge key={"m" + i} kind="warn mismatch-badge" text={mismatchWords(m)} title={mismatchText(m)} />
+            <Badge key={"m" + i} kind="warn mismatch-badge" text={mismatchWords(m, serial)} title={mismatchText(m, serial)} />
           ))}
           {deviceBadges(d).map((b) => (
             <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.kind.includes("stale-badge") && seenLine ? seenLine : undefined}>

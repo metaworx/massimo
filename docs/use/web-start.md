@@ -21,14 +21,14 @@ and a gauge icon, up/down chevrons that send two seconds after the last click,
 AUTO,
 MANU and a MORE menu (Eco, Comfort, Holiday…)
 plus an info and a cog button for the device list and the configuration,
-a House tile whose ECO, AUTO,
-COMFORT, MANU and HOLIDAY open a one-screen panel
+a card per Cube with its rooms' tiles,
+whose ECO, AUTO, COMFORT, MANU and HOLIDAY open a one-screen panel
 with mode, duration and room selection,
 vacation per room inline, the device list with coloured mode badges,
 offsets and locks, live updates plus polling with **Refresh now**,
 the Cube clock in the browser's or the Cube's time zone,
 an Expert mode switch for the technical details in My settings,
-a Rooms button (a house) and ☰ at the right of the header,
+a home button (a house) and ☰ at the right of the header,
 ☰ holding the log, Cube settings, System settings, Maintenance,
 System info and Personal settings,
 a per-room configuration area (name, temperatures, boost and descaling,

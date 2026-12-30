@@ -33,7 +33,7 @@ export async function startedAt(): Promise<string> {
 export function serverBack(): void {
   checkVersion(); // header.js: the start in the settings, and a reload for a new version
   refresh().then((fresh) => {
-    if (fresh) connectEvents(); // false: answered after the session ended
+    if (fresh) followStream(); // false: answered after the session ended
   });
 }
 
