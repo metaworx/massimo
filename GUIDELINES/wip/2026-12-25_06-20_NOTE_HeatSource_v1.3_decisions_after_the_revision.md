@@ -205,7 +205,7 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
 - **D38-A (Block 5)**, taken by the owner on 2026-12-30.
   Asked: who sees a unit's rows of the audit?
   Taken: a caller through an integration only where it sees the unit,
-  so none of a unit that is deleted or unknown;
+  so none of a unit that is unknown, as a pruned one is;
   every other holder of `audit` sees every row.
   Rejected: B, the unit's rule for every reader of the audit,
   since the list would no longer be a complete record for an administrator;
