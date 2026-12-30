@@ -1569,7 +1569,7 @@ def test_a_cards_read_time_is_on_the_servers_clock(page):
         page.evaluate("loadCubes()")
         card(page, FIRST).locator(".card-dots > summary").click()
         said = card(page, FIRST).locator(".card-updated .age-text")
-        assert wait_until(page, "document.querySelector('.cube-card .card-updated .age-text').textContent.startsWith('1 min')", 5), said.inner_text()
+        assert wait_until(page, "document.querySelector('.cube-card .card-updated .age-text').textContent.toLowerCase().startsWith('1 min')", 5), said.inner_text()
         page.keyboard.press("Escape")
         page.unroute("**/api/v1/cubes", ahead)
     page.evaluate("poll(true)")  # the Cube's own time back
