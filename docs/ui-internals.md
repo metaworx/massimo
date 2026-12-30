@@ -602,7 +602,8 @@ a Cube chosen opens no other stream.
 Under `one` (`state.cubesLoaded`, above) it follows one Cube alone,
 `GET /api/v1/cubes/{sn}/events` with that route's ticket (`state.eventsCube`),
 opened anew where another Cube is chosen;
-`pageCubes` is then the open card's Cube (none with the card closed),
+`pageCubes` is then the chosen Cube while its card is open or the log,
+Cube settings or Week programmes is shown, else none,
 `cubeFresh` holds only for the Cube followed,
 and what was held of a Cube not followed is marked old (`state.data[sn].old`)
 and drawn by no card until read anew.

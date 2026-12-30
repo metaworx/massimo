@@ -133,7 +133,8 @@ loads as `all` without it, and moves over as it comes.
 Under `one` the page shows every card all the same, one open at a time:
 opening one closes the other,
 a single card starts open and stays so as a Cube is added,
-and only the open card's rooms are read and only its Cube is followed.
+and only the open card's rooms are read and only its Cube is followed;
+the log, Cube settings and Week programmes read the chosen Cube's rooms as well.
 A closed card shows the name, the signs, **⋯** and, for a Cube not connected,
 that it is and when it was last read, as `GET /api/v1/cubes` says, at each poll;
 no room lines, no flame and no mode.
