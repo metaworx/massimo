@@ -240,7 +240,7 @@ def test_a_switch_goes_back_where_the_push_is_refused_as_not_sent(page, watch):
     assert wait_server(page, lambda ui: ui.get("poll") == 10), "the first page hands its settings to the server"
     show_view(page, "prefs")
     speed = page.locator("#reading-speed-select")
-    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", watch=watch)
+    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", watch=watch)
     pause_clock(page)  # the push waits a second of the page's clock: what is chosen is read before it goes, however long the host takes
     assert slide_choice(speed, "slow") == "slow" and not refusal.sent
     page.clock.run_for(1100)
@@ -1145,7 +1145,7 @@ def test_a_refused_push_of_the_order_is_taken_back(page, watch, cubes):
     assert wait_until(page, "!document.body.classList.contains('no-sync')", 5)
     assert wait_server(page, lambda ui: ui.get("poll") == 10), "the first page hands its settings to the server"
     show_view(page, "prefs")
-    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", watch=watch)
+    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", watch=watch)
     pause_clock(page)
     page.locator(f".order-list li[data-cube='{TWO_SECOND}'] .order-up").click()
     page.clock.run_for(1100)
