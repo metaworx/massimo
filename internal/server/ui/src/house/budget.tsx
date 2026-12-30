@@ -42,8 +42,11 @@ function CubeLine({ serial }: { serial: string }) {
   const run = runOf(serial);
   const { plan } = useSharedPlan(serial, requestOf(serial));
   const waits = isLive(run) && run?.state === "waiting" && run.why === "budget";
+  // As the review does: the server's estimate is newer than the Cube's last report, except while a run goes on.
+  const reported = usedPct(serial);
+  const used = reported === undefined || isLive(run) ? reported : plan?.duty_cycle_pct ?? reported;
   return (
-    <BudgetLine name={cubeName(serial)} used={usedPct(serial)} added={plan?.cost_pct} ceiling={plan?.ceiling_pct ?? run?.ceiling_pct ?? CEILING} waits={waits} />
+    <BudgetLine name={cubeName(serial)} used={used} added={plan?.cost_pct} ceiling={plan?.ceiling_pct ?? run?.ceiling_pct ?? CEILING} waits={waits} />
   );
 }
 

@@ -241,6 +241,9 @@ def test_a_thermostat_that_differs_has_its_own_row(page, case):
         assert wait_until(page, "!!document.activeElement && document.activeElement !== document.body", 5), "the focus stays on the page"
         assert [(c["room_id"], c.get("rf_address"), sorted(c["set"]["program"])) for c in asked[-1]["changes"]] == [(one["id"], chosen_for, ["monday"])], asked[-1]
         assert page.locator(PAGE + " .house-draft").count() == 1
+        words = page.locator(PAGE + " .budget-strip .budget-words")
+        held, last = settled(page, words.inner_text, lambda got: got.startswith(t(page, "house.budget.used", n=3)), 5)
+        assert held, f"the strip shows the used share the review will show: {last}"
         back.click()
         assert page.locator(PAGE + " .house-draft").count() == 0, "taken back"
         held, last = settled(page, lambda: page.evaluate("document.activeElement.closest('[data-row]')?.dataset.row || ''"),
