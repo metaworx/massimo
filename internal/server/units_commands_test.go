@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -597,6 +598,85 @@ func TestUnitCommandConfirmedBeforeItsAnswer(t *testing.T) {
 	c.clock.Add(unitCommandTimeout)
 	if c.alerts(t) != 0 {
 		t.Error("an alert")
+	}
+}
+
+// A success confirmed between the end of a command that ran out of time and
+// the writing of its alert is written after the alert, and settles it.
+func TestUnitCommandLateBeforeItsAlert(t *testing.T) {
+	t.Parallel()
+	gate := &testkit.Gate{}
+	c := startCmdRig(t, func(o *Options) { o.unitCommandEnded = func(string) { gate.Pass() } })
+	cmd := c.setUnit(t, "eco", "true")
+	release := gate.Hold()
+	testkit.Cleanup(t, release)
+	expired := make(chan struct{})
+	go func() { defer close(expired); c.clock.Add(unitCommandTimeout) }()
+	gate.Held(t, "the end of the command")
+	confirmed := c.confirmAside(cmd)
+	// without the wait for the alert's line it is done well within this
+	testkit.Within(time.Second, func() bool { return len(confirmed) > 0 })
+	release()
+	<-expired
+	if got := <-confirmed; got != "200" {
+		t.Fatalf("the confirmation: %s", got)
+	}
+	alert, late := c.lines(t, "unit_unanswered"), c.lines(t, "unit_late")
+	if len(alert) != 1 || len(late) != 1 || late[0].ID < alert[0].ID || c.alerts(t) != 0 {
+		t.Errorf("alert %+v, late %+v, %d open", alert, late, c.alerts(t))
+	}
+}
+
+// confirmAside sends the source's success from a goroutine of its own and
+// gives the status it was answered.
+func (c cmdRig) confirmAside(cmd string) <-chan string {
+	done := make(chan string, 1)
+	go func() {
+		resp, text, err := testkit.TryRequest(c.r.ts.URL, "POST", "/api/v1/units/"+c.unit+"/commands/"+cmd, c.key, `{"ok":true}`)
+		if err != nil || resp.StatusCode != 200 {
+			done <- text + " " + fmt.Sprint(err)
+			return
+		}
+		done <- "200"
+	}()
+	return done
+}
+
+// A confirmation and the timeout at once: one end, with its one line; a
+// success that came second is the late line.
+func TestUnitCommandConfirmationAgainstTimer(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	ends := map[int64]int{}
+	var ids []int64
+	for range maxUnitCommands {
+		cmd := c.setUnit(t, "eco", "true")
+		confirmed := c.confirmAside(cmd)
+		c.clock.Add(unitCommandTimeout)
+		if got := <-confirmed; got != "200" {
+			t.Fatalf("the confirmation: %s", got)
+		}
+		row, _ := c.row(t, cmd)
+		kind := "unit_unanswered"
+		if row.State == store.StateAcknowledged {
+			kind = "unit_acknowledged"
+		} else {
+			c.ended(t, cmd, store.StateDropped, "unit_lost")
+		}
+		ids = append(ids, row.ID)
+		if !slices.ContainsFunc(c.lines(t, kind), func(e event) bool { return e.Command == row.ID }) {
+			t.Errorf("%s: no %s line", row.State, kind)
+		}
+	}
+	for _, kind := range []string{"unit_acknowledged", "unit_unanswered"} {
+		for _, e := range c.lines(t, kind) {
+			ends[e.Command]++
+		}
+	}
+	for _, id := range ids {
+		if ends[id] != 1 {
+			t.Errorf("command %d: %d lines of its end", id, ends[id])
+		}
 	}
 }
 

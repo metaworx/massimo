@@ -543,6 +543,9 @@ type Options struct {
 	// waits for its source and before its request is answered, with the
 	// command's id. nil in production.
 	unitCommandSent func(string)
+	// unitCommandEnded, for the tests, is called where a heating unit's
+	// command ran out of time, between its end and its line.
+	unitCommandEnded func(string)
 	// run are the settings run's waits and limits, for the tests; the zero
 	// value takes the defaults (runTimes).
 	run runTimes

@@ -389,8 +389,9 @@ func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, ite
 		return fail(http.StatusInternalServerError, "the command was not recorded; see the log")
 	}
 
+	unlock := sync.OnceFunc(s.unitCmds.order.Unlock)
 	s.unitCmds.order.Lock()
-	defer s.unitCmds.order.Unlock()
+	defer unlock()
 	u, err := read()
 	if err != nil {
 		return err
@@ -423,6 +424,7 @@ func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, ite
 		pend.event.Params = params
 	}
 	s.unitCmds.add(pend, s.clock(), s.expireUnitCommand)
+	unlock()
 	if h := s.opts.unitCommandSent; h != nil {
 		h(a.commandUUID)
 	}
@@ -451,6 +453,10 @@ func (s *Server) expireUnitCommand(id int64) {
 		return // stopping: the next start ends it
 	}
 	defer s.wg.Done()
+	// held until the line is written: a success confirmed meanwhile is
+	// written after the alert it settles
+	s.unitCmds.order.Lock()
+	defer s.unitCmds.order.Unlock()
 	p := s.unitCmds.take(id)
 	if p == nil {
 		return
@@ -465,6 +471,9 @@ func (s *Server) expireUnitCommand(id int64) {
 		s.log.Error("api: a unit command not ended", "command", p.event.Command, "error", err)
 	}
 	if won {
+		if h := s.opts.unitCommandEnded; h != nil {
+			h(p.event.Command)
+		}
 		s.logUnitCommand(p.line, result, "")
 	}
 }
@@ -517,18 +526,11 @@ func (s *Server) confirmUnitCommand(w http.ResponseWriter, r *http.Request) erro
 	}
 	won := false
 	if !store.Final(c.State) {
-		if won, err = st.FinishCommand(ctx, c.ID, state, http.StatusAccepted, unitResult(code, text)); err != nil {
+		if won, err = s.endByConfirmation(ctx, c, state, result, code, text); err != nil {
 			return fail(http.StatusInternalServerError, "%v", err)
 		}
 	}
 	if won {
-		var line unitCommandLine
-		if pend := s.unitCmds.take(c.ID); pend != nil {
-			line = pend.line
-		} else {
-			line = s.unitLineOfRow(ctx, c)
-		}
-		s.logUnitCommand(line, result, text)
 		writeJSON(w, http.StatusOK, unitAccepted{ID: c.UUID, State: state})
 		return nil
 	}
@@ -543,6 +545,24 @@ func (s *Server) confirmUnitCommand(w http.ResponseWriter, r *http.Request) erro
 	}
 	writeJSON(w, http.StatusOK, unitAccepted{ID: c.UUID, State: c.State})
 	return nil
+}
+
+// endByConfirmation ends the command c as its source confirmed it and writes
+// its line, where nothing else ended it, which won reports.
+func (s *Server) endByConfirmation(ctx context.Context, c store.Command, state, result string, code *errCode, text string) (won bool, err error) {
+	s.unitCmds.order.Lock()
+	defer s.unitCmds.order.Unlock()
+	if won, err = s.opts.Store.FinishCommand(ctx, c.ID, state, http.StatusAccepted, unitResult(code, text)); !won {
+		return false, err
+	}
+	var line unitCommandLine
+	if pend := s.unitCmds.take(c.ID); pend != nil {
+		line = pend.line
+	} else {
+		line = s.unitLineOfRow(ctx, c)
+	}
+	s.logUnitCommand(line, result, text)
+	return true, err
 }
 
 // lateUnitCommand writes the line of a success confirmed after its command
