@@ -230,8 +230,9 @@ func (s *Server) unitRows(ctx context.Context, st *store.Store, p *principal) (*
 
 // auditUnits are the units whose audit rows p is listed
 // (store.AuditListSeen, D38-A): nil, every row, for a caller that does not
-// come through an integration; else those it sees that are not deleted, so
-// that no row of a deleted or unknown unit is listed.
+// come through an integration; else those it sees, the deleted ones still
+// kept among them, so that no row of an unknown unit, a pruned one, is
+// listed.
 func (s *Server) auditUnits(ctx context.Context, st *store.Store, p *principal) (*store.AuditUnits, error) {
 	v := s.newUnitViewer(p)
 	caller, err := v.callerIntegration(ctx)
@@ -244,9 +245,6 @@ func (s *Server) auditUnits(ctx context.Context, st *store.Store, p *principal) 
 	}
 	seen := &store.AuditUnits{}
 	for _, u := range list {
-		if u.Deleted {
-			continue
-		}
 		visible, err := s.unitVisible(ctx, v, u)
 		if err != nil {
 			return nil, err

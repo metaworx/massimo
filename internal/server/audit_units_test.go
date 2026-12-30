@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // auditIDs are the ids of the rows the caller is listed that keep holds,
@@ -33,8 +34,9 @@ func auditIDs(t *testing.T, c cmdRig, rd unitReader, query string, keep func(aud
 }
 
 // A caller through an integration is listed a unit's audit row only where
-// it sees the unit, so never a row of an unknown or a deleted unit; a user
-// is listed every row; a page holds as many rows as asked for.
+// it sees the unit, a deleted one that is still kept too, so never a row of
+// an unknown or a pruned unit, nor of a refusal that names no target; a
+// user is listed every row; a page holds as many rows as asked for.
 func TestUnitAuditRowsThroughAnIntegration(t *testing.T) {
 	t.Parallel()
 	c := startCmdRig(t)
@@ -68,14 +70,29 @@ func TestUnitAuditRowsThroughAnIntegration(t *testing.T) {
 	otherRow("three")
 	callWith(t, c.r.ts, "POST", "/api/v1/units/nothing/set", c.owner, `{"field":"eco","value":true}`, nil)
 	otherRow("four")
+	// Another site's write is refused before its route is matched: the row
+	// has no target, and the unit in its path alone. It is written at its
+	// minute's end, or as the server's stop writes it here.
+	resp, text = c.post(t, "/set", c.owner, `{"field":"eco","value":true}`, map[string]string{"Sec-Fetch-Site": "cross-site"})
+	if resp.StatusCode != 403 || answerCode(text) != "cross_origin_refused" {
+		t.Fatalf("another site's write: %d %s", resp.StatusCode, text)
+	}
+	c.r.s.refusals.close()
+	otherRow("five")
 
 	const all = "?limit=1000"
-	unitRow := func(a auditView) bool { return strings.HasPrefix(a.Target, "unit:") }
+	crossSite := func(a auditView) bool {
+		return a.Target == "" && strings.Contains(string(a.Detail), `"/api/v1/units/`+c.unit+`/set"`)
+	}
+	unitRow := func(a auditView) bool { return strings.HasPrefix(a.Target, "unit:") || crossSite(a) }
 	ofUnit := func(a auditView) bool { return a.Target == "unit:"+c.unit }
 	noUnit := func(a auditView) bool { return !unitRow(a) }
 	seen := func(a auditView) bool { return ofUnit(a) || noUnit(a) }
 	if n := len(auditIDs(t, c, owner, all, ofUnit)); n < 5 {
 		t.Fatalf("%d rows of the unit", n)
+	}
+	if got := auditIDs(t, c, owner, all, crossSite); len(got) != 1 {
+		t.Fatalf("the rows of another site's write: %v", got)
 	}
 
 	check := func(when string, rd unitReader, keep func(auditView) bool) {
@@ -113,10 +130,35 @@ func TestUnitAuditRowsThroughAnIntegration(t *testing.T) {
 	if code, text := callAPI(t, c.r.ts, "DELETE", unitPath, c.key, ""); code != 200 {
 		t.Fatal(code, text)
 	}
+	if n := len(auditIDs(t, c, owner, all, ofUnit)); n < 6 {
+		t.Fatalf("the owner is listed %d rows of the deleted unit", n)
+	}
 	for _, rd := range through {
-		check("deleted", rd, noUnit)
+		check("deleted, shown", rd, seen)
+	}
+	flag(false)
+	for _, rd := range through {
+		check("deleted, hidden", rd, noUnit)
+	}
+
+	// Pruned, the unit no longer resolves, once no command and no line of
+	// the log names it.
+	flag(true)
+	if err := c.r.st.FlushEvents(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`DELETE FROM commands WHERE unit_id IS NOT NULL`, `DELETE FROM log WHERE unit_id IS NOT NULL`} {
+		if _, err := storekit.Raw(t, c.r.st).ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := c.r.st.PruneUnits(t.Context()); err != nil || n != 1 {
+		t.Fatalf("pruned %d: %v", n, err)
+	}
+	for _, rd := range through {
+		check("pruned", rd, noUnit)
 	}
 	if n := len(auditIDs(t, c, owner, all, ofUnit)); n < 6 {
-		t.Errorf("the owner is listed %d rows of the deleted unit", n)
+		t.Errorf("the owner is listed %d rows of the pruned unit", n)
 	}
 }
