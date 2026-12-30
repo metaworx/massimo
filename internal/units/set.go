@@ -5,7 +5,7 @@ package units
 
 // What a user may set (AP HeatSource v1.3, Block 5): Value.Allows says
 // what a source may report, and the checks here add what bounds a write,
-// min, max, step and no control character in a text. A refusal names the
+// min, max, step and no control or format character in a text. A refusal names the
 // field or parameter and why, never the value.
 
 import (
@@ -33,7 +33,7 @@ const (
 	ReasonMin     = "min"     // below the minimum
 	ReasonMax     = "max"     // above the maximum
 	ReasonStep    = "step"    // not on the step
-	ReasonControl = "control" // a text with a control character
+	ReasonControl = "control" // a text with a control or format character
 	ReasonMissing = "missing" // a parameter of the action not given
 	ReasonUnknown = "unknown" // a parameter the action does not have
 )
@@ -66,7 +66,8 @@ const stepTolerance = 1e-6
 // for v: it Allows x; a number is finite, within min and max, both
 // included, and, where v has a step, a whole number of steps from min, or
 // from 0 where v has no min, to within a millionth of a step; a text holds
-// no control character. The error is a *ValueError.
+// no character that a label may not hold (RefusedInLabel) and no line or
+// paragraph separator. The error is a *ValueError.
 func (v Value) CheckSet(x any) error {
 	refuse := func(reason string) error { return &ValueError{Key: v.Key, Reason: reason} }
 	if v.Allows(x) != nil {
@@ -77,7 +78,7 @@ func (v Value) CheckSet(x any) error {
 	}
 	switch v.Type {
 	case TypeText:
-		if strings.IndexFunc(x.(string), unicode.IsControl) >= 0 {
+		if strings.IndexFunc(x.(string), refusedInText) >= 0 {
 			return refuse(ReasonControl)
 		}
 	case TypeNumber:
@@ -104,6 +105,10 @@ func (v Value) CheckSet(x any) error {
 	}
 	return nil
 }
+
+// refusedInText reports whether a text to be set may not hold r: what a
+// label may not (RefusedInLabel), and a line or paragraph separator.
+func refusedInText(r rune) bool { return RefusedInLabel(r) || unicode.In(r, unicode.Zl, unicode.Zp) }
 
 // Action returns the action of the key.
 func (d Description) Action(key string) (Action, bool) {

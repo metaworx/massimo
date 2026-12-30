@@ -6739,7 +6739,8 @@ not that anything was done.
 
 - the field is there and `writable`, or the action is there;
 - the value is of the field's type: a `bool`, a `number`,
-  a `text` of at most 256 bytes without control characters,
+  a `text` of at most 256 bytes without control or format characters
+  (but the zero-width joiner) and without line or paragraph separators,
   a `date` as `YYYY-MM-DD`, or one of an `enum`'s options;
 - a number is within `min` and `max`, both included,
   and, where the field has a `step`, a whole number of steps from `min`,
