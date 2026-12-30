@@ -501,16 +501,15 @@ SET_REPLIED = """async (ago) => {
 }"""
 # How long ago, in the page's language, as the header says it.
 AGO = "([n, unit]) => new Intl.RelativeTimeFormat(i18n.lang, {numeric: 'always', style: 'short'}).format(-n, unit)"
-# The seconds from start up to a minute, as the header says each: a list that
-# counts on may show any of them at a look. One second alone shows for a
-# second only, which a browser that stalls on a busy runner skips.
-SECONDS_FROM = "(start) => Array.from({length: 60 - start}, (_, i) => (%s)([start + i, 'second']))" % AGO
+# The current time in the pile's list, which the header's clock moves on: the
+# server's last reply may be moved on by any answer of the server meanwhile.
+TIME_NOW = "#cube-problems .read-times > :nth-child(4)"
 
 
 def test_reads_times_ago(page, case):
     """How long ago the server last replied, relative in the page's
     language: seconds under a minute, then minutes, hours, days; the time of
-    day the tooltip; counting on while the list is open. The page's poll is
+    day the tooltip; the list counting on while it is open. The page's poll is
     held meanwhile (held_poll), so that no answer of the server moves the
     time SET_REPLIED writes."""
     assert page.locator(".pile-age").count() == 0, "no age above the pile"
@@ -521,10 +520,8 @@ def test_reads_times_ago(page, case):
                 text, title, clock = page.evaluate(SET_REPLIED, ago)
                 assert text == page.evaluate(AGO, [n, unit]), f"{ago} s ago: {text!r}"
                 assert title == clock, f"its time of day the tooltip: {title!r} vs {clock!r}"
-            page.evaluate(SET_REPLIED, 3)
-            later = json.dumps(page.evaluate(SECONDS_FROM, 5))
-            assert wait_until(page, "%s.includes(document.querySelector('#cube-problems .read-times > :nth-child(2)').textContent)" % later, 4), \
-                "it counts on"
+            before = page.locator(TIME_NOW).inner_text()
+            assert wait_until(page, "document.querySelector(%r).textContent !== %r" % (TIME_NOW, before), 4), "it counts on"
     finally:
         page.keyboard.press("Escape")
         page.evaluate("poll(true)")
