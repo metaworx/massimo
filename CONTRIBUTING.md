@@ -43,6 +43,21 @@ so that no real hardware is reached.
   A new command also needs its entry in `cmd/massimo/commands.go`,
   and its heading, the two comments and its text in the page;
   `go test ./cmd/massimo/` says what is missing.
+- A `massimo` command in a shell's fenced block of any other document
+  must name a command and flags the program has;
+  `go test ./cmd/massimo/` names the file and line of one that does not,
+  in the forms `docs/testing.md` lists ("The suites").
+- A picture a document names is committed.
+  Those of `docs/screenshots/` are taken by `make ui-screenshots`
+  (`tools/ui-test/README.md`, "Screenshots");
+  `python3 tools/doccheck/links.py` says what is missing.
+- The Linux install blocks are run against the last release
+  by `tools/install-test/test.sh`, with Docker;
+  a new block of `docs/install/linux.md` or `debian.md`
+  (fenced as `bash`, `sh`, `shell`, `console` or unmarked)
+  has its entry in `tools/install-test/blocks.py`,
+  and a changed block that no scenario runs a new digest there;
+  `python3 tools/doccheck/links.py` says which, without Docker.
 - Documents move with the code: which document a change touches,
   the contract says ("Documents move with the code").
 
