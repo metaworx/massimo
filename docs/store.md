@@ -4121,11 +4121,37 @@ The delete of a unit by its source keeps its row in `units`
 (HeatSource.D22-D): `deleted_at` is set, the state emptied and the unit
 unavailable, while its id, uuid, source key and description with its
 labels stay, so that `commands.unit_id` and `log.unit_id` go on naming
-it. No read returns it but `HistoryUnit`, for the rows that name it, and
-it does not count against the 32. The row of a deleted unit is removed
-once no command and no log row names it: at the delete itself where none
-does, else by the next prune of the log or of the commands
-(`PruneUnits`).
+it. No read returns it but `HistoryUnit` and `HistoryUnits`, for the rows
+that name it, and it does not count against the 32.
+The row of a deleted unit is removed
+once no command and no log row names it: at the delete itself, which
+writes its own line first, else by the next prune of the log or of the
+commands (`PruneUnits`).
+Of the deleted units of one integration that no command and no open
+warning or error names, at most 32 are kept, the newest deleted
+(HeatSource.D33-A): the older ones are removed by the same steps,
+their lines' `unit_id` is set to `NULL`,
+and those lines are read as lines of an unknown unit.
+
+A unit's command is a row of `commands` with its `unit_id`, the target
+`unit:<uuid>`, and in its `request` the `item` and the `value` or `params`.
+Who reads it is decided by the unit (HeatSource.D32-A, D37-A;
+docs/api-v1.md, "Commands and Idempotency-Key"): its author, or a holder
+of `audit` who sees the unit; through an integration either only while the
+caller sees the unit; a scoped user none.
+It ends once, by a compare-and-set on its state (`FinishCommand`),
+and only who won writes the log's line.
+
+A unit's log row has its `unit_id`, no Cube, a kind that is a unit's
+alone (`unit_…`) and the visibility `audit`.
+Its reader is decided by the unit instead of by that visibility
+(HeatSource.D31-A, D32-A; `EventQuery.Units`, `internal/store/unitlog.go`):
+whoever sees the unit reads it, a holder of `audit` who does not, does not;
+a row of an unknown unit goes to a holder of `audit` who does not come
+through an integration, and never to a scoped user.
+The filter is part of the query, so that a page is full where the rows are there.
+A server from before this rule, after a rollback, shows these rows to
+holders of `audit` alone.
 
 The settings: `integrations.requests` (true by default) lets integrations ask;
 `server.proxied_url`, which the server writes,
@@ -5487,9 +5513,10 @@ and one whose settling line was pruned stays settled.
   so that those of a busy box do not stay among the open ones.
 - The prune spares the open rows of the kinds a person settles, however old,
   until somebody settles them (D8-A); it takes every other row by its age.
-  Among these are six kinds a person settles (D9-A, D13-A):
+  Among these are seven kinds a person settles (D9-A, D13-A;
+  HeatSource.D36-C):
   `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
-  `proxy_reset_refused`, `command` and `unconfirmed`,
+  `proxy_reset_refused`, `command`, `unconfirmed` and `unit_unanswered`,
   which whoever reaches the server or its proxy can have written,
   so that a flood of them does not fill the store for good.
 - `BackfillSettled` brings the rows from before migration 0303,
@@ -5522,6 +5549,10 @@ The alert list (`GET /api/v1/log/alerts`), a person's own alerts in
 - The list reads a page of them through `log_open`, newest first,
   and the worst level of all of them from the groups that have open rows,
   without the rows themselves.
+  A heating unit's rows are judged one by one by their unit,
+  which the groups cannot tell:
+  the worst level leaves their kinds out of the groups
+  and reads the open `unit_unanswered` rows beside them.
   An open row is in the list however old it is,
   until it is settled or the prune takes it.
   A hold, a lockout or a settings run that has ended since the daily pass
