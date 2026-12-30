@@ -3,7 +3,7 @@
 
 // Command uibundle builds the web UI's parts, TypeScript and TSX under
 // internal/server/ui/src/, bundled by esbuild into two classic scripts
-// that the server embeds (docs/ui.md, "How the page is built"):
+// that the server embeds (docs/ui-internals.md, "How the page is built"):
 // internal/server/ui/parts.js, which the page loads after its plain
 // scripts, from src/index.ts and what it imports; and
 // internal/server/ui/connect-parts.js, which the apps' connect page loads

@@ -148,7 +148,7 @@ class Page(private val sc: ActivityScenario<MainActivity>) {
     }
 
     // message is a script for whether a message at the foot of the page shown says [said], a script of a string, an error
-    // where [error] (docs/ui.md, "Toasts"): the messages stack, so that any of them counts.
+    // where [error] (docs/use/web-basics.md, "Toasts"): the messages stack, so that any of them counts.
     fun message(said: String, error: Boolean = false): String {
         val kind = if (error) "c.dataset.kind === 'error' && " else ""
         return "[...document.querySelectorAll('#toasts .toast-card')].some((c) => ${kind}c.textContent.includes($said))"

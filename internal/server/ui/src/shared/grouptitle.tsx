@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/shared/grouptitle.tsx
  *
  * The group's title, the third level of the headers (AP UiCleanup, Block 8,
- * D70-A; docs/ui.md, "Headers and their levels"): the title of a titled
+ * D70-A; docs/ui-internals.md, "Headers and their levels"): the title of a titled
  * part of a card, My profile's Sessions and keys and Linked accounts,
  * Notifications' groups, Appearance, the server backups' Backups, Targets
  * and Keys, Integrations' Waiting and Found, Update history, the repair
@@ -20,10 +20,7 @@
  */
 
 import type { ComponentChildren, Ref } from "preact";
-import { useState } from "preact/hooks";
-
-/** Counts the titles made, for the id of a title's text. */
-let seq = 0;
+import { useOwnId } from "./ownid";
 
 /**
  * GroupTitle is a section's title, title, of the id given where the page
@@ -32,12 +29,10 @@ let seq = 0;
  * without its being a stop of the Tab key; titleRef is its element, for
  * that (a component's own ref is not passed on). end is content at the
  * right end of its row (the section's ⓘ, its ⋯); the title is then the
- * heading's name alone, not the button's as well. The id of its text is
- * from a counter, as useId restarts in each root the page draws, so that
- * it could be another title's.
+ * heading's name alone, not the button's as well.
  */
 export function GroupTitle({ title, id, end, titleRef }: { title: string; id?: string; end?: ComponentChildren; titleRef?: Ref<HTMLHeadingElement> }) {
-  const [textId] = useState(() => "group-title-" + ++seq);
+  const textId = useOwnId("group-title");
   return (
     <h4 id={id} ref={titleRef} class="group-title" tabIndex={-1} aria-labelledby={end ? textId : undefined}>
       <span id={end ? textId : undefined} class="group-title-text">{title}</span>
