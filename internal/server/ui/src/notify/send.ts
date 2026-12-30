@@ -8,7 +8,8 @@
  * notify.js did: the user's rules (every preference, notify's among
  * them, which is a 404 until set), its subscriptions and this browser's,
  * read as the personal page is shown; a rule changed sent a second
- * after the last change (PUT …/me/preferences/notify), held by the
+ * after the last change, the kinds changed alone
+ * (PATCH …/me/preferences/notify), held by the
  * sign-in as login.js holdPushes holds it, and sent at once by Sign out
  * under the user's token (UiParts D205); this browser turned on (the
  * service worker, the permission, the subscription with the server's
@@ -26,6 +27,63 @@ const SAVE_DELAY = 1000;
 
 /** The save of the rules, waiting, and the session it was asked for in. */
 let timer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * The kinds changed in this tab that wait to be sent, those of the saves
+ * under way, whether a save came due meanwhile, and the saves ended, so
+ * that a read one of them overtook is made again. A save sends the marked
+ * kinds' rules alone (PATCH), so that it does not put back what another
+ * browser or tab saved.
+ */
+const changed = new Set<string>();
+const sending: Set<string>[] = [];
+let due = false;
+let answers = 0;
+
+/** marked are the kinds changed here that the server has not answered yet. */
+const marked = () => new Set([...sending.flatMap((kinds) => [...kinds]), ...changed]);
+
+/** takeRules takes the server's rules, doc, as the page's, but for each kind marked here, which stays. */
+function takeRules(doc: unknown): void {
+  const theirs = rulesOf(doc);
+  if (notify.rules) for (const kind of marked()) theirs[kind] = notify.rules[kind];
+  notify.rules = theirs;
+}
+
+/**
+ * send sends the marked kinds' rules, with request, and takes the answer;
+ * false where nothing was marked or the session is no longer the one that
+ * asked. A save that fails keeps its marks for the next, but for a 401; so
+ * is an empty answer a failure.
+ */
+async function send(request: typeof api): Promise<boolean> {
+  const n = session();
+  const kinds = marked();
+  const rules = notify.rules;
+  if (!rules || !kinds.size) return false;
+  changed.clear();
+  sending.push(kinds);
+  let stored: { value: unknown } | null = null;
+  let failed: (Error & { status?: number }) | null = null;
+  try {
+    stored = await request<{ value: unknown }>("PATCH", "api/v1/me/preferences/notify", Object.fromEntries([...kinds].map((kind) => [kind, rules[kind]])));
+    if (!stored) failed = new Error(t("api.noAnswer"));
+  } catch (e) {
+    failed = e as Error;
+  }
+  const i = sending.indexOf(kinds); // gone where the user left meanwhile (dropSave)
+  if (i >= 0) sending.splice(i, 1);
+  answers++;
+  if (!stillSession(n)) return false;
+  if (failed && failed.status !== 401) for (const kind of kinds) changed.add(kind);
+  if (due && !sending.length) saveRules(); // came due while this one was under way
+  if (failed) throw failed;
+  if (stored?.value) {
+    takeRules(stored.value);
+    notify.ver++;
+  }
+  return true;
+}
 
 /** unavailable says why the signed-in user has no notifications, "" where it has: they are a user's, with the capability preferences. */
 export function unavailable(): string {
@@ -82,13 +140,21 @@ export async function loadNotify(): Promise<void> {
   if (unavailable()) return;
   const n = session();
   try {
-    const [prefs, subs, sub] = await Promise.all([
-      api<Record<string, unknown>>("GET", "api/v1/me/preferences"),
-      api<PushSubscription[]>("GET", "api/v1/me/push"),
-      browserSubscription(),
-    ]);
+    let prefs: Record<string, unknown>;
+    let subs: PushSubscription[];
+    let sub: globalThis.PushSubscription | null;
+    let before: number;
+    do {
+      // read again where a save ended meanwhile: the answer may be of before it
+      before = answers;
+      [prefs, subs, sub] = await Promise.all([
+        api<Record<string, unknown>>("GET", "api/v1/me/preferences"),
+        api<PushSubscription[]>("GET", "api/v1/me/push"),
+        browserSubscription(),
+      ]);
+    } while (before !== answers && stillSession(n));
     if (!stillSession(n)) return;
-    if (!timer) notify.rules = rulesOf((prefs || {}).notify);
+    takeRules((prefs || {}).notify); // what is marked here stays
     notify.loaded = true;
     notify.subs = subs || [];
     notify.endpoint = sub ? sub.endpoint : "";
@@ -113,27 +179,33 @@ export function rules(): Rules {
   return notify.rules;
 }
 
-/** saveRules sends the rules shortly, the next change waiting a second, as My settings do. */
-export function saveRules(): void {
+/** saveRules sends the rules shortly, the next change waiting a second, as My settings do; kind is the one just changed. */
+export function saveRules(kind?: string): void {
+  if (kind) changed.add(kind);
+  due = false;
   if (timer) clearTimeout(timer);
   const n = session();
   timer = setTimeout(async () => {
     timer = null;
     if (!stillSession(n)) return;
+    if (sending.length) {
+      due = true; // one save at a time: the one under way takes this up as it ends
+      return;
+    }
     try {
-      await api("PUT", "api/v1/me/preferences/notify", notify.rules);
-      if (stillSession(n)) say("save", "", true);
+      if (await send(api)) say("save", "", true);
     } catch (e) {
-      if (stillSession(n)) say("save", t("notify.saveFailed", { error: (e as Error).message }), false);
+      if (stillSession(n)) say("save", t("notify.saveFailed", { error: saveFailure(e as Error) }), false);
     }
   }, SAVE_DELAY);
 }
 
 /** takeSave ends the wait of saveRules and says whether a save waited, for the sign-in to hold it (holdPushes, login.js). */
 export function takeSave(): boolean {
-  if (!timer) return false;
-  clearTimeout(timer);
+  if (!timer && !due) return false;
+  if (timer) clearTimeout(timer);
   timer = null;
+  due = false;
   return true;
 }
 
@@ -214,8 +286,8 @@ export async function removeDevice(s: PushSubscription): Promise<void> {
  * refusal changes nothing; nothing waits, nothing is sent.
  */
 export async function sendNow(): Promise<void> {
-  if (!takeSave()) return;
-  await apiRequest("PUT", "api/v1/me/preferences/notify", notify.rules).catch(() => {});
+  takeSave();
+  await send(apiRequest).catch(() => {});
 }
 
 /**
@@ -226,4 +298,6 @@ export async function sendNow(): Promise<void> {
  */
 export function dropSave(): void {
   takeSave();
+  changed.clear(); // the marks of the user who left
+  sending.length = 0;
 }

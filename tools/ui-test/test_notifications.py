@@ -156,7 +156,7 @@ def assert_taken(row):
 
 def frost_off_saved(request):
     """The page's save of the rules with frost off."""
-    if request.method != "PUT" or not request.url.endswith("/api/v1/me/preferences/notify"):
+    if request.method != "PATCH" or not request.url.endswith("/api/v1/me/preferences/notify"):
         return False
     return json.loads(request.post_data or "{}").get("frost", {}).get("on") is False
 

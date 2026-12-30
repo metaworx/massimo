@@ -193,7 +193,7 @@ def test_a_deleted_scheme_stays_deleted(page, new_context, case):
         assert "Shared" in (server_schemes() or []), "the scheme reaches the server"
         other = fresh(new_context)
         assert wait_until(other, "themeState.custom.some((c) => c.name === 'Shared')", 5), "another browser takes it"
-        page.evaluate("themeState.custom = themeState.custom.filter((c) => c.name !== 'Shared'); storeCustomSchemes();")
+        page.evaluate("themeState.custom = themeState.custom.filter((c) => c.name !== 'Shared'); storeCustomSchemes('Shared');")
         for _ in range(25):
             if server_schemes() == []:
                 break

@@ -82,7 +82,7 @@ def tickets(page):
 
 def settings_pushes(page):
     """The page's pushes of its settings, a list that grows (sent_requests)."""
-    return sent_requests(page, "PUT", "**/api/v1/me/preferences/ui")
+    return sent_requests(page, "PATCH", "**/api/v1/me/preferences/ui")
 
 
 def back(page, seen, before):
@@ -277,7 +277,7 @@ def test_message_line_after_the_sign_in(page, case, watch, holds):
     sends the browser's settings to a server without them by itself."""
     watch.expected.append(("/me/preferences/ui", 401))
     seen, pushes = tickets(page), settings_pushes(page)
-    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
+    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     # the page's start pushes the browser's settings to a server without them a second after it read them: gone before
     # the change, so that the change is a push of its own
     assert wait_until(page, "!prefsSync.timer", 5), "the page's start has pushed its settings"
@@ -329,12 +329,12 @@ def test_a_refused_scheme_goes_back(page, case, watch, tmp_path, holds):
     name = f"Refused {case.width}-{case.lang}"
     watch.expected.extend([("/me/preferences/schemes", 401), ("/me/preferences/ui", 401)])
     seen = tickets(page)
-    pushes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+    pushes = sent_requests(page, "PATCH", "**/api/v1/me/preferences/schemes")
 
     def carries(r):
-        return any(s.get("name") == name for s in (r.post_data_json or {}).get("schemes") or [])
+        return name in ((r.post_data_json or {}).get("schemes") or {})  # what changed, by name
 
-    refusal = Refusal(page, "**/api/v1/me/preferences/schemes", "PUT", match=carries)
+    refusal = Refusal(page, "**/api/v1/me/preferences/schemes", "PATCH", match=carries)
     # the page's start pushes the browser's settings to a server without them a second after it read them: gone before
     # the change, so that the change is a push of its own
     assert wait_until(page, "!prefsSync.timer", 5), "the page's start has pushed its settings"
@@ -415,7 +415,7 @@ def test_another_user_gets_nothing_of_the_first(new_context, case, watch, guard)
     Refusal(page, "**/api/v1/users/operator/register", "POST")
     Refusal(page, "**/api/v1/users/operator", "PUT", armed=0, answer=ok)
     pushes = settings_pushes(page)
-    prefs = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
+    prefs = Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     page.locator(THERMOSTAT_ROOM).first.locator(".mode-auto").click()
     assert wait_until(page, DIALOG_OPEN, 5), "the setpoint's 401 opens the sign-in"
     page.evaluate("setSetting('poll', 37)")
@@ -620,7 +620,7 @@ def test_dismissed_then_a_later_sign_in(page, case, watch, holds):
     on the page before where the server holds none."""
     watch.expected.extend([("/me/preferences/ui", 401), ("/me?again=1", 401)])
     seen, pushes = tickets(page), settings_pushes(page)
-    Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
+    Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     reads = Refusal(page, "**/api/v1/me?again=1", "GET")
     show_view(page, "prefs")
     page.locator("#poll-input").fill("37")
@@ -642,8 +642,16 @@ def test_dismissed_then_a_later_sign_in(page, case, watch, holds):
     before, pushed = len(seen), len(pushes)
     sign_in_key(page)
     back(page, seen, before)
-    assert wait_held(page, pushes, n=pushed + 1), "the settings pushed a second after the sign-in, which could say it again"
+    # what waits after the sign-in goes a second later, which could say it again: a server that held none is handed the
+    # settings, one that holds them is sent nothing, since nothing here differs from what it has
+    if not holds:
+        assert wait_held(page, pushes, n=pushed + 1), "the settings pushed a second after the sign-in"
+    assert wait_until(page, "!prefsSync.timer && !prefsSync.keys.size", 5), "no push of the settings waits"
+    frames(page)
     bodies = [p.post_data_json or {} for p in pushes[pushed:]]
-    assert all(b.get("poll") != 37 for b in bodies), f"the push after the sign-in does not carry the change: {bodies}"
+    if holds:
+        assert not bodies, f"nothing is sent to a server that holds the settings: {bodies}"
+    else:
+        assert bodies and all(b.get("poll") != 37 for b in bodies), f"the push after the sign-in does not carry the change: {bodies}"
     assert len(reads.sent) == 2, f"the read is sent again: {len(reads.sent)}"
     assert not page.evaluate(said), "the message line shows nothing of the write before"

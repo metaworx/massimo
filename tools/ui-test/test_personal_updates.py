@@ -340,7 +340,7 @@ def test_the_scheme_editor_says_unsaved(page, case):
 
 def drop_scheme(page, name):
     """The user's scheme of name gone from the browser, the default chosen."""
-    page.evaluate("(n) => { themeState.custom = themeState.custom.filter((c) => c.name !== n); storeCustomSchemes(); chooseScheme('massimo'); }", name)
+    page.evaluate("(n) => { themeState.custom = themeState.custom.filter((c) => c.name !== n); storeCustomSchemes(n); chooseScheme('massimo'); }", name)
 
 
 def test_save_as_and_enter_save_only_a_change(page, case):
@@ -519,7 +519,7 @@ def notify_puts(page):
     """The page's PUTs of …/me/preferences/notify from now on: (the token it carried, its body)."""
     puts = []
     page.on("request", lambda r: puts.append((r.headers.get("authorization", ""), r.post_data_json))
-            if r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify") else None)
+            if r.method == "PATCH" and r.url.endswith("/api/v1/me/preferences/notify") else None)
     return puts
 
 
@@ -610,7 +610,7 @@ def test_a_read_that_finds_a_change_waiting_keeps_it(page, case):
         page.clock.run_for(100)  # the read's drawing, not the save
         assert page.locator(STALE).is_checked() != was, "the change kept through the read"
         assert puts == [], f"nothing sent before the second: {puts}"
-        with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify")):
+        with page.expect_request(lambda r: r.method == "PATCH" and r.url.endswith("/api/v1/me/preferences/notify")):
             page.clock.run_for(1000)
         assert len(puts) == 1 and puts[0][1]["device_stale"]["on"] is (not was), f"the change sent: {puts}"
     finally:
