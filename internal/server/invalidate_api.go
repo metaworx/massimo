@@ -208,7 +208,9 @@ func (s *Server) invalidateStep(w http.ResponseWriter, r *http.Request, step str
 			detail["ms"] = time.Since(a.started).Milliseconds()
 		}
 		row.Detail, _ = json.Marshal(detail)
-		change := event{Kind: "change", Source: "config", Time: time.Now(),
+		// both lines are the audit's alone: who pressed and what ended is not
+		// for every reader of the log, whose keys the step leaves
+		change := event{Kind: "change", Source: "config", Time: time.Now(), audit: true,
 			Summary: map[string]any{"action": action, "target": "server", "set": counts}}
 		// the kind as a literal, which TestWrittenKindsAreListed reads
 		invalidated := event{Kind: "invalidated", Source: "server", Level: "warn", Time: time.Now(), audit: true,

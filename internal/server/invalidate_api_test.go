@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
@@ -327,6 +328,8 @@ func TestInvalidationButtonsMaintenanceSession(t *testing.T) {
 		if path == removePasswordsPath {
 			req = `{"password":"placeholder-pass-2"}`
 		}
+		status, got := callAPI(t, r.ts, "POST", path, session, req)
+		wantAsk(t, path+" without the password", status, answerCode(got), 403, "password_needed")
 		resp, body := callWith(t, r.ts, "POST", path, session, req, map[string]string{ProofHeader: proofFor(t, r.s, r.anna.ID)})
 		if resp.StatusCode != 200 {
 			t.Fatalf("%s: %d %s", path, resp.StatusCode, body)
@@ -335,7 +338,72 @@ func TestInvalidationButtonsMaintenanceSession(t *testing.T) {
 			t.Fatalf("%s: the maintenance session: %d %s", path, status, body)
 		}
 	}
+	if from, err := r.st.PasswordMailFrom(t.Context(), r.anna.ID); err != nil || !from.IsZero() {
+		t.Errorf("a wait after one's own change: %v %v", from, err)
+	}
 	if _, ok, err := r.st.TokenByHash(t.Context(), store.HashToken(r.sess)); err != nil || ok {
 		t.Errorf("the session from before the mode: %v %v", ok, err)
 	}
+}
+
+// The step's lines in the log are read with audit alone: a viewer's key,
+// which the step leaves, reads neither.
+func TestInvalidationButtonsLinesAreTheAudits(t *testing.T) {
+	t.Parallel()
+	for path, action := range map[string]string{endSessionsPath: "auth.end_sessions", removePasswordsPath: "auth.remove_passwords"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			r := newSwitchRig(t)
+			viewer, _ := keyWithPassword(t, r.st, "vera", store.RoleViewer, switchPassword)
+			body := `{}`
+			if path == removePasswordsPath {
+				body = `{"password":"` + newPassword + `"}`
+			}
+			if status, got := callAPI(t, r.ts, "POST", path, r.sess, body); status != 200 {
+				t.Fatalf("press: %d %s", status, got)
+			}
+			for bearer, reads := range map[string]bool{viewer: false, userKeyOf(t, r.st, "anna"): true} {
+				status, lines := callAPI(t, r.ts, "GET", "/api/v1/log?limit=1000", bearer, "")
+				if status != 200 || strings.Contains(lines, action) != reads || strings.Contains(lines, "invalidated") != reads {
+					t.Errorf("holds audit %v: %d %s", reads, status, lines)
+				}
+			}
+		})
+	}
+}
+
+// The presser's new password, proven by the old one, waits for nothing and
+// leaves a wait that runs as it is (AP Mail v1.0, Block 11).
+func TestRemovePasswordsButtonKeepsAWait(t *testing.T) {
+	t.Parallel()
+	r := newSwitchRig(t)
+	keyWithPassword(t, r.st, "olga", store.RoleOwner, switchPassword)
+	olga := passwordSignIn(t, r.ts, "olga", switchPassword)
+	// another writes anna's password: anna's waits
+	if status, body := callAPI(t, r.ts, "PUT", "/api/v1/users/anna", olga, `{"password":"placeholder-pass-3"}`); status != 200 {
+		t.Fatalf("set: %d %s", status, body)
+	}
+	before, err := r.st.PasswordMailFrom(t.Context(), r.anna.ID)
+	if err != nil || before.IsZero() {
+		t.Fatalf("no wait running: %v %v", before, err)
+	}
+	mine := passwordSignIn(t, r.ts, "anna", "placeholder-pass-3")
+	if status, body := callAPI(t, r.ts, "POST", removePasswordsPath, mine, `{"password":"placeholder-pass-4"}`); status != 200 {
+		t.Fatalf("remove: %d %s", status, body)
+	}
+	if after, err := r.st.PasswordMailFrom(t.Context(), r.anna.ID); err != nil || !after.Equal(before) {
+		t.Errorf("the wait: %v %v, want %v", after, err, before)
+	}
+}
+
+// An owner without a password, asked by the mark a sign-in at a provider
+// leaves, ends with a first password, which waits as every first one.
+func TestRemovePasswordsButtonFirstPasswordWaits(t *testing.T) {
+	t.Parallel()
+	r := startFirstPassword(t)
+	r.ok(t, 200, "POST", removePasswordsPath, r.session, `{"password":"`+olafPassword+`"}`, "")
+	if from := r.countsFrom(t); time.Until(from) < mailWait-time.Hour {
+		t.Fatalf("a first password counts from %v", from)
+	}
+	r.refusedNew(t, "the mail settings", "PUT", mailRoute, `{"host":"other.example.org"}`, proofFor(t, r.s, r.olaf.ID))
 }

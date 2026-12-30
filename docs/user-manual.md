@@ -693,7 +693,12 @@ in the card **Maintenance**, **For all users**:
   copy each and give it to that owner.
   Everybody else asks an owner or a manager for a one-time code.
 
-The page first says how much it would end, and asks for your password.
+The page first says how much it would end, and asks for your password;
+an owner who has no password is asked through the sign-in provider instead,
+as for every such action.
+If the answer of **Remove all passwords…** is lost,
+the other owners' codes are lost with it:
+give them new ones under **System settings** → **Users**.
 Neither can be taken back.
 API keys stay.
 

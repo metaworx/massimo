@@ -358,8 +358,8 @@ func settingsKeyIn(ctx context.Context, tx *sql.Tx, token string) (string, error
 }
 
 // sparedStands checks in tx that who a step is to spare is still there:
-// the session live, the user enabled, its password the one expected. It
-// returns the user's login name.
+// the session live, the user an enabled owner, its password the one
+// expected. It returns the user's login name.
 func sparedStands(ctx context.Context, tx *sql.Tx, sp Spare, now string) (name string, err error) {
 	if sp.Session != 0 {
 		var live int
@@ -373,7 +373,7 @@ func sparedStands(ctx context.Context, tx *sql.Tx, sp Spare, now string) (name s
 	if sp.User == 0 {
 		return "", nil
 	}
-	err = tx.QueryRowContext(ctx, `SELECT u.name FROM users u WHERE u.id = ? AND `+enabledUser, sp.User, now).Scan(&name)
+	err = tx.QueryRowContext(ctx, `SELECT u.name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? AND r.key = ? AND `+enabledUser, sp.User, RoleOwner, now).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("%w: the user", ErrSpareGone)
 	}

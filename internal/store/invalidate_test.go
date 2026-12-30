@@ -559,7 +559,13 @@ func TestInvalidateStepsSparing(t *testing.T) {
 	if _, err := s.RemoveAllPasswordsSparing(ctx, gone); !errors.Is(err, ErrSpareGone) {
 		t.Errorf("a session that ended: %v", err)
 	}
-	if b.count(t, passwords) != had || !signsIn(t, s, "anna", "anna's secret") {
+	// who is no owner is spared nothing
+	other2 := spare
+	other2.User = b.users["mona"].ID
+	if _, err := s.RemoveAllPasswordsSparing(ctx, other2); !errors.Is(err, ErrSpareGone) {
+		t.Errorf("a user who is no owner: %v", err)
+	}
+	if b.count(t, passwords) != had || !signsIn(t, s, "anna", "anna's secret") || !alive(secret) || b.count(t, liveSessions) != 1 {
 		t.Fatal("a refused step changed something")
 	}
 

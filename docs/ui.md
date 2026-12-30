@@ -5993,10 +5993,14 @@ and the row's line says how many sessions ended.
 twice, held to the rule as every new password is;
 **Remove all passwords** asks with the counts and the other users' ways back,
 and the server for the current password.
+An owner who has no password is asked through the sign-in provider instead,
+as for every such action.
 The other owners' one-time codes then stand under the row,
 each with its copy and its end,
 until **I have kept them** or a sign-out;
 the page keeps them in no storage, so a reload loses them too.
+A lost answer loses the other owners' codes,
+which are then given anew from the Users page.
 In maintenance mode a line says they sign in once it is off.
 Nothing is read until a button is pressed.
 The **Server backups** card's warning comes as after the command.
