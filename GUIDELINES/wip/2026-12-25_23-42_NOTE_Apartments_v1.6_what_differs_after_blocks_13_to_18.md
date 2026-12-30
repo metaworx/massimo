@@ -110,7 +110,20 @@ D73-A and D74-A on 2026-12-26.
   the apartment's own beside it where one is shown.
   Where the user becomes limited to apartments while the page is open,
   all of it goes, and an answer that comes later is dropped.
-  An apartment's rooms are held only while it is chosen or shown.
+  An apartment's rooms are held only while it is chosen:
+  leaving it closes what is open on its tiles,
+  and a value waiting or a write running still goes to it.
+- **The home page of cards (AP HomePage, Blocks 6b and 6c) shows an apartment chosen as one card,**
+  its own, in place of the Cubes' cards: always open, with the modes for the whole apartment
+  in its head and nothing of a Cube.
+  The title reads "Apartments" there, and always for someone limited to apartments.
+  Cards of apartments beside the Cubes', the switch between them
+  and one stream of all apartments stay with AP HomePage, Block 9.
+- **"Cubes loaded at once" changes nothing for someone limited to apartments:**
+  no route of a Cube is asked under any of its values.
+- **An apartment's room says whether its Cube is connected** (`connected`),
+  for the flame and for the modes that cannot be sent: `false` only while the Cube is lost,
+  so that a guest does not see a reconnect made on purpose. It is new to a guest that a short loss shows at once.
 - **The page Week programmes and a room's reviewed Copy are not for who is limited to apartments,**
   whatever its role allows: `#programmes` shows the rooms, and the page asks for no run and no overview
   (D73-A: AP HouseSettings Block 10 builds the settings of all rooms for a resident).
@@ -119,7 +132,8 @@ D73-A and D74-A on 2026-12-26.
 - **In an apartment's view a run holds the settings of the tiles of its own Cube alone,**
   for who reads Cubes. A guest reads no run: its page learns of one by the refusal.
 - **Midnight counts as a switch point for a guest too:**
-  a week of one temperature has a `next_switch`, so "until the next switch" names a time there.
+  a week of one temperature has a `next_switch`, so "until the next switch" names a time there,
+  and a change back at midnight reads as the week programme's in a guest's log.
 - **A row of a move tells the guest of the room the device left no window either:**
   since main takes a contact of the device's new room alone, `window` reads `other` there, as `linked` does.
 - **The texts for users that the plan puts into `docs/ui.md` and `docs/user-manual.md`
@@ -137,9 +151,6 @@ D73-A and D74-A on 2026-12-26.
   no code in the device's log on Android 8 to 12; the camera's scan;
   "Open in the browser" on an iPhone, its certificate warning included.
 - **D50-D's hardware test** waits for the owner's word.
-- **An invitation's link to the server on the phone itself loses the invitation in the app:**
-  the app offers to open its own server instead of adding it (`openOwn`, `connect/core.ts`)
-  and does not hand the code on.
 - **The error text of a provider is logged uncut** at an ordinary sign-in and link
   (`internal/server/oidc.go`), on every line from v0.17 on:
   a fix belongs on the lowest one. The sign-in of an invitation cuts it.
