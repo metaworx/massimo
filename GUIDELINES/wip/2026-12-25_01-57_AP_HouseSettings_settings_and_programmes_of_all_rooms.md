@@ -1,4 +1,4 @@
-# AP HouseSettings v1.18: Programmes and settings of all rooms
+# AP HouseSettings v1.19: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -14,8 +14,9 @@ and send what was chosen in one run on the server per Cube.
 - the Cube being sent to: its settings locked; temperature and mode free
 - a Cube's restore is a run too: names, moves one by one, settings, states
 
-Blocks 1 to 5 and 8 are in main, for 0.21: the server part and Copy.
-Block 6 is next; Block 10 is for 0.22.
+Blocks 1 to 6 and 8 are in main, for 0.21: the server part, Copy
+and the page Week programmes (by its address until Block 9).
+Block 10 is for 0.22.
 Radio figures are estimates; nothing has been tried on a real device.
 No decision is open; Blocks 7, 9 and 10 wait for the owner's go.
 
@@ -134,6 +135,29 @@ and the server filters what a user may see.
 - The selection, the head, the budget strip and the foot are built;
   the first page to show them, and their lasting tests, come with Block 6.
 - The texts in French, Italian, Dutch and Polish are machine translations.
+
+### Chosen while building Block 6 (the builder's, for the owner to see)
+
+- The page has no entry in ☰ yet: `#programmes` opens it until Block 9.
+- A day changed in the week editor is chosen for every thermostat of the room;
+  only the days that were changed are chosen.
+- Each thermostat that loses a week of its own is named in the review;
+  **Copy to…** and **Set for all…** say how many.
+  Only **Take the room's** is not announced: it was chosen for that one device.
+- **Take back** on a thermostat's row drops its own choices,
+  on the room's row those of the whole room.
+- **Copy to…** copies the week the room will have after sending.
+- **Set for all…** sets all seven days for the rooms shown,
+  and names the Cubes left out as locked or not read.
+  A new week that was not edited needs a second press.
+- A choice the thermostat already has is dropped after a read that shows it.
+- After a run, its rooms are marked "not read again since the send"
+  until a read has answered.
+- In windows below 900 px a card per room; the present day is shown first,
+  and a finished result is one line while something is chosen.
+- The page counts as open work: no automatic reload after an update.
+- Left out of the mockup, as the plan does not ask for them:
+  "also differs in: comfort 22°", the filters by room and apartment.
 
 ### Chosen while building Block 8 (the builder's, for the owner to see)
 
@@ -623,9 +647,10 @@ the 70 % stays unless the owner says.
 
 ### Block 5: Shared page parts, and the Copy tab on the run
 
-Files: `ui/src/house/` (new): `store.ts`, `selection.ts`, `cost.ts`,
-`filterbar.tsx`, `budget.tsx`, `tray.tsx`, `review.tsx`, `progress.tsx`,
-`lock.tsx`; `rooms/Config.tsx`, `rooms/configuration.ts` (`sendCopy` goes),
+Files: `ui/src/house/` (new): `filterbar.tsx`, `budget.tsx`, `tray.tsx`,
+`review.tsx`, `progress.tsx`; `ui/src/shared/` (used by other regions too):
+`runs.ts`, `runselection.ts`, `runcost.ts`, `runlock.tsx`, `ownid.ts`;
+`rooms/Config.tsx`, `rooms/configuration.ts` (`sendCopy` goes),
 `style.css`, `shared/pages.ts`, `chrome/pages.ts`.
 
 Starts once HomePage's Block 6a is in main:
@@ -696,7 +721,9 @@ abort and undo.
 
 ### Block 6: Page Week programmes
 
-Files: `ui/src/house/Programmes.tsx`; `ui/week-program.js` reused.
+Files: `ui/src/house/`: `Programmes.tsx`, `Room.tsx`, `editor.tsx`,
+`sheets.tsx`, `weekbar.tsx`, `weeks.ts`, `overview.ts`, `grid.ts`, `view.ts`;
+`ui/week-program.js` reused; `docs/use/web-programmes.md`.
 
 - **Table:**
   rooms by day, grouped by Cube;
@@ -973,9 +1000,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.18, Block 5 as built
+    chore(aps): HouseSettings v1.19, Block 6 as built
 
-    A room's Copy sends through a reviewed run on the server; the choices made while building it are listed.
+    The page Week programmes shows and changes every room's week; the choices made while building it are listed.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -1026,3 +1053,5 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   and the choices made while building it.
 - **v1.18** (2026-12-30): Block 5 as built: the review, the progress,
   the lock and the Copy tab, and the choices made while building it.
+- **v1.19** (2026-12-30): Block 6 as built: the page Week programmes,
+  and the choices made while building it.
