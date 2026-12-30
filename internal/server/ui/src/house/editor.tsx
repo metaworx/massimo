@@ -13,6 +13,7 @@
 import { useRef, useState } from "preact/hooks";
 import { StateLine } from "../shared/badge";
 import { Island } from "../shared/island";
+import { useLook } from "../shared/look";
 import { useLock } from "../shared/runlock";
 import { type DayKey, days, type Row, setDays } from "./weeks";
 
@@ -55,6 +56,7 @@ export function checked(model: WeekModel, which: string[]): string {
 
 /** WeekEditor is the dialog's content for a room, row the room as it is when asked. */
 export function WeekEditor({ row, day, close }: { row: () => Row | undefined; day?: DayKey; close: () => void }) {
+  useLook();
   const [first] = useState(row);
   const { model, element } = useEditor(first?.next || null, day);
   const [error, setError] = useState("");

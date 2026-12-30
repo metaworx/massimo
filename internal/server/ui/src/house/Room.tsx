@@ -16,6 +16,7 @@
 import { useRef } from "preact/hooks";
 import { Badge } from "../shared/badge";
 import { Dots } from "../shared/dots";
+import { useLook } from "../shared/look";
 import { MenuItem } from "../shared/menu";
 import { type Lock, useLock } from "../shared/runlock";
 import { refocus } from "./grid";
@@ -37,6 +38,7 @@ const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b
 
 /** Marks are what the server says of a week, in words. */
 function Marks({ marks }: { marks: Mark[] }) {
+  useLook();
   if (!marks.length) return null;
   return (
     <span class="week-marks">
@@ -47,6 +49,7 @@ function Marks({ marks }: { marks: Mark[] }) {
 
 /** Letter is a week's letter, the one to come after it where a choice changes it. */
 function Letter({ letters, week, next }: { letters: Shared["letters"]; week: Week | null; next: Week | null }) {
+  useLook();
   const of = (w: Week) => letters.get(keyOfWeek(w))?.letter || "?";
   if (!week || !next) return null;
   const now = of(week);
@@ -68,6 +71,7 @@ function cellWords(who: string, day: DayKey, week: Week, next: Week, sending: bo
 
 /** Bars are a day's bar, or the one it has and the one it gets; words is what a screen reader is told in their place. */
 function Bars({ words, week, next, day, named }: { words: string; week: Week; next: Week; day: DayKey; named: boolean }) {
+  useLook();
   const chosen = !equal(week[day], next[day]);
   return (
     <>
@@ -87,6 +91,7 @@ const held = (lock: Lock) => (lock.locked ? "true" : undefined);
 
 /** RoomRow is the room's own row. */
 function RoomRow({ row, shared, lock }: { row: Row; shared: Shared; lock: Lock }) {
+  useLook();
   const menu = useRef<HTMLElement>(null);
   const act = (control: HTMLElement, fn: () => void) => (lock.locked ? lock.press(control) : fn());
   const open = (day?: DayKey) => {
@@ -146,6 +151,7 @@ function RoomRow({ row, shared, lock }: { row: Row; shared: Shared; lock: Lock }
 
 /** DeviceRow is the row of a thermostat that differs from its room. */
 function DeviceRow({ row, device, shared, lock }: { row: Row; device: Thermo; shared: Shared; lock: Lock }) {
+  useLook();
   const act = (control: HTMLElement, fn: () => void) => {
     if (lock.locked) return lock.press(control);
     fn();
