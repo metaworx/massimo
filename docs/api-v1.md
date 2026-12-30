@@ -6744,8 +6744,16 @@ so that a source that dies without saying so leaves `available` as it was
 and `connected` false.
 After a server start every unit reads as not connected
 until its source opens the stream.
-A connection that ends without being closed (a power cut at the source)
-reads as open until the server can no longer write to it.
+A source that crashes or is stopped closes its connection,
+and shows at once.
+One that loses power or the network closes nothing:
+the stream's keep-alive, every 30 s, is written into the kernel's buffer
+and succeeds,
+so its units read as `connected` `true`,
+and their commands are accepted and end unanswered,
+until the operating system gives the connection up,
+about 15 minutes on Linux defaults
+(behind a reverse proxy, for as long as the proxy holds its side).
 
 Every `label` is the owner's in the caller's language
 (the `ui` preference, else `Accept-Language`),
@@ -6864,6 +6872,12 @@ One that no stream has been written yet,
 made while the source was not connected,
 goes to the next stream that connects, the oldest first,
 while its time lasts.
+Such a command is taken only within 15 s of the source going
+(or of the server's start):
+after that it is refused with `409` `unit_not_connected`.
+A client that repeats an `Idempotency-Key` gets the earlier answer again,
+an earlier `unit_not_connected` or `unit_unavailable` too,
+so a retry after the source is back takes a new key.
 
 **The confirmation** is `POST /api/v1/units/{id}/commands/{cmd}`
 with `{"ok": true}`, or `{"ok": false, "error": "…"}` (`error` optional,
