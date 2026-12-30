@@ -33,6 +33,10 @@ docs/fragments/, which a release's own pages show: site.py gives such a page
 the channel's own. fdroid.html's are not refused: build.sh makes that page
 from main's tree alone, not per channel.
 
+A "(since x.y)" above the release line of packaging/line, in a tracked .md or
+site page outside code and comments, is a finding: a document marks what it
+has, not what a later line brings.
+
 Not read: other hosts' links, another ref of this repository's, a link in
 a .yaml or in code, a link with another {{placeholder}}, an autolink or a bare
 address, and an anchor on a file that is neither .md nor .html; a title in
@@ -61,6 +65,8 @@ SITE = 'https://massimo.metaworx.ch'
 LANDING = 'packaging/site/index.html'
 MAIN_LINK = re.compile(r'https://github\.com/metaworx/massimo/(?:blob|tree|raw)/(?:main|HEAD)/[^\s"\'<>)\]]*')
 REF = '{{REF}}'
+LINE = 'packaging/line'
+SINCE = re.compile(r'\(since\s+v?(\d+)\.(\d+)(?:\.\d+)?\)')
 
 INLINE = re.compile(r'\]\(\s*(<[^<>\n]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)')
 REFERENCE = re.compile(r'^\s{0,3}\[(?!\^)[^\]]+\]:\s*(<[^<>]*>|\S+)')
@@ -99,6 +105,16 @@ def md_links(text):
         if m:
             found.append((n, m.group(1).strip('<>')))
     return sorted(found)
+
+
+def since_above(text, page, line):
+    """(line, mark) of every "(since x.y)" above the release line."""
+    if page:
+        text = re.sub(r'<!--.*?-->|<(pre|code)\b.*?</\1>', blank, text, flags=re.S)
+    else:
+        text = without_code(text)
+    return [(text.count('\n', 0, m.start()) + 1, ' '.join(m.group(0).split()))
+            for m in SINCE.finditer(text) if (int(m.group(1)), int(m.group(2))) > line]
 
 
 def html_links(text):
@@ -208,6 +224,8 @@ def check_link(tree, source, target):
 def check(root):
     tree = Tree(root)
     findings = []
+    number = (common.read(root, LINE) or '').strip() if LINE in tree.files else ''
+    release = tuple(int(n) for n in number.split('.')) if re.match(r'^\d+\.\d+$', number) else None
     for source in sorted(tree.files):
         if common.skipped(source):
             continue
@@ -227,6 +245,11 @@ def check(root):
             for n, raw in enumerate(text.split('\n'), 1):
                 for url in MAIN_LINK.findall(raw):
                     findings.append('%s:%d: %s: a link to main, which a release\'s page would show' % (source, n, url))
+        if release:
+            for n, mark in since_above(text, page, release):
+                findings.append('%s:%d: %s: above this line, %s (%s)' % (source, n, mark, number, LINE))
+        elif since_above(text, page, (0, 0)):
+            findings.append('%s:1: a "(since x.y)" and no release line in %s to hold it to' % (source, LINE))
     return findings
 
 
@@ -240,6 +263,8 @@ def self_test():
                      '[gh](%s/blob/main/docs/x.md#x) [front](%s#top)\n' % (REPO, REPO),
         'docs/fragments/_f.md': '[r](README.md)\n',
         'LICENSE': 'x\n',
+        LINE: '0.21\n',
+        'docs/since.md': '# S\n\nOld (since 0.9), this line\'s (since 0.21) and `(since 9.9)`.\n',
         'docs/p.png': 'x\n',
         LANDING: '<h2 id="s">S</h2><a href="#s">s</a> <a href="/site.css">c</a> <a href="/docs/x">d</a>\n'
                  '<a href="docs/x.html#one-two">p</a>\n'
@@ -261,6 +286,14 @@ def self_test():
         (LANDING, '<img src="docs/none.png">', 'no such tracked file'),
         (LANDING, '<source srcset="docs/none.png">', 'no such tracked file'),
         (LANDING, '<a href="%s/blob/{{REF}}/NONE">x</a>' % REPO, 'no such tracked file'),
+        (LANDING, '<p>(since 0.22)</p>', 'above this line'),
+        ('docs/since.md', 'New (since 1.0).', 'above this line'),
+        ('README.md', 'New (since\nv0.22.1).', 'above this line'),
+        ('docs/fragments/_f.md', '[x](%s/blob/main/docs/x.md)' % REPO, 'link to main'),
+        ('docs/fragments/_f.md', '[x](%s/tree/main/docs)' % REPO, 'link to main'),
+        ('docs/fragments/_f.md', '[x](%s/raw/HEAD/LICENSE)' % REPO, 'link to main'),
+        ('README.md', '```x``` is code\n[x](nowhere.md)', 'no such tracked file'),
+        ('README.md', '```\n<a id="in-code"></a>\n```\n[x](#in-code)', 'no heading or id'),
     ]
     with common.decoy(), tempfile.TemporaryDirectory() as d:
         common.fixture(d, good)
@@ -275,8 +308,9 @@ def self_test():
             with open(full, 'w', encoding='utf-8') as f:
                 f.write(good[path] + plant + '\n')
             found = check(d)
-            # The fault stands on the last line planted.
-            at = '%s:%d:' % (path, good[path].count('\n') + plant.count('\n') + 1)
+            # The fault stands on the last line planted, a mark on its first.
+            last = 0 if plant.startswith('New (since\n') else plant.count('\n')
+            at = '%s:%d:' % (path, good[path].count('\n') + last + 1)
             assert len(found) == 1 and why in found[0] and found[0].startswith(at), (plant, found)
             with open(full, 'w', encoding='utf-8') as f:
                 f.write(good[path])
