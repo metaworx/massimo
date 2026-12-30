@@ -134,5 +134,7 @@ nor named in `packaging/site/site.py` as left unlisted.
   for those who change it
 - [docs/ui.md](docs/ui.md):
   the old address of "Using the web UI": where each of its sections is now
+  <!-- site: not listed -->
 - [docs/user-manual.md](docs/user-manual.md):
   the user manual's old address: where each of its chapters is now
+  <!-- site: not listed -->

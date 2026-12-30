@@ -199,7 +199,7 @@ def groups_of(lst):
     """The list's groups, [(name, [paths])], in order, each path once: the
     links under each "## " heading, and those above the first one (a list
     without groups) under "Documents"."""
-    groups, seen, name = [], set(), 'Documents'
+    groups, seen, name = [], not_listed(lst), 'Documents'
     for line in without_comments(lst).splitlines():
         if line.startswith('## '):
             name = line[3:].strip()
@@ -214,11 +214,33 @@ def groups_of(lst):
     return groups
 
 
-def short_title(text, path):
-    """A document's title as the lists name it; its path where the title
-    is the project's name alone, which tells no document from another."""
+def short_title(text, path, lst):
+    """A document's title as the lists name it. Where the title is the
+    project's name alone, which tells no document from another, it is what
+    the list says of it, up to the first colon, comma or semicolon."""
     title = re.sub(r'\s*\(v\d+\.\d+\.\d+\)$', '', title_of(text, path))
-    return path if title == 'Massimo' else title
+    if title != 'Massimo':
+        return title
+    m = re.search(r'\]\(%s\):\s*([^:,;(]+)' % re.escape(path), lst)
+    words = ' '.join(m.group(1).split()) if m else ''
+    return words[0].upper() + words[1:] if words else path
+
+
+# The mark of a list item whose document is built and not named in the
+# site's lists: a comment on a line of its own, which GitHub does not show.
+NOT_LISTED = '<!-- site: not listed -->'
+
+
+def not_listed(lst):
+    """The paths of the list items that carry the mark."""
+    out, item = set(), []
+    for line in lst.splitlines():
+        if line.startswith(('- ', '#')) or not line.strip():
+            item = []
+        if line.strip() == NOT_LISTED:
+            out.update(item)
+        item += LINK.findall(line)
+    return out
 
 
 def with_ids(body):
@@ -381,7 +403,7 @@ def docs(a):
             titles[p] = os.path.basename(p)
             if p.endswith('.md'):
                 with open(os.path.join(a.tree, p), encoding='utf-8') as f:
-                    titles[p] = short_title(without_comments(f.read()), p)
+                    titles[p] = short_title(without_comments(f.read()), p, lst)
     blob = 'https://github.com/%s/blob/%s/' % (a.repo, a.commit)
     ahead = ''
     if a.channel == 'main':

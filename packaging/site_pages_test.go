@@ -115,8 +115,10 @@ func TestSitePages(t *testing.T) {
 		"LICENSE":                   "x\n",
 		"packaging/site/index.html": siteHome,
 		"docs/fragments/_documents.md": "> **Fragment** - x\n\n# The documents\n\n## Start\n\n" +
-			"- [docs/start.md](docs/start.md): start\n\n## Run\n\n- [docs/debian.md](docs/debian.md),\n" +
+			"- [docs/start.md](docs/start.md): start\n- [docs/old.md](docs/old.md): the old address\n" +
+			"  <!-- site: not listed -->\n\n## Run\n\n- [docs/debian.md](docs/debian.md),\n" +
 			"  [docs/api.yaml](docs/api.yaml): run\n",
+		"docs/old.md":                "# Old\n",
 		"docs/start.md":              "# Start here\n\n## One\n\n## Two\n\n[s](https://massimo.metaworx.ch/#settings)\n",
 		"docs/debian.md":             "# Debian (v1.2.3)\n\n" + siteAptBlock,
 		"docs/api.yaml":              "x\n",
@@ -129,7 +131,7 @@ func TestSitePages(t *testing.T) {
 		"LICENSE": "x\n",
 		"packaging/site/index.html": "<html><head><title>Massimo</title></head><body><header><h1>Massimo</h1></header>" +
 			"<main><h2>Install</h2><p>i</p><h2>Documentation</h2><ul><li>old list</li></ul></main></body></html>",
-		"docs/fragments/_documents.md": "# The documents\n\n- [README.md](README.md): x\n- [docs/a.md](docs/a.md): y\n",
+		"docs/fragments/_documents.md": "# The documents\n\n- [README.md](README.md): what it is, and more\n- [docs/a.md](docs/a.md): y\n",
 		"README.md":                    "# Massimo\n",
 		"docs/a.md":                    "# A page\n",
 	})
@@ -182,9 +184,14 @@ func TestSitePages(t *testing.T) {
 		`<h2 id="documentation">Documentation</h2>`, `<h3 id="run">Run</h3>`,
 		`<li><a href="docs/debian.html">Debian</a></li>`, `<p>Footer.</p>`)
 	lacks("docs/devel/index.html", "{{")
-	has("docs/alpha/index.html", "<summary>Documents</summary>", `<li><a href="README.html">README.md</a></li>`,
+	has("docs/alpha/index.html", "<summary>Documents</summary>", `<li><a href="README.html">What it is</a></li>`,
 		`<li><a href="docs/a.html">A page</a></li>`)
 	lacks("docs/alpha/index.html", "old list")
+	// A marked item is built and named in no list.
+	read("docs/devel/docs/old.html")
+	lacks("docs/devel/index.html", `old.html`)
+	lacks("docs/devel/docs/start.html", `old.html`)
+
 	// check refuses a landing page's link that leaves its channel.
 	page := read("docs/devel/index.html")
 	for _, link := range []string{

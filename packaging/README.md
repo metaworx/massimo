@@ -885,6 +885,10 @@ It holds:
   and every other link to GitHub at that commit,
   or to the guidelines at its pin,
   by `packaging/site/site.py` into `doc.html.in`.
+  A list item with the line `<!-- site: not listed -->`, as the old
+  addresses have it, gets its page and is named in neither list;
+  a document whose title is the project's name alone is named by what
+  the list says of it.
   Each page has a header, a sidebar of the documents by the list's groups
   (one group for a list without them), the current page marked, and, from
   its headings, "on this page"; both are `details` elements and need no
