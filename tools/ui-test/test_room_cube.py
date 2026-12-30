@@ -1068,7 +1068,7 @@ class Programmes:
     @staticmethod
     def answer(route):
         nxt, now = CLOCKS[route.request.url.split("/cubes/")[1].split("/")[0]]
-        TwoTwoCubes.json(route, {"next_switch": nxt, "cube_now": now})
+        TwoCubes.json(route, {"next_switch": nxt, "cube_now": now})
 
     def release(self):
         self.holding = False
