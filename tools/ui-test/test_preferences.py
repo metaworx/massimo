@@ -12,7 +12,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, forget_rules, operator_key, server_holds_settings, wait_server
 from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
-                     Refusal, released, safe_route, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page)
+                     Refusal, released, report_to, safe_route, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page)
 
 
 def fresh(new_context):
@@ -993,4 +993,144 @@ def test_the_card_comes_on_after_its_first_read_met_nobody(new_context, case, wa
         if theirs:
             clear_operator(theirs)
         forget_rules()
+        clear_preferences()
+
+
+# --- the other tabs of the browser -------------------------------------------
+
+# Run in a tab after its own listeners were added: window.turned is true once
+# the page's wait for further writes (followOtherTabs of app.js) is over.
+AFTER_THE_TAKE = """() => {
+  let timer = null;
+  window.turned = false;
+  addEventListener('storage', () => {
+    clearTimeout(timer);
+    window.turned = false;
+    timer = setTimeout(() => { window.turned = true; }, 100);
+  });
+}"""
+
+
+def second_tab(page, watch):
+    """A second tab of page's browser, started, the writes of its own of the
+    settings noted in the list returned beside it."""
+    other = page.context.new_page()
+    report_to(other, watch.problems)
+    other.goto(URL)
+    wait_rooms(other)
+    answered(other)
+    writes = []
+    other.on("request", lambda r: writes.append(f"{r.method} {r.url}") if r.method != "GET" and "/me/preferences" in r.url else None)
+    other.evaluate(AFTER_THE_TAKE)
+    return other, writes
+
+
+def taken_over(other):
+    assert wait_until(other, "window.turned", 5), "the other tab's writes have come and been judged"
+
+
+def test_the_other_tabs_show_a_change_at_once(page, watch, case):
+    """A setting, the language, a colour scheme and a value kept on this
+    device only, changed in one tab, show in a second one, which sends and
+    writes nothing and keeps the field being typed in; keys written together
+    are applied once."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other, writes = second_tab(page, watch)
+    show_view(other, "prefs")
+    poll = other.locator("#poll-input")
+    poll.fill("77")  # typed, not committed: the focus stays
+    page.evaluate("() => { window.heard = []; addEventListener('storage', (e) => heard.push(e.key)); }")
+
+    show_view(page, "prefs")
+    page.locator("#lang-select").select_option("fr")
+    assert wait_until(other, "state.settings.lang === 'fr' && document.documentElement.lang === 'fr'", 5), "the language"
+    assert wait_until(other, "document.querySelector('label[for=poll-input]').textContent.includes(t('settings.poll'))", 5), "its texts drawn in it"
+    commit_field(page.locator("#poll-input"), "30")
+    slide_choice(page.locator("#theme-select"), "dark")
+    assert wait_until(other, "state.settings.poll === 30 && document.documentElement.dataset.theme === 'dark'", 5), "the poll and the mode"
+    assert poll.input_value() == "77", "what is typed stays"
+    assert other.evaluate("document.activeElement.id") == "poll-input", "and the focus"
+
+    page.evaluate("""() => {
+      const s = schemeById('massimo');
+      chooseScheme(putCustomScheme('Tab scheme', { ...s.light, bg: '#123456' }, { ...s.dark, bg: '#654321' }));
+    }""")
+    assert wait_until(other, "state.settings.scheme === 'custom:Tab scheme' && document.documentElement.style.getPropertyValue('--bg') === '#654321'", 5), \
+        "a scheme made in the first tab, and chosen"
+
+    page.locator("input[data-device-only=clock]").check(force=True)
+    page.locator("#clock-select").select_option("cube")
+    assert wait_until(other, "state.device.clock === 'cube' && state.settings.clock === 'cube'", 5), "kept on this device only"
+    assert other.locator("input[data-device-only=clock]").is_checked(), "its switch too"
+
+    taken_over(other)
+    other.evaluate("() => { window.applied = 0; const apply = applySettings; applySettings = () => { applied++; apply(); }; }")
+    page.evaluate("() => { localStorage.setItem('massimo.expert', '1'); localStorage.setItem('massimo.blink', 'off'); localStorage.setItem('massimo.iconRadio', 'tower'); }")
+    assert wait_until(other, "state.settings.expert && state.settings.blink === 'off' && state.settings.iconRadio === 'tower'", 5), "keys written together"
+    assert other.evaluate("applied") == 1, "applied once"
+
+    # A change of this tab's own waiting to be sent goes first.
+    other.evaluate("prefsSync.keys.add('ui')")
+    page.evaluate("localStorage.setItem('massimo.toastShown', '60')")
+    taken_over(other)
+    assert other.evaluate("state.settings.toastShown") == 40, "not while a change waits"
+    other.evaluate("prefsSync.keys.clear()")
+    assert wait_until(other, "state.settings.toastShown === 60", 5), "once it has gone"
+
+    assert other.evaluate("prefsSync.timer === null && prefsSync.keys.size === 0"), "no write of the settings waits for the server"
+    assert not writes, f"none was sent: {writes}"
+    assert page.evaluate("heard") == [], "and the second tab stored nothing the first could answer"
+
+
+def test_a_guests_other_tab_follows_until_it_signs_out(new_context, case, watch, guard):
+    """A guest's settings, which live in the browser alone, show in a second
+    tab; signing out there leaves the second tab as it is."""
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "guest1", "visit-pass")
+    other, writes = second_tab(page, watch)
+    show_view(page, "prefs")
+    commit_field(page.locator("#poll-input"), "45")
+    page.locator("#lang-select").select_option("fr")
+    assert wait_until(other, "state.settings.poll === 45 && state.settings.lang === 'fr'", 5), "the guest's second tab follows"
+    assert not writes, f"nothing is sent: {writes}"
+    sign_out(page)
+    assert wait_until(page, DIALOG_OPEN, 10), "the first tab signed out"
+    page.evaluate("localStorage.setItem('massimo.poll', '50')")  # as the next to use the browser does
+    taken_over(other)
+    assert other.evaluate("[state.settings.poll, state.settings.lang]") == [45, "fr"], "the second tab keeps what it showed"
+
+
+def test_a_sign_out_in_one_tab_gives_the_other_neither_defaults_nor_the_next_users(new_context, case, watch, guard):
+    """A user's second tab follows the first; the first signing out, which
+    takes the settings out of the browser, and another user signing in there
+    change nothing in it."""
+    op, op_id = operator_key()
+    try:
+        clear_user(op)
+        clear_preferences()
+        server_holds_settings(True, lang="de", poll=20)  # the next user's, the owner's
+        page = own_page(new_context, guard, watch)
+        page.goto(URL)
+        sign_in(page, "operator", OPERATOR_PASSWORD)
+        other, writes = second_tab(page, watch)
+        show_view(page, "prefs")
+        page.locator("#lang-select").select_option("fr")
+        commit_field(page.locator("#poll-input"), "45")
+        shown = "[state.settings.lang, state.settings.poll]"
+        assert wait_until(other, "state.settings.poll === 45 && state.settings.lang === 'fr'", 5), "the second tab follows"
+        other.evaluate("clearInterval(state.pollTimer)")  # it has not met its 401: it has not noticed the sign-out
+        sign_out(page)
+        assert wait_until(page, DIALOG_OPEN, 10), "the first tab signed out"
+        assert page.evaluate("localStorage.getItem('massimo.poll')") is None, "the browser forgot the settings"
+        taken_over(other)
+        assert other.evaluate(shown) == ["fr", 45], "no jump to the defaults"
+        sign_in(page, key=True)
+        assert wait_until(page, "state.settings.poll === 20 && state.settings.lang === 'de'", 5), "the next user's settings in the first tab"
+        taken_over(other)
+        assert other.evaluate(shown) == ["fr", 45], "and not in the second"
+        assert not writes, f"nothing is sent: {writes}"
+    finally:
+        clear_user(op)
+        api_call("DELETE", "api/v1/users/operator/tokens/%d" % op_id)
         clear_preferences()

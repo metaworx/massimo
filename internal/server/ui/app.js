@@ -543,6 +543,28 @@ function applyStoredSettings() {
   return Promise.resolve();
 }
 
+// followOtherTabs takes over what another tab of the browser stored of the
+// settings, the colour schemes and what is kept for this device only, once
+// for keys written together; it writes and sends nothing, so no tab answers
+// another. It takes nothing while the sign-in card is open, nor where the
+// stored token is not this tab's: a sign-out or a sign-in there stored it,
+// and this tab learns of its own session's end by a 401 (dropToken). A
+// change of this tab that waits to be sent goes first.
+function followOtherTabs() {
+  let timer = null;
+  const take = () => {
+    if (loginPromise || (readStored("massimo.token") || "") !== (state.token || "")) return; // login.js
+    if (prefsSync.keys.size) return void (timer = setTimeout(take, 200)); // login.js
+    loadCustomSchemes(); // theme.js
+    applyStoredSettings();
+  };
+  window.addEventListener("storage", (e) => {
+    if (![...SETTING_KEYS, "schemes", "device"].some((k) => e.key === "massimo." + k)) return;
+    clearTimeout(timer);
+    timer = setTimeout(take, 50);
+  });
+}
+
 // --- API --------------------------------------------------------------
 
 function base() {
@@ -2365,6 +2387,7 @@ async function init() {
   }
   MassimoParts.log.mount(); // the log's page into its section
   initNotify(); // notify.js, before the page the address names is shown
+  followOtherTabs();
   const hadSerial = !!state.serial;
   MassimoParts.pages.showAddress(); // the page the address names, the log with its choices
   startPolling(); // only now, beside the first refresh: nothing of the page is read behind the start's card
