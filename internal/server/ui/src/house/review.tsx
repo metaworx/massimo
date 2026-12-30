@@ -82,10 +82,21 @@ function losses(serial: string, plan: ConfigPlan, overview: ConfigOverview, chos
   });
 }
 
-/** leftWords says that a chosen device is in its room no more. */
-export function leftWords(c: Choice): string {
+/** leftDevices are the choices of devices that left their rooms, those of one device together. */
+export function leftDevices(left: Choice[]): Choice[][] {
+  const out = new Map<string, Choice[]>();
+  for (const c of left) {
+    const key = c.serial + " " + c.room + " " + c.rf;
+    out.set(key, [...(out.get(key) || []), c]);
+  }
+  return [...out.values()];
+}
+
+/** leftWords says that a chosen device, whose choices these are, is in its room no more. */
+export function leftWords(of: Choice[]): string {
+  const [c] = of;
   const d = [...roomsOfCube(c.serial).flatMap((r) => r.devices), ...unlistedOfCube(c.serial)].find((x) => x.rf_address === c.rf);
-  return t("house.left", { device: d ? deviceName(d) : c.rf, room: roomOfCube(c.serial, c.room)?.name || String(c.room), setting: fieldName(c.field) });
+  return t("house.left", { device: d ? deviceName(d) : c.rf, room: roomOfCube(c.serial, c.room)?.name || String(c.room), setting: fieldNames(of.map((x) => x.field)) });
 }
 
 /** CubePart is the review of one Cube. */
@@ -149,10 +160,10 @@ function CubePart({ serial, r, chosen, left }: { serial: string; r: Read | undef
     <section class="house-cube" aria-label={name}>
       <h4>{name}</h4>
       {locked && !r?.sent && <Notice cls="house-held" text={lockWords(serial)} />}
-      {!r?.sent && left.map((c) => (
-        <div key={c.rf + c.field} class="house-left">
-          <Notice text={leftWords(c)} />
-          <button type="button" class="house-left-remove" onClick={() => discard(c)}>{t("house.removeChoice")}</button>
+      {!r?.sent && leftDevices(left).map((of) => (
+        <div key={of[0].rf + of[0].room} class="house-left">
+          <Notice text={leftWords(of)} />
+          <button type="button" class="house-left-remove" onClick={() => of.forEach(discard)}>{t("house.removeChoice")}</button>
         </div>
       ))}
       {body()}

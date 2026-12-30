@@ -665,7 +665,7 @@ the selection (`runselection.ts`) and the lock (`runlock.tsx`)
 are shared parts, since the rooms' configuration and the repairs read them too;
 the review and the progress are the region `ui/src/house/`.
 
-The coming pages of all rooms share further pieces, which no page shows yet.
+The pages of all rooms share further pieces.
 The **selection** (`runselection.ts`) keeps what is chosen and not sent,
 per Cube, device and setting, in the tab's `sessionStorage`:
 choosing the device's value takes the choice away,
@@ -685,6 +685,23 @@ and the selection with its share of the budget,
 how many devices the filter hides, **Reset** and **Review…**.
 The share is planned again once a run of the Cube ends
 or a device's configuration changes; a failed plan offers **Ask again**.
+In a narrow window the strip keeps at its top only the Cubes with a run
+or a choice.
+
+The first of those pages is **Week programmes** (`Programmes.tsx`,
+`#programmes`, `?cube=`; no entry in ☰ yet).
+`overview.ts` reads `GET /api/v1/cubes/{serial}/config` for the Cubes shown,
+when the page is opened, and again after the Cube's values change,
+after its run and at a resync, one read at a time, nothing while not shown.
+`weeks.ts` makes the rows of it, the server's values alone,
+and puts a choice of days into the selection,
+marked `own` where it was made for one thermostat alone
+(the review names what any other thermostat loses);
+after each read it drops the choices a device turns out to have;
+`Room.tsx` draws a room's rows, `editor.tsx` the week editor of the tiles
+choosing into the selection, `sheets.tsx` Copy to… and Set for all,
+`grid.ts` the one stop of Tab and the arrow keys,
+and `view.ts` what the user chose to see, forgotten at a sign-out.
 
 The page reads each Cube's run when it knows the Cube,
 again at its events `config_run` and `config_run_room`, of any Cube,

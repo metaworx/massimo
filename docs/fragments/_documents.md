@@ -41,6 +41,8 @@ nor named in `packaging/site/site.py` as left unlisted.
   the web UI's menus, messages and header
 - [docs/use/web-rooms.md](docs/use/web-rooms.md):
   the Rooms page and repairs
+- [docs/use/web-programmes.md](docs/use/web-programmes.md):
+  the week programmes of all rooms
 - [docs/use/web-log.md](docs/use/web-log.md): the log page
 - [docs/use/web-account.md](docs/use/web-account.md):
   personal settings, the profile and notifications

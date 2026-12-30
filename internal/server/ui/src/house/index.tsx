@@ -8,14 +8,18 @@
  * Cube's run followed, and the one dialog of the review and the progress,
  * drawn into #house-runs. The plain code tells it of the stream's run
  * events, of every Cube, of a resync and of GET /healthz's cubes_loaded,
- * and of the sign-in asked, which closes the dialog: the runs go on.
+ * and of the sign-in asked, which closes the dialog: the runs go on. And the
+ * page Week programmes (Programmes.tsx), drawn into #programmes-slot.
  */
 
 import { Modal } from "../shared/dialog";
 import { useLook } from "../shared/look";
 import { mounter, register } from "../shared/region";
+import { forgetOverviews, stale } from "./overview";
+import { Programmes } from "./Programmes";
 import { Progress } from "./progress";
 import { Review } from "./review";
+import { forgetView, sheet } from "./view";
 import { forgetSelection } from "../shared/runselection";
 import { forgetPlans, replan } from "../shared/runcost";
 import { arm, closeView, forgetRuns, isLive, loaded, resynced, runEvent, runOf, view } from "../shared/runs";
@@ -34,6 +38,7 @@ function Host() {
 }
 
 const mount = mounter("house-runs", () => <Host />);
+const mountProgrammes = mounter("programmes-slot", () => <Programmes />);
 
 /** What the plain code calls of the runs. */
 const housePart = {
@@ -42,14 +47,19 @@ const housePart = {
   resynced(serial?: string) {
     resynced(serial);
     replan(serial);
+    stale(serial);
   },
-  /** A device's configuration changed: its Cube's plan is another. */
-  valuesChanged: replan,
+  /** A Cube's devices or their configuration changed: its plan is another, and what a page shows of it. */
+  valuesChanged(serial: string) {
+    replan(serial);
+    stale(serial);
+  },
   loaded,
   /** The stream closed: what its events would have said is read on a timer. */
   streamClosed: arm,
   signInAsked: () => {
     view.value = null; // the card takes the focus
+    sheet.value = null;
   },
 };
 
@@ -57,10 +67,13 @@ export type HousePart = typeof housePart;
 
 register("house", housePart);
 mount();
+mountProgrammes();
 
 /** signedOut forgets every run and choice and closes the dialog. */
 export function signedOut(): void {
   forgetRuns();
   forgetPlans();
   forgetSelection();
+  forgetOverviews();
+  forgetView();
 }
