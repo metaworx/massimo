@@ -1189,7 +1189,7 @@
   "forAll.addressesTitle": "Adressen neu bestätigen",
   "forAll.addressesText": "Jede bestätigte E-Mail-Adresse, auch Ihre, muss neu bestätigt werden. Jetzt wird keine Mail versandt.",
   "forAll.addressesButton": "Adressen neu bestätigen…",
-  "forAll.addressesAsk": "Alle Benutzer ihre Adresse neu bestätigen lassen? Zu bestätigende Adressen: {addresses}; davon warten bei {waiting} schon andere Adressen, und die bestätigte entfällt. Bis zur Bestätigung gibt es für den Benutzer kein Zurücksetzen des Passworts per Mail, keine Benachrichtigung und keine Mail an ihn als Verwalter.",
+  "forAll.addressesAsk": "Alle Benutzer ihre Adresse neu bestätigen lassen? Zu bestätigende Adressen: {addresses}; davon warten bei {waiting} schon andere Adressen: Diese bleiben, und die bestätigte erhält noch 7 Tage die Benachrichtigungen, sofern das nicht schon eine ältere tut. Bis zur Bestätigung gibt es für den Benutzer kein Zurücksetzen des Passworts per Mail, keine Benachrichtigung und keine Mail an ihn als Verwalter.",
   "forAll.addressesDone": "Neu zu bestätigende Adressen: {addresses}.",
 
   "limits.title": "Grenzen",

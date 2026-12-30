@@ -68,7 +68,8 @@ func (b confirmBox) email(t *testing.T, name string) UserEmail {
 
 // Every verified address is set back to one that waits, in one step that
 // writes its time and a count; the address before and an address that waited
-// already stay, and what rests on a verified address goes.
+// already stay, the verified one beside the latter becomes the address
+// before, and what rests on a verified address goes.
 func TestConfirmAddressesAgain(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -116,6 +117,11 @@ func TestConfirmAddressesAgain(t *testing.T) {
 			t.Errorf("%s: removed %v", name, e.Removed)
 		}
 	}
+	bob := b.email(t, "bob")
+	if bob.Old != "bob@example.org" || bob.OldUntil.Sub(s.Now()) < 6*24*time.Hour || bob.ReleaseDue ||
+		!slices.Equal(bob.Receives(s.Now()), []string{"bob@example.org"}) {
+		t.Errorf("the verified one beside a waiting one: %+v", bob)
+	}
 	after := b.email(t, "carol")
 	if after.Old != "carol@example.org" || !after.OldUntil.Equal(before.OldUntil) || !after.ChangedAt.Equal(before.ChangedAt) || after.ReleaseDue != before.ReleaseDue {
 		t.Errorf("the address before: %+v, was %+v", after, before)
@@ -155,6 +161,27 @@ func TestConfirmAddressesAgain(t *testing.T) {
 	}
 	if latchText(t, s, AddressesInvalidatedKey) <= at {
 		t.Errorf("the time: %s, was %s", latchText(t, s, AddressesInvalidatedKey), at)
+	}
+}
+
+// Beside a waiting address the verified one gets no place where an older
+// address before still lasts, which keeps its own and its days (D28-D).
+func TestConfirmAddressesAgainKeepsTheOldest(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newConfirmBox(t)
+	s := b.s
+	carol := b.users["carol"].ID
+	if _, err := s.SetEmail(ctx, carol, "carol3@example.org", s.Now(), carol); err != nil {
+		t.Fatal(err)
+	}
+	before := b.email(t, "carol")
+	if _, err := s.ConfirmAddressesAgain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e := b.email(t, "carol")
+	if e.Old != "carol@example.org" || !e.OldUntil.Equal(before.OldUntil) || e.Pending != "carol3@example.org" || e.Verified() != "" {
+		t.Errorf("%+v, was %+v", e, before)
 	}
 }
 

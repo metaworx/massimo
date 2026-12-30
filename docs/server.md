@@ -406,11 +406,13 @@ It ends no session, password or key, and it spares nobody:
 
 Every verified address becomes one that waits to be confirmed,
 as a newly entered one does; where another address waits already,
-that one stays and the verified one goes.
+that one stays, and the verified one becomes the address before,
+unless an older one still lasts.
 Until a user has confirmed, there is for that user
 no password reset by mail, no notice and no other mail,
 also none to them as a manager.
-An address before keeps its 7 days and its mails.
+An address before, still within its 7 days, keeps receiving the notices,
+and it alone does until the user has confirmed.
 The reset links, and the mails that wait for an address set back, are dropped.
 The command says how many addresses it sets back and asks once (`-yes` skips the question).
 An owner does the same on the page
@@ -499,8 +501,11 @@ the page's own session stays, and the others' codes are shown there once.
 
 The first three `user` steps each include the ones before it,
 say what stops working and ask once;
-`confirm-addresses` stands apart, and may be run beside any of them
+`confirm-addresses` stands apart
 ("Confirm the addresses again").
+Run alone it does not stop whoever holds a live session,
+who can ask for the link and redeem it,
+so run it after the sessions' step.
 `new-key` removes every password and open one-time code,
 so run it before `end-keys`, whose codes would otherwise stop working.
 The mode stays on across the restart.

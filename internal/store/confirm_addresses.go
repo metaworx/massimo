@@ -30,14 +30,24 @@ const StepAddresses = "addresses"
 // unconfirm sets a verified address back to one that waits, the state of an
 // address just entered: false, and nothing changed, where none is verified.
 // Where another address waits already, that one stays and the verified one
-// goes. The address before and its time stay.
+// becomes the address before at now, as at a replacement (keepOld): an older
+// one that still lasts keeps its place (D28-D), and the verified one goes. No
+// mail with the link that drops it is due, as the step sends none. Else the
+// address before and its time stay.
 //
 // A provider's address that its user set again waits for its link alone, and
 // still does: with the tie to the identity gone, Removed says it, as no
 // provider fills or verifies an address then (ProviderEmail).
-func (e *UserEmail) unconfirm() bool {
+func (e *UserEmail) unconfirm(now time.Time) bool {
 	if e.Verified() == "" {
 		return false
+	}
+	if e.Pending != "" && !strings.EqualFold(e.Pending, e.Email) {
+		e.expireOld(now)
+		if e.Old == "" {
+			e.keepOld(e.Email, now)
+			e.ReleaseDue = false
+		}
 	}
 	switch {
 	case e.Pending == "":
@@ -55,7 +65,7 @@ type unconfirmed struct {
 	// was is the address that was verified, is the addresses as written.
 	was string
 	is  UserEmail
-	// waiting says that another address waited, so that was is gone.
+	// waiting says that another address waited, so that was does not.
 	waiting bool
 	// removed says that the user is removed.
 	removed bool
@@ -72,6 +82,7 @@ func (s *Store) unconfirmAddresses(ctx context.Context, tx *sql.Tx, where string
 	}
 	defer rows.Close()
 	var out []unconfirmed
+	now := s.Now()
 	for rows.Next() {
 		var u unconfirmed
 		e, err := scanEmail(rows, &u.id, &u.removed)
@@ -79,7 +90,7 @@ func (s *Store) unconfirmAddresses(ctx context.Context, tx *sql.Tx, where string
 			return nil, err
 		}
 		u.was, u.waiting = e.Verified(), e.Pending != "" && !strings.EqualFold(e.Pending, e.Email)
-		if e.unconfirm() {
+		if e.unconfirm(now) {
 			u.is = e
 			out = append(out, u)
 		}
@@ -91,8 +102,9 @@ func (s *Store) unconfirmAddresses(ctx context.Context, tx *sql.Tx, where string
 		return nil, err
 	}
 	for _, u := range out {
-		if _, err := tx.ExecContext(ctx, `UPDATE users SET email = '', email_verified_at = NULL, email_identity = NULL, email_pending = ?, email_removed = ?, origin = ?, version = version + 1 WHERE id = ?`,
-			u.is.Pending, u.is.Removed, s.nodeID, u.id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET email = '', email_verified_at = NULL, email_identity = NULL, email_pending = ?, email_removed = ?,
+			email_old = ?, email_old_until = ?, email_old_identity = ?, email_release_due = ?, origin = ?, version = version + 1 WHERE id = ?`,
+			u.is.Pending, u.is.Removed, u.is.Old, nullTime(u.is.OldUntil), nullID(u.is.OldIdentity), u.is.ReleaseDue, s.nodeID, u.id); err != nil {
 			return nil, err
 		}
 	}
@@ -153,6 +165,14 @@ func (s *Store) confirmAddresses(ctx context.Context, plan bool, record []StepRe
 			if err := s.cancelMailWhere(ctx, tx, u.id, func(m OutboxMail) bool {
 				return m.Kind != LinkVerify && strings.EqualFold(m.Recipient, u.was)
 			}); err != nil {
+				return failed(err)
+			}
+		}
+		// An address that stays the one that waits was proved until now: the
+		// mails it got as the verified one do not count against the share of an
+		// unverified address (D31-D), which would hold back its new link.
+		if !u.waiting {
+			if err := s.countAnew(ctx, tx, u.was, now); err != nil {
 				return failed(err)
 			}
 		}

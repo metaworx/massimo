@@ -1189,7 +1189,7 @@
   "forAll.addressesTitle": "Confirm addresses again",
   "forAll.addressesText": "Every user's verified e-mail address, yours too, has to be confirmed again. No mail is sent now.",
   "forAll.addressesButton": "Confirm addresses again…",
-  "forAll.addressesAsk": "Ask every user to confirm their address again? Verified addresses to confirm: {addresses}; of them {waiting} wait for another address already, and lose the verified one. Until a user has confirmed, there is no password reset by mail, no notice and no mail to them as a manager.",
+  "forAll.addressesAsk": "Ask every user to confirm their address again? Verified addresses to confirm: {addresses}; of them {waiting} wait for another address already: that one stays, and the verified one gets the notices for 7 days, unless an older one still does. Until a user has confirmed, there is no password reset by mail, no notice and no mail to them as a manager.",
   "forAll.addressesDone": "Addresses to be confirmed again: {addresses}.",
 
   "limits.title": "Limits",

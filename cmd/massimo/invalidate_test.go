@@ -200,6 +200,9 @@ func TestConfirmAddressesCommand(t *testing.T) {
 	if rows != 1 {
 		t.Errorf("%d audit rows", rows)
 	}
+	if out, err = runUserWith(t, "", "added", "-since", "2020-01-02"); err != nil || !strings.Contains(out, "auth.confirm_addresses") {
+		t.Errorf("added: %q %v", out, err)
+	}
 }
 
 // A settings file whose token is no key of the store's is said, and no key

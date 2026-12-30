@@ -408,7 +408,8 @@ back to be confirmed, and says first what stops working until then
 (["Confirm the addresses again"](../server.md#confirm-the-addresses-again)).
 `massimo user added -since <date or RFC 3339 time>` lists
 what was added or changed since then,
-changes of the e-mail settings and the use of mailed links among them,
+changes of the e-mail settings, the use of mailed links
+and a "confirm the addresses again" among them,
 and removes nothing;
 ["An incident"](../server.md#an-incident) says in which order to use these.
 The audit records what it did with the remote `cli`,

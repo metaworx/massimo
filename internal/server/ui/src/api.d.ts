@@ -2997,8 +2997,8 @@ export interface InvalidationPlan {
    */
   addresses: number;
   /**
-   * Those of them for whom another address waits already, who lose the verified
-   * one
+   * Those of them for whom another address waits already, whose verified one
+   * does not wait
    */
   waiting: number;
   /**

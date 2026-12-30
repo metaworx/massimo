@@ -12246,7 +12246,7 @@ components:
         passwords: {type: integer, description: "The users who would lose a password, the caller left out; 0 at the sessions' step"}
         codes: {type: integer, description: "The open one-time codes that would stop working; 0 at the sessions' step"}
         addresses: {type: integer, description: "The users whose verified e-mail address would be to be confirmed again; 0 at the other steps"}
-        waiting: {type: integer, description: "Those of them for whom another address waits already, who lose the verified one"}
+        waiting: {type: integer, description: "Those of them for whom another address waits already, whose verified one does not wait"}
         ways:
           type: object
           description: "The enabled users but the caller, by how each gets in again without a password"

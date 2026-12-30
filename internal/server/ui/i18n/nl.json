@@ -1190,7 +1190,7 @@
   "forAll.addressesTitle": "Adressen opnieuw bevestigen",
   "forAll.addressesText": "Elk bevestigd e-mailadres, ook het uwe, moet opnieuw worden bevestigd. Er wordt nu geen mail verzonden.",
   "forAll.addressesButton": "Adressen opnieuw bevestigen…",
-  "forAll.addressesAsk": "Elke gebruiker vragen het adres opnieuw te bevestigen? Te bevestigen adressen: {addresses}; bij {waiting} daarvan wacht al een ander adres en vervalt het bevestigde. Zolang een gebruiker niet heeft bevestigd: geen wachtwoordherstel per mail, geen meldingen en geen mail als beheerder.",
+  "forAll.addressesAsk": "Elke gebruiker vragen het adres opnieuw te bevestigen? Te bevestigen adressen: {addresses}; bij {waiting} daarvan wacht al een ander adres: dat blijft, en het bevestigde krijgt nog 7 dagen de meldingen, tenzij een ouder adres dat nog doet. Zolang een gebruiker niet heeft bevestigd: geen wachtwoordherstel per mail, geen meldingen en geen mail als beheerder.",
   "forAll.addressesDone": "Opnieuw te bevestigen adressen: {addresses}.",
 
   "limits.title": "Grenzen",

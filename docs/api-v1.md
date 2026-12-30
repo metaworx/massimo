@@ -2946,7 +2946,9 @@ or `?step=addresses` answers what a step would end, and changes nothing:
 "ways": {"users": 3, "provider": 1, "code": 1, "box": 1}}`.
 At the addresses' step `addresses` counts the users whose verified address
 would be set back, the caller among them, and `waiting` those of them
-for whom another address waits already; the other counts are 0.
+for whom another address waits already,
+whose verified one becomes the address before where no older one lasts;
+the other counts are 0.
 The caller's session, and at the passwords' step the caller's user,
 are left out of every count.
 `ways` says how the other enabled users get in again without a password,

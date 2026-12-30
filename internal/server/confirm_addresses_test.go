@@ -84,6 +84,23 @@ func TestConfirmAddressesButton(t *testing.T) {
 	}
 }
 
+// The notices an address got today as the verified one do not hold back the
+// link that confirms it again (D31-D's share of an unverified address).
+func TestConfirmAddressesThenTheLinkAfterNotices(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	for _, kind := range []string{noticePasswordSet, noticePasswordChanged, noticeFactorOn, noticeFactorOff} {
+		n.tellAs(t, kind)
+	}
+	n.confirmAgain(t)
+	session := signedIn(t, n.st, "ann")
+	n.mailed(t, "ann@example.org", func() {
+		if got := n.call(t, "POST", ownVerify, session, "", ""); got.status != 200 || got.EmailMail != emailMailSent {
+			t.Fatalf("send: %d %s", got.status, got.text)
+		}
+	})
+}
+
 // Until confirmed there is no notice of a change and no mail after a later
 // invalidation; the address before, still live, gets that one.
 func TestConfirmAddressesThenNoNotice(t *testing.T) {

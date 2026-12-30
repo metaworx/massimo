@@ -1214,7 +1214,7 @@
   "forAll.addressesTitle": "Ponowne potwierdzenie adresów",
   "forAll.addressesText": "Każdy potwierdzony adres e-mail, również własny, trzeba potwierdzić ponownie. Teraz nie jest wysyłana żadna wiadomość.",
   "forAll.addressesButton": "Potwierdź adresy ponownie…",
-  "forAll.addressesAsk": "Poprosić wszystkich użytkowników o ponowne potwierdzenie adresu? Potwierdzone adresy do potwierdzenia: {addresses}; dla {waiting} z nich czeka już inny adres i potwierdzony przepada. Dopóki użytkownik nie potwierdzi: brak resetowania hasła przez e-mail, brak powiadomień i wiadomości dla niego jako zarządcy.",
+  "forAll.addressesAsk": "Poprosić wszystkich użytkowników o ponowne potwierdzenie adresu? Potwierdzone adresy do potwierdzenia: {addresses}; dla {waiting} z nich czeka już inny adres: pozostaje on, a potwierdzony otrzymuje powiadomienia jeszcze przez 7 dni, chyba że otrzymuje je wciąż starszy. Dopóki użytkownik nie potwierdzi: brak resetowania hasła przez e-mail, brak powiadomień i wiadomości dla niego jako zarządcy.",
   "forAll.addressesDone": "Adresy do ponownego potwierdzenia: {addresses}.",
 
   "limits.title": "Limity",

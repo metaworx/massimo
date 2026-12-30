@@ -3763,9 +3763,13 @@ so that `massimo user added` lists only the users somebody changed
 set every user's verified address, removed users' too, back to one that waits,
 in one transaction:
 `email` moves to `email_pending`, `email_verified_at` and `email_identity` go,
-and where another address waits, that one stays and `email` goes.
-`email_old`, `email_old_until`, `email_old_identity`, `email_changed_at`
-and the link of the address before stay.
+and where another address waits, that one stays and `email` moves to
+`email_old` for 7 days, with no `release` mail due,
+unless an older one still lasts, which then keeps its place.
+Else `email_old`, `email_old_until` and `email_old_identity` stay;
+`email_changed_at` and the link of the address before stay in both cases.
+An address that stays the one that waits has its count of unverified mails
+started anew (`mail_address_resets`), as at a confirmation.
 Where a user had typed the provider's address again, which waits for its link
 (`email_identity` set and `email_pending` equal to `email`),
 `email_removed` is set, so that still no provider confirms it;
@@ -3777,6 +3781,7 @@ The same transaction writes `auth.addresses_invalidated_at`,
 a time as the two above, which no API takes and no restore brings or removes,
 and the audit row and log lines, which hold a count and no address.
 No notice by mail waits for this step.
+`massimo user added` lists it (`auth.confirm_addresses`).
 
 ### The box's certificate authority
 

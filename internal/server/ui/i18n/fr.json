@@ -1191,7 +1191,7 @@
   "forAll.addressesTitle": "Reconfirmer les adresses",
   "forAll.addressesText": "Chaque adresse e-mail vérifiée, la vôtre aussi, doit être confirmée de nouveau. Aucun message n'est envoyé maintenant.",
   "forAll.addressesButton": "Reconfirmer les adresses…",
-  "forAll.addressesAsk": "Demander à chaque utilisateur de confirmer de nouveau son adresse ? Adresses vérifiées à confirmer : {addresses} ; pour {waiting} d'entre elles, une autre adresse attend déjà et l'adresse vérifiée est perdue. Tant qu'un utilisateur n'a pas confirmé : pas de réinitialisation du mot de passe par e-mail, aucune notification et aucun message en tant que gestionnaire.",
+  "forAll.addressesAsk": "Demander à chaque utilisateur de confirmer de nouveau son adresse ? Adresses vérifiées à confirmer : {addresses} ; pour {waiting} d'entre elles, une autre adresse attend déjà : elle reste, et l'adresse vérifiée reçoit les notifications pendant 7 jours, sauf si une plus ancienne les reçoit encore. Tant qu'un utilisateur n'a pas confirmé : pas de réinitialisation du mot de passe par e-mail, aucune notification et aucun message en tant que gestionnaire.",
   "forAll.addressesDone": "Adresses à confirmer de nouveau : {addresses}.",
 
   "limits.title": "Limites",
