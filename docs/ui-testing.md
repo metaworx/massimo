@@ -1455,6 +1455,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the second Cube of `TwoCubes` answered as connected, and the Cubes read.
 - `cube_card`:
   the card of a Cube on Home.
+- `shown_order`:
+  the Cubes of Home's cards, in the order they stand.
 
 **conftest.py, two Cubes with the same room numbers**
 

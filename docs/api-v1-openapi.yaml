@@ -1103,7 +1103,7 @@ paths:
                 type: object
                 additionalProperties: {description: The JSON document of the key}
               example:
-                ui: {poll: 10, expert: false, clock: browser, lang: auto, theme: system, scheme: massimo}
+                ui: {poll: 10, expert: false, clock: browser, lang: auto, theme: system, scheme: massimo, order: [KEQ0000001, KEQ0000000]}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "409": {$ref: "#/components/responses/NoSignedInUser"}

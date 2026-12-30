@@ -4560,13 +4560,17 @@ The page keeps these keys, and `notify` (below):
 
 ```json
 {
-  "ui": {"poll": 10, "expert": false, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "custom:Mine"},
+  "ui": {"poll": 10, "expert": false, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "custom:Mine", "order": ["KEQ0000001", "KEQ0000000"]},
   "schemes": {"format": "massimo-schemes/1", "schemes": [{"format": "massimo-scheme/1", "name": "Mine", "light": {…}, "dark": {…}}]},
   "log.seen": {"all": 4711, "lines": [4720]},
   "signins.hidden": {"all": 4730},
   "factor_resets.hidden": {"lines": [4780]}
 }
 ```
+
+`ui` holds the page's settings; `order` among them is the order of the
+Cubes' cards on the home page, a list of Cube serials,
+of which the page passes over those it does not serve.
 
 `log.seen` is the user's marks of the log's alerts (`GET /api/v1/log/alerts`):
 `all` marks every line up to that id seen, **Mark all as seen**,

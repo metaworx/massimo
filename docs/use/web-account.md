@@ -341,7 +341,7 @@ as on a phone's width or with a large text size,
 they take more rows, none cut.
 Beside each of **Poll every**, **Expert mode**, **Cube clock shown in**,
 **Language**, **Messages stay until closed**, **Reading speed**,
-**Shown in full**, **Mode**,
+**Shown in full**, **Order of the cards**, **Mode**,
 **Colour scheme**, **Blinking signs**,
 **Window icon**, **Radio icon** and **Second factor icon**,
 in a column of its own at the right headed **only on this device**,
@@ -387,6 +387,11 @@ without the switches.
   ([Toasts](web-basics.md#toasts), "The limit");
   texts that do not fit are shortened and scroll
   inside their cards, and a preview that has no room left goes into the pile.
+- **Order of the cards**, with several Cubes:
+  a row for each Cube in the order of the cards,
+  with **Move up** and **Move down**, off at the ends (see [Rooms](web-rooms.md#rooms)).
+  A move is saved at once.
+  Its switch for this device keeps an order of this browser's own.
 - **Appearance**:
   **Mode** is **Light**, **Dark** or **System**, as the system,
   which follows the device's setting and changes with it.

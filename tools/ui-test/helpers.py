@@ -5750,6 +5750,11 @@ def cube_card(page, cube=TWO_FIRST):
     return page.locator(f".cube-card[data-cube='{cube}']")
 
 
+def shown_order(page):
+    """The Cubes of Home's cards, in the order they stand."""
+    return page.evaluate("[...document.querySelectorAll('#rooms .cube-card')].map((c) => c.dataset.cube)")
+
+
 # --- the pages of all rooms (house/) ----------------------------------------
 
 
