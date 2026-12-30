@@ -4706,6 +4706,12 @@ and one whose settling line was pruned stays settled.
   and once another connection has written to the file (`PRAGMA data_version`).
   It reads nothing either for a line that can settle no row at all,
   as a command only sent, which the settler says from the line alone.
+- A command acknowledged reads the open failed ones of its device,
+  a room's command those of no device.
+  A LAN proxy client can cause any number of these,
+  so its failed commands are counted
+  and each such line settles the older ones like it (D14-A, D15-B):
+  of no device, three at most are open of these clients.
   Of a kind that only its own device's lines settle
   it reads that device's rows alone, found in `log_open`.
 - `log_open` holds the open rows by their Cube, kind, visibility and level,

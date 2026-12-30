@@ -469,7 +469,8 @@ func commandRows(t *testing.T, st *store.Store, cubeID int64, level int) []event
 
 // However many commands a proxy's clients fail, from whatever addresses
 // and with whatever errors, a window leaves a first line, its count and
-// the further devices' line of those without a device.
+// the further devices' line of those without a device, and however many
+// windows there were, only the newest of each are open.
 func TestCommandFloodLeavesFewLines(t *testing.T) {
 	t.Parallel()
 	const windows, each = 1000, 100
@@ -496,8 +497,15 @@ func TestCommandFloodLeavesFewLines(t *testing.T) {
 			want++
 		}
 		c.clock.Add(proxyWindow)
-		if w%10 == 9 {
-			testkit.Eventually(t, "the lines written", written)
+		testkit.Eventually(t, "the lines written", written)
+		open := 0
+		for _, row := range storekit.Events(t, st, store.EventQuery{Server: true, Kind: "command", Open: true}) {
+			if row.Device == "" {
+				open++
+			}
+		}
+		if open < 2 || open > 3 {
+			t.Fatalf("%d open lines without a device after window %d, want the last line, its count and the further devices'", open, w+1)
 		}
 	}
 	noDevice, more := 0, 0
@@ -621,6 +629,59 @@ func TestOnlyProxyCommandsAreCounted(t *testing.T) {
 	for _, ev := range rows {
 		if ev.Summary["asked"] != nil || ev.Summary["remote"] != nil {
 			t.Errorf("marked as a proxy client's: %v", ev.Summary)
+		}
+	}
+}
+
+// A proxy client's failed command, written or counted, settles the older
+// ones of proxy clients like it, but the line it counts more of; the
+// further devices' line only the one before it. The failed command of a
+// user, of the API's key or of a schedule neither settles any nor is
+// settled by one; an acknowledged command settles them all but the
+// further devices' line (AP AlertsStored, D15-B).
+func TestCountedCommandsSettleTheOlder(t *testing.T) {
+	t.Parallel()
+	line := func(id int64, device string, summary map[string]any) event {
+		ev := event{ID: id, Kind: "command", Source: "queue", Level: "warn", Device: device, Summary: map[string]any{"state": "failed", "key": ""}}
+		maps.Copy(ev.Summary, summary)
+		return ev
+	}
+	counted := func(more map[string]any) map[string]any {
+		out := map[string]any{"asked": setByProxy}
+		maps.Copy(out, more)
+		return out
+	}
+	acknowledged := line(100, "", map[string]any{"state": "acknowledged"})
+	acknowledged.Level = "info"
+	for _, c := range []struct {
+		name  string
+		lines []event
+		want  []int64
+	}{
+		{"the next line", []event{line(1, "", counted(nil)), line(2, "", counted(map[string]any{"more": 4, "like": 1})), line(3, "", counted(nil))}, []int64{3}},
+		{"a count leaves its line", []event{line(1, "", counted(nil)), line(2, "", counted(nil)), line(3, "", counted(map[string]any{"more": 4, "like": 2}))}, []int64{2, 3}},
+		{"another device", []event{line(1, "0a0101", counted(nil)), line(2, "0a0102", counted(nil)), line(3, "", counted(nil))}, []int64{1, 2, 3}},
+		{"another key", []event{line(1, "", counted(map[string]any{"key": "temp"})), line(2, "", counted(nil))}, []int64{1, 2}},
+		{"the further devices' lines", []event{line(1, "", counted(nil)), line(2, "", counted(map[string]any{"more": 1, "rest": true, "like": 1})),
+			line(3, "", counted(map[string]any{"more": 2, "rest": true, "like": 1})), line(4, "", counted(nil))}, []int64{3, 4}},
+		{"a user's, the key's or a schedule's", []event{line(1, "", nil), line(2, "", counted(nil)), line(3, "", nil), line(4, "", counted(nil))}, []int64{1, 3, 4}},
+		{"acknowledged", []event{line(1, "", nil), line(2, "", counted(nil)), line(3, "", counted(map[string]any{"more": 1, "like": 2})),
+			line(4, "", counted(map[string]any{"more": 1, "rest": true})), acknowledged}, []int64{4}},
+	} {
+		st := storekit.Open(t, "")
+		if err := st.SetSettler(t.Context(), alertSettler()); err != nil {
+			t.Fatal(err)
+		}
+		for _, ev := range c.lines {
+			insertLine(t, st, 0, ev)
+		}
+		var got []int64
+		for _, row := range storekit.Events(t, st, store.EventQuery{Server: true, Kind: "command", Open: true, Forward: true}) {
+			got = append(got, row.ID)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: open %v, want %v", c.name, got, c.want)
 		}
 	}
 }

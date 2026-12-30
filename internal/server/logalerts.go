@@ -127,8 +127,10 @@ var settleRules = map[string]settleRule{
 	"disconnected": {by: []string{"connected"}},
 	// a command retried, failed or dropped: the same command key
 	// acknowledged for the same device later, or a person, since a
-	// command may never be sent again (D15-A)
-	"command": {by: []string{"command"}, when: says("state", "acknowledged"), match: sameCommand, device: true, hand: true, byAge: true},
+	// command may never be sent again (D15-A); of a proxy client's, which
+	// are counted, also the next one written or counted, so that the newest
+	// line and its count are the alert (AP AlertsStored, D15-B)
+	"command": {by: []string{"command"}, when: commandSettles, match: commandSettled, device: true, hand: true, byAge: true, any: true},
 	// the radio held for the duty cycle or the memory slots, till then
 	"hold": {ends: holdEnds},
 	// the Cube's memory slots short or full for an hour: the next slots
@@ -305,7 +307,36 @@ func settledBy(alert, later *event) bool {
 	return later.Kind == "settled" && later.ID > alert.ID && later.CubeSerial == alert.CubeSerial && summaryID(later, "line") == alert.ID
 }
 
-// sameCommand: a later command, acknowledged, for the same device and key.
+// commandSettles: a command acknowledged, or a proxy client's failed one,
+// or a count of these.
+func commandSettles(later *event) bool {
+	return acknowledged(later) || countedCommand(later)
+}
+
+// commandSettled: a later command, acknowledged, settles the failed ones
+// of its device and key; a proxy client's failed one, or a count of them,
+// the proxy clients' alone, but for the line it counts more of. The line
+// that counts further devices' (rest) stands for none of them: only the
+// next such line, or a person, settles it.
+func commandSettled(alert, later *event) bool {
+	if !sameCommand(alert, later) || (alert.Summary["rest"] == true) != (later.Summary["rest"] == true) {
+		return false
+	}
+	return acknowledged(later) || countedCommand(alert) && summaryID(later, "like") != alert.ID
+}
+
+// acknowledged reports whether a command's line says the Cube took it.
+func acknowledged(ev *event) bool {
+	return belowWarn(ev) && summaryText(ev, "state") == "acknowledged"
+}
+
+// countedCommand reports whether a command's line at warn is a proxy
+// client's, written or counting more (markProxyCommand).
+func countedCommand(ev *event) bool {
+	return !belowWarn(ev) && summaryText(ev, "asked") == setByProxy
+}
+
+// sameCommand: a command for the same device and key.
 func sameCommand(alert, later *event) bool {
 	return later.Device == alert.Device && summaryText(later, "key") == summaryText(alert, "key")
 }

@@ -340,9 +340,9 @@ func settleSource(t *testing.T) (string, []string) {
 // and writes the new sum here.
 func TestSettleVersion(t *testing.T) {
 	t.Parallel()
-	const version, sum = 1, "03406dd0d478720e"
+	const version, sum = 1, "0df07dbdb4cef69d"
 	source, names := settleSource(t)
-	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
+	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "commandSettles", "commandSettled", "acknowledged", "countedCommand", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
 		if !slices.Contains(names, name) {
 			t.Errorf("the rules' source lacks %s: %v", name, names)
 		}
@@ -390,6 +390,9 @@ func TestLinesThatCannotSettleAskForNoAlert(t *testing.T) {
 		{"command", "info", "state", "sent", nil, false},
 		{"command", "info", "state", "retry", nil, false},
 		{"command", "warn", "state", "failed", nil, false},
+		{"command", "warn", "state", "acknowledged", nil, false},
+		{"command", "warn", "asked", setByProxy, []string{"command"}, true},
+		{"command", "info", "asked", setByProxy, nil, false},
 		{"command", "info", "state", "acknowledged", []string{"command"}, true},
 		{"mismatch", "info", "state", "found", nil, false},
 		{"mismatch", "info", "state", "cleared", []string{"mismatch"}, false},

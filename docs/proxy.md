@@ -269,6 +269,8 @@ and those of the next five minutes as "3 more failed commands of proxy clients l
 whatever address they came from and whatever their error.
 Ten devices have lines of their own in those five minutes;
 one line counts the commands to the others.
+Among the open alerts are the newest such line of a device and its count:
+each settles the older ones.
 Every command keeps its own row, with its outcome and the client's address
 (`GET /api/v1/commands/{id}`).
 
