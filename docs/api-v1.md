@@ -799,6 +799,8 @@ is scoped as that user is.
   `summary.via` is never told.
   `setpoints=` and `room=` work as for anyone, inside the reader's windows:
   `limit` counts the rows after the filter.
+  `setpoints=no_program` goes by what the reader is told:
+  a `linked` row of a move, read as `other` by the room the device left, stays.
   A `room=` outside them, or a uid the server does not know,
   answers `200` with `[]`, one the same as the other;
   the room a row is read by counts,

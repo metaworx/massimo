@@ -355,6 +355,58 @@ func TestLogWindowsDeviceMovedInsideOneApartment(t *testing.T) {
 	want(t, "bob", b.read(t, "bob"), "move-window", "new-life")
 }
 
+// A scoped reader is told "other" for a linked row of a move (effectiveRoom
+// is not the row's room), so NoProgram keeps it, as it keeps a moved
+// window's and a proxy's; else its absence would tell that it was linked.
+// A linked row of a device still there goes, and a moved row of the
+// programme. The page's limit counts after the filter.
+func TestLogWindowsNoProgramAndAMovedRow(t *testing.T) {
+	t.Parallel()
+	b := newLogBox(t)
+	ctx := context.Background()
+	r1, r2 := b.rooms[0].ID, b.rooms[1].ID
+	b.stay(t, "casa", "bob", lh(1), lh(20))
+	row := func(at time.Time, room, device int64, setBy string) {
+		t.Helper()
+		e := Event{CubeID: b.cube.ID, Time: at, Kind: "state", Source: "device", Level: LevelInfo, Device: "0a0102", Serial: "JEQ0000502",
+			RoomID: room, DeviceID: device, SetBy: setBy, Data: []byte(fmt.Sprintf(`{"message": %q}`, setBy))}
+		if room == r1 {
+			e.Data = []byte(fmt.Sprintf(`{"message": "stayed-%s"}`, setBy))
+		}
+		if err := b.s.InsertEvent(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row(hour(2), r1, b.dev.ID, "window")
+	row(hour(3), r1, b.dev.ID, "linked")
+	b.at(5)
+	for _, setBy := range []string{"linked", "window", "proxy", "program"} {
+		row(hour(5).Add(-time.Minute), r2, b.dev.ID, setBy)
+	}
+	if _, err := b.s.NewLifeOnMove(ctx, b.dev.ID, r1, r2); err != nil {
+		t.Fatal(err)
+	}
+	b.at(7)
+	sc, err := b.s.ScopeOf(ctx, b.user(t, "bob"), b.s.Now())
+	if err != nil || sc == nil {
+		t.Fatalf("bob's scope: %v %v", sc, err)
+	}
+	ws, err := b.s.LogWindows(ctx, b.user(t, "bob"), b.s.Now(), sc.Rooms)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := EventQuery{CubeIDs: LogWindowsCubes(ws), Windows: ws, Forward: true, Limit: 100, NoProgram: true}
+	want(t, "bob", b.messages(t, q), "stayed-window", "linked", "window", "proxy")
+	inRoom := q
+	inRoom.CubeIDs, inRoom.CubeID, inRoom.RoomID = []int64{b.cube.ID}, b.cube.ID, r1
+	want(t, "bob, room 1", b.messages(t, inRoom), "stayed-window", "linked", "window", "proxy")
+	newest := q
+	newest.Forward, newest.Limit = false, 4
+	want(t, "bob, the newest four", b.messages(t, newest), "proxy", "window", "linked", "stayed-window")
+	// without windows the stored value alone says
+	want(t, "the house", b.messages(t, EventQuery{CubeID: b.cube.ID, Forward: true, Limit: 100, NoProgram: true}), "stayed-window", "window", "proxy")
+}
+
 // The row of a move that goes to no room belongs to the room it left.
 func TestLogWindowsDeviceMovedToNoRoom(t *testing.T) {
 	t.Parallel()
