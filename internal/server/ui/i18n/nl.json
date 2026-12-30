@@ -1190,7 +1190,7 @@
   "forAll.addressesTitle": "Adressen opnieuw bevestigen",
   "forAll.addressesText": "Elk bevestigd e-mailadres, ook het uwe, moet opnieuw worden bevestigd. Er wordt nu geen mail verzonden.",
   "forAll.addressesButton": "Adressen opnieuw bevestigen…",
-  "forAll.addressesAsk": "Elke gebruiker vragen het adres opnieuw te bevestigen? Te bevestigen adressen: {addresses}; bij {waiting} daarvan wacht al een ander adres: dat blijft, en het bevestigde krijgt nog 7 dagen de meldingen, tenzij een ouder adres dat nog doet. Zolang een gebruiker niet heeft bevestigd: geen wachtwoordherstel per mail, geen meldingen en geen mail als beheerder.",
+  "forAll.addressesAsk": "Elke gebruiker vragen het adres opnieuw te bevestigen? Te bevestigen adressen: {addresses}; bij {waiting} daarvan wacht al een ander adres: dat blijft. Het bevestigde adres krijgt nog 7 dagen de beveiligingsmeldingen van het account, tenzij een ouder adres dat nog doet. Zolang een gebruiker niet heeft bevestigd: geen wachtwoordherstel per mail en geen mail als beheerder.",
   "forAll.addressesDone": "Opnieuw te bevestigen adressen: {addresses}.",
 
   "limits.title": "Grenzen",
@@ -3211,6 +3211,7 @@
   "email.inEffect": "Bevestigd adres: {address}",
   "email.limit": "Zolang een adres niet is bevestigd, gaan er hoogstens 4 mails per dag naartoe. Komt er binnen een paar minuten geen aan, controleer dan het adres en de map met ongewenste mail; probeer het daarna morgen opnieuw of vraag een beheerder.",
   "email.kept": "Vorig adres, ontvangt tot {until} nog de beveiligingsmails van het account: {address}",
+  "email.keptPending": "Dit adres ontvangt tot {until} nog de beveiligingsmails van het account, ook zolang het niet bevestigd is.",
   "email.pendingLine": "{address} is nog niet bevestigd. Open de link in de e-mail aan dit adres, aangemeld als deze gebruiker; een link is 24 uur geldig. Geen e-mail? Verzend opnieuw.",
   "email.ownHint": "Massimo schrijft naar dit adres zodra je het hebt bevestigd. Een wijziging vraagt je huidige wachtwoord.",
   "email.otherHint": "De gebruiker bevestigt het adres aangemeld met de link uit de e-mail; tot dan is het niet bevestigd.",

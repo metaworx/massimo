@@ -241,7 +241,9 @@ func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.
 	if e.Pending != "" {
 		sent, _ = s.sendVerification(ctx, u, e.Pending)
 	}
-	if was.Verified() != "" && e.Verified() == "" {
+	// a removal: of the confirmed address, or of one set back to be confirmed
+	// again, which is told as that of a confirmed one (Mail.D49-A)
+	if was.Verified() != "" && e.Verified() == "" || was.WaitsAsBefore(now) && e.Pending == "" {
 		s.tellAddress(u.ID, was, "", toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)})
 	}
 	// what changed, without the address: whether one waits, and whether one

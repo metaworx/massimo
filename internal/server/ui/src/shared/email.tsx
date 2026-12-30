@@ -155,7 +155,12 @@ export function Email({ u, id, own, open, onToggle, formKey, formName, show, sav
   return (
     <Foldable id={id} cls="email-fold" open={open} onToggle={onToggle} summary={summary} summaryProps={{ id: id + "-title" }}>
       {open && verified && <p class="small email-in-effect">{t("email.inEffect", { address: verified })}</p>}
-      {open && u.email_kept && <p class="small email-kept">{t("email.kept", { address: u.email_kept, until: fmtWhen(u.email_kept_until || "") })}</p>}
+      {open && u.email_kept && (
+        // one set back to be confirmed again is both: it is not "earlier"
+        <p class="small email-kept">{u.email_kept.toLowerCase() === pending.toLowerCase()
+          ? t("email.keptPending", { until: fmtWhen(u.email_kept_until || "") })
+          : t("email.kept", { address: u.email_kept, until: fmtWhen(u.email_kept_until || "") })}</p>
+      )}
       {open && pending && (
         <div class="email-pending">
           <p class="small email-pending-line">{pendingSaid(u, pending)}</p>

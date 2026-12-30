@@ -1412,8 +1412,9 @@ export interface User {
   email_verified?: boolean;
   /**
    * An earlier address, removed or replaced, that still receives the account's
-   * security notices, for its 7 days, also where a new one is confirmed. Not
-   * the account's address. Shown as email is
+   * security notices, for its 7 days, also where a new one is confirmed; one
+   * set back to be confirmed again stands here and as email_pending. Not the
+   * account's address. Shown as email is
    */
   email_kept?: string;
   /**

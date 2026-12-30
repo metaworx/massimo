@@ -115,6 +115,14 @@ func (e UserEmail) OldAt(now time.Time) string {
 	return e.Old
 }
 
+// WaitsAsBefore reports whether the address that waits is the address before
+// too, and none is verified: one that was set back to be confirmed again
+// (unconfirm). Its replacement and removal tell it, as those of a confirmed
+// one do.
+func (e UserEmail) WaitsAsBefore(now time.Time) bool {
+	return e.Verified() == "" && e.Pending != "" && strings.EqualFold(e.Pending, e.OldAt(now))
+}
+
 // InEffect is the account's address at now, the one a reset goes to: the
 // confirmed one, "" for none. The address before never is it, after a
 // removal neither: it only receives security notices.
@@ -369,6 +377,7 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 	}
 	e.expireOld(now)
 	verified := e.Verified()
+	setBack := e.WaitsAsBefore(now)
 	if drop != "" {
 		if !strings.EqualFold(e.Pending, drop) {
 			return UserEmail{}, ErrEmailChanged
@@ -403,6 +412,10 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 			}
 			e.Email, e.VerifiedAt, e.Identity = "", time.Time{}, 0
 			if err := s.dropMailLinks(ctx, tx, userID); err != nil {
+				return failed(err)
+			}
+		} else if setBack {
+			if err := s.moved(ctx, tx, userID, &e, now); err != nil {
 				return failed(err)
 			}
 		}

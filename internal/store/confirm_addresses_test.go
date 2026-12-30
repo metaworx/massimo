@@ -67,9 +67,10 @@ func (b confirmBox) email(t *testing.T, name string) UserEmail {
 }
 
 // Every verified address is set back to one that waits, in one step that
-// writes its time and a count; the address before and an address that waited
-// already stay, the verified one beside the latter becomes the address
-// before, and what rests on a verified address goes.
+// writes its time and a count; it becomes the address before too, unless an
+// older one still lasts (Mail.D49-A), an address that waited already stays,
+// and what rests on a verified address goes, but the security notices to the
+// address before.
 func TestConfirmAddressesAgain(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -82,6 +83,7 @@ func TestConfirmAddressesAgain(t *testing.T) {
 	linkOf(t, s, LinkReset, ann)
 	linkOf(t, s, LinkVerify, b.users["bob"].ID)
 	toVerified, toOld := mailTo(t, s, carol, "carol2@example.org"), mailTo(t, s, carol, "carol@example.org")
+	toAnn := mailTo(t, s, ann, "ann@example.org")
 	before := b.email(t, "carol")
 	var changed, version string
 	if err := s.db.QueryRow(`SELECT updated_at || updated_by, version FROM users WHERE id = ?`, ann).Scan(&changed, &version); err != nil {
@@ -117,6 +119,17 @@ func TestConfirmAddressesAgain(t *testing.T) {
 			t.Errorf("%s: removed %v", name, e.Removed)
 		}
 	}
+	for _, name := range []string{"ann", "fay", "gil"} {
+		e := b.email(t, name)
+		at := name + "@example.org"
+		if e.Old != at || e.OldUntil.Sub(s.Now()) < 6*24*time.Hour || e.ReleaseDue || !e.WaitsAsBefore(s.Now()) ||
+			!slices.Equal(e.Receives(s.Now()), []string{at}) || e.Owns(at) {
+			t.Errorf("%s: the verified one waits and is the one before: %+v", name, e)
+		}
+	}
+	if e := b.email(t, "dan"); e.Old != "" {
+		t.Errorf("never verified: %+v", e)
+	}
 	bob := b.email(t, "bob")
 	if bob.Old != "bob@example.org" || bob.OldUntil.Sub(s.Now()) < 6*24*time.Hour || bob.ReleaseDue ||
 		!slices.Equal(bob.Receives(s.Now()), []string{"bob@example.org"}) {
@@ -143,7 +156,7 @@ func TestConfirmAddressesAgain(t *testing.T) {
 	for _, m := range mails {
 		states[m.ID] = m.State
 	}
-	if states[toVerified] != MailCancelled || states[toOld] != MailQueued {
+	if states[toVerified] != MailCancelled || states[toOld] != MailQueued || states[toAnn] != MailQueued {
 		t.Errorf("mails: %v", states)
 	}
 	var changed2, version2 string
@@ -218,10 +231,9 @@ func TestConfirmAddressesAgainKeepsTheMark(t *testing.T) {
 	}
 }
 
-// A reset mail that waits is cancelled by the step, a waiting address beside
-// the verified one or not. A request to a manager is cancelled where the
-// address was set back to wait, and stays queued where it became the address
-// before, for the server to drop as it sends (askMoot).
+// A reset mail and a request to a manager that wait are cancelled by the
+// step, a waiting address beside the verified one or not; a security notice
+// stays where the address receives as the one before.
 func TestConfirmAddressesAgainWaitingMails(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -245,7 +257,9 @@ func TestConfirmAddressesAgainWaitingMails(t *testing.T) {
 		queue("ann", KindResetMail, MailReset): MailCancelled,
 		queue("bob", KindResetMail, MailReset): MailCancelled,
 		queue("ann", "factor_ask", MailAsk):    MailCancelled,
-		queue("bob", "factor_ask", MailAsk):    MailQueued,
+		queue("bob", "factor_ask", MailAsk):    MailCancelled,
+		queue("ann", "notice", MailNotice):     MailQueued,
+		queue("bob", "notice", MailNotice):     MailQueued,
 	}
 	if _, err := s.ConfirmAddressesAgain(ctx); err != nil {
 		t.Fatal(err)
@@ -304,7 +318,8 @@ func TestConfirmAddressesAgainThenConfirmed(t *testing.T) {
 	if !take("fay") || b.email(t, "fay").Verified() != "fay@example.org" {
 		t.Errorf("the provider's: %+v", b.email(t, "fay"))
 	}
-	if !take("ann") || b.email(t, "ann").Verified() != "ann@example.org" {
+	// the same address confirmed ends its entry as the one before
+	if !take("ann") || b.email(t, "ann").Verified() != "ann@example.org" || b.email(t, "ann").Old != "" || b.email(t, "ann").ReleaseDue {
 		t.Errorf("a typed one the provider names: %+v", b.email(t, "ann"))
 	}
 	if take("gil") || b.email(t, "gil").Verified() != "" {
@@ -399,6 +414,13 @@ func TestRestoreBeforeConfirmAddresses(t *testing.T) {
 	}
 	for name, pending := range map[string]string{"ann": "ann@example.org", "bob": "bob2@example.org", "carol": "carol2@example.org", "fay": "fay@example.org"} {
 		if e := b.email(t, name); e.Verified() != "" || e.Pending != pending {
+			t.Errorf("%s: %+v", name, e)
+		}
+	}
+	// restored, the one that was confirmed receives the notices (Mail.D49-A)
+	for _, name := range []string{"ann", "bob"} {
+		e, at := b.email(t, name), name+"@example.org"
+		if !slices.Equal(e.Receives(s.Now()), []string{at}) || e.Owns(at) || e.ReleaseDue {
 			t.Errorf("%s: %+v", name, e)
 		}
 	}

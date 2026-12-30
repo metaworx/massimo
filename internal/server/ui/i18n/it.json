@@ -1191,7 +1191,7 @@
   "forAll.addressesTitle": "Riconfermare gli indirizzi",
   "forAll.addressesText": "Ogni indirizzo e-mail verificato, anche il vostro, va confermato di nuovo. Ora non viene inviato alcun messaggio.",
   "forAll.addressesButton": "Riconfermare gli indirizzi…",
-  "forAll.addressesAsk": "Chiedere a ogni utente di confermare di nuovo il proprio indirizzo? Indirizzi verificati da confermare: {addresses}; per {waiting} di essi è già in attesa un altro indirizzo: quello resta, e quello verificato riceve le notifiche per 7 giorni, salvo che le riceva ancora uno più vecchio. Finché un utente non ha confermato: nessuna reimpostazione della password via e-mail, nessuna notifica e nessun messaggio come gestore.",
+  "forAll.addressesAsk": "Chiedere a ogni utente di confermare di nuovo il proprio indirizzo? Indirizzi verificati da confermare: {addresses}; per {waiting} di essi è già in attesa un altro indirizzo: quello resta. L'indirizzo verificato riceve ancora le notifiche di sicurezza dell'account per 7 giorni, salvo che le riceva ancora uno più vecchio. Finché un utente non ha confermato: nessuna reimpostazione della password via e-mail e nessun messaggio come gestore.",
   "forAll.addressesDone": "Indirizzi da confermare di nuovo: {addresses}.",
 
   "limits.title": "Limiti",
@@ -3212,6 +3212,7 @@
   "email.inEffect": "Indirizzo confermato: {address}",
   "email.limit": "Finché un indirizzo non è confermato, riceve al massimo 4 e-mail al giorno. Se non ne arriva nessuna entro pochi minuti, controlli l’indirizzo e la cartella dello spam; poi riprovi domani o chieda a un amministratore.",
   "email.kept": "Indirizzo precedente, riceve ancora le e-mail di sicurezza dell’account fino al {until}: {address}",
+  "email.keptPending": "Questo indirizzo riceve ancora le e-mail di sicurezza dell’account fino al {until}, anche finché non è confermato.",
   "email.pendingLine": "{address} non è ancora confermato. Apri il link nell'e-mail inviata a questo indirizzo, con l'accesso di questo utente; un link vale 24 ore. Nessuna e-mail? Inviala di nuovo.",
   "email.ownHint": "Massimo scrive a questo indirizzo dopo che l'hai confermato. Una modifica richiede la tua password attuale.",
   "email.otherHint": "L'utente conferma l'indirizzo, con l'accesso fatto, con il link ricevuto per e-mail; fino ad allora non è confermato.",

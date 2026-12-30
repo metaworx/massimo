@@ -29,11 +29,13 @@ const StepAddresses = "addresses"
 
 // unconfirm sets a verified address back to one that waits, the state of an
 // address just entered: false, and nothing changed, where none is verified.
-// Where another address waits already, that one stays and the verified one
-// becomes the address before at now, as at a replacement (keepOld): an older
-// one that still lasts keeps its place (D28-D), and the verified one goes. No
-// mail with the link that drops it is due, as the step sends none. Else the
-// address before and its time stay.
+// The verified one also becomes the address before at now, for its seven
+// days of security notices, as at a replacement (keepOld; Mail.D49-A): an
+// older one that still lasts keeps its place (D28-D). Where another address
+// waits already, that one stays; else the same address is both the one that
+// waits and the one before, until its confirmation ends the latter
+// (takeEffect). No mail with the link that drops it is due, as the step sends
+// none.
 //
 // A provider's address that its user set again waits for its link alone, and
 // still does: with the tie to the identity gone, Removed says it, as no
@@ -43,12 +45,10 @@ func (e *UserEmail) unconfirm(now time.Time) bool {
 	if e.Verified() == "" {
 		return false
 	}
-	if e.Pending != "" && !strings.EqualFold(e.Pending, e.Email) {
-		e.expireOld(now)
-		if e.Old == "" {
-			e.keepOld(e.Email, now)
-			e.ReleaseDue = false
-		}
+	e.expireOld(now)
+	if e.Old == "" {
+		e.keepOld(e.Email, now)
+		e.ReleaseDue = false
 	}
 	switch {
 	case e.Pending == "":
@@ -130,8 +130,9 @@ func (s *Store) ConfirmAddressesPlan(ctx context.Context) (Invalidation, error) 
 // waits for its verification (unconfirm), removed users' too, in one
 // transaction, which writes the time (AddressesInvalidatedKey), and removes
 // the reset links and cancels the mails that wait for an address no longer
-// verified. The links of the addresses that wait and of the addresses before
-// stay. record writes the audit's row and the log's lines in the same
+// verified, but those of a verification link and the security notices to one
+// that is the address before. The links of the addresses that wait and of the
+// addresses before stay. record writes the audit's row and the log's lines in the same
 // transaction.
 func (s *Store) ConfirmAddressesAgain(ctx context.Context, record ...StepRecord) (Invalidation, error) {
 	return s.confirmAddresses(ctx, false, record)
@@ -168,14 +169,14 @@ func (s *Store) confirmAddresses(ctx context.Context, plan bool, record []StepRe
 		if err := s.dropResetLinks(ctx, tx, u.id); err != nil {
 			return failed(err)
 		}
-		// the address before, and the link that waits for the address that
-		// waits, rest on no verified address
-		if !strings.EqualFold(u.was, u.is.OldAt(now)) {
-			if err := s.cancelMailWhere(ctx, tx, u.id, func(m OutboxMail) bool {
-				return m.Kind != LinkVerify && strings.EqualFold(m.Recipient, u.was)
-			}); err != nil {
-				return failed(err)
-			}
+		// the link that waits for the address that waits rests on no verified
+		// address, and the security notices go on to the address before
+		// (Mail.D49-A)
+		receives := strings.EqualFold(u.was, u.is.OldAt(now))
+		if err := s.cancelMailWhere(ctx, tx, u.id, func(m OutboxMail) bool {
+			return strings.EqualFold(m.Recipient, u.was) && m.Kind != LinkVerify && !(receives && m.Class == MailNotice)
+		}); err != nil {
+			return failed(err)
 		}
 		if err := s.forgetRecipients(ctx, tx, u.id, u.is.mailed()...); err != nil {
 			return failed(err)

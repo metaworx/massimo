@@ -405,6 +405,7 @@ and the last two print a one-time code for each enabled owner
 (["Invalidating for all"](../server.md#invalidating-for-all)).
 `massimo user confirm-addresses -all` sets every user's verified e-mail address
 back to be confirmed, and says first what stops working until then
+and what the address still receives
 (["Confirm the addresses again"](../server.md#confirm-the-addresses-again)).
 `massimo user added -since <date or RFC 3339 time>` lists
 what was added or changed since then,

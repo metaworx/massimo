@@ -1189,7 +1189,7 @@
   "forAll.addressesTitle": "Confirm addresses again",
   "forAll.addressesText": "Every user's verified e-mail address, yours too, has to be confirmed again. No mail is sent now.",
   "forAll.addressesButton": "Confirm addresses again…",
-  "forAll.addressesAsk": "Ask every user to confirm their address again? Verified addresses to confirm: {addresses}; of them {waiting} wait for another address already: that one stays, and the verified one gets the notices for 7 days, unless an older one still does. Until a user has confirmed, there is no password reset by mail, no notice and no mail to them as a manager.",
+  "forAll.addressesAsk": "Ask every user to confirm their address again? Verified addresses to confirm: {addresses}; of them {waiting} wait for another address already: that one stays. The verified address still receives the account’s security notices for 7 days, unless an older one still does. Until a user has confirmed, there is no password reset by mail and no mail to them as a manager.",
   "forAll.addressesDone": "Addresses to be confirmed again: {addresses}.",
 
   "limits.title": "Limits",
@@ -3210,6 +3210,7 @@
   "email.inEffect": "Confirmed address: {address}",
   "email.limit": "At most 4 mails a day go to an address until it is confirmed. If none arrives within a few minutes, check the address and the spam folder; then try again tomorrow or ask an administrator.",
   "email.kept": "Earlier address, still receives the account’s security mails until {until}: {address}",
+  "email.keptPending": "This address still receives the account’s security mails until {until}, also while it is not confirmed.",
   "email.pendingLine": "{address} is not confirmed yet. Open the link in the mail to it, signed in as this user; a link is good for 24 hours. No mail there? Send it again.",
   "email.ownHint": "Massimo writes to this address once you have confirmed it. A change needs your current password.",
   "email.otherHint": "The user confirms the address with the link mailed to it, signed in; until then it is not confirmed.",

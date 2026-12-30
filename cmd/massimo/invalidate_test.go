@@ -172,7 +172,7 @@ func TestConfirmAddressesCommand(t *testing.T) {
 		t.Error("with a name")
 	}
 	out, err := runUserWith(t, "n\n", cmd, "-all")
-	for _, want := range []string{"confirmed again: 1", "no password reset by mail", "no mail to them as a manager", "[y/N]"} {
+	for _, want := range []string{"confirmed again: 1", "no password reset by mail", "no mail to them as a manager", "security notices for 7 days", "[y/N]"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the question lacks %q: %s", want, out)
 		}

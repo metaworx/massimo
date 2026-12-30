@@ -539,8 +539,13 @@ func (u *userCmd) list(args []string) error {
 
 // emailColumn is user list's E-MAIL column: the verified address, or the one
 // removed that is mailed security notices still, with until when, then the
-// one that waits with "(not confirmed)", "-" for none.
+// one that waits with "(not confirmed)", "-" for none. One address that is
+// both, set back to be confirmed again, is printed once.
 func emailColumn(e store.UserEmail, now time.Time) string {
+	// set back to be confirmed again: one address, that waits and is mailed
+	if e.WaitsAsBefore(now) {
+		return terminalText(e.Pending) + " (not confirmed, security mails until " + e.OldUntil.Local().Format("2006-01-02 15:04") + ")"
+	}
 	var out []string
 	if v := e.Verified(); v != "" {
 		out = append(out, terminalText(v))

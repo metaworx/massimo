@@ -3763,11 +3763,16 @@ so that `massimo user added` lists only the users somebody changed
 set every user's verified address, removed users' too, back to one that waits,
 in one transaction:
 `email` moves to `email_pending`, `email_verified_at` and `email_identity` go,
-and where another address waits, that one stays and `email` moves to
-`email_old` for 7 days, with no `release` mail due,
-unless an older one still lasts, which then keeps its place.
-Else `email_old`, `email_old_until` and `email_old_identity` stay;
-`email_changed_at` and the link of the address before stay in both cases.
+and where another address waits, that one stays.
+`email` moves to `email_old` for 7 days too, with no `release` mail due,
+unless an older one still lasts, which then keeps its place and days.
+So one address can stand as `email_pending` and `email_old` both
+(`UserEmail.WaitsAsBefore`): it receives the security notices and owns nothing.
+Its confirmation empties `email_old`;
+another address confirmed in its place leaves it there and sends the notice
+and the `release` mail, as at any replacement,
+and its removal (`Store.SetEmail`, `DropPendingEmail`) does the same at once.
+`email_changed_at` and the link of an older address before stay.
 An address that stays the one that waits has its count of unverified mails
 started anew (`mail_address_resets`), as at a confirmation.
 Where a user had typed the provider's address again, which waits for its link
@@ -3776,7 +3781,9 @@ Where a user had typed the provider's address again, which waits for its link
 a verification or a new address clears it.
 The reset links go and the reset mails are cancelled,
 and so are the other mails that wait for an address set back,
-but those of a `verify` link and those to an address before.
+the requests to a manager among them,
+but those of a `verify` link and,
+where it became the address before, its security notices.
 The same transaction writes `auth.addresses_invalidated_at`,
 a time as the two above, which no API takes and no restore brings or removes,
 and the audit row and log lines, which hold a count and no address.
@@ -5226,7 +5233,8 @@ A restricted restore (below) brings no credential anyway.
   (users and sign-in; the time `auth.addresses_invalidated_at`):
   each verified address of the backup comes back as one to be confirmed
   ("Confirm the addresses again"), before the restore decides what mail stays,
-  and its count of unverified mails starts anew as at the step.
+  and becomes the address before as at the step,
+  and its count of unverified mails starts anew as there.
 
 **A store that holds no such time**, a new box's among them,
 takes the backup's where the backup has one,

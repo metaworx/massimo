@@ -9,6 +9,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,11 +103,14 @@ func TestConfirmAddressesThenTheLinkAfterNotices(t *testing.T) {
 	})
 }
 
-// Until confirmed there is no notice of a change and no mail after a later
-// invalidation; the address before, still live, gets that one.
-func TestConfirmAddressesThenNoNotice(t *testing.T) {
+// The address that was confirmed gets the notices for its seven days
+// (Mail.D49-A); where an older address before still lasts, that one gets them
+// in its place (D28-D). One who never had another gets them at its own.
+func TestConfirmAddressesThenNoticesToTheAddressBefore(t *testing.T) {
 	t.Parallel()
 	n := startUntold(t)
+	// the step reads the store's clock: the addresses' days go by it too
+	n.clock.Add(time.Since(n.clock.Now()))
 	n.confirmed(t, n.olga, "olga@example.org")
 	// ann: new@ verified, ann@ is the address before
 	n.verify(t, "new@example.org")
@@ -116,7 +120,7 @@ func TestConfirmAddressesThenNoNotice(t *testing.T) {
 		n.stepped(t, store.StepSessions)
 		n.s.tellInvalidated(t.Context())
 	})
-	invalidated(t, got, store.StepSessions, nil, "ann@example.org")
+	invalidated(t, got, store.StepSessions, nil, "ann@example.org", "olga@example.org")
 
 	got = n.told(t, func() {
 		if _, err := n.st.SetFactor(t.Context(), n.olga.ID, secondSecret, 0); err != nil {
@@ -124,24 +128,115 @@ func TestConfirmAddressesThenNoNotice(t *testing.T) {
 		}
 		n.s.tellAccount(n.olga.ID, noticeFactorAsked, toldBy{cause: causeSignIn}, nil)
 	})
-	if len(got) != 0 {
+	if len(got) != 1 || got[0].to != "olga@example.org" {
 		t.Errorf("a notice to an address to be confirmed: %v", got)
 	}
 }
 
-// Until confirmed the reset by mail mails nothing, by name or by address.
+// The invalidation notice that waits to be told when the step runs is still
+// sent, to the address now to be confirmed.
+func TestConfirmAddressesKeepsTheInvalidationNotice(t *testing.T) {
+	t.Parallel()
+	n := startUntold(t)
+	n.stepped(t, store.StepSessions)
+	n.confirmAgain(t)
+	got := n.told(t, func() { n.s.tellInvalidated(t.Context()) })
+	invalidated(t, got, store.StepSessions, nil, "ann@example.org")
+}
+
+// Another address set after the step, by its user or a manager: the one that
+// was confirmed keeps the notices for its seven days, and once the other is
+// confirmed it is told of the change and mailed the link that drops it, as at
+// any replacement (Mail.D49-A).
+func TestConfirmAddressesThenAnotherAddress(t *testing.T) {
+	t.Parallel()
+	for _, by := range []string{"its user", "a manager"} {
+		t.Run(by, func(t *testing.T) {
+			t.Parallel()
+			n := startNotices(t)
+			n.confirmAgain(t)
+			token := n.mailed(t, "new@example.org", func() {
+				if by == "its user" {
+					n.own(t, "new@example.org")
+					return
+				}
+				n.ok(t, 200, "PUT", "/api/v1/users/ann", n.olgaSession, `{"email":"new@example.org"}`, n.olgaProof(t))
+			})
+			now := n.clock.Now()
+			if e := n.stored(t, n.ann); e.Pending != "new@example.org" || e.OldAt(now) != "ann@example.org" || e.Verified() != "" || e.ReleaseDue {
+				t.Fatalf("%+v", e)
+			}
+			got := n.tellAs(t, noticeFactorOn)
+			if len(got) != 1 || got[0].to != "ann@example.org" {
+				t.Errorf("a notice while the other waits: %v", got)
+			}
+			got = n.told(t, func() {
+				if code, why := n.redeem(t, n.annSession, token); code != 204 {
+					t.Fatalf("redeem: %d %s", code, why)
+				}
+			})
+			got, released := releasesApart(t, got)
+			slices.SortFunc(got, func(a, b noticed) int { return strings.Compare(a.to, b.to) })
+			if !slices.Equal(released, []string{"ann@example.org"}) || len(got) != 2 {
+				t.Fatalf("released %v, notices %v", released, got)
+			}
+			n.want(t, got[:1], "ann@example.org", "ann", []string{token, "new@example.org"}, noticeAddressChanged)
+			n.want(t, got[1:], "new@example.org", "ann", []string{token}, noticeAddressChanged)
+			if e := n.stored(t, n.ann); e.Verified() != "new@example.org" || e.OldAt(n.clock.Now()) != "ann@example.org" {
+				t.Errorf("%+v", e)
+			}
+		})
+	}
+}
+
+// The address removed after the step is told as a confirmed one removed: the
+// notice and the release link go to it.
+func TestConfirmAddressesThenRemoved(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	n.confirmAgain(t)
+	got, released := releasesApart(t, n.told(t, func() {
+		if got := n.own(t, ""); got.status != 200 {
+			t.Fatalf("remove: %d %s", got.status, got.text)
+		}
+	}))
+	if !slices.Equal(released, []string{"ann@example.org"}) || len(got) != 1 {
+		t.Fatalf("released %v, notices %v", released, got)
+	}
+	n.want(t, got, "ann@example.org", "ann", nil, noticeAddressRemoved)
+	if e := n.stored(t, n.ann); e.Pending != "" || !e.Removed || e.OldAt(n.clock.Now()) != "ann@example.org" {
+		t.Errorf("%+v", e)
+	}
+}
+
+// Until confirmed the reset by mail mails nothing, by name or by address,
+// though the address still gets the notices.
 func TestConfirmAddressesThenNoReset(t *testing.T) {
 	t.Parallel()
 	r := startMailReset(t)
 	r.confirmAgain(t)
-	for _, name := range []string{"ann", "ann@example.org"} {
-		if code, body := r.ask(t, name); code != 204 && code != 200 && code != 202 {
-			t.Fatalf("ask: %d %s", code, body)
+	refused := func(when string, names ...string) {
+		t.Helper()
+		for _, name := range names {
+			if code, body := r.ask(t, name); code != 204 && code != 200 && code != 202 {
+				t.Fatalf("ask: %d %s", code, body)
+			}
+		}
+		if mails := r.resetMails(t); len(mails) != 0 {
+			t.Errorf("%s: reset mails: %+v", when, mails)
 		}
 	}
-	if mails := r.resetMails(t); len(mails) != 0 {
-		t.Errorf("reset mails: %+v", mails)
+	refused("set back", "ann", "ann@example.org")
+	set := func(address string) {
+		t.Helper()
+		if _, err := r.st.SetEmail(t.Context(), r.ann.ID, address, r.clock.Now(), r.ann.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
+	set("new@example.org")
+	refused("another waits", "ann", "ann@example.org", "new@example.org")
+	set("")
+	refused("removed", "ann", "ann@example.org")
 }
 
 // Until confirmed a manager is not mailed of a request for a factor's reset.
@@ -151,13 +246,24 @@ func TestConfirmAddressesThenNoManagerMail(t *testing.T) {
 	a.confirmAgain(t)
 	a.ask(t, a.annStep(t).Pending)
 	a.drained(t)
-	if n := a.askMails(t); n != 0 {
-		t.Errorf("%d mails to managers", n)
+	// the user's own notice still goes to the address before; no manager is
+	// mailed
+	var to []string
+	for _, m := range a.rows(t) {
+		switch m.Kind {
+		case kindFactorAsk, kindFactorAskMore:
+			t.Errorf("a mail to a manager: %+v", m)
+		case noticeFactorAsked:
+			to = append(to, m.Recipient)
+		}
+	}
+	if !slices.Equal(to, []string{"ann@example.org"}) {
+		t.Errorf("the user's notice to %v", to)
 	}
 }
 
-// A request that waits for a manager whose verified address became the one
-// before is for nothing when it is to be sent.
+// A request that waits for a manager is cancelled with the address it was
+// for, though that one stays the one before.
 func TestConfirmAddressesDropsAQueuedAsk(t *testing.T) {
 	t.Parallel()
 	a := startAsk(t)
@@ -193,7 +299,7 @@ func TestConfirmAddressesDropsAQueuedAsk(t *testing.T) {
 		t.Fatal("for nothing before the step")
 	}
 	a.confirmAgain(t)
-	if m, got := moot(); !got || m.State != store.MailQueued {
+	if m, got := moot(); !got || m.State != store.MailCancelled {
 		t.Errorf("after the step: moot %v, %s", got, m.State)
 	}
 }
@@ -218,10 +324,17 @@ func TestConfirmAddressesThenTheLink(t *testing.T) {
 					t.Fatalf("send: %d %s", got.status, got.text)
 				}
 			})
-			if status, code := n.redeem(t, session, token); status != 204 && status != 200 {
-				t.Fatalf("redeem: %d %s", status, code)
+			// the same address: nothing is replaced, so nothing is told and no
+			// link drops it
+			got := n.told(t, func() {
+				if status, code := n.redeem(t, session, token); status != 204 && status != 200 {
+					t.Fatalf("redeem: %d %s", status, code)
+				}
+			})
+			if len(got) != 0 {
+				t.Errorf("told of the same address: %v", got)
 			}
-			if e := n.stored(t, n.ann); e.Verified() != "ann@example.org" || e.Pending != "" {
+			if e := n.stored(t, n.ann); e.Verified() != "ann@example.org" || e.Pending != "" || e.Old != "" || e.ReleaseDue {
 				t.Errorf("%+v", e)
 			}
 		})
