@@ -408,6 +408,7 @@ Every room has a tile:
   A temperature set this way keeps the room's mode:
   a room in Auto stays in Auto,
   holding it until the next switch point of its week programme,
+  at the latest midnight,
   and the result line says "until the next switch point";
   any other room gets it in Manual,
   which ends a holiday.
@@ -512,8 +513,12 @@ Every room has a tile:
     held until the next switch point of the room's week programme,
     read as MORE opens, every minute while it stays open
     and right after that time.
+    Midnight always counts as a switch point,
+    also where the temperature does not change there,
+    so a programme that holds one temperature all week names midnight;
+    within a day only a change of temperature counts.
     It says "Until the next switch point (then Auto)" where that is not known,
-    as for a programme that never changes its temperature.
+    as where the Cube's time is unknown.
     A press reads the switch point once more,
     and where the entry would then name another time,
     it follows and nothing is sent.
@@ -873,21 +878,23 @@ The form's choice of the five sets what it offers and its defaults:
 **Permanently** is the duration chosen at first.
 ECO and COMFORT's third, **Until {time} (then Auto)**,
 sends each room ticked `auto` with its eco or comfort temperature,
-which holds it until that room's week programme next changes
-its temperature; the room is in Auto again from then on,
+which holds it until that room's next switch point,
+midnight counted as one, as in MORE;
+the room is in Auto again from then on,
 and a holiday of the room ends at the send.
 {time} is the ticked rooms' next switch point by the Cube's clock:
 one time where they share it, else the first and the last,
 as "17:00–22:00".
 A time within the next 24 hours, exactly 24 hours among them,
-is written as its time of day alone, tomorrow's 06:00 seen at 20:00 so,
+is written as its time of day alone, midnight seen at 20:00 as "00:00",
 a later one with its date,
 and every one with its date where the Cube's time is unknown,
 in the choice and in the result line,
 whatever the browser's clock and time zone are.
-A room whose programme never changes its temperature
-has no switch point and is passed over there,
-and where none of the ticked rooms has one, the choice reads
+A programme that holds one temperature all week names midnight.
+A room whose read names no switch point,
+as where the Cube's time is unknown, is passed over there,
+and where none of the ticked rooms' reads names one, the choice reads
 **Until the next switch point (then Auto)**.
 As in MORE, a switch point is no longer named from a minute before it
 by the Cube's clock: where that of a ticked room has come,
