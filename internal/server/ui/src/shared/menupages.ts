@@ -4,7 +4,7 @@
 /**
  * @file internal/server/ui/src/shared/menupages.ts
  *
- * The six pages of the server's ☰, in its order, each with its address, its
+ * The pages of the server's ☰, in its order, each with its address, its
  * entry's id, its icon, the key of its name, the class that hides it from a
  * role that may not open it, the beginnings of the keys of the settings
  * forms its page holds, and who may open it (AP AppPages v1.4, Block 20,
@@ -35,9 +35,11 @@ export interface MenuPage {
   may: (m: Me | null) => boolean;
 }
 
-/** The pages of ☰, in its order: the log, the settings pages, Personal settings. */
+/** The pages of ☰, in its order: the log with Week programmes and Settings (the rooms of every Cube), the settings pages, Personal settings. */
 export const MENU_ENTRIES: MenuPage[] = [
   { view: "log", hash: "#log", id: "menu-log", icon: "icon-log", key: "nav.logTitle", needs: "", forms: [], may: () => true },
+  { view: "programmes", hash: "#programmes", id: "menu-programmes", icon: "icon-week", key: "programmes.title", needs: "needs-configure", forms: [], may: (m) => can("configure", m) },
+  { view: "roomsettings", hash: "#roomsettings", id: "menu-roomsettings", icon: "icon-room", key: "roomsettings.title", needs: "needs-configure", forms: [], may: (m) => can("configure", m) },
   { view: "cube", hash: "#cube", id: "menu-cube", icon: "icon-cube3d", key: "nav.cubeTitle", needs: "needs-cubes-or-pair", forms: ["cube"], may: (m) => can("cubes", m) || can("pair", m) },
   { view: "system", hash: "#system", id: "menu-system", icon: "icon-cog", key: "nav.settingsTitle", needs: "needs-system", forms: ["users", "roles", "providers", "integrations"], may: (m) => settingsPageOf(m) },
   { view: "maint", hash: "#maintenance", id: "menu-maint", icon: "icon-tool", key: "nav.maintTitle", needs: "needs-maint", forms: ["serverbackups"], may: (m) => systemOf(m) },

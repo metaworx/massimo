@@ -14,7 +14,8 @@
  * Software update being for all of them, the Cube's settings with cubes or with
  * pair, its pairing alone, System info with read); the personal page's
  * cards with addresses of their own (those of the pages they were), My
- * profile for a user alone (profileOf of shared/me.ts); and the pages of
+ * profile for a user alone (profileOf of shared/me.ts), Week programmes and
+ * Settings with configure; and the pages of
  * ☰ in its order, each with its entry's id, its icon, the key of its
  * name, the class that hides it from a role that may not open it
  * (login.js applyCaps, style.css), and the beginnings of the keys of the
@@ -23,7 +24,7 @@
  * list of shared/menupages.ts, which the apps' ⋯ reads too.
  */
 
-import { can, me, profileOf } from "../shared/me";
+import { me, profileOf } from "../shared/me";
 import { MENU_ENTRIES, type MenuPage } from "../shared/menupages";
 import type { CardAddress, PageView } from "../shared/pages";
 
@@ -43,9 +44,8 @@ export const PAGE_VIEWS: PageView[] = [
   { view: "maint", ...menu("maint"), shows: ["maint-page"] },
   { view: "info", ...menu("info"), shows: ["info-page"] },
   { view: "cube", ...menu("cube"), shows: ["cube-page"] },
-  // not yet entries of ☰ (AP HouseSettings, Block 9): their addresses alone open them
-  { view: "programmes", hash: "#programmes", may: () => can("configure", me.value), shows: ["programmes"] },
-  { view: "roomsettings", hash: "#roomsettings", may: () => can("configure", me.value), shows: ["roomsettings"] },
+  { view: "programmes", ...menu("programmes"), shows: ["programmes"] },
+  { view: "roomsettings", ...menu("roomsettings"), shows: ["roomsettings"] },
 ];
 
 /** The personal page's cards with addresses of their own. */
@@ -55,8 +55,8 @@ export const CARD_ADDRESSES: CardAddress[] = [
   { hash: "#notify", card: "notify", view: "me" },
 ];
 
-/** The pages of ☰, in its order: the log, the settings pages, Personal settings (shared/menupages.ts, which the apps' ⋯ reads too). */
+/** The pages of ☰, in its order: the log, Week programmes, Settings, the settings pages, Personal settings (shared/menupages.ts, which the apps' ⋯ reads too). */
 export const MENU_PAGES: MenuPage[] = MENU_ENTRIES;
 
-/** The settings pages, in ☰'s order: the four in the middle, which each settings page's row lists. */
-export const SETTINGS_PAGES: MenuPage[] = MENU_PAGES.slice(1, 5);
+/** The settings pages, in ☰'s order: Cube settings to System info, which each settings page's row lists. */
+export const SETTINGS_PAGES: MenuPage[] = MENU_PAGES.slice(3, 7);

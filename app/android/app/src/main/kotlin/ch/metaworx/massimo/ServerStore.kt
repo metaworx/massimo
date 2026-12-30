@@ -257,7 +257,7 @@ data class Server(
      * opening is the server's address that [url] is at, where `open` may
      * load [url]: one of its addresses ([has]), alone or with My profile's
      * fragment that marks a key, `#profile?key=<id>` (docs/use/web-account.md, "My
-     * profile"), or at one of the six pages of the server's ☰ ([PAGES], AP
+     * profile"), or at one of the pages of the server's ☰ ([PAGES], AP
      * AppPages v1.4, Block 20); null for any other URL.
      */
     fun opening(url: String): String? {
@@ -276,11 +276,12 @@ data class Server(
 
         /**
          * The fragments of the server's ☰ pages, the connect page's ⋯ opens
-         * the server at: log, Cube settings, System settings, Maintenance,
-         * System info, Personal settings (`MENU_ENTRIES` of
-         * ui/src/shared/menupages.ts; a Go test holds the lists equal).
+         * the server at: log, Week programmes, Settings, Cube settings, System
+         * settings, Maintenance, System info, Personal settings (`MENU_ENTRIES` of
+         * ui/src/shared/menupages.ts; a Go test holds the lists equal). A
+         * server too old for one of them shows its home page instead.
          */
-        val PAGES = listOf("log", "cube", "system", "maintenance", "info", "me")
+        val PAGES = listOf("log", "programmes", "roomsettings", "cube", "system", "maintenance", "info", "me")
 
         // My profile's fragment that marks a key (ui/src/profile/index.tsx).
         private val PROFILE_KEY = Regex("""profile\?key=[1-9][0-9]{0,14}""")
