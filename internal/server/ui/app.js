@@ -1454,12 +1454,13 @@ function loadsOne() {
 
 // pageCubes are the Cubes the page reads and follows: every one it serves,
 // or under "one" the Cube seen last while something shows its rooms, its
-// card open, its log or Cube settings, else none. A card shown is another
+// card open, its log, Cube settings or the page Week programmes, whose review
+// and choices go by the rooms, else none. A card shown is another
 // matter: every Cube has one. Another Cube's rooms are read where something
 // asks for them (loadRooms).
 function pageCubes() {
   if (!loadsOne()) return state.cubes.map((c) => c.serial).filter(Boolean);
-  const needed = MassimoParts.rooms.cardOpen(state.serial) || MassimoParts.pages.isShown("log") || MassimoParts.pages.isShown("cube");
+  const needed = MassimoParts.rooms.cardOpen(state.serial) || ["log", "cube", "programmes"].some((v) => MassimoParts.pages.isShown(v));
   return state.serial && needed ? [state.serial] : [];
 }
 
@@ -2159,6 +2160,7 @@ async function connectEvents() {
       readMissing(pageCubes().filter((s) => !known.includes(s)));
       return;
     }
+    MassimoParts.house.resynced(); // a run's events the stream lost
     // without a resume nothing says what changed since a Cube was read: each is read again, the one seen last unless a
     // load waits for this opening and reads it now; its card closed under "one", it is read where something shows it
     const others = pageCubes().filter((s) => s !== state.serial);
@@ -2195,8 +2197,9 @@ async function connectEvents() {
     MassimoParts.log.event(line);
   };
   // reread reads the rooms of an event's Cube, where the page follows it; else what is held of them is behind, and
-  // read where something shows them again.
+  // read where something shows them again. A page of all rooms reads its values anew as well (ui/src/house/).
   const reread = (cube) => {
+    if (cube) MassimoParts.house.valuesChanged(cube);
     if (pageCubes().includes(cube)) return loadRooms(cube);
     markStale(cube);
     return Promise.resolve(false);
@@ -2216,6 +2219,12 @@ async function connectEvents() {
     const cube = data.cube_serial || "";
     burst(cube);
     markStale(cube); // until its rooms are read again
+    if (cube && cube !== state.serial) {
+      MassimoParts.house.resynced(cube);
+      later(cube);
+      return;
+    }
+    MassimoParts.house.resynced(cube);
     MassimoParts.backups.resynced(); // a restore's end the stream lost
     MassimoParts.serverEvent({ kind: "resync" }); // the parts that follow the server read again what they show
     if (cube && cube !== state.serial) later(cube);
@@ -2273,7 +2282,8 @@ async function connectEvents() {
   on("unconfirmed", logged((data) => reread(data.cube_serial)));
   on("connected", logged((data) => {
     if (data.cube_serial && !pageCubes().includes(data.cube_serial)) markStale(data.cube_serial);
-    if (data.cube_serial === state.serial) return refresh();
+    if (data.cube_serial) MassimoParts.house.valuesChanged(data.cube_serial);
+    if (ofPage(data)) return refresh();
     if (data.cube_serial) later(data.cube_serial);
     else loadCubes().catch(() => {});
     return null;
@@ -2297,6 +2307,7 @@ async function connectEvents() {
   on("mismatch", logged((data) => reread(data.cube_serial)));
   on("config", logged((data) => {
     const cube = data && data.cube_serial;
+    if (cube) MassimoParts.house.valuesChanged(cube);
     // the device's entry with its new configuration (its eco and comfort
     // temperatures, which mark its setpoint), as a state event brings it
     if (cube && data.state && !data.state.virtual) updateDevice(data.state, cube);
@@ -2326,7 +2337,16 @@ async function connectEvents() {
   // for the parts that follow the server while their page is shown
   // (MassimoParts.serverEvent).
   const handled = new Set(["state", "hello", "metadata", "pairing_started", "pairing_ended", "paired", "device_forgotten", "battery",
-    "connected", "disconnected", "slots", "cube_clock", "clock", "clock_set", "mismatch", "config", "cube_found", "restore_step", "restore_done", "unconfirmed"]);
+    "connected", "disconnected", "slots", "cube_clock", "clock", "clock_set", "mismatch", "config", "cube_found", "restore_step", "restore_done", "unconfirmed",
+    "config_run", "config_run_room"]);
+  // A run of settings, of any Cube: its progress and its lock follow it
+  // (ui/src/house/); the chosen Cube's event goes to the parts as before.
+  const runEvent = logged((data) => {
+    MassimoParts.house.runEvent(data);
+    if (ofPage(data)) MassimoParts.serverEvent(data);
+  });
+  on("config_run", runEvent);
+  on("config_run_room", runEvent);
   for (const kind of MassimoParts.log.kinds) {
     if (!handled.has(kind)) on(kind, logged((data) => MassimoParts.serverEvent(data)));
   }
@@ -2335,6 +2355,7 @@ async function connectEvents() {
     es.close();
     state.events = null;
     state.eventsOpen = false;
+    MassimoParts.house.streamClosed();
     loadCubes().catch(() => {});
     retryEvents(gen);
     streamSettled();
@@ -2400,8 +2421,8 @@ async function init() {
   initRooms();
   window.addEventListener("popstate", () => MassimoParts.pages.showAddress()); // back and forward, a page named in the address bar
   MassimoParts.pages.onView("tiles", homeShown); // Rooms shown from another page polls, its rooms with it
-  // under "one" the rooms of the Cube seen last may not be read, its card closed: its log and Cube settings read them
-  for (const view of ["log", "cube"]) {
+  // under "one" the rooms of the Cube seen last may not be read, its card closed: its log, Cube settings and Week programmes read them
+  for (const view of ["log", "cube", "programmes"]) {
     MassimoParts.pages.onView(view, () => {
       if (loadsOne() && state.serial && !cubeFresh(state.serial)) loadRooms().catch(() => {});
     });

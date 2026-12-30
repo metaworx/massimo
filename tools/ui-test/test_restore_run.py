@@ -9,12 +9,11 @@ and are retried run on the server against the fake Cube, its radio budget
 set through its control; the others are stubbed."""
 import json
 import time
-import urllib.request
 
 import pytest
 
-from conftest import CONTROL, TOKEN, api_call, api_open
-from helpers import (frames, open_fold, own_page, released, remove_user, safe_route, scaled_ms, scroll_width, settled, show_view, sign_in, stub_me, wait_held,
+from conftest import CONTROL, TOKEN, api_call
+from helpers import (budget_of, control, frames, open_fold, own_page, released, remove_user, safe_route, scaled_ms, scroll_width, settled, show_view, sign_in, stub_me, wait_held,
                      wait_until)
 
 SERIAL = "KEQ0000100"
@@ -25,29 +24,6 @@ CLOSED = BOX + " .restore-closed"
 RESTORE_URL = f"**/cubes/{SERIAL}/restore"
 SECOND = "KEQ0000200"
 FOLD = f"#backups-cubes > .backup-fold[data-serial='{SERIAL}']"
-
-
-def control(method, path, body=None):
-    req = urllib.request.Request(CONTROL.rstrip("/") + path, data=None if body is None else json.dumps(body).encode(), method=method)
-    with api_open(req) as resp:
-        assert resp.status == 204, f"the fake Cube's {method} {path}: {resp.status}"
-
-
-def cube_entry():
-    return next(c for c in api_call("GET", "api/v1/cubes") if c["serial"] == SERIAL)
-
-
-def budget_of(page, pct):
-    """The fake Cube reports pct of its radio budget used, and the server,
-    connected to it again, has read that."""
-    control("PUT", "/duty", {"duty": pct})
-    control("POST", "/drop")
-
-    def read(entry):
-        return (entry.get("connected") and (entry.get("budget") or {}).get("duty_cycle_pct") == pct
-                and (entry.get("link") or {}).get("state") == "connected")
-    held, last = settled(page, cube_entry, read, 30)
-    assert held, f"the server reads {pct} % used: {last}"
 
 
 def wait_out_restore(page):

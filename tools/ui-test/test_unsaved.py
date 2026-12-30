@@ -41,7 +41,7 @@ from conftest import URL, api_call
 from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, look_at_cube, describe_event, focus_in_turn, found_only, held_poll,
                      held_stream, frames, held_timers, hold, open_cube_panel, open_personal_page, show_view, sign_out, unhold, wait_held, wait_until,
                      sign_in, expire, expert, LEAVING_DIALOG, config_tab, first_thermostat_room, in_tile, save_state, wait_save, own_page,
-                     open_vwt, vwt_room)
+                     open_vwt, vwt_room, plan_of)
 
 pytestmark = pytest.mark.clock
 
@@ -917,19 +917,33 @@ def test_config_copy_takes_the_programme_sent(page, case):
         program = choices.nth(1).locator(".switch").nth(1)
         program.click()
         assert program.locator("input").is_checked(), "the week programme ticked"
-        copied = "/rooms/%d/program" % target["id"]
-        submit = json.dumps(in_tile(room, ".config-body form button[type=submit]"))
-        with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith(copied)):
-            page.locator(in_tile(room, ".config-body form button[type=submit]")).click()
-        assert wait_until(page, "!document.querySelector(%s).classList.contains('busy')" % submit, 5), "the copy done"
-        bodies = [b for (u, b) in sent if u.endswith(copied)]
-        assert len(bodies) == 1, f"the programme copied: {[u for (u, _) in sent]}"
+        planned = []
+
+        def run(route):
+            request = route.request
+            if request.url.endswith("/config/plan"):
+                planned.append(request.post_data_json)
+                body, status = plan_of(target_room), 200
+            elif request.method == "POST":
+                body, status = {"id": "stubbed", "rooms": 1}, 202
+            else:
+                body, status = {"state": "none"}, 200
+            route.fulfill(status=status, content_type="application/json", body=json.dumps(body))
+
+        target_room = page.evaluate("(id) => { const r = state.rooms.find((x) => x.id === id); return {id: r.id, devices: r.devices}; }", target["id"])
+        safe_route(page, "**/api/v1/cubes/*/config/**", run)
+        page.locator(in_tile(room, ".config-body form button[type=submit]")).click()
+        page.locator("dialog.house-dialog[open] .house-send:enabled").click()
+        page.locator("dialog.house-dialog[open] .house-close").click()
+        assert [c["room_id"] for c in planned[0]["changes"]] == [target["id"]], f"the programme planned: {planned}"
+        copied = planned[0]["changes"][0]["set"]["program"]
         for day, points in days.items():
-            assert bodies[0][day] == points, f"{day}: the days sent are copied, not the programme loaded at the opening: {bodies[0][day]} != {points}"
+            assert copied[day] == points, f"{day}: the days sent are copied, not the programme loaded at the opening: {copied[day]} != {points}"
         assert choices.first.locator("input:checked").count() == 0, "the rooms chosen cleared after the copy"
         assert program.locator("input").is_checked(), "what is copied kept"
     finally:
         page.unroute("**/api/v1/cubes/*/rooms/*/*")
+        page.unroute("**/api/v1/cubes/*/config/**")
     cfg_close(page, room)
 
 

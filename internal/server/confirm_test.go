@@ -851,3 +851,114 @@ func TestMissingConfig(t *testing.T) {
 		t.Errorf("after a newer boost: %d writes", len(cs.writes))
 	}
 }
+
+// A boost that begins before the members of a room show a mode sent to
+// them keeps that mode as the one before it, whether the boost is started
+// through the server, whose write replaces the open one, or at the
+// devices, and whether the API or a client of the LAN proxy sent the
+// mode (AP SetpointModes v1.4, Block 7).
+func TestBoostKeepsSentMode(t *testing.T) {
+	t.Parallel()
+	manualByAPI := func(t *testing.T, r *rig) {
+		t.Helper()
+		if code, out := do(t, r.ts, "PUT", confirmBase+"/rooms/2/setpoint", `{"mode":"manual","temp":22}`); code != 200 || out["confirmation"] != "pending" {
+			t.Fatalf("manual: %d %v", code, out)
+		}
+	}
+	atDevices := func(t *testing.T, r *rig, members []cube.RFAddress) {
+		t.Helper()
+		boost := "boost"
+		for _, rf := range members {
+			if err := r.fc.SetState(rf, fakecube.State{Mode: &boost}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for name, c := range map[string]struct {
+		send  func(t *testing.T, r *rig)
+		boost func(t *testing.T, r *rig, members []cube.RFAddress, release func())
+	}{
+		"a boost through the server": {send: manualByAPI, boost: func(t *testing.T, r *rig, _ []cube.RFAddress, release func()) {
+			t.Helper()
+			if code, out := do(t, r.ts, "PUT", confirmBase+"/rooms/2/setpoint", `{"mode":"boost"}`); code != 200 || out["confirmation"] != "pending" {
+				t.Fatalf("boost: %d %v", code, out)
+			}
+			release() // the devices take both at once: none reports manual
+		}},
+		"a boost at the devices": {send: manualByAPI, boost: func(t *testing.T, r *rig, members []cube.RFAddress, _ func()) {
+			t.Helper()
+			atDevices(t, r, members)
+		}},
+		"a mode of a LAN proxy client's": {
+			send: func(t *testing.T, r *rig) {
+				t.Helper()
+				m, err := cube.CmdSetTemperature(cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 22, cube.ModeManual, cube.Until{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				cmd, err := cube.ParseRadioCommand(m.Data)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.rt.proxyWrote(cmd) // as if the Cube had taken it
+			},
+			boost: func(t *testing.T, r *rig, members []cube.RFAddress, _ func()) {
+				t.Helper()
+				atDevices(t, r, members)
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, confirming(time.Hour, 0))
+			radiators, walls := roomThermostats(r.rt, 2)
+			members := append(radiators, walls...)
+			for _, rf := range members {
+				if st := confirmDevice(t, r.ts, rf.String()).State; st == nil || st.Mode != cube.ModeAuto {
+					t.Fatalf("%s before: %+v", rf, st)
+				}
+			}
+			release := r.fc.HoldApply()
+			t.Cleanup(release)
+			c.send(t, r)
+			c.boost(t, r, members, release)
+			for _, rf := range members {
+				var d view.Device
+				testkit.Eventually(t, rf.String()+" in a boost", func() bool {
+					d = confirmDevice(t, r.ts, rf.String())
+					return d.State != nil && d.State.Mode == cube.ModeBoost
+				})
+				if d.ModeBeforeBoost != "manual" {
+					t.Errorf("%s: %q before the boost, want manual", rf, d.ModeBeforeBoost)
+				}
+			}
+		})
+	}
+}
+
+// A mode sent that the devices did not show by the write's deadline is
+// not kept for a boost that begins then: the mode they report is (AP
+// SetpointModes v1.4, Block 7).
+func TestBoostAfterDeadlineKeepsReportedMode(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, confirming(100*time.Millisecond, 0))
+	release := r.fc.HoldApply()
+	t.Cleanup(release)
+	// A device's write, which is not sent once more.
+	if code, out := do(t, r.ts, "PUT", confirmBase+"/devices/0a0204/setpoint", `{"mode":"manual","temp":22}`); code != 200 || out["confirmation"] != "pending" {
+		t.Fatalf("manual: %d %v", code, out)
+	}
+	waitUnconfirmed(t, r.ts, "not_confirmed")
+	boost := "boost"
+	if err := r.fc.SetState(0x0a0204, fakecube.State{Mode: &boost}); err != nil {
+		t.Fatal(err)
+	}
+	var d view.Device
+	testkit.Eventually(t, "the boost", func() bool {
+		d = confirmDevice(t, r.ts, "0a0204")
+		return d.State != nil && d.State.Mode == cube.ModeBoost
+	})
+	if d.ModeBeforeBoost != "auto" {
+		t.Errorf("%q before the boost, want auto", d.ModeBeforeBoost)
+	}
+}

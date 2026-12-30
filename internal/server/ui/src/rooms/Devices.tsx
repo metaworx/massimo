@@ -21,6 +21,7 @@
  * v1.5, Block 19), with ⋯ the head's right-most item.
  */
 
+import { useLock as useSettingsLock } from "../shared/runlock";
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Device, DeviceDetail } from "../api";
@@ -329,6 +330,14 @@ export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }:
   const [battery, setBattery] = useState<Outcome | null>(null);
   const batteries = useNewBatteries(serial, d, setBattery);
   const lock = useLock(serial, d, ui);
+  const hold = useSettingsLock(serial);
+  // ⋯, which the hold's box floats from, handed on to the caller too
+  const menu = useRef<HTMLElement | null>(null);
+  const menuButton = (el: HTMLElement | null) => {
+    menu.current = el;
+    if (typeof menuRef === "function") menuRef(el);
+    else if (menuRef) (menuRef as { current: HTMLElement | null }).current = el;
+  };
   const virtual = !!d.virtual;
   // An out-of-date device shows the values of its last report.
   const values = isThermostat(d) && !!(d.reported || (d.out_of_date && d.last_known));
@@ -376,7 +385,7 @@ export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }:
           {from.length > 0 && <span class="device-seen">{t("vwt.from", { devices: from.join(", ") })}</span>}
         </div>
       )}
-      menuCls="device-menu" menuSummaryCls="device-menu-sum" menuRef={menuRef} busy={!!busy || batteries.busy || lock.busy}
+      menuCls="device-menu" menuSummaryCls="device-menu-sum" menuRef={menuButton} busy={!!busy || batteries.busy || lock.busy}
       label={t("device.menuLabel", { device: name })}
       items={(
         <>
@@ -385,7 +394,11 @@ export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }:
               busy={batteries.busy} onClick={batteries.send} />
           )}
           {isThermostat(d) && !virtual && can("lock") && (
-            <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} onClick={lock.send} />
+            <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} held={hold.locked}
+              onClick={() => {
+                if (!hold.locked) return lock.send();
+                if (menu.current) hold.press(menu.current);
+              }} />
           )}
           {isThermostat(d) && !virtual && <SetpointsItem cube={serial} device={d.serial || d.rf_address} name={name} />}
           {!virtual && can("repair") && (
@@ -400,6 +413,7 @@ export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }:
       )}>
       {values ? <Values d={d} shown={d.reported ? d : { ...d, state: d.last_known }} offset={cfg?.temp_offset} /> : <div class="device-vals hidden" />}
       {!virtual && <ResultLine res={battery} cls="tile-result battery-result" role="status" />}
+      {hold.hint}
       {!virtual && <RepairBox scope={scope} />}
       {virtual && room && <VirtualSettings v={d} room={room} serial={serial} detail={detail} error={error} saved={again} />}
       {children}

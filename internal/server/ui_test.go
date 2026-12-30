@@ -903,7 +903,7 @@ func TestUIScriptGlobals(t *testing.T) {
 	}
 }
 
-// The parts' shared files know no region (docs/ui.md, "How the page is
+// The parts' shared files know no region (docs/ui-internals.md, "How the page is
 // built"): each imports from the shared directory itself, from Preact
 // and its signals, and from the API's types alone, so that every region
 // can use it. They are read from the disk: the bundle is made from them,
@@ -922,7 +922,7 @@ func TestModelKnowsNoRegion(t *testing.T) {
 	partsImportOnly(t, "ui/src/model", "shared")
 }
 
-// No region of the parts imports from another (docs/ui.md, "How the
+// No region of the parts imports from another (docs/ui-internals.md, "How the
 // page is built"): every directory of ui/src/ but shared, model and plain
 // is a region, and imports from itself, from the shared parts, from the
 // model, from Preact and from the API's types alone.
@@ -944,6 +944,32 @@ func TestRegionsKnowNoOtherRegion(t *testing.T) {
 		t.Fatal("ui/src holds no region")
 	}
 }
+
+// No part takes an id from Preact's useId, which starts again in each root
+// the page draws, so that a dialog could be named by another root's
+// element; shared/ownid.ts counts over the whole page.
+func TestPartsTakeNoIDFromPreact(t *testing.T) {
+	t.Parallel()
+	err := fs.WalkDir(os.DirFS("ui/src"), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !(strings.HasSuffix(name, ".ts") || strings.HasSuffix(name, ".tsx")) {
+			return err
+		}
+		b, err := os.ReadFile(path.Join("ui/src", name))
+		if err != nil {
+			return err
+		}
+		if preactUseID.Match(b) {
+			t.Errorf("ui/src/%s imports useId of Preact: take useOwnId of shared/ownid.ts", name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// preactUseID finds an import of useId from Preact's hooks.
+var preactUseID = regexp.MustCompile(`import \{[^}]*\buseId\b[^}]*\} from "preact/hooks"`)
 
 // partsImportOnly holds the TypeScript files under dir, a directory of
 // ui/src/, to their imports: from dir itself, from the directories of
@@ -1242,7 +1268,7 @@ func TestWrittenInPlace(t *testing.T) {
 }
 
 // Every file of the web UI opens with its licence lines (the contract,
-// "Go code"; docs/ui.md, "How the page is built"): a plain script or
+// "Go code"; docs/ui-internals.md, "How the page is built"): a plain script or
 // style sheet with the SPDX line and the copyright line, in either
 // comment form; a file of the parts, under ui/src/, with both as line
 // comments and then the @file header of GUIDELINES/shared/lang/ts/

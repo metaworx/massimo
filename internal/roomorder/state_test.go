@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 	"time"
+	_ "time/tzdata" // Europe/Zurich for the change of summer time, on every system
 
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 )
@@ -87,10 +88,10 @@ func TestFollowing(t *testing.T) {
 	}
 }
 
-// The next switch point is the next change of the programme's temperature:
-// midnight where the next day starts at another, none between two equal
-// neighbours, a week ahead at most, and none for a week of one
-// temperature.
+// The next switch point is the day's next change of the programme's
+// temperature, none between two equal neighbours, else the midnight that
+// ends the day, whether the temperature changes there or not; none only
+// where the temperature at the time asked is unknown.
 func TestNextSwitch(t *testing.T) {
 	every := func(points ...cube.SwitchPoint) cube.WeekProgram {
 		var w cube.WeekProgram
@@ -105,7 +106,14 @@ func TestNextSwitch(t *testing.T) {
 	sunday := every(pt(20, 24))
 	sunday[cube.Sunday] = cube.DayProgram{pt(18, 24)}
 	constant := every(pt(20, 6), pt(20, 24))
+	// The programme of the tries of 2026-12-29: 17 °C on both sides of
+	// midnight.
+	tried := every(pt(17, 6), cube.SwitchPoint{Temp: 21, Until: 22*60 + 10}, pt(17, 24))
 	var none cube.WeekProgram
+	zurich, err := time.LoadLocation("Europe/Zurich")
+	if err != nil {
+		t.Fatal(err)
+	}
 	// 2026-11-24 is a Tuesday.
 	at := func(d, h, m int) time.Time { return time.Date(2026, 11, d, h, m, 0, 0, time.UTC) }
 	for _, c := range []struct {
@@ -118,10 +126,15 @@ func TestNextSwitch(t *testing.T) {
 		{"at a switch point, the one after it", day, at(24, 6, 0), at(25, 0, 0)},
 		{"midnight", day, at(24, 12, 0), at(25, 0, 0)},
 		{"equal neighbours passed over", equal, at(24, 5, 0), at(24, 8, 0)},
-		{"an equal midnight passed over", equal, at(24, 23, 0), at(25, 8, 0)},
-		{"another day of the week", sunday, at(24, 12, 0), at(29, 0, 0)},
-		{"nearly a week ahead", sunday, at(30, 0, 0), at(36, 0, 0)}, // Monday 30th: Sunday 6 December
-		{"a week of one temperature", constant, at(24, 12, 0), time.Time{}},
+		{"midnight at an equal temperature", equal, at(24, 23, 0), at(25, 0, 0)},
+		{"the programme of the tries, at 22:12", tried, at(24, 22, 12), at(25, 0, 0)},
+		{"the next day's change is past midnight", sunday, at(28, 12, 0), at(29, 0, 0)}, // Saturday 28th
+		{"no change for days: midnight all the same", sunday, at(24, 12, 0), at(25, 0, 0)},
+		{"a week of one temperature", constant, at(24, 12, 0), at(25, 0, 0)},
+		{"at midnight, the one that ends the day", constant, at(25, 0, 0), at(26, 0, 0)},
+		{"midnight into another month", constant, at(30, 12, 0), at(31, 0, 0)}, // 1 December
+		{"a day of 25 hours ends at the calendar's midnight", constant,
+			time.Date(2026, 10, 25, 12, 0, 0, 0, zurich), time.Date(2026, 10, 26, 0, 0, 0, 0, zurich)},
 		{"no programme", none, at(24, 12, 0), time.Time{}},
 	} {
 		got, ok := NextSwitch(&c.w, c.from)

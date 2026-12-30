@@ -84,6 +84,7 @@ import threading
 import time
 import urllib.error
 import urllib.parse
+import urllib.request
 import weakref
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -770,6 +771,65 @@ def answer_invented_cube(page, serial):
     safe_route(page, "**/api/v1/cubes/%s" % serial, lambda route: route.fulfill(status=200, content_type="application/json", body="{}"))
     safe_route(page, "**/api/v1/cubes/%s/rooms?devices=all" % serial, empty)
     safe_route(page, "**/api/v1/cubes/%s/devices?devices=real" % serial, empty)
+    safe_route(page, "**/api/v1/cubes/%s/config/run" % serial,
+               lambda route: route.fulfill(status=200, content_type="application/json", body='{"state":"none"}'))
+
+
+def control(method, path, body=None):
+    """Asks the set's fake Cube's control (conftest.CONTROL): /duty, /drop."""
+    from conftest import CONTROL, api_open  # conftest imports this file
+    req = urllib.request.Request(CONTROL.rstrip("/") + path, data=None if body is None else json.dumps(body).encode(), method=method)
+    with api_open(req) as resp:
+        assert resp.status == 204, f"the fake Cube's {method} {path}: {resp.status}"
+
+
+def budget_of(page, pct):
+    """The fake Cube reports pct of its radio budget used, and the server,
+    connected to it again, has read that."""
+    from conftest import cube_entry  # conftest imports this file
+    control("PUT", "/duty", {"duty": pct})
+    control("POST", "/drop")
+
+    def read(entry):
+        return (entry.get("connected") and (entry.get("budget") or {}).get("duty_cycle_pct") == pct
+                and (entry.get("link") or {}).get("state") == "connected")
+    held, last = settled(page, cube_entry, read, 30)
+    assert held, f"the server reads {pct} % used: {last}"
+
+
+def plan_of(*rooms):
+    """A plan of the settings run as POST …/config/plan answers it, stubbed:
+    the eco temperature of each room's first thermostat changed."""
+    def first(room):
+        return next(d["rf_address"] for d in room["devices"] if d["type"].endswith("thermostat") or d["type"].endswith("plus"))
+    return {"plan": "stubbed", "cost_pct": 4, "duty_cycle_pct": 3, "ceiling_pct": 70, "rooms_now": len(rooms), "backup": True, "equal": [],
+            "rooms": [{"room_id": r["id"], "wakeups": 1, "radiograms": 1, "cost_pct": 2, "warnings": [],
+                       "devices": [{"rf_address": first(r), "changes": [{"field": "eco_temp", "old": 17, "new": 16}]}]} for r in rooms]}
+
+
+def run_of(state, rooms, room_state):
+    """A run as GET …/config/run answers it, stubbed."""
+    return {"id": "stubbed", "kind": "send", "state": state, "by": "owner", "started": "2026-01-01T00:00:00Z", "ceiling_pct": 70,
+            "budget": {"duty_cycle_pct": 3, "free_memory_slots": 50, "updated_at": "2026-01-01T00:00:00Z"},
+            "rooms": [{"room_id": r["id"], "state": room_state, "devices": []} for r in rooms]}
+
+
+def run_over(page, serial):
+    """No settings run of the Cube goes: one left by a failed test is aborted."""
+    from conftest import api_call  # conftest imports this file
+
+    def run():
+        return api_call("GET", f"api/v1/cubes/{serial}/config/run")
+
+    if run().get("state") in ("running", "waiting"):
+        api_call("DELETE", f"api/v1/cubes/{serial}/config/run")
+    held, last = settled(page, run, lambda r: r.get("state") not in ("running", "waiting"), 60)
+    assert held, f"the run over: {last}"
+
+
+def stream_event(page, kind, data):
+    """An event of the open stream, as the server would send it."""
+    page.evaluate("([kind, data]) => state.events.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data)}))", [kind, data])
 
 
 def answered(page, held=(), seconds=5):
@@ -1445,13 +1505,14 @@ def held_stream(page):
 # The one place where a test reads or writes the rooms and the devices of
 # the Cube chosen: once the page's scripts are in, state.rooms and
 # state.unlisted are that Cube's (state.serial), and state.roomsOf its
-# serial. The page itself keeps them per Cube (app.js roomsOfCube).
+# serial once its rooms are read, null before. The page itself keeps them
+# per Cube (app.js roomsOfCube).
 STATE_ACCESS = """document.addEventListener("DOMContentLoaded", () => {
   if (typeof state === "undefined" || typeof roomsOfCube !== "function") return;
   Object.defineProperties(state, {
     rooms: { configurable: true, get: () => roomsOfCube(state.serial), set: (v) => { cubeData(state.serial).rooms = v; } },
     unlisted: { configurable: true, get: () => unlistedOfCube(state.serial), set: (v) => { cubeData(state.serial).unlisted = v; } },
-    roomsOf: { configurable: true, get: () => state.serial },
+    roomsOf: { configurable: true, get: () => (cubeLoaded(state.serial) ? state.serial : null) },
   });
 });"""
 
@@ -2774,6 +2835,11 @@ def same_and_open(page, selector):
     return page.evaluate("(s) => { const d = document.querySelector(s); return !!d && d.__mark === s && d.open; }", selector)
 
 
+def focus_awaited(page, selector):
+    """True once the focus is on an element that matches selector, waited for."""
+    return wait_until(page, "!!document.activeElement && document.activeElement.matches(%r)" % selector, 5)
+
+
 def focus_in_turn(page, click, focused):
     """Clicks the element of click in the page and reports whether the
     element of focused has the focus once the drawing that follows is
@@ -3034,7 +3100,7 @@ def lacking_tooltip(page, where):
 
 # The headings the page shows now, in the order of the page, each with the
 # level its element has, the kind of title it is by the model of the
-# headers (AP UiCleanup, Block 8; docs/ui.md "Headers and their levels")
+# headers (AP UiCleanup, Block 8; docs/ui-internals.md "Headers and their levels")
 # and, for a caption, whether it stands inside a group (a box of groupBoxes),
 # and its look as the style gives it (font size, weight and the line above):
 # the product's name (h1, the header's), a page's title (h2: the page bar's,
@@ -5630,7 +5696,7 @@ class TwoCubes:
 
     def event(self, kind, data):
         """An event of the open stream, as the server would send it."""
-        self.page.evaluate("([kind, data]) => state.events.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data)}))", [kind, data])
+        stream_event(self.page, kind, data)
 
     def release_first(self):
         """Lets the held read of the first Cube's rooms be answered."""

@@ -12,9 +12,11 @@ from email.utils import format_datetime
 import pytest
 
 from conftest import api_call
-from helpers import (StubLog, isolate_log, log_event, pick_page_cube, look_at_cube, answered, CUBES, NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER, choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames, has_focus, held_poll, sign_off,
-                     press_house, safe_route, shown_order, scroll_settled, sent_requests, show_view, stub_me, wait_held, wait_rooms,
-                     wait_until)
+from helpers import (StubLog, isolate_log, log_event, pick_page_cube, look_at_cube, answered, CUBES,
+                     NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER,
+                     choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames,
+                     has_focus, held_poll, sign_off, press_house, safe_route, shown_order, scroll_settled,
+                     sent_requests, show_view, stub_me, wait_held, wait_rooms, wait_until, run_of, stream_event)
 
 
 def fold(page, serial):
@@ -1634,3 +1636,45 @@ def test_the_cube_seen_is_read_where_nothing_else_reads_it(page, one):
     assert wait_until(page, f"roomsOfCube('{FIRST}').some((r) => r.id === 77)", 5), "the room made elsewhere"
     answered(page)
     assert room_reads(asked, FIRST) == 1, asked
+
+
+def values_of_second(page):
+    """The second Cube's rooms with their values, which it never read: the first's."""
+    values = api_call("GET", f"api/v1/cubes/{FIRST}/config")
+    safe_route(page, f"**/api/v1/cubes/{SECOND}/config", lambda route: route.fulfill(json=values))
+
+
+def test_one_cube_week_programmes_read_the_chosen_cubes_rooms(page, one):
+    values_of_second(page)
+    asked = asked_of(page)
+    page.reload()
+    wait_rooms(page, selector=".cube-card", state="attached")
+    assert wait_until(page, f"state.eventsOpen && state.eventsCube === '{FIRST}' && {QUIET}", 20)
+    assert room_reads(asked, FIRST) == 0, "every card closed: no rooms read"
+    page.evaluate("MassimoParts.pages.showView('programmes')")
+    followed(page, FIRST)
+    assert page.locator(f"#programmes .week-cube[data-cube='{FIRST}']").count() == 1
+    assert page.locator("#programmes .week-cube").count() == 1, "the chosen Cube alone"
+    del asked[:]
+    # the address names the other Cube, which is then the chosen one
+    page.evaluate(f"location.hash = '#programmes?cube={SECOND}'")
+    followed(page, SECOND)
+    assert page.evaluate("state.serial") == SECOND
+    assert room_reads(asked, SECOND) >= 1 and streams(asked) == [SECOND], asked
+    assert wait_until(page, f"!!document.querySelector('#programmes .week-cube[data-cube=\"{SECOND}\"]')", 10)
+    show_view(page, "tiles")
+    assert card(page, SECOND).is_visible() and not is_open(page, SECOND) and not is_open(page, FIRST), "home as it was left: the cards closed"
+
+
+def test_one_cube_another_cubes_run_names_its_rooms(page, one):
+    values_of_second(page)
+    room = next(r for r in one.second if r["devices"])
+    run = run_of("done", (room,), "confirmed")
+    safe_route(page, f"**/api/v1/cubes/{SECOND}/config/run", lambda route: route.fulfill(json=run))
+    assert page.evaluate(f"cubeLoaded('{SECOND}')") is False, "the second Cube never read"
+    page.evaluate("MassimoParts.pages.showView('programmes')")
+    followed(page, FIRST)
+    stream_event(page, "config_run", {"cube_serial": SECOND, "id": "stubbed", "state": "done"})
+    page.locator(f"#programmes .house-run[data-cube='{SECOND}'] .house-show, #programmes .house-show").first.click()
+    name = page.locator("dialog.house-dialog[open] .house-room-name")
+    assert wait_until(page, "document.querySelector('dialog.house-dialog[open] .house-room-name')?.textContent === %s" % json.dumps(room["name"]), 10), name.all_text_contents()

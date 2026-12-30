@@ -741,6 +741,7 @@ function askLogin(on) {
       if (!dlg.open) dismiss();
     };
     document.body.classList.add("signed-out");
+    MassimoParts.house.signInAsked(); // a modal dialog would hold the card inert (ui/src/house/)
     endLoading(); // the card is the next state, shown in this turn
     // Not modal: the page behind is empty, and a modal dialog makes the
     // rest of the document inert, where a password manager draws its

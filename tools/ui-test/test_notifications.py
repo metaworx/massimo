@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""👤 → Notifications (docs/ui.md, "Notifications"): the rules of the
+"""👤 → Notifications (docs/use/web-account.md, "Notifications"): the rules of the
 token's user, the owner, with their defaults and the changes kept in its
 preference notify; this browser turned on and off against a fake
 pushManager, which conftest.py's page takes from an init script and a

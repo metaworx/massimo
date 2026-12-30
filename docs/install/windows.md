@@ -37,28 +37,33 @@ and the original MAX! software must not be running.
 **As a service.**
 In PowerShell opened with "Run as administrator", in that folder:
 
+<!-- BEGIN GENERATED PARTIAL docs/fragments/_windows-install.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 ```powershell
 .\massimo-windows-amd64.exe install -dry-run
 .\massimo-windows-amd64.exe install
 ```
+<!-- END GENERATED PARTIAL docs/fragments/_windows-install.md -->
 
 installs the binary as `C:\Program Files\Massimo\massimo.exe`,
 the settings as `C:\ProgramData\Massimo\env` (the commented template,
 and the first start is then the owner's, as on [Linux](linux.md):
 `& "C:\Program Files\Massimo\massimo.exe" -data "C:\ProgramData\Massimo" user add <name> -role owner`,
 then `sc.exe start massimo`;
-with `-settings .env` on both lines, a copy of your `.env`)
+with `-settings .env` on both lines of a first install,
+a copy of your `.env`, and the service starts at once)
 with the logs `serve.log` and `service.log` next to them,
 in a folder only SYSTEM and the Administrators can read,
 the service `massimo` ("Massimo" in the Services console: automatic start,
 LocalSystem, restarted after 10 s on failure, listening on `:8099`;
 `-listen` changes that and later installs keep it) and the firewall rule
 "Massimo" for the program on private and domain networks.
-On a network Windows classes as public the rule does not apply and other devices
-get no answer: `Get-NetConnectionProfile` shows the profile,
+<!-- BEGIN GENERATED PARTIAL docs/fragments/_windows-network.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
+On a network Windows classes as public the firewall rule does not apply
+and other devices get no answer: `Get-NetConnectionProfile` shows the profile,
 `Set-NetConnectionProfile` makes a home network private;
 check it again after a reboot, which can match the network to another,
 public profile.
+<!-- END GENERATED PARTIAL docs/fragments/_windows-network.md -->
 
 ```powershell
 sc.exe start massimo

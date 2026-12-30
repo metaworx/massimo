@@ -42,6 +42,8 @@ declare global {
     static DAYS: string[];
     /** The model of an API's week programme; null gives every day 17 °C. */
     static model(prog: unknown): WeekModel;
+    /** The minutes from midnight of a time of day, "24:00" the day's end. */
+    static minutesOf(until: string): number;
     /** A day's switch points copied. */
     static copyPoints(pts: WeekPoint[]): WeekPoint[];
     /** Every day's switch points copied. */

@@ -51,6 +51,12 @@ type reference struct {
 	// cases are the words of each dispatch switch, by the group's name;
 	// "" for the global options'.
 	cases map[string][]string
+	// programOnly reads a command only where massimo is the program, as
+	// in the other documents (docs_commands_test.go): there a line that
+	// starts with a command's name or a flag need not be massimo's.
+	programOnly bool
+	// parsed, where set, counts the lines read as a command of massimo's.
+	parsed *int
 }
 
 // isGroup reports whether a command of that name only passes on to its
@@ -640,14 +646,35 @@ var (
 	listItem  = regexp.MustCompile(`^ {0,3}([-*+]|[0-9]+\.) `)
 )
 
-// commandLines are the lines of the text's fenced code blocks, of
-// backticks or tildes, those in a block quote too, of its indented code
-// blocks outside lists, and its code spans.
+// codeLine is a line of code of a text: line is the number of the line it
+// starts on, from 1, and 0 for a code span's; fenced says that it stands
+// in a fenced block, info that block's info string, its first word.
+type codeLine struct {
+	text   string
+	line   int
+	fenced bool
+	info   string
+}
+
+// commandLines are the text of each of codeLines' lines.
 func commandLines(text string) []string {
-	var out, prose []string
-	fence, joined := "", ""
+	var out []string
+	for _, c := range codeLines(text) {
+		out = append(out, c.text)
+	}
+	return out
+}
+
+// codeLines are the lines of the text's fenced code blocks, of backticks
+// or tildes, those in a block quote too, of its indented code blocks
+// outside lists, and its code spans. Lines that a backslash joins are one,
+// numbered as the first.
+func codeLines(text string) []codeLine {
+	var out []codeLine
+	var prose []string
+	fence, info, joined, from := "", "", "", 0
 	quoted, list, blank, indented := false, false, true, false
-	for _, line := range strings.Split(text, "\n") {
+	for n, line := range strings.Split(text, "\n") {
 		mark := quoteMark.FindString(line)
 		if fence != "" && !quoted {
 			mark = ""
@@ -663,25 +690,35 @@ func commandLines(text string) []string {
 			}
 			blank, indented = t == "", code
 			if code {
-				out = append(out, t)
+				out = append(out, codeLine{text: t, line: n + 1})
 				continue
 			}
 		}
 		switch {
 		case fence == "" && (strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~")):
 			fence, quoted = t[:len(t)-len(strings.TrimLeft(t, t[:1]))], mark != ""
+			info = ""
+			if f := strings.Fields(t[len(fence):]); len(f) > 0 {
+				info = strings.ToLower(f[0])
+			}
 		case fence == "":
 			prose = append(prose, line)
 		case strings.HasPrefix(t, fence) && strings.Trim(t, fence[:1]) == "":
 			fence, blank = "", false
 		case strings.HasSuffix(t, "\\"):
+			if joined == "" {
+				from = n + 1
+			}
 			joined += strings.TrimSuffix(t, "\\") + " "
 		default:
-			out, joined = append(out, joined+t), ""
+			if joined == "" {
+				from = n + 1
+			}
+			out, joined = append(out, codeLine{text: joined + t, line: from, fenced: true, info: info}), ""
 		}
 	}
 	for _, m := range codeSpan.FindAllStringSubmatch(strings.Join(prose, "\n"), -1) {
-		out = append(out, strings.ReplaceAll(m[1], "\n", " "))
+		out = append(out, codeLine{text: strings.ReplaceAll(m[1], "\n", " ")})
 	}
 	return out
 }
@@ -704,13 +741,28 @@ var (
 	operators   = regexp.MustCompile(`&&|\|\||[|;&]|\$\(`)
 	prompt      = regexp.MustCompile(`^(PS )?[A-Za-z]:\\[^>]*>`)
 	assignment  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+	// hostPrompt is the first word of a prompt as pi@pi:~ $ or pi@pi:~$.
+	hostPrompt = regexp.MustCompile(`^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+:[^\s$#]*[$#]?$`)
 )
+
+// binaryName is a file of the program's other than massimo itself: a
+// release's binary, or a copy an update keeps.
+var binaryName = regexp.MustCompile(`^massimo(-(linux|darwin|windows)-(amd64|arm64|armv6|armv7))?(\.exe)?(\.failed|\.prev)?$`)
 
 // isProgram reports whether a word names massimo: by itself, by a path, or
 // with .exe.
 func isProgram(word string) bool {
 	word = word[strings.LastIndexAny(word, `/\`)+1:]
 	return strings.TrimSuffix(word, ".exe") == "massimo"
+}
+
+// isBinary reports whether the word a command line starts with runs
+// massimo: its name, a release's binary (massimo-linux-arm64) or a copy an
+// update keeps (massimo.failed). Further on in a line only its name tells
+// that the line is another program's: an argument that names a binary
+// does not.
+func isBinary(word string) bool {
+	return binaryName.MatchString(word[strings.LastIndexAny(word, `/\`)+1:])
 }
 
 // commandLine reads one code line or span, each of the commands a shell
@@ -722,8 +774,10 @@ func (r reference) commandLine(line string) error {
 		if strings.Contains(m[2], "$(") {
 			return q
 		}
-		if isProgram(strings.Trim(m[2], `"'`)) {
+		if inner := strings.Trim(m[2], `"'`); isProgram(inner) {
 			return m[1] + "massimo"
+		} else if isBinary(inner) {
+			return m[1] + "massimo-linux-amd64"
 		}
 		return m[1] + "quoted"
 	})
@@ -744,11 +798,16 @@ func words(line string) []string {
 		if strings.HasPrefix(w, "#") || w == ">" || w == ">>" {
 			break
 		}
+		// A unit's ExecStart= names the program after the equals sign.
+		if key, path, ok := strings.Cut(w, "="); ok && strings.HasPrefix(key, "Exec") {
+			w = strings.TrimLeft(path, "-@+!:")
+		}
 		if w = strings.Trim(w, "[](),\"'"); w != "" && w != "..." && w != "…" {
 			out = append(out, w)
 		}
 	}
 	sudo, wrapped := false, false
+prefix:
 	for len(out) > 0 {
 		switch w := out[0]; {
 		case w == "sudo":
@@ -758,10 +817,15 @@ func words(line string) []string {
 		case w == "env", w == "time", w == "nohup":
 			wrapped = true
 		case (sudo || wrapped) && strings.HasPrefix(w, "-"), w == "$", assignment.MatchString(w):
+		case w == "if", w == "then", w == "do", w == "!", hostPrompt.MatchString(w):
 		default:
-			return out
+			break prefix
 		}
 		out = out[1:]
+	}
+	// go run of the command's package is the program.
+	if len(out) > 2 && out[0] == "go" && out[1] == "run" && isProgram(out[2]) {
+		return out[2:]
 	}
 	return out
 }
@@ -806,7 +870,10 @@ func (r reference) oneCommand(line string) error {
 	switch {
 	case len(words) == 0:
 		return nil
-	case isProgram(words[0]):
+	case isBinary(words[0]):
+		if r.parsed != nil {
+			*r.parsed++
+		}
 		words = words[1:]
 		for len(words) > 0 && isFlag(words[0]) && commandWords[words[0]] == "" {
 			o, ok := option(words[0])
@@ -820,7 +887,7 @@ func (r reference) oneCommand(line string) error {
 		if len(words) == 0 {
 			return nil
 		}
-	case slices.ContainsFunc(words, isProgram):
+	case slices.ContainsFunc(words, isProgram), r.programOnly:
 		return nil
 	case isFlag(words[0]):
 		// A flag by itself is one of some command.
@@ -1102,24 +1169,30 @@ func TestCommandReferenceFaults(t *testing.T) {
 	})
 	t.Run("an unknown command or flag", func(t *testing.T) {
 		for line, want := range map[string]string{
-			"massimo frobnicate":                   "no command frobnicate",
-			"sudo -u _massimo massimo store shred": "no subcommand shred",
-			"store shred":                          "no subcommand shred",
-			"massimo cube shred -addr <ip>":        "massimo cube has no subcommand shred",
-			"massimo cube status -nosuch":          "has no flag -nosuch",
-			"massimo -nosuch cube status":          "no option -nosuch",
-			"user add anna -nosuch":                "has no flag -nosuch",
-			"-nosuch":                              "no command has the flag -nosuch",
-			"massimo cube backup | massimo frob":   "no command frob",
-			"massimo version && massimo frob":      "no command frob",
-			"massimo version || massimo frob":      "no command frob",
-			"massimo version; massimo frob":        "no command frob",
-			"(massimo frob);":                      "no command frob",
-			"./massimo frob":                       "no command frob",
-			"/usr/bin/massimo frob":                "no command frob",
-			"massimo.exe frob":                     "no command frob",
-			"$ MASSIMO_DATA=d massimo frob":        "no command frob",
-			"sudo massimo frob":                    "no command frob",
+			"massimo frobnicate": "no command frobnicate",
+			// A binary named as an argument does not make the line
+			// another program's.
+			"install -nosuch massimo.failed":                            "has no flag -nosuch",
+			"serve -nosuch massimo-linux-arm64":                         "has no flag -nosuch",
+			"-nosuch massimo.prev":                                      "no command has the flag -nosuch",
+			`install -nosuch "massimo.failed"`:                          "has no flag -nosuch",
+			"sudo -u _massimo massimo store shred":                      "no subcommand shred",
+			"store shred":                                               "no subcommand shred",
+			"massimo cube shred -addr <ip>":                             "massimo cube has no subcommand shred",
+			"massimo cube status -nosuch":                               "has no flag -nosuch",
+			"massimo -nosuch cube status":                               "no option -nosuch",
+			"user add anna -nosuch":                                     "has no flag -nosuch",
+			"-nosuch":                                                   "no command has the flag -nosuch",
+			"massimo cube backup | massimo frob":                        "no command frob",
+			"massimo version && massimo frob":                           "no command frob",
+			"massimo version || massimo frob":                           "no command frob",
+			"massimo version; massimo frob":                             "no command frob",
+			"(massimo frob);":                                           "no command frob",
+			"./massimo frob":                                            "no command frob",
+			"/usr/bin/massimo frob":                                     "no command frob",
+			"massimo.exe frob":                                          "no command frob",
+			"$ MASSIMO_DATA=d massimo frob":                             "no command frob",
+			"sudo massimo frob":                                         "no command frob",
 			`& "C:\Program Files\Massimo\massimo.exe" -env "C:\x" frob`: "no command frob",
 			"massimo store restore <file|id> -nosuch":                   "has no flag -nosuch",
 			`echo "$(massimo frob)"`:                                    "no command frob",

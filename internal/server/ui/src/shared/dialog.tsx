@@ -22,8 +22,9 @@
  */
 
 import type { ComponentChildren, RefObject } from "preact";
-import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Sign } from "./icon";
+import { useOwnId } from "./ownid";
 import { joinDialog, onTopPopup } from "./popup";
 import type { Item } from "./problems";
 
@@ -58,8 +59,8 @@ export function FormsDialog({ shown, title, text, forms, stay, onStay, go }: {
   const ref = useRef<HTMLDialogElement>(null);
   const stayRef = useRef<HTMLButtonElement>(null);
   const after = useRef<(() => void) | null>(null);
-  const titleId = useId();
-  const textId = useId();
+  const titleId = useOwnId();
+  const textId = useOwnId();
   // opened and closed as shown says, Stay taking the focus in the drawing that opens it; a button closes it itself (end)
   useLayoutEffect(() => {
     const el = ref.current;
@@ -136,7 +137,7 @@ export interface ModalProps {
  */
 export function Modal({ shown, title, cls, held, focusRef, onClose, children }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
+  const titleId = useOwnId();
   const keep = useRef(held);
   keep.current = held;
   // opened and closed as shown says, the focus given in the drawing that opens it
@@ -212,7 +213,7 @@ export const PAGE_ROOT = "page-root";
  */
 export function PageModal({ shown, title, cls, held, focusRef, onClose, children }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
+  const titleId = useOwnId();
   const keep = useRef(held);
   keep.current = held;
   const close = useRef(onClose);

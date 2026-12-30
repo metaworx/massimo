@@ -358,6 +358,26 @@ and from serve's store on one of the owner's hosts (2026-11-11 to 14):
   its entry changes every 24 h, over a weekend after 48 h.
   Whether it follows the decalcification hour or noon itself is open.
   In auto mode it reports at the programme's switch points.
+- A temporary temperature, sent with `auto` and a temperature,
+  ended at a switch point of the week programme and at midnight
+  (2026-12-28 and 29, Cube firmware 1.1.3, one of the owner's Cubes,
+  a room of a wall thermostat and a radiator thermostat,
+  both holding one week programme:
+  17 °C until 06:00, 21 °C until 22:10, 17 °C until 24:00,
+  the next day starting at 17 °C too):
+  - Both reported `auto` with a temporary 6.0 °C at 22:07.
+    After the switch point at 22:10,
+    the radiator thermostat reported `auto` at 17.0 °C at 22:11:05,
+    the wall thermostat at 22:11:15.
+  - Sent `auto` with 6.0 °C again at about 22:12:30,
+    both reported it at 22:13:32, and still at 23:57.
+  - The server saw the wall thermostat at `auto` 17.0 °C at 00:01:05
+    and the radiator thermostat at 00:01:35,
+    nothing having been written to the room since 23:57.
+  - So midnight ended the temporary temperature
+    although the programme's temperature did not change there,
+    and both stayed in `auto`.
+  - Two adjacent periods of one temperature within a day were not observed.
 - A shutter contact reports only when the window moves.
 - How a setpoint shows in the L line
   (one of the owner's Cubes, firmware 1.1.3, read every 10 s;
@@ -921,6 +941,23 @@ valve 0 %, 31 minutes after the command;
 the wall thermostat's followed two minutes later, with its next report.
 Nothing else was sent: a boost ends by itself in the mode the devices had.
 One radio write, the duty cycle 18 % before and 21 % after.
+
+A setpoint write ends a boost at once (2026-12-28, Cube firmware 1.1.3,
+the owner's try):
+a room of four radiator thermostats and a wall thermostat was in a boost,
+its mode 3 first shown between 20:02:55 and 20:04:35.
+At 20:17:51, the boost still on,
+the web UI sent one room write of `auto` with 21.5 °C,
+and all five reported `auto` at 21.5 °C within 14 seconds.
+
+`auto` with a temperature keeps `auto` (2026-12-28, Cube firmware 1.1.3):
+a room of a wall thermostat and a radiator thermostat was in manual at 5.0 °C.
+At 18:53:39 it was sent `auto` without a temperature,
+and 8 seconds later both reported `auto` at 21.0 °C,
+the week programme's.
+At 18:54:20 it was sent `auto` with 6.0 °C,
+and 7 seconds later both reported `auto` at 6.0 °C.
+The valve stood at 0 % throughout.
 
 One wall thermostat per room (2026-11-12, the original software 1.4.6,
 Cube firmware not noted):
