@@ -156,6 +156,7 @@ var modeTable = []struct {
 		"GET /api/v1/audit",
 		"GET /api/v1/units",
 		"GET /api/v1/units/{id}",
+		"GET /api/v1/unit-source-keys",
 		"PUT /api/v1/units/{id}",
 		"DELETE /api/v1/units/{id}",
 		"PATCH /api/v1/units/{source_key}/state",

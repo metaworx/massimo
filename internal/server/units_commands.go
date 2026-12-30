@@ -58,6 +58,14 @@ const (
 	// confirmation (H3).
 	unitCommandTimeout = 60 * time.Second
 
+	// unitSignOfLife is how long a source's last request counts it as there
+	// (HeatSource.D42-B).
+	unitSignOfLife = 90 * time.Second
+
+	// unitSourceGrace is how long a source may be not connected before a
+	// command to its units is refused (HeatSource.D40-A).
+	unitSourceGrace = 15 * time.Second
+
 	// maxUnitCommands bounds the open commands of one unit.
 	maxUnitCommands = 8
 
@@ -144,6 +152,87 @@ type unitDispatch struct {
 	pending map[int64]*unitPending        // by command row id
 	streams map[int64][]*unitSourceStream // by integration id, the newest last
 	closed  bool
+	// A source is connected while a stream of its own key is open and its
+	// last request is not older than unitSignOfLife. All times are the
+	// server's clock's, and all are by integration id: started is the
+	// server's start, heard the source's last request, down when it ceased
+	// to be connected as its last stream ended, and lapse the timer that
+	// finds it without a sign of life.
+	started time.Time
+	heard   map[int64]time.Time
+	down    map[int64]time.Time
+	lapse   map[int64]notify.Timer
+}
+
+// fresh reports whether the integration's last request is recent enough at
+// now. mu must be held.
+func (d *unitDispatch) fresh(integration int64, now time.Time) bool {
+	at, ok := d.heard[integration]
+	return ok && now.Sub(at) < unitSignOfLife
+}
+
+// connected reports whether the integration's source is connected at now.
+func (d *unitDispatch) connected(integration int64, now time.Time) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.streams[integration]) > 0 && d.fresh(integration, now)
+}
+
+// away reports whether the integration's source has been not connected for
+// longer than unitSourceGrace at now.
+func (d *unitDispatch) away(integration int64, now time.Time) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	since := d.started
+	switch at, heard := d.heard[integration]; {
+	case len(d.streams[integration]) == 0:
+		if down, ok := d.down[integration]; ok {
+			since = down
+		}
+	case d.fresh(integration, now):
+		return false
+	case heard:
+		since = at.Add(unitSignOfLife)
+	}
+	return now.Sub(since) > unitSourceGrace
+}
+
+// hear keeps that the integration's source made a request at now, and
+// reports whether that connects it again, a stream of it being open. expire
+// is called once its time is up (lapsed).
+func (d *unitDispatch) hear(integration int64, now time.Time, clock notify.Clock, expire func(int64)) (revived bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return false
+	}
+	revived = len(d.streams[integration]) > 0 && !d.fresh(integration, now)
+	if d.heard == nil {
+		d.heard, d.lapse = map[int64]time.Time{}, map[int64]notify.Timer{}
+	}
+	d.heard[integration] = now
+	// one timer for each integration, not moved by each request
+	if d.lapse[integration] == nil {
+		d.lapse[integration] = clock.AfterFunc(unitSignOfLife, func() { expire(integration) })
+	}
+	return revived
+}
+
+// lapsed is asked as the integration's timer fires: where a later request
+// gave it more time, the timer is set for the rest, else it reports whether
+// an open stream's source is no longer connected.
+func (d *unitDispatch) lapsed(integration int64, now time.Time, clock notify.Clock, expire func(int64)) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return false
+	}
+	if rest := d.heard[integration].Add(unitSignOfLife).Sub(now); rest > 0 {
+		d.lapse[integration] = clock.AfterFunc(rest, func() { expire(integration) })
+		return false
+	}
+	delete(d.lapse, integration)
+	return len(d.streams[integration]) > 0
 }
 
 // wakeNewest asks the newest stream of the integration to write what
@@ -171,13 +260,24 @@ func (d *unitDispatch) join(integration int64) *unitSourceStream {
 	return st
 }
 
-// leave removes a stream; the next newest takes over.
-func (d *unitDispatch) leave(st *unitSourceStream) {
+// leave removes a stream; the next newest takes over. Where none is left,
+// the integration is not connected from now, or from before where its sign
+// of life ran out first.
+func (d *unitDispatch) leave(st *unitSourceStream, now time.Time) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	l := slices.DeleteFunc(d.streams[st.integration], func(x *unitSourceStream) bool { return x == st })
 	if len(l) == 0 {
 		delete(d.streams, st.integration)
+		if at, ok := d.heard[st.integration]; ok {
+			if d.down == nil {
+				d.down = map[int64]time.Time{}
+			}
+			if end := at.Add(unitSignOfLife); end.Before(now) {
+				now = end
+			}
+			d.down[st.integration] = now
+		}
 		return
 	}
 	d.streams[st.integration] = l
@@ -292,6 +392,10 @@ func (d *unitDispatch) close() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.closed = true
+	for _, t := range d.lapse {
+		t.Stop()
+	}
+	d.lapse = nil
 	for _, p := range d.pending {
 		p.timer.Stop()
 	}
@@ -327,6 +431,27 @@ func (s *Server) writeUnitCommands(ctx context.Context, w http.ResponseWriter, s
 			s.unitCmds.writeFailed(p)
 			return false
 		}
+	}
+}
+
+// hearSource keeps that the source of the integration made a request, its
+// sign of life (HeatSource.D42-B), in memory alone, and tells the units'
+// streams where that connects it again.
+func (s *Server) hearSource(ctx context.Context, integration int64) {
+	if s.unitCmds.hear(integration, s.clock().Now(), s.clock(), s.expireSource) {
+		s.unitsChanged(ctx)
+	}
+}
+
+// expireSource tells the units' streams of a source that has made no
+// request for unitSignOfLife.
+func (s *Server) expireSource(integration int64) {
+	if s.track() == nil {
+		return // stopping
+	}
+	defer s.wg.Done()
+	if s.unitCmds.lapsed(integration, s.clock().Now(), s.clock(), s.expireSource) {
+		s.unitsChanged(context.Background())
 	}
 }
 
@@ -452,6 +577,9 @@ func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, ite
 	}
 	if !u.Available {
 		return refuse(http.StatusConflict, codeUnitUnavailable)
+	}
+	if s.unitCmds.away(u.IntegrationID, s.clock().Now()) {
+		return refuse(http.StatusConflict, codeUnitNotConnected)
 	}
 	n, err := st.CountOpenUnitCommands(ctx, u.ID)
 	if err != nil {

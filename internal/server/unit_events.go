@@ -78,16 +78,18 @@ type unitGone struct {
 const unitSubscriberBuffer = 256
 
 // unitSnap is a unit as announced, with the integration that provides it,
-// which decides who sees it. It is replaced, never changed.
+// which decides who sees it, and whether that source was connected. It is
+// replaced, never changed.
 type unitSnap struct {
-	unit   store.Unit
-	source store.Integration
+	unit      store.Unit
+	source    store.Integration
+	connected bool
 }
 
-// sameAs is whether two snapshots say the same of a unit: its row, and
-// what of its source decides who sees it.
+// sameAs is whether two snapshots say the same of a unit: its row, whether
+// its source is connected, and what of its source decides who sees it.
 func (a *unitSnap) sameAs(b *unitSnap) bool {
-	return a.unit.Version == b.unit.Version && a.unit.Available == b.unit.Available &&
+	return a.unit.Version == b.unit.Version && a.unit.Available == b.unit.Available && a.connected == b.connected &&
 		a.source.ID == b.source.ID && a.source.InstanceID == b.source.InstanceID &&
 		a.source.UnitsToIntegrations == b.source.UnitsToIntegrations
 }
@@ -249,7 +251,7 @@ func (s *Server) snapUnit(ctx context.Context, u store.Unit, sources map[int64]s
 		}
 		sources[u.IntegrationID] = i
 	}
-	return &unitSnap{unit: u, source: i}, nil
+	return &unitSnap{unit: u, source: i, connected: s.unitCmds.connected(u.IntegrationID, s.clock().Now())}, nil
 }
 
 // readUnits reads the snapshots of all units.
@@ -294,7 +296,8 @@ func (s *Server) announceUnit(ctx context.Context, uuid string, force bool) {
 }
 
 // unitsChanged announces what a write of an integration changed of the
-// units: who sees them, and whether they are available.
+// units: who sees them, and whether they are available; and what a source
+// that connects or goes away changed, whether they are connected.
 func (s *Server) unitsChanged(ctx context.Context) {
 	ctx = context.WithoutCancel(ctx)
 	h := &s.unitStream
@@ -525,7 +528,7 @@ func (s *Server) renderUnit(ctx context.Context, p *principal, c unitChange, now
 	case !is:
 		return "", nil, nil
 	}
-	view, err := s.viewUnit(ctx, viewer, now.unit)
+	view, err := s.viewUnit(ctx, viewer, now.unit, now.connected)
 	if err != nil {
 		return "", nil, err
 	}
@@ -548,7 +551,7 @@ func (s *Server) seenUnits(ctx context.Context, p *principal, snaps []*unitSnap)
 		if !visible {
 			continue
 		}
-		view, err := s.viewUnit(ctx, viewer, snap.unit)
+		view, err := s.viewUnit(ctx, viewer, snap.unit, snap.connected)
 		if err != nil {
 			logFailed(ctx, s.log, slog.LevelError, "units stream ended: a unit not shown", err, "unit", snap.unit.UUID)
 			return nil, false
@@ -618,8 +621,17 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 	var wake <-chan struct{}
 	var source *unitSourceStream
 	if ownSourceKey(p) {
+		// Each may connect or disconnect the source; unitsChanged tells
+		// only what did change.
 		source = s.unitCmds.join(p.integration.ID)
-		defer s.unitCmds.leave(source)
+		defer func() {
+			s.unitCmds.leave(source, s.clock().Now())
+			// at a stop no stream is left to tell, and the store closes
+			if s.runContext().Err() == nil {
+				s.unitsChanged(ctx)
+			}
+		}()
+		s.unitsChanged(ctx)
 		wake = source.wake
 	}
 	w.Header().Set("Content-Type", "text/event-stream")

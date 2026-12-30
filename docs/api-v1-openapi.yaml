@@ -1227,6 +1227,24 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/unit-source-keys:
+    get:
+      summary: The keys of a source's own units
+      x-capability: any
+      description: |
+        The source integration's own key alone, as for the put: the source's
+        own keys of the units it has, the oldest first and no deleted one. A
+        source that lost track of its units reads them to remove them.
+      responses:
+        "200":
+          description: The source keys
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UnitSourceKeys"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/units/{id}:
     get:
       summary: One heating unit
@@ -1332,7 +1350,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "No unit of that id that the caller sees (unit_unknown)"}
-        "409": {description: "The unit is not available (unit_unavailable), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
+        "409": {description: "The unit is not available (unit_unavailable), its source has been not connected for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
         "429": {$ref: "#/components/responses/LockedOut"}
@@ -1368,7 +1386,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "No unit of that id that the caller sees (unit_unknown)"}
-        "409": {description: "The unit is not available (unit_unavailable), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
+        "409": {description: "The unit is not available (unit_unavailable), its source has been not connected for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
         "429": {$ref: "#/components/responses/LockedOut"}
@@ -1555,8 +1573,10 @@ paths:
       x-capability: any
       description: |
         The source integration's own key alone, as for the description.
-        The changed values only; a value its field does not allow, or of no
-        field, refuses the whole patch. It writes no audit row and no
+        The changed values only; null takes a field's value back, so that the
+        unit holds none; a value its field does not allow, or of no field (a
+        null too), refuses the whole patch. An empty object changes nothing
+        and serves as the source's sign of life. It writes no audit row and no
         command row, and a line of the unit's log only where the operating
         mode changed.
       parameters: [{$ref: "#/components/parameters/unitSourceKey"}]
@@ -1569,7 +1589,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                values: {type: object, additionalProperties: {}, description: "Field key to value"}
+                values: {type: object, additionalProperties: {}, description: "Field key to value, null to take the value back"}
                 available: {type: boolean}
       responses:
         "200":
@@ -12135,17 +12155,23 @@ components:
     Unit:
       type: object
       description: "A heating unit as a consumer reads it, its names in the caller's language"
-      required: [id, kind, label, available, updated_at, groups, fields, actions, values]
+      required: [id, kind, label, available, connected, updated_at, groups, fields, actions, values]
       properties:
         id: {type: string}
         kind: {type: string}
         label: {type: string}
-        available: {type: boolean}
+        available: {type: boolean, description: "What the unit's source last said of it"}
+        connected: {type: boolean, description: "A units stream of the source's own key is open, and the source made a request with that key within the last 90 s; it sends one at least every 60 s, for instance the state patch {}. A source that reads nothing on its stream, not even the comment line, for 60 to 90 s opens it again: the server cannot see a stream that died silently beside working requests"}
         updated_at: {type: string, format: date-time}
         groups: {type: array, items: {$ref: "#/components/schemas/UnitGroup"}}
         fields: {type: array, items: {$ref: "#/components/schemas/UnitField"}}
         actions: {type: array, items: {$ref: "#/components/schemas/UnitAction"}}
         values: {type: object, additionalProperties: {}, description: "Field key to the value its source last reported"}
+    UnitSourceKeys:
+      type: object
+      required: [source_keys]
+      properties:
+        source_keys: {type: array, items: {type: string}}
     UnitGroup:
       type: object
       required: [key, label]

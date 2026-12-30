@@ -613,3 +613,93 @@ func TestUnitsAfterAReenable(t *testing.T) {
 		}
 	}
 }
+
+// A source takes a value back with a null (HeatSource.D39-A): the unit's
+// answers and its event have no value for the field, the operating mode's
+// removal is a line of the log, and a null for no field refuses the patch.
+func TestUnitValueTakenBack(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t)
+	state := unitPath + "/state"
+	writtenUnit(t, c.r, "PATCH", state, c.key, `{"values":{"mode":"Standby","eco":true}}`)
+	w := openUnits(t, c.r, "", c.owner, nil)
+	_, _, from := unitEventOf(t, w, 0, unitEvent, c.unit)
+	values := func() map[string]any {
+		t.Helper()
+		got := unitsOf(t, c.r, c.owner, nil)
+		if len(got) != 1 {
+			t.Fatalf("the units: %+v", got)
+		}
+		return got[0].Values
+	}
+	if resp, text := callWith(t, c.r.ts, "PATCH", state, c.key, `{"values":{"eco":null,"nothing":null}}`, nil); resp.StatusCode != 400 {
+		t.Errorf("a null for no field: %d %s", resp.StatusCode, text)
+	}
+	if got := values(); len(got) != 2 {
+		t.Errorf("after the refused patch: %v", got)
+	}
+
+	writtenUnit(t, c.r, "PATCH", state, c.key, `{"values":{"eco":null}}`)
+	_, data, from := unitEventOf(t, w, from, unitStateEvent, c.unit)
+	if got := data["values"].(map[string]any); len(got) != 1 || got["mode"] != "Standby" {
+		t.Errorf("the event's values: %v", got)
+	}
+	if got := values(); len(got) != 1 {
+		t.Errorf("the values: %v", got)
+	}
+	// nothing to take back changes nothing
+	writtenUnit(t, c.r, "PATCH", state, c.key, `{"values":{"eco":null}}`)
+	writtenUnit(t, c.r, "PATCH", state, c.key, `{"values":{"mode":null}}`)
+	_, data, _ = unitEventOf(t, w, from, unitStateEvent, c.unit)
+	if got := data["values"].(map[string]any); len(got) != 0 {
+		t.Errorf("the next event, of the mode: %v", got)
+	}
+	lines := c.lines(t, "unit_mode")
+	i := slices.IndexFunc(lines, func(e event) bool { return e.Summary["from"] == "Standby" })
+	if len(lines) != 2 || i < 0 {
+		t.Fatalf("the lines: %+v", lines)
+	}
+	if _, has := lines[i].Summary["to"]; has {
+		t.Errorf("a removal's line says to: %v", lines[i].Summary)
+	}
+}
+
+// A source's own key lists the keys of its units, the oldest first and no
+// deleted one (HeatSource.D41-A); every other caller is refused.
+func TestUnitSourceKeys(t *testing.T) {
+	t.Parallel()
+	r, _, key, _ := unitRig(t)
+	const path = "/api/v1/unit-source-keys"
+	_, other := registerHAAt(t, r.st, strings.Repeat("9", 32), integrationCeiling)
+	writtenUnit(t, r, "PUT", "/api/v1/units/solar", key, unitDesc)
+	writtenUnit(t, r, "PUT", "/api/v1/units/a-pump", key, unitDesc)
+	deleteUnit(t, r, unitPath, key)
+	got := func(key string) string {
+		t.Helper()
+		resp, text := callWith(t, r.ts, "GET", path, key, "", nil)
+		if resp.StatusCode != 200 {
+			t.Fatalf("the keys: %d %s", resp.StatusCode, text)
+		}
+		var out any
+		if err := json.Unmarshal([]byte(text), &out); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(out)
+		return string(raw)
+	}
+	if text := got(key); text != `{"source_keys":["solar","a-pump"]}` {
+		t.Errorf("the source's: %s", text)
+	}
+	if text := got(other); text != `{"source_keys":[]}` {
+		t.Errorf("another integration's: %s", text)
+	}
+	owner := userToken(t, r.st, "boss", store.RoleOwner)
+	for _, who := range []struct {
+		key     string
+		headers map[string]string
+	}{{owner, nil}, {key, as(haAnna, LevelAdmin)}} {
+		if resp, text := callWith(t, r.ts, "GET", path, who.key, "", who.headers); resp.StatusCode != 403 || answerCode(text) != "unit_source_only" {
+			t.Errorf("another caller: %d %s", resp.StatusCode, text)
+		}
+	}
+}

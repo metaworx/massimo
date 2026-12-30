@@ -13,6 +13,7 @@
 //	POST /api/v1/cubes/discover                      look for Cubes on the LAN now
 //	GET  /api/v1/demand                              the rooms that call for heat, over every Cube (demand.go)
 //	GET  /api/v1/units, /api/v1/units/{id}           the heating units the caller sees (units_api.go)
+//	GET  /api/v1/unit-source-keys                    the keys of a source's own units, by its own key
 //	PUT  /api/v1/units/{source_key}                  a unit's description, by its source integration's own key
 //	PATCH /api/v1/units/{source_key}/state           its state, by the same key
 //	GET  /api/v1/units/events                        the units' stream (unit_events.go)
@@ -1299,6 +1300,7 @@ func New(opts Options) *Server {
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
 		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1), backfillWake: make(chan struct{}, 1),
 		proofs: requestLimit{burst: proofBurst, window: proofWindow}, handoverRefusals: plainRefusals{every: handoverLogEvery}}
+	s.unitCmds.started = s.clock().Now() // no source is connected from now (units_commands.go)
 	if opts.Store != nil {
 		s.setAlertSettler(opts.Store)
 	}

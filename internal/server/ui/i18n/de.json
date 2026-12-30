@@ -677,6 +677,7 @@
   "err.unit_body_too_large": "der Inhalt für ein Heizgerät hat höchstens {max} Bytes",
   "err.unit_limit": "eine Integration stellt höchstens {max} Heizgeräte bereit",
   "err.unit_unavailable": "das Heizgerät ist nicht verfügbar",
+  "err.unit_not_connected": "die Quelle des Heizgeräts ist nicht verbunden",
   "err.unit_no_control": "das Heizgerät hat kein solches Feld zum Setzen und keine solche Aktion",
   "err.unit_value_invalid": "der Wert von {key} wird abgelehnt ({reason})",
   "err.unit_param_unknown": "die Aktion hat keinen solchen Parameter",

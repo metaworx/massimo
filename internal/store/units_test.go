@@ -833,6 +833,38 @@ func TestPatchUnitStateReportsTheMode(t *testing.T) {
 	}
 }
 
+// A null takes a field's value back (HeatSource.D39-A): of the operating mode
+// it is a change of the mode; a value that is not there changes nothing, and a
+// null for no field refuses the patch.
+func TestPatchUnitStateTakesAValueBack(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, _ := unitBox(t)
+	u, _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby", "fault": true}, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, values := range map[string]map[string]any{
+		"no field":              {"mode": nil, "nothing": nil},
+		"another value refused": {"fault": nil, "mode": "Aus"},
+	} {
+		if _, _, err := s.PatchUnitState(ctx, i.ID, "boiler", values, nil, 0); !errors.Is(err, units.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	got, mode, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": nil}, nil, 0)
+	if err != nil || mode != nil || got.Version != u.Version+1 || !reflect.DeepEqual(got.State, map[string]any{"mode": "Standby"}) {
+		t.Fatalf("a value taken back: %+v %+v %v", got, mode, err)
+	}
+	if got, mode, err = s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": nil}, nil, 0); err != nil || mode != nil || got.Version != u.Version+1 {
+		t.Errorf("a value that is not there: %+v %+v %v", got, mode, err)
+	}
+	got, mode, err = s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": nil}, nil, 0)
+	if err != nil || !reflect.DeepEqual(mode, &ModeChange{Key: "mode", From: "Standby"}) || len(got.State) != 0 {
+		t.Errorf("the mode taken back: %+v %+v %v", got, mode, err)
+	}
+}
+
 // A delete writes its line in its own transaction, so that the line names
 // the unit and keeps a row nothing else named; a line that fails undoes the
 // delete.

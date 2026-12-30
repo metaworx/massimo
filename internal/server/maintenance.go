@@ -91,6 +91,8 @@ var credentialRoutes = map[string]bool{
 	"POST /api/v1/server-backup-keys/{uuid}/confirm": false,
 	"PUT /api/v1/server-backup-keys/{uuid}":          false,
 	"POST /api/v1/server-backups/key-file/settle":    false,
+	// the names a heating unit's source gave its units, no secret
+	"GET /api/v1/unit-source-keys": false,
 }
 
 // fromMaintenance reports whether the request's bearer is a session the

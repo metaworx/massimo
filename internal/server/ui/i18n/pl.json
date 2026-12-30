@@ -684,6 +684,7 @@
   "err.unit_body_too_large": "treść dla urządzenia ma najwyżej {max} bajtów",
   "err.unit_limit": "integracja udostępnia najwyżej {max} urządzeń",
   "err.unit_unavailable": "urządzenie jest niedostępne",
+  "err.unit_not_connected": "źródło urządzenia nie jest połączone",
   "err.unit_no_control": "urządzenie nie ma takiego pola do ustawienia ani takiej akcji",
   "err.unit_value_invalid": "wartość {key} zostaje odrzucona ({reason})",
   "err.unit_param_unknown": "akcja nie ma takiego parametru",

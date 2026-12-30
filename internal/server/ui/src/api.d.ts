@@ -3483,7 +3483,16 @@ export interface Unit {
   id: string;
   kind: string;
   label: string;
+  /** What the unit's source last said of it */
   available: boolean;
+  /**
+   * A units stream of the source's own key is open, and the source made a
+   * request with that key within the last 90 s; it sends one at least every 60
+   * s, for instance the state patch {}. A source that reads nothing on its
+   * stream, not even the comment line, for 60 to 90 s opens it again: the
+   * server cannot see a stream that died silently beside working requests
+   */
+  connected: boolean;
   /** @format date-time */
   updated_at: string;
   groups: UnitGroup[];
@@ -3491,6 +3500,10 @@ export interface Unit {
   actions: UnitAction[];
   /** Field key to the value its source last reported */
   values: Record<string, unknown>;
+}
+
+export interface UnitSourceKeys {
+  source_keys: string[];
 }
 
 export interface UnitGroup {

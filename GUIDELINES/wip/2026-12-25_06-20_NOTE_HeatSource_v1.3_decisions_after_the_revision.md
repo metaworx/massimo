@@ -217,4 +217,63 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   since the list would no longer be a complete record for an administrator;
   C, the list left complete and the fact only documented,
   since an integration would still learn what was done to a unit it may not see.
-- The next free decision number is D39.
+- **D39-A (Block 5)**, taken by the owner on 2026-12-30.
+  Found, as D40 and D41 were,
+  by the Home Assistant side while it planned AP UnitExport.
+  Asked: how does a source take a value back?
+  Taken: a `null` for the field in the state patch removes the stored value;
+  a `null` for no field refuses the patch.
+  Rejected: B, leave it,
+  since the unit would go on showing the last value
+  after the source has none.
+- **D40-A (Block 5)**, taken by the owner on 2026-12-30.
+  Asked: how does a reader learn of a source that dies without saying so?
+  Taken: a unit reads as `connected` only while a units stream
+  of its source's own key is open, `available` staying the source's word,
+  and a command to a unit whose source is away beyond a grace is refused.
+  Rejected: B, the server sets `available` false after a time,
+  since the source would have to say true after each reconnect;
+  C, leave it,
+  since the unit would read as available and take commands that are lost.
+  It narrows D35-D to the grace:
+  D35-D's rejected B, a refusal where the source has no stream,
+  now holds once the source has had none for longer than it.
+- **D41-A (Block 5)**, taken by the owner on 2026-12-30.
+  Asked: what does a source do that lost track of its units?
+  Taken: its own key lists the source keys of its units, and nothing more.
+  Rejected: B, a user who manages integrations may remove a unit,
+  since that needs a place in the UI;
+  C, both, which needs that place too;
+  D, leave it,
+  since a forgotten unit would count against the 32 for ever.
+- **Fixed by the build of D40-A, without a decision:**
+  the grace is 15 seconds,
+  counted from the end of the source's last stream or from the server's start.
+  A source that loses power or the network without closing its stream
+  is not seen by the stream,
+  since the keep-alive's write into the kernel's buffer succeeds:
+  by D40-A alone its units read as connected
+  until the operating system gives the connection up,
+  about 15 minutes on Linux defaults,
+  and behind a reverse proxy for as long as the proxy holds its side.
+  D42-B closes this for a source that is lost as a whole.
+  A stream that dies silently while the source's requests still arrive
+  remains unseen:
+  the unit reads as connected, and commands are written into that stream,
+  until the source opens it again, which the API asks of it,
+  or a write fails.
+- **D42-B (Block 5)**, taken by the owner on 2026-12-30.
+  Asked: how is a source noticed that is lost without closing its stream?
+  Taken: a sign of life;
+  a unit is connected only while its source's stream is open
+  and the source has made a request with its own key within 90 seconds,
+  the 15-second grace of a command counting
+  from whichever cause ends the connection.
+  Rejected: A, a timeout of about 60 s on the source's connection
+  (`TCP_USER_TIMEOUT`), since it is Linux only
+  and no help behind a reverse proxy,
+  where the server's connection ends at the proxy;
+  C, both, which keeps A's limits for little gain;
+  D, leave it and name the 15 minutes,
+  since commands would go on being accepted and lost for that long.
+- The next free decision number is D43.

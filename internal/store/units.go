@@ -214,9 +214,11 @@ type ModeChange struct {
 }
 
 // PatchUnitState writes the changed values of a unit's state and, where
-// available is not nil, its availability. A value that names no field of the
-// description, or that its field does not allow, is units.ErrInvalid and
-// nothing is written. A unit the integration does not have is ErrNoUnit, an
+// available is not nil, its availability. A nil value of a field takes the
+// stored one back (HeatSource.D39-A), so that the state holds none, as a new
+// unit's. A value that names no field of the description, a nil one too, or
+// that its field does not allow, is units.ErrInvalid and nothing is
+// written. A unit the integration does not have is ErrNoUnit, an
 // integration that is not active ErrNoIntegration. A patch that changes
 // nothing writes nothing. mode is not nil where this patch changed the
 // value of the unit's operating mode, the previous one read in the patch's
@@ -237,7 +239,13 @@ func (s *Store) PatchUnitState(ctx context.Context, integrationID int64, sourceK
 	if err != nil {
 		return Unit{}, nil, err
 	}
-	if err := u.Description.CheckValues(values); err != nil {
+	// a nil of a field is no value to check; any other key is
+	given := maps.Clone(values)
+	maps.DeleteFunc(given, func(key string, x any) bool {
+		_, ok := u.Description.Field(key)
+		return ok && x == nil
+	})
+	if err := u.Description.CheckValues(given); err != nil {
 		return Unit{}, nil, fmt.Errorf("store: unit %s: %w", sourceKey, err)
 	}
 	changed := false
@@ -245,12 +253,20 @@ func (s *Store) PatchUnitState(ctx context.Context, integrationID int64, sourceK
 		u.State = map[string]any{}
 	}
 	for key, x := range values {
-		// the values are scalars, which CheckValues saw
-		if was, ok := u.State[key]; !ok || was != x {
-			u.State[key], changed = x, true
-			if f, _ := u.Description.Field(key); f.Role == units.RoleMode {
-				mode = &ModeChange{Key: key, From: was, To: x}
-			}
+		// the values are scalars or nil, which CheckValues and the filter
+		// before it saw
+		was, ok := u.State[key]
+		switch {
+		case x == nil && !ok, x != nil && ok && was == x:
+			continue
+		case x == nil:
+			delete(u.State, key)
+		default:
+			u.State[key] = x
+		}
+		changed = true
+		if f, _ := u.Description.Field(key); f.Role == units.RoleMode {
+			mode = &ModeChange{Key: key, From: was, To: x}
 		}
 	}
 	if available != nil && *available != u.Available {

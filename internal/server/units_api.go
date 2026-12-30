@@ -38,6 +38,9 @@ const (
 // the handlers admit the source's own key alone (unitSource).
 func (s *Server) unitRoutes(api func(string, string, func(http.ResponseWriter, *http.Request) error)) {
 	api("GET /api/v1/units", "units.read", s.getUnits)
+	// beside /units, not below it, so that no source key or id is mistaken
+	// for it (HeatSource.D41-A)
+	api("GET /api/v1/unit-source-keys", capAny, s.getUnitSourceKeys)
 	api("GET /api/v1/units/{id}", "units.read", s.getUnit)
 	api("PUT /api/v1/units/{id}", capAny, s.putUnit) // {id}: the source's key
 	api("PATCH /api/v1/units/{source_key}/state", capAny, s.patchUnitState)
@@ -218,6 +221,7 @@ type unitView struct {
 	Kind      string           `json:"kind"`
 	Label     string           `json:"label"`
 	Available bool             `json:"available"`
+	Connected bool             `json:"connected"` // the source has a units stream and made a request lately
 	UpdatedAt time.Time        `json:"updated_at"`
 	Groups    []unitGroupView  `json:"groups"`
 	Fields    []unitFieldView  `json:"fields"`
@@ -225,8 +229,10 @@ type unitView struct {
 	Values    map[string]any   `json:"values"`
 }
 
-// viewUnit is u as the caller of the request is told it.
-func (s *Server) viewUnit(ctx context.Context, viewer *unitViewer, u store.Unit) (unitView, error) {
+// viewUnit is u as the caller of the request is told it, connected being
+// whether its source is (HeatSource.D40-A): as it is now for a read, and as
+// last announced for the units' stream, which tells every change of it.
+func (s *Server) viewUnit(ctx context.Context, viewer *unitViewer, u store.Unit, connected bool) (unitView, error) {
 	d, names, items := u.Description, labelsOf(ctx), u.Description.Items()
 	// name is the source's label of a part, or raw
 	name := func(l units.Labels, raw string) string { return names.source(l, d.Lang, raw) }
@@ -247,7 +253,7 @@ func (s *Server) viewUnit(ctx context.Context, viewer *unitViewer, u store.Unit)
 		}
 		return out
 	}
-	out := unitView{ID: u.UUID, Kind: u.Kind, Label: owned("", d.Labels, u.SourceKey), Available: u.Available, UpdatedAt: u.UpdatedAt,
+	out := unitView{ID: u.UUID, Kind: u.Kind, Label: owned("", d.Labels, u.SourceKey), Available: u.Available, Connected: connected, UpdatedAt: u.UpdatedAt,
 		Groups: []unitGroupView{}, Fields: []unitFieldView{}, Actions: []unitActionView{}, Values: u.State}
 	if out.Values == nil {
 		out.Values = map[string]any{}
@@ -301,7 +307,7 @@ func (s *Server) getUnits(w http.ResponseWriter, r *http.Request) error {
 		if !visible {
 			continue
 		}
-		v, err := s.viewUnit(r.Context(), viewer, u)
+		v, err := s.viewUnit(r.Context(), viewer, u, s.unitCmds.connected(u.IntegrationID, s.clock().Now()))
 		if err != nil {
 			return fail(http.StatusInternalServerError, "%v", err)
 		}
@@ -331,12 +337,17 @@ func (s *Server) getUnit(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return refuse(http.StatusNotFound, codeUnitUnknown, units.Cut(id, units.MaxEcho))
 	}
-	v, err := s.viewUnit(r.Context(), viewer, u)
+	v, err := s.viewUnit(r.Context(), viewer, u, s.unitCmds.connected(u.IntegrationID, s.clock().Now()))
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	writeJSON(w, http.StatusOK, v)
 	return nil
+}
+
+// unitSourceKeys is the answer of the source's list of its units.
+type unitSourceKeys struct {
+	SourceKeys []string `json:"source_keys"`
 }
 
 // unitSource is the integration whose own key makes the request: not a call
@@ -349,6 +360,32 @@ func unitSource(r *http.Request) (*principal, error) {
 		return nil, refuse(http.StatusForbidden, codeUnitSourceOnly)
 	}
 	return p, nil
+}
+
+// getUnitSourceKeys handles GET /api/v1/unit-source-keys: the source's own
+// keys of the units it has, the oldest first and no deleted one, so that a
+// source that lost track of them can remove them (HeatSource.D41-A).
+func (s *Server) getUnitSourceKeys(w http.ResponseWriter, r *http.Request) error {
+	p, err := unitSource(r)
+	if err != nil {
+		return err
+	}
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	list, err := st.HistoryUnits(r.Context(), p.integration.ID)
+	if err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	keys := []string{}
+	for _, u := range list {
+		if !u.Deleted {
+			keys = append(keys, u.SourceKey)
+		}
+	}
+	writeJSON(w, http.StatusOK, unitSourceKeys{keys})
+	return nil
 }
 
 // unitBody reads a body of at most units.MaxDescription bytes; a longer one
@@ -430,7 +467,8 @@ func (s *Server) putUnit(w http.ResponseWriter, r *http.Request) error {
 }
 
 // patchUnitState handles PATCH /api/v1/units/{source key}/state:
-// {"values": {...}, "available": bool}, the changed values alone. It writes
+// {"values": {...}, "available": bool}, the changed values alone, a null
+// for a value the source takes back. It writes
 // no audit row and no command row; a change of the unit's operating mode is
 // a line of its log (logUnitMode).
 func (s *Server) patchUnitState(w http.ResponseWriter, r *http.Request) error {
