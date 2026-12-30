@@ -219,6 +219,61 @@ func TestConfirmAddressesAgainThenConfirmed(t *testing.T) {
 	}
 }
 
+// The mails an address got today do not count against the share of an
+// unverified one once a restore brings it back as one to be confirmed, so
+// that its verification mail goes.
+func TestRestoreBeforeConfirmAddressesCountsAnew(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	ann := emailUser(t, s, "ann")
+	const address = "ann@example.org"
+	verifyBy(t, s, ann.ID, address, s.Now().Add(-time.Hour))
+	before := backupDir(t, s)
+	sent := s.Now().Add(-30 * time.Minute)
+	queue := func(admit func([]OutboxMail) error) {
+		t.Helper()
+		if _, err := s.NewMail(ctx, OutboxMail{MessageID: "<a@example.org>", Kind: "notice", Recipient: address, UserID: ann.ID,
+			GiveUp: sent.Add(2 * time.Hour), NextTry: sent, Created: sent}, "body", sent.Add(-time.Hour), admit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queue(func([]OutboxMail) error { return nil })
+	var id int64
+	if err := s.db.QueryRow(`SELECT max(id) FROM mail_outbox`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MailDelivered(ctx, id, sent); err != nil {
+		t.Fatal(err)
+	}
+	// the address removed, so that the step itself sets nothing of ann's back
+	if _, err := s.SetEmail(ctx, ann.ID, "", s.Now(), ann.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ConfirmAddressesAgain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	restoreScopes(t, s, before, ScopeUsers)
+	if e := emailNow(t, s, ann.ID); e.Verified() != "" || e.Pending != address {
+		t.Fatalf("restored: %+v", e)
+	}
+	seen := 0
+	queue(func(rows []OutboxMail) error {
+		for _, m := range rows {
+			if m.State == MailSent && s.SentTo(m, address) {
+				seen++
+				if !m.Reset {
+					t.Errorf("a mail from before still counts: %+v", m)
+				}
+			}
+		}
+		return nil
+	})
+	if seen != 1 {
+		t.Errorf("%d mails sent to the address seen", seen)
+	}
+}
+
 // A backup of before the step brings each verified address back as one to be
 // confirmed; one of after brings it as it was. The time outlasts every
 // scope, and a store that holds none takes the backup's.

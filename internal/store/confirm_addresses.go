@@ -74,7 +74,10 @@ type unconfirmed struct {
 // unconfirmAddresses runs unconfirm, in tx, for every user that where, a
 // condition on the users' columns, selects. Like a step for everybody
 // (noPasswordSet) it is no change of one user's: updated_at and updated_by
-// stay.
+// stay. An address that stays the one that waits was proved until now: the
+// mails it got as the verified one do not count against the share of an
+// unverified address (D31-D), which would hold back its new link
+// (countAnew).
 func (s *Store) unconfirmAddresses(ctx context.Context, tx *sql.Tx, where string) ([]unconfirmed, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT `+emailColumns+`, id, deleted_at IS NOT NULL FROM users WHERE email_verified_at IS NOT NULL AND (`+where+`) ORDER BY id`)
 	if err != nil {
@@ -106,6 +109,11 @@ func (s *Store) unconfirmAddresses(ctx context.Context, tx *sql.Tx, where string
 			email_old = ?, email_old_until = ?, email_old_identity = ?, email_release_due = ?, origin = ?, version = version + 1 WHERE id = ?`,
 			u.is.Pending, u.is.Removed, u.is.Old, nullTime(u.is.OldUntil), nullID(u.is.OldIdentity), u.is.ReleaseDue, s.nodeID, u.id); err != nil {
 			return nil, err
+		}
+		if !u.waiting {
+			if err := s.countAnew(ctx, tx, u.was, now); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return out, nil
@@ -165,14 +173,6 @@ func (s *Store) confirmAddresses(ctx context.Context, plan bool, record []StepRe
 			if err := s.cancelMailWhere(ctx, tx, u.id, func(m OutboxMail) bool {
 				return m.Kind != LinkVerify && strings.EqualFold(m.Recipient, u.was)
 			}); err != nil {
-				return failed(err)
-			}
-		}
-		// An address that stays the one that waits was proved until now: the
-		// mails it got as the verified one do not count against the share of an
-		// unverified address (D31-D), which would hold back its new link.
-		if !u.waiting {
-			if err := s.countAnew(ctx, tx, u.was, now); err != nil {
 				return failed(err)
 			}
 		}

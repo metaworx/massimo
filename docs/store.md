@@ -5225,7 +5225,8 @@ A restricted restore (below) brings no credential anyway.
 - **Older than "confirm the addresses again"**
   (users and sign-in; the time `auth.addresses_invalidated_at`):
   each verified address of the backup comes back as one to be confirmed
-  ("Confirm the addresses again"), before the restore decides what mail stays.
+  ("Confirm the addresses again"), before the restore decides what mail stays,
+  and its count of unverified mails starts anew as at the step.
 
 **A store that holds no such time**, a new box's among them,
 takes the backup's where the backup has one,
