@@ -103,6 +103,48 @@ func TestConfirmAddressesThenTheLinkAfterNotices(t *testing.T) {
 	})
 }
 
+// The security notices after the step, which the address gets as the one
+// before, do not hold back the link that confirms it; an address the account
+// never confirmed is held to its share.
+func TestConfirmAddressesThenTheLinkWithNoticesSince(t *testing.T) {
+	t.Parallel()
+	n := startNotices(t)
+	// the step reads the store's clock: the notices after it are later by the
+	// mail's too, so that the count begun anew does not leave them out
+	n.clock.Add(time.Since(n.clock.Now()))
+	n.confirmAgain(t)
+	n.clock.Add(time.Minute)
+	for _, kind := range []string{noticePasswordSet, noticePasswordChanged, noticeFactorOn, noticeFactorOff, noticeFactorAsked} {
+		if got := n.tellAs(t, kind); len(got) != 1 || got[0].to != "ann@example.org" {
+			t.Fatalf("%s: %v", kind, got)
+		}
+	}
+	n.mailed(t, "ann@example.org", func() {
+		if got := n.call(t, "POST", ownVerify, n.annSession, "", ""); got.status != 200 || got.EmailMail != emailMailSent {
+			t.Fatalf("send: %d %s", got.status, got.text)
+		}
+	})
+
+	const other = "new@example.org"
+	now := n.clock.Now()
+	for range mailUnverifiedPerAddress {
+		if _, err := n.st.NewMail(t.Context(), store.OutboxMail{MessageID: "<share@example.org>", Kind: noticeFactorOn, Class: store.MailNotice,
+			Recipient: other, UserID: n.ann.ID, GiveUp: now.Add(time.Hour), NextTry: now.Add(time.Hour), Created: now}, `{}`, now,
+			func([]store.OutboxMail) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := n.own(t, other); got.status != 200 {
+		t.Fatalf("set: %d %s", got.status, got.text)
+	}
+	n.s.notices.Wait()
+	for _, m := range n.rows(t) {
+		if m.Kind == kindVerifyMail && m.Recipient == other {
+			t.Errorf("a link beyond the share of an address never confirmed: %+v", m)
+		}
+	}
+}
+
 // The address that was confirmed gets the notices for its seven days
 // (Mail.D49-A); where an older address before still lasts, that one gets them
 // in its place (D28-D). One who never had another gets them at its own.

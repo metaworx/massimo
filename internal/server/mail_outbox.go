@@ -114,6 +114,9 @@ type outgoingMail struct {
 	// always says that the recipient's bounds do not hold this mail back: a
 	// notice of a change that cost the password itself (toldBy.always)
 	always bool
+	// asBefore says that To is q's user's address that waits and is its
+	// address before too (WaitsAsBefore); queueMail reads it
+	asBefore bool
 }
 
 // mailKind is what a kind of mail is: its class, and the placeholders its
@@ -331,6 +334,13 @@ func (s *Server) queueMail(ctx context.Context, q outgoingMail) (mailQueueResult
 		s.log.Warn("mail not queued: its address is not a verified one", "mail", q.Kind, "to", mail.Mask(q.To))
 		return mailUnverified, nil
 	}
+	if !verified && q.UserID != 0 {
+		e, ok, err := s.opts.Store.UserEmail(ctx, q.UserID)
+		if err != nil {
+			return mailOff, err
+		}
+		q.asBefore = ok && e.WaitsAsBefore(now) && strings.EqualFold(e.Pending, q.To)
+	}
 	id, err := mail.NewMessageID(m.From)
 	if err != nil {
 		return mailOff, err
@@ -448,7 +458,10 @@ func overRecipient(st *store.Store, rows []store.OutboxMail, since time.Time, q 
 		}
 		// a confirmation of the address starts its unverified count anew, and
 		// no other limit
-		if !m.Reset {
+		// nor the account's own security notices to an address it had confirmed,
+		// which gets them as the address before (Mail.D49-A): they would hold
+		// back the link that confirms it again
+		if !m.Reset && !(q.asBefore && m.Class == store.MailNotice && m.UserID == q.UserID) {
 			all++
 			if m.UserID == q.UserID {
 				own++

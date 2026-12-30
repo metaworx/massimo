@@ -4329,7 +4329,10 @@ an address that waits receives the mail with its link and nothing else.
   3 an hour and 6 a day for one account (`429 email_verify_limit`,
   with `Retry-After` until the account has room again).
   An unconfirmed address gets at most 4 mails in 24 hours,
-  over all accounts and kinds together;
+  over all accounts and kinds together,
+  but for the security notices an account sends an address set back to be confirmed,
+  which do not count for that account
+  (docs/server.md, "Confirm the addresses again");
   an account that mailed it none within them is admitted once beyond the 4,
   up to 8 for the address.
   Any confirmation of the address, by a link or a provider,
