@@ -336,11 +336,14 @@ func (s *Store) DeleteUnit(ctx context.Context, integrationID int64, sourceKey s
 		if err != nil {
 			return "", fmt.Errorf("store: unit %s: its line: %w", sourceKey, err)
 		}
-		ref, e.Ref, e.UnitID = e.Ref, &LogRef{}, u.ID
-		if err := s.writeEvent(ctx, tx, e); err != nil {
-			return "", fmt.Errorf("store: unit %s: %w", sourceKey, err)
+		// an event of no kind is none: the delete writes no line
+		if e.Kind != "" {
+			ref, e.Ref, e.UnitID = e.Ref, &LogRef{}, u.ID
+			if err := s.writeEvent(ctx, tx, e); err != nil {
+				return "", fmt.Errorf("store: unit %s: %w", sourceKey, err)
+			}
+			lineID = e.Ref.ID()
 		}
-		lineID = e.Ref.ID()
 	}
 	if _, err := pruneUnitRows(ctx, tx); err != nil {
 		return "", fmt.Errorf("store: units: %w", err)

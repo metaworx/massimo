@@ -2126,7 +2126,7 @@
   "log.sum.unitLate": "{what}: confirmed late, it was done",
   "log.sum.unitCancelled": "{what}: ended without an answer, {why}",
   "log.sum.unitMode": "{what}: {from} → {to}",
-  "log.sum.unitModeLeftOut": "{text}; changes not logged before this one: {n}",
+  "log.sum.unitLeftOut": "{text}; changes not logged before this one: {n}",
   "log.sum.unitLabel": "{what}: name {from} → {to}",
   "log.sum.unitLabelRemoved": "{what}: name {from} removed",
   "log.sum.unitLabelLang": "{text} ({lang})",

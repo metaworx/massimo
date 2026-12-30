@@ -415,6 +415,7 @@ func (s *Server) putUnit(w http.ResponseWriter, r *http.Request) error {
 	}
 	auditTarget(r, "unit:"+u.UUID)
 	auditUnit(r, u.ID)
+	auditUnitKey(r, u.IntegrationID, u.SourceKey)
 	auditSubject(r, unitSummary(u, ""))
 	if !changed {
 		auditUnchanged(r)
@@ -489,8 +490,16 @@ func (s *Server) deleteUnit(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, "%q is no source key", units.Cut(key, units.MaxEcho))
 	}
 	var line event
+	var lineKey unitLineKey
+	due := true
 	uuid, err := st.DeleteUnit(r.Context(), p.integration.ID, key, p.userID(), func(u store.Unit) (store.Event, error) {
 		line = unitDeleteLine(u, p.userID(), p.realUserID())
+		lineKey = unitLineKey{u.IntegrationID, u.SourceKey}
+		var leftOut int
+		if leftOut, due = s.unitBound.take(lineKey, slotUnit, true, s.now()); !due {
+			return store.Event{}, nil // left out, as a source's lines are (unit_limit.go)
+		}
+		line = leftOutLine(line, leftOut)
 		return storedEvent(0, line), nil
 	})
 	if err != nil {
@@ -498,7 +507,15 @@ func (s *Server) deleteUnit(w http.ResponseWriter, r *http.Request) error {
 	}
 	auditTarget(r, "unit:"+uuid)
 	s.announceUnit(r.Context(), uuid, false)
-	s.sendUnitLine(line) // kept by the delete itself
+	if due {
+		s.sendUnitLine(line) // kept by the delete itself
+	} else {
+		s.holdUnitLine(lineKey, slotUnit, func(leftOut int) {
+			held := leftOutLine(line, leftOut)
+			held.Time = time.Now()
+			s.logUnitLine(held)
+		})
+	}
 	s.endUnitCommands(r.Context(), line.unitID, nil, http.StatusAccepted, codeUnitDeleted, "unit_deleted")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	return nil

@@ -579,9 +579,9 @@ type Server struct {
 	// ring is the lock and the ids of the runtimes' rings, the log of a
 	// Cube without a row in the store (log.go).
 	ring logRing
-	// unitModes bounds the log's lines of the heating units' mode changes
-	// (unit_log.go).
-	unitModes modeLines
+	// unitBound bounds the log's lines that the heating units' sources
+	// cause (unit_limit.go).
+	unitBound unitBound
 	// unitCmds holds the heating units' commands that wait, and the
 	// sources' streams (units_commands.go).
 	unitCmds unitDispatch
@@ -1453,6 +1453,7 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	stopCubes()
 	s.unitCmds.close()
+	s.unitBound.close()
 	// Once ctx is done nothing new is tracked (track); taking the lock
 	// waits for a track that saw ctx alive, so Wait cannot race an Add.
 	s.mu.Lock()

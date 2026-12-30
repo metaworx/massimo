@@ -6855,8 +6855,18 @@ and, as the line has them, `value` or `params`, `from` and `to`,
 `result`, `error` and `reason`.
 The names are those of now, in the reader's language;
 a line of a unit that is no longer kept has the ones it was written with.
-A flapping mode writes at most 5 lines of one unit in 10 minutes;
-the next one written says in `left_out` how many changes it left out.
+**The lines that a source alone can cause**, `unit_mode`, `unit_describe`
+(the first one of a unit among them) and `unit_delete`, are bounded:
+at most 5 of them in 10 minutes for one source key of an integration,
+also where the unit was removed and made again under it,
+and 64 for all of an integration's keys.
+What is over is left out;
+at the end of the 10 minutes the newest of it is written,
+one of the unit (`unit_describe` or `unit_delete`) and one of its mode,
+so that the last state is in the log,
+and `left_out` says how many of its sort went unwritten before it.
+A line written meanwhile says it instead.
+The counts end with the server.
 
 **Who sees a unit's line** is decided by the unit, not by `audit`:
 whoever sees the unit ("Who sees a unit", above), a deleted one too,

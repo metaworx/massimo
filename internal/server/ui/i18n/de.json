@@ -2126,7 +2126,7 @@
   "log.sum.unitLate": "{what}: spät bestätigt, es wurde ausgeführt",
   "log.sum.unitCancelled": "{what}: ohne Antwort beendet, {why}",
   "log.sum.unitMode": "{what}: {from} → {to}",
-  "log.sum.unitModeLeftOut": "{text}; davor nicht protokollierte Wechsel: {n}",
+  "log.sum.unitLeftOut": "{text}; davor nicht protokollierte Wechsel: {n}",
   "log.sum.unitLabel": "{what}: Name {from} → {to}",
   "log.sum.unitLabelRemoved": "{what}: Name {from} entfernt",
   "log.sum.unitLabelLang": "{text} ({lang})",

@@ -2127,7 +2127,7 @@
   "log.sum.unitLate": "{what}: laat bevestigd, het is uitgevoerd",
   "log.sum.unitCancelled": "{what}: beëindigd zonder antwoord, {why}",
   "log.sum.unitMode": "{what}: {from} → {to}",
-  "log.sum.unitModeLeftOut": "{text}; niet gelogde wissels hiervoor: {n}",
+  "log.sum.unitLeftOut": "{text}; niet gelogde wissels hiervoor: {n}",
   "log.sum.unitLabel": "{what}: naam {from} → {to}",
   "log.sum.unitLabelRemoved": "{what}: naam {from} verwijderd",
   "log.sum.unitLabelLang": "{text} ({lang})",

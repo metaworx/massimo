@@ -24,7 +24,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 
@@ -355,73 +354,29 @@ func sameUnitItem(alert, later *event) bool {
 		summaryText(later, "item") == summaryText(alert, "item")
 }
 
-// A flapping mode writes at most modeLineBurst lines of one unit within
-// modeLineWindow; the next one written after says how many were left out.
-const (
-	modeLineBurst  = 5
-	modeLineWindow = 10 * time.Minute
-)
-
-// modeLines counts the mode lines written of each unit, by its row id. The
-// zero value is ready.
-type modeLines struct {
-	mu    sync.Mutex
-	units map[int64]*modeCount
-}
-
-// modeCount is one unit's window: when it began, the lines written in it
-// and those left out since the last one written.
-type modeCount struct {
-	from    time.Time
-	written int
-	leftOut int
-}
-
-// take reports whether a line of the unit is due at now, and how many were
-// left out before it.
-func (m *modeLines) take(unit int64, now time.Time) (leftOut int, due bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	c := m.units[unit]
-	if c == nil {
-		if m.units == nil {
-			m.units = map[int64]*modeCount{}
-		}
-		if len(m.units) >= maxTracked { // forgetting costs a burst each at most
-			clear(m.units)
-		}
-		c = &modeCount{from: now}
-		m.units[unit] = c
-	}
-	if now.Sub(c.from) >= modeLineWindow || now.Before(c.from) {
-		c.from, c.written = now, 0
-	}
-	if c.written >= modeLineBurst {
-		c.leftOut++
-		return 0, false
-	}
-	c.written++
-	leftOut, c.leftOut = c.leftOut, 0
-	return leftOut, true
-}
-
 // logUnitMode writes the line of a change of the unit's operating mode, by
-// the user of its source, unless the unit's lines of the window are spent.
+// the user of its source, within the bound on the source's lines
+// (unit_limit.go).
 func (s *Server) logUnitMode(u store.Unit, mode store.ModeChange, userID int64) {
-	leftOut, due := s.unitModes.take(u.ID, s.now())
-	if !due {
-		return
-	}
 	sum := unitSummary(u, units.ItemField+mode.Key)
 	if mode.From != nil {
 		sum["from"] = mode.From
 	}
 	sum["to"] = mode.To
 	nameUnitValues(nil, u, sum)
+	s.boundUnitLine(unitLineKey{u.IntegrationID, u.SourceKey}, slotMode, func(leftOut int) {
+		s.logUnitLine(leftOutLine(newUnitLine("unit_mode", u.ID, "system", userID, userID, sum), leftOut))
+	})
+}
+
+// leftOutLine is the line saying how many of its kind were left out before
+// it, none for 0.
+func leftOutLine(ev event, leftOut int) event {
 	if leftOut > 0 {
-		sum["left_out"] = leftOut
+		ev.Summary = maps.Clone(ev.Summary)
+		ev.Summary["left_out"] = leftOut
 	}
-	s.logUnitLine(newUnitLine("unit_mode", u.ID, "system", userID, userID, sum))
+	return ev
 }
 
 // logUnitChange writes the change line of a request that changed a unit
@@ -446,7 +401,20 @@ func (s *Server) logUnitChange(a *auditInfo, summary map[string]any) {
 		ev = newUnitLine("unit_change", a.unit, "config", userID, realUserID, summary)
 	}
 	ev.Time, ev.Command = a.started, a.commandID
-	s.logUnitLine(ev)
+	// a description put is the source's to repeat, and bounded
+	if a.action != "unit.describe" || a.unitKey == (unitLineKey{}) {
+		s.logUnitLine(ev)
+		return
+	}
+	held := false
+	s.boundUnitLine(a.unitKey, slotUnit, func(leftOut int) {
+		line := leftOutLine(ev, leftOut)
+		if held {
+			line.Time = time.Now()
+		}
+		s.logUnitLine(line)
+	})
+	held = true
 }
 
 // unitDeleteLine is the line of a unit's delete, which the store writes

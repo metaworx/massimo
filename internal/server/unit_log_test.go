@@ -367,12 +367,9 @@ func TestUnitLinesWritten(t *testing.T) {
 		t.Errorf("a label set and removed twice: %d and %d lines", set, removed)
 	}
 
-	// unitRig's patch wrote the first mode line; the mode flaps.
-	for n := range 2 * modeLineBurst {
-		writtenUnit(t, r, "PATCH", unitPath+"/state", w.key, `{"values":{"mode":"`+[]string{"Heizbetrieb", "Standby"}[n%2]+`"}}`)
-	}
-	if n := count("unit_mode"); n != modeLineBurst {
-		t.Errorf("a flapping mode: %d lines, want %d", n, modeLineBurst)
+	// unitRig's patch wrote the mode's line.
+	if n := count("unit_mode"); n != 1 {
+		t.Errorf("a changed mode: %d lines", n)
 	}
 
 	stream := openEventStream(t, r.ts, "/api/v1/events", owner.key, nil)
@@ -395,26 +392,86 @@ func TestUnitLinesWritten(t *testing.T) {
 	}
 }
 
-// A unit's mode writes a burst of lines in a window; the next line after
-// says how many were left out.
-func TestModeLines(t *testing.T) {
+// A source key writes a burst of lines in a window and an integration's
+// keys together a bounded number; the next line after says how many were
+// left out.
+func TestUnitLineBound(t *testing.T) {
 	t.Parallel()
-	var m modeLines
+	var l unitBound
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	written := 0
-	for range modeLineBurst + 3 {
-		if _, due := m.take(1, at); due {
-			written++
+	written := func(key unitLineKey, slot, tries int) (n int) {
+		for range tries {
+			if _, due := l.take(key, slot, false, at); due {
+				n++
+			}
 		}
+		return n
 	}
-	if written != modeLineBurst {
-		t.Errorf("%d lines of a window", written)
+	one := unitLineKey{1, "a"}
+	if n := written(one, slotMode, unitLineBurst+3); n != unitLineBurst {
+		t.Errorf("%d lines of a window", n)
 	}
-	if _, due := m.take(2, at); !due {
-		t.Error("another unit's line is not due")
+	if n := written(one, slotUnit, 1); n != 0 {
+		t.Error("the unit's lines have a bound of their own")
 	}
-	if left, due := m.take(1, at.Add(modeLineWindow)); !due || left != 3 {
+	total := unitLineBurst
+	for i := range 2 * unitLineTotal {
+		total += written(unitLineKey{1, fmt.Sprint(i)}, slotUnit, 1)
+	}
+	if total != unitLineTotal {
+		t.Errorf("%d lines of one integration's keys, want %d", total, unitLineTotal)
+	}
+	if n := written(unitLineKey{2, "a"}, slotMode, 1); n != 1 {
+		t.Error("another integration's line is not due")
+	}
+	if left, due := l.take(one, slotMode, false, at.Add(unitLineWindow)); !due || left != 3 {
 		t.Errorf("after the window: due %v, left out %d", due, left)
+	}
+}
+
+// A source that flaps, or that removes its unit and makes it again, writes
+// no more than the bound, and the last state reaches the log when the
+// window ends.
+func TestUnitLinesOfAFlappingSource(t *testing.T) {
+	t.Parallel()
+	c := startCmdRig(t) // one description line is written
+	count := func(kind string) int { t.Helper(); return len(c.lines(t, kind)) }
+	mode := func(v string) {
+		t.Helper()
+		writtenUnit(t, c.r, "PATCH", unitPath+"/state", c.key, `{"values":{"mode":"`+v+`"}}`)
+	}
+	for n := range unitLineBurst - 1 {
+		mode([]string{"Heizbetrieb", "Standby"}[n%2])
+	}
+	mode("Heizbetrieb")
+	mode("Standby")
+	if n := count("unit_mode"); n != unitLineBurst-1 {
+		t.Fatalf("a flapping mode: %d lines", n)
+	}
+	c.clock.Add(unitLineWindow)
+	lines := c.lines(t, "unit_mode")
+	if len(lines) != unitLineBurst || lines[len(lines)-1].Summary["to"] != "Standby" || lines[len(lines)-1].Summary["left_out"] != 1.0 {
+		t.Fatalf("after the window: %+v", lines)
+	}
+
+	// Two descriptions in turn, then deletes and new puts: one bound.
+	c.clock.Add(unitLineWindow)
+	described, removed := count("unit_describe"), count("unit_delete")
+	for n := range 2 * unitLineBurst {
+		writtenUnit(t, c.r, "PUT", unitPath, c.key, strings.Replace(cmdDesc, `"lang":"en"`, `"lang":"`+[]string{"de", "en"}[n%2]+`"`, 1))
+	}
+	for range 3 {
+		deleteUnit(t, c.r, unitPath, c.key)
+		writtenUnit(t, c.r, "PUT", unitPath, c.key, cmdDesc)
+	}
+	deleteUnit(t, c.r, unitPath, c.key)
+	if d, r := count("unit_describe")-described, count("unit_delete")-removed; d != unitLineBurst || r != 0 {
+		t.Fatalf("%d describe and %d delete lines, want %d and 0", d, r, unitLineBurst)
+	}
+	c.clock.Add(unitLineWindow)
+	gone := c.lines(t, "unit_delete")
+	if len(gone) != removed+1 || gone[len(gone)-1].Summary["left_out"] == nil || count("unit_describe")-described != unitLineBurst {
+		t.Errorf("after the window: %+v", gone)
 	}
 }
 

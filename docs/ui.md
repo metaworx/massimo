@@ -2737,8 +2737,10 @@ the value or parameters and who asked ("Boiler, Mode = Standby: done",
 a command without an answer is no alert
 where a later one for the same field or action was confirmed meanwhile;
 a change of the unit's operating mode (old → new;
-a mode that flaps is written at most 5 times in 10 minutes,
-and the next line says how many changes were not logged);
+of a source that flaps, the changes of its mode and description
+and its removals together are written at most 5 times in 10 minutes,
+the newest of the rest when they end,
+and that line says how many changes were not logged);
 a name of the unit or of a part of it set or removed;
 its description changed or its removal by its source;
 and its alert settled.

@@ -328,6 +328,8 @@ function logUnitText(kind: string, s: Loose): string {
   // a label's line: from and to, "" for none, in the label's language but the one for all
   const label = (s.changes && s.changes.label) || {};
   const inLang = (text: string) => (s.lang && s.lang !== "default" ? t("log.sum.unitLabelLang", { text, lang: s.lang }) : text);
+  // a line of a source that flaps says how many of its sort were not written
+  const leftOut = (text: string) => (s.left_out ? t("log.sum.unitLeftOut", { text, n: s.left_out }) : text);
   switch (kind) {
     case "unit_acknowledged":
       return t("log.sum.unitDone", { what });
@@ -339,18 +341,16 @@ function logUnitText(kind: string, s: Loose): string {
       return t("log.sum.unitLate", { what });
     case "unit_cancelled":
       return t("log.sum.unitCancelled", { what, why: logWord("log.unitWhy.", s.reason) });
-    case "unit_mode": {
-      const text = t("log.sum.unitMode", { what, from: logUnitValue(s.from, s.from_name), to: logUnitValue(s.to, s.to_name) });
-      return s.left_out ? t("log.sum.unitModeLeftOut", { text, n: s.left_out }) : text;
-    }
+    case "unit_mode":
+      return leftOut(t("log.sum.unitMode", { what, from: logUnitValue(s.from, s.from_name), to: logUnitValue(s.to, s.to_name) }));
     case "unit_label":
       return inLang(t("log.sum.unitLabel", { what, from: label.from || "–", to: label.to || "–" }));
     case "unit_label_remove":
       return inLang(t("log.sum.unitLabelRemoved", { what, from: label.from || "–" }));
     case "unit_describe":
-      return t("log.sum.unitDescribed", { unit });
+      return leftOut(t("log.sum.unitDescribed", { unit }));
     case "unit_delete":
-      return t("log.sum.unitRemoved", { unit });
+      return leftOut(t("log.sum.unitRemoved", { unit }));
     case "unit_settled":
       return t("log.sum.unitSettled", { line: String(s.line ?? "–"), kind: s.kind ? logKind(s.kind) : "–", what });
   }

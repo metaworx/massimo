@@ -424,6 +424,9 @@ type auditInfo struct {
 	// (auditUnit); unchanged says that it changed nothing (auditUnchanged).
 	unit      int64
 	unchanged bool
+	// unitKey is the source's unit of a description put, by which its line
+	// is bounded (auditUnitKey).
+	unitKey unitLineKey
 	// detail is what a handler adds to the row's detail (auditHandover).
 	detail map[string]any
 }
@@ -472,6 +475,14 @@ func auditChange(r *http.Request, name string, from, to any) {
 func auditUnit(r *http.Request, id int64) {
 	if a := auditOf(r); a != nil {
 		a.unit = id
+	}
+}
+
+// auditUnitKey tells the request's change line the source's unit it is of,
+// for a line its source can repeat.
+func auditUnitKey(r *http.Request, integration int64, source string) {
+	if a := auditOf(r); a != nil {
+		a.unitKey = unitLineKey{integration, source}
 	}
 }
 
