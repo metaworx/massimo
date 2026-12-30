@@ -740,6 +740,7 @@ def test_an_unknown_value_is_named_and_can_be_set(page, case):
     unknown = page_text(page, "roomsettings.unknown")
     room = key_of("comfort_temp", one)
     assert box(page, key_of("comfort_temp", one, rf=WALL)).count() == 1, "unfolded"
+    assert page_text(page, "roomsettings.differs") not in the_card(page, "comfort_temp").text_content(), "whether it differs, nobody knows"
     items = menu(page, room)
     assert unknown in items.locator(".sd-note").inner_text()
     use = items.locator(".sd-use", has_text=fmt(page, had))

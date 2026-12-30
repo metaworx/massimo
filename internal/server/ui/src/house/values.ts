@@ -172,14 +172,15 @@ export function listed(devs: Dev[], s: Setting, of: typeof now): string[] {
 
 /**
  * differs says whether a thermostat is the one of its room that differs, by
- * the values once sent (unknown counting as a value of its own): where all
- * will be equal, none does; else each whose value is not the most common,
- * and where no value is the most common, every one.
+ * the values once sent, an unknown one aside: whether it differs, nobody
+ * knows. Where all known ones will be equal, none does; else each whose
+ * value is not the most common, and where none is the most common, every one.
  */
 export function differs(d: Dev, room: Dev[], s: Setting): boolean {
   if (s.perDevice || s.id === "display_actual" || s.id === "locked") return false;
+  if (next(d, s) === undefined) return false;
   const count = new Map<string, number>();
-  for (const x of room) count.set(idOf(next(x, s)), (count.get(idOf(next(x, s))) || 0) + 1);
+  for (const v of room.map((x) => next(x, s))) if (v !== undefined) count.set(idOf(v), (count.get(idOf(v)) || 0) + 1);
   if (count.size < 2) return false;
   const most = Math.max(...count.values());
   return [...count.values()].filter((n) => n === most).length > 1 || count.get(idOf(next(d, s))) !== most;
