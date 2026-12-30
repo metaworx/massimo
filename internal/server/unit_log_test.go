@@ -332,6 +332,56 @@ func TestUnitLinesReachNoApartment(t *testing.T) {
 	}
 }
 
+// An open stream names a unit's line in the language its reader has set
+// meanwhile, the Cube's stream and the merged one, one opened with ?lang=
+// too, whose names are resolved apart from the request's (AP HeatSource
+// v1.3).
+func TestUnitLineNamesFollowTheLanguage(t *testing.T) {
+	t.Parallel()
+	w := startUnitLogWorld(t)
+	r, owner := w.r, w.readers[0]
+	for lang, label := range map[string]string{"de": "Wahl", "fr": "Choix"} {
+		path := "/api/v1/units/" + w.unit.UUID + "/items/field:mode/labels/" + lang
+		if code, text := callAPI(t, r.ts, "PUT", path, owner.key, `{"label":"`+label+`"}`); code != 200 {
+			t.Fatalf("the label: %d %s", code, text)
+		}
+	}
+	uid, ok, err := r.st.UserIDByName(t.Context(), "boss")
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	speaks := func(lang string) {
+		t.Helper()
+		if _, err := r.st.SetPreference(t.Context(), uid, "ui", json.RawMessage(`{"lang":"`+lang+`"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	speaks("de")
+	cube := r.s.runtimes()[0].cubeSerial()
+	for _, path := range []string{"/api/v1/cubes/" + cube + "/events?lang=de", "/api/v1/events", "/api/v1/events?lang=de"} {
+		speaks("de")
+		stream := openEventStream(t, r.ts, path, owner.key, nil)
+		named := func(label string) {
+			t.Helper()
+			from := stream.Mark()
+			r.s.logUnitCommand(w.command("field:mode"), unitResultOK, "")
+			stream.Await(t, from, path+": a line that says "+label, func(e testkit.Event) bool {
+				return e.Kind == "unit_acknowledged" && strings.Contains(e.Data, `"item_name":"`+label+`"`)
+			})
+		}
+		named("Wahl")
+		speaks("fr")
+		// the stream looks at its caller again, and at the language with it
+		testkit.Eventually(t, path+": the new language", func() bool {
+			r.s.streamNudge.nudge()
+			from := stream.Mark()
+			r.s.logUnitCommand(w.command("field:mode"), unitResultOK, "")
+			e, _ := stream.Await(t, from, path+": the next line", func(e testkit.Event) bool { return e.Kind == "unit_acknowledged" })
+			return strings.Contains(e.Data, `"item_name":"Choix"`)
+		})
+	}
+}
+
 // What writes a unit's line: a label and a description that changed, a mode
 // that changed, and the delete, which names the unit and reaches a stream
 // once.

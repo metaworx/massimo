@@ -283,10 +283,8 @@ func (s *Server) serveMerged(w http.ResponseWriter, r *http.Request, m *mergedSt
 	w.WriteHeader(http.StatusOK)
 
 	// the names of a heating unit's line, in the caller's language
-	ls := labelsOf(r.Context())
-	if lang := r.URL.Query().Get("lang"); lang != "" {
-		ls = s.newLabels(r.Context(), p.userID(), lang)
-	}
+	ls := s.streamLabels(r, p)
+	ls.reset()
 
 	cur := map[string]string{}
 	copies := s.copiesRead(cursor[copiesPart]) // the newest copy written
@@ -417,6 +415,9 @@ func (s *Server) serveMerged(w http.ResponseWriter, r *http.Request, m *mergedSt
 			return false
 		}
 		audit, holds := q.has("audit"), heldNeeds(q)
+		// the language of the unit lines' names too, as a Cube's stream
+		ls.refreshLanguage(q.userID())
+		ls.reset()
 		for _, c := range cubes {
 			c.rt.subsMu.Lock()
 			c.sub.audit, c.sub.holds, c.sub.withheld = audit, holds, q.withheld
