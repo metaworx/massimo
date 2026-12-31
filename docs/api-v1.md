@@ -331,7 +331,7 @@ those that are not an integration's, disabled ones included:
   it changes nothing about who is let in:
   the local network, under the server's own names only (above),
   and goes with the first regular user (GET and PUT /api/v1/settings).
-- **Token**, no store (`serve -addr`):
+- **Token**, no store (`server run -addr`):
   `MASSIMO_API_TOKEN` (or `-token`) is the one token, as before the store;
   without it the API is open as in open mode.
 
@@ -1527,7 +1527,7 @@ is refused with `503` and `structure_change_running` (Rooms and devices, above).
 | `reboot_delay_bad` | 400 | `max` | `delay` is not 0 to `max` seconds |
 | `restart_switched_off` | 409 | – | the restart is switched off (`-restart off`, `MASSIMO_RESTART=off`) |
 | `restart_no_service_manager` | 409 | – | no service manager would start the server again: `serve` runs in a terminal, or under one it does not know (`-restart exit` trusts that one to start it again) |
-| `restart_job_object` | 409 | – | on Windows, the server runs in a job object that would end `massimo restart` with it |
+| `restart_job_object` | 409 | – | on Windows, the server runs in a job object that would end `massimo service restart` with it |
 | `restart_unavailable` | 409 | – | nobody would start the server again, for a cause `serve` does not name; `error` says it where `serve` gives one |
 | `restart_under_way` | 409 | – | a restart is under way, which a second restart and a reboot wait for |
 | `restart_open` | 403 | – | the server is open, and the request does not come from the box itself |
@@ -2084,7 +2084,7 @@ under `/api/v1` the major stays 1.
 A name never changes meaning: a feature that goes is taken out of the map.
 A server without the field, older than these names, has none of them.
 The map is the running server's, not its build's:
-without a store (`serve -addr`) the features that need one are left out.
+without a store (`server run -addr`) the features that need one are left out.
 
 | Name | What it says the server has | Needs the store | First in |
 |------|-----------------------------|-----------------|----------|
@@ -2121,13 +2121,13 @@ the page reads it at its start and at each poll;
 where the field is missing, as on an older server, the page loads all.
 `common_passwords` is whether a new password that is one of the commonest
 is to be refused (see "Users"):
-`false` where `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
+`false` where `server run -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off;
 the web UI's check follows it.
 `app_contract` is `{"min": n}`, the lowest contract version of the Massimo app
 (`massimo.version`, docs/app.md) at which this server's page works as it is
 meant to, from the one constant `AppContractMin` of `internal/server`
-(the hidden `serve -app-contract-min`, or `MASSIMO_APP_CONTRACT_MIN`, sets
+(the hidden `server run -app-contract-min`, or `MASSIMO_APP_CONTRACT_MIN`, sets
 another for a test server).
 The app's list and the server's page in the app compare it with their number
 and say "Update the app" below it.
@@ -2403,7 +2403,7 @@ and none did within the last seven days;
 and `429` `server_proof_too_many`, with `Retry-After`,
 after 30 requests within a minute of one IPv4 address
 or one IPv6 `/64`.
-A server without a store (`serve -addr`) signs no answer.
+A server without a store (`server run -addr`) signs no answer.
 Test vectors are in
 [`internal/server/testdata/server_proof_vector.json`](../internal/server/testdata/server_proof_vector.json).
 
@@ -2529,7 +2529,7 @@ is audited as `failed` with "the client went away before the answer",
 a `503` no client reads, and never as a password check that waited.
 `409` on a server without users, where the first owner is created with
 `POST /api/v1/users` or `massimo user add`,
-and on one without a store (`serve -addr`), which takes the API token.
+and on one without a store (`server run -addr`), which takes the API token.
 `login` names a sign-in by OPAQUE for the name, started from the same address,
 that the client could not finish (below):
 the password sign-in takes it over, so the attempt, counted at its start,
@@ -3846,7 +3846,7 @@ the 10,000 seen most often in Have I Been Pwned's
 but those known to be shorter than 8 characters,
 compared whole, as sent and lower-cased.
 Such a password is `400` with `password: a common password`,
-unless `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
+unless `server run -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off (`common_passwords` of `/healthz`);
 `massimo user` follows the variable.
 It is refused under `GODEBUG=fips140=only` too
@@ -6588,7 +6588,7 @@ it all the same (the log's `hold` with `memory_slots`).
 A reboot of the Cube (`POST …/reboot`, below) drops the radiograms it holds.
 The server reads no budget of its own for it: the readings are those its writes,
 its proxy's clients and its reconnects bring,
-the periodic refresh (`serve -refresh`,
+the periodic refresh (`server run -refresh`,
 or `refresh_interval` in the settings) among them.
 
 ```json
@@ -6708,7 +6708,7 @@ with `since` and for a hold `until` where they apply:
 - `held`:
   the Cube is lost, its connection held open since the loss,
   until `until` at the latest,
-  so that it resumes once the network is back (`serve -cube-hold`,
+  so that it resumes once the network is back (`server run -cube-hold`,
   docs/admin/server.md);
 - `stale`:
   the Cube answers discovery from its address,
@@ -6806,7 +6806,7 @@ so `budget` and `pending_radiograms` do not change on their own while devices ac
 After radio writes through the API,
 once the devices had two minutes and the re-reads below are done,
 the server reconnects to the Cube for a fresh report if radiograms were still pending,
-at most every 15 minutes and only while the periodic refresh (`serve -refresh`) is on;
+at most every 15 minutes and only while the periodic refresh (`server run -refresh`) is on;
 the stream then sends `hello` and `connected`,
 and `connected` is false for the moment of the reconnect.
 Likewise the Cube changes a device's configuration only once the device has
@@ -6883,7 +6883,7 @@ Discovery lists the Cube as found while it answers, with that row in `removed`;
 a line in the settings file does not bring it back by itself.
 
 A Cube served by serial for this run only (`-sn` without a row)
-is not in the store and answers `409` to `PUT` and `DELETE`; `serve -addr`
+is not in the store and answers `409` to `PUT` and `DELETE`; `server run -addr`
 runs without a store, so these routes answer `503` there.
 
 ### GET and PUT /api/v1/settings
@@ -6925,7 +6925,7 @@ and leaves `in_effect` the flag's:
 a start without the flag takes the stored value.
 `applies` stays the setting's own, `now` for a stale threshold,
 and `fixed_by` wins over it for the run.
-`serve -poll 0` asks the Cubes for their device lists never,
+`server run -poll 0` asks the Cubes for their device lists never,
 `in_effect` `"0"` and `fixed_by` `-poll`, while the setting keeps its range.
 `poll_interval` is how often the server asks each Cube for its device list,
 10 seconds by default, which costs no radio time;
@@ -7318,7 +7318,7 @@ such as the original software, a run waits for it,
 up to 30 seconds (docs/proxy.md, "Discovery"),
 and a run it interrupts lists only what it heard before.
 `503` when the server cannot have the discovery port (UDP 23272,
-the only one the Cubes answer to, or the address of `serve -discover-listen`),
+the only one the Cubes answer to, or the address of `server run -discover-listen`),
 for example because another program holds it.
 `serve` also runs discovery at the start and every 30 minutes (`-discover-interval`,
 `0` for on request only),
@@ -9567,7 +9567,7 @@ The settings of the section Settings decide how long they are kept:
 a Cube's newest `backups.keep_newest` whatever their age,
 of the others an automatic one for `backups.keep_days_auto` days and the rest for
 `backups.keep_days_manual`.
-A Cube without a row in the store (`serve -addr`) has no history:
+A Cube without a row in the store (`server run -addr`) has no history:
 these routes answer `503`, and `GET …/backup` works as before.
 
 A Cube the store keeps a row of and no runtime serves keeps its backups in reach:
@@ -10335,7 +10335,7 @@ gets no sign: the page starts at the oldest event kept.
 The stored copy of a `state` event leaves out `state.received`,
 the per-value times the tiles' ages read (`GET …/devices/{rf}` has them);
 the event's own `time` is the log's.
-A Cube served for this run only, without a row in the store (`serve -addr`,
+A Cube served for this run only, without a row in the store (`server run -addr`,
 or `-sn` before discovery noted it), keeps its last 500 events in memory,
 as before the store.
 Each of them has an `id` too, from a counter of the server's
@@ -11105,7 +11105,7 @@ which has no `changes`; a reconnect compares with the state before it.
 `GET …/log` keeps `changes` as well.
 A change shows when the Cube's device list has it:
 when the Cube sends the list on its own, or at the server's next poll,
-at most 10 seconds later by default (`serve -poll`);
+at most 10 seconds later by default (`server run -poll`);
 a thermostat reports some values only later than others,
 for example its window-open temperature after the contact.
 
@@ -11214,7 +11214,7 @@ and a cursor longer than 8192 bytes resumes nothing.
 The link that adds the server to the Android app (capability `read`,
 a scoped user's too: "A scoped user"),
 which System info and the app's Server info show
-and `massimo link` prints on the box:
+and `massimo server link` prints on the box:
 
 ```json
 {
@@ -11344,7 +11344,7 @@ and what `/healthz` does not tell anyone:
 how the server was installed, the computer it runs on, its clock
 and whether that is synchronised, its full name, the interfaces it listens on,
 the caller's address as the server sees it,
-the client a trusted proxy names (`serve -trusted-proxies`),
+the client a trusted proxy names (`server run -trusted-proxies`),
 that proxy, where the request came through one,
 whether common passwords are refused,
 how many processors it uses and how many password checks it runs at once
@@ -11394,7 +11394,7 @@ and whether it runs under `GODEBUG=fips140=only` (`fips_only`).
 
 `install` is the package manager that owns the binary, `apt` or `brew`,
 else what runs the server: `windows-service`, `systemd` or `launchd`,
-the units of `massimo install` or others;
+the units of `massimo service install` or others;
 `other` for a terminal, a container or a supervisor massimo does not know.
 `os` and `arch` are as Go names them (`linux`, `darwin`, `windows`;
 `amd64`, `arm64`, `arm`);
@@ -11523,7 +11523,7 @@ a channel set later is checked within a minute.
 `latest` is the version an update would install,
 never newer than the newest release whose manifest verifies against the key
 compiled into the server (see `internal/update`).
-On a box `massimo install` set up it is that release.
+On a box `massimo service install` set up it is that release.
 Where apt or brew owns the binary,
 a release is offered only once the box's package source has it,
 since GitHub's release is out before the apt index and the tap have it:
@@ -11555,7 +11555,7 @@ with a token the `403` of a rate limit is `http_status` too,
 told by its `X-RateLimit-Remaining: 0` or `Retry-After`.
 `manager` is the package manager that owns the binary, `apt`,
 where the Debian package installed it, or `brew` under Homebrew's service;
-absent on a box `massimo install` set up.
+absent on a box `massimo service install` set up.
 `can_update` is true when POST would start an update;
 otherwise `blocked` says why it cannot be started from here (a package
 manager owning the binary without a helper of its own, which then upgrades it;
@@ -11723,7 +11723,7 @@ Once there are users, it needs the capability `update`;
 a `MASSIMO_API_TOKEN` is then an owner's key and holds it.
 A server without a store takes its one API token,
 and answers `403` where it has none.
-`403` also when no helper is configured (`serve -update-request`),
+`403` also when no helper is configured (`server run -update-request`),
 and with GET's `blocked` as the error wherever that names a reason;
 `409` when already up to date,
 when the channel has no release, while an update is running (on Windows also
@@ -11825,7 +11825,7 @@ and so are an update and a reboot.
 A holder of `update` or of `reboot` reads it as one of `restart` does,
 since each includes `restart` ("Authentication").
 `by` is `systemd`, `launchd` (also Homebrew's job), `windows`
-(the Windows service manager) or `exit` (`serve -restart exit`:
+(the Windows service manager) or `exit` (`server run -restart exit`:
 whatever runs the server, told by the exit status).
 
 `POST` restarts the server.
@@ -11850,7 +11850,7 @@ A new box started from a backup restarts after its restore all the same ("Server
 `403` also without the capability `restart`;
 `409` when no service manager would start the server again (`serve` in a terminal,
 `-restart off`,
-or on Windows a job object that would end `massimo restart` with it),
+or on Windows a job object that would end `massimo service restart` with it),
 while a restart is under way,
 or while an update runs, which restarts the server itself;
 `500` when the restart could not be started (on Windows, the helper).
@@ -11906,9 +11906,9 @@ The reboot of the computer the server runs on, for the capability `reboot`,
 which no default role but `owner` has:
 restarting the server is not rebooting a computer that may run other services.
 It needs the owner's switch, `MASSIMO_REBOOT=on` in the settings file
-or `serve -allow-reboot` (docs/admin/server.md,
+or `server run -allow-reboot` (docs/admin/server.md,
 "Restart, reboot and reload"),
-and on Linux and macOS the root helper that `massimo install -reboot-helper`
+and on Linux and macOS the root helper that `massimo service install -reboot-helper`
 installs (docs/admin/updates.md, "Rebooting from the web UI");
 the Windows service reboots by itself.
 `serve` in a terminal, in Docker, as Homebrew's service
@@ -11966,7 +11966,7 @@ Both are audit rows, `server.reboot` and `server.reboot.cancel`.
 
 ### GET /api/v1/store, GET /api/v1/config
 
-What `massimo store info` and `massimo config` show, for the capability
+What `massimo store info` and `massimo server settings` show, for the capability
 `settings` (☰ → System info in the web UI).
 `GET /api/v1/store` answers the store's file, its schema version, the
 oldest that still reads it, the version this server is built for, the node
@@ -12487,7 +12487,7 @@ may hold them; `GET /api/v1/me` says `new_box` where they answer.
   though an open server otherwise restarts only from the box itself
   (`POST /api/v1/restart`);
   a server that cannot restart itself is refused with `409` before anything is done:
-  stop it and run `massimo store restore` on the box.
+  stop it and run `massimo server restore` on the box.
 
 The key is held in memory for the request alone, never written,
 and kept by no audit row, nor is a target's secret.

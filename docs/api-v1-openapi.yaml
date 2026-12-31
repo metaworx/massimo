@@ -7665,7 +7665,7 @@ paths:
       x-mode: self
       description: |
         What ☰ → System info and the app's Server info show
-        under "Add to the Android app", and `massimo link` prints. The
+        under "Add to the Android app", and `massimo server link` prints. The
         addresses are the server's own: nothing of the request is in the
         link (docs/api-v1.md, "GET /api/v1/app-link").
       responses:
@@ -7976,7 +7976,7 @@ paths:
       description: |
         Needs the owner's switch (MASSIMO_REBOOT=on in the settings file, or
         serve -allow-reboot) and, on Linux and macOS, the root helper that
-        massimo install -reboot-helper installs; the Windows service reboots
+        massimo service install -reboot-helper installs; the Windows service reboots
         by itself. The server waits the delay, then asks the helper; the
         system stops the server as at every shutdown. DELETE takes back a
         reboot that still waits. An open server (no users, or no token
@@ -8063,7 +8063,7 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
   /api/v1/config:
     get:
-      summary: The settings in effect, as massimo config shows them
+      summary: The settings in effect, as massimo server settings shows them
       x-capability: settings
       description: |
         A key's, an IV's, a token's or a password's value never leaves the
@@ -11143,7 +11143,7 @@ components:
         flavour: {type: string, description: "What the running build was released as: devel, nightly, alpha, beta, rc or stable; absent for a build without the Makefile"}
         channel: {type: string, description: "The update channel: MASSIMO_UPDATE_CHANNEL, else the setting update.channel, else the apt source's suite where apt owns the binary, else the flavour"}
         suite: {type: string, description: "The suite of the apt source, where apt owns the binary; where it differs from channel, the next update switches the source to the channel's suite"}
-        manager: {type: string, description: "The package manager that owns the binary (apt, brew); absent on a box massimo install set up"}
+        manager: {type: string, description: "The package manager that owns the binary (apt, brew); absent on a box massimo service install set up"}
         latest: {type: string, description: "The version an update would install: the newest signed release the channel takes, of its own flavour or a more stable one; where apt or brew owns the binary, the newest its package source has, never newer than the signed release"}
         released: {type: string, description: "The newest signed release, where the package source has it not yet"}
         source_error: {type: string, description: "Why the package source (apt's index, brew's formula) could not be read; nothing is available then"}

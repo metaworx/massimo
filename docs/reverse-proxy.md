@@ -51,8 +51,8 @@ where `MASSIMO_ALLOWED_HOSTS` or `MASSIMO_PUBLIC_URL` names it
 (docs/api-v1.md, "Authentication").
 
 ```bash
-massimo serve -trusted-proxies 127.0.0.1          # a proxy on the box
-massimo serve -listen 192.168.1.5:8099 -trusted-proxies 192.168.1.2   # a proxy on another host
+massimo server run -trusted-proxies 127.0.0.1          # a proxy on the box
+massimo server run -listen 192.168.1.5:8099 -trusted-proxies 192.168.1.2   # a proxy on another host
 ```
 
 A proxy on another host gets the server's `-listen` on a LAN address,
@@ -192,7 +192,7 @@ Give the files the proxy serves, separated by commas,
 by their absolute paths, readable by the server's user:
 
 ```bash
-massimo serve -trusted-proxies 127.0.0.1 \
+massimo server run -trusted-proxies 127.0.0.1 \
   -proxy-certs /etc/massimo/proxy/fullchain.pem
 ```
 
@@ -216,7 +216,7 @@ and repeats at most once a day.
 
 ### The link that adds the server to the app
 
-The link of System info's **Add to the Android app**, of `massimo link`
+The link of System info's **Add to the Android app**, of `massimo server link`
 and of `GET /api/v1/app-link` names the address the phone reaches the server at.
 Where `MASSIMO_PUBLIC_URL` is not set and the proxy's certificate files
 are given, the link takes that address from them:
@@ -364,7 +364,7 @@ at nginx's default of 1 MB, nginx refuses a larger backup with 413.
 nginx keeps the whole upload in its temporary directory first
 (`client_body_temp_path`), which needs the room;
 `proxy_request_buffering off;` beside it passes the upload straight on.
-On the box: `massimo serve -trusted-proxies 127.0.0.1`.
+On the box: `massimo server run -trusted-proxies 127.0.0.1`.
 
 ### A Raspberry Pi with the Debian package and a DNS-validated certificate
 
@@ -377,7 +377,7 @@ and the box needs no port open to the internet.
    nginx and acme.sh from Debian:
    `sudo apt install massimo nginx acme.sh`.
 2. Massimo on localhost only, trusting nginx's headers:
-   `sudo massimo install -listen 127.0.0.1:8099`
+   `sudo massimo service install -listen 127.0.0.1:8099`
    and `MASSIMO_TRUSTED_PROXIES=127.0.0.1` in `/etc/massimo/env`,
    then `sudo systemctl restart massimo`:
    a changed proxy list takes a restart, not a reload.
@@ -521,7 +521,7 @@ massimo.example.net {
 Caddy gets its certificate from Let's Encrypt by itself,
 sets `X-Forwarded-For` and streams the events;
 `handle_path` strips the prefix.
-On the box: `massimo serve -trusted-proxies 127.0.0.1`.
+On the box: `massimo server run -trusted-proxies 127.0.0.1`.
 
 ## A NAS
 

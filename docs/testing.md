@@ -17,7 +17,7 @@ its test gate and its lint command.
 ## The suites
 
 No suite but the plans on hardware reaches a real Cube:
-the fake Cube (`massimo fakecube`) stands in for one, with placeholders,
+the fake Cube (`massimo dev fakecube`) stands in for one, with placeholders,
 and a run on the machine sets `MASSIMO_ENV_FILE=/dev/null`:
 the checkout's `.env` points at real hardware,
 as the contract says ("Secrets and identities").
@@ -2014,7 +2014,7 @@ such as another package's tests under `make race`.
   A fake that is never paused is unchanged,
   but for a `SingleClient` fake on a listener that is not TCP's,
   which refuses a second client by a close;
-  `massimo fakecube` has no pause, and listens on TCP.
+  `massimo dev fakecube` has no pause, and listens on TCP.
   For the moment of a `Resume`, another listener can take the port,
   as in the race of a port freed and taken again; `Resume` then fails.
 - **An address where no Cube is** is a paused fake
