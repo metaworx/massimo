@@ -21,10 +21,14 @@ A week is marked in words where it is **out of date**, **not reported**,
 
 **Cube** and **Only differences** narrow what is shown.
 Where the page loads one Cube at a time
-([One Cube at a time](web-rooms.md)),
+([One Cube at a time](web-rooms.md#one-cube-at-a-time)),
 **Cube** has no **All Cubes**:
 it shows the Cube seen last and chooses another,
 which is then that one.
+A change to one Cube at a time, with a Cube chosen here, shows that one.
+When the Cubes shown change, **Set for all** closes,
+and under one Cube at a time **Copy to…** as well;
+the week editor stays, and its edit is chosen for the room it was opened on.
 In a narrow window each room is a card,
 which shows **One day** or the **Whole week**.
 
@@ -37,6 +41,9 @@ A choice the thermostat turns out to have already is dropped.
 **Review…** shows what would be sent and what it costs of the radio budget,
 and starts the run; the foot follows it.
 **Reset** drops the choices.
+Where the page loads one Cube at a time,
+the foot names the other Cubes that have choices,
+and **Reset** drops those too.
 
 - A room's name, or one of its days, opens the week editor.
   The days you change are chosen for every thermostat of the room.

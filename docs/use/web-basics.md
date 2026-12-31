@@ -800,8 +800,11 @@ The browser keeps the Cube a person looked at last (`massimo.serial`),
 and nothing else writes it: opening a card or its ⋯,
 a card's row or its **Cube settings**, a room opened,
 a restore, and a choice on Cube settings or in the log.
+Under `page.cubes_loaded` `one`, so do the choice of the Cube
+on Week programmes and Settings
+and an address of either that names one (`?cube=<serial>`).
 Cube settings shows it, the log and the setpoint history start with it,
-and under `page.cubes_loaded` `one` it is the Cube read and followed.
+and under `one` it is the Cube read and followed.
 Where none is stored, or the stored one is no longer served,
 the first Cube the server lists stands for it, unstored.
 No write, message or title goes by it: each names its own Cube.

@@ -5777,6 +5777,24 @@ def house_choices(page):
     return page.evaluate("JSON.parse(sessionStorage.getItem('massimo.house.selection') || '{}').choices || []")
 
 
+def loads_one(page):
+    """The page told that it follows one Cube at a time (GET /healthz's cubes_loaded, answered by the test)."""
+    from conftest import api_call  # conftest imports this file
+
+    health = dict(api_call("GET", "healthz"), cubes_loaded="one")
+    safe_route(page, "**/healthz", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(health)))
+    page.evaluate("async () => { await checkVersion(); }")
+
+
+def unserved(page, serial):
+    """The Cubes' list answered without the Cube serial, and read: the server serves it no more."""
+    from conftest import api_call  # conftest imports this file
+
+    listed = [c for c in api_call("GET", "api/v1/cubes") if c["serial"] != serial]
+    safe_route(page, CUBES, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(listed)))
+    load_cubes(page)
+
+
 def with_wall(page, room, week=None, serial="KEQ0000100", walls=("0a0999",), virtual=False, change=None):
     """The reads of the rooms and their values answered with wall
     thermostats beside the room's radiator thermostat, their week the given

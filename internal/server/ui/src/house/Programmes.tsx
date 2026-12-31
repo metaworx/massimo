@@ -28,7 +28,7 @@ import { overviewOf, Reader, VIEW } from "./overview";
 import { CopyWeek, Days, SetAll } from "./sheets";
 import { Room, type Shared } from "./Room";
 import { Tray } from "./tray";
-import { filter, narrow, type Sheet, sheet, shownCube, shownDay, useCubeAddress, whole } from "./view";
+import { filter, narrow, type Sheet, setByHand, sheet, shownDay, useCubeAddress, whole } from "./view";
 import { type DayKey, days, differing, keyOfWeek, lettersOf, type Row, rowsOf } from "./weeks";
 
 /** How many rooms with the same week are named before the rest is counted. */
@@ -136,11 +136,13 @@ function Page() {
   useGrid(grid, loaded);
 
   useCubeAddress(VIEW, filter);
-  // under "one" a week for all the rooms shown is chosen for the Cube it was opened on: another Cube closes it
-  const of = oneCube.value ? shownCube() : "";
+  // a week for all the rooms shown is chosen for the Cubes it was opened over: others close it; under "one" Copy to…
+  // is of the Cube it was opened on as well. The week editor keeps its room's edit
+  const of = shown.join();
   // biome-ignore lint/correctness/useExhaustiveDependencies: as the Cube shown changes
   useEffect(() => {
-    if (sheet.peek()?.kind === "all") sheet.value = null;
+    const kind = sheet.peek()?.kind;
+    if (kind === "all" || (kind === "copy" && oneCube.peek())) sheet.value = null;
   }, [of]);
   // the page left, its dialog is gone
   useEffect(() => () => {
@@ -172,9 +174,7 @@ function Page() {
           </p>
         )}
       </div>
-      <FilterBar filter={f} set={(next) => {
-        filter.value = next;
-      }} />
+      <FilterBar filter={f} set={(next) => setByHand(filter, next)} />
       <BudgetStrip shown={shown} narrow={narrow.value} />
       <SetAllButton rows={visible} />
       {narrow.value && <DayChoice day={day} />}

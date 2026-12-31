@@ -1772,9 +1772,9 @@ def test_one_cube_a_menu_and_a_choice_stay_with_the_cube_shown(page, one):
 
 
 def test_one_cube_another_cubes_run_locks_its_settings(page, one):
-    """With one Cube read at a time, a run of the Cube not followed is read
-    on its event, and the page Settings shows it and holds that Cube's
-    settings once it is chosen."""
+    """With one Cube read at a time, the page Settings shows the run of the
+    Cube chosen, read as the stream of that Cube opens, and holds its
+    settings."""
     values_of_second(page)
     run = run_of("running", [r for r in one.second if r["devices"]][:1], "sent")
     safe_route(page, f"**/api/v1/cubes/{SECOND}/config/run", lambda route: route.fulfill(json=run))

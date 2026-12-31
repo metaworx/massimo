@@ -177,6 +177,7 @@ makes it the one seen last
 ([The Cube seen last](web-basics.md#the-cube-seen-last));
 it empties nothing on any card.
 
+<a id="one-cube-at-a-time"></a>
 **One Cube at a time.**
 The setting `page.cubes_loaded` says how many Cubes a page loads at once
 (System settings → Maintenance; `GET /healthz` `cubes_loaded`,

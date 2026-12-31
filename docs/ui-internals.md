@@ -696,7 +696,8 @@ A choice for a device that has left its room is not sent:
 the foot and the review name it and offer to remove it.
 A room whose choice changed since a run offers no **Retry** for it.
 The **head** (`filterbar.tsx`) chooses all Cubes or one,
-no choice where `cubes_loaded` is `one`, and only what differs.
+which under `cubes_loaded` `one` is the Cube shown, with no all Cubes,
+and only what differs.
 The **budget strip** (`budget.tsx`) stays under the header and the page's row,
 a line per Cube shown, with a choice or with a run.
 The **foot** (`tray.tsx`) holds the runs,
@@ -822,7 +823,8 @@ A user who is gone takes back every line the plain scripts wrote
 (`forgetLines`, called by `forgetSession`), so that the next user sees nothing
 of what the page said to the one before, a success's time included,
 which runs only while its line is seen;
-a Cube chosen on Cube settings or in the log (`chooseCube`) takes back the message line,
+a Cube chosen on Cube settings or in the log, or, under `cubes_loaded` `one`,
+on Week programmes or Settings (`chooseCube`) takes back the message line,
 since it is about the Cube left, but for the outcomes that name their Cube,
 and a Cube merely looked at (`seeCube`) takes back a failed read's text;
 a read that works and a reconnect of the stream leave it.

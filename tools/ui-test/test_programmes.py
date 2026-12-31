@@ -14,9 +14,9 @@ import pytest
 
 from conftest import CONTROL, TOKEN, api_call
 from helpers import (answered, ax_name, axe_results, budget_of, control, focus_awaited, hold, house_choices,
-                     load_cubes, own_page, plan_of, planning, released, reread, run_of, run_over, safe_route, settled,
-                     sign_in, sign_off, sign_out_asked, stream_event, stub_config_plan, wait_held, wait_until,
-                     with_wall)
+                     load_cubes, loads_one, own_page, plan_of, planning, released, reread, run_of, run_over, safe_route,
+                     said_n, settled, sign_in, sign_off, sign_out_asked, stream_event, stub_config_plan, unserved,
+                     wait_held, wait_until, with_wall)
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000101"
@@ -650,6 +650,71 @@ def test_the_review_says_what_a_thermostat_loses_unless_chosen_for_it(page, case
     page.locator(PAGE + " .house-reset").click()
     choose_day(page, one, "monday", other_temp(one["value"]["program"]["monday"]))
     assert review_losses(page) == 1, "chosen for the room"
+
+
+def shown_cube(page, serial):
+    """The table shows the rooms of the Cube serial and of no other."""
+    assert wait_until(page, f"[...document.querySelectorAll('{ROOMS}')].map((e) => e.dataset.cube)"
+                            f".filter((c, i, all) => all.indexOf(c) === i).join() === '{serial}'", 10), f"{serial} shown"
+
+
+@pytest.mark.parametrize("how", ("unserved", "address"))
+def test_a_week_for_all_is_closed_by_another_cube(page, case, two_cubes, how):
+    """A week for all the rooms of the Cube filtered to goes to no other once
+    that Cube is served no more, or the address names another."""
+    opened(page)
+    page.locator(PAGE + " .house-filters select[name=cube]").select_option(SECOND if how == "unserved" else SERIAL)
+    page.locator(PAGE + " .week-set-all-open").click()
+    page.locator(DIALOG).wait_for()
+    if how == "unserved":
+        unserved(page, SECOND)
+    else:
+        page.evaluate(f"location.hash = '#programmes?cube={SECOND}'")
+    shown_cube(page, SERIAL if how == "unserved" else SECOND)
+    assert page.locator(DIALOG).count() == 0
+
+
+def test_under_one_another_cube_closes_copy_to_and_keeps_the_edit(page, case, two_cubes):
+    """With one Cube at a time, another Cube shown closes Copy to…; the week
+    editor stays, its edit is chosen for its own Cube, and the foot names that
+    Cube."""
+    room = shown_rooms()[0]
+    loads_one(page)
+    opened(page)
+    shown_cube(page, SERIAL)
+    room_at(page, room).locator("details.week-menu summary").click()
+    room_at(page, room).locator(".week-copy").click()
+    page.locator(DIALOG).wait_for()
+    page.evaluate(f"location.hash = '#programmes?cube={SECOND}'")
+    shown_cube(page, SECOND)
+    assert page.locator(DIALOG).count() == 0, "Copy to… is closed"
+    page.evaluate(f"location.hash = '#programmes?cube={SERIAL}'")
+    shown_cube(page, SERIAL)
+    cell(page, room, "monday").click()
+    dialog = page.locator(DIALOG)
+    field = dialog.locator(".prog-point input[type=number]").first
+    field.fill(str(other_temp(room["value"]["program"]["monday"])))
+    field.press("Tab")
+    dialog.locator(".prog-days .day.dirty").first.wait_for()
+    page.evaluate(f"location.hash = '#programmes?cube={SECOND}'")
+    shown_cube(page, SECOND)
+    dialog.locator(".week-choose").click()
+    assert page.locator(DIALOG).count() == 0, dialog.inner_text()
+    assert {c["serial"] for c in house_choices(page)} == {SERIAL}, house_choices(page)
+    name = page.evaluate(f"cubeName('{SERIAL}')")
+    assert page.locator(PAGE + " .house-elsewhere").inner_text() == said_n(page, "house.tray.otherCube", 1, cubes=name)
+
+
+def test_the_filtered_cube_is_the_one_shown_once_the_page_follows_one(page, case, two_cubes):
+    """A change to one Cube at a time while the filter names a Cube shows
+    that Cube, not the one seen last."""
+    opened(page)
+    assert page.evaluate("state.serial") == SERIAL
+    page.locator(PAGE + " .house-filters select[name=cube]").select_option(SECOND)
+    shown_cube(page, SECOND)
+    loads_one(page)
+    assert wait_until(page, f"state.serial === '{SECOND}'", 10), page.evaluate("state.serial")
+    shown_cube(page, SECOND)
 
 
 def test_copy_to_and_set_for_all_count_what_thermostats_lose(page, case):

@@ -1481,6 +1481,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the answer of the next plan the page asks.
 - `said_n`:
   a plural text of the page's language.
+- `loads_one`:
+  the page told that it follows one Cube at a time.
+- `unserved`:
+  a Cube gone from the Cubes' list.
 
 **conftest.py, two Cubes with the same room numbers**
 

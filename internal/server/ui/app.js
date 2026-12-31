@@ -1915,8 +1915,8 @@ function markSeen(serial) {
   if (waiting) loadRooms(serial).catch(() => {});
 }
 
-// chooseCube takes a choice of the Cube to show, on Cube settings or in the
-// log: what the message line says is of the Cube left, but for the outcomes
+// chooseCube takes a choice of the Cube to show, on Cube settings, in the
+// log or, under "one", on Week programmes and Settings: what the message line says is of the Cube left, but for the outcomes
 // said with their Cube's name (keepElsewhere), and goes with it.
 function chooseCube(serial) {
   if (serial !== state.serial && !keepElsewhere()) showMessage("");
