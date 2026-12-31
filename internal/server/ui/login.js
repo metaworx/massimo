@@ -300,17 +300,19 @@ function takeOwner() {
 // markOwner names the user whose settings follow them as the browser's,
 // before the page writes theirs there. Where it names another, whom another
 // tab has signed in, the page's own take the place of all of theirs, so
-// that nothing of one stays under the other's name.
+// that nothing of one stays under the other's name. The name goes first:
+// another tab hears the writes one by one, and takes none of them for its
+// own user's (app.js ownStorage).
 function markOwner() {
   if (!canSync()) return;
   const who = whoIs(state.me);
   const owner = readStored(OWNER_KEY);
+  store(OWNER_KEY, who);
   if (owner && owner !== who) {
     const mine = { ...prefsSync.held.ui, ...Object.fromEntries(marked("ui")) };
     for (const k of SETTING_KEYS) store("massimo." + k, k in mine ? SETTING_STORE[k](mine[k]) : null);
     store("massimo.schemes", themeState.custom.length ? JSON.stringify(themeState.custom) : null);
   }
-  store(OWNER_KEY, who);
 }
 
 // signInMe is who is in as the card's last sign-in read it before the

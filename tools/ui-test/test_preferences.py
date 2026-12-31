@@ -1302,7 +1302,7 @@ STORED = """[localStorage.getItem('massimo.settings.owner'), localStorage.getIte
   JSON.parse(localStorage.getItem('massimo.schemes') || '[]').map((s) => s.name), localStorage.getItem('massimo.order')]"""
 
 
-def second_tab(page, watch, user=None, password=None, **how):
+def second_tab(page, watch, user=None, password=None, pushed=True, **how):
     """Another tab of the page's browser with someone else signed in on it, the page's own session left as it is."""
     tab = page.context.new_page()
     tab.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
@@ -1311,7 +1311,7 @@ def second_tab(page, watch, user=None, password=None, **how):
     watch.expected += [("/api/v1/me", 401)]
     tab.goto(URL)
     sign_in(tab, user, password, wait="started", **how)
-    assert start_pushed(tab), "the tab's start is through"
+    assert not pushed or start_pushed(tab), "the tab's start is through"  # a guest's pushes nothing
     return tab
 
 
@@ -2024,3 +2024,56 @@ def test_two_tabs_with_changes_not_saved_do_not_put_them_back_in_turn(page, watc
     page.evaluate("new Promise((done) => setTimeout(done, 500))")
     assert page.evaluate("heard") == 1, f"no tab answers the other: {page.evaluate('heard')} writes"
     assert two.evaluate("[...prefsSync.changed.ui]") == [["expert", False]], "the other keeps its own"
+
+
+# What a tab shows of the settings and schemes, and what it has marked.
+SHOWN = "[state.settings.poll, themeState.custom.map((c) => c.name), [...prefsSync.changed.ui.keys()], [...prefsSync.changed.schemes.keys()]]"
+
+
+@pytest.mark.parametrize("who", ["user", "guest"])
+def test_a_tab_takes_nothing_of_another_users_tab(two_users, watch, who):
+    """Beside a tab of the operator's, the owner's or a guest's, signed in
+    last: what the operator changes there neither shows in it nor reaches
+    what it holds, and ends no change of its own that waits to be saved."""
+    page, _ = two_users
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")
+    assert start_pushed(page)
+    if who == "guest":
+        tab = second_tab(page, watch, "guest1", "visit-pass", pushed=False)
+        refusals, marks = [], [[], []]
+    else:
+        tab = second_tab(page, watch, key=True)
+        refusals = [Refusal(tab, "**/api/v1/me/preferences/*", "PATCH", armed=2, status=500, error="internal", watch=watch)]
+        marks = [["poll"], ["Guests"]]
+    tab.evaluate("() => { setSetting('poll', 41); putCustomScheme('Guests', schemeById('massimo').light, schemeById('massimo').dark); }")
+    held = "themeState.custom.map((c) => c.name)"
+    names = tab.evaluate(held)
+    want = [41, names, *marks]
+    idle = "prefsSync.keys.size + prefsSync.sending.ui.length + prefsSync.sending.schemes.length"
+    ok, got = settled(tab, lambda: tab.evaluate(f"{idle} ? null : {SHOWN}"), want.__eq__)
+    assert ok, f"the tab's own: {got}, {[r.sent for r in refusals]}"
+    # A choice heard while the browser still names this tab's user, as the
+    # other's can be before its values are written.
+    page.evaluate("() => { chose('ui', 'poll'); chose('schemes', 'Guests'); }")
+    tab.evaluate("new Promise((done) => setTimeout(done, 300))")
+    assert tab.evaluate(SHOWN) == want, "another user's choice ends no mark"
+    tab.evaluate(AFTER_THE_TAKE)
+    tab.evaluate("() => { window.heard = []; addEventListener('storage', (e) => heard.push(e.key)); }")
+    page.evaluate("() => { setSetting('poll', 42); putCustomScheme('Operators', schemeById('massimo').light, schemeById('massimo').dark); }")
+    sees_owner(tab, "operator")
+    assert wait_until(tab, "window.turned", 5), "the other tab's writes are heard"
+    assert tab.evaluate(SHOWN) == want, "it shows and keeps its own"
+    assert tab.evaluate("heard[0]") == "massimo.settings.owner", f"the name is heard before the values: {tab.evaluate('heard')}"
+    assert tab.evaluate("localStorage.getItem('massimo.poll')") == "42", "and puts nothing back over the other's"
+
+
+def test_a_choice_heard_behind_the_sign_in_card_ends_no_mark(page, watch, case):
+    """While a tab's sign-in card is open, what another tab chooses leaves
+    the tab's marks as they are."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other = tab_beside(page, watch)[0]
+    other.evaluate("() => { prefsSync.changed.ui.set('poll', 41); loginPromise = new Promise(() => {}); }")
+    other.evaluate(AFTER_THE_TAKE)
+    page.evaluate("setSetting('poll', 50)")
+    assert wait_until(other, "window.turned", 5), "the other tab's write is heard"
+    assert other.evaluate("[...prefsSync.changed.ui]") == [["poll", 41]], "still marked"

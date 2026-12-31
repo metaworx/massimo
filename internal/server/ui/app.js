@@ -574,19 +574,27 @@ function applyStoredSettings() {
 
 // chose tells the other tabs that this one has chosen a value of a
 // preference, ui or schemes, under a name, so that theirs of it, marked and
-// not sent, goes (followOtherTabs). It is said before the value is stored,
-// and nothing of it stays in the browser.
+// not sent, goes (followOtherTabs). It says whose the choice is, as the
+// event may be heard while the browser names another user as its settings'.
+// It is said before the value is stored, and nothing of it stays in the
+// browser; a tab the maintenance key opened says none, as it stores none.
 function chose(key, name) {
-  store("massimo.chose", JSON.stringify([key, name, Math.random()])); // each an event of its own
+  if (state.maint) return;
+  store("massimo.chose", JSON.stringify([whoIs(state.me), key, name, Math.random()])); // each an event of its own
   store("massimo.chose", null);
 }
 
-// ownStorage says whether what the browser stores is for this tab to take:
-// not while the sign-in card is open, nor where the stored token is not
-// this tab's, stored by a sign-out or a sign-in elsewhere; this tab learns
-// of its own session's end by a 401 (dropToken).
+// ownStorage says whether what the browser stores is for this tab to take.
+// It is not in a tab the maintenance key opened, nor while the sign-in card
+// is open, nor where the stored token is not this tab's, stored by a
+// sign-out or a sign-in elsewhere (this tab learns of its own session's end
+// by a 401, dropToken), nor where the browser names another user as its
+// settings' (login.js markOwner): the token is the last sign-in's, and
+// another user's tab writes under its own.
 function ownStorage() {
-  return !loginPromise && (readStored("massimo.token") || "") === (state.token || ""); // login.js
+  if (state.maint || loginPromise || (readStored("massimo.token") || "") !== (state.token || "")) return false; // login.js
+  const owner = readStored(OWNER_KEY); // login.js
+  return !owner || owner === whoIs(state.me);
 }
 
 // keepOwnChanges looks at what this tab has changed and not sent (login.js
@@ -657,8 +665,8 @@ function followOtherTabs() {
   };
   window.addEventListener("storage", (e) => {
     if (e.key === "massimo.chose" && e.newValue) {
-      const [key, name] = JSON.parse(e.newValue); // chose
-      prefsSync.changed[key].delete(name);
+      const [who, key, name] = JSON.parse(e.newValue); // chose
+      if (who === whoIs(state.me) && ownStorage()) prefsSync.changed[key].delete(name);
     }
     if (![...SETTING_KEYS, "schemes", "device"].some((k) => e.key === "massimo." + k)) return;
     if (ownStorage()) keepOwnChanges();
