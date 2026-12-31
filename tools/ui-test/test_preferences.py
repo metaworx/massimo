@@ -1468,7 +1468,7 @@ def test_what_another_tab_wrote_after_a_sign_out_is_not_handed_over(two_users, w
     hold(page, "**/api/v1/me/preferences", "GET", reads, [])
     sign_in(page, key=True, wait=None)
     assert wait_held(page, reads), "the owner's settings asked for, still out"
-    assert page.evaluate(STORED) == ["user:owner", None, []], "nothing of the operator's before the read is through"
+    assert page.evaluate(STORED) == ["user:owner", None, [], None], "nothing of the operator's before the read is through"
     unhold(page, "**/api/v1/me/preferences", reads)
     ui_of(page, None, theme="system", poll=10)
 

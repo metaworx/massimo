@@ -486,7 +486,7 @@ function deviceOverrides() {
 }
 
 function storeDeviceOverrides(d) {
-  store("massimo.device", Object.keys(d).length ? JSON.stringify(d) : null);
+  if (!state.maint) store("massimo.device", Object.keys(d).length ? JSON.stringify(d) : null); // as storeUserSetting
   state.device = { ...d };
 }
 

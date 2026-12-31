@@ -214,7 +214,7 @@ def test_the_connect_page_says_in_maintenance(new_context, case, watch, guard):
 
 
 # What the browser keeps of its guest's or user's settings.
-BROWSERS = """Object.fromEntries(['poll', 'theme', 'order', 'schemes', 'settings.owner', 'held']
+BROWSERS = """Object.fromEntries(['poll', 'theme', 'order', 'schemes', 'settings.owner', 'held', 'device']
   .map((k) => [k, localStorage.getItem('massimo.' + k)]))"""
 
 
@@ -232,12 +232,12 @@ def test_the_keys_session_leaves_the_browsers_settings(new_context, case, watch,
     page = signed_out(new_context, guard, watch)
     try:
         page.evaluate("""() => { setSetting('theme', 'dark'); setSetting('poll', 41); setSetting('order', ['KEQ0000100']);
-          const d = schemeById('massimo'); putCustomScheme('Mine', d.light, d.dark); }""")
+          const d = schemeById('massimo'); putCustomScheme('Mine', d.light, d.dark); setDeviceOnly('clock', true); }""")
         if holds == "a-users":
             page.evaluate("""() => { localStorage.setItem('massimo.settings.owner', 'user:operator');
               localStorage.setItem('massimo.held', JSON.stringify({ who: 'user:operator', ui: { poll: { from: 10, to: 41, at: Date.now() } } })); }""")
         mine = page.evaluate(BROWSERS)
-        assert mine["theme"] == "dark" and mine["schemes"] and mine["order"], f"held: {mine}"
+        assert mine["theme"] == "dark" and mine["schemes"] and mine["order"] and mine["device"], f"held: {mine}"
         saves = [sent_requests(page, method, "**/api/v1/me/preferences**") for method in ("PATCH", "PUT")]
         watch.expected += [("/api/v1/me", 503)]  # the page loaded in the mode
         with mode_on() as key:
@@ -249,8 +249,8 @@ def test_the_keys_session_leaves_the_browsers_settings(new_context, case, watch,
             wait_rooms(page)
             assert page.evaluate("state.me.user.name") == "owner", "in as the key's user"
             assert page.evaluate(BROWSERS) == mine, "as entered"
-            page.evaluate("() => { setSetting('theme', 'light'); applySettings(); }")
-            assert page.evaluate("state.settings.theme") == "light", "the tab shows its change"
+            page.evaluate("() => { setSetting('theme', 'light'); setSetting('clock', 'cube'); applySettings(); }")
+            assert page.evaluate("[state.settings.theme, state.device.clock]") == ["light", "cube"], "the tab shows its changes"
             assert page.evaluate(BROWSERS) == mine, "which the browser does not keep"
             page.locator("#maintenance-off").click()
             page.locator(".confirm-yes").click()
