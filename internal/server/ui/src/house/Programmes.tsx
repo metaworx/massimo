@@ -175,7 +175,7 @@ function Page() {
           </p>
         )}
       </div>
-      <FilterBar filter={f} set={(next) => setByHand(filter, next)} />
+      <FilterBar filter={f} only={t("programmes.onlyDiffering")} set={(next) => setByHand(filter, next)} />
       <BudgetStrip shown={shown} narrow={narrow.value} />
       <SetAllButton rows={visible} />
       {narrow.value && <DayChoice day={day} />}

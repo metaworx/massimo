@@ -3738,8 +3738,27 @@ dialog .actions.house-foot { position: sticky; bottom: -20px; z-index: 1; margin
 .house-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
 .house-filter { display: flex; align-items: center; gap: 6px; }
 .budget-strip { position: sticky; top: calc(var(--top-h, 0px) + var(--bar-h, 0px)); z-index: 4; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
-.budget-strip p { margin: 0 0 4px; }
+/* the Cubes' names, bars and words in three columns, each as wide as its longest */
+.budget-strip, .budget-quiet { display: grid; grid-template-columns: fit-content(35%) minmax(60px, 1fr) fit-content(45%); align-items: center; gap: 6px 10px; }
+.budget-strip p, .budget-quiet p { grid-column: 1 / -1; margin: 0; }
+:is(.budget-strip, .budget-quiet) .budget-line { display: contents; }
+:is(.budget-strip, .budget-quiet) .budget-bar { width: 100%; min-width: 0; }
+:is(.budget-strip, .budget-quiet) .budget-words { text-align: right; }
 .house-tray { position: sticky; bottom: 0; z-index: 2; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+/* the runs' Cubes, words, starts and buttons in columns, in a wide window */
+.house-jobs.in-columns { display: grid; grid-template-columns: fit-content(25%) minmax(0, max-content) repeat(4, max-content); align-items: center; gap: 8px 10px; padding: 4px 0; }
+.in-columns .house-job, .in-columns .house-job-said { display: contents; }
+.in-columns .house-job-name { grid-column: 1; }
+.in-columns .house-job-words { grid-column: 2; }
+.in-columns .house-job-started { grid-column: 3; }
+.in-columns .house-show { grid-column: 4; }
+.in-columns :is(.house-tray-undo, .house-abort) { grid-column: 5; }
+.in-columns .house-dismiss { grid-column: 6; }
+.in-columns .house-job > [role="alert"] { grid-column: 1 / -1; }
+.house-job-name { font-weight: 600; overflow-wrap: anywhere; }
+.house-job-name + .house-job-words { margin-left: 6px; }
+.in-columns .house-job-words { margin-left: 0; }
+.house-left-time { font-variant-numeric: tabular-nums; }
 .house-job, .house-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 0; }
 
 /* the page Week programmes (ui/src/house/): a row per room, a day per
@@ -3749,7 +3768,6 @@ dialog .actions.house-foot { position: sticky; bottom: -20px; z-index: 1; margin
 .programmes-page .week-title p, .roomsettings-page .week-title p { margin: 0; }
 .programmes-page .budget-strip, .roomsettings-page .budget-strip { top: var(--top-h, 0px); margin: 0 0 8px; }
 .budget-quiet { padding: 0 12px; }
-.budget-quiet p { margin: 0 0 4px; }
 .programmes-page .house-tray, .roomsettings-page .house-tray { margin-top: 8px; max-height: 45vh; overflow: auto; }
 /* the page Settings (ui/src/house/): a card per setting, its values as
    badges, its Cubes, rooms and devices as entries, each a menu */

@@ -29,8 +29,8 @@ export function cubesShown(filter: Filter): string[] {
   return filter.cube && all.includes(filter.cube) ? [filter.cube] : all;
 }
 
-/** FilterBar is a page's head, set told of each change. */
-export function FilterBar({ filter, set }: { filter: Filter; set: (next: Filter) => void }) {
+/** FilterBar is a page's head, only its words for only the differences, set told of each change. */
+export function FilterBar({ filter, only, set }: { filter: Filter; only: string; set: (next: Filter) => void }) {
   useLook();
   const one = oneCube.value;
   const cubes = orderedCubes().filter((c) => c.serial);
@@ -51,7 +51,7 @@ export function FilterBar({ filter, set }: { filter: Filter; set: (next: Filter)
       )}
       <label class="house-filter">
         <input type="checkbox" name="differing" checked={filter.differing} onChange={(ev) => set({ ...filter, differing: ev.currentTarget.checked })} />
-        <span>{t("house.onlyDiffering")}</span>
+        <span>{only}</span>
       </label>
     </div>
   );

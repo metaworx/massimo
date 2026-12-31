@@ -44,7 +44,16 @@ function count(rooms: Room[], ...states: RunState[]): number {
   return rooms.filter((r) => states.includes(r.state)).length;
 }
 
-/** headText is the line of a run: what it does and how many rooms are confirmed, with what went wrong once over. */
+/** headKey is the first word of a run that is over: finished only once every room is confirmed, sent while one is not yet, ended where one is neither. */
+function headKey(run: ConfigRun, open: number): string {
+  if (run.state === "aborted" || run.state === "interrupted") return "house.head." + run.state;
+  const undo = run.kind === "undo";
+  if (open) return undo ? "house.head.undoSent" : "house.head.sent";
+  if ((run.rooms || []).every((r) => r.state === "confirmed")) return undo ? "house.head.undone" : "house.head.done";
+  return undo ? "house.head.undoEnded" : "house.head.ended";
+}
+
+/** headText is the line of a run: what it does and how many rooms are confirmed, with what is not confirmed or went wrong once over. */
 export function headText(run: ConfigRun, aborting: boolean): string {
   const rooms = run.rooms || [];
   const done = t("house.count", { ok: count(rooms, "confirmed"), n: rooms.length });
@@ -53,15 +62,16 @@ export function headText(run: ConfigRun, aborting: boolean): string {
     return t(key) + " " + done;
   }
   const parts = [done];
+  const open = count(rooms, "sent", "unconfirmed");
+  if (open) parts.push(t("house.tally.unconfirmed", { n: open }));
   for (const [state, key] of [
-    ["sent", "house.tally.sent"], ["partial", "house.tally.partial"], ["unconfirmed", "house.tally.unconfirmed"], ["failed", "house.tally.failed"],
+    ["partial", "house.tally.partial"], ["failed", "house.tally.failed"],
     ["skipped", "house.tally.skipped"], ["unsent", "house.tally.unsent"], ["unknown", "house.tally.unknown"],
   ] as const) {
     const n = count(rooms, state);
     if (n) parts.push(t(key, { n }));
   }
-  const key = run.state === "aborted" ? "house.head.aborted" : run.state === "interrupted" ? "house.head.interrupted" : run.kind === "undo" ? "house.head.undone" : "house.head.done";
-  return t(key) + " " + parts.join(", ");
+  return t(headKey(run, open)) + " " + parts.join(", ");
 }
 
 /** whyLine says what a waiting run waits for, or why an interrupted one ended; "" for neither. */

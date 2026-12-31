@@ -9,6 +9,7 @@ Cube, a wall thermostat beside a room's radiator thermostat and refusals
 are the test's stubs, on placeholder numbers."""
 import copy
 import json
+import re
 
 import pytest
 
@@ -1245,3 +1246,73 @@ def test_without_a_choice_for_the_room_left_its_week_is_the_present_one(page, ca
     thermostat(page, one, rt).locator(".week-back").click()
     assert mondays(page, WALL) == temp and mondays(page, rt) is None
     assert "→" not in letter(page, one)
+
+
+@pytest.mark.parametrize("view", ("programmes", "roomsettings"))
+def test_the_budgets_bars_stand_in_one_column(page, case, two_cubes, view):
+    page.evaluate(f"MassimoParts.pages.showView('{view}')")
+    lines = page.locator(f"#{view} .budget-line")
+    lines.nth(1).wait_for(state="attached")
+    edges = lines.evaluate_all("""(ls) => ls.map((l) => [".budget-name", ".budget-bar", ".budget-words"].map((c) => {
+      const r = l.querySelector(c).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }))""")
+    names, bars, words = zip(*edges)
+    assert len({tuple(b) for b in bars}) == 1 and len({n[0] for n in names}) == 1 and len({w[1] for w in words}) == 1, f"three columns: {edges}"
+    assert all(n[1] <= b[0] and b[1] <= w[0] for n, b, w in edges), f"side by side: {edges}"
+
+
+def test_the_filter_says_that_no_thermostat_differs_from_its_room(page, case):
+    opened(page)
+    box = page.locator(PAGE + " .house-filters label", has=page.locator("input[name=differing]"))
+    assert box.inner_text().strip() == t(page, "programmes.onlyDiffering")
+    box.locator("input").check()
+    assert t(page, "programmes.noDifference") in page.locator(PAGE + " .week-cube").inner_text()
+
+
+def results_of(page, *runs):
+    """The page with a stubbed result for each (Cube, run)."""
+    for serial, run in runs:
+        safe_route(page, f"**/api/v1/cubes/{serial}/config/run",
+                   lambda route, run=run: route.fulfill(status=200, content_type="application/json", body=json.dumps(run)))
+    opened(page)
+    for serial, _ in runs:
+        stream_event(page, "config_run", {"cube_serial": serial})
+
+
+@pytest.mark.clock
+def test_a_confirmed_result_leaves_by_itself_and_no_other(page, case, two_cubes):
+    """Ten minutes, on its Dismiss; the time runs on over a reload, a focus
+    elsewhere stays, and a result with a room not confirmed stays."""
+    run_over(page, SERIAL)
+    one = shown_rooms()[0]
+    results_of(page, (SERIAL, dict(run_of("done", (one,), "confirmed"), id="all")), (SECOND, dict(run_of("done", (one,), "unconfirmed"), id="not")))
+    leaves = page.locator(f"{PAGE} .house-job[data-cube='{SERIAL}']")
+    stays = page.locator(f"{PAGE} .house-job[data-cube='{SECOND}']")
+    leaves.locator(".house-left-time").wait_for()
+    stays.wait_for()
+    assert re.fullmatch(r"(10:00|9:\d\d)", leaves.locator(".house-left-time").inner_text().strip())
+    assert stays.locator(".house-left-time").count() == 0, "a room not confirmed: it stays"
+    page.clock.fast_forward(5 * 60 * 1000)
+    page.reload()
+    opened(page)
+    for serial in (SERIAL, SECOND):
+        stream_event(page, "config_run", {"cube_serial": serial})
+    assert re.fullmatch(r"[45]:\d\d", leaves.locator(".house-left-time").inner_text().strip()), "the time ran on"
+    page.locator(PAGE + " input[name=differing]").focus()
+    page.clock.fast_forward(6 * 60 * 1000)
+    leaves.wait_for(state="detached")
+    assert page.evaluate("document.activeElement.name") == "differing", "the focus stays"
+    assert stays.count() == 1
+
+
+@pytest.mark.cases("1100-en", "1100-de")
+def test_the_results_stand_in_columns_with_their_start(page, case, two_cubes):
+    run_over(page, SERIAL)
+    rooms = shown_rooms()
+    results_of(page, (SERIAL, dict(run_of("done", rooms[:3], "unconfirmed"), id="a")), (SECOND, dict(run_of("done", rooms[:1], "confirmed"), id="b")))
+    jobs = page.locator(PAGE + " .house-job")
+    page.locator(PAGE + " .house-dismiss").nth(1).wait_for()
+    lefts = jobs.evaluate_all("""(js) => js.map((j) => [".house-job-name", ".house-job-words", ".house-job-started", ".house-show", ".house-tray-undo", ".house-dismiss"]
+      .map((c) => Math.round(j.querySelector(c).getBoundingClientRect().left)))""")
+    assert lefts[0] == lefts[1] and lefts[0] == sorted(lefts[0]), f"six columns: {lefts}"
+    when = page.evaluate("t('house.tray.started', {when: MassimoParts.fmtShortTime(Date.parse('2026-01-01T00:00:00Z'))})")
+    assert jobs.first.locator(".house-job-started").inner_text() == when

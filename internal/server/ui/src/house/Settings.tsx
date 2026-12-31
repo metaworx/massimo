@@ -201,7 +201,7 @@ function Page() {
           </p>
         )}
       </div>
-      <FilterBar filter={f} set={(v) => setByHand(settingsFilter, v)} />
+      <FilterBar filter={f} only={t("house.onlyDiffering")} set={(v) => setByHand(settingsFilter, v)} />
       <BudgetStrip shown={shown} narrow={narrow.value} />
       {cubes.map((c) => (
         <p key={c.serial} class="sd-unread small" data-cube={c.serial}>
@@ -214,7 +214,7 @@ function Page() {
         <Icon symbol="icon-chevron" cls="ni" />
       </a>
       {visible.map((c) => <SettingCard key={of + "|" + c.setting.id} card={c} cubes={cubes} all={devices} shown={shown} cube={f.cube} />)}
-      {loaded && !visible.length && <p class="muted">{t(f.differing && devices.length ? "programmes.noDifference" : "programmes.empty")}</p>}
+      {loaded && !visible.length && <p class="muted">{t(f.differing && devices.length ? "roomsettings.noDifference" : "programmes.empty")}</p>}
       <Tray narrow={narrow.value} hides={hides} back={() => heading()?.focus()} />
     </>
   );
