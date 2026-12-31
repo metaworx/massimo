@@ -1841,6 +1841,14 @@ It never closes a listener to learn a free port,
 nor closes one and opens another on its port:
 between the two, another program can take it,
 such as another package's tests under `make race`.
+A test that needs several ports holds them all before the first is closed,
+by the test or by the product it handed the listener to.
+The system can give the port of a listener closed to the next one that asks,
+as Windows has done,
+so that a `Hold`, `Taken`, `Keep` or `Listen` after the close gets that port,
+and `Closed` of `testkit.Ports`, which answers by address,
+then names the listener of the port's earlier use.
+`TestPortsClosed` takes its four ports first.
 
 - **`testkit.Listen(t)`, `testkit.ListenPacket(t)`**:
   a TCP listener, a UDP socket, on the loopback at a port the system chose,
