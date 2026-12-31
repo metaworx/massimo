@@ -1297,6 +1297,12 @@ def start_pushed(page, seconds=5):
     return wait_until(page, "!prefsSync.timer && !!prefsSync.held.ui", seconds)
 
 
+def pushes_done(page):
+    """Waits until no push of the settings waits or is under way."""
+    assert wait_until(page, "!prefsSync.timer && !prefsSync.keys.size && !prefsSync.sending.ui.length && "
+                            "!prefsSync.sending.schemes.length", 5), "the pushes are done"
+
+
 # --- the stream held ------------------------------------------------------
 
 # The hold of the stream, in the page (PAGE_KIT's k.held): from now on the
