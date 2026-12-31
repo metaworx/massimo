@@ -19,14 +19,12 @@ function otherNetworkEls(c, address) {
     copyEl(line, { label: t("cubes.netconfigLine"), icon: true, cls: "mono netconfig-line" })];
 }
 
-// renderHomeNotice shows the home notice on Rooms where the Cube chosen
-// is not connected, or no Cube is configured, and draws it again
-// (ui/src/header/HomeNotice.tsx): why Rooms shows nothing, or only what
-// the server last had. The rooms the server still has stay under it.
+// renderHomeNotice shows the home notice on Home where no Cube is
+// configured, and draws it again (ui/src/header/HomeNotice.tsx); a Cube
+// not connected says so in its card. It is not said where an apartment is
+// shown, or to a user limited to apartments.
 function renderHomeNotice() {
-  const cube = state.cubes.find((c) => c.serial === state.serial);
-  // an apartment's rooms carry their own greyed rule: the Cube chosen last, which the notice would name, is not what is shown
-  $("home-notice").classList.toggle("hidden", !!state.apt || cubeless() || !!(cube && cube.connected));
+  $("home-notice").classList.toggle("hidden", !!state.apt || cubeless() || state.cubes.length > 0);
   MassimoParts.header.render();
 }
 

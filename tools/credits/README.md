@@ -3,7 +3,7 @@
 `make credits` writes `internal/credits/credits.json`:
 the credits and licences of everything the `massimo` binary includes,
 which the binary embeds (`internal/credits`),
-System info shows under **Credits and licences** (`docs/ui.md`, "System info")
+System info shows under **Credits and licences** (`docs/use/web-system.md`, "System info")
 and `massimo credits` prints.
 git keeps the file;
 a module added or removed, a licence's text changed,

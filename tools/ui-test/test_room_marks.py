@@ -42,7 +42,7 @@ import json
 
 import pytest
 
-from helpers import ROOMS, ax_name, busy_state, hold, safe_route, scroll_width, settled, unhold, wait_held, wait_until, answer_all, open_problem_list
+from helpers import press_house, ROOMS, ax_name, busy_state, hold, safe_route, scroll_width, settled, unhold, wait_held, wait_until, answer_all, open_problem_list
 
 # The room of the id given, else the first with two reported
 # thermostats, else the first with one; with two given, a copy of its
@@ -2090,16 +2090,16 @@ def test_the_house_holds_the_line(page, case, reads):
     held, sent = [], []
     hold(page, PUT, "PUT", held, sent)
     try:
-        page.locator("#house-auto").click()
-        page.locator("#house-rooms .check-all input").check()
-        page.locator("#house-panel button[type=submit]").click()
+        press_house(page, "auto")
+        page.locator(".house-panel .checks .check-all input").check()
+        page.locator(".house-panel button[type=submit]").click()
         assert wait_held(page, held), "the House sends"
         def answered_all():
             answer_all(held, PENDING)
-            return busy_state(page, "#house-panel button[type=submit]")[1] is False and not held
+            return busy_state(page, ".house-panel button[type=submit]")[1] is False and not held
 
         settled(page, answered_all, bool, 8)
-        assert busy_state(page, "#house-panel button[type=submit]")[1] is False, "every room answered"
+        assert busy_state(page, ".house-panel button[type=submit]")[1] is False, "every room answered"
         assert (awaiting(page, rid) or {}).get("mode") == "auto", "the House's write waits for the room's thermostats"
         told.set({a["rf"]: {"setpoint": 17, "mode": "auto"}})
         page.wait_for_timeout(300)
@@ -2108,7 +2108,7 @@ def test_the_house_holds_the_line(page, case, reads):
         assert wait_until(page, "roomUI(state.rooms.find((r) => r.id === %d)).awaiting === null" % rid, 5), "the wait ends once they agree"
     finally:
         unhold(page, PUT, held)
-        page.locator("#house-panel .form-cancel").click()
+        page.locator(".house-panel .form-cancel").click()
 
 
 def test_a_write_not_taken_leaves_the_wait(page, case, watch, reads):

@@ -183,6 +183,8 @@ func setpointShapes(a, b, room, command int64, n int, since, before time.Time) (
 		pageShape{"windows, a room's setpoints", in(EventQuery{RoomID: room, Setpoints: true})},
 		pageShape{"windows, a room's setpoints forward", in(EventQuery{RoomID: room, Setpoints: true, Forward: true})},
 		pageShape{"windows, setpoints", in(EventQuery{Setpoints: true})},
+		pageShape{"windows, setpoints, no program", in(EventQuery{Setpoints: true, NoProgram: true})},
+		pageShape{"windows, a room's setpoints, no program", in(EventQuery{RoomID: room, Setpoints: true, NoProgram: true})},
 		pageShape{"windows, a command", in(EventQuery{CommandID: command})},
 		pageShape{"windows, a room, a command", in(EventQuery{RoomID: room, CommandID: command})},
 		pageShape{"windows, setpoints, a command", in(EventQuery{Setpoints: true, CommandID: command})},
@@ -194,7 +196,8 @@ func setpointShapes(a, b, room, command int64, n int, since, before time.Time) (
 		"a room's setpoints forward": "log_set_room",
 		"windows, a room":            "log_room_time", "windows, a room forward": "log_room_time", "windows, a room of a kind": "log_room_time",
 		"windows, a room's setpoints": "log_set_room", "windows, a room's setpoints forward": "log_set_room",
-		"windows, setpoints": "log_set",
+		"windows, setpoints":             "log_set",
+		"windows, setpoints, no program": "log_set", "windows, a room's setpoints, no program": "log_set_room",
 		"windows, a command": "log_command", "windows, a room, a command": "log_command", "windows, setpoints, a command": "log_command",
 	}
 }

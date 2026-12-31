@@ -19,10 +19,10 @@ import { isShown } from "../shared/pages";
 import { session, stillSession } from "../shared/session";
 import { proxySetting } from "./store";
 
-/** The Cubes' runner: its message under the list, or under Cube settings' panel while that page is shown. */
+/** The Cubes' runner: its message under the list, under Cube settings' panel while that page is shown, or on Home's message line (Search again of a card). */
 const runner = actionRunner({
   bound: true, // an answer after a sign-out reloads nothing and says nothing
-  where: () => $(isShown("cube") ? "cube-page-msg" : "cubes-msg"),
+  where: () => $(isShown("cube") ? "cube-page-msg" : isShown("tiles") ? "message" : "cubes-msg"),
   reload: () => refresh(),
 });
 

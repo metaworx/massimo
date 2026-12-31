@@ -372,7 +372,7 @@ def test_a_devices_menu_without_a_room_holds_put_remove_and_repair(page, case, r
 
     safe_route(page, "**/api/v1/cubes/*/devices/*", removed)
     try:
-        at_top_right(page, case, "#unlisted .device[data-rf='0a0f01'] > .device-head", "the device without a room")
+        at_top_right(page, case, ".unlisted .device[data-rf='0a0f01'] > .device-head", "the device without a room")
         assert row.locator(".put-open, .remove-device").evaluate_all("(bs) => bs.every((b) => b.closest('.menu-items'))"), "Put and Remove only in the menu"
         holds(page, row, ["device.lock", "setpoints.title", "repair.open", "life.replaceOpen", "life.restoreOpen", "life.historyOpen", "pairing.putOpen", "device.remove"])
         named_buttons(page, "the devices without a room")
@@ -384,14 +384,14 @@ def test_a_devices_menu_without_a_room_holds_put_remove_and_repair(page, case, r
         assert scroll_width(page) <= case.width, "no horizontal scroll with the form"
         form.locator(".form-cancel").click()
         form.wait_for(state="detached")
-        dots = "#unlisted .device[data-rf='0a0f01'] > .device-head > details.dots > summary"
+        dots = ".unlisted .device[data-rf='0a0f01'] > .device-head > details.dots > summary"
         assert has_focus(page, dots, 3), "Cancel gives the focus back to ⋯"
         # Remove asks under ⋯
         asks_from_dots(page, case, row, ".remove-device", dots, "Remove from the Cube")
         assert gone == [], f"nothing sent by Cancel or Escape: {gone}"
         choose_dots(row, ".remove-device")
         row.locator(".confirm-yes").click()
-        assert wait_until(page, "!document.querySelector(\"#unlisted .device[data-rf='0a0f01']\")", 10), "the device removed"
+        assert wait_until(page, "!document.querySelector(\".unlisted .device[data-rf='0a0f01']\")", 10), "the device removed"
         assert len(gone) == 1, f"one DELETE: {gone}"
         assert wait_until(page, "document.activeElement !== document.body", 5), "the focus not on the page's body"
     finally:

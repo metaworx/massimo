@@ -211,7 +211,7 @@ def unlisted_form(page):
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", with_unlisted)
     stub_unstored_detail(page, UNLISTED_STUB["serial"])
     page.evaluate("loadRooms()")
-    row = page.locator("#unlisted .device[data-rf='0a0f01']")
+    row = page.locator(".unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
     choose_dots(row, ".put-open")
     row.locator("form input[name=name]").wait_for(state="visible")
@@ -225,7 +225,7 @@ def unlisted_menu(page):
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", with_unlisted)
     stub_unstored_detail(page, UNLISTED_STUB["serial"])
     page.evaluate("loadRooms()")
-    row = page.locator("#unlisted .device[data-rf='0a0f01']")
+    row = page.locator(".unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
     if row.locator("form").count() > 0:  # the view before left the form open
         row.locator("form .form-cancel").click()
@@ -241,7 +241,7 @@ def unlisted_question(page):
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", with_unlisted)
     stub_unstored_detail(page, UNLISTED_STUB["serial"])
     page.evaluate("loadRooms()")
-    row = page.locator("#unlisted .device[data-rf='0a0f01']")
+    row = page.locator(".unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
     if row.locator("form").count() > 0:
         row.locator("form .form-cancel").click()
@@ -483,12 +483,10 @@ def main_menu_item(page):
 
 
 def home_notice(page):
-    """The second server of run.sh, whose Cube is not connected: the
-    only one that shows the notice."""
-    url = os.environ.get("UI_TEST_DOWN_URL", "")
-    if not url:
-        pytest.skip("run.sh starts the second server, the one that shows the notice")
-    page.goto(url)
+    """The page where the server lists no Cube: the one state the notice
+    shows in, a Cube that is not connected saying so in its card."""
+    safe_route(page, "**/api/v1/cubes", lambda route: route.fulfill(status=200, content_type="application/json", body="[]"))
+    page.evaluate("loadCubes()")
     assert wait_until(page, "!document.getElementById('home-notice').classList.contains('hidden')", 10), "the notice shows"
     loaded(page)
     answered(page)
@@ -1303,7 +1301,7 @@ REGIONS = (
     # its sources.
     Region("kept-changes", ("#kept-changes",), (View("two changes not saved, the focus on Hide", kept_changes_notice, "#kept-changes-hide"),),
            sources=("applyLanguage()",)),
-    Region("home-notice", ("#home-notice",), (View("on the second server, its Cube not connected", home_notice),)),
+    Region("home-notice", ("#home-notice",), (View("where no Cube is listed", home_notice),)),
     Region("rooms", ("#rooms",), (
         View("a tile's ⋯ menu open", rooms_menu),
         View("a tile's More menu open", rooms_more),
@@ -1328,8 +1326,8 @@ REGIONS = (
     Region("room-config", ("#rooms .room .config-area",),
            tuple(View(f"a tile's configuration, tab {tab}", room_config(tab)) for tab in ("room", "temps", "devices", "program", "copy"))
            + (View("a tile's configuration, a device's ⋯ menu open", config_devices_menu),)),
-    Region("house", ("#house",), (View("the House panel open", house_panel),)),
-    Region("unlisted", ("#unlisted",), (
+    Region("house", (".house",), (View("the House panel open", house_panel),)),
+    Region("unlisted", (".unlisted",), (
         View("a device without a room, its form that puts it into a room open", unlisted_form),
         View("a device without a room, its ⋯ menu open", unlisted_menu),
         View("a device without a room, its Remove from the Cube asking", unlisted_question),

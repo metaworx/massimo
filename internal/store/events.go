@@ -1392,7 +1392,14 @@ func rowTerms(q EventQuery, cube int64) (where []string, args []any) {
 		where = append(where, term)
 	}
 	if q.NoProgram {
-		where = append(where, "+set_by NOT IN ('program', 'linked')")
+		term := "+set_by NOT IN ('program', 'linked')"
+		if q.Windows != nil {
+			// A scoped reader is told "other" for a linked row of a move,
+			// read by the room the device left, so the row stays: dropping
+			// it would tell that it was linked.
+			term = "(" + term + " OR +set_by = 'linked' AND " + effectiveRoom + " IS NOT log.room_id)"
+		}
+		where = append(where, term)
 	}
 	if q.UserID != 0 {
 		if q.byReal {

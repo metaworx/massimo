@@ -1,6 +1,6 @@
 # Vendored code of the web UI
 
-The page has no build step and no dependencies (`docs/ui.md`), with one
+The page has no build step and no dependencies (`docs/ui-internals.md`), with one
 exception taken knowingly (`docs/store.md` section 10, item 17): the
 OPAQUE client for the sign-in of `auth_version` 2, which needs argon2id and
 ristretto255 in the browser, compiled to WebAssembly.

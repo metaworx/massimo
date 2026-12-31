@@ -396,7 +396,7 @@ class OffsetSaved:
         """The device's form in its room's configuration, and its offset's field."""
         room = self.page.evaluate("(rf) => state.rooms.find((r) => r.devices.some((d) => d.rf_address === rf)).id", self.device.rf)
         config_tab(self.device.tile, "devices")
-        field = self.page.locator("#cfg-%s-%s-temp_offset" % (room, self.device.rf))
+        field = self.page.locator('[id$="-%s-%s-temp_offset"]' % (room, self.device.rf))
         return self.device.tile.locator(".cfg-device", has=field), field
 
     def send(self):

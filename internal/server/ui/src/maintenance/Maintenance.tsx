@@ -39,7 +39,7 @@ import { StepSelect } from "../shared/steps";
 import { ZoneList, zoneNamed } from "../shared/zones";
 import { FactoryReset } from "./FactoryReset";
 import {
-  announceLine, cancelReboot, languagesLine, setLanguages, zoneLine, setZone, INTERVALS, type Interval, intervalLine, intervalWaits, announceWaits, reboot, REBOOT_DELAY_MAX, rebootAsk, rebootDelay, refreshNow, reloadSettings, restart, restartAsk, runReboot, runRefreshNow, runRestart, saveInterval, setAnnounce, settings, waiting,
+  announceLine, cancelReboot, cubesLine, setCubesLoaded, languagesLine, setLanguages, zoneLine, setZone, INTERVALS, type Interval, intervalLine, intervalWaits, announceWaits, reboot, REBOOT_DELAY_MAX, rebootAsk, rebootDelay, refreshNow, reloadSettings, restart, restartAsk, runReboot, runRefreshNow, runRestart, saveInterval, setAnnounce, settings, waiting,
 } from "./store";
 import { type BadgeSpec, cardBadges } from "../shared/card";
 import { useLook } from "../shared/look";
@@ -145,6 +145,32 @@ function LanguagesRow() {
         set={(l) => row.change(["de", "en", "fr", "it", "nl", "pl"].filter((x) => l.includes(x)).join(","))} />
       <p id="label-languages-text" class="muted small">{t("maint.languagesHint")}</p>
       <ResultLine id="label-languages-msg" cls="small cubes-msg" role="status" res={row.line} kept />
+    </div>
+  );
+}
+
+/**
+ * CubesLoaded is how many Cubes a page loads at once (page.cubes_loaded, AP
+ * HomePage v1.1, Block 6c): Automatic, the preset, which says what it is on
+ * this server, All or One; saved at once in its row, as the announcement.
+ */
+function CubesLoaded() {
+  useLook();
+  const v = settings.cubesLoaded;
+  const textOf = (value?: string) => t(value === "one" ? "maint.cubesOne" : "maint.cubesAll");
+  const options: [string, string][] = [["auto", v?.auto ? t("maint.cubesAuto", { value: textOf(v.auto) }) : t("maint.announceAuto")],
+    ["all", t("maint.cubesAll")], ["one", t("maint.cubesOne")]];
+  const row = useSetRow(v ? v.value || "auto" : null, setCubesLoaded, {
+    blank: "auto",
+    line: cubesLine,
+    named: (x) => options.find(([o]) => o === x)?.[1] || x,
+    failed: (error) => t("maint.announceFailed", { error }),
+  });
+  return (
+    <div class="cubes-loaded-row needs-settings">
+      <Select label={t("maint.cubesLoaded")} id="cubes-loaded" labelCls="action-title" value={row.value} disabled={row.unread}
+        options={options} hint={t("maint.cubesHint")} hintId="cubes-loaded-text" onChange={row.change} />
+      <ResultLine id="cubes-loaded-msg" cls="small cubes-msg" role="status" res={row.line} kept />
     </div>
   );
 }
@@ -333,6 +359,7 @@ export function Maintenance() {
   return (
     <>
       <Announce />
+      <CubesLoaded />
       <ZoneRow />
       <LanguagesRow />
       {INTERVALS.map((iv) => (

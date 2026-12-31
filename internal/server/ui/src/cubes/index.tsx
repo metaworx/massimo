@@ -21,7 +21,7 @@ import { chosenCube, cubeFormKey, roomFormKey } from "../model/cube";
 import { forgetForms } from "../shared/forms";
 import { mounter, register } from "../shared/region";
 import { forgetPairing, loadCubeRooms, loadPairing, pairingEvent, pairingJoined } from "./flow";
-import { msg } from "./send";
+import { msg, searchCube } from "./send";
 import { Found } from "./Found";
 import { Panel } from "./Panel";
 import { ServerProxySwitch } from "./ProxySwitch";
@@ -64,7 +64,7 @@ let pageLoaded = "";
  * PagePanel is Cube settings' panel of a Cube, which loads what it shows once per Cube and showing of the page.
  * The panel stands under the page's h2 in no card, so its title is a card's h3 that only a screen reader meets
  * (the class visually-hidden), the Cube's name as the panel names it, so that the repairs' group (an h4) and
- * their entries (h5) that open in it follow an h3 (AP UiCleanup, Block 8; docs/ui.md "Headers and their levels").
+ * their entries (h5) that open in it follow an h3 (AP UiCleanup, Block 8; docs/ui-internals.md "Headers and their levels").
  */
 function PagePanel({ c }: { c: Cube }) {
   useEffect(() => {
@@ -126,6 +126,8 @@ const cubes = register("cubes", {
     mountPage();
     forgetGone();
   },
+  /** search searches the LAN for a Cube that is not connected (Search again of its card). */
+  search: searchCube,
   /** openFound opens the fold of the Cubes found (showFound). */
   openFound(): void {
     folds.found = true;

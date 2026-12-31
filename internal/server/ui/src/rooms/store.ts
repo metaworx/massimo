@@ -9,7 +9,7 @@
  * UiParts, Block 15): the load counter of every tile, a counter per room,
  * which a state event of one of its devices raises; what
  * a tile keeps (roomUI) is live state, made here for rooms.js, and so is
- * what the House tile's panel keeps; the keys a room's forms are kept by
+ * what a card's panel keeps; the keys a room's forms are kept by
  * (shared/forms.ts), and the opening of a room's form asked for from
  * anywhere: a virtual thermostat's settings, a tab of its configuration.
  */
@@ -23,6 +23,7 @@ import { clockTick, windowNow } from "../shared/clock";
 import { live, liveMap } from "../shared/live";
 import { windowState } from "../model/device";
 import { isShown, showView } from "../shared/pages";
+import { setCardOpen } from "./cards";
 
 
 /** newUI is what a room's tile keeps, live (rooms.js roomUI). */
@@ -32,7 +33,7 @@ export function newUI(): RoomUI {
 }
 
 /**
- * What the House tile's panel keeps, across its close too: open, the mode
+ * What a card's panel for its whole Cube keeps while it is open: open, the mode
  * chosen, the duration (permanently, until a date, or until the next switch
  * point), the temperature and the end, whether the user changed either
  * (tempTyped since the panel opened, untilTyped while the end typed is
@@ -51,6 +52,7 @@ const newHouse = () => ({
   tempTyped: false,
   untilTyped: false,
   untilRefused: false,
+  changed: false, // something chosen in the panel since it opened, not sent yet: a click outside leaves it open
   ticks: {} as Record<string, boolean>,
   result: null as Outcome | null,
   sending: false, // a Send under way
@@ -60,6 +62,11 @@ const newHouse = () => ({
 export type House = ReturnType<typeof newHouse>;
 
 const houses = liveMap(newHouse);
+
+/** forgetHouses forgets every view's House panel. */
+export function forgetHouses(): void {
+  houses.clear();
+}
 
 /** houseOf is the House panel of the Cube, made as it is first asked for. */
 export function houseOf(cube: string): House {
@@ -89,9 +96,7 @@ export function cfgFormKey(serial: string, id: number, form?: string): string {
 /**
  * A room's form asked to be opened (openRoom), by its view (a Cube's
  * serial, or "apt:<uid>" for an apartment's) and its room's key (roomKey),
- * with what opens it, until that view's rooms have loaded: what is open
- * on the view's tiles is kept only once its rooms are drawn
- * (closeOtherTiles), so the request waits for the load (takeOpening).
+ * with what opens it, until that view's rooms have loaded (takeOpening).
  */
 let opening: { view: string; key: string; then: (room: PageRoom) => void } | null = null;
 
@@ -107,16 +112,18 @@ function viewNow(): string {
 
 /**
  * openRoom shows a form of a room from any page: its Cube, or its
- * apartment, chosen where another view is shown, the rooms shown, then,
- * once that view's rooms are there, then(room) opens it. What the choice
- * drops of an earlier request is dropped before this one is noted.
+ * apartment, chosen where another view is shown, a Cube's card opened, Home
+ * shown, then, once that view's rooms are there, then(room) opens it. What the
+ * choice drops of an earlier request is dropped before this one is noted.
  */
 export function openRoom(view: string, key: string, then: (room: PageRoom) => void): void {
+  const apartment = view.startsWith("apt:");
   if (viewNow() !== view) {
-    if (view.startsWith("apt:")) selectApartment(view.slice(4), "") // its name from the choice's list (app.js), never the apartment shown now's;
+    if (apartment) selectApartment(view.slice(4), "") // its name from the choice's list (app.js), never the apartment shown now's;
     else selectCube(view);
   }
   opening = { view, key, then };
+  if (!apartment) setCardOpen(view, true);
   if (!isShown("tiles")) showView("tiles");
   takeOpening();
 }
@@ -146,7 +153,7 @@ export function takeOpening(): void {
     opening = null; // a view no longer chosen (a Cube's, once an apartment is)
     return;
   }
-  if (state.drawn !== o.view) return; // its rooms not shown yet
+  if (!cubeLoaded(o.view) || state.data[o.view]?.old) return; // its rooms not read yet
   opening = null;
   const room = roomOf(o.view, o.key);
   if (room) o.then(room);
@@ -171,7 +178,8 @@ function planWindows(): void {
   windowTimer = null;
   const now = Date.now();
   let next = Infinity;
-  for (const r of roomsOfCube(state.drawn)) {
+  const views = state.cubes.map((c) => c.serial).concat(state.apt ? "apt:" + state.apt.uid : []);
+  for (const r of views.flatMap(roomsOfCube)) {
     for (const d of r.devices) {
       if (!d.window || windowState(d) === "") continue;
       for (const at of [Date.parse(d.window.warn_at), Date.parse(d.window.alert_at)]) {

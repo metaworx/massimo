@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -376,13 +377,22 @@ func keptBody(a *auditInfo) json.RawMessage {
 // answer's a command row never keeps: a server backup target's secret, a
 // key made, shown once, and its last six characters typed back; a
 // recipient pasted, which may be a secret key pasted by mistake; the
-// key file of a restore, identity_key.
+// key file of a restore, identity_key. A body's field is matched against
+// them as isSecret says, in any letter case.
 var secretFields = []string{"password", "current_password", "token", "record", "proof", "login", "ke1", "ke3", "client_secret", "code",
 	"secret", "identity", "key_file", "identity_key", "last_six", "recipient", "recovery", "setup_code", "factor_code"}
 
 // routeSecrets are the body fields that are secret on one route alone,
-// beside secretFields: pending is elsewhere a list or a count.
-var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", "request", "confirm"}, "POST /api/v1/maintenance/enter": {"key"}}
+// beside secretFields: pending is elsewhere a list or a count. Of a push
+// subscription, endpoint and keys.auth let their holder reach the device,
+// and keys.p256dh, though public, is kept out too, as a recipient is: a
+// client may put the one in the other's place. The names are too general
+// to be secret on every route (a backup target's config has an endpoint).
+var routeSecrets = map[string][]string{
+	"POST /api/v1/login/second":      {"pending", "request", "confirm"},
+	"POST /api/v1/maintenance/enter": {"key"},
+	"POST /api/v1/me/push":           {"endpoint", "auth", "p256dh"},
+}
 
 // auditInfo is one audited request on its way through the wrapper.
 type auditInfo struct {
@@ -753,10 +763,7 @@ func redacted(body []byte, also ...string) json.RawMessage {
 		return nil
 	}
 	keys := secretKeys()
-	for _, k := range also {
-		keys[k] = true
-	}
-	out, err := json.Marshal(redactValue(v, keys))
+	out, err := json.Marshal(redactValue(v, append(keys, also...)))
 	if err != nil {
 		return nil
 	}
@@ -767,26 +774,33 @@ func redacted(body []byte, also ...string) json.RawMessage {
 // secretFields, and the secret field of every kind of target of the
 // server's backups (serverbackup.Kind), which a body may send inside a
 // target's config, where the route refuses it.
-func secretKeys() map[string]bool {
-	keys := map[string]bool{}
-	for _, k := range secretFields {
-		keys[k] = true
-	}
+func secretKeys() []string {
+	keys := slices.Clone(secretFields)
 	for _, k := range serverbackup.Kinds() {
 		if f, ok := k.Secret(); ok {
-			keys[f.Key] = true
+			keys = append(keys, f.Key)
 		}
 	}
 	return keys
 }
 
+// isSecret reports whether a body's or an answer's field name is one of
+// keys, matched as encoding/json matches a key to a struct's field, so
+// that no spelling a handler takes is kept: under Unicode's simple case
+// folding (strings.EqualFold), which covers the ASCII letters' case, the
+// long s (U+017F) for s and the Kelvin sign (U+212A) for k. A misspelt
+// name (pass_word) is not matched: no handler takes it as the field.
+func isSecret(name string, keys []string) bool {
+	return slices.ContainsFunc(keys, func(k string) bool { return strings.EqualFold(name, k) })
+}
+
 // redactValue replaces the value of every key of keys in v, at any
-// depth, with "…".
-func redactValue(v any, keys map[string]bool) any {
+// depth, with "…" (isSecret).
+func redactValue(v any, keys []string) any {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, e := range t {
-			if keys[k] {
+			if isSecret(k, keys) {
 				t[k] = "…"
 			} else {
 				t[k] = redactValue(e, keys)

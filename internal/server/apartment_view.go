@@ -207,17 +207,22 @@ func (s *Server) resolveApartment(r *http.Request, p *principal) (*aptResolved, 
 
 // apartmentViewRoom is a room of the apartment's view: the Cube's own view
 // of the room, with the Cube's keyed part, which names the Cube without
-// its serial or name (D13, P2).
+// its serial or name (D13, P2), and whether the connection to that Cube
+// is lost.
 type apartmentViewRoom struct {
 	view.Room
 	// Cube is the keyed part of the room's Cube: 12 hexadecimal digits.
 	Cube string `json:"cube"`
+	// Connected is false while the connection to the room's Cube is lost; a
+	// reconnect on purpose does not show.
+	Connected bool `json:"connected"`
 }
 
 // getApartmentRooms handles GET /apartments/{id}/rooms: the rooms the
 // apartment holds, as GET /cubes/{sn}/rooms shows them, in the
 // apartment's order (Cube, room number), each with its Cube's key. A room
-// lost, hidden, or of a Cube not connected is not in the answer. The names
+// lost or hidden, or of a Cube not read since the server's start, is not
+// in the answer; one of a Cube lost since is, not connected. The names
 // are resolved to the caller's language as the Cube's own view does.
 func (s *Server) getApartmentRooms(w http.ResponseWriter, r *http.Request) error {
 	a, _ := r.Context().Value(apartmentKey).(*store.Apartment)
@@ -253,7 +258,7 @@ func (s *Server) getApartmentRooms(w http.ResponseWriter, r *http.Request) error
 				if p.scoped() {
 					room = scopedRoom(room)
 				}
-				out = append(out, apartmentViewRoom{Room: room, Cube: key})
+				out = append(out, apartmentViewRoom{Room: room, Cube: key, Connected: !rt.client.Lost()})
 				break
 			}
 		}

@@ -25,6 +25,7 @@
  * life ends with it (a warning), an ended one's does not (normal).
  */
 
+import { GroupTitle } from "./grouptitle";
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import type { Device, DeviceDetail, DeviceLifeEntry, DevicePredecessor, RepairPlan, RepairResult } from "../api";
@@ -37,6 +38,7 @@ import { can } from "./me";
 import { cubePath } from "./path";
 import { PlanPreview, repairCost, repairOutcome } from "./preview";
 import { busyProps, BusyButton, type Kind } from "./question";
+import { useLock } from "./runlock";
 import { session, stillSession } from "./session";
 import { fmtShortTime } from "./time";
 
@@ -353,12 +355,11 @@ export function LifeBox({ scope, at = "row" }: { scope: string; at?: LifePlace }
   const kind = box.kind;
   return (
     <div class={"panel repair-box life-box" + NEEDS[kind]} role="group" data-life={kind}>
-      <div class="repair-head">
-        <h3 class="repair-title">{t("life." + kind + "Title", { device: name })}</h3>
+      <GroupTitle title={t("life." + kind + "Title", { device: name })} end={(
         <button type="button" class="repair-close" aria-label={t("life.close")} onClick={() => toggleLife(scope, kind, box.serial, box.dev, at)}>
           {t("action.close")}
         </button>
-      </div>
+      )} />
       <p class="muted small repair-help">{t("life." + kind + "Help")}</p>
       {it.result && <p class={"repair-result " + (it.result.ok ? "ok" : "bad")}>{it.result.text}</p>}
       {kind === "replace" && it.state !== "none" && <ReplaceChoices box={box} />}
@@ -465,6 +466,8 @@ function roomOf(box: Box, id: number): string {
  */
 function LifePreview({ box, p }: { box: Box; p: RepairPlan }) {
   const it = box.item;
+  // the restore of settings is held by a run and a restore alike, the replacement, a change of links, by a restore alone (the server)
+  const lock = useLock(box.serial);
   const name = deviceName(box.dev);
   let takes = "";
   let question: { text: string; yes: string } | undefined;
@@ -486,7 +489,8 @@ function LifePreview({ box, p }: { box: Box; p: RepairPlan }) {
     <>
       {takes && <p class="small life-takes">{takes}</p>}
       <PlanPreview p={p} st={it} what={t("life.restoreOpen")} kind={kind} question={question}
-        refused={p.refused ? why(box, p.refused, p) : ""} busy={it.state === "running"} run={() => runLife(box)} />
+        refused={p.refused ? why(box, p.refused, p) : ""} lock={box.kind === "restore" || lock.restore ? lock : undefined}
+        busy={it.state === "running"} run={() => runLife(box)} />
     </>
   );
 }

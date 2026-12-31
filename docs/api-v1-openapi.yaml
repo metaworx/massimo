@@ -45,6 +45,7 @@ paths:
                     additionalProperties: {type: string, pattern: "^[0-9]+\\.[0-9]+$", example: "1.0"}
                   tls: {$ref: "#/components/schemas/CertStatus"}
                   password_reveal: {type: boolean, description: "The setting auth.password_reveal: the web UI's password fields offer their eye, which shows the password as it is typed; true without a store. The sign-in learns it here, before anyone is signed in."}
+                  cubes_loaded: {type: string, enum: [all, one], description: "The value in effect of the setting page.cubes_loaded: how many Cubes a page loads at once. A server that leaves the field out loads all."}
                   common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is to be refused; false where serve's -common-passwords=off or MASSIMO_COMMON_PASSWORDS=off turned the list off. The web UI's check of a new password follows it. True also where the server itself cannot check, SHA-1 being refused (GODEBUG=fips140=only): GET /api/v1/system then says so."}
   /ca.crt:
     get:
@@ -1697,7 +1698,7 @@ paths:
                 type: object
                 additionalProperties: {description: The JSON document of the key}
               example:
-                ui: {poll: 10, expert: false, clock: browser, lang: auto, theme: system, scheme: massimo}
+                ui: {poll: 10, expert: false, clock: browser, lang: auto, theme: system, scheme: massimo, order: [KEQ0000001, KEQ0000000]}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "409": {$ref: "#/components/responses/NoSignedInUser"}
@@ -8009,6 +8010,7 @@ paths:
                 proxy.enabled: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
                 auth.reset_settle_by_other: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
                 auth.user_names: {value: any, default: any, set: false, in_effect: any, applies: now}
+                page.cubes_loaded: {value: auto, default: auto, set: false, in_effect: all, applies: now, auto: all}
                 announce: {value: auto, default: auto, set: false, in_effect: "off", applies: restart}
                 update.channel: {value: alpha, default: alpha, set: false, in_effect: alpha, applies: now}
                 update.auto: {value: "off", default: "off", set: false, in_effect: "off", applies: now}
@@ -8072,7 +8074,10 @@ paths:
         false, whether the finding of a reset of a second factor that a user
         made is settled by an owner alone
         (true by default; settling it takes audit either way; only an owner
-        writes it, 403 setting_owner_only); announce, auto, on or off,
+        writes it, 403 setting_owner_only); page.cubes_loaded,
+        auto, all or one, how many Cubes a page loads at once (auto is one on
+        a box of one ARM processor core, else all; at once; GET /healthz says
+        the value in effect as cubes_loaded); announce, auto, on or off,
         the announcement on the LAN at the next start; update.channel, devel, nightly, alpha, beta, rc or stable,
         the releases the box takes (its own flavour's and every more
         stable one's; the default is the build's flavour); update.auto, off
@@ -12001,6 +12006,7 @@ components:
         set: {type: boolean, description: The store holds a value}
         in_effect: {type: string, description: What this run uses; a serve flag wins for one run}
         applies: {type: string, enum: [now, restart]}
+        auto: {type: string, enum: [all, one], description: "page.cubes_loaded alone: what auto is on this server"}
         read_only: {type: boolean}
         fixed_by: {type: string, description: "What decides this run's value instead of the setting: -announce, MASSIMO_ANNOUNCE or 'the app' that carries the server (announce), -poll, -refresh, -discover-interval or -stale-after (the intervals); -proxy (proxy.enabled)"}
     FileDifference:
@@ -12320,12 +12326,13 @@ components:
         panel_locked: {type: boolean, description: Key lock active on the device; present when true}
         consistent: {type: boolean, description: "A virtual wall thermostat's alone: false while the room's thermostats disagree on mode, setpoint or until"}
     ApartmentViewRoom:
-      description: "A room of the apartment's view (GET …/apartments/{id}/rooms): the Cube's own view of the room, with the keyed part of its Cube"
+      description: "A room of the apartment's view (GET …/apartments/{id}/rooms): the Cube's own view of the room, with the keyed part of its Cube and whether the connection to that Cube is lost"
       allOf:
         - $ref: "#/components/schemas/Room"
         - type: object
-          required: [cube]
+          required: [cube, connected]
           properties:
+            connected: {type: boolean, description: "False while the connection to the room's Cube is lost, its states then the last ones read; a reconnect on purpose does not show"}
             cube: {type: string, description: "The keyed part of the room's Cube, 12 hexadecimal digits (HMAC-SHA-256 of the Cube's serial under the server's current tenant.id, cut to 48 bits; bits 66 to 113 of the uid of a device life made under that tenant.id): it names the Cube without its serial or its name"}
     Device:
       type: object
@@ -12341,7 +12348,7 @@ components:
         unlisted: {type: boolean, description: Paired but not assigned to a room}
         reported: {type: boolean, description: The Cube holds state for the device (it transmitted since the Cube restarted)}
         state: {$ref: "#/components/schemas/State"}
-        mode_before_boost: {type: string, enum: [auto, manual, vacation], description: "Read-only. A radiator or wall thermostat in a boost: the mode it had when the boost began. A device out of date right before the boost counts with its last report's mode. Present only where state.mode is boost and the server saw the boost begin; absent for a boost it saw first at a connect or after a held connection resumed, or with no state right before it, and for a virtual wall thermostat"}
+        mode_before_boost: {type: string, enum: [auto, manual, vacation], description: "Read-only. A radiator or wall thermostat in a boost: the mode it had when the boost began, or the mode sent to it by the API or a LAN proxy client that it did not show yet (within the write's five minutes, and no third mode reported since; the commands of restores, pairing and the room checks are not noted). A device out of date right before the boost counts with its last report's mode. Present only where state.mode is boost and the server saw the boost begin; absent for a boost it saw first at a connect or after a held connection resumed, or with no state right before it and no such mode sent, and for a virtual wall thermostat"}
         out_of_date: {type: boolean, description: "The Cube marks the device's entry out of date, as after some minutes of silence: reported is false and state absent, last_known holds its last report. Present when true"}
         last_known: {$ref: "#/components/schemas/State"}
         received:
@@ -12794,7 +12801,7 @@ components:
             etag: {type: string, description: "The tag over every thermostat of the room's programme, as If-Match takes it"}
             pending: {type: boolean, description: A programme written and not yet in the devices' configurations}
             program_consistent: {type: boolean, description: False while the room's thermostats have different programmes}
-            next_switch: {type: string, example: "2026-12-24 17:00", description: "Read-only. A room's programme alone, a virtual wall thermostat's among them: when its temperature next changes, a time of the Cube's clock, looking a week ahead. Omitted where the Cube's time is unknown or the programme never changes"}
+            next_switch: {type: string, example: "2026-12-24 17:00", description: "Read-only. A room's programme alone, a virtual wall thermostat's among them: its next switch point, a time of the Cube's clock: the next time the temperature changes that day, else the midnight that ends the day, whether it changes there or not. Omitted where the Cube's time, or the programme's temperature at it, is unknown"}
             cube_now: {type: string, example: "2026-12-24 16:12:40", description: "Read-only. A room's programme alone, as next_switch: the Cube's clock as the answer was made, from its greeting, which gives it to the minute, so up to a minute behind the Cube's own; next_switch and a holiday's end are told against it, whatever the client's clock and time zone. Omitted where unknown"}
             differing_days: {type: array, items: {type: string}, description: "Read only. A room's alone: the days on which the thermostats the Cube holds a valid state for, by their C lines, have different programmes, a written one counted as written; empty where none differ"}
     DeviceDetail:

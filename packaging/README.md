@@ -725,7 +725,7 @@ and is kept only where the rolling repository holds the add-on's APK.
 Where the site has no rolling repository that part is dropped with its markers,
 so that `/fdroid/` and the repository's files are the numbered ones
 as they were, file for file.
-The home page `index.html` is not:
+The page `docs/<channel>/docs/install/overview.html` is not:
 it carries one sentence about the rolling repository's certificate
 (`docs/fragments/_trust.md`) even where the site has no rolling repository.
 The checks are the numbered repository's, the same functions under the rolling profile:
@@ -751,7 +751,7 @@ A fault of the numbered repository still fails the build, as before.
   The run can show it as cancelled; the next run indexes both releases.
 - The numbered site stays the numbered one, file for file,
   in `/fdroid/` and in the repository's files;
-  the home page `index.html` carries one sentence about the rolling certificate
+  the install overview's page carries one sentence about the rolling certificate
   even where the site has no rolling repository.
 - Block 23's gaps are open still:
   the index's `minSdkVersion`, `maxSdkVersion`, permissions, `nativecode` and `added`
@@ -885,11 +885,32 @@ It holds:
   and every other link to GitHub at that commit,
   or to the guidelines at its pin,
   by `packaging/site/site.py` into `doc.html.in`.
+  A list item with the line `<!-- site: not listed -->`, as the old
+  addresses have it, gets its page and is named in neither list;
+  a document whose title is the project's name alone is named by what
+  the list says of it.
+  Each page has a header, a sidebar of the documents by the list's groups
+  (one group for a list without them), the current page marked, and, from
+  its headings, "on this page"; both are `details` elements and need no
+  script, and in a narrow window the sidebar follows the text; the landing
+  page, which lists the documents itself, has no sidebar there.
   Each channel's `docs/<channel>/index.html` is its landing page:
-  the home of that build's own `site/index.html`, with the install routes as
-  that build has them and the suites filled in, then its list of documents;
-  so the install routes on the page are those of the release a reader of
+  the home of that build's own `site/index.html`, with its title and
+  description, then the documents by title.
+  The home says what Massimo is in the README's words, from the fragment
+  `docs/fragments/_opening.md`, and links one install page per platform,
+  so that the install text of a channel is that of the release a reader of
   that channel installs, not `main`'s.
+  The install commands are in those pages alone, where a channel's apt suite
+  is set and a line `<!-- site: suites -->` becomes the list of the published
+  suites; a build whose home still holds commands or `{{SUITES}}` gets both
+  filled there too.
+  A home's anchors of the install parts it once held stay on the lines that
+  link to those parts' pages.
+  A link of it to `main` on GitHub is written with `{{REF}}` for the branch
+  (`tools/doccheck/links.py` refuses `main`): the site leads it to the
+  channel's page or commit, as it leads a link to an anchor of the site's
+  root to that anchor on the channel's landing page.
   The root is a copy of the most stable channel's landing page,
   its links pointing into `docs/<channel>/`.
   `docs/channels.json` names the channels built,

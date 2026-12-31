@@ -31,6 +31,10 @@ declare global {
     unlisted: Device[];
     loaded: boolean;
     stale: boolean;
+    /** Whether what is held is from before the Cube was last followed, under "one": shown by no card until read. */
+    old: boolean;
+    /** Why the last read failed, "" once one works. */
+    failed: string;
   }
   /** Makes a Cube's or an apartment's record; shared/data.ts gives the one whose fields are signals. */
   let makeCubeData: () => CubeData;
@@ -41,8 +45,16 @@ declare global {
   function unlistedOfCube(view: string | null): Device[];
   /** Whether the view's rooms have been read. */
   function cubeLoaded(view: string): boolean;
+  /** The serials of the Cubes the page reads and follows. */
+  function pageCubes(): string[];
+  /** The views whose cards the page shows: the apartment chosen alone, else every Cube's. */
+  function shownViews(): string[];
   /** Whether the Cube's data is current: read, with nothing lost since, and followed by the open stream; never an apartment's. */
   function cubeFresh(view: string): boolean;
+  /** Reads the Cube whose card was opened under "one" and moves the stream to it, choosing it (app.js). */
+  function followCube(serial: string): void;
+  /** Takes a changed page.cubes_loaded while the page is open (app.js). */
+  function takeCubesLoaded(value: "all" | "one"): void;
   /** The Cube's room of the id, undefined where it has none; not for an apartment's, whose Cubes repeat numbers. */
   function roomOfCube(serial: string, id: number): PageRoom | undefined;
   /** Keeps a read of a view. */
@@ -59,8 +71,6 @@ declare global {
     apt: { uid: string; name: string } | null;
     /** What the page read of each view, by its key: a Cube's serial, or "apt:<uid>" for an apartment's. A part reads it by roomsOfCube and its neighbours. */
     data: Record<string, CubeData | undefined>;
-    /** The view whose rooms and devices the page shows, which follows the one chosen once they are read. */
-    drawn: string | null;
     /** A device's detail by its path (devicePath), fetched on demand (deviceDetail); forgotten after a write that changes one (forgetDetails). */
     details: Record<string, DeviceDetail | undefined>;
     /** What each room's tile keeps, by the room's key: its Cube and its number, in an apartment's view its uid (rooms.js roomKey). */
@@ -80,10 +90,12 @@ declare global {
     eventsOpen: boolean;
     /** The apartment's event stream is open, beside the Cube's: the server reports the changes of the apartment's rooms. */
     aptEventsOpen: boolean;
+    /** The server's page.cubes_loaded in effect, "one": one card open at a time, its Cube alone read and followed. */
+    cubesLoaded: "all" | "one";
     /** Who the page is signed in as (GET /api/v1/me), null before it is read and after a sign-out. */
     me: Me | null;
     /** The person's settings in effect, as far as a part reads them: this device's where it keeps one, else the user's. */
-    settings: { poll: number; expert: boolean; clock: string; lang: string; theme: string; scheme: string; blink: string; iconWindow: string; iconRadio: string; iconFactor: string; toastStay: boolean; readingSpeed: ReadingSpeed; toastShown: number };
+    settings: { poll: number; expert: boolean; clock: string; lang: string; theme: string; scheme: string; blink: string; iconWindow: string; iconRadio: string; iconFactor: string; toastStay: boolean; readingSpeed: ReadingSpeed; toastShown: number; order: string[] };
     /** Each Cube's daylight-saving rules by its serial, false where it has none, none while they are not known, from the Cube's detail (app.js loadTimeZone). */
     tz: Record<string, unknown>;
     /** The settings kept for this device alone, by key, as last stored (app.js storeDeviceOverrides). */
@@ -131,8 +143,10 @@ declare global {
   function holdMaintenance(): void;
   /** Shows the maintenance card where it waited behind holdMaintenance. */
   function releaseMaintenance(): void;
-  /** Opens the chosen Cube's event stream again. */
+  /** Opens the streams anew: the Cubes', and the apartment's where one is chosen. */
   function connectEvents(): Promise<void>;
+  /** Opens the event stream where none that the page follows is open or on its way. */
+  function followStream(): void;
   /** Closes the page's event stream; connectEvents opens it again. */
   function closeEvents(): void;
   /** A request to the API with the page's token, headers added to its own; the answer's JSON, or an error as apiRequest throws it. */
@@ -168,7 +182,7 @@ declare global {
   /** How old a value received at ms is, in the page's language ("3 min"); since marks one already there when the server first heard from the Cube. */
   function fmtAge(ms: number, since: boolean): string;
   /** When the server first heard from the chosen Cube, in milliseconds; NaN before. */
-  function observedSince(): number;
+  function observedSince(serial?: string): number;
   /** How long after observedSince a value counts as already there. */
   const SINCE_MS: number;
   /** How the server stands with a Cube: connected, held, stale, busy, rebooting or offline. */

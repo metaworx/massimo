@@ -1,4 +1,4 @@
-# Testing the web UI (v1.76.0)
+# Testing the web UI (v1.76.1)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -111,6 +111,22 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the `ApiReads` of a page.
 - `page_defaults`:
   the defaults every page of a context gets, popups among them.
+- `control`:
+  asks the fake Cube's control, such as its radio budget or a dropped connection.
+- `budget_of`:
+  the fake Cube reports a share of its radio budget used, and the server has read it.
+- `plan_of`:
+  a stubbed plan of a settings run for some rooms.
+- `run_of`:
+  a stubbed settings run of some rooms in a state.
+- `focus_awaited`:
+  the focus on an element that matches a selector, waited for.
+- `run_over`:
+  no settings run of a Cube goes; one left is aborted and waited for.
+- `stream_event`:
+  an event dispatched on the page's open stream as the server would send it.
+- `reread`:
+  an event of a Cube's values, and the read it asks, waited for.
 - `answered`:
   waits until the page's reads have all answered and none starts.
   ("The page's reads all answered")
@@ -291,6 +307,19 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   an apartment key of the case's own (the cases of a file share one server),
   an apartment made by the API and removed once the pages are closed,
   and one that holds every room of the set's Cube (its key, uid and those rooms).
+- `GuestSet`, `GuestSet.stay`, `GuestSet.uid`, `GuestSet.page`:
+  what a test of a user limited to apartments starts from:
+  apartments, each with a room of the set's Cube,
+  and a guest (or a user of the role given);
+  a stay of it in one of them, by its number, that apartment's uid,
+  and the user's own page, signed in, its start over.
+- `Stay`, `Stay.end`, `Stay.remove`, `Stay.run`:
+  a user's stay in an apartment, written to the set's store;
+  ended in the past, taken away again, and the statement that writes there.
+- `GUEST_PASSWORD`, `guest_session`:
+  the password of a guest the test makes, and a session of such a user by it.
+- `LONG_AGO`, `LONG_OVER`:
+  the start and the end of a stay long over, local times of an apartment.
 - `apartment_item`, `choose_apartment`, `apartment_tile`:
   the Cube choice's entry of an apartment by its uid;
   the apartment chosen, as a user does, once the choice lists it,
@@ -446,6 +475,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   ("The page's start")
 - `wait_rooms`:
   waits until the page shows its room tiles.
+  ("The page's start")
+- `burst_in`:
+  waits until the stream just opened has brought its states.
   ("The page's start")
 - `message_line`:
   the text of the page's message line, empty while it is hidden.
@@ -1136,6 +1168,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   a result line's × pressed and the line closed, waited for as the page
   closes it, and where `focus` is named the focus given back to it.
   ("A result line's ×")
+- `press_house`:
+  a command for a whole Cube in the head of its card,
+  by its badge's menu below 900 px, else by its button.
 - `open_house`:
   the House panel opened with AUTO.
 - `toast_gone`:
@@ -1443,6 +1478,85 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the collection of a module that pauses the clock itself, which fails.
 - `Guard.verify`:
   the checks every test ends with.
+
+**helpers.py, two Cubes with the same room numbers**
+
+- `TWO_FIRST`:
+  the first Cube's serial, the fake Cube's.
+- `TWO_SECOND`:
+  the second Cube's, which never connects.
+- `TWO_OTHER`:
+  what the second Cube's rooms are named with.
+- `EMPTY_ROOM`:
+  a room without devices, which the menu offers to delete.
+- `NO_READ`:
+  no read of a Cube's rooms is under way or waiting.
+- `TwoCubes`:
+  the two Cubes as the test answers them, every write noted.
+- `TwoCubes.handle`:
+  the route: a write noted and answered or held, a read answered for its Cube.
+- `TwoCubes.json`:
+  a route answered with a body.
+- `TwoCubes.answer`:
+  a write answered ok.
+- `TwoCubes.release`:
+  the oldest held write answered.
+- `TwoCubes.refuse`:
+  the oldest held write refused.
+- `TwoCubes.refuse_route`:
+  a route refused with a status.
+- `TwoCubes.fail_read_of_second`:
+  the second Cube chosen, its first room read refused.
+- `TwoCubes.event`:
+  an event of the open stream, as the server would send it.
+- `TwoCubes.release_first`:
+  the held read of the first Cube's rooms answered.
+- `TwoCubes.release_reads`:
+  the held reads of the second Cube's rooms answered.
+- `TwoCubes.rooms`:
+  the first Cube's rooms with a radiator thermostat.
+- `TwoCubes.name`:
+  the first Cube's name.
+- `TwoCubes.choose_second`:
+  the second Cube chosen in the header, its card opened,
+  and with `fold` the first's closed.
+- `TwoCubes.fold_first`:
+  the first Cube's card closed.
+- `TwoCubes.wrote`:
+  so many writes waited for.
+- `TwoCubes.all_first`:
+  asserts that every write named the first Cube.
+- `connect_second`:
+  the second Cube of `TwoCubes` answered as connected, and the Cubes read.
+- `cube_card`:
+  the card of a Cube on Home.
+- `shown_order`:
+  the Cubes of Home's cards, in the order they stand.
+
+**conftest.py, two Cubes with the same room numbers**
+
+- `cubes`:
+  the second Cube added for the test, both Cubes' rooms answered by it (`TwoCubes`),
+  and removed again.
+
+**helpers.py, the pages of all rooms (house/)**
+
+- `house_choices`:
+  the choices the tab's selection holds.
+- `with_wall`:
+  a room answered with wall thermostats beside its radiator thermostat.
+- `stub_config_plan`:
+  the plan of a choice answered by the test,
+  for a thermostat or a Cube the server cannot plan.
+- `planning`:
+  the answer of the next plan the page asks.
+- `said_n`:
+  a plural text of the page's language.
+
+**conftest.py, two Cubes with the same room numbers**
+
+- `two_cubes`:
+  a second Cube for the pages of all rooms.
 
 ### The entries
 
@@ -2145,7 +2259,7 @@ Block 7):
 - **The levels of the page's headings** (`heading_levels`, `HEADINGS`,
   `HEADING_LEVEL` of `helpers.py`, AP UiCleanup, Block 8; `test_headings.py`,
   and the help of the messages in `test_toast_help.py`):
-  the headers have four levels (`docs/ui.md`, "Headers and their levels"),
+  the headers have four levels (`docs/ui-internals.md`, "Headers and their levels"),
   and `heading_levels(page, where)` is the one walk of them:
   it reads every heading the page draws now, in the order of the page
   (a heading in a closed fold or not drawn is left out, one that only a screen
@@ -2156,12 +2270,13 @@ Block 7):
   kind, tag, level, text and its look, for a test that compares the looks of a kind)
   and what is wrong with it:
   a title that is not the element of its level (a caption is an `h4`, an `h5`
-  inside a box of `group_boxes`, the repair box), a heading of no kind (a new plain
+  inside a box of `group_boxes`, the repair box; in a room's tile a group's title
+  and a caption are each a level lower), a heading of no kind (a new plain
   `h4` fails here until it takes `GroupTitle` or `Caption`), a first heading
   of the page that is not its `h1`, and a level that rises by more than one
   within the page's outline or a dialog's, where a level may fall by any steps.
   `test_headings.py` walks the states that show each kind
-  (Rooms with and without the House tile, a room's configuration and repairs,
+  (a Cube's card open and closed, a room's configuration and repairs,
   every page of the main area with a user's and an integration's panel open and
   the update's history, the Cube's repairs open on Cube settings, where the panel
   stands in no card, and under Cubes, the sign-in card, the first owner's card,
@@ -2542,6 +2657,16 @@ the server's and the test's, in order,
   What a reload brings is waited for too,
   not looked at once when the page is shown:
   the page's start goes on after it (`test_header.py`).
+- **The stream's burst** (`burst_in`):
+  a stream opened without a cursor starts with a state per device,
+  which the page takes up over what a read started meanwhile answers.
+  The page fixture, `own_page(…, ready="started")`,
+  `reload_with` and `started_again` therefore wait,
+  after `state.eventsOpen`, until `eventsLast` holds every Cube with devices:
+  the server gives the cursor's id with the last state of each Cube,
+  and a Cube without devices has neither.
+  `test_a_device_box_keeps_what_is_typed` failed so once in CI:
+  a name its own route gave was drawn over by the burst's.
 - **The page's start after a sign-in** (`started_again`, `stream_tickets`,
   AP SteadyTests v2.8, Block 24):
   a test that checks what the reads after a sign-in of its own bring,
@@ -3293,7 +3418,7 @@ the server's and the test's, in order,
   `settle_failed_sign_ins`, `conftest.py`, AP FailedSignIns v1.0, Block 2):
   a refused sign-in stays open until a person settles it,
   and the page tells the user of the name of it,
-  in a notice at the top of every page (`docs/ui.md`,
+  in a notice at the top of every page (`docs/use/web-log.md`,
   "Failed sign-ins on one's own name").
   The tests that refuse a sign-in on purpose do it on the operator's name too
   (`test_login.py`, `test_sign_in_updates.py`, `test_password_eye.py`),
@@ -3450,7 +3575,7 @@ before the mark (AP TestSpeed, D9-A).
 
 The file's table, `REGIONS`, cuts the page into its regions:
 the header's Cube choice, its problems list and ☰ with the facts,
-the home notice, the room tiles, a tile's configuration, the House tile,
+the home notice, the room tiles, a tile's configuration, a card's summary,
 the devices without a room, the Cubes list, Cube settings, pairing,
 users, roles, capabilities, providers, integrations, apartments, backups, the log,
 software update, maintenance, system info, my settings, appearance,
@@ -4070,7 +4195,7 @@ In all three the page's own setting is simpler and tests the page's path:
 ### Where they are kept
 
 - **Committed under `docs/screenshots/`**:
-  a small set for README.md and docs/ui.md, in English, light and dark,
+  a small set for README.md and docs/use/screenshots.md, in English, light and dark,
   at the two widths: eight to twelve pictures.
   A PNG of these pages should be 50 to 200 KB (an estimate),
   so the set is 1 to 2 MB, and every retake adds that to the history;

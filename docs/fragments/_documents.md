@@ -33,11 +33,40 @@ nor named in `packaging/site/site.py` as left unlisted.
 
 ## Use
 
-- [docs/use/screenshots.md](docs/use/screenshots.md): the web UI in brief,
-  and screenshots
-- [docs/user-manual.md](docs/user-manual.md): the user manual, its first
-  chapter the app's login by fingerprint
-- [docs/ui.md](docs/ui.md): using the web UI
+- [docs/use/screenshots.md](docs/use/screenshots.md):
+  screenshots of the web UI
+- [docs/use/web-start.md](docs/use/web-start.md):
+  the web UI in brief, signing in and the first owner
+- [docs/use/web-basics.md](docs/use/web-basics.md):
+  the web UI's menus, messages and header
+- [docs/use/web-rooms.md](docs/use/web-rooms.md):
+  the home page, its Cubes' cards and rooms, and repairs
+- [docs/use/web-programmes.md](docs/use/web-programmes.md):
+  the week programmes of all rooms
+- [docs/use/web-roomsettings.md](docs/use/web-roomsettings.md):
+  the settings of all rooms
+- [docs/use/web-apartments.md](docs/use/web-apartments.md):
+  apartments, inviting guests and what a guest sees
+- [docs/use/web-devices.md](docs/use/web-devices.md):
+  devices that move, return or are replaced
+- [docs/use/web-log.md](docs/use/web-log.md): the log page
+- [docs/use/web-account.md](docs/use/web-account.md):
+  personal settings, the profile and notifications
+- [docs/use/web-system.md](docs/use/web-system.md):
+  Cube settings, restoring a Cube and System info
+- [docs/use/web-settings.md](docs/use/web-settings.md):
+  System settings
+- [docs/use/web-maintenance.md](docs/use/web-maintenance.md):
+  Maintenance and the maintenance mode
+- [docs/use/app-servers.md](docs/use/app-servers.md):
+  the app's list of servers, a server's settings,
+  and moving between servers
+- [docs/use/app-trust.md](docs/use/app-trust.md):
+  how the app knows that a server is yours
+- [docs/use/app-phone-server.md](docs/use/app-phone-server.md):
+  the server on the phone
+- [docs/use/app-fingerprint.md](docs/use/app-fingerprint.md):
+  the app's login by fingerprint
 
 ## Run
 
@@ -109,3 +138,11 @@ nor named in `packaging/site/site.py` as left unlisted.
 - [docs/app.md](docs/app.md): how the Android app is built:
   the connect page, the bridge, the server on the phone
   (installing it: docs/install/android.md)
+- [docs/ui-internals.md](docs/ui-internals.md): how the web UI is built,
+  for those who change it
+- [docs/ui.md](docs/ui.md):
+  the old address of "Using the web UI": where each of its sections is now
+  <!-- site: not listed -->
+- [docs/user-manual.md](docs/user-manual.md):
+  the user manual's old address: where each of its chapters is now
+  <!-- site: not listed -->

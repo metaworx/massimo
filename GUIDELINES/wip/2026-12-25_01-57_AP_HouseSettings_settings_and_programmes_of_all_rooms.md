@@ -1,4 +1,4 @@
-# AP HouseSettings v1.17: Programmes and settings of all rooms
+# AP HouseSettings v1.21: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -14,10 +14,13 @@ and send what was chosen in one run on the server per Cube.
 - the Cube being sent to: its settings locked; temperature and mode free
 - a Cube's restore is a run too: names, moves one by one, settings, states
 
-Blocks 1 to 4, the server part, and Block 8 are in main, for 0.21.
-Block 5 starts after Block 6a of AP HomePage; Block 10 is for 0.22.
-Radio figures are estimates; nothing has been tried on a real device.
-No decision is open; Blocks 5 to 7, 9 and 10 wait for the owner's go.
+Blocks 1 to 8 are in main, for 0.21: the server part, Copy
+and the two pages (by their addresses until Block 9).
+Block 10 is for 0.22.
+Radio figures are estimates.
+On a real Cube only one run was tried, by the owner (2026-12-30):
+the weeks of six rooms, all confirmed.
+No decision is open; Block 9 is built next, Block 10 waits for the owner's go.
 
 ### Blocks
 
@@ -55,6 +58,7 @@ No decision is open; Blocks 5 to 7, 9 and 10 wait for the owner's go.
 | D15-A | Where the page loads one Cube at a time (AP HomePage's Block 6c), **Week programmes** and **Settings** show one Cube, chosen in the head; the selection is kept for every Cube, and Review sends to all of them. The other Cubes' runs are read by `GET` every 10 s, while one is going (taken 2026-12-28). |
 | D16-B | `massimo restore` is refused where no server of this computer runs; only `-direct` goes straight to the Cube. The same holds for a Cube the running server does not manage. `-dry-run` sends nothing and is allowed in both cases without `-direct` (taken 2026-12-28). |
 | D17-A | `massimo restore` shows the server `MASSIMO_API_TOKEN` of the settings file or the environment, as `massimo store restore` does; none on an open server. Without a key, or with one that may not `restore`, the command ends, says what is missing and names `-direct` (taken 2026-12-28). |
+| D18-A | Where the ceiling holds a run, the Cube's budget is read again 2 minutes after the last send, not 10, the wait doubling up to 10 minutes; the cost estimate stays until a second run can be compared (taken 2026-12-30). |
 
 Also taken: a run never takes its Cube above **70 %** of the hour's budget;
 each Cube's budget stays in view, its values in columns;
@@ -110,6 +114,82 @@ and the server filters what a user may see.
 - The LAN proxy asks for the lock without holding it: a client's line
   passed on at the very moment a run registers goes before the run's first
   command, which then judges by what the device shows.
+
+### Chosen while building Block 5 (the builder's, for the owner to see)
+
+- Days with the same old and the same new week stand as one line ("Mon–Fr"),
+  and the present and the new week each on a line of its own.
+- **Send** and **Cancel** stay in view over a long review.
+- The Copy tab opens the progress, later the result, again
+  while the server holds the run; closing the dialog loses nothing.
+- **Undo** is asked for every ended run: a room "not sent" after an aborted
+  Retry may have got the first send. Where nothing can have arrived
+  the server plans nothing, and no button shows.
+- A thermostat's key lock and **Re-send the configuration** are held as well
+  while the Cube is being sent to.
+- Wall thermostats take the boost settings of a Copy, as the server allows;
+  a room is left out only where nothing chosen applies to it.
+- A value chosen alike for every thermostat of a room is written once,
+  for the room.
+- What is chosen and not sent belongs to the login name:
+  another user in the same tab, or a sign-out, forgets it.
+- A chosen device that has left its room is named, left out,
+  and can be removed from the choices alone.
+- The selection, the head, the budget strip and the foot are built;
+  the first page to show them, and their lasting tests, come with Block 6.
+- The texts in French, Italian, Dutch and Polish are machine translations.
+
+### Chosen while building Block 6 (the builder's, for the owner to see)
+
+- The page has no entry in ☰ yet: `#programmes` opens it until Block 9.
+- A day changed in the week editor is chosen for every thermostat of the room;
+  only the days that were changed are chosen.
+- Each thermostat that loses a week of its own is named in the review;
+  **Copy to…** and **Set for all…** say how many.
+  Only **Take the room's** is not announced: it was chosen for that one device.
+- **Take back** on a thermostat's row drops its own choices,
+  on the room's row those of the whole room.
+- **Copy to…** copies the week the room will have after sending.
+- **Set for all…** sets all seven days for the rooms shown,
+  and names the Cubes left out as locked or not read.
+  A new week that was not edited needs a second press.
+- A choice the thermostat already has is dropped after a read that shows it.
+- After a run, its rooms are marked "not read again since the send"
+  until a read has answered.
+- In windows below 900 px a card per room; the present day is shown first,
+  and a finished result is one line while something is chosen.
+- The page counts as open work: no automatic reload after an update.
+- Left out of the mockup, as the plan does not ask for them:
+  "also differs in: comfort 22°", the filters by room and apartment.
+
+### Chosen while building Block 7 (the builder's, for the owner to see)
+
+- The page has no entry in ☰ yet: `#roomsettings` opens it until Block 9.
+- The two pages share what is chosen; each has its own filter
+  (Cube, Only differences).
+- No card is open at first.
+- **Only differences** hides the cards with one value,
+  unless something is chosen there.
+- A room is unfolded where values differ, one is unknown or one is chosen.
+- A choice at a device in a room of several is for that device alone.
+- Display and key lock have two values;
+  the one not in use stands under "Other value".
+- "differs" marks the devices without the room's most common value,
+  by the values once sent; without a most common value it marks them all.
+  An unknown value is called unknown, never different.
+- The filter marks who has the value once sent, not who has it now.
+- A value on its way, not confirmed or not read again
+  is marked on the closed card's badge too.
+- A Cube not read yet is named wherever "all" would leave it out.
+- Comfort and eco are not held within minimum and maximum,
+  as the server does not ask for it.
+- Both pages and the review write a value the same way:
+  OFF, "measured temperature", the offset with its sign.
+- The Cubes stand on both pages in the user's own order of Home's cards.
+- A key lock chosen before the right `lock` went is not sent, says so,
+  and can only be taken back.
+- Left out of the mockup: the line that explains the marks,
+  and the filter bar that stays in view on the phone.
 
 ### Chosen while building Block 8 (the builder's, for the owner to see)
 
@@ -187,6 +267,12 @@ a lock against writes during a run, a stream of all Cubes
 - The run's budget figure is `max(reported duty, duty of the latest H line
   + estimated cost of what the run sent since it)`,
   since the reply to a send can report the duty before its air time.
+  On a real Cube (2026-12-30, five rooms' weeks sent) the replies said 28 %,
+  the next H line, 9 minutes later, 46 %;
+  the estimate had counted about 59 points where the H lines showed about 39.
+- Where the ceiling holds the run, a reconnect reads the H line
+  2 minutes after the last send, so that no send counts beside it (D18-A);
+  the wait doubles up to 10 minutes while the ceiling goes on holding.
 - A room is sent only where that figure + its cost ≤ 70.
   A room costing more than 70 is split into commands by device or day.
 - It is an estimate: others' setpoints and the Cube's retries can add to it,
@@ -194,7 +280,7 @@ a lock against writes during a run, a stream of all Cubes
 - Free slots must be at least the need + 5; a room-addressed radiogram counts
   one per member, as `repairPlan.Slots` does.
   Where the slots alone are in the way,
-  the budget is read again after 45 s, not 10 minutes,
+  the budget is read again after 45 s,
   the wait doubling up to 10 minutes while they stay too few.
   A need still above them after that read, or above the Cube's,
   splits the command, once every part fits them.
@@ -366,7 +452,8 @@ whatever the kind.
    - wait outside both locks while the Cube is gone, the queue is holding,
      or ceiling or slots do not allow: state `waiting`, `why` `cube`,
      `budget`, `queue`, `reading` or `silent`;
-     the budget is read by a `Reconnect` command at most every 10 minutes;
+     the budget is read by a `Reconnect` command
+     (when: "Cost, ceiling and slots");
    - a budget never reported (`UpdatedAt` zero) is `budget` too,
      with one `Reconnect` at once;
    - take `lockStructure`, `lockConfig`, only while the room is built and sent;
@@ -599,9 +686,10 @@ the 70 % stays unless the owner says.
 
 ### Block 5: Shared page parts, and the Copy tab on the run
 
-Files: `ui/src/house/` (new): `store.ts`, `selection.ts`, `cost.ts`,
-`filterbar.tsx`, `budget.tsx`, `tray.tsx`, `review.tsx`, `progress.tsx`,
-`lock.tsx`; `rooms/Config.tsx`, `rooms/configuration.ts` (`sendCopy` goes),
+Files: `ui/src/house/` (new): `filterbar.tsx`, `budget.tsx`, `tray.tsx`,
+`review.tsx`, `progress.tsx`; `ui/src/shared/` (used by other regions too):
+`runs.ts`, `runselection.ts`, `runcost.ts`, `runlock.tsx`, `ownid.ts`;
+`rooms/Config.tsx`, `rooms/configuration.ts` (`sendCopy` goes),
 `style.css`, `shared/pages.ts`, `chrome/pages.ts`.
 
 Starts once HomePage's Block 6a is in main:
@@ -672,7 +760,9 @@ abort and undo.
 
 ### Block 6: Page Week programmes
 
-Files: `ui/src/house/Programmes.tsx`; `ui/week-program.js` reused.
+Files: `ui/src/house/`: `Programmes.tsx`, `Room.tsx`, `editor.tsx`,
+`sheets.tsx`, `weekbar.tsx`, `weeks.ts`, `overview.ts`, `grid.ts`, `view.ts`;
+`ui/week-program.js` reused; `docs/use/web-programmes.md`.
 
 - **Table:**
   rooms by day, grouped by Cube;
@@ -693,7 +783,9 @@ the page reads equal after a run and its follow-up.
 
 ### Block 7: Page Settings
 
-Files: `ui/src/house/Settings.tsx`, `badges.tsx`.
+Files: `ui/src/house/`: `Settings.tsx`, `badges.tsx`, `menubox.tsx`,
+`values.ts`; `ui/src/shared/configrules.ts` (the ranges, shared with a room's
+Configuration); `docs/use/web-roomsettings.md`.
 
 - A card per setting, one open: week (a link), comfort, eco, open-window
   temperature and minutes, maximum, minimum, boost duration and valve,
@@ -707,11 +799,12 @@ Files: `ui/src/house/Settings.tsx`, `badges.tsx`.
   A count of what is not sent yet, being sent and hidden by the filter.
 - **List:**
   per Cube, one room per line with its value once sent, or mixed;
-  it opens to the devices, and starts open where they differ.
+  it opens to the devices, and starts open where they differ,
+  one is unknown or one is chosen.
 - **Entry menu:**
   the values where mixed; **Reset to …** where selected;
   **Set others like this** (room, Cube, all Cubes; not where mixed,
-  nor for the offset); values in use; another value or programme.
+  nor for the offset); values in use; another value.
   A refusal (range, minimum above maximum) is said in the menu, at Reset too.
 - **Filter:**
   matches and partial matches are marked, the rest grey, never by colour alone.
@@ -949,9 +1042,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.17, Block 8 as built
+    chore(aps): HouseSettings v1.21, Block 7 as built
 
-    A Cube's restore is a stored run, on the page and through massimo restore; the choices made while building it are listed.
+    The page Settings shows and changes every setting of all rooms; the choices made while building it are listed.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -999,4 +1092,12 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   and a Cube the server does not manage needs `-direct` too.
 - **v1.17** (2026-12-28): Block 8 as built, before Blocks 5 to 7 by the owner's order:
   migration 0304, a progress view of its own in the backup card,
+  and the choices made while building it.
+- **v1.18** (2026-12-30): Block 5 as built: the review, the progress,
+  the lock and the Copy tab, and the choices made while building it.
+- **v1.19** (2026-12-30): Block 6 as built: the page Week programmes,
+  and the choices made while building it.
+- **v1.20** (2026-12-30): D18-A taken and built, after the first run
+  on a real Cube: the budget is read again after 2 minutes.
+- **v1.21** (2026-12-30): Block 7 as built: the page Settings,
   and the choices made while building it.

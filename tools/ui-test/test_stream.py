@@ -55,7 +55,7 @@ def after_the_refresh(page):
     the stream (app.js selectCube), and for what it does then: a held Cube
     is drawn at once, long before that."""
     page.evaluate("async () => { await refreshRun; }")
-    assert wait_until(page, "!eventsConnecting && state.eventsOpen", 10), "no stream on its way"
+    assert wait_until(page, "state.eventsOpen && eventsFor === (streamOf() || '*') && !eventsTimer", 10), "no stream on its way"
     frames(page)
 
 

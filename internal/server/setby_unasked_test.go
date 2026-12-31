@@ -156,11 +156,13 @@ func TestSetByAutoDuringABoost(t *testing.T) {
 }
 
 // contactsIn puts the fixture's window contact into room 2, beside 0a0204
-// to 0a0206, and gives it a second one.
+// to 0a0206, and gives it a second one, both by their C lines and by the
+// metadata.
 func contactsIn(t *testing.T) startOpt {
 	return changeGreeting(func(g []cube.Message) []cube.Message {
 		out := slices.Clone(g)
 		var second cube.Message
+		var serial string
 		for i, m := range out {
 			rf, data, ok := strings.Cut(m.Data, ",")
 			if m.Type != 'C' || !ok || rf != nobodyContact.String() {
@@ -174,6 +176,7 @@ func contactsIn(t *testing.T) startOpt {
 			out[i] = cube.Message{Type: 'C', Data: rf + "," + base64.StdEncoding.EncodeToString(raw)}
 			other := slices.Clone(raw)
 			other[3], other[17] = 0x08, '8'
+			serial = string(other[8:18])
 			second = cube.Message{Type: 'C', Data: nobodyContact2.String() + "," + base64.StdEncoding.EncodeToString(other)}
 		}
 		last := len(out) - 1
@@ -191,6 +194,8 @@ func contactsIn(t *testing.T) startOpt {
 			}
 		}
 		out[last] = cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString(list)}
+		listIn(t, out, nobodyContact, cube.DeviceShutterContact, "", 2)
+		listIn(t, out, nobodyContact2, cube.DeviceShutterContact, serial, 2)
 		return slices.Insert(out, last, second)
 	})
 }
@@ -314,6 +319,65 @@ func TestSetByTheProgramme(t *testing.T) {
 	isUnsent(t, stateOf(t, r, "", 0x0a0206, "auto", 21), setByDevice)
 }
 
+// triedDay is the programme of the tries of 2026-12-29: 17 °C on both sides
+// of midnight.
+var triedDay = []cube.SwitchPoint{{Temp: 17, Until: 6 * 60}, {Temp: 21, Until: 22*60 + 10}, {Temp: 17, Until: 24 * 60}}
+
+// In auto a temporary temperature ends at midnight, also where the
+// programme holds one temperature on both sides of it: the change back to
+// that one is the programme's, once. Not to another temperature, in manual,
+// with the mode, nor during a boost.
+func TestSetByMidnight(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, radiatorDay(t, triedDay...), cubeAt(0, 1))
+	autoAt(t, r, nobodyRT, 6)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 17), setByProgram)
+	// Once: a turn away and back by hand is the device's.
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 19), setByDevice)
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 17), setByDevice)
+
+	autoAt(t, r, 0x0a0205, 6)
+	isUnsent(t, stateOf(t, r, "", 0x0a0205, "", 16), setByDevice)
+	stateOf(t, r, "", 0x0a0205, "boost", 0)
+	isUnsent(t, stateOf(t, r, "", 0x0a0205, "", 17), setByDevice)
+
+	stateOf(t, r, "", 0x0a0206, "manual", 6)
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "", 17), setByDevice)
+	stateOf(t, r, "", 0x0a0206, "", 6)
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "auto", 17), setByDevice)
+}
+
+// The same change just before midnight is the programme's too, and at
+// another time of day the device's.
+func TestSetByMidnightsTime(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		hour, minute int
+		by           string
+	}{
+		"just before": {23, 58, setByProgram},
+		"in the day":  {12, 0, setByDevice},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := byRig(t, sbDevices, radiatorDay(t, triedDay...), cubeAt(c.hour, c.minute))
+			autoAt(t, r, nobodyRT, 6)
+			isUnsent(t, stateOf(t, r, "", nobodyRT, "", 17), c.by)
+		})
+	}
+}
+
+// A turn to the programme's temperature at midnight while a contact is open
+// is no window's, which takes only the window-open temperature then, and
+// reads as at any switch point.
+func TestSetByMidnightWithAWindowOpen(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, contactsIn(t), radiatorDay(t, triedDay...), cubeAt(0, 1))
+	window(t, r, nobodyContact, true)
+	autoAt(t, r, nobodyRT, windowTemp(t, r))
+	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 17), setByProgram)
+}
+
 // Auto pressed just before a switch point asks the temperature of before
 // it: the programme's new one that is then reported is the programme's.
 func TestSetByAutoJustBeforeASwitch(t *testing.T) {
@@ -328,8 +392,8 @@ func TestSetByAutoJustBeforeASwitch(t *testing.T) {
 }
 
 // The switch point is looked for by the device's offset, only where the
-// temperature changes, and over the hour that summer time skips or runs
-// twice.
+// temperature changes, and at midnight where asked, and over the hour that
+// summer time skips or runs twice.
 func TestSetBySwitchNear(t *testing.T) {
 	t.Parallel()
 	var week, night, late, flat cube.WeekProgram
@@ -341,13 +405,16 @@ func TestSetBySwitchNear(t *testing.T) {
 	}
 	at := func(hour, minute int) time.Time { return time.Date(2026, 3, 29, hour, minute, 0, 0, time.UTC) }
 	near := func(w *cube.WeekProgram, before, now, after time.Time, ahead time.Duration) bool {
-		_, ok := switchNear(w, before, now, after, ahead, 21, time.Time{})
+		_, ok := switchNear(w, before, now, after, ahead, 21, time.Time{}, true)
 		return ok
 	}
 	plain := func(w *cube.WeekProgram, now time.Time, ahead time.Duration) bool {
 		return near(w, now.Add(-switchWithin), now, now.Add(switchWithin), ahead)
 	}
-	_, again := switchNear(&week, at(19, 26), at(19, 31), at(19, 36), 0, 21, at(19, 30))
+	_, again := switchNear(&week, at(19, 26), at(19, 31), at(19, 36), 0, 21, at(19, 30), true)
+	midnight := at(24, 0)
+	_, midnightAgain := switchNear(&flat, at(23, 56), at(24, 1), at(24, 6), 0, 21, midnight, true)
+	_, unasked := switchNear(&flat, at(23, 55), midnight, at(24, 5), 0, 21, time.Time{}, false)
 	for name, c := range map[string]struct {
 		got, want bool
 	}{
@@ -362,6 +429,13 @@ func TestSetBySwitchNear(t *testing.T) {
 		"summer time ends, far":      {near(&night, at(2, 55), at(2, 0), at(2, 5), 0), false},
 		"no summer time":             {plain(&night, at(3, 0), 0), false},
 		"the used one":               {again, false},
+		"midnight, just after":       {plain(&flat, at(24, 5), 0), true},
+		"midnight, just before":      {plain(&flat, at(23, 55), 0), true},
+		"midnight, too late":         {plain(&flat, at(24, 6), 0), false},
+		"midnight, a clock ahead":    {plain(&flat, at(23, 40), 20*time.Minute), true},
+		"midnight, a clock behind":   {plain(&flat, at(24, 20), -20*time.Minute), true},
+		"the used midnight":          {midnightAgain, false},
+		"midnight not asked for":     {unasked, false},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s: %v", name, c.got)
@@ -598,6 +672,39 @@ func TestSetByABoostOverASwitch(t *testing.T) {
 	isUnsent(t, stateOf(t, later, "", nobodyRT, "", 21), setByDevice)
 }
 
+// A boost that begins while a mode sent is not shown yet began in that
+// mode or in the one shown, as the device took the write or not: an end in
+// either is the boost's, and a switch point during it is the programme's
+// where either is auto (AP SetpointModes v1.4, Block 7).
+func TestSetByABoostAfterAModeSent(t *testing.T) {
+	t.Parallel()
+	r := byRig(t, sbDevices, radiatorDay(t, evening...), cubeAt(19, 31))
+	// Deaf devices: the Cube takes each write, and no device does.
+	for _, rf := range sbDevices[:2] {
+		autoAt(t, r, rf, 17)
+		putAs(t, r, "", "/devices/"+rf.String()+"/setpoint", `{"mode":"manual","temp":22}`)
+	}
+	stateOf(t, r, "", 0x0a0206, "manual", 17)
+	putAs(t, r, "", "/devices/0a0206/setpoint", `{"mode":"auto"}`)
+	// What is judged here is what nobody asked for: a write is recorded for
+	// the room's other devices too.
+	for _, rf := range sbDevices {
+		r.rt.asked.forget(rf)
+		isUnsent(t, stateOf(t, r, "", rf, "boost", 0), setByDevice)
+		if d := confirmDevice(t, r.ts, rf.String()); d.ModeBeforeBoost == "" {
+			t.Fatalf("%s: no mode before the boost", rf)
+		}
+	}
+	// Never taken: back in auto, which it showed all along.
+	isUnsent(t, stateOf(t, r, "", 0x0a0204, "auto", 0), setByEnd)
+	// Never taken: the programme switches during the boost.
+	isUnsent(t, stateOf(t, r, "", 0x0a0205, "", 21), setByProgram)
+	isUnsent(t, stateOf(t, r, "", 0x0a0205, "auto", 0), setByEnd)
+	// Taken, and not shown before the boost: in auto, as sent.
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "", 21), setByProgram)
+	isUnsent(t, stateOf(t, r, "", 0x0a0206, "auto", 0), setByEnd)
+}
+
 // A holiday that reaches its end is the end's.
 func TestSetByAHolidaysEndingByItself(t *testing.T) {
 	t.Parallel()
@@ -681,6 +788,40 @@ func TestSetByNoWindow(t *testing.T) {
 		window(t, r, nobodyContact, true)
 		isUnsent(t, stateOf(t, r, "", nobodyRT, "", windowTemp(t, r)), setByDevice)
 	})
+	// A move by the metadata alone: the C lines keep the old room, so the
+	// contact's window is not known to be the RT's.
+	for name, moved := range map[string]cube.RFAddress{
+		"the RT moved away by the metadata":      nobodyRT,
+		"the contact moved away by the metadata": nobodyContact,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := byRig(t, sbDevices, contactsIn(t))
+			temp := windowTemp(t, r)
+			stateOf(t, r, "", nobodyRT, "manual", 21)
+			md := planCopy(r.rt.client.Snapshot())
+			for i := range md.Devices {
+				if md.Devices[i].RFAddress == moved {
+					md.Devices[i].RoomID = 1
+				}
+			}
+			if err := r.s.writeMetadata(t.Context(), r.rt, md); err != nil {
+				t.Fatal(err)
+			}
+			r.rt.pumpSync(t)
+			split := func() {
+				t.Helper()
+				c := r.rt.client.Snapshot().Config(moved)
+				if room := r.rt.deviceRoom(moved.String()); room != 1 || c == nil || c.RoomID != 2 {
+					t.Fatalf("%s: metadata room %d, C line %+v, want rooms 1 and 2", moved, room, c)
+				}
+			}
+			split()
+			window(t, r, nobodyContact, true)
+			isUnsent(t, stateOf(t, r, "", nobodyRT, "", temp), setByDevice)
+			split()
+		})
+	}
 	t.Run("open at the first sight", func(t *testing.T) {
 		t.Parallel()
 		open := true
@@ -1323,6 +1464,78 @@ func reading(t *testing.T, r *rig, mode string, setpoints map[cube.RFAddress]flo
 	for rf, temp := range setpoints {
 		deviceShows(t, r, rf, "the reading", func(st cube.DeviceState) bool { return st.Setpoint != nil && *st.Setpoint == temp })
 	}
+}
+
+// Midnight counts for the linked rule as every switch point does: a partner
+// whose temporary temperature it ends explains the follower's change in the
+// same reading, and a hand's turn back to what it brought is no follow.
+func TestSetByAPartnerAtMidnight(t *testing.T) {
+	t.Parallel()
+	// Not the 17 °C of linkedRig's first reading, which would use the
+	// midnight up.
+	t.Run("in one reading", func(t *testing.T) {
+		t.Parallel()
+		// The WT follows, its row the first of the reading.
+		days := map[cube.RFAddress][]cube.SwitchPoint{linkedWT: flat(19), linkedRT: flat(18), linkedRT2: flat(19)}
+		r, clock := linkedRig(t, days, cubeAt(0, 1), quiet())
+		reading(t, r, "", map[cube.RFAddress]float64{linkedWT: 6, linkedRT: 6})
+		clock.Add(time.Second)
+		reading(t, r, "", map[cube.RFAddress]float64{linkedWT: 18, linkedRT: 18})
+		isUnsent(t, newestState(t, r, linkedRT), setByProgram)
+		isLinked(t, newestState(t, r, linkedWT), linkedRT)
+	})
+	t.Run("away, one switches late, and back", func(t *testing.T) {
+		t.Parallel()
+		days := map[cube.RFAddress][]cube.SwitchPoint{linkedWT: flat(18), linkedRT: flat(18), linkedRT2: flat(18)}
+		r, clock := linkedRig(t, days, cubeAt(0, 1))
+		for _, rf := range []cube.RFAddress{linkedWT, linkedRT} {
+			stateOf(t, r, "", rf, "", 6)
+		}
+		clock.Add(time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedWT, "", 18), setByProgram)
+		clock.Add(time.Minute)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 23))
+		clock.Add(30 * time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedRT, "", 18), setByProgram)
+		clock.Add(30 * time.Second)
+		isDevice(t, stateOf(t, r, "", linkedWT, "", 18))
+	})
+	// The follower's own programme holds the new temperature at the midnight
+	// ahead, so the change that would be linked is its programme's.
+	t.Run("a switch just before, the follower's own midnight", func(t *testing.T) {
+		t.Parallel()
+		days := map[cube.RFAddress][]cube.SwitchPoint{
+			linkedWT: {{Temp: 20, Until: 23*60 + 55}, {Temp: 18, Until: 24 * 60}},
+			linkedRT: flat(18), linkedRT2: flat(18),
+		}
+		r, clock := linkedRig(t, days, cubeAt(23, 57))
+		for _, rf := range []cube.RFAddress{linkedWT, linkedRT} {
+			stateOf(t, r, "", rf, "", 20)
+		}
+		clock.Add(time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedWT, "", 18), setByProgram)
+		clock.Add(time.Second)
+		ev := stateOf(t, r, "", linkedRT, "", 18)
+		isUnsent(t, ev, setByProgram)
+		if ev.Summary["partner"] != nil {
+			t.Errorf("a partner: %+v", ev.Summary)
+		}
+	})
+	// A device that midnight brought away from what another holds, and that
+	// goes back, is set back.
+	t.Run("set back", func(t *testing.T) {
+		t.Parallel()
+		days := map[cube.RFAddress][]cube.SwitchPoint{linkedWT: flat(19), linkedRT: flat(18), linkedRT2: flat(19)}
+		r, clock := linkedRig(t, days, cubeAt(0, 1))
+		for _, rf := range linkedDevices {
+			stateOf(t, r, "", rf, "", 19)
+		}
+		// Past the time in which the RT could follow the WT's change.
+		clock.Add(linkedWithin + time.Second)
+		isUnsent(t, stateOf(t, r, "", linkedRT, "", 18), setByProgram)
+		clock.Add(time.Minute)
+		isLinked(t, stateOf(t, r, "", linkedRT, "", 19), linkedWT)
+	})
 }
 
 // Where both rows come from one reading, the follower's may be handled

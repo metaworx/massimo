@@ -102,6 +102,9 @@ export const settings = live({
   zone: null as Setting | null,
   /** The languages a name is offered in (labels.languages; AP Apartments v1.4, Block 6, D20-A), a comma-separated list. */
   languages: null as Setting | null,
+  /** The setting page.cubes_loaded, null before it is read, and how its last change went. */
+  cubesLoaded: null as Setting | null,
+  cubesSaid: null as Said | null,
   intervals: {} as Record<string, Setting | null>,
   /** The Limits card's settings, by their keys (AP ServerLimits). */
   limits: {} as Record<string, Setting | null>,
@@ -396,6 +399,8 @@ export async function loadSettings(mine: () => boolean = () => true): Promise<vo
     settings.zone = all["server.time_zone"] || null;
     settings.languages = all["labels.languages"] || null;
     shareLanguages();
+    settings.cubesLoaded = all[CUBES_LOADED] || null;
+    if (settings.cubesSaid?.read) settings.cubesSaid = null;
     const iv: Record<string, Setting | null> = {};
     for (const x of INTERVALS) iv[x.key] = all[x.key] || null;
     settings.intervals = iv;
@@ -417,6 +422,8 @@ export async function loadSettings(mine: () => boolean = () => true): Promise<vo
     if (!zoneWas || zoneWas.ok || zoneWas.read) settings.zoneSaid = said;
     const langsWas = settings.languagesSaid;
     if (!langsWas || langsWas.ok || langsWas.read) settings.languagesSaid = said;
+    const loaded = settings.cubesSaid;
+    if (!loaded || loaded.ok || loaded.read) settings.cubesSaid = said;
     readSaid("intervalSaid", INTERVALS.map((x) => x.key), said);
     readSaid("limitSaid", LIMITS.map((x) => x.key), said);
   }
@@ -456,6 +463,35 @@ export const languagesLine: RowLine = {
 };
 export const intervalLine = (iv: Interval): RowLine => lineOf("intervalSaid", iv.key);
 export const limitLine = (lim: LimitSetting): RowLine => lineOf("limitSaid", lim.key);
+
+/** CUBES_LOADED is the setting's key: how many Cubes a page loads at once. */
+export const CUBES_LOADED = "page.cubes_loaded";
+
+export const cubesLine: RowLine = {
+  get: () => settings.cubesSaid,
+  set: (res) => {
+    settings.cubesSaid = res;
+  },
+};
+
+/** setCubesLoaded stores the choice, auto, the default, sent as null; this page follows it at once (app.js takeCubesLoaded). */
+export function setCubesLoaded(value: string): Promise<void> {
+  return own(owns.settings, () => putCubesLoaded(value));
+}
+
+/** putCubesLoaded is setCubesLoaded's request; an answer after a sign-out changes nothing, and its error is dropped. */
+async function putCubesLoaded(value: string): Promise<void> {
+  const n = session();
+  try {
+    const all = (await api<Record<string, Setting>>("PUT", "api/v1/settings", { [CUBES_LOADED]: value === "auto" ? null : value })) || {};
+    if (!stillSession(n)) return;
+    const now = all[CUBES_LOADED];
+    settings.cubesLoaded = now || settings.cubesLoaded;
+    if (now) takeCubesLoaded(now.in_effect === "one" ? "one" : "all");
+  } catch (e) {
+    if (stillSession(n)) throw e;
+  }
+}
 
 /** setAnnounce stores the choice, auto, the default, sent as null; it fails with the error, the row saying how it went (useSetRow). */
 export function setAnnounce(value: string): Promise<void> {
@@ -887,7 +923,7 @@ function followReboot(at: number): void {
 }
 
 /** SHOWN_SETTINGS are the settings the cards show: a change event that sets one reads them again. */
-const SHOWN_SETTINGS = ["announce", "labels.languages", "server.time_zone", ...INTERVALS.map((iv) => iv.key), ...LIMITS.map((l) => l.key)];
+const SHOWN_SETTINGS = ["announce", CUBES_LOADED, "labels.languages", "server.time_zone", ...INTERVALS.map((iv) => iv.key), ...LIMITS.map((l) => l.key)];
 
 /** ROOM_SETTINGS are the limits the rooms' devices take their times or stale flags by: a change event that sets one reads the rooms again (D5-A). */
 const ROOM_SETTINGS = LIMITS.filter((l) => l.rooms).map((l) => l.key);
@@ -954,6 +990,7 @@ export function serverEvent(ev: ServerEvent): void {
 /** quiet takes the settings' messages back, as Maintenance is shown, and the Cubes' reads where none runs. */
 export function quiet(): void {
   settings.announceSaid = null;
+  settings.cubesSaid = null;
   settings.intervalSaid = {};
   settings.limitSaid = {};
   if (!refreshNow.running) refreshNow.said = {}; // a run under way keeps saying how it goes
@@ -981,5 +1018,5 @@ export function forgetMaintenance(): void {
   rebootAsk.asking = false;
   for (const a of Object.values(asks)) Object.assign(a, { asking: false, choice: "" });
   Object.assign(refreshNow, { running: false, said: {} });
-  Object.assign(settings, { announce: null, zone: null, languages: null, intervals: {}, limits: {}, announceSaid: null, zoneSaid: null, languagesSaid: null, intervalSaid: {}, limitSaid: {} });
+  Object.assign(settings, { announce: null, cubesLoaded: null, cubesSaid: null, zone: null, languages: null, intervals: {}, limits: {}, announceSaid: null, zoneSaid: null, languagesSaid: null, intervalSaid: {}, limitSaid: {} });
 }

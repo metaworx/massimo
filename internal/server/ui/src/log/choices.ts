@@ -32,7 +32,7 @@ export function cubesKey(): string {
 function devGroups(): { group: string; devs: Device[] }[] {
   return logAll()
     ? state.cubes.map((c) => ({ group: c.name || c.serial, devs: logDevicesOf(logRoomsOf(c.serial)) }))
-    : [{ group: t("log.devicesGroup"), devs: logDevicesOf(logRoomsOf(state.serial)) }]; // the header's Cube's, not an apartment's rooms the page shows
+    : [{ group: t("log.devicesGroup"), devs: logDevicesOf({ rooms: roomsOfCube(state.serial || ""), unlisted: unlistedOfCube(state.serial || "") }) }];
 }
 
 /**
@@ -54,7 +54,7 @@ export function settleChoices(): boolean {
   }
   const listed = devs.some((d) => logDeviceKey(d) === logState.device);
   const unknown = logState.device !== "" && !listed && !(all && devs.some((d) => d.rf_address === logState.device));
-  const known = all ? state.cubes.length > 0 && state.cubes.every((c) => logRoomsOf(c.serial)) : !!state.serial && !!logRoomsOf(state.serial);
+  const known = all ? state.cubes.length > 0 && state.cubes.every((c) => logRoomsOf(c.serial)) : !!state.serial && cubeLoaded(state.serial);
   if (unknown && known) {
     logState.device = "";
     changed = true;

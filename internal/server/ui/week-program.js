@@ -3,7 +3,7 @@
 
 // <massimo-week-program>: the week programme editor of a room, as the
 // web UI's configuration area shows it and as a Home Assistant card can
-// use it (AP HomeAssistant v1.0, Block 3; docs/ui.md, "Rooms").
+// use it (AP HomeAssistant v1.0, Block 3; docs/use/web-rooms.md, "Rooms").
 //
 // The element owns the editor's behaviour: the day being edited, the
 // days edited together, "only this day", the switch points, the copy to
@@ -291,7 +291,7 @@ class MassimoWeekProgram extends HTMLElement {
       this.changed();
     });
     copy.disabled = p.copyTo.size === 0;
-    const box = k.elem("div", "day-copy", k.textEl("h4", title, "caption"), row, k.elem("div", "day-bar", all, copy));
+    const box = k.elem("div", "day-copy", k.textEl("h5", title, "caption"), row, k.elem("div", "day-bar", all, copy));
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", title);
     return box;

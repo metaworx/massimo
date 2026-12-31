@@ -390,7 +390,7 @@ def test_a_rows_close_gives_the_focus_back_to_its_list(page, case):
 # --- the lines the plain scripts write -------------------------------------
 
 MESSAGE = "#message"
-UNLISTED = "#unlisted-msg"
+UNLISTED = ".unlisted-msg"
 ROOM_DELETE = "**/api/v1/cubes/*/rooms/*"
 UNLISTED_DELETE = "**/api/v1/cubes/*/devices/*"
 TAKEN = {"status": 200, "content_type": "application/json", "body": "{}"}
@@ -583,8 +583,8 @@ def test_a_refused_removal_under_the_devices_without_a_room_stays(page, case, wa
 # --- what the lines of the plain scripts leave --------------------------------
 
 LEFT = {
-    "sign-out": (("#message", False), ("#cubes-msg", True), ("#cube-page-msg", False), ("#unlisted-msg", True)),
-    "expired": (("#message", True), ("#cubes-msg", False), ("#cube-page-msg", True), ("#unlisted-msg", False)),
+    "sign-out": (("#message", False), ("#cubes-msg", True), ("#cube-page-msg", False), (".unlisted-msg", True)),
+    "expired": (("#message", True), ("#cubes-msg", False), ("#cube-page-msg", True), (".unlisted-msg", False)),
 }
 
 
