@@ -187,7 +187,7 @@ function Page() {
   const hides = (c: Choice) => !shown.includes(c.serial);
   const heading = () => document.querySelector<HTMLElement>("#roomsettings h2");
   // other Cubes' cards are drawn anew: no menu opened over one Cube's rooms acts on another's
-  const of = shown.join();
+  const of = [...shown].sort().join(); // the Cubes, not their order: another tab may bring another
 
   return (
     <>

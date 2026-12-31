@@ -12,9 +12,9 @@ import json
 
 import pytest
 
-from conftest import CONTROL, TOKEN, api_call
-from helpers import (answered, ax_name, axe_results, budget_of, control, focus_awaited, hold, house_choices,
-                     load_cubes, loads_one, own_page, plan_of, planning, released, reread, run_of, run_over, safe_route,
+from conftest import CONTROL, TOKEN, URL, api_call
+from helpers import (answered, ax_name, axe_results, budget_of, control, focus_awaited, frames, hold, house_choices,
+                     load_cubes, loads_one, open_main_menu, own_page, plan_of, planning, released, reread, run_of, run_over, safe_route,
                      said_n, settled, sign_in, sign_off, sign_out_asked, stream_event, stub_config_plan, unserved,
                      wait_held, wait_until, with_wall)
 
@@ -729,6 +729,42 @@ def test_a_filter_set_by_hand_ends_the_wait_for_an_addresss_cube(page, case, two
     shown_cube(page, SERIAL)
     answered(page)
     assert page.evaluate("state.serial") == SERIAL
+
+
+@pytest.mark.parametrize("mode", ("all", "one"))
+def test_another_tabs_settings_close_nothing_and_move_no_cube(page, case, two_cubes, mode):
+    """What another tab stores, the Cubes' order, the mode and the language,
+    is drawn where it differs: a week for all rooms stays open, ☰ stays open,
+    and the Cube chosen and shown stays; the other tab's Cube seen last is
+    not followed."""
+    if mode == "one":
+        loads_one(page)
+    opened(page)
+    choice = page.locator(PAGE + " .house-filters select[name=cube]")
+    choice.select_option("" if mode == "all" else SERIAL)
+    seen = page.evaluate("state.serial")
+    other = page.context.new_page()
+    other.goto(URL + "ui/style.css")  # any file of the page's origin: the tab only stores
+    page.locator(PAGE + " .week-set-all-open").click()
+    page.locator(DIALOG).wait_for()
+    other.evaluate("""([first, second]) => {
+      localStorage.setItem('massimo.serial', second);
+      localStorage.setItem('massimo.order', JSON.stringify([second, first]));
+      localStorage.setItem('massimo.theme', 'dark');
+    }""", [SERIAL, SECOND])
+    assert wait_until(page, f"state.settings.order[0] === '{SECOND}' && document.documentElement.dataset.theme === 'dark'", 5), "taken"
+    frames(page)
+    assert page.locator(DIALOG).count() == 1, "the dialog stays"
+    assert page.evaluate("state.serial") == seen and choice.input_value() == ("" if mode == "all" else SERIAL)
+    page.locator(DIALOG + " .week-cancel").click()
+    open_main_menu(page)
+    other.evaluate("localStorage.setItem('massimo.lang', 'fr')")
+    assert wait_until(page, "document.documentElement.lang === 'fr' && document.querySelector('#programmes h2').textContent === t('programmes.title')", 5), "drawn anew"
+    frames(page)
+    assert page.locator("#nav-menu .menu-items").is_visible(), "☰ stays open"
+    assert page.evaluate("state.serial") == seen and choice.input_value() == ("" if mode == "all" else SERIAL)
+    shown = page.locator(PAGE + " .week-cube").evaluate_all("(els) => els.map((e) => e.dataset.cube)")
+    assert shown == ([SECOND, SERIAL] if mode == "all" else [SERIAL]), shown
 
 
 def test_copy_to_and_set_for_all_count_what_thermostats_lose(page, case):

@@ -138,7 +138,7 @@ function Page() {
   useCubeAddress(VIEW, filter);
   // a week for all the rooms shown is chosen for the Cubes it was opened over: others close it; under "one" Copy to…
   // is of the Cube it was opened on as well. The week editor keeps its room's edit
-  const of = shown.join();
+  const of = [...shown].sort().join(); // the Cubes, not their order: another tab may bring another
   // biome-ignore lint/correctness/useExhaustiveDependencies: as the Cube shown changes
   useEffect(() => {
     const kind = sheet.peek()?.kind;
