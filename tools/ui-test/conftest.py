@@ -1307,7 +1307,7 @@ def cubes(page, after_pages):
         while two.first_held:
             two.release_first()
         two.release_reads()
-        page.evaluate(f"() => {{ if (state.serial !== '{TWO_FIRST}') selectCube('{TWO_FIRST}'); }}")
+        page.evaluate(f"() => {{ if (state.serial !== '{TWO_FIRST}') seeCube('{TWO_FIRST}'); }}")
         wait_until(page, f"state.roomsOf === '{TWO_FIRST}'", 5)
         page.unroute("**/api/v1/cubes/**", routed)
         expert(page, False)

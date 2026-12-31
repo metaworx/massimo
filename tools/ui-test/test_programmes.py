@@ -13,11 +13,11 @@ import re
 
 import pytest
 
-from conftest import CONTROL, TOKEN, api_call
-from helpers import (answered, ax_name, axe_results, budget_of, control, focus_awaited, hold, house_choices,
-                     load_cubes, own_page, plan_of, planning, released, reread, run_of, run_over, safe_route, settled,
-                     sign_in, sign_off, sign_out_asked, stream_event, stub_config_plan, wait_held, wait_until,
-                     with_wall)
+from conftest import CONTROL, TOKEN, URL, api_call
+from helpers import (answered, ax_name, axe_results, budget_of, control, focus_awaited, frames, hold, house_choices,
+                     load_cubes, loads_one, open_main_menu, own_page, plan_of, planning, released, reread, run_of, run_over, safe_route,
+                     said_n, settled, sign_in, sign_off, sign_out_asked, stream_event, stub_config_plan, unserved,
+                     wait_held, wait_until, with_wall)
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000101"
@@ -492,21 +492,25 @@ def test_two_cubes_with_the_same_rooms_never_mix(page, case, two_cubes):
     assert page.locator(PAGE + " .budget-line").count() == 2, "a Cube with a choice keeps its line"
 
 
-def test_a_page_that_follows_one_cube_shows_the_headers(page, case, two_cubes):
-    """With cubes_loaded "one" (GET /healthz, stubbed) the page shows the
-    Cube of the header alone, the one its address names, and offers none."""
+def test_a_page_that_follows_one_cube_shows_the_cube_seen(page, case, two_cubes):
+    """With cubes_loaded "one" (GET /healthz, stubbed) the page shows one
+    Cube alone, the one seen last or its address names, and its choice has
+    the Cubes and no all Cubes."""
     health = dict(api_call("GET", "healthz"), cubes_loaded="one")
     safe_route(page, "**/healthz", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(health)))
     page.evaluate("async () => { await checkVersion(); }")
     opened(page)
     assert page.locator(PAGE + " .week-cube").count() == 1
-    assert page.locator(PAGE + " .house-filters select[name=cube]").count() == 0
-    assert page.evaluate("location.hash") == "#programmes?cube=" + SERIAL
-    page.evaluate(f"selectCube('{SECOND}')")
+    choice = page.locator(PAGE + " .house-filters select[name=cube]")
+    assert choice.input_value() == SERIAL
+    assert choice.locator("option").evaluate_all("(os) => os.map((o) => o.value)") == [SERIAL, SECOND]
+    assert wait_until(page, f"location.hash === '#programmes?cube={SERIAL}'", 5), page.evaluate("location.hash")
+    choice.select_option(SECOND)
     page.locator(f"{ROOMS}[data-cube='{SECOND}']").first.wait_for()
+    assert page.evaluate("state.serial") == SECOND and choice.input_value() == SECOND
     assert page.locator(f"{ROOMS}[data-cube='{SERIAL}']").count() == 0
-    assert page.evaluate("location.hash") == "#programmes?cube=" + SECOND
-    page.evaluate(f"selectCube('{SERIAL}')")
+    assert wait_until(page, f"location.hash === '#programmes?cube={SECOND}'", 5), page.evaluate("location.hash")
+    page.evaluate(f"chooseCube('{SERIAL}')")
 
 
 def chosen(page):
@@ -647,6 +651,140 @@ def test_the_review_says_what_a_thermostat_loses_unless_chosen_for_it(page, case
     page.locator(PAGE + " .house-reset").click()
     choose_day(page, one, "monday", other_temp(one["value"]["program"]["monday"]))
     assert review_losses(page) == 1, "chosen for the room"
+
+
+def dialog_gone(page):
+    """The page's dialog closed, which may come after the table is drawn."""
+    assert wait_until(page, f"!document.querySelector('{DIALOG}')", 5), "the dialog is closed"
+
+
+def shown_cube(page, serial):
+    """The table shows the rooms of the Cube serial and of no other."""
+    assert wait_until(page, f"[...document.querySelectorAll('{ROOMS}')].map((e) => e.dataset.cube)"
+                            f".filter((c, i, all) => all.indexOf(c) === i).join() === '{serial}'", 10), f"{serial} shown"
+
+
+@pytest.mark.parametrize("how", ("unserved", "address"))
+def test_a_week_for_all_is_closed_by_another_cube(page, case, two_cubes, how):
+    """A week for all the rooms of the Cube filtered to goes to no other once
+    that Cube is served no more, or the address names another."""
+    opened(page)
+    page.locator(PAGE + " .house-filters select[name=cube]").select_option(SECOND if how == "unserved" else SERIAL)
+    page.locator(PAGE + " .week-set-all-open").click()
+    page.locator(DIALOG).wait_for()
+    other = SERIAL if how == "unserved" else SECOND
+    # no frame draws the other Cube's rooms under the dialog, where a press would choose for them
+    page.evaluate("""([rooms, dialog]) => {
+      window.drawnTogether = false;
+      const look = () => {
+        window.drawnTogether ||= !!document.querySelector(rooms) && !!document.querySelector(dialog);
+        requestAnimationFrame(look);
+      };
+      look();
+    }""", [f"{ROOMS}[data-cube='{other}']", DIALOG])
+    if how == "unserved":
+        unserved(page, SECOND)
+    else:
+        page.evaluate(f"location.hash = '#programmes?cube={SECOND}'")
+    shown_cube(page, other)
+    dialog_gone(page)
+    assert not page.evaluate("window.drawnTogether"), "drawn together"
+
+
+def test_under_one_another_cube_closes_copy_to_and_keeps_the_edit(page, case, two_cubes):
+    """With one Cube at a time, another Cube shown closes Copy to…; the week
+    editor stays, its edit is chosen for its own Cube, and the foot names that
+    Cube."""
+    room = shown_rooms()[0]
+    loads_one(page)
+    opened(page)
+    shown_cube(page, SERIAL)
+    room_at(page, room).locator("details.week-menu summary").click()
+    room_at(page, room).locator(".week-copy").click()
+    page.locator(DIALOG).wait_for()
+    page.evaluate(f"location.hash = '#programmes?cube={SECOND}'")
+    shown_cube(page, SECOND)
+    dialog_gone(page)  # Copy to…
+    page.evaluate(f"location.hash = '#programmes?cube={SERIAL}'")
+    shown_cube(page, SERIAL)
+    cell(page, room, "monday").click()
+    dialog = page.locator(DIALOG)
+    field = dialog.locator(".prog-point input[type=number]").first
+    field.fill(str(other_temp(room["value"]["program"]["monday"])))
+    field.press("Tab")
+    dialog.locator(".prog-days .day.dirty").first.wait_for()
+    page.evaluate(f"location.hash = '#programmes?cube={SECOND}'")
+    shown_cube(page, SECOND)
+    dialog.locator(".week-choose").click()
+    dialog_gone(page)
+    assert wait_until(page, "!!sessionStorage.getItem('massimo.house.selection')", 5), "chosen"
+    assert {c["serial"] for c in house_choices(page)} == {SERIAL}, house_choices(page)
+    name = page.evaluate(f"cubeName('{SERIAL}')")
+    said = said_n(page, "house.tray.otherCube", 1, cubes=name)
+    assert wait_until(page, f"document.querySelector('{PAGE} .house-elsewhere')?.innerText === {json.dumps(said)}", 5), \
+        page.locator(PAGE + " .house-elsewhere").all_inner_texts()
+
+
+def test_the_filtered_cube_is_the_one_shown_once_the_page_follows_one(page, case, two_cubes):
+    """A change to one Cube at a time while the filter names a Cube shows
+    that Cube, not the one seen last."""
+    opened(page)
+    assert page.evaluate("state.serial") == SERIAL
+    page.locator(PAGE + " .house-filters select[name=cube]").select_option(SECOND)
+    shown_cube(page, SECOND)
+    loads_one(page)
+    assert wait_until(page, f"state.serial === '{SECOND}'", 10), page.evaluate("state.serial")
+    shown_cube(page, SECOND)
+
+
+def test_a_filter_set_by_hand_ends_the_wait_for_an_addresss_cube(page, case, two_cubes):
+    """Under all Cubes, an address' Cube is forgotten once the filter is set
+    by hand: a later change to one Cube does not go back to it."""
+    opened(page)
+    page.evaluate(f"location.hash = '#programmes?cube={SECOND}'")
+    shown_cube(page, SECOND)
+    page.locator(PAGE + " .house-filters select[name=cube]").select_option("")
+    assert wait_until(page, "location.hash === '#programmes'", 5), page.evaluate("location.hash")
+    loads_one(page)
+    shown_cube(page, SERIAL)
+    answered(page)
+    assert page.evaluate("state.serial") == SERIAL
+
+
+@pytest.mark.parametrize("mode", ("all", "one"))
+def test_another_tabs_settings_close_nothing_and_move_no_cube(page, case, two_cubes, mode):
+    """What another tab stores, the Cubes' order, the mode and the language,
+    is drawn where it differs: a week for all rooms stays open, ☰ stays open,
+    and the Cube chosen and shown stays; the other tab's Cube seen last is
+    not followed."""
+    if mode == "one":
+        loads_one(page)
+    opened(page)
+    choice = page.locator(PAGE + " .house-filters select[name=cube]")
+    choice.select_option("" if mode == "all" else SERIAL)
+    seen = page.evaluate("state.serial")
+    other = page.context.new_page()
+    other.goto(URL + "ui/style.css")  # any file of the page's origin: the tab only stores
+    page.locator(PAGE + " .week-set-all-open").click()
+    page.locator(DIALOG).wait_for()
+    other.evaluate("""([first, second]) => {
+      localStorage.setItem('massimo.serial', second);
+      localStorage.setItem('massimo.order', JSON.stringify([second, first]));
+      localStorage.setItem('massimo.theme', 'dark');
+    }""", [SERIAL, SECOND])
+    assert wait_until(page, f"state.settings.order[0] === '{SECOND}' && document.documentElement.dataset.theme === 'dark'", 5), "taken"
+    frames(page)
+    assert page.locator(DIALOG).count() == 1, "the dialog stays"
+    assert page.evaluate("state.serial") == seen and choice.input_value() == ("" if mode == "all" else SERIAL)
+    page.locator(DIALOG + " .week-cancel").click()
+    open_main_menu(page)
+    other.evaluate("localStorage.setItem('massimo.lang', 'fr')")
+    assert wait_until(page, "document.documentElement.lang === 'fr' && document.querySelector('#programmes h2').textContent === t('programmes.title')", 5), "drawn anew"
+    frames(page)
+    assert page.locator("#nav-menu .menu-items").is_visible(), "☰ stays open"
+    assert page.evaluate("state.serial") == seen and choice.input_value() == ("" if mode == "all" else SERIAL)
+    shown = page.locator(PAGE + " .week-cube").evaluate_all("(els) => els.map((e) => e.dataset.cube)")
+    assert shown == ([SECOND, SERIAL] if mode == "all" else [SERIAL]), shown
 
 
 def test_copy_to_and_set_for_all_count_what_thermostats_lose(page, case):

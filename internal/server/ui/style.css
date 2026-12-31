@@ -115,11 +115,10 @@ body:not(.expert) .expert-only { display: none !important; }
 /* The row on its lower edge, where the logo's letters stand (the
    drawing's bottom edge is their baseline) and the buttons end: the logo
    at the left; the pile (every Cube's problems, led by the server's sign;
-   ui/src/header/Pile.tsx), the Cube choice and the pages ↑ ⌂ ☰ at the
-   right. Where it is short it folds, step by step, as
-   ui/src/header/fold.ts measures it (data-fold): "logo" the M in the
-   logo's place, "cube" the Cube choice a cube button, "pile" the pile on
-   the next row, at the left; "measure" the items at their whole widths,
+   ui/src/header/Pile.tsx) and the pages ⌂ ☰ at the right. Where it is
+   short it folds, step by step, as ui/src/header/fold.ts measures it
+   (data-fold): "logo" the M in the logo's place, "pile" the pile on the
+   next row, at the left; "measure" the items at their whole widths,
    for the measure alone. The measure is clipped to the row's width: at
    its whole width the row is wider than a phone's page, which would
    become as wide for that layout, and the browser would zoom out to show
@@ -134,13 +133,8 @@ body:not(.expert) .expert-only { display: none !important; }
 }
 .top-line > .brand { flex: 0 1 auto; margin-right: auto; }
 .top-line .pile, .top-line > .nav { flex: none; }
-.top-line > .cube { flex: 0 1 auto; min-width: 0; }
-/* the Cube choice one of the pages' group, as far from ↑ ⌂ ☰ as they
-   are from each other (4 px, .nav's gap): the row's 16 px less 12;
-   fold.ts measures the distance as it is */
-.top-line > .cube { margin-right: -12px; }
 .top-line[data-fold="measure"] { overflow-x: clip; }
-.top-line[data-fold="measure"] > .brand, .top-line[data-fold="measure"] > .cube { flex: none; }
+.top-line[data-fold="measure"] > .brand { flex: none; }
 .top-line[data-fold~="logo"] .brand-name { min-width: calc(var(--brand-h) * var(--brand-mark-ratio, 1.09)); }
 .top-line[data-fold~="logo"] .brand-name .brand-logo { display: none; }
 .top-line[data-fold~="logo"] .brand-name .brand-mark { display: block; }
@@ -152,8 +146,6 @@ body:not(.expert) .expert-only { display: none !important; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.top-line[data-fold~="cube"] .cube-choice > :not(.picker-icon) { display: none; }
-.top-line[data-fold~="cube"] .menu.cube-menu > summary { width: 40px; padding: 0; justify-content: center; }
 .top-line[data-fold~="pile"] { flex-wrap: wrap; }
 .top-line[data-fold~="pile"] .pile { order: 1; flex: 0 0 100%; }
 .pile { display: inline-flex; min-width: 0; }
@@ -191,7 +183,6 @@ body.server-down .pile .problems-sum > :not(.server-icon) { filter: grayscale(1)
    alone, which holds the logo and the version; nothing of the page or of
    the last session. */
 body.signed-out .top-line .pile,
-body.signed-out .top-line > .cube,
 body.signed-out .top-line > .nav,
 body.signed-out header.top > :not(.top-line),
 body.signed-out:has(#login-dialog[open]) header.top,
@@ -392,38 +383,68 @@ button.copy-icon .ni { width: 16px; height: 16px; }
 .brand-name svg { height: var(--brand-h); overflow: visible; }
 .brand-name .brand-mark { display: none; }
 .brand-big { --brand-h: 3rem; --brand-cover: var(--card); display: grid; justify-content: center; margin: 2px 0 14px; font-size: 2.6rem; }
-.cube { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
-/* The Cube choice, a menu of the page (ui/src/header/Choice.tsx): closed
-   the cube in the link's colour and the chosen Cube's name, open as wide
-   as its entries need, each the cube, the name, its sign and its problems' icons
-   and under it the serial and the address. */
-.cube-menu { position: relative; min-width: 0; }
-.menu.cube-menu > summary {
+.picker-icon { display: inline-flex; flex: none; }
+.picker-icon:empty { display: none; }
+.picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a choice among the Cubes by name (ui/src/model/cube.tsx CubeChoice), in
+   the title row of Cube settings: the
+   cube and the Cube seen last's name, open as wide as its entries need, each
+   with its sign and under it the serial and the address; below 600 px the
+   cube alone */
+.cube-pick { position: relative; flex: 0 1 auto; min-width: 0; }
+.menu.cube-pick > summary {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 36px;
-  max-width: min(100%, 320px);
+  max-width: min(100%, 260px);
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--card);
   color: var(--fg);
-  font-size: 1rem;
+  font-size: 0.9rem;
   line-height: 1.2;
 }
-.menu.cube-menu > summary:hover, .menu.cube-menu[open] > summary { border-color: var(--accent); }
-.picker-icon { display: inline-flex; flex: none; }
-.picker-icon:empty { display: none; }
-.picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cube-menu .caret { width: 16px; height: 16px; flex: none; margin-left: auto; color: var(--muted); }
-.cube-menu .menu-items { left: 0; right: auto; width: max-content; min-width: 100%; max-width: min(440px, calc(100vw - 32px)); }
+.menu.cube-pick > summary:hover, .menu.cube-pick[open] > summary { border-color: var(--accent); }
+.cube-pick .caret { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.cube-pick .menu-items { width: max-content; min-width: 100%; max-width: min(440px, calc(100vw - 32px)); }
+.page-bar > .cube-pick { margin-left: auto; }
+.page-bar > .cube-pick ~ .sec-menu { margin-left: 0; }
+/* in the title row the choice gives way first: its name is shortened, and no
+   page button beside it is ever cut */
+.page-bar > .cube-pick { min-width: 116px; }
+.page-bar:has(> .cube-pick) > .page-switch { flex-shrink: 0; }
+/* where the names are all shown and the row is narrowest, their buttons
+   give up padding, so that the sections menu stays in the row in every
+   language */
+@media (min-width: 900px) and (max-width: 949px) {
+  .page-bar:has(> .cube-pick) .page-link { padding: 0 6px; }
+}
+@media (max-width: 1049px) {
+  .page-bar > .menu.cube-pick > summary { max-width: min(100%, 180px); }
+}
+@media (max-width: 899px) {
+  .page-bar:has(> .cube-pick) > .page-switch { max-width: calc(100% - 172px); }
+}
+@media (max-width: 599px) {
+  /* a phone's row holds the choice too, as its cube alone, and the page
+     shown is its icon alone, filled, its name kept for a screen reader,
+     rather than cut off */
+  .page-bar > .cube-pick { min-width: 0; }
+  .menu.cube-pick > summary { width: 52px; padding: 0; gap: 2px; justify-content: center; }
+  /* the caret stays: the page shown has the same cube as its icon */
+  .cube-pick > summary > :not(.picker-icon):not(.caret) { display: none; }
+  .page-bar:has(> .cube-pick) > .page-switch { max-width: calc(100% - 108px); }
+  .page-bar:has(> .cube-pick) .page-link.current { flex: none; width: 40px; padding: 0; justify-content: center; }
+  .page-bar:has(> .cube-pick) .page-link.current > .page-link-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 /* a Cube's network sign (header.js cubeSignEl): its link's state, the colour
    of its tone */
 .ni.conn-sign { width: 18px; height: 18px; }
-.ni.conn-sign.tone-ok, .ni.cube-icon.tone-ok { color: var(--ok); }
-.ni.conn-sign.tone-warn, .ni.cube-icon.tone-warn { color: var(--warn-mark); }
-.ni.conn-sign.tone-bad, .ni.cube-icon.tone-bad { color: var(--bad); }
+.ni.conn-sign.tone-ok { color: var(--ok); }
+.ni.conn-sign.tone-warn { color: var(--warn-mark); }
+.ni.conn-sign.tone-bad { color: var(--bad); }
 /* a menu item of two lines (components.js menuItem), a group's heading,
    a separator, the item chosen */
 .menu-item-text { display: flex; flex-direction: column; min-width: 0; }
@@ -557,19 +578,6 @@ body.scrolled #tls-notice { display: none !important; }
 .switch input:checked + .slider { background: var(--accent); }
 .switch input:checked + .slider::after { left: 21px; }
 .switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* expert mode: the chosen Cube's name and radio budget on one line under
-   the header's first, kept while the header is compacted */
-.cube-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-  margin: 0;
-  width: 100%;
-  font-size: 0.9rem;
-  font-variant-numeric: tabular-nums;
-}
-.cube-stats .stats-cube { font-weight: 600; }
-.cube-stats .stat > span:first-child { color: var(--muted); }
 /* a table of facts, a name and its value a row (☰ → System info,
    a Cube's facts in System settings → Cubes); a long value wraps */
 .info-table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
@@ -957,7 +965,7 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .cube-panel[open] > summary > .panel-badges { display: none; } /* the source is on the top line then */
 .cube-cols > .cube-form { grid-area: settings; display: grid; gap: 4px; align-content: start; min-width: 0; }
 /* Cube settings (cubes.js renderCubePage): under the page's row the
-   chosen Cube's panel, open, its head its first row, without the fold's
+   panel of the Cube seen last, open, its head its first row, without the fold's
    chevron */
 .cube-page .panel.cube-panel > summary {
   grid-template-columns: minmax(0, 1fr) auto;

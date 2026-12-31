@@ -14,7 +14,7 @@
  * next user starts from nothing of it.
  */
 
-import { type Signal, signal } from "@preact/signals";
+import { effect, type Signal, signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { ownAddress, setAddress } from "../shared/pages";
 import { oneCube } from "../shared/runs";
@@ -54,14 +54,39 @@ export const folds = signal<Record<string, boolean>>({});
 /** The Cube an address named, for a page that follows one Cube at a time to choose. */
 const asked = signal("");
 
-/** shownCube is the Cube a page that follows one at a time shows. */
+/** The Cube a page's filter was last set to, by hand or by an address, "" for none. */
+let picked = "";
+
+/** setByHand takes a page's filter as its user set it. */
+export function setByHand(f: Signal<Filter>, next: Filter): void {
+  if (next.cube !== f.peek().cube) {
+    picked = next.cube;
+    asked.value = ""; // an address' Cube is of no matter any more, under "all" neither
+  }
+  f.value = next;
+}
+
+// a change to "one" while a filter names a Cube: that Cube is the one shown, not the one seen last
+let followed = oneCube.peek();
+effect(() => {
+  const changed = oneCube.value && !followed;
+  followed = oneCube.value;
+  // after the change is taken: choosing a Cube draws the cards, which go by the new value
+  if (changed) {
+    queueMicrotask(() => {
+      if (state.cubes.some((c) => c.serial === picked)) chooseCube(picked);
+    });
+  }
+});
+
+/** shownCube is the Cube a page that follows one at a time shows: the one seen last, "" for none. */
 export function shownCube(): string {
   return state.serial || "";
 }
 
-/** chooseCube makes serial the Cube such a page shows. */
+/** chooseCube makes serial the Cube such a page shows, read and followed from now on (app.js's of the same name). */
 export function chooseCube(serial: string): void {
-  if (serial !== shownCube()) selectCube(serial);
+  if (serial !== shownCube()) window.chooseCube(serial);
 }
 
 /**
@@ -85,6 +110,7 @@ function ownCube(view: string, f: Signal<Filter>): void {
       f.value = { cube, differing: !reset && f.peek().differing };
       if (reset && view === SETTINGS_VIEW) valueFilters.value = {};
       asked.value = cube;
+      picked = cube;
     },
     write: () => addressOf(view, f),
     shown() {},
@@ -146,4 +172,5 @@ export function forgetView(): void {
   whole.value = false;
   sheet.value = null;
   asked.value = "";
+  picked = "";
 }

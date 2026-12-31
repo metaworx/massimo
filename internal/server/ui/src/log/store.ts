@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/log/store.ts
  *
  * What the log is drawn from, read and kept (AP UiParts, Block 11; line
- * for line from log.js): the selected Cube's events from GET …/log, or
+ * for line from log.js): one Cube's events from GET …/log, or
  * every Cube's from GET /api/v1/log under All Cubes, newest first, a page
  * at a time with Older at the bottom back through the server's log, the
  * live events of the stream coming in at the top (under All Cubes those a
@@ -13,7 +13,7 @@
  * device, level, who and how far back (the range). Under Open alerts
  * (the level LOG_OPEN, AP OpenAlerts, Block 3) the lines are the open
  * alerts' (alerts.ts), every Cube's and the server's, through the other
- * choices, under this Cube this Cube's alone (D11-A); no range, no
+ * choices, under one Cube that Cube's alone (D11-A); no range, no
  * Older, no live line: they follow the alerts' answers.
  *
  * The lines are logState.lines; view is the lines drawn, newest first,
@@ -31,6 +31,7 @@ import { computed, signal } from "@preact/signals";
 import { can, me } from "../shared/me";
 import { setAddress } from "../shared/pages";
 import { session, stillSession } from "../shared/session";
+import { cubePath } from "../shared/path";
 import { LOG_COUNT, LOG_COUNT_RANGE, LOG_LEVELS, LOG_MAX_LINES, LOG_OPEN, LOG_PAGE, LOG_POLL_MS, LOG_POLL_PAGES } from "./kinds";
 import { errorLine, type LogEvent, type LogLine, logLine } from "./lines";
 import { type CubeRooms, type LogUser, logState } from "./state";
@@ -106,8 +107,8 @@ function logAtLevel(line: LogLine): boolean {
 
 /**
  * logOfCube reports whether a line is of the Cubes chosen, under Open
- * alerts, whose lines are every Cube's and the server's: under this Cube
- * this Cube's alone (D11-A), but where the Cubes choice is left out, with
+ * alerts, whose lines are every Cube's and the server's: under one Cube
+ * that Cube's alone (D11-A), but where the Cubes choice is left out, with
  * one Cube, every one, the server's with the Cube's. Elsewhere the server
  * answers for the Cubes chosen.
  */
@@ -238,9 +239,9 @@ function logCursor(): string | null {
   return first.id ? String(first.id) : first.at || null;
 }
 
-/** logURL is where a page of the log comes from: every Cube's under All Cubes, else the header's Cube's. */
+/** logURL is where a page of the log comes from: every Cube's under All Cubes, else the one chosen Cube's. */
 function logURL(): string {
-  return logState.cubes === "all" ? "api/v1/log" : base() + "/log";
+  return logState.cubes === "all" ? "api/v1/log" : cubePath(state.serial || "") + "/log";
 }
 
 /**
@@ -275,11 +276,30 @@ export function appendLogEvent(ev: LogEvent): void {
   const line = logLine(ev);
   line.seq = ++logState.liveSeq;
   line.key = "live:" + line.seq;
+  if (heldAlready(line)) return;
   addLogLines([line]);
 }
 
 /**
- * addLogLines puts new lines on top, oldest first; the view is updated
+ * isOf reports whether a line read is a live line's event: by the id where
+ * the stream gave one; else by sameEvent, a line read standing for one live
+ * line (heard), so that a second event alike is a line of its own.
+ */
+function isOf(read: LogLine, live: LogLine): boolean {
+  if (live.id) return read.id === live.id && read.cubeSerial === live.cubeSerial;
+  return !read.heard && sameEvent(read, live);
+}
+
+/** heldAlready reports whether a read brought a live line's event before the stream did (isOf), and notes it. */
+function heldAlready(line: LogLine): boolean {
+  const read = logState.lines.find((l) => l.id && isOf(l, line));
+  if (read) read.heard = true;
+  return !!read;
+}
+
+/**
+ * addLogLines puts new lines on top, oldest first, but a read's line below
+ * the live lines of a later time, which came while it was read; the view is updated
  * in place when it is open, the lines on top, once for the lines that
  * come together, and a view scrolled down keeps the line it shows first
  * where it is. The oldest lines go, at the bottom: with the count, those
@@ -290,7 +310,13 @@ export function appendLogEvent(ev: LogEvent): void {
  */
 function addLogLines(batch: LogLine[]): void {
   if (!batch.length) return;
-  for (const l of batch) logState.lines.push(l);
+  let between = false; // a line went below one held
+  for (const l of batch) {
+    let at = logState.lines.length;
+    while (l.id && !l.seq && at > 0 && logState.lines[at - 1].seq && logState.lines[at - 1].time > l.time) at--;
+    if (at < logState.lines.length) between = true;
+    logState.lines.splice(at, 0, l);
+  }
   let cut = 0;
   if (logState.range === LOG_COUNT_RANGE) {
     for (let i = logState.lines.length - 1, n = 0; i >= 0; i--) {
@@ -324,7 +350,8 @@ function addLogLines(batch: LogLine[]): void {
       else if (place.el && place.el.isConnected) b.scrollTop += place.el.getBoundingClientRect().top - b.getBoundingClientRect().top - place.top;
     });
   }
-  view.value = fresh.length ? fresh.concat(kept) : kept;
+  if (between) view.value = logState.lines.filter((l) => logLineMatches(l)).reverse();
+  else view.value = fresh.length ? fresh.concat(kept) : kept;
 }
 
 /** Whether the lines are the open alerts' (openLines), which another level's load does not keep. */
@@ -376,7 +403,11 @@ export async function loadLog(): Promise<void> {
   }
   // the live lines that came while it waited, but those the page holds already
   const page = lines;
-  const kept = live.filter((l) => !page.some((x) => sameEvent(x, l)));
+  const kept = live.filter((l) => {
+    const held = page.find((x) => isOf(x, l)); // one line for one event
+    if (held) held.heard = true;
+    return !held;
+  });
   if (!failed && evs) {
     keyLines(lines, before, kept);
     logState.lines = lines;
@@ -548,6 +579,7 @@ async function readOn(all: boolean): Promise<void> {
   let after = logNewestID();
   let reload = false;
   const got: LogLine[] = [];
+  const claimed = new Set<LogLine>(); // the live lines a line read stands for, one each
   logState.polling = true;
   try {
     for (let pages = 1; ; pages++) {
@@ -556,7 +588,11 @@ async function readOn(all: boolean): Promise<void> {
       for (const ev of evs) {
         const line = logLine(ev);
         if (after ? line.id <= after : logState.lines.some((l) => logSameLine(l, line))) continue;
-        if (logState.lines.some((l) => !l.id && sameEvent(l, line))) continue;
+        const live = logState.lines.find((l) => (l.seq || !l.id) && !claimed.has(l) && isOf(line, l));
+        if (live) {
+          claimed.add(live);
+          continue;
+        }
         got.push(line);
       }
       const last = evs.length ? evs[evs.length - 1].id || 0 : 0;
@@ -734,9 +770,18 @@ export function filterTyped(text: string): void {
   draw();
 }
 
-/** chooseCubes takes the Cubes choice, all for All Cubes, and loads the log again: the devices of every Cube's, or the header's alone. */
+/**
+ * chooseCubes takes the Cubes choice, a Cube's S/N or all for All Cubes,
+ * and loads the log again: that Cube's or every Cube's, the devices with
+ * it. A Cube chosen is the one seen (chooseCube).
+ */
 export function chooseCubes(v: string): void {
   logState.cubes = v === "all" ? "all" : "";
+  if (v !== "all" && v !== state.serial) {
+    chooseCube(v); // another Cube's log, started over and loaded (logCubeChanged)
+    logPollSet();
+    return;
+  }
   fillLogSelects();
   logChoicesChanged();
 }
@@ -793,7 +838,7 @@ export function clearLogFilter(): void {
   logState.source = "";
   logState.user = "";
   logState.level = "info";
-  fillLogSelects(); // the devices of the header's Cube again
+  fillLogSelects(); // the devices of the one Cube again
   logChoicesChanged();
 }
 

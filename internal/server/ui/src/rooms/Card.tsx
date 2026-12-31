@@ -178,11 +178,11 @@ function CardMenu({ c, name }: { c: Cube; name: string }) {
   const cards = orderedCubes();
   const at = cards.findIndex((x) => x.serial === c.serial);
   return (
-    <Dots cls="card-dots" label={t("card.menu", { name })}>
+    <Dots cls="card-dots" label={t("card.menu", { name })} onOpen={() => markSeen(c.serial)}>
       <p class="card-updated muted small">{t("header.cubeRead")} <Age at={onBrowserClock(c.updated)} plain /></p>
       {settings && (
         <MenuItem cls="card-settings" label={t("nav.cubeTitle")} onClick={() => {
-          selectCube(c.serial);
+          seeCube(c.serial); // Cube settings shows this one
           showView("cube");
         }} />
       )}
@@ -247,9 +247,10 @@ export function Card({ c }: { c: Cube }) {
         <header ref={head} class="tile-head cube-card-head head-row">
           <h3 class="card-title">
             <button ref={fold} type="button" class="card-fold" aria-expanded={open} aria-controls={body} onClick={() => {
+              const seen = state.serial === cube;
               setCardOpen(cube, !open);
               // under "one" opening reads the Cube itself (followCube)
-              if (!open && state.cubesLoaded !== "one") void loadRooms(cube).catch(() => {});
+              if (!open && seen && state.cubesLoaded !== "one") void loadRooms(cube).catch(() => {});
             }}>
               <Icon symbol="icon-chevron" cls="fold-i" />
               <CubeIcon />

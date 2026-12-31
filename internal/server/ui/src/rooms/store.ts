@@ -94,13 +94,13 @@ export function cfgFormKey(serial: string, id: number, form?: string): string {
 let opening: { serial: string; id: number; then: (room: PageRoom) => void } | null = null;
 
 /**
- * openRoom shows a form of a room from any page: its Cube chosen where
- * another is, its card opened, Home shown, then, once that Cube's rooms are there,
+ * openRoom shows a form of a room from any page: its Cube the one seen, its
+ * card opened, Home shown, then, once that Cube's rooms are there,
  * then(room) opens it.
  */
 export function openRoom(serial: string, id: number, then: (room: PageRoom) => void): void {
   opening = { serial, id, then };
-  if (state.serial !== serial) selectCube(serial);
+  seeCube(serial);
   setCardOpen(serial, true);
   if (!isShown("tiles")) showView("tiles");
   takeOpening();
@@ -122,7 +122,7 @@ export function openSettings(serial: string, id: number): void {
 /**
  * takeOpening carries out the opening asked for where the rooms loaded are
  * its Cube's (openRoom), at once or after the load (loaded); a request
- * for a Cube no longer chosen is dropped, and so is one for a room gone.
+ * for a Cube another was seen after is dropped, and so is one for a room gone.
  */
 export function takeOpening(): void {
   const o = opening;

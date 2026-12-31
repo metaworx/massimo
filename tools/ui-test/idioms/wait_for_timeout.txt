@@ -13,7 +13,7 @@ test_header.py 1
 test_home.py 1
 test_log.py 1
 test_login.py 4
-test_menu_fit.py 3
+test_menu_fit.py 2
 test_notifications.py 2
 test_page_switch.py 1
 test_pairing.py 2

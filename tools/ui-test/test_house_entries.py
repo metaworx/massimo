@@ -275,7 +275,7 @@ def test_a_cube_chosen_while_the_named_one_is_waited_for_stays(page, loaded, vie
     page.evaluate(f"history.replaceState(null, '', location.pathname + '#{view}?cube=KEQ0000102')")
     page.reload()
     shown_cubes(page, view, {FIRST})
-    page.evaluate(f"selectCube('{SECOND}')")
+    page.evaluate(f"chooseCube('{SECOND}')")
     shown_cubes(page, view, {SECOND})
     at(page, f"#{view}?cube={SECOND}")
     third["serial"] = "KEQ0000102"
