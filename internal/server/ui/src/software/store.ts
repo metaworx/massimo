@@ -127,13 +127,15 @@ function setBusy(busy: boolean): void {
  * longer the one an update installs, and the helper at work already
  * (after a reload while it restarts the server, an update started from
  * another browser) is followed. It returns the answer, null where the
- * load failed, which the version's line says.
+ * load failed, which the version's line says; an empty answer, as a proxy
+ * in front of the server can give, is a failed load too.
  */
 export async function loadUpdate(refresh: boolean, mine: () => boolean = () => true): Promise<UpdateInfo | null> {
   const n = session();
-  let u: UpdateInfo;
+  let u: UpdateInfo | null;
   try {
-    u = await api<UpdateInfo>("GET", "api/v1/update" + (refresh ? "?refresh=1" : ""));
+    u = await api<UpdateInfo | null>("GET", "api/v1/update" + (refresh ? "?refresh=1" : ""));
+    if (!u) throw new Error(t("api.noAnswer"));
   } catch (e) {
     const error = (e as Error).message;
     if (stillSession(n) && mine()) data.failed = () => t("update.cannotAsk", { error });
