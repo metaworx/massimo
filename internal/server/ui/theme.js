@@ -227,11 +227,20 @@ function loadCustomSchemes() {
 // none (login.js noteHeld), and a push that meets a 401 goes back to them
 // (takeBack).
 function storeCustomSchemes(name) {
-  noteHeld("schemes"); // login.js: the browser's schemes before the change
+  beforeSchemeChange();
   noteMade("schemes", name); // login.js: when it was changed
-  store("massimo.schemes", themeState.custom.length ? JSON.stringify(themeState.custom) : null);
+  chose("schemes", name); // app.js: the other tabs' changes of it go
+  if (!state.maint) store("massimo.schemes", themeState.custom.length ? JSON.stringify(themeState.custom) : null);
   const entry = schemesDocument().schemes.find((s) => s.name === name) || null;
   schedulePreferences("schemes", name, entry); // login.js: the user's schemes follow the user
+}
+
+// beforeSchemeChange is called before the page's list of schemes changes,
+// so that the browser holds this user's list, not another tab's user's
+// (login.js markOwner), as that is read as the one before (noteHeld).
+function beforeSchemeChange() {
+  markOwner();
+  noteHeld("schemes");
 }
 
 // withScheme is a list of schemes with entry in the place of the one of
@@ -384,6 +393,7 @@ function takeSchemes(doc) {
 function putCustomScheme(name, light, dark) {
   const entry = { name, light: Object.assign({}, light), dark: Object.assign({}, dark) };
   const i = themeState.custom.findIndex((c) => c.name === name);
+  beforeSchemeChange();
   themeState.custom = i >= 0 ? themeState.custom.map((c, j) => (j === i ? entry : c)) : [...themeState.custom, entry];
   storeCustomSchemes(name);
   return CUSTOM_PREFIX + name;

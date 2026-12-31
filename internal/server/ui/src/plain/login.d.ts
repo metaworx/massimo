@@ -24,6 +24,8 @@ declare global {
   function saveFailure(e: Error & { status?: number }): string;
   /** Whether the settings follow the one signed in: a user with the capability preferences. */
   function canSync(): boolean;
+  /** Whether the server keeps preferences for who is in, in a maintenance session too. */
+  function hasPreferences(): boolean;
   /** A role's display name: the name given, else the key's translated name, else the key. */
   function roleLabel(key: string, name?: string): string;
   /** The keys of the six default roles, for a role choice that cannot read the roles. */

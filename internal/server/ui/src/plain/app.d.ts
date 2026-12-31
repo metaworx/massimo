@@ -97,7 +97,7 @@ declare global {
   /** Keeps a setting for this device alone with the value in effect, or stops: the user's value applies again. */
   function setDeviceOnly(key: string, on: boolean): void;
   /** Applies the settings in effect to the page: expert mode, the appearance, the header, the poll's pace where it runs. */
-  function applySettings(): void;
+  function applySettings(repoll?: boolean): void;
   /** Starts the page's poll again at the poll setting's pace. */
   function startPolling(): void;
   /** Starts the page's poll again at the poll setting's pace where it runs; a poll that does not run stays stopped. */

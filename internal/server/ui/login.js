@@ -257,8 +257,65 @@ function takeMe(me) {
   state.me = me;
   if (state.me && state.me.mode === "none") sawOpen = true;
   applyCaps();
+  takeOwner(); // before anything of theirs is sent or read
   sendWaiting(); // a save may have waited for who is in (userRead)
   return true;
+}
+
+// OWNER_KEY is where the browser keeps whose settings and colour schemes it
+// holds, as whoIs names the user: one whose settings follow them
+// (canSync), named at every write of theirs (markOwner). It outlasts what
+// the page forgets of who was in: a reload, a read of who is in that
+// failed. A browser with none keeps what it has for whoever is in. taken
+// is whose they were as this page last took who is in, "" for nobody.
+const OWNER_KEY = "massimo.settings.owner";
+const NOBODY = "nobody"; // no whoIs gives it: the name while one user's values replace another's
+let taken = "";
+
+// takeOwner follows a user or the server's token taken as in (takeMe), one
+// other than the page last took: what the browser keeps of another's
+// settings and colour schemes goes (forgetUserSettings, app.js), and what
+// the page keeps of them, so that the one in neither sees them nor hands
+// them to their account (loadPreferences). The same one read again changes
+// nothing, whoever another tab has signed in meanwhile. Nobody known, an
+// open server and the maintenance key's session leave all.
+function takeOwner() {
+  const who = whoIs(state.me);
+  if (state.maint || !who || (state.me.mode !== "users" && state.me.mode !== "token") || who === taken) return;
+  const owner = readStored(OWNER_KEY);
+  const others = !!owner && owner !== who;
+  if (others || taken) {
+    if (prefsSync.who !== who) forgetChanges(); // the other's marks, read and versions
+    prefsSync.held = { ui: null, schemes: null };
+    loadCustomSchemes(); // theme.js: the page's are the browser's, not the other's
+    applyStoredSettings(); // app.js: and so are its settings, where another tab signed this one in first
+  }
+  taken = who;
+  if (others) {
+    store(OWNER_KEY, null);
+    forgetUserSettings();
+  }
+  markOwner();
+}
+
+// markOwner names the user whose settings follow them as the browser's,
+// before the page writes theirs there. Where it names another, whom another
+// tab has signed in, the page's own take the place of all of theirs, so
+// that nothing of one stays under the other's name. Another tab hears the
+// writes one by one, so the name is nobody's until all are written: none of
+// them is taken meanwhile (app.js ownStorage), and a page that ends there
+// leaves what the next one in forgets as another's (takeOwner).
+function markOwner() {
+  if (!canSync()) return;
+  const who = whoIs(state.me);
+  const owner = readStored(OWNER_KEY);
+  if (owner && owner !== who) {
+    store(OWNER_KEY, NOBODY);
+    const mine = { ...prefsSync.held.ui, ...Object.fromEntries(marked("ui")) };
+    for (const k of SETTING_KEYS) store("massimo." + k, k in mine ? SETTING_STORE[k](mine[k]) : null);
+    store("massimo.schemes", themeState.custom.length ? JSON.stringify(themeState.custom) : null);
+  }
+  store(OWNER_KEY, who);
 }
 
 // signInMe is who is in as the card's last sign-in read it before the
@@ -520,6 +577,7 @@ function sendAgain(key) {
 function resumePushes(held) {
   for (const key of held.prefs) schedulePreferences(key);
   if (held.notify) MassimoParts.notify.save(); // ui/src/notify/
+  if (heldNow && state.token) loadPreferences(); // what a read handed on to a sign-in that did not come
 }
 
 // settleSignIn follows a sign-in of askLogin after a 401, before the
@@ -587,8 +645,10 @@ async function forgetSession(synced, another = false) {
   if (rule && !unsent.length) prefsSync.who = MassimoParts.notify.rulesWhose(); // whose line it is (dropOthers)
   MassimoParts.signedOut(); // the session's number first, then every region's forgetting; who is in is null already (state.me is the parts' signal)
   const language = synced ? forgetUserSettings() : null; // applied at once, its language's table awaited below
+  if (synced) store(OWNER_KEY, null); // what is chosen from here on is nobody's: the next to sign in keeps it
+  taken = "";
   prefsSync.held = { ui: null, schemes: null }; // the settings and schemes that held were the user's who left
-  store(HELD_KEY, null); // and what a page left with the card open kept of them
+  if (!state.maint) store(HELD_KEY, null); // and what a page left with the card open kept of them
   heldNow = null; // and what a sign-in on this page held of them
   forgetChanges();
   forgetLines(); // what the lines said is of the user who left, a success's time too, which runs only while its line is seen
@@ -1061,12 +1121,18 @@ async function logout() {
 
 // --- the user's settings on the server ---------------------------------
 
-// canSync reports whether the settings follow the signed-in user: a user
-// with the capability preferences. A guest, an open server and the API
-// token keep them in the browser only.
-function canSync() {
+// hasPreferences says whether the server keeps preferences for who is in:
+// a user with the capability.
+function hasPreferences() {
   const me = state.me;
   return !!(me && me.mode === "users" && me.user && hasCap("preferences"));
+}
+
+// canSync reports whether the settings follow the signed-in user: as
+// hasPreferences says, but in a tab the maintenance key opened, whose
+// settings are not those of the browser's user.
+function canSync() {
+  return !state.maint && hasPreferences();
 }
 
 // prefsSync holds the preferences waiting for their second to be sent
@@ -1279,6 +1345,17 @@ function without(mark, names) {
   return m.ui || m.schemes || m.notify ? m : null;
 }
 
+// cardedMark is what of the held changes a read judges the sign-in card
+// took meanwhile (tellReads), null for none.
+function cardedMark(who, read) {
+  const m = { who };
+  for (const key of ["ui", "schemes"]) {
+    const took = Object.entries(read.mark?.[key] || {}).filter(([name]) => read.card[key].includes(name));
+    if (took.length) m[key] = Object.fromEntries(took);
+  }
+  return m.ui || m.schemes ? m : null;
+}
+
 // preferenceBody is a preference as the browser keeps it now: ui is the
 // user's values, without this device's, schemes the user's schemes.
 function preferenceBody(key) {
@@ -1352,6 +1429,7 @@ async function takeStored(key, { value, version }) {
   prefsSync.handOver.delete(key);
   if (!value || version < prefsSync.version[key]) return;
   prefsSync.version[key] = version;
+  markOwner();
   const was = storedSettings().scheme;
   const changed = key === "ui" ? takeStoredSettings(value) : takeStoredSchemes(value); // theme.js
   if (changed) await applyStoredSettings();
@@ -1550,6 +1628,9 @@ async function takePreferences(read, { kept, who, sync, rules, queued }) {
   }
   // the settings of the user before, or a newer read's to take
   if (!MassimoParts.stillSession(read.n) || read.no !== lastRead) return;
+  // the held changes the card took from this read, which the sign-in judges: no mark of this tab's has them
+  const carded = cardedMark(who, read);
+  if (carded) heldNow = joinMarks(heldNow, carded);
   if (!prefs) {
     const left = without(read.mark, read); // what the card holds stays: nothing has judged it
     if (read.mark) store(HELD_KEY, left && JSON.stringify(left)); // for the same user's next sign-in
@@ -1560,6 +1641,7 @@ async function takePreferences(read, { kept, who, sync, rules, queued }) {
   const mark = without(read.mark, over);
   read.mark = null; // judged here
   if (kept) store(HELD_KEY, null);
+  markOwner(); // the browser's values are this user's before they are read
   // the browser's values of those names, before anything of the answer is taken
   const mine = storedSettings(); // app.js
   const ownSettings = Object.fromEntries([...over.ui].map((k) => [k, mine[k]]));
@@ -1719,26 +1801,39 @@ function noteMade(key, name) {
   for (const read of prefsReads) read[key].add(name);
 }
 
-// settingChanges are the user's settings changed against those that hold
-// (prefsSync.held.ui), by key, each as {from, to, at}: the value that
-// held, the browser's, and when it was changed (madeAt); none where the
+// ownValues are, by name, the values of a preference that are this tab's
+// to hold: those of the held changes a read under way judges, and over
+// them what this tab marked. What another tab stored in the browser is
+// none of them.
+function ownValues(key) {
+  const mine = new Map();
+  for (const read of prefsReads) for (const [name, c] of Object.entries(read.mark?.[key] || {})) mine.set(name, c.to);
+  return new Map([...mine, ...marked(key)]);
+}
+
+// settingChanges are this tab's settings (ownValues) changed against those
+// that hold (prefsSync.held.ui), by key, each as {from, to, at}: the value
+// that held, this tab's, and when it was changed (madeAt); none where the
 // page knows none that hold.
 function settingChanges() {
   const held = prefsSync.held.ui;
   const changes = {};
   if (!held) return changes;
-  const now = storedSettings(); // app.js
-  for (const k of SETTING_KEYS) if (!sameSetting(now[k], held[k])) changes[k] = { from: held[k], to: now[k], at: madeAt.ui[k] || Date.now() };
+  for (const [k, to] of ownValues("ui")) if (!sameSetting(to, held[k])) changes[k] = { from: held[k], to, at: madeAt.ui[k] || Date.now() };
   return changes;
 }
 
-// heldSchemeChanges are the colour schemes changed against those that
-// hold (prefsSync.held.schemes), by name, each as {from, to, at}: the
-// colours that held and the page's, null for none, and when it was
-// changed (madeAt).
+// heldSchemeChanges are this tab's colour schemes (ownValues) changed
+// against those that hold (prefsSync.held.schemes), by name, each as
+// {from, to, at}: the colours that held and the page's, null for none, and
+// when it was changed (madeAt).
 function heldSchemeChanges() {
   const changes = schemeChanges(prefsSync.held.schemes); // theme.js
-  for (const [name, c] of Object.entries(changes)) c.at = madeAt.schemes[name] || Date.now();
+  const mine = ownValues("schemes");
+  for (const [name, c] of Object.entries(changes)) {
+    if (mine.has(name)) c.at = madeAt.schemes[name] || Date.now();
+    else delete changes[name];
+  }
   return changes;
 }
 
@@ -1792,6 +1887,7 @@ function joinMarks(a, b) {
 // kept. Where the browser keeps nothing (storage blocked), it is lost, as
 // it was before.
 function keepHeld() {
+  if (state.maint) return; // what is kept there is the browser's user's
   const ask = loginPromise && loginPromise.ask;
   const open = ask && !ask.closed && ask.was.startsWith("user:") ? markOf(ask.was, ask.held) : null;
   const mark = joinMarks(heldNow, open);
@@ -1820,7 +1916,7 @@ function heldMark() {
 async function keptHeld() {
   const kept = heldMark();
   const who = whoIs(state.me);
-  if (!kept || !who) return null;
+  if (!kept || !who || state.maint) return null; // the maintenance key's session leaves it
   if (kept.who === who) return kept;
   store(HELD_KEY, null);
   await forgetUserSettings(); // app.js
