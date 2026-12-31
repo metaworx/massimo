@@ -375,7 +375,7 @@ def test_a_read_judges_nothing_the_push_at_leaving_took(page, case):
     change, and the read, answered from before it, judges it no longer:
     nothing is told as not saved."""
     wait_pref(page, "ui", lambda ui: ui.get("poll") == 10, "the settings handed over")
-    settle(page)
+    pushes_done(page)
     reads = []
     hold_answers(page, ALL, "GET", reads)
     change_setting(page, "poll", 30)
