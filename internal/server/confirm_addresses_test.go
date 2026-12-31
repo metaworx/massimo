@@ -125,6 +125,23 @@ func TestConfirmAddressesThenTheLinkWithNoticesSince(t *testing.T) {
 		}
 	})
 
+	// another account with the same address waiting has no such right: the
+	// notices count, so that it is admitted once beyond the share and no more
+	links := func() (to int) {
+		n.s.notices.Wait()
+		for _, m := range n.rows(t) {
+			if m.Kind == kindVerifyMail && m.UserID == n.olga.ID {
+				to++
+			}
+		}
+		return to
+	}
+	n.ok(t, 200, "PUT", "/api/v1/users/olga", n.olgaSession, `{"email":"ann@example.org"}`, n.olgaProof(t))
+	n.ok(t, 200, "POST", "/api/v1/users/olga/email/verify", n.olgaSession, "", n.olgaProof(t))
+	if got := links(); got != 1 {
+		t.Errorf("%d links of the second account", got)
+	}
+
 	const other = "new@example.org"
 	now := n.clock.Now()
 	for range mailUnverifiedPerAddress {
@@ -187,16 +204,26 @@ func TestConfirmAddressesKeepsTheInvalidationNotice(t *testing.T) {
 }
 
 // Another address set after the step, by its user or a manager: the one that
-// was confirmed keeps the notices for its seven days, and once the other is
-// confirmed it is told of the change and mailed the link that drops it, as at
-// any replacement (Mail.D49-A).
+// was confirmed keeps the notices, and once the other is confirmed, on the
+// same day or after more than seven, it is told of the change and mailed the
+// link that drops it, its seven days from then (Mail.D49-A, D50-A).
 func TestConfirmAddressesThenAnotherAddress(t *testing.T) {
 	t.Parallel()
-	for _, by := range []string{"its user", "a manager"} {
-		t.Run(by, func(t *testing.T) {
+	for name, c := range map[string]struct {
+		by           string
+		before, then time.Duration // days gone before the other is typed, and confirmed
+	}{
+		"its user":               {by: "its user"},
+		"a manager":              {by: "a manager"},
+		"confirmed on day 8":     {by: "its user", then: 8 * 24 * time.Hour},
+		"typed after eight days": {by: "its user", before: 8 * 24 * time.Hour},
+	} {
+		by := c.by
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			n := startNotices(t)
 			n.confirmAgain(t)
+			n.clock.Add(c.before)
 			token := n.mailed(t, "new@example.org", func() {
 				if by == "its user" {
 					n.own(t, "new@example.org")
@@ -212,6 +239,15 @@ func TestConfirmAddressesThenAnotherAddress(t *testing.T) {
 			if len(got) != 1 || got[0].to != "ann@example.org" {
 				t.Errorf("a notice while the other waits: %v", got)
 			}
+			if c.then > 0 {
+				// a link lives a day: another is asked for
+				n.clock.Add(c.then)
+				token = n.mailed(t, "new@example.org", func() {
+					if got := n.call(t, "POST", ownVerify, n.annSession, "", ""); got.status != 200 || got.EmailMail != emailMailSent {
+						t.Fatalf("send: %d %s", got.status, got.text)
+					}
+				})
+			}
 			got = n.told(t, func() {
 				if code, why := n.redeem(t, n.annSession, token); code != 204 {
 					t.Fatalf("redeem: %d %s", code, why)
@@ -224,30 +260,42 @@ func TestConfirmAddressesThenAnotherAddress(t *testing.T) {
 			}
 			n.want(t, got[:1], "ann@example.org", "ann", []string{token, "new@example.org"}, noticeAddressChanged)
 			n.want(t, got[1:], "new@example.org", "ann", []string{token}, noticeAddressChanged)
-			if e := n.stored(t, n.ann); e.Verified() != "new@example.org" || e.OldAt(n.clock.Now()) != "ann@example.org" {
+			e := n.stored(t, n.ann)
+			if left := e.OldUntil.Sub(n.clock.Now()); e.Verified() != "new@example.org" || e.OldAt(n.clock.Now()) != "ann@example.org" || left > 7*24*time.Hour || left < 6*24*time.Hour {
 				t.Errorf("%+v", e)
 			}
 		})
 	}
 }
 
-// The address removed after the step is told as a confirmed one removed: the
-// notice and the release link go to it.
+// The address removed after the step, on the same day or after more than
+// seven, is told as a confirmed one removed: the notice and the release link
+// go to it.
 func TestConfirmAddressesThenRemoved(t *testing.T) {
 	t.Parallel()
-	n := startNotices(t)
-	n.confirmAgain(t)
-	got, released := releasesApart(t, n.told(t, func() {
-		if got := n.own(t, ""); got.status != 200 {
-			t.Fatalf("remove: %d %s", got.status, got.text)
-		}
-	}))
-	if !slices.Equal(released, []string{"ann@example.org"}) || len(got) != 1 {
-		t.Fatalf("released %v, notices %v", released, got)
-	}
-	n.want(t, got, "ann@example.org", "ann", nil, noticeAddressRemoved)
-	if e := n.stored(t, n.ann); e.Pending != "" || !e.Removed || e.OldAt(n.clock.Now()) != "ann@example.org" {
-		t.Errorf("%+v", e)
+	for name, later := range map[string]time.Duration{"at once": 0, "after eight days": 8 * 24 * time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			n := startNotices(t)
+			n.confirmAgain(t)
+			// the profile says no end while it waits
+			if got := n.call(t, "GET", ownRoute, n.annSession, "", ""); got.status != 200 || !strings.Contains(got.text, `"email_kept": "ann@example.org"`) || strings.Contains(got.text, "email_kept_until") {
+				t.Errorf("the profile: %d %s", got.status, got.text)
+			}
+			n.clock.Add(later)
+			got, released := releasesApart(t, n.told(t, func() {
+				if got := n.own(t, ""); got.status != 200 {
+					t.Fatalf("remove: %d %s", got.status, got.text)
+				}
+			}))
+			if !slices.Equal(released, []string{"ann@example.org"}) || len(got) != 1 {
+				t.Fatalf("released %v, notices %v", released, got)
+			}
+			n.want(t, got, "ann@example.org", "ann", nil, noticeAddressRemoved)
+			if e := n.stored(t, n.ann); e.Pending != "" || !e.Removed || e.OldAt(n.clock.Now()) != "ann@example.org" || e.OldOpen() {
+				t.Errorf("%+v", e)
+			}
+		})
 	}
 }
 

@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"testing"
 	"time"
@@ -122,7 +123,7 @@ func TestConfirmAddressesAgain(t *testing.T) {
 	for _, name := range []string{"ann", "fay", "gil"} {
 		e := b.email(t, name)
 		at := name + "@example.org"
-		if e.Old != at || e.OldUntil.Sub(s.Now()) < 6*24*time.Hour || e.ReleaseDue || !e.WaitsAsBefore(s.Now()) ||
+		if e.Old != at || !e.OldOpen() || e.ReleaseDue || !e.WaitsAsBefore(s.Now()) ||
 			!slices.Equal(e.Receives(s.Now()), []string{at}) || e.Owns(at) {
 			t.Errorf("%s: the verified one waits and is the one before: %+v", name, e)
 		}
@@ -131,7 +132,7 @@ func TestConfirmAddressesAgain(t *testing.T) {
 		t.Errorf("never verified: %+v", e)
 	}
 	bob := b.email(t, "bob")
-	if bob.Old != "bob@example.org" || bob.OldUntil.Sub(s.Now()) < 6*24*time.Hour || bob.ReleaseDue ||
+	if bob.Old != "bob@example.org" || !bob.OldOpen() || bob.ReleaseDue ||
 		!slices.Equal(bob.Receives(s.Now()), []string{"bob@example.org"}) {
 		t.Errorf("the verified one beside a waiting one: %+v", bob)
 	}
@@ -394,6 +395,7 @@ func TestRestoreBeforeConfirmAddresses(t *testing.T) {
 	ctx := context.Background()
 	b := newConfirmBox(t)
 	s := b.s
+	carol := b.email(t, "carol")
 	before := backupDir(t, s)
 	if rep := restoreUsers(t, s, before); rep.Invalidated != nil || b.email(t, "ann").Verified() == "" {
 		t.Fatalf("a store that asked nobody: %+v", rep.Invalidated)
@@ -420,11 +422,12 @@ func TestRestoreBeforeConfirmAddresses(t *testing.T) {
 	// restored, the one that was confirmed receives the notices (Mail.D49-A)
 	for _, name := range []string{"ann", "bob"} {
 		e, at := b.email(t, name), name+"@example.org"
-		if !slices.Equal(e.Receives(s.Now()), []string{at}) || e.Owns(at) || e.ReleaseDue {
+		if !slices.Equal(e.Receives(s.Now()), []string{at}) || e.Owns(at) || e.ReleaseDue || !e.OldOpen() {
 			t.Errorf("%s: %+v", name, e)
 		}
 	}
-	if e := b.email(t, "carol"); e.Old != "carol@example.org" {
+	// an older address before that still lasted keeps its days
+	if e := b.email(t, "carol"); e.Old != "carol@example.org" || e.OldOpen() || !e.OldUntil.Equal(carol.OldUntil) {
 		t.Errorf("the address before: %+v", e)
 	}
 
@@ -445,5 +448,148 @@ func TestRestoreBeforeConfirmAddresses(t *testing.T) {
 	rep := restoreScopes(t, fresh, before, ScopeUsers)
 	if rep.Invalidated == nil || rep.Invalidated.Addresses == nil || !rep.Invalidated.Addresses.Before(time.Now().Add(time.Hour)) {
 		t.Errorf("then an older one: %+v", rep.Invalidated)
+	}
+}
+
+// confirmAt confirms the address that waits of the user, as its link does, at
+// the given time.
+func (b confirmBox) confirmAt(t *testing.T, name, address string, at time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := b.s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := b.s.VerifyEmail(ctx, tx, MailLink{Kind: LinkVerify, UserID: b.users[name].ID, Address: address}, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The address set back stays the one before until the account confirms
+// another or removes the address, however long that takes, and has its seven
+// days from then (Mail.D50-A).
+func TestConfirmAddressesAgainNoEndWhileItWaits(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const day = 24 * time.Hour
+	const old, other, third = "ann@example.org", "new@example.org", "third@example.org"
+	for what, c := range map[string]func(t *testing.T, b confirmBox, set func(string, time.Time), at func(int) time.Time) (changed time.Time){
+		"another confirmed on day 8": func(t *testing.T, b confirmBox, set func(string, time.Time), at func(int) time.Time) time.Time {
+			set(other, at(0))
+			b.confirmAt(t, "ann", other, at(8))
+			return at(8)
+		},
+		"another typed on day 8": func(t *testing.T, b confirmBox, set func(string, time.Time), at func(int) time.Time) time.Time {
+			set(other, at(8))
+			b.confirmAt(t, "ann", other, at(9))
+			return at(9)
+		},
+		"another replaced by a third": func(t *testing.T, b confirmBox, set func(string, time.Time), at func(int) time.Time) time.Time {
+			set(other, at(1))
+			set(third, at(10))
+			b.confirmAt(t, "ann", third, at(20))
+			return at(20)
+		},
+		"removed on day 9": func(t *testing.T, b confirmBox, set func(string, time.Time), at func(int) time.Time) time.Time {
+			set("", at(9))
+			return at(9)
+		},
+		"another dropped on day 9": func(t *testing.T, b confirmBox, set func(string, time.Time), at func(int) time.Time) time.Time {
+			set(other, at(8))
+			if _, err := b.s.DropPendingEmail(ctx, b.users["ann"].ID, other, at(9), b.users["ann"].ID, nil); err != nil {
+				t.Fatal(err)
+			}
+			return at(9)
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			b := newConfirmBox(t)
+			s := b.s
+			ann := b.users["ann"].ID
+			if _, err := s.ConfirmAddressesAgain(ctx); err != nil {
+				t.Fatal(err)
+			}
+			start := s.Now()
+			at := func(days int) time.Time { return start.Add(time.Duration(days) * day) }
+			stands := func(days int) {
+				t.Helper()
+				if err := s.PruneEmailOld(ctx, at(days)); err != nil {
+					t.Fatal(err)
+				}
+				if e := b.email(t, "ann"); !e.OldOpen() || !e.Receiving(old, at(days)) || e.Owns(old) || e.ReleaseDue {
+					t.Errorf("day %d: %+v", days, e)
+				}
+			}
+			stands(30)
+			set := func(address string, when time.Time) {
+				t.Helper()
+				if _, err := s.SetEmail(ctx, ann, address, when, ann); err != nil {
+					t.Fatal(err)
+				}
+				if address != "" {
+					stands(30) // typing another starts no days
+				}
+			}
+			changed := c(t, b, set, at)
+			e := b.email(t, "ann")
+			if e.Old != old || e.OldUntil.Sub(changed.Add(7*day)).Abs() > time.Second || !e.ReleaseDue {
+				t.Fatalf("%+v, changed %v", e, changed)
+			}
+			if err := s.PruneEmailOld(ctx, changed.Add(7*day+time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			if e := b.email(t, "ann"); e.Old != "" {
+				t.Errorf("after its days: %+v", e)
+			}
+		})
+	}
+}
+
+// No link that drops the address before is due while the set-back one waits.
+// One mailed at a removal, the address then typed again, drops the entry: the
+// address still waits and can be confirmed, and gets no notices meanwhile.
+func TestConfirmAddressesAgainThenReleased(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newConfirmBox(t)
+	s := b.s
+	ann := b.users["ann"].ID
+	const address = "ann@example.org"
+	if _, err := s.ConfirmAddressesAgain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	due, err := s.ReleaseDue(ctx)
+	if _, ok := due[ann]; err != nil || ok {
+		t.Fatalf("due at the step: %v %v", due, err)
+	}
+	for _, to := range []string{"", address} {
+		if _, err := s.SetEmail(ctx, ann, to, s.Now(), ann); err != nil {
+			t.Fatal(err)
+		}
+		if to != "" {
+			continue
+		}
+		now := s.Now()
+		if err := s.NewMailLink(ctx, LinkHash("a release of a test"), LinkRelease, ann, address, now.Add(time.Hour), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := s.Now()
+	if _, ok, err := s.RedeemMailLink(ctx, LinkHash("a release of a test"), LinkRelease, now, func(tx *sql.Tx, l MailLink) error {
+		return s.ReleaseOldAddress(ctx, tx, l, now)
+	}); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if e := b.email(t, "ann"); e.Old != "" || e.Pending != address || e.Verified() != "" || len(e.Receives(now)) != 0 {
+		t.Errorf("released: %+v", e)
+	}
+	b.confirmAt(t, "ann", address, s.Now())
+	if e := b.email(t, "ann"); e.Verified() != address || e.Old != "" {
+		t.Errorf("confirmed: %+v", e)
 	}
 }

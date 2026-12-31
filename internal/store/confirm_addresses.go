@@ -29,13 +29,14 @@ const StepAddresses = "addresses"
 
 // unconfirm sets a verified address back to one that waits, the state of an
 // address just entered: false, and nothing changed, where none is verified.
-// The verified one also becomes the address before at now, for its seven
-// days of security notices, as at a replacement (keepOld; Mail.D49-A): an
-// older one that still lasts keeps its place (D28-D). Where another address
-// waits already, that one stays; else the same address is both the one that
-// waits and the one before, until its confirmation ends the latter
-// (takeEffect). No mail with the link that drops it is due, as the step sends
-// none.
+// The verified one also becomes the address before, which receives the
+// security notices (keepOld; Mail.D49-A), with no end: its seven days start
+// when another address is confirmed or the address is removed (moved;
+// Mail.D50-A). An older one that still lasts keeps its place and days
+// (D28-D). Where another address waits already, that one stays; else the same
+// address is both the one that waits and the one before, until its
+// confirmation ends the latter (takeEffect). No mail with the link that drops
+// it is due, as the step sends none.
 //
 // A provider's address that its user set again waits for its link alone, and
 // still does: with the tie to the identity gone, Removed says it, as no
@@ -48,7 +49,7 @@ func (e *UserEmail) unconfirm(now time.Time) bool {
 	e.expireOld(now)
 	if e.Old == "" {
 		e.keepOld(e.Email, now)
-		e.ReleaseDue = false
+		e.OldUntil, e.ReleaseDue = time.Time{}, false
 	}
 	switch {
 	case e.Pending == "":

@@ -1,12 +1,13 @@
-# AP IncidentTools v1.3: Maintenance mode, invalidating for all
+# AP IncidentTools v1.4: Maintenance mode, invalidating for all
 
 ## TL;DR
 
 A running server gets a maintenance mode that shuts every door but keeps its
 Cubes, and commands that end all sessions,
 remove all passwords and end all keys.
-Stage 1 and Blocks 10 to 12 are built and in `main`;
-v1.3 writes Stage 2 out, built on AP Mail's line.
+Stage 1 and Blocks 10 to 12 are built and in `main`,
+Blocks 7 to 9 on AP Mail's line;
+v1.4 adds Block 13, reset by mail after a removal.
 
 - mode: `massimo maintenance on|off|status`, kept in the store
 - API while on: `503 maintenance`; sessions and keys refused, not ended
@@ -15,10 +16,11 @@ v1.3 writes Stage 2 out, built on AP Mail's line.
 - invalidating: three steps; one-time codes for owners
 - restore: a backup older than the invalidation brings no password
 - Stage 2, on `feat/mail` (D28-A):
-  - Block 7: commands only → an owner's two buttons, the presser spared
-  - Block 8: silence → one notice to each verified address
-  - Block 9: "confirm your address again", with its restore rule
-  - held: reset by mail as a way back (P14, Mail.D48)
+  - built: an owner's two buttons, the notice, "confirm your address again"
+  - to build: the address set back stays the one before while it waits
+    (Mail.D50-A)
+  - Block 13: reset by mail after a removal, for an address confirmed
+    30 days before it; another date or off at the owner's choice
 
 ### Blocks
 
@@ -28,13 +30,15 @@ v1.3 writes Stage 2 out, built on AP Mail's line.
 4. Invalidating for all: three commands, the list of what was added (built).
 5. The restore latch for passwords and one-time codes (built).
 6. The incident's procedure in the documents (built).
-7. Stage 2: the owner's buttons for invalidating.
-8. Stage 2: notices by mail; reset by mail as a way back (held).
-9. Stage 2: "confirm your address again", and its restore rule.
+7. Stage 2: the owner's buttons for invalidating (built).
+8. Stage 2: notices by mail (built).
+9. Stage 2: "confirm your address again", and its restore rule
+   (built, but for item 9).
 10. The owner's button that switches maintenance mode on (built).
 11. Two gaps: the app's connect page, the warning after an invalidation
     (built).
 12. The switch in App settings for the server on a phone (built).
+13. Stage 2: reset by mail after a removal.
 
 ## Discussion
 
@@ -158,7 +162,41 @@ Taken by the owner, 2026-12-29 and 2026-12-30:
   Not taken: D28-B (Block 7 into `main` now);
   D28-C (wait until AP Mail is in `main`).
 
-The next free decision is D29.
+Taken by the owner, 2026-12-30 and 2026-12-31:
+
+- **D29-A:**
+  at "confirm again" an address before that still lasts keeps its days.
+  Asked on 2026-12-30, A to keep it, B to end it at the step;
+  settled by Mail.D49-A.
+  Not taken: D29-B.
+- **Mail.D49-A** (2026-12-30):
+  at "confirm again", and at a restore that sets addresses back,
+  the confirmed address is also kept as the address before.
+  It receives the security notices and never a reset.
+- **Mail.D50-A** (2026-12-31):
+  that entry stays for as long as the set-back address waits unconfirmed,
+  and its 7 days start only when the address is replaced or removed
+  (Block 9, item 9).
+- **Mail.D48-H** (2026-12-31, was P14):
+  reset by mail after a removal of all passwords is built (Block 13):
+  - it accepts a user whose password the removal took (D11-A),
+    but only with an address that was confirmed more than 30 days before the
+    removal (the default cut-off);
+  - the owner can give another cut-off (`-addresses-before <date>`)
+    or switch reset by mail off altogether with the removal
+    (`-no-reset-by-mail`);
+  - the removal also voids open mail links and cancels queued reset and
+    factor-reset mails;
+  - the owner's button on the Maintenance page offers the same three choices;
+  - the command and the button say how many accounts the cut-off admits;
+  - every other condition of item 3 of Mail's Block 10 stays
+    (the reset switch on, the roles it covers, the limits, no enumeration);
+    an address set back by "confirm again" is not confirmed and is not
+    accepted.
+- **P15 to P19:**
+  Blocks 7 to 9 were built with A of each.
+
+The next free decision is D30.
 
 Agreed with the session "E-mail", 2026-12-30 (was P3):
 
@@ -167,61 +205,77 @@ Agreed with the session "E-mail", 2026-12-30 (was P3):
   the exception to Mail's Block 7, item 7): through Mail's notice path,
   once for a command;
 - Stage 2's migration is 0612, renumbered with Mail's block at its merges;
-- not agreed, held: the reset by mail of D11-A (P14).
+- not agreed then: the reset by mail of D11-A, since decided (Mail.D48-H).
+
+Agreed with AP Mail's side for building Block 13, 2026-12-31:
+
+- migration 0612, for the removal's mark, is this plan's;
+- "confirmed before the cut-off" is judged on the confirmation time of the
+  address the account holds now, never on an older one;
+- an address confirmed or changed after the cut-off must be confirmed again
+  from a signed-in session before it counts (read as P23 says);
+- public documents (`docs/`, `CHANGELOG`, OpenAPI, page texts)
+  describe the behaviour only,
+  and never a gap or weakness that this closes;
+- AP Mail's side has the pull request read before it merges.
 
 Open points, each with what the plan does until the owner says otherwise.
-P1 to P3 and P5 to P13 are closed.
+P1 to P3 and P5 to P19 are closed.
 
 - **P4, an integration's key** ends with the keys' step as any key does.
-- **P14, reset by mail after a removal**
-  (Block 8; D11-A against Mail.D48, which the owner has not answered).
-  After a removal of all passwords,
-  an address that an intruder confirmed on an account would fetch that
-  account's new password by mail.
-  - A (recommended): not built.
-    The ways back stay a one-time code and a sign-in provider (Mail.D48-A
-    would also switch the reset off at the removal).
-  - B: built, for an address confirmed before the removal alone,
-    never one confirmed or changed after it,
-    with every limit of Mail's Block 10; migration 0612 marks the removal
-    on the user.
-
-  Nothing of it is built until the owner answers.
-- **P15, the other owners' one-time codes at the button**
-  (Block 7): the command prints a code for each enabled owner.
-  - A (recommended): the button's answer shows a code for each other enabled
-    owner, once, as the command prints them.
-  - B: none; the presser gives codes from the Users page.
+- **P20, a removal while reset by mail is switched off** (Block 13).
+  - A (recommended): the removal marks the accounts all the same.
+    The reset stays off; where the owner switches it on later,
+    the mark admits.
+  - B: the removal marks them as "off"; no later switch admits them.
 
   A builder takes A.
-- **P16, a maintenance session at the buttons**
-  (Block 7): while the mode is on, the key's session is the only one the page
-  has.
-  - A (recommended): an owner's maintenance session may press both buttons,
-    the password asked; the incident's procedure runs in the mode.
-  - B: refused; in the mode the commands alone invalidate.
+- **P21, a later removal over an earlier mark** (Block 13),
+  for an account that is still without a password.
+  - A (recommended): the stricter choice holds:
+    "off" over a date, an earlier date over a later one.
+    No later removal opens what an earlier one shut.
+  - B: the later removal's choice replaces the earlier one.
 
   A builder takes A.
-- **P17, the notice with security notices switched off**
-  (Block 8).
-  - A (recommended): it is sent all the same, as the owners' notice of the
-    switch is.
-  - B: it follows the switch.
+- **P22, what else ends the mark** (Block 13), beside a new password.
+  - A (recommended): a removal of that one user's password on purpose
+    (the password set empty, or "keys only") ends it;
+    a one-time code given in place of the password leaves it.
+  - B: a one-time code given ends it too.
+  - C: only a new password ends it.
 
   A builder takes A.
-- **P18, the mail of "confirm again"**
-  (Block 9).
-  - A (recommended): no mail at the step.
-    The profile says that the address is to be confirmed,
-    and the user asks for the link there, as for a new address.
-  - B: a confirmation mail to every address at once.
+- **P23, an address confirmed from a signed-in session after the removal**
+  (Block 13).
+  - A (recommended): it does not admit to the reset of a removed password,
+    since it was confirmed after the cut-off.
+    It counts for the reset as ever once the user has a password again.
+  - B: a confirmation from a signed-in session after the removal admits.
 
   A builder takes A.
-- **P19, where "confirm again" is switched**
-  (Block 9).
-  - A (recommended): a command, `massimo user confirm-addresses -all`,
-    and an owner's button beside the two of Block 7.
-  - B: the command alone.
+- **P24, the mark and a restore of the users** (Block 13).
+  - A (recommended): the mark is this store's own.
+    No backup brings or removes it: a user live before the restore keeps
+    theirs, unless the restore gives them a password;
+    a user that the backup alone brings has none.
+  - B: a restore of a backup older than the removal ends every mark.
+
+  A builder takes A.
+- **P25, the button's choice** (Block 13).
+  - A (recommended): the 30 days stand selected;
+    the other two are chosen by the owner.
+  - B: nothing stands selected; the owner must choose.
+
+  A builder takes A.
+- **P26, the notice of a removal** (Block 13; Block 8's text).
+  - A (recommended): the text of the passwords' and the keys' step gets one
+    sentence, the same for everybody, where the reset is offered and the
+    removal left it on:
+    "Forgot password?" on the sign-in page may send a link,
+    not for every account.
+    It does not say who gets one.
+  - B: the text stays as it is.
 
   A builder takes A.
 
@@ -462,6 +516,33 @@ Stage 2, read on `feat/mail`:
   `withhold`), which runs before the restore's mail steps.
 - Mail's migrations are 0600 to 0611.
 
+Block 13, read on `feat/mail`:
+
+- `resetMay` (`srv/mail_reset.go`) judges from `store.ResetFacts` alone
+  (`st/mail_reset.go`), when the mail is queued (`mailReset`, `QueueReset`),
+  before it is sent (`resetMoot`), and at the redeem (`redeemReset`).
+  Its conditions include `u.HasPassword`.
+- An address is written to `users.email` only confirmed, with
+  `email_verified_at`; "confirm again" empties both (`UserEmail.unconfirm`).
+  `UserEmail.SettledAt` is the later of the last change and the confirmation.
+- The passwords' step empties the records by one statement (`noPasswordSet`,
+  `st/invalidate.go`), not through `passwordReplaced`:
+  reset links of before it are no longer usable
+  (`findMailLink` compares `password_changed_at`), but their rows and waiting
+  mails stay.
+- `voidResets` removes reset links and cancels waiting reset mails;
+  `passwordReplaced` (`st/mail_links.go`) also cancels the requests to a
+  manager (the factor-reset mails).
+- A user's own new password goes through `writePassword`
+  (`st/codepassword.go`); others write the columns themselves
+  (`st/users.go`, `st/opaque.go`, `SetKeyOnly`).
+- A restore copies the columns of `users` from the backup unless a rule says
+  otherwise (`st/restore_accounts.go`, `st/restore_invalidated.go`,
+  `st/restore_mailwait.go`);
+  it voids all resets (`st/restore.go`).
+- Roles that `resetAlwaysExcluded` names, the owner and the manager among
+  them, get no reset by mail, after a removal neither.
+
 ## Implementation Plan
 
 Each block is a branch of its own, `claude/incidenttools-block-<n>`,
@@ -695,18 +776,17 @@ as Block 1, with `./internal/serverbackup/` and the security review.
 **Verification:**
 `GUIDELINES/shared/tools/check`.
 
-Blocks 7 to 9 are Stage 2 (D28-A).
+Blocks 7 to 9 and 13 are Stage 2 (D28-A).
 They are built on `feat/mail`, the line of AP Mail,
 each on a branch of its own, `claude/incidenttools-block-<n>`,
-stacked in the order 7, 8, 9, each a pull request into `feat/mail`.
-The session "E-mail" merges none of them and is told of each.
+each a pull request into `feat/mail`.
 The changelog fragments go under the line `feat/mail` builds.
 Each block changes who gets in or what mail goes out:
 each gets a security review before its pull request.
-`feat/mail` has neither Block 12 nor the command table of `main`;
-nothing here needs them.
+Blocks 7 to 9 are built and in `feat/mail`,
+with the fixes of their reviews.
 
-### Block 7: the owner's buttons
+### Block 7: the owner's buttons (built)
 
 D10-A and D12-A.
 On the Maintenance page an owner ends all sessions or removes all passwords.
@@ -783,13 +863,39 @@ and `TestParallelOrListed`;
 `GUIDELINES/shared/tools/check`; the security review.
 The whole suite is CI's.
 
-### Block 8: notices by mail
+As built, beside the items above (Block 7):
+
+- An API key or a token is refused with a code of its own,
+  `invalidation_session_only`.
+- The new password is checked before anything is asked;
+  the step is refused where the caller's password changed meanwhile,
+  and, after the security review, where the spared user is no owner any more.
+- One entry of the password runs one step, also with two calls at once.
+- The audit row is written in the step's transaction;
+  after the security review, the step's log lines are for holders of `audit`.
+- A maintenance session presses with the password proven.
+- Mail's wait of 24 hours holds for the presser's new password as for any:
+  none with the old password proven, a running one unchanged,
+  and a first password waits.
+
+Left as it is:
+
+- An owner without a password is asked through the sign-in provider,
+  as for every such action.
+- A lost answer loses the other owners' codes;
+  they are then given from the Users page.
+
+Not tried: a real step in a browser (the UI test answers the two steps
+itself), a real service.
+The FR, IT, NL and PL texts are machine-translated.
+
+### Block 8: notices by mail (built)
 
 D15-A.
 After each of the three steps, from a button or from a command,
 every user with a verified address is told once what was ended
 and how to get back in.
-The reset by mail as a way back (D11-A) is held (P14) and no part of this
+The reset by mail as a way back (D11-A) is Block 13 and no part of this
 block.
 
 1. `st`:
@@ -829,7 +935,32 @@ block.
 as Block 7, with Mail's table tests of the kinds and the texts,
 and the security review.
 
-### Block 9: confirm the address again
+As built, beside the items above (Block 8):
+
+- The setting holds the step and its time, not who ran it.
+  A larger step that waits stays as it is.
+- The notices are queued on the tick, at the server's start and right after a
+  button's step; the setting is cleared in the transaction that queues,
+  by the row's version, so that a step run in between is not lost.
+- The kind is `invalidated`, with one text for each step.
+- Whoever pressed the button is told like everybody else,
+  since only the pressing session is spared.
+- After the security review the queueing has a bound of its own,
+  and waits a minute after a failure.
+- No migration.
+
+Left as it is:
+
+- The notice shares Mail's limits: beyond five steps on one day,
+  the later ones are told by Mail's "more changes followed".
+- A step run while mail is not set up is never told by mail.
+- Where more addresses wait than Mail's reserve lets through in 72 hours,
+  the rest are given up.
+
+Not tried: a real mail server.
+The FR, IT, NL and PL texts are machine-translated.
+
+### Block 9: confirm the address again (built, but for item 9)
 
 D13-A and D14-A.
 A fourth step, for itself and not part of the three:
@@ -875,9 +1006,58 @@ every user's address is to be confirmed again.
    the latch survives every scope; the routes' and commands' tables.
 8. Docs: `docs/server.md` ("An incident"), `docs/store.md`, `docs/api-v1.md`,
    `docs/ui.md`, the user manual; the changelog fragment.
+9. Mail.D50-A, decided and to be built, a fix to this block:
+   - the address before that "confirm again" or such a restore made of the
+     confirmed one stays for as long as that address waits unconfirmed;
+   - its 7 days start only when the address is replaced or removed;
+     confirming it again ends the entry;
+   - an older address before that still lasts keeps its place and its days
+     (D29-A);
+   - the page's question, the command's text and the documents say so
+     in place of "7 days";
+   - tests: after 7 days and more the waiting address still receives the
+     security notices; replaced or removed, it does for 7 days from then;
+     confirmed, the entry is gone; the same after such a restore.
 
 **Verification:**
 as Block 7, with `./internal/serverbackup/`, and the security review.
+
+As built, beside items 1 to 8 (Block 9):
+
+- Mail.D49-A replaces what items 1, 2, 6 and 7 say about no notice to an
+  address until it is confirmed:
+  the confirmed address also becomes the address before, with 7 days,
+  and receives the security notices and never a reset.
+  Its replacement is a normal one, with the notice and the release link.
+  Item 4 stands: the step sends no mail.
+- Where another address waits, that one stays and the confirmed one becomes
+  the address before (item 1: "the verified one goes").
+  An older address before that still lasts keeps its place.
+- A provider's address that its user typed again waits for its link alone,
+  also after the step and after the same address is set again.
+- Mail's count for an unconfirmed address starts anew at the step and at such
+  a restore, and the security notices to an address set back do not count
+  toward it, so that the link can be sent.
+- The step cancels the reset mails and the requests to a manager,
+  but no security notice to an address that still receives them.
+- `massimo user added` lists the step among its audited actions;
+  the audit row holds counts and no address;
+  the route's log lines are for holders of `audit`.
+- The documents say that the step belongs after the sessions' step.
+- No migration.
+
+Left as it is:
+
+- Setting a different address and then the old one again ends the wait for the
+  link alone: a provider can then confirm it.
+- A restore across a change of the box's key may hold a verification link back
+  for a day.
+- Where an older address before still lasts, the confirmed one gets no notice
+  and leaves no trace when replaced.
+
+Not tried: a full sign-in through a provider, a real mail server,
+and in a browser the restore page's notice and the profile's line.
+The FR, IT, NL and PL texts are machine-translated.
 
 Blocks 10 to 12 do not wait for AP Mail.
 Blocks 10 and 11 are built and in `main`.
@@ -1153,55 +1333,163 @@ Left as it is:
   as the core's writes of the users do.
 - Not tried: an emulator, a phone.
 
+### Block 13: reset by mail after a removal
+
+D11-A and Mail.D48-H; P20 to P26 as their A says.
+One branch, `claude/incidenttools-block-13`, from `feat/mail`,
+and one pull request into `feat/mail`.
+
+1. The mark, on the user:
+   migration `0612_users_reset_after_removal.sql` with its `.down.sql`,
+   two columns: `reset_removed_at`, the removal's time,
+   and `reset_before`, the cut-off as a date and time, empty for "off".
+   No mark is no `reset_removed_at`.
+   The cut-off is kept as a time of its own, worked out at the removal:
+   the removal's time less 30 days, or what the owner gave.
+2. The passwords' and the keys' step (`st/invalidate.go`) write the mark,
+   in their transaction,
+   on every user whose password this step takes, and on no other:
+   a user who never had a password gets none,
+   nor does the user that a button's step spares.
+   The removal's time is the one the step writes to `auth.invalidated_at`,
+   which only goes forward (`putLatch`).
+   A user marked before and still without a password is marked anew by the
+   stricter choice (P21).
+   The sessions' step writes and changes no mark.
+3. The mark goes, in the writing transaction, with every new password
+   (`writePassword` and the other writes of a password, `st/users.go`,
+   `st/opaque.go`, the box's `user passwd`),
+   and with a removal of that one user's password on purpose (P22).
+   A one-time code given leaves it.
+   A removed user's mark is of no effect.
+4. The voiding, in the same transaction of the same two steps:
+   every open mail link is removed (`mail_links`),
+   the waiting mails that carry one are cancelled,
+   and so are the waiting reset mails and requests to a manager.
+   A link that drops an address before is not mailed again.
+5. The reset:
+   `ResetFacts` carries the mark.
+   `resetMay` accepts a user without a password where the user has a mark
+   with a cut-off and the address the account holds now stood confirmed
+   before it: `SettledAt` is before `reset_before`.
+   An address that is not confirmed, one set back by "confirm again" among
+   them, admits nobody, as today.
+   Every other condition stays as it is: mail and the reset on, no restore's
+   hold, the user enabled and not ended, the role not excluded, the second
+   factor where the role needs one, the 24 hours of `resetHold`, the limits,
+   the one answer of the request.
+   It is judged as today when the mail is queued, when it is sent,
+   and at the redeem inside the transaction that writes the password.
+   An account that never had a password has no mark and stays refused
+   (Mail.D22-A).
+6. The command:
+   `massimo user remove-passwords -all` and `end-keys -all` take
+   `-addresses-before <date>` (RFC 3339 or a date, as `user added -since`)
+   and `-no-reset-by-mail`.
+   Both at once, a date later than now, and either flag with `end-sessions`
+   are refused.
+   Before it asks, and after the step, the command says the cut-off or "off",
+   how many accounts the cut-off admits,
+   and whether reset by mail is on at all (P20).
+   "Admits" counts the marked accounts that are enabled, of a role that is not
+   excluded, with a factor where one is needed,
+   and whose address stood confirmed before the cut-off:
+   counted by a function of `internal/server` that the command and the routes
+   share with `resetMay`.
+7. The routes:
+   `GET /api/v1/auth/invalidation?step=passwords` takes `addresses_before`
+   and `no_reset_by_mail` and answers `reset_admitted` and `reset_on`;
+   `POST /api/v1/auth/remove-passwords` takes the same two fields,
+   with the command's refusals (`400`), and answers `reset_admitted`.
+   Capability, session and password asked stay as they are.
+8. The page (`ui/src/maintenance/ForAll.tsx`), in the passwords' row:
+   three choices, "addresses confirmed more than 30 days ago" (P25),
+   "confirmed before" with a date, and "no reset by mail".
+   The question says the choice and the number of accounts it admits,
+   read for that choice; the result says the number too.
+9. The notice of Block 8: one sentence in the passwords' and the keys' text
+   (P26), the same for every recipient,
+   only where the reset is offered and the removal left it on.
+10. The restore (P24):
+    the two columns are never taken from a backup
+    (`st/restore_accounts.go`, as `password_mail_from` is not):
+    a user live before keeps theirs,
+    unless the restore gives them a password;
+    a user from the backup alone has none.
+    The latch of Block 5 stays as it is.
+    A restore's address state comes as Mail.D36-B and "confirm again" say,
+    and the reset judges it as it then stands.
+11. The record: the audit row and the log line of the two steps gain the
+    cut-off or "off" and the number admitted, no name and no address;
+    the reset's own rows stay as they are.
+12. Texts and error codes in all six `ui/i18n` files (FR, IT, NL and PL
+    machine-translated and marked as the files do it).
+13. Tests:
+    - store: who is marked (with a password; never one; the spared user);
+      the default, a given date, "off"; a second removal, stricter and not;
+      the mark gone with each way a password is written; a code leaves it;
+      links and mails voided; the migration and the schema tests;
+    - reset, against the fake mail server, on a `testkit.Clock`:
+      an address confirmed just before and just after the cut-off; changed
+      after it; set back by "confirm again"; confirmed again after it;
+      "off"; reset switched off and later on; an excluded role; a user without
+      a needed factor; the redeem sets the password and ends the mark;
+      the request's answer the same for every kind of account;
+    - restore: a backup from before and one from after, the mark kept;
+      a user from the backup alone; a restricted restore;
+    - command and routes, as table tests for each flag and parameter,
+      with their refusals and counts;
+      `TestOpenAPICoversRoutes`, `TestErrorCodes`, `TestUITranslations`;
+    - the notice with and without the sentence;
+    - UI tests in `tools/ui-test/test_maintenance.py`:
+      the three choices, the count in the question, the result.
+14. Docs, which describe the behaviour only:
+    `docs/api-v1.md`, `docs/api-v1-openapi.yaml` with `make api-types`,
+    `docs/server.md` ("An incident"), `docs/store.md`, `docs/ui.md`,
+    the user manual, `docs/roadmap.md` (item 31); the changelog fragment.
+15. A security review before its pull request;
+    AP Mail's side has the pull request read before it merges.
+
+**Verification:**
+`gofmt -l .` prints nothing; `go vet ./...`;
+`nice -n 10 env MASSIMO_ENV_FILE=/dev/null go test -count=1 -run '<new and touched>'`
+in `./internal/server/ ./internal/store/ ./internal/serverbackup/
+./cmd/massimo/`,
+with the table tests of item 13 and `TestParallelOrListed`;
+`make ui`, `make ui-check`; the touched UI test files with own ports;
+`go test -count=1 ./tools/ui-test/idioms ./tools/helpers ./tools/identifiers`;
+`GUIDELINES/shared/tools/check`; the security review.
+The whole suite is CI's.
+
 ### After the blocks
 
+- Still to build: Block 9's item 9 (Mail.D50-A) and Block 13.
+- Block 12's check on a real phone is the owner's.
+- P4 is open.
 - Retirement at the owner's word, after Stage 2 or with it carried over.
 
 ## Proposed commit message
 
-For this revision, before Block 7's commits on the same branch:
+For this revision:
 
 ```
-chore(aps): +IncidentTools v1.3
+chore(aps): +IncidentTools v1.4
 
-AP IncidentTools v1.3 writes Stage 2 out, Blocks 7 to 9, to be built on AP Mail's line (D28-A), and records Block 12 as built.
+AP IncidentTools v1.4 records Blocks 7 to 9 as built, folds in the NOTE on Block 9, takes D29-A, Mail.D48-H, Mail.D49-A and Mail.D50-A, adds Block 13, reset by mail after a removal, and opens P20 to P26.
 ```
 
-Block 7:
+Block 13:
 
 ```
-feat(server): An owner ends all sessions or removes all passwords from the page
+feat(server): Reset by mail after a removal for an address confirmed before
 
-For AP IncidentTools v1.3, Block 7 (D10-A, D12-A). The owner who presses keeps their session and, at the passwords' step, sets a new password in the same step; the other owners' one-time codes are shown once.
+For AP IncidentTools v1.4, Block 13 (D11-A, Mail.D48-H). After all passwords were removed, a user whose password the removal took can reset it by mail, with an address confirmed more than 30 days before; the owner can give another date or leave reset by mail off.
 
 Key changes:
-- the two steps spare a session and a user where asked
-- three routes for an owner's session, the password asked for each step
-- a part "For all users" on the Maintenance page
-```
-
-Block 8:
-
-```
-feat(server): Every verified address is told once after an invalidation for all
-
-For AP IncidentTools v1.3, Block 8 (D15-A). The running server queues one notice for each user after a step, from a button or a command.
-
-Key changes:
-- a new notice kind, sent with security notices off too
-- the step leaves a setting that the server's tick turns into notices
-```
-
-Block 9:
-
-```
-feat(server): An owner asks every user to confirm their address again
-
-For AP IncidentTools v1.3, Block 9 (D13-A, D14-A). A command and a button set every verified address back to be confirmed, and a backup older than that restores its addresses the same way.
-
-Key changes:
-- massimo user confirm-addresses -all, and the owner's button
-- the restore latch for addresses
+- the removal marks the accounts and voids open mail links and waiting reset mails
+- -addresses-before and -no-reset-by-mail, and the same three choices at the button
+- the command and the page say how many accounts are admitted
+- migration 0612
 ```
 
 ## Change History
@@ -1222,3 +1510,8 @@ Key changes:
   D28-A recorded; P3 closed by the agreement with the session "E-mail",
   but for the reset by mail, held as P14; Blocks 7 to 9 written out,
   P15 to P19 opened.
+- v1.4 (2026-12-31): Blocks 7 to 9 recorded as built,
+  and "NOTE IncidentTools v1.3: block 9 confirm again" folded in;
+  D29-A, Mail.D49-A and Mail.D50-A recorded, the last to be built
+  (Block 9, item 9); P14 closed by Mail.D48-H, P15 to P19 with A;
+  Block 13 written out, reset by mail after a removal; P20 to P26 opened.

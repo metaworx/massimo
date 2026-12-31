@@ -148,7 +148,7 @@ func (u *userCmd) confirmAddresses(args []string) error {
 	}
 	fmt.Fprintf(stdout, "For every user of the store %s.\n\n", u.file())
 	fmt.Fprintf(stdout, "Verified e-mail addresses to be confirmed again: %d; of them %d wait for another address already: that one stays.\n", plan.Addresses, plan.Waiting)
-	fmt.Fprint(stdout, "A verified address still receives the account's security notices for 7 days, unless an older one still does, which keeps its days.\n")
+	fmt.Fprint(stdout, "A verified address still receives the account's security notices while it waits, and for 7 days after it is replaced or removed, unless an older one still does, which keeps its days.\n")
 	fmt.Fprint(stdout, "Until a user has confirmed, there is for that user:\n  - no password reset by mail\n  - no mail to them as a manager\n")
 	fmt.Fprint(stdout, "No mail is sent now: each user asks for the link on the page, or signs in through a provider that names the address.\n\n")
 	if !*yes {

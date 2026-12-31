@@ -1214,7 +1214,7 @@
   "forAll.addressesTitle": "Ponowne potwierdzenie adresów",
   "forAll.addressesText": "Każdy potwierdzony adres e-mail, również własny, trzeba potwierdzić ponownie. Teraz nie jest wysyłana żadna wiadomość.",
   "forAll.addressesButton": "Potwierdź adresy ponownie…",
-  "forAll.addressesAsk": "Poprosić wszystkich użytkowników o ponowne potwierdzenie adresu? Potwierdzone adresy do potwierdzenia: {addresses}; dla {waiting} z nich czeka już inny adres: pozostaje on. Potwierdzony adres otrzymuje powiadomienia dotyczące bezpieczeństwa konta jeszcze przez 7 dni, chyba że otrzymuje je wciąż starszy. Dopóki użytkownik nie potwierdzi: brak resetowania hasła przez e-mail i wiadomości dla niego jako zarządcy.",
+  "forAll.addressesAsk": "Poprosić wszystkich użytkowników o ponowne potwierdzenie adresu? Potwierdzone adresy do potwierdzenia: {addresses}; dla {waiting} z nich czeka już inny adres: pozostaje on. Potwierdzony adres otrzymuje powiadomienia dotyczące bezpieczeństwa konta, dopóki czeka na potwierdzenie, i jeszcze przez 7 dni po zastąpieniu lub usunięciu, chyba że otrzymuje je wciąż starszy. Dopóki użytkownik nie potwierdzi: brak resetowania hasła przez e-mail i wiadomości dla niego jako zarządcy.",
   "forAll.addressesDone": "Adresy do ponownego potwierdzenia: {addresses}.",
 
   "limits.title": "Limity",
@@ -3300,6 +3300,8 @@
   "email.limit": "Dopóki adres nie jest potwierdzony, trafiają na niego najwyżej 4 wiadomości dziennie. Jeśli żadna nie przyjdzie w ciągu kilku minut, sprawdź adres i folder ze spamem; potem spróbuj ponownie jutro albo zapytaj administratora.",
   "email.kept": "Poprzedni adres, otrzymuje jeszcze do {until} wiadomości dotyczące bezpieczeństwa konta: {address}",
   "email.keptPending": "Ten adres otrzymuje jeszcze do {until} wiadomości dotyczące bezpieczeństwa konta, także dopóki nie jest potwierdzony; nie wliczają się one do 4 dziennie.",
+  "email.keptWaiting": "Ten adres nadal otrzymuje wiadomości dotyczące bezpieczeństwa konta, także dopóki nie jest potwierdzony; nie wliczają się one do 4 dziennie.",
+  "email.keptOpen": "Poprzedni adres, nadal otrzymuje wiadomości dotyczące bezpieczeństwa konta, a po potwierdzeniu innego lub usunięciu adresu jeszcze przez 7 dni: {address}",
   "email.pendingLine": "{address} nie jest jeszcze potwierdzony. Otwórz link z wiadomości na ten adres po zalogowaniu jako ten użytkownik; link jest ważny 24 godziny. Brak wiadomości? Wyślij ponownie.",
   "email.ownHint": "Massimo pisze na ten adres, gdy go potwierdzisz. Zmiana wymaga Twojego obecnego hasła.",
   "email.otherHint": "Użytkownik potwierdza adres, zalogowany, linkiem z wiadomości; do tego czasu adres jest niepotwierdzony.",

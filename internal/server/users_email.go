@@ -93,10 +93,13 @@ func (a access) seesEmail(u store.User, self bool) bool {
 // no mail can go to it now, where none can.
 func (s *Server) showEmail(v *userView, u store.User, e store.UserEmail, server func() (string, error)) {
 	v.Email, v.EmailVerified, v.EmailPending = e.Email, e.Verified() != "", e.Pending
-	// removed or replaced, and mailed the account's security notices for its
-	// seven days
+	// removed, replaced or set back, and mailed the account's security
+	// notices: for its seven days, or with no end yet
 	if kept := e.OldAt(s.mailClock().Now()); kept != "" {
-		v.EmailKept, v.EmailKeptUntil = kept, e.OldUntil.UTC().Format(time.RFC3339)
+		v.EmailKept = kept
+		if !e.OldOpen() {
+			v.EmailKeptUntil = e.OldUntil.UTC().Format(time.RFC3339)
+		}
 	}
 	if e.Pending == "" {
 		return
@@ -241,9 +244,9 @@ func (s *Server) putUserEmail(w http.ResponseWriter, r *http.Request, st *store.
 	if e.Pending != "" {
 		sent, _ = s.sendVerification(ctx, u, e.Pending)
 	}
-	// a removal: of the confirmed address, or of one set back to be confirmed
-	// again, which is told as that of a confirmed one (Mail.D49-A)
-	if was.Verified() != "" && e.Verified() == "" || was.WaitsAsBefore(now) && e.Pending == "" {
+	// a removal: of the confirmed address, or with one set back to be confirmed
+	// again, which is told as that of a confirmed one (Mail.D49-A, D50-A)
+	if was.Verified() != "" && e.Verified() == "" || (was.OldOpen() || was.WaitsAsBefore(now)) && e.Pending == "" {
 		s.tellAddress(u.ID, was, "", toldBy{cause: causeSession, from: s.clientIP(r), actor: actorName(p), viaKey: keyActs(p)})
 	}
 	// what changed, without the address: whether one waits, and whether one
