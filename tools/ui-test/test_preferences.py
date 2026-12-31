@@ -13,7 +13,7 @@ import pytest
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, forget_rules, operator_key, server_holds_settings, wait_server
 from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
                      Refusal, released, report_to, safe_route, pushes_done, shown_order, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page,
-                     TWO_FIRST, TWO_SECOND, choose_dots, dots_button, has_focus, mark, replaced,
+                     TWO_FIRST, TWO_SECOND, choose_dots, dots_button, expert, has_focus, mark, replaced,
                      fresh, unhold)
 
 
@@ -1958,6 +1958,7 @@ def test_the_later_of_two_tabs_choices_stays(page, watch, case):
     assert wait_until(page, SENT, 10)
     patches = sent_requests(other, "PATCH", "**/api/v1/me/preferences/*")
     other.evaluate("setSetting('theme', 'dark')")
+    assert wait_held(other, patches), "the next save"
     ui = wait_server(page, lambda ui: ui.get("theme") == "dark", 10)
     assert [p.post_data_json for p in patches] == [{"theme": "dark"}], "its new change alone"
     assert ui["expert"] is False and server_colour("Mine") == "#000000", "the later choices stay"
@@ -2106,6 +2107,48 @@ def test_a_choice_made_while_a_save_is_out_outlasts_its_failure(page, watch, cas
     assert wait_until(other, "!prefsSync.sending.ui.length && state.settings.poll === 30", 5), "the later choice shows"
     patches = sent_requests(other, "PATCH", pattern)
     other.evaluate("setSetting('expert', true)")
+    assert wait_held(other, patches), "the next save"
     ui = wait_server(page, lambda ui: ui.get("expert") is True, 10)
     assert [p.post_data_json for p in patches] == [{"expert": True}], "the earlier one is not sent again"
     assert ui["poll"] == 30, "and the later stays"
+
+
+# The times the page applies its settings from now on, which draws its header anew.
+COUNT_DRAWN = "() => { window.drawn = 0; const apply = applySettings; applySettings = (repoll) => { drawn++; apply(repoll); }; }"
+
+
+def test_a_page_left_alone_after_loading_is_not_drawn_again(page, watch, case):
+    """A page no other tab writes beside applies its settings no further once
+    loaded: a value it holds and has not stored stays."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    clear_preferences()
+    other = page.context.new_page()
+    report_to(other, watch.problems)
+    pattern, held = "**/api/v1/me/preferences/ui", []
+    hold(other, pattern, "PATCH", held, [])
+    try:
+        other.goto(URL)
+        wait_rooms(other)
+        assert wait_held(other, held), "the start's own save, still out"
+        expert(other)  # in the page's state alone
+        other.evaluate(COUNT_DRAWN)
+        released(other, held[0])
+    finally:
+        unhold(other, pattern, held)
+    assert wait_until(other, SENT, 10), "the start's saves are through"
+    other.evaluate("new Promise((done) => setTimeout(done, 600))")
+    assert other.evaluate("[drawn, state.settings.expert, document.body.classList.contains('expert')]") == [0, True, True]
+
+
+def test_a_take_that_changes_nothing_draws_nothing(page, watch, case):
+    """A setting changed in another tab and back again before this one looks
+    leaves it holding what it held, and nothing is drawn for it."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other, _ = tab_beside(page, watch)
+    other.evaluate(COUNT_DRAWN)
+    other.evaluate(AFTER_THE_TAKE)
+    page.evaluate("() => { setSetting('poll', 45); setSetting('poll', 10); }")
+    assert wait_until(other, "window.turned", 5), "the writes are heard"
+    assert other.evaluate("[drawn, state.settings.poll]") == [0, 10], "nothing to draw"
+    page.evaluate("setSetting('expert', true)")
+    assert wait_until(other, "drawn === 1 && state.settings.expert", 5), "drawn for a change"

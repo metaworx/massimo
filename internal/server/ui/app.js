@@ -562,11 +562,19 @@ function setDeviceOnly(key, on) {
   applyStoredSettings();
 }
 
+// pageSettings is what the page holds of the settings and schemes, as text.
+function pageSettings() {
+  return JSON.stringify([state.settings, state.device, themeState.custom]); // theme.js
+}
+
 // applyStoredSettings applies the settings again after the user's values
-// or the overrides changed; a change of language redraws the page.
-function applyStoredSettings() {
+// or the overrides changed; a change of language redraws the page. Given
+// what the page held before (pageSettings), nothing is applied or drawn
+// where it holds the same again.
+function applyStoredSettings(had) {
   const { lang, poll } = state.settings;
   loadSettings();
+  if (had && had === pageSettings()) return Promise.resolve();
   applySettings(state.settings.poll !== poll);
   if (state.settings.lang !== lang) return changeLanguage(state.settings.lang).then(applyLanguage);
   return Promise.resolve();
@@ -620,8 +628,11 @@ function keepOwnChanges() {
 
 // followOtherTabs takes over what another tab of the browser stored of the
 // settings, the colour schemes and what is kept for this device only, once
-// for keys written together, and at once what was stored while the start
-// waited for its card; it sends nothing, and writes only to put back a
+// for keys written together. It listens from before the page reads them,
+// and what it returns is called once the page has started: it takes then
+// what another tab stored meanwhile, during the sign-in card too, and
+// nothing where none did. A take that leaves the page holding what it held
+// draws nothing. It sends nothing, and writes only to put back a
 // change of this tab that is not sent (keepOwnChanges). While the sign-in
 // card is open it waits for a sign-in, and it takes nothing of another
 // session (ownStorage). What this tab sends goes first: a push under way,
@@ -630,7 +641,10 @@ function keepOwnChanges() {
 // A scheme editor's untouched draft starts again from the scheme as taken.
 function followOtherTabs() {
   let timer = null;
+  let started = false;
+  let missed = false; // another tab stored something before the start was over
   const again = (ms) => {
+    if (!started) return void (missed = true);
     clearTimeout(timer);
     timer = setTimeout(take, ms);
   };
@@ -641,12 +655,13 @@ function followOtherTabs() {
     if (read && keys.size) return void again(200);
     if (["ui", "schemes"].some((k) => sending[k].length || leaving[k])) return void again(200);
     keepOwnChanges(); // a push that failed meanwhile has marked its changes again
+    const had = pageSettings(); // before the list of schemes is read anew
     const draft = themeState.draft; // theme.js
     const untouched = draft && sameScheme(draft, schemeById(themeState.base));
     loadCustomSchemes();
     const base = untouched && schemeById(themeState.base);
     if (base) themeState.draft = { ...draft, light: { ...base.light }, dark: { ...base.dark } };
-    applyStoredSettings();
+    applyStoredSettings(had);
   };
   window.addEventListener("storage", (e) => {
     if (e.key === "massimo.chose" && e.newValue) {
@@ -657,7 +672,10 @@ function followOtherTabs() {
     // the owner's name too: what was written under nobody's is there to take
     if ([...SETTING_KEYS, "schemes", "device", "settings.owner"].some((k) => e.key === "massimo." + k)) again(50);
   });
-  take();
+  return () => {
+    started = true;
+    if (missed) take();
+  };
 }
 
 // --- API --------------------------------------------------------------
@@ -2460,6 +2478,7 @@ async function init() {
   if (state.maint) MassimoParts.signIn.maintenance("session");
   await oidcReturn(); // login.js: back from a provider's sign-in, before the page reads its address
   state.serial = readStored("massimo.serial");
+  const takeMissed = followOtherTabs(); // heard from here on, before anything is read
   loadSettings();
   await changeLanguage(state.settings.lang);
   if (I18N.en) applyI18n(document);
@@ -2482,7 +2501,7 @@ async function init() {
   }
   MassimoParts.log.mount(); // the log's page into its section
   initNotify(); // notify.js, before the page the address names is shown
-  followOtherTabs();
+  takeMissed();
   const hadSerial = !!state.serial;
   MassimoParts.pages.showAddress(); // the page the address names, the log with its choices
   startPolling(); // only now, beside the first refresh: nothing of the page is read behind the start's card
