@@ -1,11 +1,11 @@
-# AP MobileApp v2.5: the Android and iOS apps
+# AP MobileApp v2.6: the Android and iOS apps
 
 ## TL;DR
 
 Roadmap items 16 and 17: the web UI in a thin native shell for Android and iOS,
 a client of a server or a server itself.
-v2.5 records D212-A: on 0.17 to 0.19, an interface that joins after the first
-is announced at the next two-minute round, and nothing is ported.
+v2.6 hands the iOS app to a plan of its own, AP IosApp (D242-A):
+Block 9's trials are done, and its number and heading stay.
 
 - on `main`: the Android client, its login bound to the phone, a signed APK on every
   release, our own F-Droid repositories
@@ -19,7 +19,7 @@ is announced at the next two-minute round, and nothing is ported.
   the button opens an entry made before (D211-A)
 - next: the phone checks of Blocks 1 and 7 and of D211-A
 - then: F-Droid's own (5), Play (6), push (11)
-- iOS (9): will be built, the server inside the app; needs the Mac and Apple's programme
+- iOS (9): AP IosApp, on `feat/ios`; the client first, the lowest iOS 15
 
 ### Blocks
 
@@ -34,7 +34,7 @@ is announced at the next two-minute round, and nothing is ported.
 7. Local: the server on the phone, as the add-on app "Massimo Server"
    (done)
 8. Login: the login by fingerprint (done)
-9. iOS: the Swift shell, the same bridge, the App Store (item 17)
+9. iOS: the trials (done); the app is AP IosApp (item 17)
 10. Documents: the README's section on the apps, `docs/app.md` complete
 11. Push: UnifiedPush and the embedded FCM distributor
 12. Polish: the findings of the first phone test (done)
@@ -86,6 +86,29 @@ GUIDELINES/shared/tools/plans.sh show MobileApp v1.7
 ```
 
 How the built app behaves is `docs/app.md`'s, not this plan's.
+
+### Decided with v2.6
+
+Block 9's gate, after its trials of 2026-12-30; AP IosApp carries them out.
+
+- **D240-A** (2026-12-30). The iOS work goes to a branch of its own,
+  `feat/ios`, off `main`.
+  Not taken: `main` (B).
+- **D241-B** (2026-12-31). The lowest iOS is 15, tested on iOS 26 alone.
+  Not taken: 16 (A), 17 or later (C).
+- **D242-A** (2026-12-31). iOS gets a plan of its own, AP IosApp, which answers
+  D183-A.
+  Not taken: staying in this plan (B).
+- **D243-A** (2026-12-31). The App Store's first release is the client;
+  the server in the app comes after it.
+  Not taken: both at once (B).
+- **D244-A** (2026-12-31). No push in the first iOS release;
+  **D244-D**, the relay it needs is a plan of its own, written when push is
+  taken up.
+  Not taken: planning the relay now (B), a later block of AP IosApp (C).
+- **D245-C** (2026-12-31). XcodeGen's `project.yml` is the Xcode project's
+  source on the Mac, and the generated project is committed for CI.
+  Not taken: a project file kept by hand (A), the generator in CI too (B).
 
 ### Decided with v2.5
 
@@ -252,7 +275,9 @@ no limit of its minors but 99, which is what the size limit is for.
 
 A line for each decision that something outside this plan cites,
 with the rule as it holds today.
-The next free number is D213.
+The next free number is D213;
+D220 to D239 are set aside for Block 6's session and D240 to D279 for the iOS
+session, which has taken D240 to D245.
 Another plan's decision has that plan's name before it.
 
 #### The app and its stores
@@ -668,8 +693,8 @@ and the owner's own server's audit after D101-A's Forget all.
   AP ServerTrust; signing a device in by such a code: a roadmap item of its own;
 - the connect page's parts: AP AppPages;
   the rest of that page in TSX: the roadmap's item 22;
-- an APNs relay for iOS push, and iOS push in the first iOS release:
-  decided when Block 9 starts;
+- the iOS app: AP IosApp (D242-A);
+  a relay for iOS push: a plan of its own, when push is taken up (D244-D);
 - a proof per request over its method and URL (DPoP, RFC 9449, or RFC 9421);
   Block 22's key pair would serve it;
 - a browser's session bound by a WebCrypto key (D154-A);
@@ -694,7 +719,8 @@ a Sonnet builder, an Opus reader before the push, CI the test (the owner, 2026-1
   that wrote it ending with no code to take it.
 - **Blocks 5 and 6** wait on the owner's accounts; 5 uses Block 23's texts.
 - **Block 11** after 7, or before it without the core's own notifications.
-- **Block 9** on a Mac: the owner's is touched only on the owner's word.
+- **Block 9** is AP IosApp's, on `feat/ios`, on the owner's Mac,
+  which is touched only on the owner's word.
 - **Block 10** is spread over the others.
 
 ## Analysis
@@ -946,6 +972,9 @@ The answer is a new repository key, which every user adds by hand.
 
 ### The iOS shell (for Block 9)
 
+AP IosApp holds this now, with what the trials showed;
+the section stays as v2.0 wrote it, for what led there.
+
 `app/ios`: an Xcode project with Swift Package Manager, no CocoaPods.
 The bridge is the contract of `docs/app.md`, whatever version it has then,
 over a `WKUserScript` at `atDocumentStart` and a `WKScriptMessageHandlerWithReply`;
@@ -986,8 +1015,9 @@ a call Android alone needs, such as `backOpen`, says so there.
   (discovery, biometrics, the embedded server, the CA).
 - **CI:** a job on the macOS runner, `xcodebuild` for the simulator, no signing.
 
-For the block's gate: the lowest iOS version, whether iOS gets a plan of its own
-(D183-A), the App Store before or after the stand-alone mode, push at all.
+The block's gate asked the lowest iOS version, whether iOS gets a plan of its own
+(D183-A), the App Store before or after the stand-alone mode, and push at all:
+D241-B, D242-A, D243-A and D244-A answer them.
 
 ### Sessions bound to the phone: what still binds
 
@@ -1184,31 +1214,15 @@ Done: the login by fingerprint and `POST /api/v1/login/key`.
 
 ### Block 9: iOS
 
-1. Tried first, on a Mac, before the adapter is written:
-   `WKWebView` taking the CA's certificate for a page, its requests and its event
-   stream; a call of the bridge answered; the signing key of the Secure Enclave
-   against the shared vector.
-   The block's gate follows it, with the questions of the Analysis.
-2. `app/ios`: the Xcode project and the adapter,
-   the login by Face ID or Touch ID through the Keychain,
-   the login bound to the phone, the link that adds a server;
-   the XCFramework from `make app-core-ios`; the licence exception text.
-3. `.github/workflows/ci.yml`: the macOS job;
-   the XCFramework made the same bytes at two builds, which it is not yet
-   (its property list's build time, the archive members' times).
-4. The owner: the Apple Developer Program as an individual, TestFlight, the review.
-5. `docs/app.md`, its iOS parts as built.
-6. The fragment, Added:
+1. Tried first, on a Mac, before the adapter is written (done, 2026-12-30,
+   in the Simulator): `WKWebView` taking the CA's certificate for a page,
+   its requests and its event stream; a call of the bridge answered;
+   the signing key against the shared vector.
+   A real Secure Enclave was not shown: the Mac has none.
+2. The rest is AP IosApp (D242-A): the project and the adapter, the CI job,
+   the owner's steps with Apple, `docs/app.md`'s iOS parts and the fragment.
 
-   ```
-   - The iOS app (`app/ios`): the same page and bridge as Android's, with
-     Bonjour discovery, the Keychain and Face ID or Touch ID; the server
-     runs in it while the app is open (`docs/app.md`).
-   ```
-
-**Verification:**
-the simulator build in CI; on an iPhone, the checks of the phone test,
-of the login by fingerprint and of its binding, on the rig.
+**Verification:** AP IosApp's.
 
 ### Block 10: Documents
 
@@ -1306,25 +1320,15 @@ with a key of its own, the nightly suggested and a devel app at every push to
 
 ## Proposed commit message
 
-The revision's registration, a commit of its own:
+The revision's registration, in one commit with AP IosApp's:
 
 ```
-chore(aps): +MobileApp v2.5
-
-AP MobileApp v2.5 records D212-A: on 0.17 to 0.19, an interface that joins after the first keeps waiting for the two-minute round.
-
-Key changes:
-- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.5: D212-A; the announcement's retry is no longer left open; D211-A's phone check and a known limit of #974 added; "Who runs it" brought up to date.
-
-The retry went into maint/0.17 with #917 and is merged up to every line.
-
-File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.5::2026-12-29::TL;DR, Discussion, Proposed commit message, Change History::D212-A, the announcement's retry no longer open
-Assisted-by: claude-code:claude-sonnet-5-6
+chore(aps): +IosApp v1.0, +MobileApp v2.6
 ```
 
 The blocks' commits still to come:
 
-9. `feat(app): The iOS app`
+9. AP IosApp's commits, `feat(app/ios): …`
 10. `docs(app): The apps' documents`
 11. `feat(app): Push through UnifiedPush`
 
@@ -1332,6 +1336,10 @@ Blocks 1 and 7 are merged;
 Blocks 5 and 6 commit nothing but `app/README.md`'s sections and Block 5's check.
 
 ## Change History
+
+- v2.6 (2026-12-31): after the owner's `PLAN++` of 2026-12-31.
+  Block 9's trials are done; D240-A to D245-C; the iOS app is AP IosApp's.
+  No NOTE to fold.
 
 - v2.5 (2026-12-29): after the owner's `D212-A: leave it` and
   `EXEC update the plan`.
