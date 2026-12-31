@@ -191,10 +191,10 @@ func defaultServiceName() string {
 // LaunchDaemon or the Windows service. A Windows service runs it as a
 // detached process for a restart from the API.
 func runRestart(args []string) error {
-	fs := newFlagSet("restart")
+	fs := newFlagSet(cmdServiceRestart)
 	name := fs.String("service", defaultServiceName(), "the service, by `name`, to restart: a systemd unit, on macOS a LaunchDaemon's label, on Windows a service's name")
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "usage: massimo restart [-service <name>]\n\nRestart the installed server: systemctl restart on Linux, launchctl\nkickstart -k on macOS, a stop and a start through the service manager on\nWindows. Needs root (an administrator on Windows). The server's own\nrestart from the API and the web UI does not need this command, except on\nWindows, where it runs it itself.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo service restart [-service <name>]\n\nRestart the installed server: systemctl restart on Linux, launchctl\nkickstart -k on macOS, a stop and a start through the service manager on\nWindows. Needs root (an administrator on Windows). The server's own\nrestart from the API and the web UI does not need this command, except on\nWindows, where it runs it itself.\n\n")
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
@@ -202,7 +202,7 @@ func runRestart(args []string) error {
 	}
 	if fs.NArg() > 0 {
 		fs.Usage()
-		return unexpectedArgument("restart", fs.Arg(0))
+		return unexpectedArgument(cmdServiceRestart, fs.Arg(0))
 	}
 	return restartService(*name)
 }

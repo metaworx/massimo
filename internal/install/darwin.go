@@ -136,7 +136,7 @@ func CheckDarwin(o Options) error {
 // that manager's services, not through this layout.
 func InstallDarwin(o Options) error {
 	if m, ok := Packaged(o.Root); ok {
-		return fmt.Errorf("%s; massimo install is for a Mac without it (docs/install/macos.md, \"Homebrew\")", m)
+		return fmt.Errorf("%s; massimo service install is for a Mac without it (docs/install/macos.md, \"Homebrew\")", m)
 	}
 	if err := CheckDarwin(o); err != nil {
 		return err

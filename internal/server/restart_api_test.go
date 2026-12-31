@@ -534,7 +534,7 @@ func TestRestartBlocked(t *testing.T) {
 		{"no service manager", ErrRestartNoServiceManager, "restart_no_service_manager",
 			"no service manager would start this server again (in a terminal, or under one massimo does not know: -restart exit if it restarts serve)"},
 		{"a job object", ErrRestartJobObject, "restart_job_object",
-			"the server runs in a job object that would end massimo restart with it; restart the service from an administrator prompt (massimo restart)"},
+			"the server runs in a job object that would end massimo service restart with it; restart the service from an administrator prompt (massimo service restart)"},
 		{"a cause not named", errors.New("the restart is held for a reason of its own"), "restart_unavailable", "the restart is held for a reason of its own"},
 		{"no cause", nil, "restart_unavailable", "no service manager would start this server again"},
 	} {

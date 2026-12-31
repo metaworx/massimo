@@ -3,7 +3,7 @@
 
 package server
 
-// What massimo store info and massimo config show, for a holder of the
+// What massimo store info and massimo server settings show, for a holder of the
 // capability settings (☰ → System info): GET /api/v1/store
 // the store's file, schema, identities and rows; GET /api/v1/config the
 // settings in effect, which cmd/massimo gathers (SetConfigView) since it
@@ -29,7 +29,7 @@ type storeView struct {
 	Rows      map[string]int `json:"rows"`
 }
 
-// ConfigView is the settings in effect, as massimo config shows them.
+// ConfigView is the settings in effect, as massimo server settings shows them.
 type ConfigView struct {
 	Version   string           `json:"version"`
 	File      string           `json:"file"`

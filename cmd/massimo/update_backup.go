@@ -164,7 +164,7 @@ func (c *backupCLI) beforeUpdate(ctx context.Context, to string) error {
 	if storeOfAnother(store.Path(c.dir)) {
 		return fmt.Errorf("the backup of the server before the update: a key is set, but %s, and root does not write the store in %s, which is another user's: start the service, or give its key (MASSIMO_API_TOKEN)", why, c.dir)
 	}
-	unlock, err := c.lockJobs(ctx, "backup")
+	unlock, err := c.lockJobs(ctx, cmdServerBackup)
 	if err != nil {
 		return fmt.Errorf("the backup of the server before the update: %w", err)
 	}

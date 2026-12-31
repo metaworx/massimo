@@ -8,7 +8,7 @@ import json
 from conftest import api_call
 from helpers import css_hidden, safe_route, show_view, wait_until, REBOOT_AVAILABLE, RebootStub, reboot_text
 
-MISSING = "no reboot helper installed: sudo massimo install -reboot-helper"
+MISSING = "no reboot helper installed: sudo massimo service install -reboot-helper"
 
 
 def test_reboot_not_offered(page):

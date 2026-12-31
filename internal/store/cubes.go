@@ -69,7 +69,7 @@ const cubeColumns = `id, uuid, serial, configured, name, address, follow_discove
 	mac, rf_address, firmware, discovered_address, first_seen, last_seen, created_at, updated_at, version, origin`
 
 // cubeCols is cubeColumns for the file as it is. A file opened read-only
-// is not migrated (massimo config reads a store the next start has yet to
+// is not migrated (massimo server settings reads a store the next start has yet to
 // migrate): where it has no column proxy_enabled yet (migration 0404) the
 // switch reads as on. q is the connection the caller reads with, which
 // the one connection of a transaction must be.
