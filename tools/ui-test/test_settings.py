@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import PANEL_TEXTS, VIEWER, assert_busy, css_hidden, hold, named_buttons, safe_route, scroll_width, show_view, unhold, wait_held, wait_until
+from helpers import PANEL_TEXTS, VIEWER, assert_busy, css_hidden, hold, named_buttons, safe_route, scroll_width, show_view, undo, unhold, wait_held, wait_until
 
 
 def test_settings_open(page, case):
@@ -234,20 +234,30 @@ def test_a_route_is_removed_by_what_safe_route_returned(case):
 
 def test_my_profile_lists_and_creates_own_keys(page, case):
     """My profile lists the own sessions and keys, the suite's among them,
-    and Create key shows a new key once; Revoke takes it again."""
+    and Create key shows a new key once; Revoke takes it again. The key is
+    shown as soon as it is made, and the list is read by a request of its
+    own, so the row is waited for, not counted at once. A key of the
+    test's label that the test leaves, as a try that failed leaves it, is
+    revoked at its end: the retry's list would hold two rows of the label."""
     show_view(page, "profile")
     rows = page.locator("#profile-tokens .user-tokens li")
     assert wait_until(page, "document.querySelectorAll('#profile-tokens .user-tokens li .token-label').length > 0", 5), "the own keys are listed"
     assert "MASSIMO_API_TOKEN" in page.locator("#profile-tokens .user-tokens").inner_text(), "the suite's key among them"
     before = rows.count()
     label = "profile test " + case.lang
-    page.locator("#profile-tokens input[name=label]").fill(label)
-    page.locator("#profile-tokens .create-key").click()
-    assert wait_until(page, "!document.querySelector('#profile-tokens .user-key-box').classList.contains('hidden')", 5), "the new key is shown"
-    assert rows.count() == before + 1, "and listed"
-    row = page.locator("#profile-tokens .user-tokens li", has_text=label)
-    row.locator(".revoke-token").click()
-    assert wait_until(page, "document.querySelectorAll('#profile-tokens .user-tokens li').length === %d" % before, 5), "Revoke takes it"
+    listed = "document.querySelectorAll('#profile-tokens .user-tokens li').length === %d"
+    try:
+        page.locator("#profile-tokens input[name=label]").fill(label)
+        page.locator("#profile-tokens .create-key").click()
+        assert wait_until(page, "!document.querySelector('#profile-tokens .user-key-box').classList.contains('hidden')", 5), "the new key is shown"
+        assert wait_until(page, listed % (before + 1), 5), "and listed"
+        row = page.locator("#profile-tokens .user-tokens li", has_text=label)
+        row.locator(".revoke-token").click()
+        assert wait_until(page, listed % before, 5), "Revoke takes it"
+    finally:
+        for tk in api_call("GET", "api/v1/users/owner/tokens") or []:
+            if tk.get("label") == label:
+                undo("the key made", lambda tk=tk: api_call("DELETE", "api/v1/users/owner/tokens/%d" % tk["id"]))
     show_view(page, "tiles")
 
 
