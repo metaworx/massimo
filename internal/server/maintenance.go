@@ -383,6 +383,9 @@ func (s *Server) maintenanceOn(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
+	// At once, so that the closing lines name the user: the tick and a
+	// client's a: close a window too, for nobody.
+	s.closeResetWindows(p.user.ID, p.realUserID())
 	// one entry of the password switches on once
 	s.forgetMarks(p.token.ID)
 	s.streamNudge.nudge()

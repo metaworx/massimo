@@ -1159,6 +1159,7 @@ and a change of a Cube that has not said its serial:
 | `cube_refresh_failed` | 502 | `cube`, `reason` | the refresh's reconnect failed, for `reason`, with the link's state where it is down |
 | `cube_reboot_failed` | 502 | `cube`, `reason` | the R was not sent, for `reason` |
 | `reset_window_seconds_invalid` | 400 | `max` | `POST …/proxy/reset-window`: `seconds` outside 1 to `max` |
+| `reset_window_in_maintenance` | 409 | – | `POST …/proxy/reset-window` while the maintenance mode is on |
 | `cube_reset_running` | 409 | – | `POST …/factory-reset`: another `a:` is under way |
 | `cube_reset_wrong_cube` | 409 | `found`, `serial` | `POST …/factory-reset`: the Cube connected reports the serial `found`, not `serial`; nothing was sent |
 | `cube_reset_not_sent` | 502 | `reason` | the `a:` was not sent, for `reason` |
@@ -7706,6 +7707,12 @@ The window closes when the Cube answers a passed `a:` with `A:`;
 one the Cube does not answer leaves it open until it ends.
 While one `a:` is under way, however long its answer takes, another is refused.
 The window is kept in memory, so that a restart of the server closes it.
+The maintenance mode closes it too: switching the mode on closes every
+window, the change line `cube.reset_window.close` with who switched it on
+from the page, without a user for the command line or an app.
+While the mode is on no client's `a:` passes,
+and `POST` is `409` `reset_window_in_maintenance`
+for the requests the mode lets in.
 Opening and closing it are lines of the log with the user,
 and so is what became of a passed `a:`
 (a `change` with `action` `cube.reset_window.accepted` or `cube.reset_window.unanswered`,

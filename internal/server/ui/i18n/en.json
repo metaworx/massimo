@@ -225,6 +225,7 @@
   "err.cube_proxy_serial_bad": "the serial {serial} has other characters than letters and digits, or more than 16",
   "err.cube_reboot_failed": "the reboot of the Cube {cube} was not sent: {reason}",
   "err.reset_window_seconds_invalid": "seconds: 1 to {max}",
+  "err.reset_window_in_maintenance": "no factory reset for proxy clients while the server is in maintenance mode",
   "err.cube_reset_running": "a factory reset of the Cube waits for its answer",
   "err.cube_reset_wrong_cube": "the Cube connected reports the serial \"{found}\", not \"{serial}\": nothing was sent",
   "err.cube_reset_not_sent": "the factory reset was not sent: {reason}",

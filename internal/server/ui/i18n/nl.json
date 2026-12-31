@@ -226,6 +226,7 @@
   "err.cube_proxy_serial_bad": "het serienummer {serial} heeft andere tekens dan letters en cijfers, of meer dan 16",
   "err.cube_reboot_failed": "de herstart van de Cube {cube} is niet verzonden: {reason}",
   "err.reset_window_seconds_invalid": "seconden: 1 tot {max}",
+  "err.reset_window_in_maintenance": "geen fabrieksreset voor proxyclients zolang de server in onderhoudsmodus is",
   "err.cube_reset_running": "een fabrieksreset van de Cube wacht op antwoord",
   "err.cube_reset_wrong_cube": "de verbonden Cube meldt serienummer \"{found}\", niet \"{serial}\": er is niets verzonden",
   "err.cube_reset_not_sent": "de fabrieksreset is niet verzonden: {reason}",

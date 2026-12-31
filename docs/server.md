@@ -280,6 +280,9 @@ and check that `GET /healthz` says `maintenance: true`.
 Within a few seconds of the switch the running server also
 
 - ends every event stream but those of the maintenance key's sessions;
+- closes every factory reset window of the proxy, with `-proxies keep`
+  too: while the mode is on, no client's `a:` passes
+  (docs/proxy.md, "Factory reset");
 - closes its Cube proxies (docs/proxy.md):
   their clients are dropped, the ports refuse new ones,
   and they no longer answer discovery.
