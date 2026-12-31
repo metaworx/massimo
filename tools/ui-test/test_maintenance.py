@@ -13,8 +13,8 @@ import pytest
 
 from conftest import URL, api_call, clear_preferences, server_holds_settings
 from helpers import (OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, axe_results, maintenance, own_page, remove_user,
-                     safe_route, scaled_ms, sent_requests, show_view, sign_in,
-                     wait_rooms, wait_until)
+                     Refusal, safe_route, scaled_ms, sent_requests, settled, show_view, sign_in,
+                     start_pushed, wait_rooms, wait_until)
 
 KEPT = "localStorage.getItem('massimo.token')"
 MAINT = "sessionStorage.getItem('massimo.maintenance')"
@@ -260,4 +260,50 @@ def test_the_keys_session_leaves_the_browsers_settings(new_context, case, watch,
         assert api_call("GET", "api/v1/me/preferences") == had, "the key's user's own stay"
     finally:
         page.context.close()
+        clear_preferences()
+
+
+# What a tab shows of the settings, and what it holds with the browser beside it.
+SHOWN = "[state.settings.poll, themeState.custom.map((c) => c.name)]"
+HELD = f"""() => [{SHOWN}, [...prefsSync.changed.ui.keys()], [...prefsSync.changed.schemes.keys()],
+  localStorage.getItem('massimo.poll'), JSON.parse(localStorage.getItem('massimo.schemes') || '[]').map((s) => s.name)]"""
+CHANGE = """([poll, name]) => { const s = schemeById('massimo'); setSetting('poll', poll); putCustomScheme(name, s.light, s.dark); }"""
+QUIET = "new Promise((done) => setTimeout(done, 500))"
+
+
+def test_a_maintenance_tab_and_a_users_tab_keep_to_their_own(new_context, case, watch, guard):
+    """A tab the maintenance key opened beside the owner's: it takes nothing
+    of what the owner's stores, and what is chosen in it neither reaches the
+    browser nor ends a change of the owner's that waits to be saved."""
+    clear_preferences()
+    page = signed_out(new_context, guard, watch)
+    sign_in(page, key=True)
+    assert start_pushed(page)
+    try:
+        Refusal(page, "**/api/v1/me/preferences/*", "PATCH", armed=2, status=500, error="internal", watch=watch)
+        page.evaluate(CHANGE, [41, "Owners"])
+        owners = [[41, ["Owners"]], ["poll"], ["Owners"], "41", ["Owners"]]
+        ok, got = settled(page, lambda: page.evaluate(HELD), owners.__eq__)
+        assert ok, f"both saves failed: {got}"
+        with mode_on() as key:
+            card_shown(page)
+            tab = page.context.new_page()
+            tab.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+            tab.goto(URL)
+            card_shown(tab)
+            tab.locator("#maintenance-key").fill(key)
+            tab.locator("#maintenance-form [type=submit]").click()
+            tab.locator("#maintenance-banner").wait_for(timeout=scaled_ms(CARD_SECONDS))
+            tab.evaluate(CHANGE, [50, "Keyed"])
+            page.evaluate(QUIET)
+            assert page.evaluate(HELD) == owners, "the owner's tab and the browser are as they were"
+            shown = tab.evaluate(SHOWN)
+            page.evaluate(CHANGE, [42, "Later"])
+            tab.evaluate(QUIET)
+            assert tab.evaluate(SHOWN) == shown, "the maintenance tab takes nothing"
+            # The stored token alone keeps it out as things are; the tab says so by itself as well.
+            assert not tab.evaluate("""() => { const kept = localStorage.getItem('massimo.token');
+              localStorage.setItem('massimo.token', state.token);
+              const takes = ownStorage(); localStorage.setItem('massimo.token', kept); return takes; }"""), "whatever token is stored"
+    finally:
         clear_preferences()
