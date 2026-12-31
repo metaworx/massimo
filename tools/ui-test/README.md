@@ -1162,6 +1162,8 @@ hence `failed_checks_forgotten`.
   Switch off brings the kept session's page back,
   a signed-out page gets its sign-in card back by itself,
   and the connect page lists the server as in maintenance.
+  In the key's session the settings a browser holds for its guest or user
+  stay as they were, and a change there is neither kept nor sent.
 - `test_first_owner.py`, the first owner in the sign-in card (AP FirstOwner),
   `/api/v1/me` stubbed as an open server:
   the card opens at the page's start with the first owner's form,
@@ -1239,6 +1241,20 @@ hence `failed_checks_forgotten`.
   reach the operator's account and leave the browser,
   and the owner signing in next with its key gets neither;
   a scheme deleted in one browser stays deleted when another that had it loads.
+  Where the page came to know nobody (a failed read of who is in, a reload,
+  another tab, a Log out), the owner or the guest signing in next gets none
+  of the operator's theme, poll or colour scheme, on the page before the
+  settings are read, in the browser or on the server;
+  the operator's own return keeps them.
+  Two tabs of two users keep to their own on the page, in the browser and
+  on the server; a change held by the sign-in card goes with its own value,
+  also over a reload, and nothing another tab wrote with it;
+  a language and a mode chosen on the card after a Sign out stay;
+  what another tab of the same user stored, a setting or a scheme, is
+  neither sent nor deleted with a change the card holds.
+  After a failed read, a change takes its baseline from the user's own
+  values, not another tab's user's; a change a read left to a second card
+  goes once that card is dismissed with a session held.
   Since the four cases share the server,
   the page fixture removes the token's user's preferences before every page,
   marks every warning of the log seen,

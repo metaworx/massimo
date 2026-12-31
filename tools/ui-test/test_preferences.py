@@ -12,7 +12,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, forget_rules, operator_key, server_holds_settings, wait_server
 from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
-                     Refusal, released, report_to, safe_route, shown_order, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page,
+                     Refusal, released, report_to, safe_route, pushes_done, shown_order, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page,
                      TWO_FIRST, TWO_SECOND, choose_dots, dots_button, has_focus, mark, replaced,
                      fresh, unhold)
 
@@ -875,8 +875,6 @@ def next_user_in(page, watch):
     token = page.evaluate("state.token")
     api_call("PATCH", "api/v1/me/preferences/notify", THEIR_RULES, token=token)
     api_call("PATCH", "api/v1/me/preferences/ui", {"poll": 15}, token=token)
-    # a list of their own, empty: the browser's schemes are not handed over to them
-    api_call("PUT", "api/v1/me/preferences/schemes", {"format": "massimo-schemes/1", "schemes": []}, token=token)
     released(page, reads[0])
     theirs = f"state.settings.poll === 15 && document.querySelector({FROST!r}).value === '3'"
     assert wait_until(page, theirs, 10), "the operator's poll and rules"
@@ -1200,6 +1198,381 @@ def test_an_order_on_the_server_that_is_none_is_passed_over(page, cubes):
     assert wait_until(page, f"JSON.stringify(state.settings.order) === JSON.stringify(['{TWO_FIRST}', '{TWO_SECOND}'])", 5), "each once"
 
 
+# What the browser keeps of a user's settings, colour schemes and held changes, and what the page shows of them.
+KEPT = """() => ({ poll: state.settings.poll, theme: state.settings.theme, clock: state.settings.clock,
+  schemes: themeState.custom.map((c) => c.name), stored: localStorage.getItem('massimo.schemes'),
+  storedTheme: localStorage.getItem('massimo.theme'), storedPoll: localStorage.getItem('massimo.poll'),
+  storedOrder: localStorage.getItem('massimo.order'),
+  held: localStorage.getItem('massimo.held') })"""
+
+
+@pytest.mark.parametrize("way,who", [("read-failed", "another"), ("reload", "another"), ("other-tab", "another"),
+                                     ("log-out", "another"), ("tab-first", "another"), ("read-failed", "guest"), ("read-failed", "the-same"),
+                                     ("reload", "the-same"), ("other-tab", "the-same")])
+def test_the_browsers_settings_are_their_users(new_context, case, watch, guard, way, who):
+    """The operator's theme, poll and colour scheme are in the browser as
+    the page comes to know nobody: a read of who is in fails, the page is
+    reloaded or another tab loaded once the session has ended, or Log out
+    is pressed with nobody known. Another who then signs in, in another tab
+    first too, the owner or
+    a guest, gets none of them, from the first drawing on, and the owner's
+    server none either; the operator's own return keeps them, the change
+    still waiting too."""
+    name = f"Whose {case.width}-{case.lang}"
+    op, op_id = operator_key()
+    clear_user(op)
+    clear_preferences()
+    page = own_page(new_context, guard, watch)
+    try:
+        page.goto(URL)
+        sign_in(page, "operator", OPERATOR_PASSWORD)
+        assert start_pushed(page), "the page's start has pushed its settings"
+        page.evaluate("() => { setSetting('theme', 'dark'); setSetting('poll', 41); applySettings(); }")
+        page.evaluate(SCHEME_STORED, [name, None])
+        page.evaluate("(serial) => { setSetting('order', [serial]); }", TWO_FIRST)
+        ok, got = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=op),
+                          lambda got: got.get("ui", {}).get("order") == [TWO_FIRST] and got.get("ui", {}).get("poll") == 41 and len(got.get("schemes", {}).get("schemes") or []) == 1)
+        assert ok, f"the operator's on the server: {got}"
+        watch.expected += [("/api/v1/me", 401), ("/api/v1/logout", 401)]
+        tab = page
+        if way in ("read-failed", "log-out"):
+            if who == "the-same":
+                page.evaluate("() => { setSetting('poll', 43); }")  # waits: nobody is known when it comes due
+            page.evaluate("() => { takeMe(null); }")
+            if way == "read-failed":
+                expire(page)
+            else:
+                page.evaluate("() => { logout(); }")
+        elif way == "tab-first":
+            page.evaluate("() => { takeMe(null); }")
+            second_tab(page, watch, key=True)
+            sees_owner(page, "owner")
+            expire(page)
+        else:
+            page.evaluate("() => { localStorage.setItem('massimo.token', 'expired-session'); }")
+            if way == "other-tab":
+                tab = page.context.new_page()
+                tab.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+                tab.goto(URL)
+            else:
+                page.reload()
+        assert wait_until(tab, DIALOG_OPEN, 10), "the sign-in asked for"
+        if who == "the-same":
+            sign_in(tab, "operator", OPERATOR_PASSWORD, wait="started")
+            waited = 43 if way == "read-failed" else 41
+            want = f"state.settings.poll === {waited} && state.settings.theme === 'dark' && themeState.custom.length === 1"
+            assert wait_until(tab, want, 10), f"the operator's own stay: {tab.evaluate(KEPT)}"
+            ok, got = settled(tab, lambda: api_call("GET", "api/v1/me/preferences", token=op),
+                              lambda got: got["ui"]["poll"] == waited)
+            assert ok and got["ui"]["theme"] == "dark", f"and on the server: {got}"
+            assert [s["name"] for s in got["schemes"]["schemes"]] == [name], f"the scheme too: {got}"
+            return
+        reads = []
+        hold(tab, "**/api/v1/me/preferences", "GET", reads, [])
+        if who == "guest":
+            sign_in(tab, "guest1", "visit-pass", wait=None)
+        else:
+            sign_in(tab, key=True, wait=None)
+        if who == "another":
+            assert wait_held(tab, reads), "the next user's settings asked for, still out"
+        else:
+            assert wait_until(tab, "!!state.me && !!state.me.user && state.me.user.name === 'guest1'", 10), "the guest is in"
+        seen = tab.evaluate(KEPT)
+        nothing = {"poll": 10, "theme": "system", "clock": "browser", "schemes": [], "stored": None,
+                   "storedTheme": None, "storedPoll": None, "storedOrder": None, "held": None}
+        assert {**seen, "storedPoll": None if seen["storedPoll"] == "10" else seen["storedPoll"]} == nothing, \
+            f"nothing of the operator's before the read is through: {seen}"
+        unhold(tab, "**/api/v1/me/preferences", reads)
+        if who == "another":
+            ok, got = settled(tab, lambda: api_call("GET", "api/v1/me/preferences"), lambda got: "ui" in got)
+            assert ok, f"the browser's handed over: {got}"
+            assert got["ui"]["poll"] == 10 and got["ui"]["theme"] == "system", f"the defaults, not the operator's: {got}"
+            assert not (got.get("schemes") or {}).get("schemes"), f"and no scheme: {got}"
+            assert "notify" not in got, f"and no rule: {got}"
+            assert tab.evaluate(KEPT)["schemes"] == [], "nor on the page"
+    finally:
+        page.context.close()
+        clear_operator(op)
+        api_call("DELETE", f"api/v1/users/operator/tokens/{op_id}")
+        clear_preferences()
+
+
+# What the browser keeps under its owner's name: the name, the mode, the colour schemes and the order of the cards.
+STORED = """[localStorage.getItem('massimo.settings.owner'), localStorage.getItem('massimo.theme'),
+  JSON.parse(localStorage.getItem('massimo.schemes') || '[]').map((s) => s.name), localStorage.getItem('massimo.order')]"""
+
+
+def second_tab(page, watch, user=None, password=None, **how):
+    """Another tab of the page's browser with someone else signed in on it, the page's own session left as it is."""
+    tab = page.context.new_page()
+    tab.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    tab.add_init_script("if (!sessionStorage.getItem('ui-test-tab')) {"
+                        " sessionStorage.setItem('ui-test-tab', '1'); localStorage.setItem('massimo.token', 'expired-session'); }")
+    watch.expected += [("/api/v1/me", 401)]
+    tab.goto(URL)
+    sign_in(tab, user, password, wait="started", **how)
+    assert start_pushed(tab), "the tab's start is through"
+    return tab
+
+
+def sees_owner(page, name):
+    """Waits until a tab sees the name another tab wrote, which the browser passes on a moment later."""
+    assert wait_until(page, f"localStorage.getItem('massimo.settings.owner') === 'user:{name}'", 5), f"the browser holds {name}'s"
+
+
+def ui_of(page, token, **want):
+    """Waits until the server's settings of a token's user are those of want."""
+    ok, got = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=token),
+                      lambda got: all(got.get("ui", {}).get(k) == v for k, v in want.items()))
+    assert ok, f"the server has {want}: {got.get('ui')}"
+    pushes_done(page)  # the answer written into the browser before another tab acts
+    return got
+
+
+@pytest.fixture
+def two_users(new_context, case, watch, guard):
+    """A page, the operator's key, the operator's settings (dark) and the owner's (light) on the server."""
+    op, op_id = operator_key()
+    server_holds_settings(True, token=op, theme="dark", poll=41)
+    server_holds_settings(True, theme="light", poll=20)
+    page = own_page(new_context, guard, watch)
+    try:
+        page.goto(URL)
+        yield page, op
+    finally:
+        page.context.close()
+        clear_operator(op)
+        api_call("DELETE", f"api/v1/users/operator/tokens/{op_id}")
+        clear_preferences()
+
+
+def test_two_tabs_of_two_users_keep_to_their_own(two_users, watch):
+    """The operator in one tab, the owner signed in in another: each tab
+    reads who is in and keeps its own user's settings, and each change,
+    each answer and each read of the settings leaves the browser holding
+    that user's alone, under their name, and the server each user's own."""
+    page, op = two_users
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")
+    assert start_pushed(page)
+    page.evaluate(SCHEME_STORED, ["Operators", None])
+    page.evaluate("(serial) => { setSetting('order', [serial]); }", TWO_FIRST)
+    ui_of(page, op, theme="dark", order=[TWO_FIRST])
+    tab = second_tab(page, watch, key=True)
+    tab.evaluate(SCHEME_STORED, ["Owners", None])
+    tab.evaluate("(serial) => { setSetting('order', [serial]); }", TWO_SECOND)
+    ui_of(tab, None, order=[TWO_SECOND])
+    sees_owner(page, "owner")
+    held = "[state.settings.theme, themeState.custom.map((c) => c.name)]"
+    ordered, their_order = json.dumps([TWO_FIRST], separators=(",", ":")), json.dumps([TWO_SECOND], separators=(",", ":"))
+    mine, theirs = ["user:operator", "dark", ["Operators"], ordered], ["dark", ["Operators"]]
+    owner = tab.evaluate(STORED)
+    assert owner[1:] == ["light", ["Owners"], their_order] and owner[0] != mine[0], f"the owner's in the browser: {owner}"
+    for p in (page, tab):
+        p.evaluate("() => loadMe()")
+    assert page.evaluate(held) == theirs, "the operator's page keeps the operator's"
+    assert tab.evaluate(held) == ["light", ["Owners"]] and tab.evaluate(STORED) == owner, "and the browser the owner's"
+
+    sees_owner(page, "owner")
+    now = page.evaluate(f"() => {{ setSetting('poll', 42); return {STORED}; }}")
+    assert now == mine, f"a setting changed: {now}"
+    ui_of(page, op, poll=42, theme="dark")
+    sees_owner(tab, "operator")
+    now = tab.evaluate(f"() => {{ setSetting('poll', 21); return {STORED}; }}")
+    assert now == owner, f"and the other tab's: {now}"
+    ui_of(tab, None, poll=21, theme="light")
+    sees_owner(page, "owner")
+    now = page.evaluate(f"() => {{ const d = schemeById('massimo'); putCustomScheme('Second', d.light, d.dark); return {STORED}; }}")
+    assert now == ["user:operator", "dark", ["Operators", "Second"], ordered], f"a scheme made: {now}"
+    ok, got = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=op),
+                      lambda got: len(got["schemes"]["schemes"]) == 2)
+    assert ok, f"saved: {got['schemes']}"
+    pushes_done(page)
+
+    saves = []
+    hold(page, "**/api/v1/me/preferences/ui", "PATCH", saves, [])
+    page.evaluate("() => { setSetting('poll', 43); }")
+    assert wait_held(page, saves), "the operator's save, still out"
+    sees_owner(tab, "operator")
+    tab.evaluate("() => { setSetting('poll', 22); }")
+    sees_owner(page, "owner")
+    released(page, saves[0])
+    sees_owner(page, "operator")  # its answer is theirs
+    assert page.evaluate(STORED)[1] == "dark"
+    sees_owner(tab, "operator")
+    tab.evaluate("() => { setSetting('poll', 23); }")
+    sees_owner(page, "owner")
+    page.evaluate("() => loadPreferences()")
+    assert page.evaluate(STORED) == ["user:operator", "dark", ["Operators", "Second"], ordered], "and so is a read"
+    assert page.evaluate(held) == ["dark", ["Operators", "Second"]]
+    ui_of(tab, None, poll=23, theme="light")
+    ui_of(page, op, poll=43, theme="dark")
+    assert [s["name"] for s in api_call("GET", "api/v1/me/preferences")["schemes"]["schemes"]] == ["Owners"]
+
+
+@pytest.mark.parametrize("how", ["same-page", "reload"])
+def test_a_held_change_is_sent_with_its_own_value_alone(two_users, watch, how):
+    """The owner's poll is held by the sign-in card, also over a reload: it
+    is sent after the owner's sign-in. What another tab's user wrote into
+    the browser meanwhile is not sent as the owner's change."""
+    page, op = two_users
+    sign_in(page, key=True, wait="started")
+    assert start_pushed(page)
+    tab = second_tab(page, watch, "operator", OPERATOR_PASSWORD) if how == "same-page" else None
+    watch.expected += [("/api/v1/me", 401)]
+    page.evaluate("() => { setSetting('poll', 21); setToken('expired-session'); loadMe(); }")
+    assert wait_until(page, DIALOG_OPEN, 5), "the sign-in asked for"
+    if tab:
+        sees_owner(tab, "owner")
+        tab.evaluate("() => { setSetting('clock', 'cube'); }")
+        ui_of(tab, op, clock="cube")
+    else:
+        page.reload()
+        assert wait_until(page, DIALOG_OPEN, 10), "asked for again"
+    sign_in(page, key=True, wait="started")
+    ui_of(page, None, poll=21, theme="light", clock="browser")
+
+
+@pytest.mark.parametrize("who", ["guest", "nothing-on-the-server"])
+def test_what_is_chosen_on_the_card_after_a_sign_out_stays(two_users, who):
+    """A language and a mode chosen on the sign-in card after the operator
+    signed out are the next one's: a guest's, and the owner's where the
+    server holds none of theirs, which takes them."""
+    page, _ = two_users
+    clear_preferences()
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")
+    assert start_pushed(page)
+    sign_out(page)
+    assert wait_until(page, DIALOG_OPEN, 5), "signed out"
+    page.evaluate("() => { setSetting('lang', 'fr'); setSetting('theme', 'dark'); applySettings(); }")
+    if who == "guest":
+        sign_in(page, "guest1", "visit-pass", wait="started")
+    else:
+        sign_in(page, key=True, wait="started")
+        ui_of(page, None, lang="fr", theme="dark")
+    assert page.evaluate("[state.settings.lang, state.settings.theme]") == ["fr", "dark"]
+
+
+def test_what_another_tab_wrote_after_a_sign_out_is_not_handed_over(two_users, watch):
+    """The owner signs out of a tab and the operator signs in in another:
+    the owner's next sign-in in the first, on a server that holds nothing of
+    theirs, gets none of the operator's."""
+    page, _ = two_users
+    sign_in(page, key=True, wait="started")
+    assert start_pushed(page)
+    sign_out(page)
+    assert wait_until(page, DIALOG_OPEN, 5), "signed out"
+    second_tab(page, watch, "operator", OPERATOR_PASSWORD)
+    sees_owner(page, "operator")
+    clear_preferences()
+    reads = []
+    hold(page, "**/api/v1/me/preferences", "GET", reads, [])
+    sign_in(page, key=True, wait=None)
+    assert wait_held(page, reads), "the owner's settings asked for, still out"
+    assert page.evaluate(STORED) == ["user:owner", None, [], None], "nothing of the operator's before the read is through"
+    unhold(page, "**/api/v1/me/preferences", reads)
+    ui_of(page, None, theme="system", poll=10)
+
+
+@pytest.mark.parametrize("what", ["setting", "scheme"])
+def test_what_another_tab_of_the_user_stored_is_not_sent_with_a_held_change(two_users, watch, what):
+    """Another tab of the same user stores a clock, set back elsewhere since,
+    or a colour scheme. This tab's own change, a poll or a scheme, waits as
+    its session ends and the same user signs in: it alone is sent, and the
+    other tab's clock is not brought back nor its scheme deleted."""
+    page, _ = two_users
+    if what == "scheme":
+        api_call("DELETE", "api/v1/me/preferences/schemes")  # no list: the browser's is what holds
+    sign_in(page, key=True, wait="started")
+    assert start_pushed(page)
+    tab = second_tab(page, watch, key=True)
+    stored = lambda: (api_call("GET", "api/v1/me/preferences").get("schemes") or {}).get("schemes") or []
+    if what == "setting":
+        tab.evaluate("() => { setSetting('clock', 'cube'); }")
+        ui_of(tab, None, clock="cube")
+        api_call("PATCH", "api/v1/me/preferences/ui", {"clock": "browser"})  # set back elsewhere
+        assert wait_until(page, "localStorage.getItem('massimo.clock') === 'cube'", 5), "the tab's value in the browser"
+        change = "setSetting('poll', 21);"
+    else:
+        tab.evaluate(SCHEME_STORED, ["Theirs", None])
+        ok, got = settled(tab, stored, lambda got: [s["name"] for s in got] == ["Theirs"])
+        assert ok, f"the tab's scheme saved: {got}"
+        pushes_done(tab)
+        assert wait_until(page, "(localStorage.getItem('massimo.schemes') || '').includes('Theirs')", 5), "in the browser"
+        change = "const d = schemeById('massimo'); putCustomScheme('Mine', d.light, d.dark);"
+    watch.expected += [("/api/v1/me", 401)]
+    page.evaluate(f"() => {{ {change} setToken('expired-session'); loadMe(); }}")
+    assert wait_until(page, DIALOG_OPEN, 5), "the sign-in asked for"
+    sign_in(page, key=True, wait="started")
+    pushes_done(page)
+    if what == "setting":
+        ui_of(page, None, poll=21, clock="browser")
+    else:
+        ok, got = settled(page, stored, lambda got: "Mine" in [s["name"] for s in got])
+        assert ok and sorted(s["name"] for s in got) == ["Mine", "Theirs"], f"both on the server: {got}"
+
+
+@pytest.mark.parametrize("what", ["setting", "scheme"])
+def test_a_baseline_taken_after_another_tab_wrote_is_the_users_own(two_users, watch, what):
+    """The operator's read of the settings fails and the server holds no
+    settings of theirs; the owner signs in in another tab and changes theirs.
+    A change of the operator's then hands over none of the owner's, and a
+    scheme made as the session ends is sent after the sign-in, to a server
+    that holds a list of theirs."""
+    page, op = two_users
+    clear_user(op)
+    if what == "scheme":
+        api_call("PUT", "api/v1/me/preferences/schemes", {"format": "massimo-schemes/1", "schemes": []}, token=op)
+    failing = [True]
+    safe_route(page, "**/api/v1/me/preferences", lambda route: route.fulfill(
+        status=500, content_type="application/json", body='{"error": "disk full"}') if failing else route.fallback())
+    watch.expected += [("/api/v1/me/preferences", 500)]
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")
+    tab = second_tab(page, watch, key=True)
+    tab.evaluate("() => { setSetting('poll', 20); setSetting('theme', 'dark'); }")
+    ui_of(tab, None, poll=20, theme="dark")
+    sees_owner(page, "owner")
+    assert wait_until(page, "localStorage.getItem('massimo.theme') === 'dark'", 5), "the owner's in the browser"
+    failing.clear()
+    if what == "setting":
+        page.evaluate("() => { setSetting('clock', 'cube'); }")
+        ui_of(page, op, clock="cube", poll=10, theme="system")
+    else:
+        watch.expected += [("/api/v1/me", 401)]
+        page.evaluate("() => { const d = schemeById('massimo'); putCustomScheme('Mine', d.light, d.dark);"
+                      " setToken('expired-session'); loadMe(); }")
+        assert wait_until(page, DIALOG_OPEN, 5), "the sign-in asked for"
+        sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")
+        ok, got = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=op),
+                          lambda got: [s["name"] for s in (got.get("schemes") or {}).get("schemes") or []] == ["Mine"])
+        assert ok, f"the scheme sent: {got.get('schemes')}"
+        assert got["ui"]["poll"] == 10 and got["ui"]["theme"] == "system", f"and none of the owner's: {got['ui']}"
+
+
+def test_a_change_a_read_handed_on_goes_as_the_second_card_is_dismissed(two_users, watch):
+    """A poll held by the sign-in card, the read after the sign-in still out
+    as a second card opens, which the read's answer leaves the poll to: the
+    card dismissed with a session held, it is sent, and once."""
+    page, _ = two_users
+    sign_in(page, key=True, wait="started")
+    assert start_pushed(page)
+    token = page.evaluate("state.token")
+    watch.expected += [("/api/v1/me", 401)]
+    page.evaluate("() => { setSetting('poll', 21); setToken('expired-session'); loadMe(); }")
+    assert wait_until(page, DIALOG_OPEN, 5), "the sign-in asked for"
+    saves = sent_requests(page, "PATCH", "**/api/v1/me/preferences/ui")
+    reads = []
+    hold(page, "**/api/v1/me/preferences", "GET", reads, [])
+    sign_in(page, key=True, wait=None)
+    assert wait_held(page, reads), "the sign-in's read, still out"
+    expire(page)
+    released(page, reads[0])
+    unhold(page, "**/api/v1/me/preferences", [])
+    assert not saves, "nothing while the second card is open"
+    page.evaluate("(t) => { setToken(t); loginPromise.ask.dismiss(); loadMe(); }", token)
+    ui_of(page, None, poll=21)
+    assert [r.post_data_json for r in saves] == [{"poll": 21}], f"once: {[r.post_data_json for r in saves]}"
+
+
 # --- the other tabs of the browser -------------------------------------------
 
 # Run in a tab after its own listeners were added: window.turned is true once
@@ -1220,7 +1593,7 @@ AFTER_THE_TAKE = """() => {
 SENT = "!prefsSync.keys.size && !['ui', 'schemes'].some((k) => prefsSync.sending[k].length)"
 
 
-def second_tab(page, watch, rooms=".room"):
+def tab_beside(page, watch, rooms=".room"):
     """A second tab of page's browser, started, the writes of its own of the
     settings noted in the list returned beside it."""
     other = page.context.new_page()
@@ -1244,7 +1617,7 @@ def test_the_other_tabs_show_a_change_at_once(page, watch, case):
     writes nothing and keeps the field being typed in; keys written together
     are applied once."""
     assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
-    other, writes = second_tab(page, watch)
+    other, writes = tab_beside(page, watch)
     show_view(other, "prefs")
     poll = other.locator("#poll-input")
     poll.fill("77")  # typed, not committed: the focus stays
@@ -1305,7 +1678,7 @@ def test_a_guests_other_tab_follows_until_it_signs_out(new_context, case, watch,
     page = own_page(new_context, guard, watch)
     page.goto(URL)
     sign_in(page, "guest1", "visit-pass")
-    other, writes = second_tab(page, watch)
+    other, writes = tab_beside(page, watch)
     show_view(page, "prefs")
     commit_field(page.locator("#poll-input"), "45")
     page.locator("#lang-select").select_option("fr")
@@ -1332,7 +1705,7 @@ def test_a_sign_out_in_one_tab_gives_the_other_neither_defaults_nor_the_next_use
         sign_in(page, "operator", OPERATOR_PASSWORD)
         held, _ = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=op), lambda p: bool(p and p.get("ui")))
         assert held, "the first tab has handed its settings over"
-        other, writes = second_tab(page, watch)
+        other, writes = tab_beside(page, watch)
         show_view(page, "prefs")
         page.locator("#lang-select").select_option("fr")
         commit_field(page.locator("#poll-input"), "45")
@@ -1367,7 +1740,7 @@ def test_an_open_scheme_editor_and_menu_stay_as_another_tab_saves(page, watch, c
     held, _ = settled(page, lambda: api_call("GET", "api/v1/me/preferences"),
                       lambda p: bool(p and p.get("ui", {}).get("scheme") == "custom:Tab scheme" and p.get("schemes")))
     assert held, "the server holds the scheme"
-    other, writes = second_tab(page, watch)
+    other, writes = tab_beside(page, watch)
     show_view(other, "prefs")
     choose_dots(other.locator("#appearance .dev-group"), "#scheme-customise")
     colour, save_as = other.locator("#scheme-light-bg-hex"), other.locator("#scheme-editor .scheme-name button")
@@ -1426,7 +1799,7 @@ def test_another_tabs_list_waits_while_a_push_is_out(page, watch, case, leaving)
     """A scheme just made stays while its push is out, under way or sent as
     the tab is hidden, though another tab stores a list without it."""
     assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
-    other, _ = second_tab(page, watch)
+    other, _ = tab_beside(page, watch)
     held, sent = [], []
     pattern = "**/api/v1/me/preferences/schemes"
     hold(other, pattern, "PATCH", held, sent)
@@ -1451,7 +1824,7 @@ def test_a_change_another_tab_has_replaced_is_not_sent_after_a_failed_push(page,
     """After a push that failed, another tab's newer value shows, and the
     next save sends nothing of the old one over it."""
     assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
-    other, _ = second_tab(page, watch)
+    other, _ = tab_beside(page, watch)
     refusal = Refusal(other, "**/api/v1/me/preferences/*", "PATCH", armed=2, status=500, error="internal", watch=watch)
     other.evaluate("""() => {
       setSetting('poll', 45);
@@ -1494,7 +1867,7 @@ def test_the_cards_order_set_in_one_tab_moves_them_in_the_others(page, watch, ca
     """The order of the Cubes' cards, the user's and then this device's,
     moves the cards of a second tab, none drawn anew, the focus staying."""
     assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
-    other, writes = second_tab(page, watch, rooms=".cube-card")  # two cards start closed
+    other, writes = tab_beside(page, watch, rooms=".cube-card")  # two cards start closed
     cards = [f"#rooms .cube-card[data-cube='{s}']" for s in (TWO_FIRST, TWO_SECOND)]
     assert wait_until(other, "document.querySelectorAll('#rooms .cube-card').length === 2", 10)
     assert shown_order(other) == [TWO_FIRST, TWO_SECOND]
@@ -1532,7 +1905,7 @@ def test_a_change_not_saved_goes_with_the_next_save_though_another_tab_writes(pa
     assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
     page.evaluate(MINE, "#000000")  # one the server holds, which a tab's read writes back
     assert wait_until(page, SENT, 10)
-    other, _ = second_tab(page, watch)
+    other, _ = tab_beside(page, watch)
     refusal = Refusal(other, "**/api/v1/me/preferences/*", "PATCH", armed=2, status=500, error="internal", watch=watch)
     other.evaluate("setSetting('poll', 41)")
     other.evaluate(MINE, "#111111")
@@ -1565,7 +1938,7 @@ def test_the_later_of_two_tabs_choices_stays(page, watch, case):
     assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
     page.evaluate(MINE, "#000000")
     assert wait_until(page, SENT, 10)
-    other, _ = second_tab(page, watch)
+    other, _ = tab_beside(page, watch)
     refusal = Refusal(other, "**/api/v1/me/preferences/*", "PATCH", armed=2, status=500, error="internal", watch=watch)
     other.evaluate("() => { setSetting('expert', true); setSetting('toastShown', 60); }")
     other.evaluate(MINE, "#111111")
@@ -1589,7 +1962,7 @@ def test_the_earlier_tabs_save_does_not_undo_the_later_choice(page, watch, case)
     """A change still waiting for its second goes where another tab chooses
     after it, though a further change makes this tab save last."""
     assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
-    other, _ = second_tab(page, watch)
+    other, _ = tab_beside(page, watch)
     other.evaluate("setSetting('poll', 41)")
     other.evaluate(MINE, "#111111")
     page.evaluate("setSetting('poll', 50)")
@@ -1604,7 +1977,7 @@ def test_a_value_stored_by_another_way_counts_before_the_save(page, watch, case)
     """A value that reaches the browser with no tab saying that it chose it
     takes the place of one still waiting for its second."""
     assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
-    other, _ = second_tab(page, watch)
+    other, _ = tab_beside(page, watch)
     patches = sent_requests(other, "PATCH", "**/api/v1/me/preferences/*")
     other.evaluate("setSetting('poll', 41)")
     other.evaluate(MINE, "#111111")
@@ -1627,7 +2000,7 @@ def test_an_entry_taken_out_of_the_browser_is_no_choice(page, watch, case):
     page.evaluate("setSetting('poll', 20)")  # not the default, which stands where no entry does
     page.evaluate(MINE, "#000000")
     assert wait_until(page, SENT, 10)
-    other, _ = second_tab(page, watch)
+    other, _ = tab_beside(page, watch)
     other.evaluate("setSetting('poll', 41)")
     other.evaluate(MINE, "#111111")
     page.evaluate("() => { localStorage.removeItem('massimo.poll'); localStorage.removeItem('massimo.schemes'); }")
@@ -1641,8 +2014,8 @@ def test_two_tabs_with_changes_not_saved_do_not_put_them_back_in_turn(page, watc
     """Two tabs that each take the other's value for the server's, as two
     failed saves can leave them: one of them puts its own back, once."""
     assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
-    one, _ = second_tab(page, watch)
-    two, _ = second_tab(page, watch)
+    one, _ = tab_beside(page, watch)
+    two, _ = tab_beside(page, watch)
     for tab, mine in ((one, "true"), (two, "false")):
         tab.evaluate(f"() => {{ prefsSync.held.ui = {{ ...storedSettings(), expert: !{mine} }}; prefsSync.changed.ui.set('expert', {mine}); }}")
     page.evaluate("() => { window.heard = 0; addEventListener('storage', (e) => { if (e.key === 'massimo.expert') heard++; }); }")

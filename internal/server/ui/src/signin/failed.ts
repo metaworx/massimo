@@ -47,7 +47,7 @@ const DISMISSED_KEY = "massimo.factor_resets.hidden.";
 /** DISMISSED_KEPT is how many dismissed resets are kept, the newest. */
 const DISMISSED_KEPT = 20;
 
-/** Whose hiding the notice follows: the user's name, whether the server keeps it (canSync, login.js) or this browser, and the two as one text. */
+/** Whose hiding the notice follows: the user's name, whether the server keeps it (hasPreferences, login.js) or this browser, and the two as one text. */
 interface Owner {
   name: string;
   synced: boolean;
@@ -59,7 +59,7 @@ function owner(): Owner | null {
   const m = me.value;
   const name = m?.mode === "users" ? m.user?.name : undefined;
   if (!name) return null;
-  const synced = canSync();
+  const synced = hasPreferences();
   return { name, synced, key: (synced ? "server:" : "browser:") + name };
 }
 
