@@ -597,35 +597,21 @@ function ownStorage() {
   return !owner || owner === whoIs(state.me);
 }
 
-// keepOwnChanges looks at what this tab has changed and not sent (login.js
-// marked) where the browser holds another value by now. Where it is the one
-// this tab holds as the server's (prefsSync.held), another tab's answer
-// stored it, and where the entry is gone, something took it out, as a
-// sign-out elsewhere does: nobody chose anything, and the change stays
-// marked and goes back into the browser, said as a choice, so that no two
-// tabs put theirs back in turn. Any other value is a later choice: the mark
-// goes. A choice that leaves no entry, a default or the last scheme's
-// deletion, is known by what its tab says (chose).
+// keepOwnChanges puts what this tab has changed and not sent (login.js
+// marked) back into the browser where it holds something else. Every choice
+// is said before it is stored (chose), so a change still marked is one that
+// nobody chose after: what differs, another tab's answer stored, or
+// something took out. It is said as a choice too, so that no two tabs put
+// theirs back in turn.
 function keepOwnChanges() {
-  const { changed, held } = prefsSync; // login.js
+  const { changed } = prefsSync; // login.js
   for (const [name, v] of changed.ui) {
-    const stored = storedSettings()[name];
-    if (sameSetting(stored, v)) continue;
-    if (readStored("massimo." + name) !== null && (!held.ui || !sameSetting(stored, held.ui[name]))) {
-      changed.ui.delete(name);
-      continue;
-    }
+    if (sameSetting(storedSettings()[name], v)) continue;
     chose("ui", name);
     storeUserSetting(name, v);
   }
   for (const [name, v] of changed.schemes) {
-    const stored = schemeColours(storedSchemes(), name); // theme.js
-    if (sameScheme(stored, v)) continue;
-    const theirs = readStored("massimo.schemes") !== null;
-    if (theirs && (!held.schemes || !sameScheme(stored, schemeColours(held.schemes.schemes, name)))) {
-      changed.schemes.delete(name);
-      continue;
-    }
+    if (sameScheme(schemeColours(storedSchemes(), name), v)) continue; // theme.js
     chose("schemes", name);
     const list = withScheme(storedSchemes(), name, v);
     store("massimo.schemes", list.length ? JSON.stringify(list) : null);
@@ -636,8 +622,7 @@ function keepOwnChanges() {
 // settings, the colour schemes and what is kept for this device only, once
 // for keys written together, and at once what was stored while the start
 // waited for its card; it sends nothing, and writes only to put back a
-// change of this tab that is not sent (keepOwnChanges), which it looks for
-// at each write of another tab, before anything waits. While the sign-in
+// change of this tab that is not sent (keepOwnChanges). While the sign-in
 // card is open it waits for a sign-in, and it takes nothing of another
 // session (ownStorage). What this tab sends goes first: a push under way,
 // the one at leaving, and one that waits for its second; not one that waits
@@ -666,11 +651,11 @@ function followOtherTabs() {
   window.addEventListener("storage", (e) => {
     if (e.key === "massimo.chose" && e.newValue) {
       const [who, key, name] = JSON.parse(e.newValue); // chose
-      if (who === whoIs(state.me) && ownStorage()) prefsSync.changed[key].delete(name);
+      // under way too: a push that fails then does not mark it again
+      if (who === whoIs(state.me) && ownStorage()) for (const marks of [...prefsSync.sending[key], prefsSync.changed[key]]) marks.delete(name);
     }
-    if (![...SETTING_KEYS, "schemes", "device"].some((k) => e.key === "massimo." + k)) return;
-    if (ownStorage()) keepOwnChanges();
-    again(50);
+    // the owner's name too: what was written under nobody's is there to take
+    if ([...SETTING_KEYS, "schemes", "device", "settings.owner"].some((k) => e.key === "massimo." + k)) again(50);
   });
   take();
 }

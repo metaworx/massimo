@@ -269,6 +269,7 @@ function takeMe(me) {
 // failed. A browser with none keeps what it has for whoever is in. taken
 // is whose they were as this page last took who is in, "" for nobody.
 const OWNER_KEY = "massimo.settings.owner";
+const NOBODY = "nobody"; // no whoIs gives it: the name while one user's values replace another's
 let taken = "";
 
 // takeOwner follows a user or the server's token taken as in (takeMe), one
@@ -300,19 +301,21 @@ function takeOwner() {
 // markOwner names the user whose settings follow them as the browser's,
 // before the page writes theirs there. Where it names another, whom another
 // tab has signed in, the page's own take the place of all of theirs, so
-// that nothing of one stays under the other's name. The name goes first:
-// another tab hears the writes one by one, and takes none of them for its
-// own user's (app.js ownStorage).
+// that nothing of one stays under the other's name. Another tab hears the
+// writes one by one, so the name is nobody's until all are written: none of
+// them is taken meanwhile (app.js ownStorage), and a page that ends there
+// leaves what the next one in forgets as another's (takeOwner).
 function markOwner() {
   if (!canSync()) return;
   const who = whoIs(state.me);
   const owner = readStored(OWNER_KEY);
-  store(OWNER_KEY, who);
   if (owner && owner !== who) {
+    store(OWNER_KEY, NOBODY);
     const mine = { ...prefsSync.held.ui, ...Object.fromEntries(marked("ui")) };
     for (const k of SETTING_KEYS) store("massimo." + k, k in mine ? SETTING_STORE[k](mine[k]) : null);
     store("massimo.schemes", themeState.custom.length ? JSON.stringify(themeState.custom) : null);
   }
+  store(OWNER_KEY, who);
 }
 
 // signInMe is who is in as the card's last sign-in read it before the
