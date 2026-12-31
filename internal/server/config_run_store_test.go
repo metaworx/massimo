@@ -273,9 +273,7 @@ func TestConfigRunCrashLoop(t *testing.T) {
 func TestConfigRunPausedAndResumed(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, rooms(), stored(), settled(nil))
-	r.fc.SetDuty(69)
-	r.fc.Drop()
-	testkit.Eventually(t, "the budget read", func() bool { return r.rt.client.Budget().DutyCyclePct == 69 })
+	r.duty(69)
 	r.startRun(changes([3]string{"2", "0a0204", `{"eco_temp":17}`}))
 	r.awaitRun(runWaiting, whyBudget, unitWaiting)
 	r.stop()
@@ -1162,8 +1160,6 @@ func TestConfigRunAndAnIntegrationsRestore(t *testing.T) {
 	if kept := r.keptRun(); kept.State != runInterrupted || kept.Why != whyStarter {
 		t.Errorf("stored %s %s", kept.State, kept.Why)
 	}
-	r.fc.SetDuty(0)
-	r.fc.Drop()
-	testkit.Eventually(t, "the budget free", func() bool { return r.rt.client.Connected() && r.rt.client.Budget().DutyCyclePct == 0 })
+	r.duty(0)
 	r.lines.HasNot(t, from, "a radio command of the ended run", cubewatch.Type('s', 'z'))
 }
