@@ -39,11 +39,13 @@ func acceptsOn(t *testing.T, ln net.Listener, addr string) {
 
 // A held port goes to the first listen at it, a taken one only once it is
 // given, and any other address listens as net.Listen does; the listens
-// are counted.
+// are counted. The test holds its three ports before the first close.
 func TestPortsHoldAndTaken(t *testing.T) {
 	t.Parallel()
 	var p Ports
 	held := p.Hold(t)
+	addr, give := p.Taken(t)
+	other := Listen(t).Addr().String() // a port the test holds outside Ports
 	ln, err := p.Listen(held)
 	if err != nil || ln.Addr().String() != held {
 		t.Fatalf("the held port: %v %v", ln, err)
@@ -53,7 +55,6 @@ func TestPortsHoldAndTaken(t *testing.T) {
 		second.Close()
 		t.Fatal("a second listen at a held port the product has")
 	}
-	addr, give := p.Taken(t)
 	if ln, err := p.Listen(addr); err == nil {
 		ln.Close()
 		t.Fatal("a listen at a taken port before it is given")
@@ -67,7 +68,6 @@ func TestPortsHoldAndTaken(t *testing.T) {
 	if p.Listens(held) != 2 || p.Listens(addr) != 2 {
 		t.Fatalf("listens: %d at the held port, %d at the taken one", p.Listens(held), p.Listens(addr))
 	}
-	other := Listen(t).Addr().String()
 	if ln, err := p.Listen(other); err == nil {
 		ln.Close()
 		t.Fatal("a listen at a port the test holds outside Ports")
@@ -124,7 +124,11 @@ func TestPortsKeep(t *testing.T) {
 // at an address got: a held port's, a kept port's, whose port stays the
 // test's after the close, and again for the listener of the next listen;
 // an address where no listen got a listener of the test fails the test
-// and names it.
+// and names it. The test holds every port it needs before the first
+// close: the system can give the port of a listener closed to the next
+// listener that asks for any port (as Windows has done), and Closed
+// answers by address, so that a port got so would still have the listener
+// of its earlier use handed out at it.
 func TestPortsClosed(t *testing.T) {
 	t.Parallel()
 	var p Ports
@@ -136,7 +140,12 @@ func TestPortsClosed(t *testing.T) {
 		}
 	}
 
+	// All four open at once, so that no two are the same port.
 	held := p.Hold(t)
+	taken, give := p.Taken(t)
+	outside := Listen(t).Addr().String() // a port the test holds outside Ports
+	kept := p.Keep(t)
+
 	noListener(held) // held, not yet listened at
 	ln, err := p.Listen(held)
 	if err != nil {
@@ -150,7 +159,6 @@ func TestPortsClosed(t *testing.T) {
 		t.Error("a held port's listener is open after the product's close")
 	}
 
-	taken, give := p.Taken(t)
 	if ln, err := p.Listen(taken); err == nil {
 		ln.Close()
 		t.Fatal("a listen at a taken port before it is given")
@@ -168,10 +176,8 @@ func TestPortsClosed(t *testing.T) {
 		t.Error("a taken port's listener is open after the product's close")
 	}
 
-	noListener(Listen(t).Addr().String()) // a port the test holds outside Ports
-
-	kept := p.Keep(t)
-	noListener(kept) // kept, not yet listened at
+	noListener(outside) // a port the test holds outside Ports
+	noListener(kept)    // kept, not yet listened at
 	for i := range 2 {
 		ln, err := p.Listen(kept)
 		if err != nil {
