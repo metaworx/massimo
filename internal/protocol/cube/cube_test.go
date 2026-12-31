@@ -501,9 +501,7 @@ func TestCommandExamples(t *testing.T) {
 // The commands no captured line of testdata holds, byte for byte on the
 // wire, CR LF included, each against the form docs/cube-protocol.md
 // records, its doc naming the form and the section: documented forms,
-// not lines captured from a Cube or the original software. f: without
-// data, which reads the NTP servers, is recorded nowhere in the
-// document, so its case checks the builder's own form.
+// not lines captured from a Cube or the original software.
 func TestDocumentedCommands(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -512,7 +510,7 @@ func TestDocumentedCommands(t *testing.T) {
 		want      string
 	}{
 		{"quit", "`q:`, LAN commands verified against the original software (1.4.6)", CmdQuit, "q:\r\n"},
-		{"get ntp", "not recorded; the builder's form", CmdGetNTP, "f:\r\n"},
+		{"get ntp", "`f:`, LAN commands verified against the original software (1.4.6)", CmdGetNTP, "f:\r\n"},
 		{"cancel inclusion", "`x:`, Pairing a device, as the original software does it", CmdCancelInclusion, "x:\r\n"},
 		{"set portal url", "`u:<url>`, Local commands involved", CmdSetPortalURL("http://192.0.2.10:8080"), "u:http://192.0.2.10:8080\r\n"},
 		{"encrypt", "`e:AAAA…AAA=` of 32 zero bytes, Recovering the IV from a Cube", CmdEncrypt(make([]byte, 32)), "e:" + strings.Repeat("A", 43) + "=\r\n"},

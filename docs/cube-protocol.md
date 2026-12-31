@@ -525,6 +525,17 @@ Massimo's proxy, software 1.4.6): a line it did not ask for comes back as "S:
 expected", "ACK expected" or "device list expected", each reply one line late,
 while the commands themselves still reach the Cube.
 
+`f:` alone, `cube.CmdGetNTP`, asks for the Cube's NTP servers.
+Not a capture of the original software:
+on 2026-12-30 the line was sent once to one of the owner's Cubes
+(firmware 1.1.3, `0113` in its greeting) through Massimo's LAN proxy,
+which passes it to the Cube as sent and relays the reply (`docs/proxy.md`),
+not over a direct connection.
+No radio was used.
+The reply came 0.3 s later, one line ending CR LF:
+
+    F:ntp.homematic.com,ntp.homematic.com
+
 Massimo's builder (`cube.CmdSetTime`: the Cube's own time-zone rules,
 then the seconds since 2000-01-01 00:00 UTC as 8 lowercase hex digits)
 was tried on the test Cube on 2026-11-27 (firmware 1.1.3,
