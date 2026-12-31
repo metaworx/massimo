@@ -80,9 +80,12 @@ def test_a_save_under_way_keeps_its_cube(page, cubes):
     pick_page_cube(page, SECOND)
     name_field(page, SECOND).wait_for(state="visible")
     before = name_field(page, SECOND).input_value()
-    cubes.release()
+    with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(f"/cubes/{FIRST}")):
+        cubes.release()
     cubes.holding = False
     page.evaluate("loadCubes()")
+    answered(page)  # what the save's answer has read
+    frames(page)
     assert [path for _, path in cubes.writes] == [f"cubes/{FIRST}"], cubes.writes
     assert name_field(page, SECOND).input_value() == before != "Held", "the second's form untouched"
 
@@ -175,7 +178,7 @@ def test_the_message_of_the_cube_left_goes(page, cubes):
     assert line.is_hidden(), line.inner_text()
 
 
-def test_what_is_typed_for_a_radio_address_goes_with_the_user_and_the_cube(page, cubes):
+def test_what_is_typed_for_a_radio_address_goes_with_the_user_and_the_cube(page, cubes, watch):
     """The radio address typed to hide, not yet hidden, is forgotten at a
     sign-out and with a Cube removed; another client's removal of the Cube
     shown is said with its name."""
@@ -187,6 +190,9 @@ def test_what_is_typed_for_a_radio_address_goes_with_the_user_and_the_cube(page,
     pick_page_cube(page, SECOND)
     other = page.locator(FORM % SECOND + " input[name=hide]")
     other.fill("0abc12")
+    answered(page)  # the reads of the Cube chosen, before it goes behind the page
+    # what a poll may still ask of it until the page has read the list again
+    watch.expected.extend((f"cubes/{SECOND}{read}", 404) for read in ("", "/proxy/reset-window", "/pairing"))
     api_call("DELETE", "api/v1/cubes/" + SECOND)
     cubes.removed = True
     try:

@@ -10,7 +10,7 @@ import pytest
 from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import USED, wait_held, wait_until
+from helpers import answered, USED, wait_held, wait_until
 
 SERIAL = "KEQ0000100"
 # A second Cube the test adds to the server, which never connects.
@@ -65,6 +65,7 @@ def test_one_stream_across_a_cube_switch(page, watch, after_pages):
         for serial in (SECOND, SERIAL):
             page.evaluate("(s) => { seeCube(s); }", serial)
             assert wait_until(page, "state.roomsOf === %s && state.eventsOpen" % json.dumps(serial), 10), "the Cube shown"
+        answered(page)  # a ticket asked for by the look would be out by now
         assert watch.streams[since:] == [], f"no other stream: {watch.streams[since:]}"
         assert "api/v1/events?" in page.evaluate("state.events.url"), "the stream of every Cube"
     finally:

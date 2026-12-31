@@ -470,7 +470,7 @@ def test_a_room_or_device_that_is_not_here(page):
     show_view(page, "tiles")
 
 
-def test_the_view_lists_the_cubes_and_shows_the_one_chosen(page, after_pages):
+def test_the_view_lists_the_cubes_and_shows_the_one_chosen(page, after_pages, watch):
     """The plain log on All Cubes, then a room's view: its head names the
     Cubes, the view's chosen. Another Cube chosen there, the view is that
     Cube's whole, the room dropped with the Cube it was on, read from that
@@ -500,6 +500,9 @@ def test_the_view_lists_the_cubes_and_shows_the_one_chosen(page, after_pages):
     assert wait_until(page, "location.hash === '#log?cubes=all' && !!document.querySelector('#log-kind')", 5), \
         page.evaluate("location.hash")
     open_view(page, "setpoints=all")
+    answered(page)  # nothing of the second Cube's out as it goes behind the page
+    # what a poll or the stream may still ask of it until the page has read the list again
+    watch.expected.extend((f"cubes/{SECOND}{read}", 404) for read in ("", "/rooms?devices=all", "/devices?devices=real", "/config/run"))
     api_call("DELETE", "api/v1/cubes/" + SECOND)
     page.evaluate("loadCubes()")
     assert wait_until(page, "!MassimoParts.log.state.setpoints && location.hash === '#log?cubes=all'", 5), "the view ended with its Cube"

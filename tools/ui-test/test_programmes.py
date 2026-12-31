@@ -503,12 +503,12 @@ def test_a_page_that_follows_one_cube_shows_the_cube_seen(page, case, two_cubes)
     choice = page.locator(PAGE + " .house-filters select[name=cube]")
     assert choice.input_value() == SERIAL
     assert choice.locator("option").evaluate_all("(os) => os.map((o) => o.value)") == [SERIAL, SECOND]
-    assert page.evaluate("location.hash") == "#programmes?cube=" + SERIAL
+    assert wait_until(page, f"location.hash === '#programmes?cube={SERIAL}'", 5), page.evaluate("location.hash")
     choice.select_option(SECOND)
     page.locator(f"{ROOMS}[data-cube='{SECOND}']").first.wait_for()
     assert page.evaluate("state.serial") == SECOND and choice.input_value() == SECOND
     assert page.locator(f"{ROOMS}[data-cube='{SERIAL}']").count() == 0
-    assert page.evaluate("location.hash") == "#programmes?cube=" + SECOND
+    assert wait_until(page, f"location.hash === '#programmes?cube={SECOND}'", 5), page.evaluate("location.hash")
     page.evaluate(f"chooseCube('{SERIAL}')")
 
 
@@ -715,10 +715,13 @@ def test_under_one_another_cube_closes_copy_to_and_keeps_the_edit(page, case, tw
     page.evaluate(f"location.hash = '#programmes?cube={SECOND}'")
     shown_cube(page, SECOND)
     dialog.locator(".week-choose").click()
-    assert page.locator(DIALOG).count() == 0, dialog.inner_text()
+    dialog_gone(page)
+    assert wait_until(page, "!!sessionStorage.getItem('massimo.house.selection')", 5), "chosen"
     assert {c["serial"] for c in house_choices(page)} == {SERIAL}, house_choices(page)
     name = page.evaluate(f"cubeName('{SERIAL}')")
-    assert page.locator(PAGE + " .house-elsewhere").inner_text() == said_n(page, "house.tray.otherCube", 1, cubes=name)
+    said = said_n(page, "house.tray.otherCube", 1, cubes=name)
+    assert wait_until(page, f"document.querySelector('{PAGE} .house-elsewhere')?.innerText === {json.dumps(said)}", 5), \
+        page.locator(PAGE + " .house-elsewhere").all_inner_texts()
 
 
 def test_the_filtered_cube_is_the_one_shown_once_the_page_follows_one(page, case, two_cubes):

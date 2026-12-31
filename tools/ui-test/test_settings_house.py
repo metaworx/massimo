@@ -404,13 +404,13 @@ def test_a_page_that_follows_one_cube_shows_the_cube_seen(page, case, two_cubes)
     choice = page.locator(PAGE + " .house-filters select[name=cube]")
     assert choice.input_value() == SERIAL
     assert choice.locator("option").evaluate_all("(os) => os.map((o) => o.value)") == [SERIAL, SECOND]
-    assert page.evaluate("location.hash") == "#roomsettings?cube=" + SERIAL
-    assert page.locator(PAGE + " a.sd-week").get_attribute("href") == "#programmes?cube=" + SERIAL
+    assert wait_until(page, f"location.hash === '#roomsettings?cube={SERIAL}' && "
+                            f"document.querySelector('{PAGE} a.sd-week').getAttribute('href') === '#programmes?cube={SERIAL}'", 5), page.evaluate("location.hash")
     choice.select_option(SECOND)
     box(page, key_of("comfort_temp", one, SECOND)).wait_for()
     assert box(page, key_of("comfort_temp", one)).count() == 0
-    assert page.evaluate("location.hash") == "#roomsettings?cube=" + SECOND
-    assert page.locator(PAGE + " a.sd-week").get_attribute("href") == "#programmes?cube=" + SECOND
+    assert wait_until(page, f"location.hash === '#roomsettings?cube={SECOND}' && "
+                            f"document.querySelector('{PAGE} a.sd-week').getAttribute('href') === '#programmes?cube={SECOND}'", 5), page.evaluate("location.hash")
     page.evaluate(f"chooseCube('{SERIAL}')")
 
 
@@ -461,7 +461,7 @@ def test_under_one_what_is_chosen_for_another_cube_is_said_to_be_there(page, cas
     safe_route(page, f"**/{CUBE}/config", bare)
     reread(page)
     body = the_card(page, "comfort_temp").locator(".sd-body")
-    assert page_text(page, "roomsettings.onlyElsewhere", cubes=name) in body.inner_text(), body.inner_text()
+    body.get_by_text(page_text(page, "roomsettings.onlyElsewhere", cubes=name)).first.wait_for()
 
 
 def thirty(page):

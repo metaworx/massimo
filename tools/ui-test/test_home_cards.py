@@ -1467,7 +1467,7 @@ def test_move_up_and_down_moves_the_card_and_keeps_what_it_holds(page, cubes, ca
     assert not panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked()
     assert page.evaluate(f"window.__card === document.querySelector('.cube-card[data-cube=\"{FIRST}\"]')"), "the card moved, not drawn anew"
     assert [e.strip() for e in page.locator("#rooms-bar .cube-toc").all_text_contents()][0] == "Second", "the menu in the same order"
-    assert page.locator("#log-cubes option").first.get_attribute("value") == SECOND, "and the log's choice"
+    assert wait_until(page, f"document.querySelector('#log-cubes option')?.value === '{SECOND}'", 5), "and the log's choice"
     dots_button(card(page, SECOND).locator(".cube-card-head")).click()
     assert card(page, SECOND).locator(".card-up").count() == 0 and card(page, SECOND).locator(".card-down").count() == 1, "the first has no Move up"
     dots_button(card(page, SECOND).locator(".cube-card-head")).click()  # closed again
@@ -1618,6 +1618,7 @@ def test_a_line_written_while_the_stream_moves_is_read(page, one):
     stub.lines.append(log_event(2))
     held[0].continue_()
     assert wait_until(page, "MassimoParts.log.state.lines.length === 2", 10), "the line written meanwhile"
+    answered(page)
     assert len([u for u in asked if f"/cubes/{SECOND}/log?" in u]) == 2, asked
 
 
@@ -1730,6 +1731,7 @@ def test_one_cube_settings_page_reads_and_follows_the_cube_it_shows(page, one):
     assert room_reads(asked, SECOND) >= 1 and streams(asked) == [SECOND], asked
     page.locator(SETTINGS_PAGE + " .house-filters select[name=cube]").select_option(FIRST)
     settings_shows(page, FIRST)
+    answered(page)  # no read of before the reload is counted after it
     page.evaluate(f"history.replaceState(null, '', '#roomsettings?cube={SECOND}')")
     del asked[:]
     page.reload()

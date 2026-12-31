@@ -726,7 +726,7 @@ def test_remove_leaves_the_focus_on_the_next_cubes_menu(page, case, after_pages)
     show_view(page, "tiles")
 
 
-def test_remove_on_cube_settings_leaves_the_focus_on_the_page(page, case, after_pages):
+def test_remove_on_cube_settings_leaves_the_focus_on_the_page(page, case, after_pages, watch):
     """On Cube settings of a second Cube, Remove answered Yes takes its
     panel; one Cube left, the title row has no choice, and the focus is on
     the page's sections menu."""
@@ -740,6 +740,9 @@ def test_remove_on_cube_settings_leaves_the_focus_on_the_page(page, case, after_
         assert wait_until(page, "!!document.querySelector(\"#cube-page .cube-panel[data-serial='%s']\")" % SECOND, 5), "the page follows the choice"
         panel = page.locator(PANELS["page"])
         choose_dots(panel, ".remove-cube", own=True)
+        answered(page)  # the reads of the panel's Cube, before it goes
+        # what may still be asked of it until the page has read the list again
+        watch.expected.extend((f"cubes/{SECOND}{read}", 404) for read in ("", "/proxy/reset-window", "/pairing", "/rooms?devices=all", "/devices?devices=real"))
         panel.locator(".confirm-yes").click()
         assert wait_until(page, "!document.querySelector(\"#cube-page .cube-panel[data-serial='%s']\")" % SECOND, 5), "the Cube removed"
         assert wait_until(page, "document.activeElement === document.querySelector('[data-bar=cube] .sec-menu > summary')", 5), "the focus on the sections menu"

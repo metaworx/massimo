@@ -11,7 +11,7 @@ import json
 
 import pytest
 
-from helpers import (ends_by_menu, frames, pick_page_cube, search_done, search_for_cubes, CUBES, answer_invented_cube, assert_busy, boxes, busy_state, choose_dots, click_aside, configured_only, dots_button, has_focus, hold,
+from helpers import (answered, ends_by_menu, frames, pick_page_cube, search_done, search_for_cubes, CUBES, answer_invented_cube, assert_busy, boxes, busy_state, choose_dots, click_aside, configured_only, dots_button, has_focus, hold,
                      named_buttons, open_by_key, open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, unhold,
                      wait_held, wait_until)
 
@@ -29,7 +29,8 @@ def test_name_saved_and_taken_back(page, case):
     form.locator("input[name=name]").fill("Renamed")
     form.locator("button[type=submit]").click()
     assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000100' && c.name === 'Renamed')", 5), "the new name is saved"
-    assert "Renamed" in page.locator(".cube-card[data-cube='KEQ0000100'] .card-title").text_content(), "its card shows the new name"
+    assert wait_until(page, "document.querySelector(\".cube-card[data-cube='KEQ0000100'] .card-title\").textContent.includes('Renamed')", 5), \
+        "its card shows the new name"
     # The panel is drawn again after the state changed: waited for.
     take = panel.locator(".take-file[data-field=name]")
     assert wait_until(page, f"!!document.querySelector(\"{PANEL} .take-file[data-field=name]\")", 5) and \
@@ -75,11 +76,14 @@ def test_found_cube_added_and_removed(page):
     The server keeps what a search found; where nothing was searched yet,
     this test searches."""
     if not page.evaluate("state.found.some((c) => c.serial === 'KEQ0000000')"):
-        search_for_cubes(page)
+        with page.expect_response("**/api/v1/cubes/discover"):
+            search_for_cubes(page)
         search_done(page)
+        answered(page)  # the Cubes, read again with the found one
     show_view(page, "system")
     open_found(page)
     found = page.locator(".cube-found-row[data-serial='KEQ0000000']")
+    found.wait_for()
     assert found.count() == 1, "the found Cube in System settings → Cubes"
     assert " · DHCP · " in found.locator(".found-facts").inner_text(), "the found Cube's DHCP flag in System settings → Cubes"
     restore = found.locator(".restore-cube")
@@ -105,15 +109,17 @@ def test_found_cube_added_and_removed(page):
     show_view(page, "tiles")
 
 
-def test_a_removal_on_cube_settings_asks_nothing_about_the_next_cube(page):
+def test_a_removal_on_cube_settings_asks_nothing_about_the_next_cube(page, watch):
     """The found Cube served, chosen and removed on Cube settings, whose
     panel then shows the other Cube: no question is left there, for that
     Cube was not asked about, and the focus is handed to the sections menu,
     one Cube leaving no choice there. It is restored where an earlier case removed it, else
     added, as above."""
     if not page.evaluate("state.found.some((c) => c.serial === 'KEQ0000000')"):
-        search_for_cubes(page)
+        with page.expect_response("**/api/v1/cubes/discover"):
+            search_for_cubes(page)
         search_done(page)
+        answered(page)  # the Cubes, read again with the found one
     show_view(page, "system")
     open_found(page)
     found = page.locator(".cube-found-row[data-serial='KEQ0000000']")
@@ -124,13 +130,16 @@ def test_a_removal_on_cube_settings_asks_nothing_about_the_next_cube(page):
     pick_page_cube(page, "KEQ0000000")
     body = page.locator("#cube-page-body")
     choose_dots(body.locator(".cube-panel[data-serial='KEQ0000000']"), ".remove-cube", own=True)
+    answered(page)  # the reads of the panel's Cube, before it goes
+    # what may still be asked of it until the page has read the list again
+    watch.expected.extend((f"cubes/KEQ0000000{read}", 404) for read in ("", "/proxy/reset-window", "/pairing", "/rooms?devices=all", "/devices?devices=real"))
     body.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, "!state.cubes.some((c) => c.serial === 'KEQ0000000')", 5), "removed"
     assert wait_until(page, "!!document.querySelector(\"#cube-page-body .cube-panel[data-serial='KEQ0000100'] .remove-cube\")", 5), \
         "the next Cube's panel, with Remove in place"
     assert body.locator(".confirm-box").count() == 0, "no question about the next Cube"
-    assert page.locator(".page-cube").count() == 0, "one Cube: no choice"
     assert has_focus(page, "[data-bar=cube] .sec-menu > summary", 5), "the focus handed on to the page's sections menu"
+    assert wait_until(page, "!document.querySelector('.page-cube')", 5), "one Cube: no choice"
     show_view(page, "tiles")
 
 

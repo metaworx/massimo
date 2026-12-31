@@ -54,9 +54,9 @@ def test_search_held_then_answered(page, case):
     search_for_cubes(page)
     button = page.locator(SEARCH_BUTTON)
     assert wait_held(page, held), "the search is asked for and held"
-    assert SEARCHING[case.lang] in button.text_content(), "the button says searching"
+    assert wait_until(page, "((b) => b.disabled && b.textContent.includes(%s))(document.querySelector(%s))"
+                      % (json.dumps(SEARCHING[case.lang]), json.dumps(SEARCH_BUTTON)), 5), "the button says searching, disabled meanwhile"
     assert page.locator(TOAST).count() == 0, "no message yet"
-    assert button.is_disabled(), "disabled while searching"
     toast = page.locator(TOAST)
     # Released before the route goes: a page without routes stops
     # intercepting, and Playwright would let the held request through.
