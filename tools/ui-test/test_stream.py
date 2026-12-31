@@ -10,7 +10,7 @@ import pytest
 from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import USED, wait_held, wait_until
+from helpers import answered, USED, wait_held, wait_until
 
 SERIAL = "KEQ0000100"
 # A second Cube the test adds to the server, which never connects.
@@ -52,7 +52,7 @@ def test_stream_handlers_catch_their_reloads(page, watch):
 
 
 def test_one_stream_across_a_cube_switch(page, watch, after_pages):
-    """One stream brings every Cube's events: a Cube chosen in the header
+    """One stream brings every Cube's events: another Cube seen
     asks for no ticket and opens no stream (AP HomePage v1.1, Block 6a)."""
     added = False
     try:
@@ -63,12 +63,13 @@ def test_one_stream_across_a_cube_switch(page, watch, after_pages):
         assert wait_until(page, "state.eventsOpen && cubeFresh(%s)" % json.dumps(SECOND), 15), "the second Cube's rooms read and followed"
         since = len(watch.streams)
         for serial in (SECOND, SERIAL):
-            page.evaluate("(s) => { selectCube(s); }", serial)
+            page.evaluate("(s) => { seeCube(s); }", serial)
             assert wait_until(page, "state.roomsOf === %s && state.eventsOpen" % json.dumps(serial), 10), "the Cube shown"
+        answered(page)  # a ticket asked for by the look would be out by now
         assert watch.streams[since:] == [], f"no other stream: {watch.streams[since:]}"
         assert "api/v1/events?" in page.evaluate("state.events.url"), "the stream of every Cube"
     finally:
-        page.evaluate("(s) => { if (state.serial !== s) selectCube(s); }", SERIAL)
+        page.evaluate("(s) => { if (state.serial !== s) seeCube(s); }", SERIAL)
         wait_until(page, "state.roomsOf === %s" % json.dumps(SERIAL), 10)
         if added:
             after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))

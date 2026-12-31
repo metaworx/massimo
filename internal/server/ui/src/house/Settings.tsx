@@ -17,15 +17,17 @@ import { useEffect } from "preact/hooks";
 import { useLook } from "../shared/look";
 import { Icon } from "../shared/icon";
 import { page } from "../shared/pages";
+import { inOrder } from "../shared/order";
 import { useOwnId } from "../shared/ownid";
 import { barred, type Choice, choices, gone, isSending } from "../shared/runselection";
 import { BudgetStrip } from "./budget";
 import { type Card, Entry, HeadBadge } from "./badges";
 import { cubesShown, FilterBar } from "./filterbar";
+import { oneCube } from "../shared/runs";
 import { overviewOf, Reader, SETTINGS_VIEW, VIEW } from "./overview";
 import { chosen, type Dev, differs, dropped, holds, idOf, inUse, listed, next, now, nowValues, roomsRead, sending, type Setting, SETTINGS, type SettingsRoom } from "./values";
 import { Tray } from "./tray";
-import { addressOf, folds, narrow, openCard, settingsFilter, useCubeAddress, valueFilters } from "./view";
+import { addressOf, folds, narrow, openCard, settingsFilter, useCubeAddress, setByHand, valueFilters } from "./view";
 
 /** A Cube as the page shows it. */
 interface CubeRead {
@@ -84,6 +86,9 @@ function CubeBlock({ card, cube }: { card: Card; cube: CubeRead }) {
   );
 }
 
+/** cubeNames names the Cubes of choices, in the order Cubes are listed. */
+const cubeNames = (list: Choice[]) => inOrder([...new Set(list.map((c) => c.serial))]).map(cubeName).join(", ");
+
 /** choicesOf are the choices of a setting, of any Cube. */
 const choicesOf = (s: Setting): Choice[] => choices.value.filter((c) => s.fields.includes(c.field));
 
@@ -100,7 +105,9 @@ function Pill({ setting, shown }: { setting: Setting; shown: string[] }) {
   const words = [
     unsent.length ? tn("roomsettings.devicesUnsent", devices(unsent)) : "",
     going.length ? tn("roomsettings.devicesSending", devices(going)) : "",
-    hidden.length ? tn("roomsettings.devicesHidden", devices(hidden)) : "",
+    !hidden.length ? ""
+      : oneCube.value ? tn("roomsettings.devicesElsewhere", devices(hidden), { cubes: cubeNames(hidden) })
+      : tn("roomsettings.devicesHidden", devices(hidden)),
   ].filter(Boolean).join(" · ");
   return <span class="sd-pill small"><Icon symbol="icon-clock" cls="ni" />{words}</span>;
 }
@@ -111,7 +118,8 @@ function SettingCard({ card, cubes, all, shown, cube }: { card: Card; cubes: Cub
   const s = card.setting;
   const open = openCard.value === s.id;
   const body = useOwnId("sd-body");
-  const hidden = !!cube && choicesOf(s).some((c) => !shown.includes(c.serial));
+  // under "one" no filter is set, yet what is chosen may be another Cube's
+  const hidden = (oneCube.value || !!cube) && choicesOf(s).some((c) => !shown.includes(c.serial));
   const walls = all.filter((d) => d.wall && !holds(d, s)).length;
   const unknown = card.devs.filter((d) => next(d, s) === undefined).length;
   return (
@@ -131,7 +139,11 @@ function SettingCard({ card, cubes, all, shown, cube }: { card: Card; cubes: Cub
           {s.perDevice && <p class="muted small sd-note">{t("roomsettings.offsetNote")}</p>}
           {!!walls && <p class="muted small sd-note">{tn("roomsettings.wallsLeftOut", walls)}</p>}
           {s.id === "display_actual" && <p class="muted small sd-note">{t("roomsettings.displayNote")}</p>}
-          {!card.devs.length && hidden && <p class="muted">{t("roomsettings.onlyHidden")}</p>}
+          {!card.devs.length && hidden && (
+            <p class="muted">
+              {oneCube.value ? t("roomsettings.onlyElsewhere", { cubes: cubeNames(choicesOf(s).filter((c) => !shown.includes(c.serial))) }) : t("roomsettings.onlyHidden")}
+            </p>
+          )}
           {cubes.map((c) => <CubeBlock key={c.serial} card={card} cube={c} />)}
         </div>
       )}
@@ -174,6 +186,8 @@ function Page() {
   const loaded = cubes.some((c) => c.loaded);
   const hides = (c: Choice) => !shown.includes(c.serial);
   const heading = () => document.querySelector<HTMLElement>("#roomsettings h2");
+  // other Cubes' cards are drawn anew: no menu opened over one Cube's rooms acts on another's
+  const of = [...shown].sort().join(); // the Cubes, not their order: another tab may bring another
 
   return (
     <>
@@ -187,9 +201,7 @@ function Page() {
           </p>
         )}
       </div>
-      <FilterBar filter={f} only={t("house.onlyDiffering")} set={(v) => {
-        settingsFilter.value = v;
-      }} />
+      <FilterBar filter={f} only={t("house.onlyDiffering")} set={(v) => setByHand(settingsFilter, v)} />
       <BudgetStrip shown={shown} narrow={narrow.value} />
       {cubes.map((c) => (
         <p key={c.serial} class="sd-unread small" data-cube={c.serial}>
@@ -201,7 +213,7 @@ function Page() {
         <span>{t("programmes.title")}</span>
         <Icon symbol="icon-chevron" cls="ni" />
       </a>
-      {visible.map((c) => <SettingCard key={c.setting.id} card={c} cubes={cubes} all={devices} shown={shown} cube={f.cube} />)}
+      {visible.map((c) => <SettingCard key={of + "|" + c.setting.id} card={c} cubes={cubes} all={devices} shown={shown} cube={f.cube} />)}
       {loaded && !visible.length && <p class="muted">{t(f.differing && devices.length ? "roomsettings.noDifference" : "programmes.empty")}</p>}
       <Tray narrow={narrow.value} hides={hides} back={() => heading()?.focus()} />
     </>

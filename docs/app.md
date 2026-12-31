@@ -2379,7 +2379,7 @@ but its sessions make no key.
   the password stays the other way.
   "Select server", last in the form's ☰, calls `connect()`,
   as does "Cancel" left of each form's "Sign in" and of "Create the owner";
-  in the app the Cube choice ends with the same entry,
+  in the app the ☰ ends with the same entry,
   and while the server cannot be reached the header's pile offers
   **Back to the server list**, which calls `connect()` too
   (docs/use/web-basics.md, "Header").
@@ -3801,7 +3801,7 @@ bridge in `test_connect.py`, put into the page by Playwright's
 the page holds no code for tests.
 The same fake bridge checks the server's page's `token` and `setToken`,
 the sign-in form's login by fingerprint and its "Cancel",
-the Cube choice's "Select server", Sign out to the list,
+☰'s "Select server", Sign out to the list,
 and the self-signed notice left out there (`test_tls.py`).
 On a server's page, its `login.status()` answers the test's `key_id` and `server`,
 and its `setToken` revokes the test's `revokeAtSignIn` at the server with the

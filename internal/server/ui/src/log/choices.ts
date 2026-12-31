@@ -5,9 +5,10 @@
  * @file internal/server/ui/src/log/choices.ts
  *
  * The log's choices (AP UiParts, Block 11; log.js fillLogSelects): the
- * Cubes, shown with more than one Cube (or All Cubes chosen), under Open
- * alerts and this Cube amber with the alerts it leaves out in its All
- * Cubes option (AP OpenAlerts, D4-A); every kind the server sends,
+ * Cubes by name, the one shown being the Cube seen last, shown with more
+ * than one Cube (or All Cubes chosen), under Open alerts and one Cube
+ * amber with the alerts it leaves out in its All Cubes option (AP
+ * OpenAlerts, D4-A); every kind the server sends,
  * grouped by source; the level, Open alerts last; who, for those who may
  * list the users; how far back; and a source or a device, the Cube's
  * devices by name and S/N, under All Cubes every Cube's, a group each.
@@ -18,6 +19,7 @@
 
 import type { Device } from "../api";
 import type { SelectOption } from "../shared/field";
+import { orderedCubes } from "../shared/order";
 import { LOG_KIND_SOURCE, LOG_KINDS, LOG_LEVEL_CHOICES, LOG_OPEN, LOG_RANGES, LOG_SOURCES } from "./kinds";
 import { logState } from "./state";
 import { logDeviceKey, logDevicesOf, logKind, logRoomsOf } from "./text";
@@ -27,7 +29,7 @@ export function cubesKey(): string {
   return state.cubes.map((c) => c.serial + "\u0000" + (c.name || "")).join("\u0001");
 }
 
-/** devGroups are the devices of the device choice: under All Cubes every Cube's, a group each, else the header's Cube's. */
+/** devGroups are the devices of the device choice: under All Cubes every Cube's, a group each, else the one chosen Cube's. */
 function devGroups(): { group: string; devs: Device[] }[] {
   return logState.cubes === "all"
     ? state.cubes.map((c) => ({ group: c.name || c.serial, devs: logDevicesOf(logRoomsOf(c.serial)) }))
@@ -61,21 +63,26 @@ export function settleChoices(): boolean {
   return changed;
 }
 
-/** cubesMore is how many open alerts this Cube leaves out under Open alerts, which All Cubes would add (logState.openMore); 0 otherwise. */
+/** cubesMore is how many open alerts the Cube seen last leaves out under Open alerts, which All Cubes would add (logState.openMore); 0 otherwise. */
 export function cubesMore(): number {
   return logState.level === LOG_OPEN && !logState.cubes ? logState.openMore : 0;
 }
 
-/** cubeOptions are the Cubes choice's: this Cube, all Cubes, "all Cubes (2 more)" while this Cube leaves open alerts out (cubesMore). */
+/** cubeOptions are the Cubes choice's: each Cube by its name, in the order of the cards, then all Cubes, "all Cubes (2 more)" while the Cube seen last leaves open alerts out (cubesMore). */
 export function cubeOptions(): SelectOption[] {
   const more = cubesMore();
   return [
-    ["", t("log.thisCube")],
+    ...orderedCubes().map((c): [string, string] => [c.serial, c.name || c.serial]),
     ["all", more ? t("log.allCubesMore", { n: more }) : t("log.allCubes")],
   ];
 }
 
-/** cubesHidden says whether the Cubes choice is left out: one Cube and This Cube chosen. */
+/** cubeValue is the Cubes choice's value: all, else the Cube seen last. */
+export function cubeValue(): string {
+  return logState.cubes || state.serial || "";
+}
+
+/** cubesHidden says whether the Cubes choice is left out: one Cube, and not All Cubes. */
 export function cubesHidden(): boolean {
   return state.cubes.length < 2 && logState.cubes !== "all";
 }
@@ -130,7 +137,7 @@ export function deviceValue(): string {
   return logState.device || (logState.source ? "src:" + logState.source : "");
 }
 
-/** clearOff says whether Clear is off: every choice at its default, no text filter, this Cube, every kind, source and device, info and everyone. */
+/** clearOff says whether Clear is off: every choice at its default, no text filter, not All Cubes, every kind, source and device, info and everyone. */
 export function clearOff(): boolean {
   return !(logState.filter || logState.cubes || logState.kind || logState.device || logState.source || logState.user || logState.level !== "info");
 }

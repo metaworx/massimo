@@ -8,8 +8,8 @@
  * starts open, several start closed; what the user leaves open or closed
  * the browser keeps, by the Cube's serial. Where the server says one Cube
  * is loaded at a time (page.cubes_loaded, Block 6c), one card is open at
- * most, the chosen Cube's: the browser keeps only whether it is open, and
- * what it keeps for the cards otherwise stays as it was.
+ * most, that of the Cube seen last: the browser keeps only whether it is
+ * open, and what it keeps for the cards otherwise stays as it was.
  */
 
 import { signal } from "@preact/signals";
@@ -40,7 +40,7 @@ const started = new Map<string, boolean>();
 /** ONE is where the browser keeps whether the one card is open, under "one". */
 const ONE = "massimo.card.one";
 
-/** Whether the chosen Cube's card is open under "one", undefined while the user has not said. */
+/** Whether the one card is open under "one", undefined while the user has not said. */
 const one = signal<boolean | undefined>(({ open: true, closed: false } as Record<string, boolean>)[readStored(ONE) || ""]);
 
 /** How the one card started, decided once as for the cards (started). */
@@ -80,16 +80,21 @@ export function setCardOpen(serial: string, open: boolean): void {
     } else if (serial === state.serial) setOne(false);
     return;
   }
-  if (chosen.peek()[serial] === open) return;
+  if (chosen.peek()[serial] === open) {
+    if (open) markSeen(serial); // led to again: the card worked in
+    return;
+  }
   chosen.value = { ...chosen.peek(), [serial]: open };
   store(KEY, JSON.stringify(chosen.peek()));
+  if (open) seeCube(serial); // the Cube a person looks at
 }
 
 /**
  * loads takes a changed page.cubes_loaded (app.js takeCubesLoaded): under
- * "one" the open card stays open, the chosen Cube's before another, whose
- * Cube is then chosen, and every other closes. Away from the page Cubes the
- * chosen Cube stays chosen, since what is shown is its own. Under "all"
+ * "one" the open card stays open, that of the Cube seen last before
+ * another, whose Cube is then the one seen, and every other closes. Away
+ * from the page Cubes the Cube seen last stays, since what is shown is its
+ * own. Under "all"
  * again the cards are as the browser keeps them, the one that was open
  * among them. late says that this is the first answer, come after the page
  * loaded: with no card open, what the browser keeps for the one card stands.
@@ -103,6 +108,6 @@ export function loads(value: "all" | "one", late?: boolean): void {
   if (value === "one") {
     const isOpen = !!kept && open.includes(kept);
     if (isOpen || !late) setOne(isOpen);
-    if (kept && kept !== state.serial) selectCube(kept);
+    if (kept && kept !== state.serial) seeCube(kept);
   } else if (kept && open.includes(kept)) setCardOpen(kept, true);
 }

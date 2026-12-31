@@ -1049,7 +1049,6 @@ function afterLogin(read = true) {
       closeEvents(); // app.js: a stream left open is the session's before; the load opens this one's
       refresh().then((fresh) => {
         if (!fresh) return; // answered after the session ended: the next sign-in starts the data again
-        store("massimo.serial", state.serial); // as the page's start does, which another user's sign-in may have cut short
         if (said && $("message").classList.contains("hidden")) showMessage(said, false);
         return followStream();
       });

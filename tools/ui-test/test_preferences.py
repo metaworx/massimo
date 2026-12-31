@@ -1105,6 +1105,7 @@ def test_an_order_set_in_one_browser_shows_in_another(page, new_context, case, c
     in the user's ui preference, which a fresh browser takes; "only on this
     device" keeps one of this browser's own."""
     assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the owner's settings follow the owner"
+    assert start_pushed(page), "what the page's start sends has been sent"
     show_view(page, "prefs")
     assert rows(page) == [TWO_FIRST, TWO_SECOND]
     first = page.locator(f".order-list li[data-cube='{TWO_FIRST}']")
@@ -1117,6 +1118,7 @@ def test_an_order_set_in_one_browser_shows_in_another(page, new_context, case, c
     assert page.locator(".order-group .order-moved").inner_text() == page.evaluate("t('order.moved', {name: 'Second', n: 1, total: 2})")
     ui = wait_server(page, lambda ui: ui.get("order") == [TWO_SECOND, TWO_FIRST])
     assert ui["order"] == [TWO_SECOND, TWO_FIRST], "on the server"
+    pushes_done(page)  # the server has it before the page has taken its push's answer
     assert page.evaluate("settingChanges()") == {}, "nothing held as changed once the server has it"
 
     other = new_context()  # several cards start closed: no room tile to wait for, so not fresh()
@@ -1125,7 +1127,8 @@ def test_an_order_set_in_one_browser_shows_in_another(page, new_context, case, c
     other.goto(URL)
     wait_rooms(other, selector=".cube-card", state="attached")
     assert wait_until(other, f"document.querySelector('#rooms .cube-card').dataset.cube === '{TWO_SECOND}'", 10), "a fresh browser takes it"
-    assert other.evaluate("settingChanges()") == {}, "and holds it as unchanged"
+    assert start_pushed(other), "the fresh browser knows what the server holds"
+    assert other.evaluate("[state.settings.order, prefsSync.held.ui.order]") == [[TWO_SECOND, TWO_FIRST]] * 2, "shows it and holds it"
     other.context.close()
 
     page.locator("input[data-device-only=order]").check(force=True)

@@ -25,8 +25,9 @@ import { dismiss, dismissed, leavesAt } from "./dismissed";
 import { AbortButton, headText } from "./progress";
 import { leftDevices, leftWords } from "./review";
 import { barred, type Choice, choices, chosenOf, discard, gone, requestOf, reset, unsent } from "../shared/runselection";
-import { isLive, review, runOf, runs, show, view } from "../shared/runs";
+import { isLive, oneCube, review, runOf, runs, show, view } from "../shared/runs";
 import { fmtShortTime } from "../shared/time";
+import { shownCube } from "./view";
 
 /** lost gives the focus back where an action left it on the page's body. */
 function lost(back: () => void): void {
@@ -139,12 +140,21 @@ function Draft({ hides, back }: { hides: (c: Choice) => boolean; back: () => voi
   const waiting = all.filter((c) => !stale.includes(c) && !barred(c));
   const devices = new Set(waiting.map((c) => c.serial + " " + c.rf)).size;
   const rooms = new Set(waiting.map((c) => c.serial + " " + c.room)).size;
-  const hidden = new Set(waiting.filter(hides).map((c) => c.serial + " " + c.rf)).size;
+  // under "one" another Cube's choices are not filtered away: their Cube is named
+  const elsewhere = oneCube.value ? waiting.filter((c) => c.serial !== shownCube()) : [];
+  const count = (list: Choice[]) => new Set(list.map((c) => c.serial + " " + c.rf)).size;
+  const other = count(elsewhere);
+  const hidden = count(waiting.filter((c) => hides(c) && !elsewhere.includes(c)));
   return (
     <div class="house-draft">
       {!!waiting.length && <span role="status">{t("house.tray.selected", { devices: tn("house.devices", devices), rooms: tn("house.inRooms", rooms) })}</span>}
       {serials.map((s) => <Cost key={s} serial={s} />)}
       {!!hidden && <span class="muted small">{tn("house.tray.hidden", hidden)}</span>}
+      {!!other && (
+        <span class="muted small house-elsewhere">
+          {tn("house.tray.otherCube", other, { cubes: serials.filter((s) => elsewhere.some((c) => c.serial === s)).map(cubeName).join(", ") })}
+        </span>
+      )}
       {leftDevices(stale).map((of) => (
         <div key={of[0].serial + of[0].rf + of[0].room} class="house-left">
           <span class="small">{leftWords(of)}</span>

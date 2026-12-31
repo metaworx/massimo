@@ -92,7 +92,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 
 | Region | Directory | Where it draws | What the plain code calls (`MassimoParts.…`) |
 |---|---|---|---|
-| the header | `header/` | `#header-pile`, `#header-cube`, `#header-times`, `#tls-slot`, `#home-notice`, `#app-old-slot` (the notice that the app is older than the server needs, `AppOld.tsx`) | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
+| the header | `header/` | `#header-pile`, `#tls-slot`, `#home-notice`, `#app-old-slot` (the notice that the app is older than the server needs, `AppOld.tsx`) | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
 | the page's chrome | `chrome/` | ☰ in `#nav`, each page's `[data-bar]` row, the cards' heads, ↑ | `chrome.version`, `chrome.reveal` and `chrome.appMin` (header.js), `chrome.showCard` (components.js), `chrome.log` (the log's part) |
 | the rooms | `rooms/` | `#rooms` | `rooms.render`, `rooms.loaded`, `rooms.result`, `rooms.ui`, `rooms.houseOpen`, `rooms.closeHouse` (app.js, rooms.js, header.js, login.js) |
 | the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
@@ -428,7 +428,7 @@ each of them (the table is of the web page's; `conn`'s are in `connect/`):
 | Field | Written by | A part reads it as |
 |---|---|---|
 | `state.cubes`, `state.found` | `loadCubes`, `addFound` (home.js, the stream's `cube_found`), `clearCubeData` | a signal: the header, the Cubes, Cube backups' folds, the log's choices, the cards |
-| `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `selectCube`; `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known, the chosen Cube's asked at each load until it has them, another card's connected Cube whose read failed asked again a minute later at the earliest and at once as it reconnects (`readZone`); `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
+| `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `seeCube` (the Cube seen last); `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known, that Cube's asked at each load until it has them, another card's connected Cube whose read failed asked again a minute later at the earliest and at once as it reconnects (`readZone`); `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
 | `state.data`, a record per Cube | `loadRooms` (`setCubeData`), `loadCubes` (a Cube gone), `clearCubeData`; a record's `rooms`, a room's `devices`, `vwt`, `ready`, `stale` and `unlisted` also by `updateDevice` (rooms.js) | the map a signal, and each record's `rooms`, `unlisted` and `loaded` their own; each room a `live` item, so that a state event draws its tile alone; a part reads it by `roomsOfCube` and its neighbours; a reader across all rooms (a card's panel, a room's copy, the log's names, `rfLabel`) reads the devices `untracked` and follows the list; a card's lowest and highest read each room's `vwt`, in a part of their own |
 | `state.settings` | `loadSettings` (at the start and at every applying of the settings), `setSetting` | a `live` object, a signal per setting |
 | `state.device` | `loadSettings` (as this browser keeps them), `storeDeviceOverrides` | the settings kept for this device alone, a signal |
@@ -534,7 +534,7 @@ in the order the page loads them:
   the event stream's connection and its kinds, each handed to its part,
   the language and `init`;
 - `header.js`, what stays plain of the header:
-  the chosen Cube's radio budget line, the server's clock and its last answer,
+  the server's clock and its last answer,
   a Cube's link's sign and word, the version check, the certificate's text,
   the server's state, the address at home and the session's handover token
   (`loadHomeAddress`, `keepHandover`, `homeLink`);
@@ -598,12 +598,12 @@ no script uses `innerHTML`.
 `app.js` follows one stream of every Cube (`GET /api/v1/events`),
 opened with a ticket, none while a card the user opened holds a running page still
 (`connectEvents`, AP FirstOwner D35);
-a Cube chosen opens no other stream.
+another Cube seen opens no other stream.
 Under `one` (`state.cubesLoaded`, above) it follows one Cube alone,
 `GET /api/v1/cubes/{sn}/events` with that route's ticket (`state.eventsCube`),
 opened anew where another Cube is chosen;
-`pageCubes` is then the chosen Cube while its card is open or the log,
-Cube settings or Week programmes is shown, else none,
+`pageCubes` is then the Cube seen last while its card is open or the log,
+Cube settings, Week programmes or Room settings is shown, else none,
 `cubeFresh` holds only for the Cube followed,
 and what was held of a Cube not followed is marked old (`state.data[sn].old`)
 and drawn by no card until read anew.
@@ -617,32 +617,31 @@ under its serial (`state.data`; `roomsOfCube`, `unlistedOfCube`, `cubeLoaded`,
 `roomOfCube`), and shows each Cube's in its card.
 A read of a Cube's rooms keeps the events of that Cube that come meanwhile
 (`duringRead`) and applies them to the answer.
-A load opens the stream where none serves the Cube chosen (`openStream`)
+A load opens the stream where none serves the Cube seen last (`openStream`)
 and waits for it, 1 s at most (`STREAM_WAIT_MS`), or until it fails,
 and not again after a wait in vain until a stream has opened (`streamSilent`),
-then reads the chosen Cube's rooms, first and alone,
+then reads that Cube's rooms, first and alone,
 and the other Cubes' (`pageCubes`) in turn.
 A stream that resumes nothing says nothing of what changed before it,
 so as it opens every Cube read by then is read again,
-the chosen one among them, but where a load waits for that opening to read it.
+the one seen last among them, but where a load waits for that opening to read it.
 A Cube the stream's cursor lacks, as one added, is read at its `resync`.
 A ticket asked for one stream opens no other:
 where another is due once it comes, it is dropped,
 and the poll moves a stream that follows another than the page does.
 The other Cubes are read in turn (`readCubes`), one after another,
-each after a read of the chosen Cube under way;
-a Cube a person chooses does not wait for the others,
+each after a read of the Cube seen last under way;
+a Cube a person looks at does not wait for the others,
 only for a read of its own under way.
 A `resync` or `connected` of another Cube has the Cubes' list read before its rooms;
 where that read fails, no rooms are read and the poll takes them up.
-A Cube chosen in the header has its card opened, which shows what is held,
-and is read again,
+A Cube looked at (`seeCube`) shows what is held and is read again,
 since a device's out of date is worked out as the server answers,
 and no event tells it (D5-A).
-The poll reads every card's rooms, one after another, the chosen Cube's first,
+The poll reads every card's rooms, one after another, the Cube seen last's first,
 while the stream is not open and at **Refresh now**,
 and as ⌂ is shown from another page;
-it reads the chosen Cube's while what is held of it may be behind (a read failed),
+it reads that Cube's while what is held of it may be behind (a read failed),
 and while the stream is open the other Cubes not read or behind
 (`readMissing`), one whose read failed after a wait that doubles each time,
 up to ten minutes.
@@ -652,12 +651,13 @@ Its `state`, `config` and `battery` change that Cube's data (`updateDevice`,
 and `metadata`, `paired`, `device_forgotten`, `unconfirmed`, `mismatch`, `clock`
 and a `state` that reports a thermostat anew read its rooms again;
 `hello`, `disconnected`, `slots` and `cube_clock` are `loadCubes`,
-and `connected` reads the chosen Cube by `refresh`, another in turn, the list first.
-The log, the pairing, a restore and `MassimoParts.serverEvent`
-take the events of the chosen Cube and the server's own alone,
+and `connected` reads the Cube seen last by `refresh`, another in turn, the list first.
+The pairing, a restore and `MassimoParts.serverEvent` take every Cube's events,
+each by its own serial;
+the log takes those of the Cube seen last and the server's own,
 an event without `cube_serial` only of a kind the server writes itself
 (`SERVER_KINDS`), since a Cube whose serial is not known yet sends its own without;
-`resync` of the chosen Cube is `refresh`
+`resync` of the Cube seen last is `refresh`
 with `MassimoParts.backups.resynced` and `MassimoParts.serverEvent`,
 and of another reads first the Cubes' list and then, in turn, its rooms:
 a Cube the server has not greeted yet answers no rooms,
@@ -696,7 +696,8 @@ A choice for a device that has left its room is not sent:
 the foot and the review name it and offer to remove it.
 A room whose choice changed since a run offers no **Retry** for it.
 The **head** (`filterbar.tsx`) chooses all Cubes or one,
-no choice where `cubes_loaded` is `one`, and only what differs,
+which under `cubes_loaded` `one` is the Cube shown, with no all Cubes,
+and only what differs,
 in the words each page gives it.
 The **budget strip** (`budget.tsx`) stays under the header and the page's row,
 a line per Cube shown, with a choice or with a run,
@@ -750,6 +751,8 @@ refusing what `shared/configrules.ts` or a minimum above the maximum rules out
 `badges.tsx` draws the value badges and the entries,
 `menubox.tsx` their menus, drawn while open.
 `view.ts` alone reads and chooses the Cube of a page that follows one.
+There another Cube shown draws the cards anew, so that no menu acts on it,
+and closes Week programmes' Set for all.
 
 The page reads each Cube's run when it knows the Cube,
 again at its events `config_run` and `config_run_room`, of any Cube,
@@ -836,8 +839,10 @@ A user who is gone takes back every line the plain scripts wrote
 (`forgetLines`, called by `forgetSession`), so that the next user sees nothing
 of what the page said to the one before, a success's time included,
 which runs only while its line is seen;
-a Cube chosen (`selectCube`) takes back the message line alone,
-since it is about the Cube left, but for the outcomes that name their Cube;
+a Cube chosen on Cube settings or in the log, or, under `cubes_loaded` `one`,
+on Week programmes or Room settings (`chooseCube`) takes back the message line,
+since it is about the Cube left, but for the outcomes that name their Cube,
+and a Cube merely looked at (`seeCube`) takes back a failed read's text;
 a read that works and a reconnect of the stream leave it.
 A server's settings let go of their line as they close (`dropResult`,
 `MassimoParts.resultOut`).
@@ -901,7 +906,7 @@ the error `apiRequest` and `apiRaw` throw (`refusalError`)
 has as its message the text of the answer's `code` in the page's tables (`err.<code>`),
 with its `params` filled in,
 a room and a device by the names the page has for them
-where the request was for the chosen Cube
+where the request was for the Cube seen last
 (a room so for a parameter whose name ends in `_room` too),
 a duration as the page's lists name it, "15 min" for the API's "15m",
 where the code's params are durations (`REFUSAL_DURATIONS`:
@@ -976,7 +981,7 @@ Such a part knows the API's data and sends its own requests,
 and still knows no region:
 it imports none, its texts are keys of its own (`put.…`, `repair.…`, `name.…`),
 and it reads no id or class of a region's markup it does not draw itself.
-`cube.tsx` holds the Cube chosen in the header (`chosenCube`),
+`cube.tsx` holds the choice of a Cube (`CubeChoice`),
 a Cube's address split into host and port (`hostPort`),
 the cube before its name (`CubeIcon`), its network sign (`CubeSign`),
 its link's row in its own pill's list (`CubeLink`) and its problems as an entry
@@ -1444,28 +1449,26 @@ groups (`Work`): the pairing and the shared `RepairBox`,
 which `repairOpen(scope)` of `shared/repair.tsx` says is open;
 `Form.tsx` a Cube's settings as a `useForm` of the key `cubeFormKey(serial)`
 (`model/cube.tsx`, which lists its `unsavedItems` in `cubeEntry`,
-so in the panel head's pill and in the header's entry of the Cube),
+so in the panel head's pill and in the header's problem list),
 and `index.tsx` forgets a Cube's form when the list no longer gives the Cube.
 The header (`ui/src/header/`) is the second:
 `index.tsx` draws the pile in `#header-pile` (`Pile.tsx`: every Cube's problems,
 `CubeProblems.tsx`, led by the server's sign, `ServerSign.tsx`,
 with Refresh now and the reads' times, `Times.tsx`),
-the Cube choice in `#header-cube`,
-the reads' times of expert mode's line in `#header-times`,
 the certificate's line in `#tls-slot` and the home notice inside `#home-notice`,
 and registers `render` and `tls`,
 which the plain code calls where a plain field the header shows changed (`app.js`' loads,
 `header.js`' `renderHeader`, `renderServerSign` and `renderTLS`,
 `home.js`' `renderHomeNotice` and `addFound`,
 a change of language or of the icons);
-`store.ts` holds the search under way and the certificate, `send.ts` the search,
+`store.ts` holds the certificate,
 and `clock.ts` the header's one clock, a signal that moves on each second,
 which every time the header shows reads, and `fmtAgo`,
 how long ago in the page's language;
 `fold.ts` measures the row and folds it where it is short (`data-fold` on `.top-line`),
 and after each measure places an open list of the row in the window again
 (`placePopups` of `shared/popup.ts`).
-The choice is a `Picker`, the problems a `Problems` with `lead`,
+The problems are a `Problems` with `lead`,
 `always` and `head`,
 Refresh now a `MenuItem` with `keepOpen` and its times as `sub`,
 the certificate's line a `Notice`.
@@ -1561,7 +1564,7 @@ the room's opened from its tile's ⋯ by `toggleRepair`,
 a device's from the Repair… item of its row's ⋯, its box under its row,
 its listing offering the name its room's devices leave free;
 the form that puts a device without a room into one is the shared `PutForm`,
-over the chosen Cube's rooms, what it holds kept while it is open.
+over its own Cube's rooms, what it holds kept while it is open.
 The menus are `Dropdown`s, their items `MenuItem`s, the problems a `Problems`,
 the info and the cog `IconButton`s,
 the holiday form's temperature a `Stepper` and its end a `DateTime`,
@@ -1859,7 +1862,7 @@ The Cubes' backups (`ui/src/backups/`) draw Maintenance's folds, Cube backups,
 into `#backups-cubes`, when Maintenance is shown, and Cube settings' box,
 Backup and restore, into `#cube-backup-body`, a box per Cube and place,
 and registers `cubeChanged`, `restoreEvent` and `resynced`,
-which `app.js` calls at a change of the Cube chosen,
+which `app.js` calls at a change of the Cube seen,
 at the stream's restore events and at its resync;
 `store.ts` keeps what a Cube has by its serial, live,
 so that its boxes on both pages show the same: its list,
@@ -1907,7 +1910,7 @@ After a 401, the sign-in of `askLogin` forgets every form (`settleSignIn` of `lo
 which calls `forgetSession`, the page's part of `logout`,
 and with it `MassimoParts.signedOut`) where the user who signs in is not the one who was,
 by `/me`'s user or mode, before the reads that waited for it are sent again.
-Moving inside the page (the pages' store, the Cube choice) unloads nothing,
+Moving inside the page (the pages' store, a choice of a Cube) unloads nothing,
 so nothing asks there.
 The sign-in is a region of its own (`ui/src/signin/`, AP UiParts' Block 14),
 drawn once as `parts.js` loads and from then on by its signals:

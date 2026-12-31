@@ -69,7 +69,7 @@ ROOM = """([rid, two]) => {
     const d = JSON.parse(JSON.stringify(w));
     d.state.window_open = false;
     closed.push(d.rf_address);
-    updateDevice(d);
+    updateDevice(d, state.serial);
   }
   const th = roomThermostat(r);
   const ths = [th, ...reported(r).filter((d) => d !== th)];
@@ -92,7 +92,7 @@ SET = """([rid, by]) => {
     if (v.before !== undefined) d.mode_before_boost = v.before || undefined;
     if (v.confirmation === null) delete d.confirmation;
     else if (v.confirmation) d.confirmation = Object.assign({ since: new Date().toISOString() }, v.confirmation);
-    updateDevice(d);
+    updateDevice(d, state.serial);
   }
 }"""
 
@@ -113,7 +113,7 @@ WINDOW = """([rid, open, stale]) => {
   const st = Object.assign({}, d.state || d.last_known, { window_open: open });
   if (stale) Object.assign(d, { reported: false, out_of_date: true, last_known: st, state: undefined });
   else Object.assign(d, { reported: true, out_of_date: undefined, last_known: undefined, state: st });
-  updateDevice(JSON.parse(JSON.stringify(d)));
+  updateDevice(JSON.parse(JSON.stringify(d)), state.serial);
   const src = state.rooms.flatMap((x) => x.devices).find((x) => x.type === "shutter_contact" && x.rf_address !== "0a0ffe");
   return { source: src.rf_address, device: JSON.parse(JSON.stringify(d)) };
 }"""
@@ -397,7 +397,7 @@ def test_rooms_name_their_thermostat(page, case):
     got = page.evaluate("""async () => {
       const out = [];
       for (const r of state.rooms) {
-        const cfg = await api("GET", base() + "/rooms/" + r.id + "/config");
+        const cfg = await api("GET", "api/v1/cubes/" + state.serial + "/rooms/" + r.id + "/config");
         const th = roomThermostat(r);
         out.push({ id: r.id, named: r.thermostat, th: th && th.rf_address, among: r.devices.some((d) => d.rf_address === r.thermostat && isThermostat(d)),
           eco: r.eco_temp, comfort: r.comfort_temp, any: r.devices.some(isThermostat), want: { eco: cfg.eco_temp, comfort: cfg.comfort_temp } });

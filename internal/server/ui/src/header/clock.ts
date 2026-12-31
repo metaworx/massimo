@@ -5,14 +5,13 @@
  * @file internal/server/ui/src/header/clock.ts
  *
  * The header's one clock: the time as a signal, moved on at each whole
- * second, which every time the header shows reads (the pile's list, the
- * expert line, Times.tsx), so that they move on together and never
- * disagree; the two reads they show, on the browser's clock; and one
- * formatter of how long ago, in the page's language, "14 sec ago".
+ * second, which every time the header shows reads (the pile's list,
+ * Times.tsx), so that they move on together and never disagree; when the
+ * server last answered, on the browser's clock; and one formatter of how
+ * long ago, in the page's language, "14 sec ago".
  */
 
 import { signal } from "@preact/signals";
-import { chosenCube } from "../model/cube";
 
 /** now is the browser's time (ms), moved on at each whole second. */
 export const now = signal(Date.now());
@@ -29,17 +28,9 @@ function tick(): void {
 }
 tick();
 
-/**
- * lastReads are when the chosen Cube was last read (its updated, the
- * last message the server took from it, moved off the server's clock by
- * serverSkew of header.js) and when the server last answered the page
- * (state.repliedAt of app.js), on the browser's clock (ms); 0 where there
- * is none.
- */
-export function lastReads(): { cube: number; server: number } {
-  const cube = chosenCube();
-  const at = cube ? Date.parse(cube.updated || "") : NaN;
-  return { cube: isNaN(at) ? 0 : at - serverSkew, server: state.repliedAt || 0 };
+/** repliedAt is when the server last answered the page (state.repliedAt of app.js), on the browser's clock (ms); 0 before it has. */
+export function repliedAt(): number {
+  return state.repliedAt || 0;
 }
 
 /** clockOf is an instant (ms, on the browser's clock) as its time of day (fmtTimeOfDay of app.js); "–" where there is none. */

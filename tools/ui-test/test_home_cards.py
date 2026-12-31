@@ -6,13 +6,17 @@ connects, so its card shows what the test answers for it, greyed. Every
 write is answered by the test: nothing reaches a Cube."""
 import copy
 import json
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 
 import pytest
 
 from conftest import api_call
-from helpers import (CUBES, NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER, choose_cube, choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames, has_focus, sign_off,
-                     press_house, run_of, safe_route, scroll_settled, sent_requests, show_view, shown_order, stream_event, stub_me, wait_held,
-                     wait_rooms, wait_until)
+from helpers import (StubLog, isolate_log, log_event, pick_page_cube, look_at_cube, answered, CUBES,
+                     NO_READ as QUIET, TWO_FIRST as FIRST, TWO_OTHER as OTHER, TWO_SECOND as SECOND, VIEWER,
+                     choose_dots, config_tab, connect_second, cube_card as card, dots_button, expert, frames,
+                     has_focus, held_poll, sign_off, press_house, safe_route, shown_order, scroll_settled,
+                     sent_requests, show_view, stub_me, wait_held, wait_rooms, wait_until, run_of, stream_event, house_choices, stub_config_plan)
 
 
 def fold(page, serial):
@@ -100,7 +104,7 @@ def test_a_write_from_a_card_reaches_its_cube_alone(page, cubes, case):
     tile_of(page, SECOND, room).locator(".mode-manual").click()
     cubes.wrote(1)
     # the Cube seen last changes while the write is under way
-    choose_cube(page, FIRST)
+    look_at_cube(page, FIRST)
     cubes.release()
     assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{SECOND}\"] .room[data-id=\"{room}\"] .tile-result')"
                       f" && document.querySelector('.cube-card[data-cube=\"{SECOND}\"] .room[data-id=\"{room}\"] .tile-result').textContent !== ''", 5), \
@@ -206,12 +210,12 @@ def test_figures_for_an_expert_only(page, cubes):
     assert card(page, FIRST).locator(".card-figures").is_visible()
 
 
-def test_the_header_choice_opens_the_card_and_empties_nothing(page, cubes, case):
+def test_a_card_brought_into_view_empties_nothing(page, cubes, case):
     press_house(card(page, FIRST), "manu")
     field = panel(page, FIRST).locator("input[type=number]")
     field.fill("23")
     assert not is_open(page, SECOND)
-    choose_cube(page, SECOND)
+    look_at_cube(page, SECOND)
     assert wait_until(page, f"state.serial === '{SECOND}'", 5)
     assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{SECOND}\"].open .card-rooms .room')", 10), "its card open"
     assert is_open(page, FIRST), "the other stays open"
@@ -339,7 +343,7 @@ def test_a_form_opened_of_another_cube_is_in_sight(page, cubes, case):
     field.fill("23.5" if field.input_value() != "23.5" else "24.0")
     fold(page, SECOND).click()
     open_card(page, FIRST)
-    choose_cube(page, FIRST)
+    look_at_cube(page, FIRST)
     page.locator("#cube-problems .problems-sum").click()
     page.locator("#cube-problems .problems-list .problem-action").first.click()
     assert wait_until(page, "document.activeElement && document.activeElement.name === 'comfort_temp'", 5), "the focus in the form"
@@ -633,7 +637,7 @@ def test_the_setting_changes_over_while_the_page_is_open(page, cubes):
     room = room_of(cubes)
     open_card(page, FIRST)
     open_card(page, SECOND)
-    choose_cube(page, FIRST)
+    look_at_cube(page, FIRST)
     press_house(card(page, FIRST), "manu")
     field = panel(page, FIRST).locator("input[type=number]")
     field.fill("22.5")
@@ -643,7 +647,7 @@ def test_the_setting_changes_over_while_the_page_is_open(page, cubes):
         asked = asked_of(page)
         page.evaluate("checkVersion()")
         followed(page, FIRST)
-        assert is_open(page, FIRST) and not is_open(page, SECOND), "the chosen Cube's card stays open"
+        assert is_open(page, FIRST) and not is_open(page, SECOND), "the Cube seen last's card stays open"
         assert field.input_value() == "22.5" and panel(page, FIRST).is_visible()
         assert streams(asked) == [FIRST], streams(asked)
         api_call("PUT", "api/v1/settings", {ONE_SETTING: None})
@@ -993,9 +997,9 @@ def test_one_cube_all_again_shows_nothing_old(page, one):
 
 
 def test_the_setting_on_cube_settings_keeps_the_cube(page, cubes):
-    choose_cube(page, FIRST)
-    fold(page, FIRST).click()  # chosen, its card closed: the other's is the open one
     open_card(page, SECOND)
+    look_at_cube(page, FIRST)
+    fold(page, FIRST).click()  # seen last, its card closed: the other's is the open one
     assert not is_open(page, FIRST) and page.evaluate("state.serial") == FIRST
     show_view(page, "cube")
     try:
@@ -1463,7 +1467,7 @@ def test_move_up_and_down_moves_the_card_and_keeps_what_it_holds(page, cubes, ca
     assert not panel(page, FIRST).locator(f".checks input[value='{room}']").is_checked()
     assert page.evaluate(f"window.__card === document.querySelector('.cube-card[data-cube=\"{FIRST}\"]')"), "the card moved, not drawn anew"
     assert [e.strip() for e in page.locator("#rooms-bar .cube-toc").all_text_contents()][0] == "Second", "the menu in the same order"
-    assert page.locator("#cube-menu .menu-items [data-value]").first.get_attribute("data-value") == SECOND, "and the header's choice"
+    assert wait_until(page, f"document.querySelector('#log-cubes option')?.value === '{SECOND}'", 5), "and the log's choice"
     dots_button(card(page, SECOND).locator(".cube-card-head")).click()
     assert card(page, SECOND).locator(".card-up").count() == 0 and card(page, SECOND).locator(".card-down").count() == 1, "the first has no Move up"
     dots_button(card(page, SECOND).locator(".cube-card-head")).click()  # closed again
@@ -1540,6 +1544,101 @@ def test_to_top_gives_the_list_of_the_cards_the_focus(page, cubes):
         page.set_viewport_size(size)
 
 
+def test_opening_a_closed_card_reads_it_once(page, one):
+    """With one Cube read at a time, a closed card opened asks for its rooms
+    once (AP HomePage, Block 8): nothing else reads them a second time."""
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if r.url.endswith(f"/cubes/{SECOND}/rooms?devices=all") else None)
+    open_card(page, SECOND)
+    assert wait_until(page, f"cubeFresh('{SECOND}') && {QUIET}", 10), "read"
+    answered(page)
+    frames(page)
+    assert len(asked) == 1, asked
+
+
+def test_a_cards_read_time_is_on_the_servers_clock(page):
+    """A card's ⋯ says when its Cube was read, by the server's clock: with
+    the server a minute ahead, 90 s ago by its time is "1 min", not the
+    seconds the browser's clock would make of it."""
+    def ahead(route):
+        answer = route.fetch()
+        now = datetime.now(timezone.utc)
+        cubes = [dict(c, updated=(now - timedelta(seconds=30)).isoformat().replace("+00:00", "Z")) for c in answer.json()]
+        route.fulfill(response=answer, json=cubes, headers={**answer.headers, "date": format_datetime(now + timedelta(seconds=60), usegmt=True)})
+
+    with held_poll(page):
+        route = safe_route(page, "**/api/v1/cubes", ahead)
+        page.evaluate("loadCubes()")
+        card(page, FIRST).locator(".card-dots > summary").click()
+        said = card(page, FIRST).locator(".card-updated .age-text")
+        assert wait_until(page, "document.querySelector('.cube-card .card-updated .age-text').textContent.toLowerCase().startsWith('1 min')", 5), said.inner_text()
+        page.keyboard.press("Escape")
+        page.unroute("**/api/v1/cubes", route)
+    page.evaluate("poll(true)")  # the Cube's own time back
+
+
+def test_a_choice_under_one_reads_the_cube_once(page, one):
+    """With one Cube read at a time, a choice on Cube settings asks for the
+    chosen Cube's rooms once, and for its devices once."""
+    show_view(page, "cube")
+    pick_page_cube(page, FIRST)
+    page.locator(f"#cube-page .cube-panel[data-serial='{FIRST}']").wait_for(state="visible")
+    assert wait_until(page, f"cubeFresh('{FIRST}') && {QUIET}", 10), "read"
+    answered(page)
+    # both read before, so that the page holds the second's rooms as old ones
+    for serial in (SECOND, FIRST):
+        pick_page_cube(page, serial)
+        page.locator(f"#cube-page .cube-panel[data-serial='{serial}']").wait_for(state="visible")
+        assert wait_until(page, f"cubeFresh('{serial}') && {QUIET}", 10), "read"
+        answered(page)
+    asked = asked_of(page)
+    pick_page_cube(page, SECOND)
+    page.locator(f"#cube-page .cube-panel[data-serial='{SECOND}']").wait_for(state="visible")
+    assert wait_until(page, f"cubeFresh('{SECOND}') && {QUIET}", 10), "read"
+    answered(page)
+    frames(page)
+    assert room_reads(asked, SECOND) == 1, asked
+    # its devices once, with those rooms; the panel has its own list from before
+    assert len([u for u in asked if u.endswith(f"/cubes/{SECOND}/devices?devices=real")]) == 1, asked
+
+
+def test_a_line_written_while_the_stream_moves_is_read(page, one):
+    """With one Cube read at a time, another Cube chosen in the log: a line
+    written after the log's read and before that Cube's stream opens is read
+    once the stream is open."""
+    show_view(page, "log")
+    isolate_log(page)
+    stub = StubLog(page, [log_event(1)])
+    held = []
+    safe_route(page, f"**/api/v1/cubes/{SECOND}/events/ticket", lambda route: held.append(route))
+    asked = asked_of(page)
+    page.locator("#log-cubes").select_option(SECOND)
+    assert wait_held(page, held), "the stream asked for and held"
+    assert wait_until(page, "MassimoParts.log.state.lines.length === 1 && !MassimoParts.log.state.loading", 5), "the log read"
+    stub.lines.append(log_event(2))
+    held[0].continue_()
+    assert wait_until(page, "MassimoParts.log.state.lines.length === 2", 10), "the line written meanwhile"
+    answered(page)
+    assert len([u for u in asked if f"/cubes/{SECOND}/log?" in u]) == 2, asked
+
+
+def test_the_cube_seen_is_read_where_nothing_else_reads_it(page, one):
+    """With one Cube read at a time and its card closed, System settings'
+    panel of the Cube seen reads its rooms, so that a room made elsewhere is
+    offered."""
+    open_card(page, FIRST)
+    assert wait_until(page, f"cubeFresh('{FIRST}') && {QUIET}", 10), "read"
+    fold(page, FIRST).click()
+    assert wait_until(page, f"!cubeFresh('{FIRST}') && {QUIET}", 10), "closed, no longer followed"
+    one.first.append({"id": 77, "name": "Made elsewhere", "ready": True, "devices": []})
+    show_view(page, "system")
+    asked = asked_of(page)
+    page.locator(f"#cubes-list .cube-panel[data-serial='{FIRST}'] > summary .cube-head-who").click()
+    assert wait_until(page, f"roomsOfCube('{FIRST}').some((r) => r.id === 77)", 5), "the room made elsewhere"
+    answered(page)
+    assert room_reads(asked, FIRST) == 1, asked
+
+
 def values_of_second(page):
     """The second Cube's rooms with their values, which it never read: the first's."""
     values = api_call("GET", f"api/v1/cubes/{FIRST}/config")
@@ -1564,6 +1663,14 @@ def test_one_cube_week_programmes_read_the_chosen_cubes_rooms(page, one):
     assert page.evaluate("state.serial") == SECOND
     assert room_reads(asked, SECOND) >= 1 and streams(asked) == [SECOND], asked
     assert wait_until(page, f"!!document.querySelector('#programmes .week-cube[data-cube=\"{SECOND}\"]')", 10)
+    # and the page's own choice of the Cube, its card closed: read and followed
+    del asked[:]
+    page.locator("#programmes .house-filters select[name=cube]").select_option(FIRST)
+    followed(page, FIRST)
+    assert page.evaluate("state.serial") == FIRST and streams(asked) == [FIRST], asked
+    assert room_reads(asked, FIRST) >= 1, asked
+    page.locator("#programmes .house-filters select[name=cube]").select_option(SECOND)
+    followed(page, SECOND)
     show_view(page, "tiles")
     assert card(page, SECOND).is_visible() and not is_open(page, SECOND) and not is_open(page, FIRST), "home as it was left: the cards closed"
 
@@ -1582,11 +1689,119 @@ def test_one_cube_another_cubes_run_names_its_rooms(page, one):
     assert wait_until(page, "document.querySelector('dialog.house-dialog[open] .house-room-name')?.textContent === %s" % json.dumps(room["name"]), 10), name.all_text_contents()
 
 
+SETTINGS_PAGE = "#roomsettings"
+
+
+def settings_blocks(page):
+    """The Cubes whose rooms the open card of the page Room settings shows."""
+    return page.locator(SETTINGS_PAGE + " .sd-cube-block").evaluate_all("(els) => els.map((e) => e.dataset.cube)")
+
+
+def settings_shows(page, serial):
+    """The page Room settings follows serial and its open card shows that Cube alone."""
+    followed(page, serial)
+    assert wait_until(page, f"[...document.querySelectorAll('#roomsettings .sd-cube-block')].map((e) => e.dataset.cube).join() === '{serial}'", 10), settings_blocks(page)
+
+
+def comfort_temp(page):
+    """The page's card of the comfort temperature, opened; the value of the
+    first Cube's first thermostat and the key of its head's badge."""
+    overview = api_call("GET", f"api/v1/cubes/{FIRST}/config")
+    value = next(d for r in overview["rooms"] for d in r["devices"] if d["rf_address"] != "0a0999")["config"]["comfort_temp"]
+    fold = page.locator(SETTINGS_PAGE + " [data-card='comfort_temp'] .section-fold")
+    fold.wait_for()
+    if fold.get_attribute("aria-expanded") != "true":
+        fold.click()
+    return f"h|comfort_temp|{json.dumps(int(value) if value == int(value) else value)}"
+
+
+def test_one_cube_settings_page_reads_and_follows_the_cube_it_shows(page, one):
+    """With one Cube read at a time and every card closed, the page Room settings
+    reads and follows the Cube it shows: the one seen last, the one its
+    address names, on a page opened by it too, and the one its choice has."""
+    values_of_second(page)
+    asked = asked_of(page)
+    page.evaluate("MassimoParts.pages.showView('roomsettings')")
+    followed(page, FIRST)
+    comfort_temp(page)
+    settings_shows(page, FIRST)
+    del asked[:]
+    page.evaluate(f"location.hash = '#roomsettings?cube={SECOND}'")
+    settings_shows(page, SECOND)
+    assert room_reads(asked, SECOND) >= 1 and streams(asked) == [SECOND], asked
+    page.locator(SETTINGS_PAGE + " .house-filters select[name=cube]").select_option(FIRST)
+    settings_shows(page, FIRST)
+    answered(page)  # no read of before the reload is counted after it
+    page.evaluate(f"history.replaceState(null, '', '#roomsettings?cube={SECOND}')")
+    del asked[:]
+    page.reload()
+    wait_rooms(page, selector=".cube-card", state="attached")
+    followed(page, SECOND)
+    comfort_temp(page)
+    settings_shows(page, SECOND)
+    assert streams(asked)[-1] == SECOND and room_reads(asked, SECOND) >= 1, asked
+    # nothing of the Cube seen last before is read first
+    assert streams(asked) == [SECOND] and room_reads(asked, FIRST) == 0, asked
+    assert not [u for u in asked if u.endswith(f"/cubes/{FIRST}/config")], asked
+
+
+def test_one_cube_a_menu_and_a_choice_stay_with_the_cube_shown(page, one):
+    """A menu of the page Room settings, and the week for all rooms of Week
+    programmes, opened for one Cube, are closed by another Cube shown, and
+    what is chosen then is of that Cube alone."""
+    values_of_second(page)
+    stub_config_plan(page, [r for r in one.second if r["devices"]][:1], [])
+    page.evaluate("MassimoParts.pages.showView('roomsettings')")
+    followed(page, FIRST)
+    head = comfort_temp(page)
+    page.locator(f"{SETTINGS_PAGE} [data-key='{head}'] summary").click()
+    page.locator(SETTINGS_PAGE + " .sd-set-all").wait_for()
+    page.evaluate(f"location.hash = '#roomsettings?cube={SECOND}'")
+    settings_shows(page, SECOND)
+    assert wait_until(page, "!document.querySelector('#roomsettings .sd-set-all')", 5), "the first Cube's menu is gone"
+    room = next(r for r in api_call("GET", f"api/v1/cubes/{FIRST}/config")["rooms"] if r["devices"])
+    key = f"e|comfort_temp|{SECOND}-{room['id']}"
+    page.locator(f"{SETTINGS_PAGE} [data-key='{key}'] summary").click()
+    number = page.locator(f"{SETTINGS_PAGE} [data-key='{key}'] .sd-number")
+    number.locator("input").fill("25")
+    number.locator(".sd-set").click()
+    assert wait_until(page, "!!sessionStorage.getItem('massimo.house.selection')", 5), "chosen"
+    assert {c["serial"] for c in house_choices(page)} == {SECOND}, house_choices(page)
+    page.evaluate("MassimoParts.pages.showView('programmes')")
+    followed(page, SECOND)
+    page.locator("#programmes .week-set-all-open").click()
+    page.locator("dialog.house-dialog[open]").wait_for()
+    page.evaluate(f"location.hash = '#programmes?cube={FIRST}'")
+    followed(page, FIRST)
+    assert wait_until(page, "!document.querySelector('dialog.house-dialog[open]')", 5), "the dialog of the second Cube is gone"
+
+
+def test_one_cube_another_cubes_run_locks_its_settings(page, one):
+    """With one Cube read at a time, the page Room settings shows the run of the
+    Cube chosen, read as the stream of that Cube opens, and holds its
+    settings."""
+    values_of_second(page)
+    run = run_of("running", [r for r in one.second if r["devices"]][:1], "sent")
+    safe_route(page, f"**/api/v1/cubes/{SECOND}/config/run", lambda route: route.fulfill(json=run))
+    page.evaluate("MassimoParts.pages.showView('roomsettings')")
+    followed(page, FIRST)
+    head = comfort_temp(page)
+    stream_event(page, "config_run", {"cube_serial": SECOND, "id": "stubbed", "state": "running"})
+    page.locator(SETTINGS_PAGE + " .house-filters select[name=cube]").select_option(SECOND)
+    settings_shows(page, SECOND)
+    page.locator(f"{SETTINGS_PAGE} .house-job[data-cube='{SECOND}']").wait_for()
+    page.locator(f"{SETTINGS_PAGE} [data-key='{head}'] summary").click()
+    items = page.locator(f"{SETTINGS_PAGE} [data-key='{head}']")
+    value = items.locator(".sd-set-all, .sd-number .sd-set").first
+    value.wait_for()
+    assert value.get_attribute("aria-disabled") == "true", value.inner_text()
+
+
 @pytest.mark.parametrize("view", ("programmes", "roomsettings"))
 def test_one_cube_a_cards_menu_opens_the_page_at_its_cube(page, one, view):
     """Under "one" the card's ⋯ of the other Cube makes it the one the page
     shows; an address of a Cube nobody has leaves the page at the one shown,
-    whose address then still follows the header's choice."""
+    whose address then still follows the page's own choice."""
     values_of_second(page)
     choose_dots(card(page, SECOND).locator(".cube-card-head"), ".card-" + view)
     followed(page, SECOND)
@@ -1594,5 +1809,5 @@ def test_one_cube_a_cards_menu_opens_the_page_at_its_cube(page, one, view):
     assert page.evaluate("state.serial") == SECOND
     page.evaluate(f"location.hash = '#{view}?cube=KEQ0000999'")
     assert wait_until(page, f"location.hash === '#{view}?cube={SECOND}'", 5), page.evaluate("location.hash")
-    choose_cube(page, FIRST)
+    page.locator(f"#{view} .house-filters select[name=cube]").select_option(FIRST)
     assert wait_until(page, f"location.hash === '#{view}?cube={FIRST}'", 10), page.evaluate("location.hash")

@@ -4,9 +4,14 @@ Cube settings, restoring a Cube's backup, and System info.
 
 ## Cube settings
 
-☰ → **Cube settings** shows the panel of the Cube chosen in the header,
+☰ → **Cube settings** shows the panel of one Cube,
 as System settings → Cubes draws it, for a role with `cubes` or with `pair`
-(the pairing alone for `pair`).
+(the pairing alone for `pair`): of the Cube seen last,
+and with several Cubes the page's title row has a choice of the Cube,
+closed the Cube's icon and name (icon and caret alone on a narrow screen,
+and on a phone the page shown in that row is its icon alone too),
+open every Cube in the order of the cards with its sign and serial.
+A card's ⋯ → **Cube settings** opens the page for that card's Cube.
 The page's row, **Cube settings** filled among the settings pages,
 stays under the header as the page scrolls, as every page's does,
 with **Sections** at its right end: the Cube and Backup and restore.
@@ -17,7 +22,7 @@ is its first row, and a click on it folds nothing.
 Where the pill does not fit beside the name, serial and radio budget
 it goes under ⋯ and ends where ⋯ does (see
 [The head row](../ui-internals.md#the-head-row)).
-The page follows the Cube choice and every poll, as the card does,
+The page follows its Cube choice and every poll, as the card does,
 and what it saves shows in System settings.
 The panel is built once and follows every poll in place:
 its problem list stays open and follows the data,

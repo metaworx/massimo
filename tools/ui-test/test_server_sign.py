@@ -87,14 +87,14 @@ def test_server_new_version(page, case):
 
 def test_server_gone(page, case, watch):
     """The server gone: the open plug, the pill filled red, the plug
-    blinking, the page's other signs greyed, the chosen Cube's age still
+    blinking, the page's other signs greyed, the Cube seen last's age still
     shown, as the server last told it; back at the next answer."""
     watch.expected.append(("/healthz", 503))
     page.evaluate("""() => {
       const r = state.rooms.find((r) => r.devices.some((d) => d.type === "shutter_contact"));
       const d = JSON.parse(JSON.stringify(r.devices.find((d) => d.type === "shutter_contact")));
       d.state.window_open = true;
-      updateDevice(d);
+      updateDevice(d, state.serial);
     }""")
     safe_route(page, "**/healthz", lambda route: route.fulfill(status=503, body="gone"))
     try:

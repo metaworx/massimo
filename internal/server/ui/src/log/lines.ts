@@ -75,6 +75,8 @@ export interface LogLine {
   text: string;
   /** The live lines' count, for a live line of the stream (loadLog finds those that came while it waited). */
   seq?: number;
+  /** A stored line whose live event the page has had: another event alike is one of its own (store.ts). */
+  heard?: boolean;
   /** The line's key in the view (store.ts keyLines): the same while it is the same event. */
   key?: string;
 }
