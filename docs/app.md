@@ -20,6 +20,18 @@ made by `make ui` from `ui/src/connect.tsx` and `ui/src/connect/`
 (typed modules, AP AppPages v2.1, Block 23),
 in the server's embed as every other file of the UI,
 served at `/ui/connect.html`.
+It needs an Android System WebView of Chromium 105 or later,
+the oldest the web UI is known to work in ([ui.md](ui.md),
+"The plain scripts").
+The connect page was run in Chromium 105.0.5195 on a computer,
+not in a WebView on a phone:
+at 390 px, in German, with a fake bridge, with no server and with one:
+no warning, the list drew, ☰ opened and Escape closed it,
+and no page error, as in a current Chromium;
+no server was added and no sign-in was tried there.
+In an older WebView the connect page stays empty
+but for the logo and the warning of `browser-check.js`,
+which says that it does not load and names what is missing.
 The page's model `conn` keeps its data (the servers, their probes, the panels open, …)
 in signals underneath (AP AppPages v2.1, Block 24), written whole and never in place
 (a server's session too: the list is written with the item replaced by a copy);

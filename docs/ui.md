@@ -5915,12 +5915,42 @@ in the order the page loads them:
 - `browser-check.js`, next, on both pages, in ES5 so that an old browser
   runs it: it asks by presence for what the page needs
   (the probe's flag, the library, the page's and the elements' calls,
-  `WebAssembly`, the style sheet's `:has()`, `dialog:modal` and `inset`;
+  `WebAssembly` and, where it is there, that the page's policy lets it
+  build a module (`'wasm-unsafe-eval'`, which an older browser ignores),
+  the style sheet's `:has()`, `dialog:modal` and `inset`;
   nothing cosmetic, no list of versions), and where something is missing
-  shows the skeleton's warning (`#browser-warning`) with its names;
-  where the page cannot translate it (no probe flag, `fetch`, `Promise`
-  or `String.prototype.matchAll`), it reads the language's JSON itself;
+  shows the skeleton's warning (`#browser-warning`): for each need missing,
+  a line of what will not work without it (`#browser-effects`, an item
+  for the needs that share an effect), and the names of the needs;
+  where the page does not load, the warning shows that line alone;
+  the connect page's items are its own where a lack does something else
+  to it;
+  `TestUIBrowserCheck` holds the items of both pages to the needs tested,
+  but for `Object.fromEntries`, which the connect page names without a line;
+  a reverse proxy that sends a stricter `Content-Security-Policy`
+  makes `'wasm-unsafe-eval'` count as missing in a current browser too:
+  the line about the password sign-in is then true,
+  the title "too old" is not;
+  it reads the language's JSON itself, since a browser that lacks a
+  need may not get as far as the page's translation;
   its one name on the page is `window.massimoBrowser`, `{missing}`;
+  nothing is built to do a missing need's work:
+  the page warns and stays as it is.
+  The oldest browser the pages are known to work in is Chromium 105
+  (105.0.5195, run headless on Linux against a fake Cube,
+  at 1100 and 390 px, in English, with the pages of the 0.20 line:
+  no warning; the password sign-in, the room tiles, a setpoint change,
+  the pages from ☰, the menus closing by Escape and by a click outside,
+  the password asked again, a message over that dialog,
+  the **Copy** button's bubble and the week programme editor
+  worked as in a current Chromium,
+  but for some borders and fills, which `color-mix()` draws
+  and Chromium 105 does not have;
+  no Android WebView, phone or installed app was run).
+  Safari's and Firefox's minimum is not stated:
+  neither was run so far, but that in Firefox 115
+  (IceCat 115.24.0 on Windows, a build of `main`, no Cube connected)
+  the warning named `:has()` and the password sign-in worked.
 - `boot.js`, loaded in `<head>`: the stored Light or Dark choice on `<html>`
   before the first paint, and the error of the loading state after 15 s.
   Until `login.js` knows who is in (`endLoading`) the body is `loading`

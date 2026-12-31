@@ -5,7 +5,12 @@ browser-check.js), on the page at / and on the apps' connect page: with
 everything there, no warning; with something the page needs taken away
 before its scripts, the warning names it and can be closed, the page as
 usable as before; and its text is in the page's language, read by the
-check itself where the page cannot translate it."""
+check itself where the page cannot translate it. Under the warning, a
+line for what will not work without each missing need, in the page's
+language."""
+import json
+from pathlib import Path
+
 import pytest
 
 from conftest import URL
@@ -16,6 +21,75 @@ WARNING = "#browser-warning"
 TITLE = "#browser-warning .browser-title"
 TITLES = {"en": "This browser is too old for Massimo", "de": "Dieser Browser ist zu alt für Massimo"}
 MISSING = "window.massimoBrowser.missing"
+# The texts of what will not work that are shown, read by evaluate:
+# Playwright's locators need the MutationObserver that one need takes away.
+EFFECTS = "Array.from(document.querySelectorAll('#browser-effects li:not([hidden])'), li => li.textContent.trim())"
+TABLES = Path(__file__).resolve().parents[2] / "internal" / "server" / "ui" / "i18n"
+
+
+def said(page, texts):
+    """Waits until the warning is shown with exactly the texts of what will
+    not work: whether it did, and the last look."""
+    return settled(page, lambda: page.evaluate(f"document.getElementById('browser-warning').hidden ? [] : {EFFECTS}"),
+                   lambda got: got == texts, 10)
+
+
+def effect(lang, key):
+    """The text of the effect of a key in the language's table."""
+    return json.loads((TABLES / f"{lang}.json").read_text(encoding="utf-8"))[f"browser.effect.{key}"]
+
+
+def without(name):
+    """An init script that takes name, a dotted path from the window, away."""
+    owner, _, prop = name.rpartition(".")
+    return f"delete {owner or 'window'}.{prop};"
+
+
+def unsupported(query):
+    """An init script after which CSS.supports says no to query, its first argument."""
+    return ("var supports = CSS.supports.bind(CSS); CSS.supports = function (q, v) {"
+            f" if (q === {json.dumps(query)}) return false; return v === undefined ? supports(q) : supports(q, v); }};")
+
+
+# As a browser without dialog:modal: CSS.supports says no to it, and a
+# selector that holds it is refused.
+NO_MODAL = unsupported("selector(dialog:modal)") + (
+    "for (const [proto, name] of [[Document.prototype, 'querySelector'], [Document.prototype, 'querySelectorAll'],"
+    " [Element.prototype, 'querySelector'], [Element.prototype, 'querySelectorAll'], [Element.prototype, 'matches'],"
+    " [Element.prototype, 'closest']]) { const of = proto[name]; proto[name] = function (selector) {"
+    " if (String(selector).includes(':modal')) throw new DOMException(`'${selector}' is not a valid selector`, 'SyntaxError');"
+    " return of.call(this, selector); }; }")
+
+
+# Each need browser-check.js tests: its name, the init script that takes it
+# away (None for the syntax, taken away by the probe's answer) and the key of
+# the text of what will not work without it.
+NEEDS = [
+    ("syntax", None, "load"),
+    ("Array.at", without("Array.prototype.at"), "pages"),
+    ("Promise.allSettled", without("Promise.allSettled"), "settled"),
+    ("String.matchAll", without("String.prototype.matchAll"), "load"),
+    ("Object.fromEntries", without("Object.fromEntries"), "load"),
+    ("fetch", without("fetch"), "server"),
+    ("AbortController", without("AbortController"), "server"),
+    ("EventSource", without("EventSource"), "live"),
+    ("customElements", "Object.defineProperty(window, 'customElements', {value: undefined});", "week"),
+    ("ResizeObserver", without("ResizeObserver"), "load"),
+    ("MutationObserver", without("MutationObserver"), "load"),
+    ("queueMicrotask", without("queueMicrotask"), "load"),
+    ("crypto.getRandomValues", "Object.defineProperty(Crypto.prototype, 'getRandomValues', {value: undefined});", "save"),
+    ("TextEncoder", without("TextEncoder"), "names"),
+    ("URLSearchParams", without("URLSearchParams"), "address"),
+    ("dialog.showModal", without("HTMLDialogElement.prototype.showModal"), "dialogs"),
+    ("replaceChildren", without("Element.prototype.replaceChildren"), "lines"),
+    ("getAnimations", without("Element.prototype.getAnimations"), "pile"),
+    ("WebAssembly", without("WebAssembly"), "password"),
+    # as a browser that ignores 'wasm-unsafe-eval' in the page's policy does
+    ("wasm-unsafe-eval", "WebAssembly.Module = function () { throw new Error('refused'); };", "password"),
+    (":has()", unsupported("selector(:has(*))"), "layout"),
+    ("dialog:modal", NO_MODAL, "pages"),
+    ("inset", unsupported("inset"), "place"),
+]
 
 
 def open_checked(new_context, guard, watch, where, init=None, routes=(), ready=True):
@@ -131,3 +205,74 @@ def test_the_check_reads_the_stored_language(new_context, case, watch, guard):
                         routes=CANNOT_TRANSLATE, ready=False)
     page.locator(WARNING).wait_for(state="visible")
     assert wait_until(page, f"document.querySelector('{TITLE}').textContent === '{TITLES['de']}'", 5)
+
+
+@pytest.mark.parametrize("need,init,key", NEEDS, ids=[need for need, _, _ in NEEDS])
+def test_each_missing_need_says_what_will_not_work(new_context, case, watch, guard, need, init, key):
+    """A need taken away: the warning names it and shows the text of what
+    will not work without it, and no other, in the case's language."""
+    routes = [] if init else [("**/ui/browser-probe.js", empty_script)]
+    page = open_checked(new_context, guard, watch, "web", init=init, routes=routes, ready=False)
+    came, shown = said(page, [effect(case.lang, key)])
+    assert came, f"the text of what will not work, got {shown}"
+    assert page.evaluate(MISSING) == [need]
+    watch.problems.clear()  # the page lacks what was taken away
+
+
+# What the connect page says otherwise than the page at /: it draws nothing
+# without these, and nothing of it is seen to fail without Object.fromEntries.
+CONNECT_NEEDS = [("Array.at", "load"), ("dialog:modal", "load"), ("replaceChildren", "load"), ("Object.fromEntries", None)]
+
+
+@pytest.mark.parametrize("need,key", CONNECT_NEEDS, ids=[need for need, _ in CONNECT_NEEDS])
+def test_the_connect_page_says_what_fails_there(new_context, case, watch, guard, need, key):
+    """A need whose lack does to the connect page something else than to the
+    page at /: the text is that of the connect page, or none."""
+    init = next(init for name, init, _ in NEEDS if name == need)
+    page = open_checked(new_context, guard, watch, "connect", init=init, ready=False)
+    page.locator(WARNING).wait_for(state="visible")
+    assert page.evaluate(MISSING) == [need]
+    came, shown = said(page, [effect(case.lang, key)] if key else [])
+    assert came, f"the text of what will not work, got {shown}"
+    watch.problems.clear()
+
+
+@PAGES
+def test_both_pages_say_what_will_not_work(new_context, case, watch, guard, where):
+    """Two needs of one text taken away from each page: the text is shown
+    once, in the case's language; on the connect page it is that the page
+    does not load, and it does not: its list of servers never shows."""
+    page = open_checked(new_context, guard, watch, where, init=without("Array.prototype.at") + NO_MODAL, ready=False)
+    came, shown = said(page, [effect(case.lang, "pages" if where == "web" else "load")])
+    assert came, f"one text for both, got {shown}"
+    if where == "connect":
+        assert page.locator("#servers").is_hidden()
+    watch.problems.clear()
+
+
+@pytest.mark.cases("390-en", "390-de")  # the narrow width is where the texts push Close down
+@PAGES
+def test_a_page_that_does_not_load_says_that_alone(new_context, case, watch, guard, where):
+    """Many needs missing, one of them of the page's loading: the warning
+    says that the page does not load and nothing further, and Close is
+    inside the window."""
+    taken = ["MutationObserver", "fetch", "EventSource", "URLSearchParams", "TextEncoder", "WebAssembly",
+             "Element.prototype.getAnimations", "HTMLDialogElement.prototype.showModal", "Promise.allSettled"]
+    page = open_checked(new_context, guard, watch, where, init="".join(without(n) for n in taken) + unsupported("inset"), ready=False)
+    came, shown = said(page, [effect(case.lang, "load")])
+    assert came, f"that text alone, got {shown}"
+    box = page.locator("#browser-close").bounding_box()
+    size = page.viewport_size
+    assert box["y"] >= 0 and box["y"] + box["height"] <= size["height"] and box["x"] + box["width"] <= size["width"], (box, size)
+    watch.problems.clear()
+
+
+@pytest.mark.cases("1100-en", "390-en")  # the stored language is what differs
+def test_the_check_says_what_will_not_work_in_the_stored_language(new_context, case, watch, guard):
+    """French stored on this device and none of the page's scripts but the
+    probe and the check running: the check writes the French itself."""
+    page = open_checked(new_context, guard, watch, "web", init=without("fetch") + "localStorage.setItem('massimo.lang', 'fr');",
+                        routes=CANNOT_TRANSLATE, ready=False)
+    came, shown = said(page, [effect("fr", "server")])
+    assert came, f"the French text, got {shown}"
+    watch.problems.clear()
