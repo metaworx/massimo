@@ -15,7 +15,7 @@
  * pair, its pairing alone, System info with read); the personal page's
  * cards with addresses of their own (those of the pages they were), My
  * profile for a user alone (profileOf of shared/me.ts), Week programmes and
- * Settings with configure; and the pages of
+ * Room settings with configure; and the pages of
  * ☰ in its order, each with its entry's id, its icon, the key of its
  * name, the class that hides it from a role that may not open it
  * (login.js applyCaps, style.css), and the beginnings of the keys of the
@@ -55,7 +55,7 @@ export const CARD_ADDRESSES: CardAddress[] = [
   { hash: "#notify", card: "notify", view: "me" },
 ];
 
-/** The pages of ☰, in its order: the log, Week programmes, Settings, the settings pages, Personal settings (shared/menupages.ts, which the apps' ⋯ reads too). */
+/** The pages of ☰, in its order: the log, Week programmes, Room settings, the settings pages, Personal settings (shared/menupages.ts, which the apps' ⋯ reads too). */
 export const MENU_PAGES: MenuPage[] = MENU_ENTRIES;
 
 /** The pages of ☰ by group, in its order, a rule between the groups. */

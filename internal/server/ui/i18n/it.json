@@ -4184,7 +4184,7 @@
   "programmes.all.unread": "Esclusi, valori non letti: {cubes}",
   "programmes.all.again": "Nulla è stato modificato. Premi di nuovo «{add}» per prendere la settimana mostrata.",
   "house.tray.short": "{cube}: {ok}/{n} confermate",
-  "roomsettings.title": "Impostazioni",
+  "roomsettings.title": "Impostazioni delle stanze",
   "roomsettings.windowTemp": "Temperatura a finestra aperta",
   "roomsettings.windowMinutes": "Minuti a finestra aperta",
   "roomsettings.display": "Display",
@@ -4261,6 +4261,5 @@
   "house.lockNotSent.one": "Il blocco tasti di {n} dispositivo non viene inviato: non puoi più cambiarlo.",
   "house.lockNotSent.other": "Il blocco tasti di {n} dispositivi non viene inviato: non puoi più cambiarlo.",
   "roomsettings.aboveMax": "{value} supera il massimo {other} di {device}",
-  "roomsettings.belowMin": "{value} è sotto il minimo {other} di {device}",
-  "connect.allRoomSettings": "Impostazioni di tutte le stanze"
+  "roomsettings.belowMin": "{value} è sotto il minimo {other} di {device}"
 }

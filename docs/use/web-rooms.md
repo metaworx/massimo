@@ -126,7 +126,7 @@ while the Cube is not connected, **Search again** (for `discover`),
 which searches the LAN and connects at once,
 for `configure`, once the Cube has a serial number,
 [**Week programmes**](web-programmes.md)
-and [**Settings**](web-roomsettings.md),
+and [**Room settings**](web-roomsettings.md),
 the pages of those names at this Cube's rooms alone
 (their address with `?cube=<serial number>`),
 and, with several Cubes, **Move up** and **Move down**.

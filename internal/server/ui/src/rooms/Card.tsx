@@ -11,7 +11,7 @@
  * of which opens the Cube's panel (House.tsx) and sends nothing; and ⋯
  * with the last update, Cube settings, while the Cube is not connected
  * Search again, once the Cube has a serial number Week programmes and
- * Settings at its rooms (AP HouseSettings, Block 9), and, with several Cubes, Move up and Move down
+ * Room settings at its rooms (AP HouseSettings, Block 9), and, with several Cubes, Move up and Move down
  * (Block 7). Closed, a line per room: flame, measured and set
  * temperature, name. Open: the notice of a Cube not connected, the note of
  * writes pending, the figures of expert mode, the summary of the Cube

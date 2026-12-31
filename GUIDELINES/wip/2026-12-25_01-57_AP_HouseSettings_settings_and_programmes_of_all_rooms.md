@@ -1,11 +1,11 @@
-# AP HouseSettings v1.22: Programmes and settings of all rooms
+# AP HouseSettings v1.23: Programmes and settings of all rooms
 
 ## TL;DR
 
 Two pages show every room's week programme and settings, over all Cubes,
 and send what was chosen in one run on the server per Cube.
 
-- one room at a time → **Week programmes** and **Settings** pages
+- one room at a time → **Week programmes** and **Room settings** pages
 - choose → review with radio cost → send differences only
 - Copy in the browser → a server run that waits for radio budget
 - run: at most 70 % of the hour's budget (estimated), abort, retry, undo
@@ -20,7 +20,7 @@ Block 10 is for 0.22.
 Radio figures are estimates.
 On a real Cube only one run was tried, by the owner (2026-12-30):
 the weeks of six rooms, all confirmed.
-D19, the name of the page Settings, is open; Block 10 waits for the owner's go.
+No decision is open; Block 10 waits for the owner's go.
 
 ### Blocks
 
@@ -59,6 +59,7 @@ D19, the name of the page Settings, is open; Block 10 waits for the owner's go.
 | D16-B | `massimo restore` is refused where no server of this computer runs; only `-direct` goes straight to the Cube. The same holds for a Cube the running server does not manage. `-dry-run` sends nothing and is allowed in both cases without `-direct` (taken 2026-12-28). |
 | D17-A | `massimo restore` shows the server `MASSIMO_API_TOKEN` of the settings file or the environment, as `massimo store restore` does; none on an open server. Without a key, or with one that may not `restore`, the command ends, says what is missing and names `-direct` (taken 2026-12-28). |
 | D18-A | Where the ceiling holds a run, the Cube's budget is read again 2 minutes after the last send, not 10, the wait doubling up to 10 minutes; the cost estimate stays until a second run can be compared (taken 2026-12-30). |
+| D19-A | The page Settings is called **Room settings** in ☰, in its heading and in the app, as ☰ also has Cube settings, System settings and Personal settings; its address stays `#roomsettings` (taken 2026-12-31). Where this plan says page Settings, it is that page. |
 
 Also taken: a run never takes its Cube above **70 %** of the hour's budget;
 each Cube's budget stays in view, its values in columns;
@@ -70,19 +71,6 @@ stay stuck in view; a room without confirmation reads "not confirmed",
 never "selected"; a finished result can be dismissed;
 a run takes a list of rooms from the start,
 and the server filters what a user may see.
-
-### Open
-
-**D19: What is the page Settings called in ☰ and in its heading?**
-☰ also has Cube settings, System settings and Personal settings.
-
-- **D19-A (recommended):** "Room settings", in German "Raumeinstellungen":
-  it says what the page is about, as the other three do.
-- **D19-B:** "Settings", as planned and as built;
-  in the app's ⋯ of a server, which has a "Settings" of its own,
-  the page is called "Settings of all rooms".
-
-The address `#roomsettings` stays either way.
 
 ### Chosen while building Block 4 (the builder's, for the owner to see)
 
@@ -1065,9 +1053,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.22, Block 9 as built
+    chore(aps): HouseSettings v1.23, the page Room settings
 
-    Both pages are entries of the menu, of a Cube card's menu and of the app; the page's name is open as D19.
+    D19-A is taken: the page Settings is called Room settings.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -1126,3 +1114,5 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   and the choices made while building it.
 - **v1.22** (2026-12-31): Block 9 as built: both pages in ☰,
   in a Cube card's ⋯ and in the app; D19, the page's name, opened.
+- **v1.23** (2026-12-31): D19-A taken: the page Settings is called
+  Room settings.

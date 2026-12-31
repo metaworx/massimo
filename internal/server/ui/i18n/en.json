@@ -4181,7 +4181,7 @@
   "programmes.all.unread": "Left out, values not read: {cubes}",
   "programmes.all.again": "Nothing was edited. Press “{add}” again to take the week as shown.",
   "house.tray.short": "{cube}: {ok}/{n} confirmed",
-  "roomsettings.title": "Settings",
+  "roomsettings.title": "Room settings",
   "roomsettings.windowTemp": "Open window temperature",
   "roomsettings.windowMinutes": "Open window minutes",
   "roomsettings.display": "Display",
@@ -4258,6 +4258,5 @@
   "house.lockNotSent.one": "The key lock of {n} device is not sent: you may no longer change it.",
   "house.lockNotSent.other": "The key lock of {n} devices is not sent: you may no longer change it.",
   "roomsettings.aboveMax": "{value} is above the maximum {other} of {device}",
-  "roomsettings.belowMin": "{value} is below the minimum {other} of {device}",
-  "connect.allRoomSettings": "Settings of all rooms"
+  "roomsettings.belowMin": "{value} is below the minimum {other} of {device}"
 }
