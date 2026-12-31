@@ -544,6 +544,7 @@ function setSetting(key, v) {
   }
   noteHeld("ui"); // login.js: the settings before the change, where the page knows none that hold
   noteMade("ui", key); // login.js: when it was changed
+  chose("ui", key);
   storeUserSetting(key, v);
   schedulePreferences("ui", key, validSetting(key, v)); // login.js: marked, to be sent
 }
@@ -569,18 +570,68 @@ function applyStoredSettings() {
   return Promise.resolve();
 }
 
+// chose tells the other tabs that this one has chosen a value of a
+// preference, ui or schemes, under a name, so that theirs of it, marked and
+// not sent, goes (followOtherTabs). It is said before the value is stored,
+// and nothing of it stays in the browser.
+function chose(key, name) {
+  store("massimo.chose", JSON.stringify([key, name, Math.random()])); // each an event of its own
+  store("massimo.chose", null);
+}
+
+// ownStorage says whether what the browser stores is for this tab to take:
+// not while the sign-in card is open, nor where the stored token is not
+// this tab's, stored by a sign-out or a sign-in elsewhere; this tab learns
+// of its own session's end by a 401 (dropToken).
+function ownStorage() {
+  return !loginPromise && (readStored("massimo.token") || "") === (state.token || ""); // login.js
+}
+
+// keepOwnChanges looks at what this tab has changed and not sent (login.js
+// marked) where the browser holds another value by now. Where it is the one
+// this tab holds as the server's (prefsSync.held), another tab's answer
+// stored it, and where the entry is gone, something took it out, as a
+// sign-out elsewhere does: nobody chose anything, and the change stays
+// marked and goes back into the browser, said as a choice, so that no two
+// tabs put theirs back in turn. Any other value is a later choice: the mark
+// goes. A choice that leaves no entry, a default or the last scheme's
+// deletion, is known by what its tab says (chose).
+function keepOwnChanges() {
+  const { changed, held } = prefsSync; // login.js
+  for (const [name, v] of changed.ui) {
+    const stored = storedSettings()[name];
+    if (sameSetting(stored, v)) continue;
+    if (readStored("massimo." + name) !== null && (!held.ui || !sameSetting(stored, held.ui[name]))) {
+      changed.ui.delete(name);
+      continue;
+    }
+    chose("ui", name);
+    storeUserSetting(name, v);
+  }
+  for (const [name, v] of changed.schemes) {
+    const stored = schemeColours(storedSchemes(), name); // theme.js
+    if (sameScheme(stored, v)) continue;
+    const theirs = readStored("massimo.schemes") !== null;
+    if (theirs && (!held.schemes || !sameScheme(stored, schemeColours(held.schemes.schemes, name)))) {
+      changed.schemes.delete(name);
+      continue;
+    }
+    chose("schemes", name);
+    const list = withScheme(storedSchemes(), name, v);
+    store("massimo.schemes", list.length ? JSON.stringify(list) : null);
+  }
+}
+
 // followOtherTabs takes over what another tab of the browser stored of the
 // settings, the colour schemes and what is kept for this device only, once
 // for keys written together, and at once what was stored while the start
-// waited for its card; it writes and sends nothing, so no tab answers
-// another. While the sign-in card is open it waits for a sign-in. It takes
-// nothing where the stored token is not this tab's: a sign-out or a sign-in
-// elsewhere stored it, and this tab learns of its own session's end by a
-// 401 (dropToken). What this tab sends goes first: a push under way, the
-// one at leaving, and one that waits for its second; not one that waits
-// for the settings' read, which failed, as no timer sends it. A change
-// marked here that the browser no longer holds, another tab's over it
-// after a push that failed, is not sent any more (login.js marked).
+// waited for its card; it sends nothing, and writes only to put back a
+// change of this tab that is not sent (keepOwnChanges), which it looks for
+// at each write of another tab, before anything waits. While the sign-in
+// card is open it waits for a sign-in, and it takes nothing of another
+// session (ownStorage). What this tab sends goes first: a push under way,
+// the one at leaving, and one that waits for its second; not one that waits
+// for the settings' read, which failed, as no timer sends it.
 // A scheme editor's untouched draft starts again from the scheme as taken.
 function followOtherTabs() {
   let timer = null;
@@ -590,14 +641,11 @@ function followOtherTabs() {
   };
   const take = () => {
     if (loginPromise) return void loginPromise.then((ok) => ok && again(50)); // login.js
-    if ((readStored("massimo.token") || "") !== (state.token || "")) return;
-    const { read, keys, sending, leaving, changed } = prefsSync; // login.js
+    if (!ownStorage()) return;
+    const { read, keys, sending, leaving } = prefsSync; // login.js
     if (read && keys.size) return void again(200);
     if (["ui", "schemes"].some((k) => sending[k].length || leaving[k])) return void again(200);
-    const kept = storedSettings();
-    for (const [name, v] of changed.ui) if (!sameSetting(kept[name], v)) changed.ui.delete(name);
-    const schemes = storedSchemes(); // theme.js
-    for (const [name, v] of changed.schemes) if (!sameScheme(schemeColours(schemes, name), v)) changed.schemes.delete(name);
+    keepOwnChanges(); // a push that failed meanwhile has marked its changes again
     const draft = themeState.draft; // theme.js
     const untouched = draft && sameScheme(draft, schemeById(themeState.base));
     loadCustomSchemes();
@@ -606,7 +654,13 @@ function followOtherTabs() {
     applyStoredSettings();
   };
   window.addEventListener("storage", (e) => {
-    if ([...SETTING_KEYS, "schemes", "device"].some((k) => e.key === "massimo." + k)) again(50);
+    if (e.key === "massimo.chose" && e.newValue) {
+      const [key, name] = JSON.parse(e.newValue); // chose
+      prefsSync.changed[key].delete(name);
+    }
+    if (![...SETTING_KEYS, "schemes", "device"].some((k) => e.key === "massimo." + k)) return;
+    if (ownStorage()) keepOwnChanges();
+    again(50);
   });
   take();
 }
