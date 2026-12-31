@@ -6,7 +6,10 @@ and how to change several at once.
 ## The page
 
 The page is for those who may set up a Cube.
-It has no entry in ☰ yet; open it by its address, `#programmes`
+Open it under **☰** → **Week programmes**,
+or from a Cube card's **⋯** → **Week programmes** on the home page,
+which shows that Cube's rooms alone.
+Its address is `#programmes`
 (`#programmes?cube=<serial number>` shows one Cube).
 
 Each room with a thermostat has a row, each day a column,

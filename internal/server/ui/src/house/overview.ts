@@ -28,6 +28,9 @@ import { settle } from "./weeks";
 export const VIEW = "programmes";
 export const SETTINGS_VIEW = "roomsettings";
 
+/** onPage says whether a page with the foot of the runs is shown. */
+export const onPage = () => isShown(VIEW) || isShown(SETTINGS_VIEW);
+
 /** What is known of a Cube: the answer last read, why the last read failed, how often it was made stale, the runs seen to end and the rooms of them not read since. */
 const entries = liveMap(() => ({ data: null as ConfigOverview | null, error: "", stamp: 0, ends: 0, awaited: [] as number[] }));
 
@@ -52,7 +55,7 @@ function readerOf(serial: string): () => void {
       } catch (e) {
         if (stillSession(n)) entries.of(serial).error = (e as Error).message;
       }
-    }, () => isShown(VIEW) || isShown(SETTINGS_VIEW));
+    }, onPage);
     readers.set(serial, reader = () => ask(serial));
   }
   return reader;

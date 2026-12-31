@@ -191,7 +191,8 @@ every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
 At its right end the header has the server's sign with every Cube's problems,
 the Cube choice, the home button (a house) and ☰.
-☰ holds the pages the role may open: the log, Cube settings, System settings,
+☰ holds the pages the role may open: the log, Week programmes and Settings
+(every Cube's rooms, `#programmes` and `#roomsettings`), Cube settings, System settings,
 Maintenance, System info and Personal settings;
 its first row is the server's version.
 The log lists the Cube's recent events from `GET …/log` and then the live ones,
@@ -8884,6 +8885,7 @@ see POST /restore),
 `failed`, `skipped`, `unsent`, `unknown`, `duty_pct`, `free_slots`,
 `ceiling_pct`;
 `state` also `paused` at the server's stop and `resumed` after its start;
+of a restore's run `kind` and `steps` in place of `rooms`;
 `warn` where a run ends with a room failed, partial or unknown,
 which raises no alert) and `config_run_room`
 (a room of it: `id`, `room`, `state`, `why`, `duty_pct`, `free_slots`),
