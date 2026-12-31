@@ -307,10 +307,7 @@ class RouteTest : EmulatorTest() {
     }
 
     // tapPublic taps the server [id] once the list found it at its public address, as it does by the reverse proxy's too.
-    private fun tapPublic(id: String) {
-        page.waitFor("!!conn.probes[${q(id)}] && conn.probes[${q(id)}].state === 'remote'", "the server's probe at its public address")
-        page.click(row(id) + " .server-open")
-    }
+    private fun tapPublic(id: String) = tap(id, "remote")
 
     // announce makes [remote] the public address of the server [id] and keeps [proxy] as the reverse proxy's address at
     // home, as the answer of GET /api/v1/app-link is kept, and loads the list anew.
