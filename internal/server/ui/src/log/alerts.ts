@@ -112,9 +112,9 @@ export function keepLevelsOf(lines: LogLine[]): void {
   for (const id of settleSignals.keys()) if (!ids.has(id)) settleSignals.delete(id);
 }
 
-/** logSeenOwner is whose marks the page keeps: the signed-in user's where they follow the user (canSync, login.js), else this browser's. */
+/** logSeenOwner is whose marks the page keeps: the signed-in user's where the server keeps them for the user (hasPreferences, login.js), else this browser's. */
 function logSeenOwner(): string {
-  return canSync() && me.value?.user ? me.value.user.name : "";
+  return hasPreferences() && me.value?.user ? me.value.user.name : "";
 }
 
 /** validSeen is a marks document as the page keeps it, or none. */

@@ -362,8 +362,21 @@ a change made just before still reaching the server,
 so that the next one to sign in there starts from the defaults
 and does not take yours into its account;
 what is kept only on this device stays.
+The same goes where another signs in with no sign-out before,
+after a reload or a read of who is in that failed:
+the browser keeps whose settings it holds (`massimo.settings.owner`).
+One that holds no name yet keeps them for whoever is in.
+Tabs with two users signed in each keep their own,
+the browser holding those of the one who changed or read them last;
+what is chosen on the sign-in card after a Sign out is the next one's.
+A browser keeps one set of settings:
+where a user whose settings follow them signs in in it, also in another tab,
+a guest's own, which are nowhere else, give way.
 A guest, a server without users and the API token keep every setting in the browser,
 without the switches.
+In a tab the maintenance key opened, the settings are neither taken from the server
+nor sent to it, and a change is kept neither there nor in the browser:
+what the browser holds stays for its user or guest.
 
 - **Poll every**:
   how often the page asks the server for the state.
