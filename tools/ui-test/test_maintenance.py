@@ -9,9 +9,12 @@ session is the operator's: the suite's token is the settings file's key,
 which the mode lets in from the box."""
 import contextlib
 
-from conftest import URL, api_call
+import pytest
+
+from conftest import URL, api_call, clear_preferences, server_holds_settings
 from helpers import (OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, axe_results, maintenance, own_page, remove_user,
-                     safe_route, scaled_ms, show_view, sign_in, wait_rooms, wait_until)
+                     safe_route, scaled_ms, sent_requests, show_view, sign_in,
+                     wait_rooms, wait_until)
 
 KEPT = "localStorage.getItem('massimo.token')"
 MAINT = "sessionStorage.getItem('massimo.maintenance')"
@@ -208,3 +211,53 @@ def test_the_connect_page_says_in_maintenance(new_context, case, watch, guard):
     page.locator(".server-menu-btn").click()
     page.locator(".server-menu-info").wait_for()
     assert page.locator(".server-menu-signin, .server-menu-open").count() == 0, "no sign-in offered"
+
+
+# What the browser keeps of its guest's or user's settings.
+BROWSERS = """Object.fromEntries(['poll', 'theme', 'order', 'schemes', 'settings.owner', 'held']
+  .map((k) => [k, localStorage.getItem('massimo.' + k)]))"""
+
+
+@pytest.mark.parametrize("holds", ["a-guests", "a-users"])
+def test_the_keys_session_leaves_the_browsers_settings(new_context, case, watch, guard, holds):
+    """A browser holds settings, a colour scheme and an order of the cards,
+    a guest's or a signed-out user's with a change still held. Entered with
+    the maintenance key, a user's session, nothing of them changes, goes or
+    is sent, and a setting changed there is neither kept nor sent; all is
+    there once the mode has ended."""
+    clear_preferences()
+    if holds == "a-users":
+        server_holds_settings(True, theme="light", poll=20)
+    had = api_call("GET", "api/v1/me/preferences")
+    page = signed_out(new_context, guard, watch)
+    try:
+        page.evaluate("""() => { setSetting('theme', 'dark'); setSetting('poll', 41); setSetting('order', ['KEQ0000100']);
+          const d = schemeById('massimo'); putCustomScheme('Mine', d.light, d.dark); }""")
+        if holds == "a-users":
+            page.evaluate("""() => { localStorage.setItem('massimo.settings.owner', 'user:operator');
+              localStorage.setItem('massimo.held', JSON.stringify({ who: 'user:operator', ui: { poll: { from: 10, to: 41, at: Date.now() } } })); }""")
+        mine = page.evaluate(BROWSERS)
+        assert mine["theme"] == "dark" and mine["schemes"] and mine["order"], f"held: {mine}"
+        saves = [sent_requests(page, method, "**/api/v1/me/preferences**") for method in ("PATCH", "PUT")]
+        watch.expected += [("/api/v1/me", 503)]  # the page loaded in the mode
+        with mode_on() as key:
+            page.reload()
+            card_shown(page)
+            page.locator("#maintenance-key").fill(key)
+            page.locator("#maintenance-form [type=submit]").click()
+            page.locator("#maintenance-banner").wait_for(timeout=scaled_ms(CARD_SECONDS))
+            wait_rooms(page)
+            assert page.evaluate("state.me.user.name") == "owner", "in as the key's user"
+            assert page.evaluate(BROWSERS) == mine, "as entered"
+            page.evaluate("() => { setSetting('theme', 'light'); applySettings(); }")
+            assert page.evaluate("state.settings.theme") == "light", "the tab shows its change"
+            assert page.evaluate(BROWSERS) == mine, "which the browser does not keep"
+            page.locator("#maintenance-off").click()
+            page.locator(".confirm-yes").click()
+            assert wait_until(page, f"!{MAINT} && !!document.getElementById('login-form')", CARD_SECONDS), "back at the sign-in"
+        assert page.evaluate(BROWSERS) == mine, "all is there"
+        assert not any(saves), "nothing sent"
+        assert api_call("GET", "api/v1/me/preferences") == had, "the key's user's own stay"
+    finally:
+        page.context.close()
+        clear_preferences()

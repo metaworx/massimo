@@ -12,7 +12,7 @@ import json
 import pytest
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, operator_key, server_pref, forget_rules
 from helpers import (HIDE_PAGE, OPERATOR_PASSWORD, frames, fresh, held_timers, hold, own_page, released, rule_row, safe_route, scaled_ms,
-                     sent_requests, settled, show_view, sign_in, sign_out, unhold, wait_held, wait_rooms, wait_until)
+                     pushes_done, sent_requests, settled, show_view, sign_in, sign_out, unhold, wait_held, wait_rooms, wait_until)
 
 UI = "**/api/v1/me/preferences/ui"
 SCHEME_PREF = "**/api/v1/me/preferences/schemes"
@@ -44,7 +44,7 @@ def wait_pref(page, key, check, what):
 def two(page, new_context):
     """Browser b, opened once a has handed the server its settings."""
     wait_pref(page, "ui", lambda ui: ui.get("poll") == 10, "a hands the server its settings")
-    settle(page)
+    pushes_done(page)
     return fresh(new_context)
 
 
@@ -75,12 +75,6 @@ def hold_answers(page, pattern, method, held):
 def answer_held(held, i=0):
     route, answer = held[i]
     route.fulfill(response=answer)
-
-
-def settle(page):
-    """Waits until no push waits or is under way."""
-    assert wait_until(page, "!prefsSync.timer && !prefsSync.keys.size && !prefsSync.sending.ui.length && "
-                            "!prefsSync.sending.schemes.length", 5), "the pushes are done"
 
 
 def reload(page):
@@ -154,15 +148,15 @@ def test_the_order_of_the_cards_of_two_browsers(page, new_context, case):
     changed: a tab left open does not put back the order another browser
     stored, and takes it at its next save."""
     wait_pref(page, "ui", lambda ui: ui.get("poll") == 10, "the settings handed over")
-    settle(page)
+    pushes_done(page)
     sent = sent_requests(page, "PATCH", UI)
     change_setting(page, "order", ["B", "A"])
     wait_pref(page, "ui", lambda ui: ui.get("order") == ["B", "A"], "the order")
-    settle(page)
+    pushes_done(page)
     api_call("PATCH", "api/v1/me/preferences/ui", {"order": ["C", "B", "A"]})
     change_setting(page, "poll", 20)
     wait_pref(page, "ui", lambda ui: ui.get("poll") == 20, "the poll")
-    settle(page)
+    pushes_done(page)
     assert [p.post_data_json for p in sent] == [{"order": ["B", "A"]}, {"poll": 20}], [p.post_data_json for p in sent]
     assert server_pref("ui")["order"] == ["C", "B", "A"], "the other browser's order stays"
     assert wait_until(page, "state.settings.order.join() === 'C,B,A'", 5), \
@@ -250,7 +244,7 @@ def test_a_held_answer_and_the_same_setting_elsewhere(page, new_context, case):
     change_setting(other, "poll", 30)
     wait_pref(page, "ui", lambda ui: ui.get("poll") == 30, "b's poll")
     answer_held(held)
-    settle(page)
+    pushes_done(page)
     page.unroute(UI)
     change_setting(page, "clock", "cube")
     wait_pref(page, "ui", lambda ui: ui.get("clock") == "cube", "a's clock")
@@ -266,7 +260,7 @@ def test_two_tabs_of_one_browser(page, context, case):
     storage, as a sign-out there does."""
     try:
         wait_pref(page, "ui", lambda ui: ui.get("poll") == 10, "the settings handed over")
-        settle(page)
+        pushes_done(page)
         tab = context.new_page()
         tab.set_default_timeout(scaled_ms(5))
         tab.goto(URL)
@@ -335,7 +329,7 @@ def test_a_scheme_and_a_rule_changed_during_a_push(page, new_context, case):
         assert wait_held(page, held, n=2), "the second push"
         assert page.evaluate(SCHEMES) == ["Mine #222222"], "the answer to the first does not put the old colour back"
         answer_held(held, 1)
-        settle(page)
+        pushes_done(page)
         assert server_schemes() == ["Mine #222222"]
         page.unroute(SCHEME_PREF)
 
@@ -369,7 +363,7 @@ def test_a_read_during_a_push(page, new_context, case):
         holds(page, "read while under way", poll=20)
         held[0].continue_()
         wait_pref(page, "ui", lambda ui: ui.get("poll") == 20, "the poll")
-        settle(page)
+        pushes_done(page)
     finally:
         unhold(page, UI, held)
 
@@ -401,7 +395,7 @@ def test_a_read_judges_nothing_the_push_at_leaving_took(page, case):
     change, and the read, answered from before it, judges it no longer:
     nothing is told as not saved."""
     wait_pref(page, "ui", lambda ui: ui.get("poll") == 10, "the settings handed over")
-    settle(page)
+    pushes_done(page)
     reads = []
     hold_answers(page, ALL, "GET", reads)
     change_setting(page, "poll", 30)
@@ -426,7 +420,7 @@ def test_the_marks_go_with_their_user(page, case, watch, guard):
     try:
         clear_user(op)
         wait_pref(page, "ui", lambda ui: ui.get("poll") == 10, "the settings handed over")
-        settle(page)
+        pushes_done(page)
         sent = []
 
         def fails(route):
@@ -442,7 +436,7 @@ def test_the_marks_go_with_their_user(page, case, watch, guard):
         safe_route(page, UI, fails)
         change_setting(page, "poll", 37)
         assert wait_held(page, sent), "the push, which fails"
-        settle(page)
+        pushes_done(page)
         assert page.evaluate("[...prefsSync.changed.ui]") == [["poll", 37]], "kept for the next save"
         watch.expected += [("/me?again=1", 401), ("/api/v1/me", 401)]  # the session ended, and the page asking who is in
         safe_route(page, "**/api/v1/me?again=1",
@@ -454,7 +448,7 @@ def test_the_marks_go_with_their_user(page, case, watch, guard):
         assert wait_until(page, "state.me && state.me.user && state.me.user.name === 'operator'", 10)
         assert page.evaluate("prefsSync.changed.ui.size") == 0, "another user: the marks are gone"
         change_setting(page, "clock", "cube")
-        settle(page)
+        pushes_done(page)
         assert (api_call("GET", "api/v1/me/preferences", token=op) or {}).get("ui", {}).get("poll") != 37
 
         change_setting(page, "poll", 37)
@@ -489,7 +483,7 @@ def test_two_browsers_hand_over_to_a_server_with_nothing(new_context, case):
             held.append(waiting)
         for page, waiting in zip(pages, held):
             waiting[0].continue_()
-            settle(page)
+            pushes_done(page)
         assert [s.split()[0:2] for s in server_schemes()] == [["Of", "one"], ["Of", "two"]], server_schemes()
     finally:
         for page in pages:
@@ -534,7 +528,7 @@ def test_leaving_beside_a_push_keeps_the_newer_value(page, new_context, case):
     assert wait_until(page, "!prefsSync.changed.ui.size", 5), "its answer taken"
     holds(page, "with the older push still under way", poll=30)
     answer_held(held, 0)
-    settle(page)
+    pushes_done(page)
     holds(page, "after the older answer", poll=30)
     assert server_pref("ui")["poll"] == 30
 
@@ -634,7 +628,7 @@ def test_a_value_set_back_is_not_sent_after_the_sign_in(new_context, case, watch
         wait_pref(page, "ui", lambda ui: ui.get("poll") == 10, "the settings handed over")
         page.evaluate(ADD, ["Mine", "#111111"])
         wait_pref(page, "schemes", lambda d: d.get("schemes"), "the scheme")
-        settle(page)
+        pushes_done(page)
         show_view(page, "notify")
         assert wait_until(page, "!document.querySelector('#notify-rules input').disabled", 5), "the rules read"
         watch.expected += [("/api/v1/me", 401)]
@@ -652,7 +646,7 @@ def test_a_value_set_back_is_not_sent_after_the_sign_in(new_context, case, watch
         sign_in(page, key=True, wait="started")
         wait_pref(page, "ui", lambda u: u.get("clock") == "cube", "the held setting")
         wait_pref(page, "notify", lambda r: r.get("device_stale", {}).get("on"), "the held rule")
-        settle(page)
+        pushes_done(page)
         assert not wait_held(page, rules, n=2, seconds=2), "the rules sent once"
         assert [p.post_data_json for p in ui] == [{"clock": "cube"}], [p.post_data_json for p in ui]
         assert not schemes, [p.post_data_json for p in schemes]
@@ -672,7 +666,7 @@ def test_a_change_waiting_on_the_first_read_gives_way(page, new_context, case, c
     another value than the server: the read that the push makes first judges
     it superseded, and it is not sent; nor is one set back meanwhile."""
     wait_pref(page, "ui", lambda ui: ui.get("poll") == 10, "the fixture's page is done")
-    settle(page)
+    pushes_done(page)
     api_call("PATCH", "api/v1/me/preferences/ui", {"poll": 23})
     context = new_context()
     context.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r}); localStorage.setItem('massimo.poll', '10');")
@@ -694,7 +688,7 @@ def test_a_change_waiting_on_the_first_read_gives_way(page, new_context, case, c
         assert wait_until(other, "!!state.me && !prefsSync.read", 5)
         other.evaluate("(back) => { setSetting('poll', 41); if (back) setSetting('poll', 10); }", change == "set back")
         assert wait_until(other, "state.settings.poll === 23", 5), "the read takes the server's"
-        settle(other)
+        pushes_done(other)
         assert not wait_held(other, writes, seconds=2), f"nothing is sent: {[p.post_data_json for p in writes]}"
         assert server_pref("ui")["poll"] == 23
     finally:
@@ -708,7 +702,7 @@ def test_nothing_is_sent_before_the_first_read(page, new_context, case, first):
     first read of the settings is under way, nor after it failed, where the
     next change reads again and then hands the settings over whole."""
     wait_pref(page, "ui", lambda ui: ui.get("poll") == 10, "the fixture's page is done")
-    settle(page)
+    pushes_done(page)
     clear_preferences()
     context = new_context()
     context.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r});")
