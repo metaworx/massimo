@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""Two browsers of one user (docs/ui.md, "Settings"): a browser tab sends
+"""Two browsers of one user (docs/use/web-account.md, "My settings"): a browser tab sends
 what was changed in it and nothing else, so that what another browser or
 tab stored meanwhile stays, for each setting, each colour scheme and each
 notification rule; after a push it holds and shows what the server has.

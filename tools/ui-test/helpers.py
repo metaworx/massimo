@@ -2744,10 +2744,10 @@ def stub_me(page, capabilities):
 # The pages of the main area: how a user opens each, and the section it
 # shows.
 VIEW_BUTTON = {"tiles": "#view-tiles"}
-VIEW_MENU = {"log": "#menu-log", "cube": "#menu-cube", "system": "#menu-system", "maint": "#menu-maint", "info": "#menu-info",
+VIEW_MENU = {"log": "#menu-log", "programmes": "#menu-programmes", "roomsettings": "#menu-roomsettings", "cube": "#menu-cube", "system": "#menu-system", "maint": "#menu-maint", "info": "#menu-info",
              "me": "#menu-me"}  # in ☰
 VIEW_CARD = ("profile", "prefs", "notify")  # the personal page's cards, from its sections menu
-VIEW_SECTION = {"tiles": "#rooms", "log": "#logview", "me": "#me", "profile": "#profile", "prefs": "#prefs", "notify": "#notify",
+VIEW_SECTION = {"tiles": "#rooms", "log": "#logview", "programmes": "#programmes", "roomsettings": "#roomsettings", "me": "#me", "profile": "#profile", "prefs": "#prefs", "notify": "#notify",
                 "cube": "#cube-page", "system": "#system", "maint": "#maint-page", "info": "#info-page"}
 
 

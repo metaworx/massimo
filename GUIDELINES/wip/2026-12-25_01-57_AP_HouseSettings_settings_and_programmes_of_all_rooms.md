@@ -1,4 +1,4 @@
-# AP HouseSettings v1.21: Programmes and settings of all rooms
+# AP HouseSettings v1.22: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -14,13 +14,13 @@ and send what was chosen in one run on the server per Cube.
 - the Cube being sent to: its settings locked; temperature and mode free
 - a Cube's restore is a run too: names, moves one by one, settings, states
 
-Blocks 1 to 8 are in main, for 0.21: the server part, Copy
-and the two pages (by their addresses until Block 9).
+Blocks 1 to 9 are in main, for 0.21: the server part, Copy
+and the two pages, in ☰ and in a Cube card's ⋯.
 Block 10 is for 0.22.
 Radio figures are estimates.
 On a real Cube only one run was tried, by the owner (2026-12-30):
 the weeks of six rooms, all confirmed.
-No decision is open; Block 9 is built next, Block 10 waits for the owner's go.
+D19, the name of the page Settings, is open; Block 10 waits for the owner's go.
 
 ### Blocks
 
@@ -70,6 +70,19 @@ stay stuck in view; a room without confirmation reads "not confirmed",
 never "selected"; a finished result can be dismissed;
 a run takes a list of rooms from the start,
 and the server filters what a user may see.
+
+### Open
+
+**D19: What is the page Settings called in ☰ and in its heading?**
+☰ also has Cube settings, System settings and Personal settings.
+
+- **D19-A (recommended):** "Room settings", in German "Raumeinstellungen":
+  it says what the page is about, as the other three do.
+- **D19-B:** "Settings", as planned and as built;
+  in the app's ⋯ of a server, which has a "Settings" of its own,
+  the page is called "Settings of all rooms".
+
+The address `#roomsettings` stays either way.
 
 ### Chosen while building Block 4 (the builder's, for the owner to see)
 
@@ -141,7 +154,6 @@ and the server filters what a user may see.
 
 ### Chosen while building Block 6 (the builder's, for the owner to see)
 
-- The page has no entry in ☰ yet: `#programmes` opens it until Block 9.
 - A day changed in the week editor is chosen for every thermostat of the room;
   only the days that were changed are chosen.
 - Each thermostat that loses a week of its own is named in the review;
@@ -164,7 +176,6 @@ and the server filters what a user may see.
 
 ### Chosen while building Block 7 (the builder's, for the owner to see)
 
-- The page has no entry in ☰ yet: `#roomsettings` opens it until Block 9.
 - The two pages share what is chosen; each has its own filter
   (Cube, Only differences).
 - No card is open at first.
@@ -230,6 +241,18 @@ Settled by default:
   is gone, disabled or without `configure` (`lock` for key locks).
 - Without a writable store, or for a Cube without a row in it,
   a run is held in memory and ends with the server.
+
+### Chosen while building Block 9 (the builder's, for the owner to see)
+
+- In ☰ both pages stand right after the log, above the settings pages.
+- In a Cube card's ⋯ they stand after Cube settings and Search again,
+  above Move up and Move down.
+- Opened from a card, a page shows that Cube's rooms alone,
+  and an earlier filter that could hide them is off;
+  what was chosen stays.
+- A Cube in the address that nobody has is dropped: all Cubes are shown.
+  A Cube without a serial number yet is waited for,
+  unless another Cube is chosen meanwhile.
 
 ### Failed and not confirmed
 
@@ -1042,9 +1065,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.21, Block 7 as built
+    chore(aps): HouseSettings v1.22, Block 9 as built
 
-    The page Settings shows and changes every setting of all rooms; the choices made while building it are listed.
+    Both pages are entries of the menu, of a Cube card's menu and of the app; the page's name is open as D19.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -1101,3 +1124,5 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   on a real Cube: the budget is read again after 2 minutes.
 - **v1.21** (2026-12-30): Block 7 as built: the page Settings,
   and the choices made while building it.
+- **v1.22** (2026-12-31): Block 9 as built: both pages in ☰,
+  in a Cube card's ⋯ and in the app; D19, the page's name, opened.

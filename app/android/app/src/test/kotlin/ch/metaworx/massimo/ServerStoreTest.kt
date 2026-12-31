@@ -299,8 +299,8 @@ class ServerStoreTest {
         val s = Server("a", "Home", "node-a", "http://192.168.1.20:8099/", "https://home.example.net/", "", Server.ASK_START, false)
         assertEquals("http://192.168.1.20:8099/", s.opening("http://192.168.1.20:8099/"))
         assertEquals("https://home.example.net/", s.opening("https://home.example.net/#profile?key=42"))
-        // the six pages of the server's ☰ (AP AppPages v1.4, Block 20)
-        for (page in listOf("log", "cube", "system", "maintenance", "info", "me")) {
+        // the pages of the server's ☰ (AP AppPages v1.4, Block 20; AP HouseSettings, Block 9)
+        for (page in listOf("log", "programmes", "roomsettings", "cube", "system", "maintenance", "info", "me")) {
             assertEquals(page, "https://home.example.net/", s.opening("https://home.example.net/#$page"))
         }
         for (bad in listOf(

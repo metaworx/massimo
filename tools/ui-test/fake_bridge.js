@@ -278,8 +278,8 @@
 // The connect page's bridge is version 7: save keeps start at one server
 // at most and turns it on for the first one added, as the adapters do,
 // and a server's unrevoked as it was; trust notes trusted_at; open takes
-// a server's lan or remote, alone or with #profile?key=<id> or one of the six
-// pages of the server's ☰ (#log, #cube, #system, #maintenance, #info, #me;
+// a server's lan or remote, alone or with #profile?key=<id> or one of the
+// pages of the server's ☰ (#log, #programmes, #roomsettings, #cube, #system, #maintenance, #info, #me;
 // AP AppPages v1.4, Block 20), and refuses
 // any other URL; forget (Turn off) and signOut end the server's session;
 // signOut answers {ended, pending}, ended true where it was given an address, pending where it was not and a revoke code is kept; open
@@ -591,7 +591,7 @@
     const at = url.indexOf("#");
     const base = at < 0 ? url : url.slice(0, at);
     if (!base || (base !== s.lan && base !== s.remote)) return false;
-    return at < 0 || /^(profile\?key=[1-9][0-9]{0,14}|log|cube|system|maintenance|info|me)$/.test(url.slice(at + 1));
+    return at < 0 || /^(profile\?key=[1-9][0-9]{0,14}|log|programmes|roomsettings|cube|system|maintenance|info|me)$/.test(url.slice(at + 1));
   };
   // declined are the public addresses the user declined for the server id, kept in the tab's session storage; [add] notes one more
   const declined = (id, add) => {
