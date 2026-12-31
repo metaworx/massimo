@@ -1189,7 +1189,7 @@
   "forAll.addressesTitle": "Adressen neu bestätigen",
   "forAll.addressesText": "Jede bestätigte E-Mail-Adresse, auch Ihre, muss neu bestätigt werden. Jetzt wird keine Mail versandt.",
   "forAll.addressesButton": "Adressen neu bestätigen…",
-  "forAll.addressesAsk": "Alle Benutzer ihre Adresse neu bestätigen lassen? Zu bestätigende Adressen: {addresses}; davon warten bei {waiting} schon andere Adressen: Diese bleiben. Die bestätigte Adresse erhält noch 7 Tage die Sicherheitsbenachrichtigungen des Kontos, sofern das nicht schon eine ältere tut. Bis zur Bestätigung gibt es für den Benutzer kein Zurücksetzen des Passworts per Mail und keine Mail an ihn als Verwalter.",
+  "forAll.addressesAsk": "Alle Benutzer ihre Adresse neu bestätigen lassen? Zu bestätigende Adressen: {addresses}; davon warten bei {waiting} schon andere Adressen: Diese bleiben. Die bestätigte Adresse erhält die Sicherheitsbenachrichtigungen des Kontos, solange sie auf die Bestätigung wartet, und noch 7 Tage, nachdem sie ersetzt oder entfernt wurde, sofern das nicht schon eine ältere tut. Bis zur Bestätigung gibt es für den Benutzer kein Zurücksetzen des Passworts per Mail und keine Mail an ihn als Verwalter.",
   "forAll.addressesDone": "Neu zu bestätigende Adressen: {addresses}.",
 
   "limits.title": "Grenzen",
@@ -3211,6 +3211,8 @@
   "email.limit": "Bis eine Adresse bestätigt ist, gehen höchstens 4 E-Mails pro Tag an sie. Kommt innert weniger Minuten keine an, prüfen Sie die Adresse und den Spam-Ordner; versuchen Sie es dann morgen wieder oder fragen Sie einen Administrator.",
   "email.kept": "Frühere Adresse, erhält noch bis {until} die Sicherheits-E-Mails des Kontos: {address}",
   "email.keptPending": "Diese Adresse erhält noch bis {until} die Sicherheits-E-Mails des Kontos, auch solange sie nicht bestätigt ist; sie zählen nicht zu den 4 pro Tag.",
+  "email.keptWaiting": "Diese Adresse erhält die Sicherheits-E-Mails des Kontos weiterhin, auch solange sie nicht bestätigt ist; sie zählen nicht zu den 4 pro Tag.",
+  "email.keptOpen": "Frühere Adresse, erhält die Sicherheits-E-Mails des Kontos weiterhin und noch 7 Tage, nachdem eine andere bestätigt oder die Adresse entfernt wurde: {address}",
   "email.pendingLine": "{address} ist noch nicht bestätigt. Öffne den Link in der E-Mail an diese Adresse, als dieser Benutzer angemeldet; ein Link gilt 24 Stunden. Keine E-Mail da? Sende sie erneut.",
   "email.ownHint": "Massimo schreibt an diese Adresse, sobald du sie bestätigt hast. Eine Änderung braucht dein aktuelles Passwort.",
   "email.otherHint": "Der Benutzer bestätigt die Adresse angemeldet mit dem Link aus der E-Mail; bis dahin ist sie nicht bestätigt.",

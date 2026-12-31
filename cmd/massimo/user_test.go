@@ -906,9 +906,19 @@ func TestUserListShowsEmail(t *testing.T) {
 	}
 	for _, l := range strings.Split(strings.TrimSpace(out), "\n")[1:] {
 		if column := strings.TrimSpace(l[at:]); strings.Fields(l)[0] == "anna" &&
-			(!strings.HasPrefix(column, "anna@example.org (not confirmed, security mails until ") || strings.Count(column, "@") != 1) {
+			(!strings.HasPrefix(column, "anna@example.org (not confirmed, security mails while it waits)") || strings.Count(column, "@") != 1) {
 			t.Errorf("set back: %q", column)
 		}
+	}
+	if _, err := st.SetEmail(ctx, anna.ID, "new@example.org", now, 0); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = runUserWith(t, "", "list"); err != nil {
+		t.Fatal(err)
+	}
+	const earlier = "anna@example.org (earlier, security mails until another is confirmed, then 7 days), new@example.org (not confirmed)"
+	if !strings.Contains(out, earlier) {
+		t.Errorf("another typed: %s", out)
 	}
 }
 

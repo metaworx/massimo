@@ -3000,8 +3000,9 @@ as the command's runs write it with `"via": "cli"`.
 
 `confirm-addresses` takes no body, or `{}`, and spares nobody:
 every user's verified address, the caller's too,
-becomes one that waits to be confirmed and, for 7 days,
-the address before, unless an older one still lasts
+becomes one that waits to be confirmed and the address before,
+with no end until another is confirmed or it is removed, and 7 days from then,
+unless an older one still lasts
 (docs/server.md, "Confirm the addresses again").
 It answers the same object with `addresses` alone counting,
 and `owners` empty; no mail is sent.
@@ -4309,7 +4310,9 @@ an address that waits receives the mail with its link and nothing else.
   An earlier address, removed or replaced, is shown as `email_kept`
   with `email_kept_until` for as long as it receives them.
   One set back to be confirmed again ("Confirm the addresses again")
-  is both `email_pending` and `email_kept`.
+  is both `email_pending` and `email_kept`,
+  and has no `email_kept_until` until the account confirms another address
+  or removes it: its 7 days start then.
   The removal is remembered: no provider fills an address in again
   until the user, or whoever may set it, sets one.
 - **The mail.**

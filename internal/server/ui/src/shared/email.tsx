@@ -85,6 +85,17 @@ function pendingSaid(u: User, address: string): string {
 }
 
 /**
+ * keptSaid is the line of the address before: with no end while the account
+ * has confirmed none since everybody was asked to (until is absent), and not
+ * "earlier" where it is the one that waits.
+ */
+function keptSaid(address: string, until: string | undefined, pending: string): string {
+  const waits = address.toLowerCase() === pending.toLowerCase();
+  if (!until) return waits ? t("email.keptWaiting") : t("email.keptOpen", { address });
+  return waits ? t("email.keptPending", { until: fmtWhen(until) }) : t("email.kept", { address, until: fmtWhen(until) });
+}
+
+/**
  * Email is the fold. id is its element's and the prefix of its fields';
  * formKey and formName are its form's (shared/forms.ts), show brings it
  * into sight; own says the address is the caller's, which adds the
@@ -155,12 +166,7 @@ export function Email({ u, id, own, open, onToggle, formKey, formName, show, sav
   return (
     <Foldable id={id} cls="email-fold" open={open} onToggle={onToggle} summary={summary} summaryProps={{ id: id + "-title" }}>
       {open && verified && <p class="small email-in-effect">{t("email.inEffect", { address: verified })}</p>}
-      {open && u.email_kept && (
-        // one set back to be confirmed again is both: it is not "earlier"
-        <p class="small email-kept">{u.email_kept.toLowerCase() === pending.toLowerCase()
-          ? t("email.keptPending", { until: fmtWhen(u.email_kept_until || "") })
-          : t("email.kept", { address: u.email_kept, until: fmtWhen(u.email_kept_until || "") })}</p>
-      )}
+      {open && u.email_kept && <p class="small email-kept">{keptSaid(u.email_kept, u.email_kept_until, pending)}</p>}
       {open && pending && (
         <div class="email-pending">
           <p class="small email-pending-line">{pendingSaid(u, pending)}</p>

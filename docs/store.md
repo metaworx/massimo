@@ -426,7 +426,7 @@ CREATE TABLE users (
     email_verified_at TEXT,                      -- migration 0603: when it was verified
     email_pending TEXT    NOT NULL DEFAULT '',   -- migration 0603: an address set and not yet verified
     email_old     TEXT    NOT NULL DEFAULT '',   -- migration 0603: the verified address before a change or a removal
-    email_old_until TEXT,                        -- migration 0603: until when email_old counts, 7 days
+    email_old_until TEXT,                        -- migration 0603: until when email_old counts, 7 days; NULL while set back
     email_removed INTEGER NOT NULL DEFAULT 0,    -- migration 0604: 1, the address was removed and none set since
     email_changed_at TEXT,                       -- migration 0605: when the address in effect last changed
     email_identity INTEGER,                      -- migration 0606: the identity that verified email; NULL for a link
@@ -3764,14 +3764,18 @@ set every user's verified address, removed users' too, back to one that waits,
 in one transaction:
 `email` moves to `email_pending`, `email_verified_at` and `email_identity` go,
 and where another address waits, that one stays.
-`email` moves to `email_old` for 7 days too, with no `release` mail due,
+`email` moves to `email_old` too, with no `release` mail due
+and no end (`email_old_until` NULL, `UserEmail.OldOpen`),
 unless an older one still lasts, which then keeps its place and days.
 So one address can stand as `email_pending` and `email_old` both
 (`UserEmail.WaitsAsBefore`): it receives the security notices and owns nothing.
-Its confirmation empties `email_old`;
-another address confirmed in its place leaves it there and sends the notice
-and the `release` mail, as at any replacement,
-and its removal (`Store.SetEmail`, `DropPendingEmail`) does the same at once.
+The entry with no end lasts until the account's next change of address
+(`Store.moved`): no prune takes it, and typing another address changes nothing of it.
+Its confirmation empties `email_old`.
+Another address confirmed in its place leaves it there,
+starts its 7 days and sends the notice and the `release` mail,
+as at any replacement,
+and a removal (`Store.SetEmail`, `DropPendingEmail`) does the same at once.
 `email_changed_at` and the link of an older address before stay.
 An address that stays the one that waits has its count of unverified mails
 started anew (`mail_address_resets`), as at a confirmation.

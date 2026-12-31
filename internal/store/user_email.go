@@ -46,6 +46,9 @@ type UserEmail struct {
 	// Pending waits for its verification; "" for none.
 	Pending string
 	// Old is the address before, which receives notices until OldUntil.
+	// With no end (OldUntil zero; OldOpen) it was set back to be confirmed
+	// (unconfirm), and its days start at the account's next change of address
+	// (moved).
 	Old      string
 	OldUntil time.Time
 	// Removed says that the address was removed and none was set since: no
@@ -107,9 +110,15 @@ func (e UserEmail) Verified() string {
 	return e.Email
 }
 
+// OldOpen reports whether the address before has no end yet.
+func (e UserEmail) OldOpen() bool { return e.Old != "" && e.OldUntil.IsZero() }
+
+// oldOver reports whether the time of the address before is over at now.
+func (e UserEmail) oldOver(now time.Time) bool { return !e.OldOpen() && !now.Before(e.OldUntil) }
+
 // OldAt is the address before while it lasts at now, "" for none.
 func (e UserEmail) OldAt(now time.Time) string {
-	if e.Old == "" || !now.Before(e.OldUntil) {
+	if e.Old == "" || e.oldOver(now) {
 		return ""
 	}
 	return e.Old
@@ -298,7 +307,7 @@ func (e *UserEmail) dropOld() {
 
 // expireOld forgets an address before whose time is over at now.
 func (e *UserEmail) expireOld(now time.Time) {
-	if e.Old != "" && !now.Before(e.OldUntil) {
+	if e.Old != "" && e.oldOver(now) {
 		e.dropOld()
 	}
 }
@@ -414,7 +423,7 @@ func (s *Store) setEmail(ctx context.Context, userID int64, address, drop string
 			if err := s.dropMailLinks(ctx, tx, userID); err != nil {
 				return failed(err)
 			}
-		} else if setBack {
+		} else if setBack || e.OldOpen() {
 			if err := s.moved(ctx, tx, userID, &e, now); err != nil {
 				return failed(err)
 			}

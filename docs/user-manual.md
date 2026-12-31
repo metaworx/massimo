@@ -696,7 +696,7 @@ in the card **Maintenance**, **For all users**:
   everybody's e-mail address, yours too, must be confirmed again
   ("Your e-mail address").
   Until a user has done so, no password reset and no mail to them as a manager
-  is sent; the security mails still go to the address for seven days.
+  is sent; the security mails still go to the address.
   Nothing is signed out.
 
 The page first says how much it would end, and asks for your password;
@@ -1255,8 +1255,11 @@ then try again the next day or ask an administrator.
 
 - After an incident an owner may ask everybody to confirm their address again.
   Yours then shows as **not confirmed**.
-  It still gets the account's security mails for seven days, and no other mail,
-  until you press **Send again** and open the link, signed in,
+  It still gets the account's security mails, and no other mail.
+  Should you enter another address or remove it instead,
+  it gets them for seven days more, from when the new one is confirmed
+  or the address is removed.
+  Confirm it again: press **Send again** and open the link, signed in,
   or sign in through a provider that names the address.
   After all passwords were removed you first get in with a one-time code.
 - A change takes the password again.

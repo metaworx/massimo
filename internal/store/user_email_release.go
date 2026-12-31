@@ -18,8 +18,12 @@ import (
 
 // moved records, in tx, a change of the account's address of e at now: its
 // time, the release link and mail of the change before void, and a fresh one
-// due where an address before is left.
+// due where an address before is left. An address before that had no end
+// gets its days from now.
 func (s *Store) moved(ctx context.Context, tx *sql.Tx, userID int64, e *UserEmail, now time.Time) error {
+	if e.OldOpen() {
+		e.OldUntil = now.Add(emailOldLife)
+	}
 	e.changed(now)
 	e.ReleaseDue = e.OldAt(now) != ""
 	if _, err := tx.ExecContext(ctx, `DELETE FROM mail_links WHERE user_id = ? AND kind = ?`, userID, LinkRelease); err != nil {
