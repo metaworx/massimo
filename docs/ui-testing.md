@@ -1,4 +1,4 @@
-# Testing the web UI (v1.76.1)
+# Testing the web UI (v1.77.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -970,12 +970,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the fixture of the repeat a test runs as.
 - `shuffled`:
   the items in a seed's order.
-- `file_halves`:
-  each test file and its half.
-- `half_of`:
-  the half a collected test belongs to.
-- `deselect_half`:
-  the tests of the other half deselected.
+- `file_shards`:
+  each test file and its shard.
+- `shard_of`:
+  the shard a collected test belongs to.
+- `deselect_shard`:
+  the tests of the other shards deselected.
 - `deselect_cases`:
   a test runs only in the cases its mark names.
 - `calls_pause_at`:
@@ -1394,8 +1394,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `HOST_NOISE`:
   the host's console lines the guard lets pass.
   ("The host's console lines")
-- `REPEAT`, `SHUFFLE`, `HALF`, `BAD_CASES`, `HALVES_BY_TEST`:
-  the run's stash keys and the files whose halves are fixed.
+- `REPEAT`, `SHUFFLE`, `SHARD`, `BAD_CASES`, `SHARDED_BY_TEST`:
+  the run's stash keys and the files whose tests go to the shards one by one.
+- `SHARDS`:
+  the number of shards CI runs each case in.
 - `API_SECONDS`, `RESET_SECONDS`, `SHOWN_SECONDS`: the waits of the API calls,
   the Cube's reset and the writes shown, before the scale.
 - `CUBE`:
