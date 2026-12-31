@@ -379,7 +379,8 @@ def test_two_cubes_with_the_same_rooms_never_mix(page, case, two_cubes):
     # a stream opened late has every Cube planned again
     assert asked and all(a == first for a in asked), asked
     two = rooms()[1]
-    with planning(page):
+    # the second Cube's own plan is waited for: one of the first's, asked late, is not it
+    with page.expect_response(lambda r: r.url.endswith(f"/cubes/{SECOND}/config/plan")):
         other(menu(page, key_of("comfort_temp", two, SECOND)), 18)
     second = (SECOND, {"changes": [{"room_id": two["id"], "rf_address": rt(two), "set": {"comfort_temp": 18}}]})
     seconds = [a for a in asked if a[0] == SECOND]
