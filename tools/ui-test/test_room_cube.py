@@ -434,6 +434,11 @@ def message_is(page, expr):
     return wait_until(page, f"((el) => !el.classList.contains('hidden') && ({expr})(el.textContent))(document.getElementById('message'))", 5)
 
 
+def says_line(page, line):
+    """Waits until the page's message line has line in its text."""
+    return message_is(page, f"(t) => t.includes({json.dumps(line)})")
+
+
 def test_failures_of_another_cube_all_stay(page, case, cubes, watch):
     """Two refusals and then a success for a Cube not shown: both
     refusals stay, a line each, over a read; a sign-out takes them."""
@@ -444,11 +449,12 @@ def test_failures_of_another_cube_all_stay(page, case, cubes, watch):
         tile(page, room, ".mode-manual").click()
         cubes.wrote(i + 1)
     cubes.choose_second(held=False)
-    cubes.refuse()
-    cubes.refuse()
-    cubes.release()
     want = [f"{cubes.name()}, {r['name']}: " for r in (one, two, three)]
-    assert message_is(page, f"(t) => {json.dumps(want)}.every((w) => t.includes(w))"), page.locator("#message").text_content()
+    # The page lists the lines in the order their answers arrive, and two answered at once can arrive either way round:
+    # each is answered once the line of the one before it is on the message line.
+    for answer, line in zip((cubes.refuse, cubes.refuse, cubes.release), want):
+        answer()
+        assert says_line(page, line), f"{line!r} on the line: {page.locator('#message').text_content()!r}"
     lines = page.locator("#message").text_content().split("\n")
     assert [l.split(": ")[0] + ": " for l in lines] == want, lines
     assert "bad" in page.locator("#message").get_attribute("class"), "a failure's line"
@@ -633,22 +639,27 @@ def test_a_failed_read_stays_beside_outcomes(page, case, cubes, watch):
     tile(page, two, ".mode-manual").click()
     cubes.wrote(2)
     cubes.choose_second()
+    refused, succeeded = (f"{cubes.name()}, {r['name']}: " for r in (one, two))
+    # Each answer is sent once the line of the one before it is on the message line: the success's line fades at the clock's run,
+    # which one that came later would miss, and a refusal that came later would be missing.
     cubes.refuse()
+    assert says_line(page, refused), page.locator("#message").text_content()
     cubes.release()
+    assert says_line(page, succeeded), page.locator("#message").text_content()
     cubes.holding = False
     cubes.refuse_route(cubes.reads.pop(0), 503)
     text = cannot(page)
-    assert message_is(page, f"(t) => t.includes({json.dumps(text)})"), page.locator("#message").text_content()
+    assert says_line(page, text), page.locator("#message").text_content()
     page.clock.run_for(5500)
     said = page.locator("#message").text_content()
-    assert text in said and f"{cubes.name()}, {one['name']}: " in said and len(said.split("\n")) == 2, said
+    assert text in said and refused in said and len(said.split("\n")) == 2, said
 
 
 @pytest.mark.clock
 def test_a_failed_read_stays_under_a_later_success(page, case, cubes, watch):
     cubes.fail_read_of_second(watch)
     text = cannot(page)
-    assert message_is(page, f"(t) => t.includes({json.dumps(text)})"), "said"
+    assert says_line(page, text), "said"
     room = cubes.rooms()[0]
     tile(page, room, ".mode-manual").click()
     cubes.wrote(1)
@@ -674,7 +685,7 @@ def test_a_failed_read_is_taken_back_when_the_poll_reads(page, case, cubes, watc
             cubes.failing_first = 1
             page.evaluate("async () => { state.roomsOf = null; await refresh(); }")
         text = cannot(page)
-        assert message_is(page, f"(t) => t.includes({json.dumps(text)})"), "said"
+        assert says_line(page, text), "said"
         page.evaluate("async () => { await poll(false); }")
         assert wait_until(page, f"state.roomsOf === '{cube}'", 5), "read"
         assert page.locator("#message").is_hidden(), page.locator("#message").text_content()
@@ -727,7 +738,7 @@ def test_a_removal_is_not_refused_by_another_cubes_failed_read(page, case, cubes
         assert wait_held(page, cubes.reads), "the removal reads the chosen Cube"
         cubes.refuse_route(cubes.reads.pop(0), 503)
         removed = page.evaluate("t('device.removed', {device: 'Loose'})")
-        assert message_is(page, f"(t) => t.includes({json.dumps(name + ': ' + removed)})"), page.locator("#message").text_content()
+        assert says_line(page, name + ": " + removed), page.locator("#message").text_content()
 
 
 def test_the_line_under_the_devices_without_a_room_goes_with_its_cube(page, case, cubes, watch):
