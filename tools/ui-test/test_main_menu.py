@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """☰, the page's one menu (AP GlobalMenu, Block 3), at every width: the
-log; Cube settings, System settings, Maintenance and System info;
+log, Week programmes and Settings (AP HouseSettings, Block 9); Cube settings, System settings, Maintenance and System info;
 Personal settings; in the app App settings, This server's settings and
 Select server, a rule before and after them (AP MobileApp, Block 20);
 and Sign out, each for the roles that may open it, a separator between
@@ -16,17 +16,19 @@ entries (AP ServerLimits, D16-A)."""
 import json
 
 from conftest import URL
-from helpers import (safe_route, OPERATOR_PASSWORD, VIEWER, boxes, click_aside, css_hidden, held_timers, open_by_key, open_main_menu, scaled_ms,
-                     show_view, wait_bubble_foot, wait_until, sign_in, own_page)
+from helpers import (safe_route, OPERATOR_PASSWORD, VIEWER, axe_results, boxes, click_aside, css_hidden, held_timers, open_by_key, open_main_menu, scaled_ms,
+                     scroll_width, show_view, wait_bubble_foot, wait_until, sign_in, own_page)
 
-ORDER = ["#menu-log", "hr", "#menu-cube", "#menu-system", "#menu-maint", "#menu-info", "hr", "#menu-me", "#menu-app-sep", "#menu-app-settings",
+ORDER = ["#menu-log", "#menu-programmes", "#menu-roomsettings", "hr", "#menu-cube", "#menu-system", "#menu-maint", "#menu-info", "hr", "#menu-me", "#menu-app-sep", "#menu-app-settings",
          "#menu-server-settings", "#menu-servers", "#menu-out-sep", "#menu-logout", "#menu-owner"]
 # in the app alone: App settings and This server's settings on the app's own page, and Select server, back to the
 # app's servers (AP MobileApp, D73-A; test_connect.py), and the rule after them, before Sign out (Block 20); on a
 # server without users alone, in Sign out's place: Create the owner… (AP FirstOwner, test_ways.py)
 APP_ONLY = {"#menu-servers", "#menu-server-settings", "#menu-app-settings", "#menu-out-sep", "#menu-owner"}
 RULES = {"hr", "#menu-app-sep", "#menu-out-sep"}
-PAGES = {"log": ("#logview", "#log", "#menu-log"), "cube": ("#cube-page", "#cube", "#menu-cube"),
+PAGES = {"log": ("#logview", "#log", "#menu-log"),
+         "programmes": ("#programmes", "#programmes", "#menu-programmes"),
+         "roomsettings": ("#roomsettings", "#roomsettings", "#menu-roomsettings"), "cube": ("#cube-page", "#cube", "#menu-cube"),
          "system": ("#system", "#system", "#menu-system"), "maint": ("#maint-page", "#maintenance", "#menu-maint"),
          "info": ("#info-page", "#info", "#menu-info"),
          "me": ("#me", "#me", "#menu-me")}
@@ -110,6 +112,30 @@ def test_main_menu_opens_each_page(page, case):
         assert not summary.evaluate("(e) => e.classList.contains('active')"), "and ☰ no longer highlighted"
 
 
+def test_the_open_menu_fits_a_phone(page, case):
+    """With its eight pages ☰ at 390 and 320 px stays in the window, every
+    entry reached by scrolling the menu where the window is short, and axe
+    finds nothing in it."""
+    size = page.viewport_size
+    try:
+        for width, height in ((390, 780), (320, 480)):
+            page.set_viewport_size({"width": width, "height": height})
+            m = open_main_menu(page)
+            box = m.locator(".menu-items")
+            for sel in (s for s in ORDER if s not in RULES and s not in APP_ONLY):
+                page.locator(sel).scroll_into_view_if_needed()
+                got, = boxes(page, sel)
+                assert got["x"] >= 0 and got["x"] + got["width"] <= width, f"{width}: {sel} across {got}"
+                assert got["y"] >= 0 and got["y"] + got["height"] <= height + 1, f"{width}: {sel} reached {got}"
+            assert scroll_width(page) <= width, f"{width}: no sideways scroll"
+            results = axe_results(page, context="#nav-menu")
+            assert not results.response["violations"], [(v["id"], [n["target"] for n in v["nodes"]][:3]) for v in results.response["violations"]]
+            page.keyboard.press("Escape")
+            box.wait_for(state="hidden")
+    finally:
+        page.set_viewport_size(size)
+
+
 def test_main_menu_by_keyboard(page, case):
     """☰ closed opens at ArrowDown and at Alt+ArrowDown on it, the page
     not scrolling, the focus on its first entry, the log's, and on no
@@ -151,7 +177,7 @@ def test_an_address_opens_its_settings_page(page, case):
 
 def test_a_viewer_has_its_entries_alone(page, case):
     """A viewer (/me stubbed) has the log, System info, Personal settings
-    and Sign out in ☰; Cube settings, System settings and Maintenance
+    and Sign out in ☰; Week programmes, Settings, Cube settings, System settings and Maintenance
     neither there nor by their address, which shows Rooms."""
     safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
     try:
@@ -160,11 +186,11 @@ def test_a_viewer_has_its_entries_alone(page, case):
         m = open_main_menu(page)
         for sel in ("#menu-log", "#menu-info", "#menu-me", "#menu-logout"):
             assert page.locator(sel).is_visible(), f"{sel} for a viewer"
-        for sel in ("#menu-cube", "#menu-system", "#menu-maint"):
+        for sel in ("#menu-programmes", "#menu-roomsettings", "#menu-cube", "#menu-system", "#menu-maint"):
             assert css_hidden(page, sel), f"no {sel} for a viewer"
         assert page.locator("#menu-logout-label").inner_text() == page.evaluate("t('me.signOut')"), "Sign out for a session"
         m.locator("summary").click()
-        for view in ("cube", "system", "maint"):
+        for view in ("programmes", "roomsettings", "cube", "system", "maint"):
             page.evaluate(f"MassimoParts.pages.showView('{view}')")
             assert page.locator(PAGES[view][0]).is_hidden() and page.locator("#rooms").is_visible(), f"{view} gives way to Rooms"
         page.evaluate("MassimoParts.pages.showView('info')")

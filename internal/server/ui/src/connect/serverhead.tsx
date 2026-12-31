@@ -145,8 +145,9 @@ function ServerHead({ host, state, work, act }: { host: HTMLElement; state: { va
       <MenuItem cls="server-menu-settings" icon={icon("icon-cog")} label={t("connect.settings")} onClick={() => act.tab("connection")} />
       <MenuItem cls="server-menu-remove" icon={icon("icon-trash")} label={t("connect.removeServerMenu")} disabled={turning} onClick={act.remove} />
       {pages.length > 0 && <hr class="menu-sep" />}
+      {/* "Settings" alone is this app's own item above */}
       {pages.map((p) => (
-        <MenuItem key={p.view} cls={"server-menu-page server-menu-page-" + p.view} disabled={turning} icon={icon(p.icon)} label={t(p.key)} onClick={() => act.page(p.hash)} />
+        <MenuItem key={p.view} cls={"server-menu-page server-menu-page-" + p.view} disabled={turning} icon={icon(p.icon)} label={t(p.view === "roomsettings" ? "connect.allRoomSettings" : p.key)} onClick={() => act.page(p.hash)} />
       ))}
     </>
   );

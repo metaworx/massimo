@@ -1024,3 +1024,21 @@ def test_the_cubes_stand_in_the_users_order(page, case, two_cubes):
     page.locator("#programmes .week-cube").nth(1).wait_for()
     assert blocks("#programmes .week-cube") == order
     assert options("#programmes") == ["", *order]
+
+
+@pytest.mark.cases("390-en", "390-de")
+def test_on_a_phone_a_result_is_put_away_in_its_dialog(page, case):
+    run_over(page, SERIAL)
+    one = rooms()[0]
+    run = run_of("done", (one,), "confirmed")
+    safe_route(page, f"**/api/v1/cubes/{SERIAL}/config/run",
+               lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(run)))
+    stub_config_plan(page, (one,), [])
+    opened(page, "comfort_temp")
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    page.locator(PAGE + " .house-job .house-dismiss").wait_for()
+    other(menu(page, key_of("comfort_temp", one)), 19)
+    page.locator(PAGE + " .house-job .house-show").click()
+    page.locator(RUN + " .house-result-dismiss").click()
+    page.locator(PAGE + " .house-job").wait_for(state="detached")
+    run.clear()
