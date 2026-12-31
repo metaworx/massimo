@@ -110,6 +110,7 @@ under the directory run.sh names with --output, tools/ui-test/results/,
 and the screenshot, the video and the trace of a failed test that run.sh
 runs once more under results/retry/.
 """
+import copy
 import functools
 import hashlib
 import io
@@ -137,7 +138,7 @@ if _WORKER.startswith("gw"):
 
 pytest.register_assert_rewrite("helpers")
 
-from helpers import (EMPTY_ROOM, NO_READ, TWO_FIRST, TWO_SECOND, TwoCubes, expert, wait_until, safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, burst_in, cleanup, page_defaults, reads_of, report_to,
+from helpers import (EMPTY_ROOM, NO_READ, TWO_FIRST, TWO_SECOND, TwoCubes, expert, wait_until, safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, burst_in, cleanup, load_cubes, page_defaults, reads_of, report_to,
                      scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until, BACKUPS_API, BACKUPS_KEEP, BACKUP_KEYS_API, BACKUP_TARGETS_API,
                      FakeProvider, remove_user, settled, own_page, pause_clock)
 
@@ -927,7 +928,7 @@ def clear_preferences():
 # SETTINGS_DEFAULTS are the page's settings in a browser that keeps none
 # (storedSettings() of app.js), the preference ui as the page sends it.
 SETTINGS_DEFAULTS = {"poll": 10, "expert": False, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "massimo",
-                     "blink": "system", "iconWindow": "sash", "iconRadio": "wifi", "iconFactor": "keys", "toastStay": False, "readingSpeed": "medium", "toastShown": 40}
+                     "blink": "system", "iconWindow": "sash", "iconRadio": "wifi", "iconFactor": "keys", "toastStay": False, "readingSpeed": "medium", "toastShown": 40, "order": []}
 
 
 def server_holds_settings(holds, token=None, schemes=(), **values):
@@ -1272,6 +1273,37 @@ def sftp_target(name):
 
 
 # --- two Cubes with the same room numbers -----------------------------------
+
+
+@pytest.fixture
+def two_cubes(page, after_pages):
+    """For the pages of all rooms: a second Cube with the same room numbers, its rooms, values and run the test's: its Monday is 9.5 all day."""
+    second_serial = "KEQ0000101"
+    first = api_call("GET", "api/v1/cubes/KEQ0000100/rooms?devices=all")
+    second = copy.deepcopy(first)
+    values = api_call("GET", "api/v1/cubes/KEQ0000100/config")
+    for r in values["rooms"]:
+        r["name"] = "Second " + r["name"]
+        for d in r["devices"]:
+            d["program"]["monday"] = [{"temp": 9.5, "until": "24:00"}]
+        if r.get("value"):
+            r["value"]["program"]["monday"] = [{"temp": 9.5, "until": "24:00"}]
+    for r in second:
+        r["name"] = "Second " + r["name"]
+
+    def answer(body):
+        return lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    base = f"**/api/v1/cubes/{second_serial}"
+    safe_route(page, base + "/rooms?devices=all", answer(second))
+    safe_route(page, base + "/devices?devices=real", answer([]))
+    safe_route(page, base + "/config/run", answer({"state": "none"}))
+    safe_route(page, base + "/config", answer(values))
+    api_call("POST", "api/v1/cubes", {"serial": second_serial, "address": "127.0.0.1:9", "name": "Second"})
+    after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + second_serial))
+    load_cubes(page)
+    assert wait_until(page, f"roomsOfCube('{second_serial}').length > 0", 20), "the second Cube's rooms"
+    return values
 
 
 @pytest.fixture

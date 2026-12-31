@@ -75,7 +75,7 @@ export function stickyHeader(): void {
 
 /**
  * toTop takes the page back to its top, the focus on the page's sections
- * menu where it has one, else on its button in the header: what both ↑
+ * menu, or Home's list of the cards, where it has one, else on its button in the header: what both ↑
  * do, the floating one (ToTop) and the compacted header's.
  */
 export function toTop(): void {
@@ -83,7 +83,7 @@ export function toTop(): void {
   window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
   settleAtTop();
   const shown = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].find((e) => e.offsetParent);
-  const to = shown("main .settings-page:not(.hidden) .sec-menu > summary") || shown(".nav [aria-current='page'], .nav summary.active");
+  const to = shown("main .settings-page:not(.hidden) .sec-menu > summary, #rooms-bar .sec-menu > summary") || shown(".nav [aria-current='page'], .nav summary.active");
   if (to) to.focus({ preventScroll: true });
 }
 

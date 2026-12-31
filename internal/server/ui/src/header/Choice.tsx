@@ -5,6 +5,7 @@
  * @file internal/server/ui/src/header/Choice.tsx
  *
  * The Cube choice in the header, a menu of the page (the shared Picker):
+ * the Cubes in the order of their cards (shared/order.ts),
  * closed, the cube in the chosen Cube's link's colour and its name;
  * open, each Cube with the cube, its name, its sign and the icons of its
  * problems after it, its serial and address, then for a holder of apartments
@@ -26,6 +27,7 @@ import { discoverCubes, discovery } from "../shared/discover";
 import { APARTMENT_ICON, Icon } from "../shared/icon";
 import { can, cubelessOf, scopeOf } from "../shared/me";
 import { useLook } from "../shared/look";
+import { orderedCubes } from "../shared/order";
 
 /** DISCOVER is the value of the entry that searches the LAN. */
 const DISCOVER = "__discover";
@@ -99,7 +101,7 @@ function pick(v: string): void {
  */
 export function Choice() {
   useLook();
-  const entries: PickEntry[] = state.cubes.map(entryOf);
+  const entries: PickEntry[] = orderedCubes().map(entryOf); // in the order of the cards
   // a holder of apartments and read (the routes need both), or a user bounded by a stay or its maker, with its own apartments from me.scope
   const own = listed();
   if ((can("apartments") || scopeOf()) && can("read") && own.length) {

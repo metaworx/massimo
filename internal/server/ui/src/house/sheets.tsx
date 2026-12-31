@@ -12,6 +12,7 @@
 
 import { useState } from "preact/hooks";
 import { StateLine } from "../shared/badge";
+import { useLook } from "../shared/look";
 import { lockOf } from "../shared/runs";
 import { checked, Editor, useEditor } from "./editor";
 import { DayBar, dayText } from "./weekbar";
@@ -23,6 +24,7 @@ const NAMED = 3;
 
 /** Days shows a week's days with the same programme on one line, a bar and its words. */
 export function Days({ week }: { week: Week }) {
+  useLook();
   return (
     <ul>
       {lines(days().map((d) => ({ field: "program." + d, new: week[d] }))).map((line) => (
@@ -38,6 +40,7 @@ export function Days({ week }: { week: Week }) {
 
 /** Foot is Cancel and Add to selection, off while there is nothing to add. */
 function Foot({ off, choose, close }: { off: boolean; choose: () => void; close: () => void }) {
+  useLook();
   return (
     <div class="actions house-foot">
       <button type="button" class="week-cancel" onClick={close}>{t("action.cancel")}</button>
@@ -50,6 +53,7 @@ function Foot({ off, choose, close }: { off: boolean; choose: () => void; close:
 
 /** Losers says how many thermostats lose a week of their own, nothing for none. */
 function Losers({ n }: { n: number }) {
+  useLook();
   return n ? <p class="small week-loses">{tn("programmes.loses", n)}</p> : null;
 }
 
@@ -62,6 +66,7 @@ function toggled<T>(set: Set<T>, key: T): Set<T> {
 
 /** CopyWeek copies days of a room's week to the rooms ticked. */
 export function CopyWeek({ row, rows, close }: { row: () => Row | undefined; rows: Row[]; close: () => void }) {
+  useLook();
   // the rooms as they were opened and ticked, for naming one gone since
   const [first] = useState(row);
   const [names] = useState(() => new Map<string, string>());
@@ -152,6 +157,7 @@ function NewWeek({ made }: { made: (model: WeekModel) => void }) {
  * week nobody edited is taken on a second press.
  */
 export function SetAll({ rows, all, unread, close }: { rows: Row[]; all: Row[]; unread: string[]; close: () => void }) {
+  useLook();
   const letters = [...lettersOf(all.map((r) => ({ ...r, next: r.week, differing: [] }))).entries()];
   const [pick, setPick] = useState<Week | null>(() => letters[0]?.[1].week || null);
   const [made] = useState<{ model?: WeekModel }>({});

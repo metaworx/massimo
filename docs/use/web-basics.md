@@ -575,7 +575,10 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   or it is gone; its tooltip adds the serial, the address and the link in words,
   and the pile shows the link's sign with its mark where it is not connected (see
   [Signs, texts and buttons](../ui-internals.md#signs-texts-and-buttons)).
-  Open, each Cube has the cube, its name, its sign after it, always,
+  A user who is limited to apartments sees no Cube in the choice
+  ([Apartments and guests](web-apartments.md)).
+  Open, the Cubes are in the order of their cards (see [Rooms](web-rooms.md#rooms)),
+  each with the cube, its name, its sign after it, always,
   then an icon for each kind of problem it has (the radio, a battery,
   a window open too long, a device's link and,
   for one who may change the settings, the cog,

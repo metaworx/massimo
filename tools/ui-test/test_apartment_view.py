@@ -32,7 +32,7 @@ from urllib.parse import parse_qsl, urlsplit
 import pytest
 
 from conftest import CUBE, api_call
-from helpers import (LEAVING_DIALOG, OPERATOR_PASSWORD, TOAST, TWO_FIRST, answered, apartment_item, apartment_tile, apartment_with_rooms, choose_apartment,
+from helpers import (LEAVING_DIALOG, OPERATOR_PASSWORD, TOAST, TWO_FIRST, TWO_SECOND, answered, apartment_item, apartment_tile, apartment_with_rooms, choose_apartment,
                      choose_cube, choose_dots, close_toasts, config_tab, cube_card, cube_item, days_ahead, expert, first_thermostat_room, frames, held_poll,
                      held_stream, hold, in_tile, log_event, make_apartment, named_buttons, open_by_key, own_page, page_text, pause_clock, press_house,
                      safe_route, scroll_width, sent_requests, settled, show_toast, show_view, sign_in, sign_out_asked, stub_me, toast_cards, undo, unhold,
@@ -1352,3 +1352,32 @@ def test_a_read_of_the_cubes_leaves_the_apartment_drawn(page, case, after_pages)
             return now.length === els.length && els.every((e, i) => e === now[i]); }""", stood), "the same elements stand there"
         assert view.reads == reads, "and nothing is read again"
 
+
+
+def the_row(page):
+    """What Home's row holds: its entries, its menu's and the Cubes' cards shown, by serial, in order."""
+    return page.evaluate("""() => {
+      const of = (sel) => [...document.querySelectorAll(sel)].map((e) => e.dataset.cube);
+      return { entries: of('#rooms-bar .cube-entry'), menu: of('#rooms-bar .cube-toc'), cards: of('#rooms .cube-card[data-cube]:not(.hidden)') };
+    }""")
+
+
+def test_an_apartment_has_the_title_alone_and_the_cubes_row_comes_back(page, case, after_pages, cubes):
+    """With an apartment shown the row is the title "Apartments" alone, with
+    no entry and no list, not kept at the top; back at a Cube the entries, the
+    list and the cards are in the order they had."""
+    view = View(page, case, after_pages)
+    page.evaluate(f"setSetting('order', ['{TWO_SECOND}', '{TWO_FIRST}'])")
+    ordered = [TWO_SECOND, TWO_FIRST]
+    ok, before = settled(page, lambda: the_row(page), lambda r: r["cards"] == ordered and r["menu"] == ordered)
+    assert ok, f"the order the user set: {before}"
+    title = page.locator("#rooms-title")
+    assert title.inner_text() == page_text(page, "home.title")
+    view.open()
+    assert settled(page, lambda: title.inner_text(), lambda got: got == page_text(page, "apartments.title"))[0], title.inner_text()
+    assert page.locator("#rooms-bar .cube-entry, #rooms-bar .sec-menu").count() == 0, "no entry, no list"
+    assert page.locator("#rooms-bar .page-bar").evaluate("(b) => getComputedStyle(b).position") == "static", "not kept at the top"
+    choose_cube(page, TWO_FIRST)
+    ok, after = settled(page, lambda: the_row(page), lambda r: r == before)
+    assert ok, f"as before: {before} {after}"
+    assert title.inner_text() == page_text(page, "home.title")

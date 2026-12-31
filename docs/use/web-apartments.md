@@ -199,6 +199,9 @@ It needs no `apartments` capability to see its apartment, but it does need `read
 For a user limited to apartments the page is titled **Apartments**
 and shows the card of an apartment alone, never a Cube's;
 **Cubes loaded at once** (System settings) changes nothing for it.
+Such a user has no order of cards to set
+and neither of the two pages for all rooms,
+[Week programmes](web-programmes.md) and [Settings](web-roomsettings.md).
 The page never offers it the list of all apartments: it is shown its own.
 
 - **One apartment.**

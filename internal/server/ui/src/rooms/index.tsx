@@ -8,7 +8,8 @@
  * #rooms a card per Cube (Card.tsx), each with its rooms' tiles, its
  * commands for the whole Cube and its devices without a room, or in their
  * place the card of the apartment chosen (AP Apartments v1.6), built once
- * and updated in place. The plain code calls MassimoParts.rooms (rooms.js
+ * and updated in place, in the user's order, with Home's row (Row.tsx;
+ * Block 7). The plain code calls MassimoParts.rooms (rooms.js
  * renderRooms, showTileResult, roomUI and closePanels, app.js loadRooms
  * and selectCube, header.js somethingOpen, login.js); the tile's actions
  * stay plain and set the tile's live state, which the tile follows. A
@@ -19,9 +20,12 @@
 
 
 import { roomFormKey } from "../model/cube";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { forgetForms } from "../shared/forms";
+import { moved, orderedCubes } from "../shared/order";
 import { mounter, register } from "../shared/region";
 import { ApartmentCard, Card } from "./Card";
+import { askCard, Row } from "./Row";
 import { cardOpen, forgetCard, loads, setCardOpen } from "./cards";
 import { openForm } from "./configuration";
 import { closeHouse, closeHouseUnsent, dropHouse, dropHouses, houseOpen } from "./House";
@@ -34,24 +38,40 @@ import { cfgFormKey, dropOpening, houseOf, newUI, roomOf, takeOpening, vwtFormKe
 import { forgetRunner } from "./Unlisted";
 
 /**
- * Cards is a card per Cube the server serves, loaded or not (pageCubes), none
- * for a user limited to apartments, and the card of the apartment chosen.
- * While that shows, the Cubes' cards stay drawn and hidden (away), so that
- * what is typed and open on them is there again (shownViews of app.js says
- * which views are shown).
+ * Cards is a card per Cube the server serves, loaded or not (pageCubes), in
+ * the user's order (shared/order.ts), none for a user limited to apartments,
+ * the card of the apartment chosen, and, where the Cubes' cards are shown, the
+ * line that tells a screen reader where a card was moved. While an apartment
+ * shows, the Cubes' cards stay drawn and hidden (away), so that what is typed
+ * and open on them is there again (shownViews of app.js says which views are
+ * shown). A card that changes place is moved, not drawn anew, so that what is
+ * typed, ticked and open on it stays; the focus it held, which a browser
+ * without moveBefore drops as it moves, is given back.
  */
 function Cards() {
   useLook();
   const apartment = state.apt ? "apt:" + state.apt.uid : "";
+  const cubes = orderedCubes();
+  const order = cubes.map((c) => c.serial).join(" ");
+  const drawn = useRef(order);
+  const held = drawn.current !== order ? (document.activeElement as HTMLElement | null) : null;
+  useLayoutEffect(() => {
+    drawn.current = order;
+    if (held && held !== document.body && held.isConnected && document.activeElement !== held) held.focus({ preventScroll: true });
+  });
   return (
     <>
-      {(cubelessOf() ? [] : state.cubes).map((c) => <Card key={c.serial} c={c} away={!!apartment} />)}
+      {cubes.map((c) => <Card key={c.serial} c={c} away={!!apartment} />)}
       {apartment && <ApartmentCard key={apartment} view={apartment} />}
+      {!apartment && !cubelessOf() && <p class="visually-hidden order-moved" role="status">{cubes.length > 1 ? moved.value : ""}</p>}
     </>
   );
 }
 
 const mounts = [mounter("rooms", () => <Cards />)];
+
+// the title is there before the Cubes are read
+mounter("rooms-bar", () => <Row />)();
 
 /** What a load of a Cube's rooms gave of a room: whether it had its virtual wall thermostat, and its devices by their radio addresses. */
 interface Loaded {
@@ -107,22 +127,38 @@ const rooms = register("rooms", {
     forgetGone(serial);
     takeOpening();
   },
+  /** forgetRow drops what the row and the cards hold of whoever was signed in (login.js forgetSession): the last move in words and the card asked for. */
+  forgetRow(): void {
+    moved.value = "";
+    askCard("");
+  },
   /** cardOpen says whether the Cube's card is open. */
   cardOpen,
   /** loads takes a changed page.cubes_loaded (app.js takeCubesLoaded). */
   loads,
-  /** showCard opens a Cube's card and brings it into view, or shows the apartment's from its top (the header's choice). */
-  showCard(serial: string): void {
+  /**
+   * showCard opens a Cube's card and brings it into view (the header's Cube
+   * choice, and an entry of Home's row, which gives its head the focus),
+   * its entry in the row filled from then on (Row.tsx); or shows the
+   * apartment's from its top.
+   */
+  showCard(serial: string, focus?: boolean): void {
     if (serial.startsWith("apt:")) {
       // the apartment's card is the page: at its top
       requestAnimationFrame(() => isShown("tiles") && window.scrollTo(0, 0));
       return;
     }
+    const opens = !cardOpen(serial);
     setCardOpen(serial, true);
+    // an entry of the row chooses no Cube, so it reads what it opens; under
+    // "one" opening reads the Cube itself (followCube)
+    if (focus && opens && state.cubesLoaded !== "one") void loadRooms(serial).catch(() => {});
+    askCard(serial);
     requestAnimationFrame(() => {
       const card = document.querySelector('.cube-card[data-cube="' + serial + '"]');
       if (!card || !isShown("tiles")) return;
       card.scrollIntoView({ block: "start" });
+      if (focus) card.querySelector<HTMLElement>(".card-fold")?.focus({ preventScroll: true });
       keepInView(card, 2000);
     });
   },

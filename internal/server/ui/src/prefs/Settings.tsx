@@ -20,6 +20,7 @@
 import { NumberField, numberNorm, Select, Switch, useDraft } from "../shared/field";
 import { languageOptions } from "../shared/lang";
 import { ColumnHead } from "../shared/column";
+import { Order } from "./Order";
 import { DevRow } from "./rows";
 import { SlideChoice } from "../shared/slide";
 import { useLook } from "../shared/look";
@@ -85,6 +86,7 @@ export function Settings() {
           options={[25, 40, 60].map((pct): [string, string] => [String(pct), t("settings.toastShownShort", { pct })])}
           onChange={(v) => setSetting("toastShown", validSetting("toastShown", v) || 40)} />
       </DevRow>
+      <Order />
     </>
   );
 }

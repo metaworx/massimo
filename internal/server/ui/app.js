@@ -29,7 +29,7 @@ const state = {
   aptEventsOpen: false,
   eventsCube: null, // the one Cube the open stream follows, null where it follows every Cube
   cubesLoaded: "all", // the server's page.cubes_loaded in effect, "all" or "one" (takeCubesLoaded)
-  settings: { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium", toastShown: 40 },
+  settings: { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium", toastShown: 40, order: [] },
   device: {}, // the settings kept for this device alone (deviceOverrides), as last stored
   tz: {}, // per serial: {winter, summer} time zone rules from the cube detail
   details: {}, // device detail by rf address, fetched on demand
@@ -369,7 +369,7 @@ function clockOffSent(resp, data, sent) {
 // the capability preferences also keeps on the server, so that it follows
 // the user to every browser (login.js, loadPreferences); a setting can be
 // kept for this device only instead, in massimo.device, which then wins.
-const SETTING_KEYS = ["poll", "expert", "clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor", "toastStay", "readingSpeed", "toastShown"];
+const SETTING_KEYS = ["poll", "expert", "clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor", "toastStay", "readingSpeed", "toastShown", "order"];
 
 // SETTING_LABELS name each setting's row, for its "only on this device"
 // switch.
@@ -387,6 +387,7 @@ const SETTING_LABELS = {
   toastStay: "settings.toastStay",
   readingSpeed: "settings.readingSpeed",
   toastShown: "settings.toastShown",
+  order: "settings.order",
 };
 
 // SETTING_STORE writes a value as massimo.<key> has always held it; the
@@ -405,7 +406,27 @@ const SETTING_STORE = {
   toastStay: (v) => (v ? "1" : null),
   readingSpeed: (v) => (v === "medium" ? null : v),
   toastShown: (v) => (v === 40 ? null : String(v)),
+  order: (v) => (v.length ? JSON.stringify(v) : null),
 };
+
+// ORDER_MAX is how many serials the order of the cards holds at most, far
+// more than a server has Cubes, so that the preference stays small.
+const ORDER_MAX = 500;
+
+// sameSetting says whether two values of a setting are the same: the
+// order of the cards is a list, the others are single values.
+function sameSetting(a, b) {
+  return a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]));
+}
+
+// parsedOrder is the order as the browser keeps it, as text.
+function parsedOrder(text) {
+  try {
+    return JSON.parse(text || "[]");
+  } catch (e) {
+    return undefined;
+  }
+}
 
 // validSetting is a value of a setting when it is one, else undefined.
 function validSetting(key, v) {
@@ -440,6 +461,9 @@ function validSetting(key, v) {
       const n = parseInt(v, 10);
       return n === 25 || n === 40 || n === 60 ? n : undefined;
     }
+    // the cards' order: Cube serials, each once, those of Cubes not listed now too (ui/src/shared/order.ts)
+    case "order":
+      return Array.isArray(v) && v.length <= ORDER_MAX && v.every((s) => typeof s === "string" && s !== "") ? [...new Set(v)] : undefined;
   }
   return undefined;
 }
@@ -447,7 +471,7 @@ function validSetting(key, v) {
 // storedSettings are the user's values as the browser keeps them, the
 // defaults where it keeps none.
 function storedSettings() {
-  const s = { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium", toastShown: 40 };
+  const s = { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium", toastShown: 40, order: [] };
   const poll = validSetting("poll", readStored("massimo.poll"));
   if (poll !== undefined) s.poll = poll;
   s.expert = readStored("massimo.expert") === "1";
@@ -456,7 +480,32 @@ function storedSettings() {
     const v = validSetting(k, readStored("massimo." + k));
     if (v !== undefined) s[k] = v;
   }
+  if (!orderHidden()) {
+    const order = validSetting("order", parsedOrder(readStored("massimo.order")));
+    if (order !== undefined) s.order = order;
+  }
   return s;
+}
+
+// orderHidden says whether the page holds no order of the cards, a list of Cube serials: before who is in is known, and for a user
+// limited to apartments, for whom it is neither read from the browser nor shown nor sent (AP Apartments v1.6; AP HomePage v1.1).
+function orderHidden() {
+  return !state.me || cubeless();
+}
+
+// shownDevice is this device's overrides as the page holds them (state.device).
+function shownDevice(d) {
+  const out = { ...d };
+  if (orderHidden()) delete out.order;
+  return out;
+}
+
+// followOrder reads the cards' order anew at each read of who is in: a user limited meanwhile holds it no more, at once, and one limited
+// no longer reads it again.
+function followOrder() {
+  state.settings.order = readSetting("order");
+  state.device = shownDevice(deviceOverrides());
+  if (orderHidden()) dropHeldOrder(); // login.js
 }
 
 // deviceOverrides are the settings kept for this device only.
@@ -471,7 +520,7 @@ function deviceOverrides() {
 
 function storeDeviceOverrides(d) {
   store("massimo.device", Object.keys(d).length ? JSON.stringify(d) : null);
-  state.device = { ...d };
+  state.device = shownDevice(d);
 }
 
 // deviceOnly reports whether a setting is kept for this device alone, as
@@ -483,6 +532,7 @@ function deviceOnly(key) {
 // readSetting is the value in effect of a setting: this device's, else
 // the user's.
 function readSetting(key) {
+  if (key === "order" && orderHidden()) return [];
   const d = deviceOverrides();
   if (Object.prototype.hasOwnProperty.call(d, key)) {
     const v = validSetting(key, d[key]);
@@ -493,7 +543,7 @@ function readSetting(key) {
 
 function loadSettings() {
   const s = state.settings;
-  state.device = deviceOverrides();
+  state.device = shownDevice(deviceOverrides());
   for (const k of SETTING_KEYS) s[k] = readSetting(k);
   s.theme = validMode(s.theme); // theme.js
   s.scheme = validScheme(s.scheme);
@@ -501,6 +551,7 @@ function loadSettings() {
 
 // storeUserSetting keeps the user's value of a setting in the browser.
 function storeUserSetting(key, v) {
+  if (key === "order" && cubeless()) return; // a limited user's page leaves the browser's order as it is
   store("massimo." + key, SETTING_STORE[key](v));
 }
 
@@ -1518,13 +1569,13 @@ function loadsOne() {
 
 // pageCubes are the Cubes the page reads and follows: every one it serves,
 // or under "one" the chosen Cube while something shows its rooms, its card
-// open, its log, Cube settings or the page Week programmes, whose review and
-// choices go by the rooms, else none. A card shown is another
+// open, its log, Cube settings or the pages Week programmes and Settings, whose
+// review and choices go by the rooms, else none. A card shown is another
 // matter: every Cube has one. Another Cube's rooms are read where something
 // asks for them (loadRooms).
 function pageCubes() {
   if (!loadsOne()) return state.cubes.map((c) => c.serial).filter(Boolean);
-  const needed = MassimoParts.rooms.cardOpen(state.serial) || ["log", "cube", "programmes"].some((v) => MassimoParts.pages.isShown(v));
+  const needed = MassimoParts.rooms.cardOpen(state.serial) || ["log", "cube", "programmes", "roomsettings"].some((v) => MassimoParts.pages.isShown(v));
   return state.serial && needed ? [state.serial] : [];
 }
 
@@ -1998,7 +2049,7 @@ function followScope() {
   for (const view of heldViews()) if (lostView(view)) forgetView(view);
   scopeSeen = state.me ? uids || false : null;
   cubeModeFollows();
-  renderHomeTitle(); // home.js: "Cubes" or "Apartments" by who is in
+  followOrder(); // the cards' order, a Cube serial's list, only while who is in reads the Cubes
   const until = state.me && state.me.scope ? Date.parse(state.me.scope_until || "") : NaN;
   if (isNaN(until)) {
     scopeUntil = NaN;
@@ -2034,6 +2085,7 @@ function cubeModeFollows() {
     MassimoParts.cubes.polled();
     loadRooms().catch(() => {});
   } else {
+    restoreOrder(); // login.js: the server's order, which the limit kept from the page
     refresh().then((fresh) => fresh && followStream()); // a stream that serves already stays
   }
 }
@@ -3006,7 +3058,6 @@ function showLanguageError() {
 // applyLanguage redraws every text after a change of language.
 function applyLanguage() {
   if (I18N.en) applyI18n(document);
-  renderHomeTitle(); // home.js: the page's title by who is in
   MassimoParts.language(); // the parts draw their texts again (ui/src/shared/lang.ts)
   initHelpSlots();
   applyAppearance();
@@ -3042,8 +3093,8 @@ async function init() {
   initRooms();
   window.addEventListener("popstate", () => MassimoParts.pages.showAddress()); // back and forward, a page named in the address bar
   MassimoParts.pages.onView("tiles", homeShown); // Rooms shown from another page polls, its rooms with it
-  // under "one" the chosen Cube's rooms may not be read, its card closed: its log, Cube settings and Week programmes read them
-  for (const view of ["log", "cube", "programmes"]) {
+  // under "one" the chosen Cube's rooms may not be read, its card closed: its log, Cube settings, Week programmes and Settings read them
+  for (const view of ["log", "cube", "programmes", "roomsettings"]) {
     MassimoParts.pages.onView(view, () => {
       if (!cubeless() && loadsOne() && state.serial && !cubeFresh(state.serial)) loadRooms(state.serial).catch(() => {});
     });

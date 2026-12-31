@@ -125,6 +125,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   no settings run of a Cube goes; one left is aborted and waited for.
 - `stream_event`:
   an event dispatched on the page's open stream as the server would send it.
+- `reread`:
+  an event of a Cube's values, and the read it asks, waited for.
 - `answered`:
   waits until the page's reads have all answered and none starts.
   ("The page's reads all answered")
@@ -1528,12 +1530,33 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the second Cube of `TwoCubes` answered as connected, and the Cubes read.
 - `cube_card`:
   the card of a Cube on Home.
+- `shown_order`:
+  the Cubes of Home's cards, in the order they stand.
 
 **conftest.py, two Cubes with the same room numbers**
 
 - `cubes`:
   the second Cube added for the test, both Cubes' rooms answered by it (`TwoCubes`),
   and removed again.
+
+**helpers.py, the pages of all rooms (house/)**
+
+- `house_choices`:
+  the choices the tab's selection holds.
+- `with_wall`:
+  a room answered with wall thermostats beside its radiator thermostat.
+- `stub_config_plan`:
+  the plan of a choice answered by the test,
+  for a thermostat or a Cube the server cannot plan.
+- `planning`:
+  the answer of the next plan the page asks.
+- `said_n`:
+  a plural text of the page's language.
+
+**conftest.py, two Cubes with the same room numbers**
+
+- `two_cubes`:
+  a second Cube for the pages of all rooms.
 
 ### The entries
 
