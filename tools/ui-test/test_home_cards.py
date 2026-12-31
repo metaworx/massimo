@@ -1756,7 +1756,7 @@ def test_one_cube_a_menu_and_a_choice_stay_with_the_cube_shown(page, one):
     page.locator(SETTINGS_PAGE + " .sd-set-all").wait_for()
     page.evaluate(f"location.hash = '#roomsettings?cube={SECOND}'")
     settings_shows(page, SECOND)
-    assert page.locator(SETTINGS_PAGE + " .sd-set-all").count() == 0, "the first Cube's menu is gone"
+    assert wait_until(page, "!document.querySelector('#roomsettings .sd-set-all')", 5), "the first Cube's menu is gone"
     room = next(r for r in api_call("GET", f"api/v1/cubes/{FIRST}/config")["rooms"] if r["devices"])
     key = f"e|comfort_temp|{SECOND}-{room['id']}"
     page.locator(f"{SETTINGS_PAGE} [data-key='{key}'] summary").click()
@@ -1771,7 +1771,7 @@ def test_one_cube_a_menu_and_a_choice_stay_with_the_cube_shown(page, one):
     page.locator("dialog.house-dialog[open]").wait_for()
     page.evaluate(f"location.hash = '#programmes?cube={FIRST}'")
     followed(page, FIRST)
-    assert page.locator("dialog.house-dialog[open]").count() == 0, "the dialog of the second Cube is gone"
+    assert wait_until(page, "!document.querySelector('dialog.house-dialog[open]')", 5), "the dialog of the second Cube is gone"
 
 
 def test_one_cube_another_cubes_run_locks_its_settings(page, one):

@@ -652,6 +652,11 @@ def test_the_review_says_what_a_thermostat_loses_unless_chosen_for_it(page, case
     assert review_losses(page) == 1, "chosen for the room"
 
 
+def dialog_gone(page):
+    """The page's dialog closed, which may come after the table is drawn."""
+    assert wait_until(page, f"!document.querySelector('{DIALOG}')", 5), "the dialog is closed"
+
+
 def shown_cube(page, serial):
     """The table shows the rooms of the Cube serial and of no other."""
     assert wait_until(page, f"[...document.querySelectorAll('{ROOMS}')].map((e) => e.dataset.cube)"
@@ -666,12 +671,23 @@ def test_a_week_for_all_is_closed_by_another_cube(page, case, two_cubes, how):
     page.locator(PAGE + " .house-filters select[name=cube]").select_option(SECOND if how == "unserved" else SERIAL)
     page.locator(PAGE + " .week-set-all-open").click()
     page.locator(DIALOG).wait_for()
+    other = SERIAL if how == "unserved" else SECOND
+    # no frame draws the other Cube's rooms under the dialog, where a press would choose for them
+    page.evaluate("""([rooms, dialog]) => {
+      window.drawnTogether = false;
+      const look = () => {
+        window.drawnTogether ||= !!document.querySelector(rooms) && !!document.querySelector(dialog);
+        requestAnimationFrame(look);
+      };
+      look();
+    }""", [f"{ROOMS}[data-cube='{other}']", DIALOG])
     if how == "unserved":
         unserved(page, SECOND)
     else:
         page.evaluate(f"location.hash = '#programmes?cube={SECOND}'")
-    shown_cube(page, SERIAL if how == "unserved" else SECOND)
-    assert page.locator(DIALOG).count() == 0
+    shown_cube(page, other)
+    dialog_gone(page)
+    assert not page.evaluate("window.drawnTogether"), "drawn together"
 
 
 def test_under_one_another_cube_closes_copy_to_and_keeps_the_edit(page, case, two_cubes):
@@ -687,7 +703,7 @@ def test_under_one_another_cube_closes_copy_to_and_keeps_the_edit(page, case, tw
     page.locator(DIALOG).wait_for()
     page.evaluate(f"location.hash = '#programmes?cube={SECOND}'")
     shown_cube(page, SECOND)
-    assert page.locator(DIALOG).count() == 0, "Copy to… is closed"
+    dialog_gone(page)  # Copy to…
     page.evaluate(f"location.hash = '#programmes?cube={SERIAL}'")
     shown_cube(page, SERIAL)
     cell(page, room, "monday").click()
