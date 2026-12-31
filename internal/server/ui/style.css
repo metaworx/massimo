@@ -269,6 +269,7 @@ body:not(.loading) #boot { display: none; }
 }
 #browser-warning[hidden] { display: none; }
 #browser-warning p { margin: 0 0 6px; }
+#browser-warning ul { margin: 0 0 6px; padding-left: 20px; }
 #browser-warning .browser-title { font-weight: 600; }
 
 /* A part's place inside plain markup (AP UiParts): the element a part is

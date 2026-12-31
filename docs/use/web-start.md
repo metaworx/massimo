@@ -1,6 +1,6 @@
 # Signing in to the web UI
 
-The web UI in brief, signing in, the first owner,
+The web UI in brief, the browser it needs, signing in, the first owner,
 and what becomes of a session.
 
 `massimo serve` serves the web UI at its listen address, by default
@@ -46,6 +46,21 @@ How to use it is on this page and in
 [web-system.md](web-system.md), [web-settings.md](web-settings.md)
 and [web-maintenance.md](web-maintenance.md).
 It is meant for the LAN.
+
+## Which browser
+
+Massimo's pages need a current browser.
+The oldest one they are known to work in is Chromium 105 (Google Chrome,
+Edge and other browsers built on it):
+it was tried with the pages of the 0.20 line on a computer, not on a phone.
+In an older browser a warning at the top of the page
+says what will not work and what is missing.
+It can be closed, and the page stays as it is:
+there is nothing that does the missing work instead.
+Update the browser; on Android, update the app "Android System WebView".
+For Safari and Firefox no oldest version is stated.
+In Firefox 115 (IceCat 115.24.0 on Windows) the warning shows, naming `:has()`,
+and the password sign-in works.
 
 ## Signing in
 
