@@ -210,6 +210,9 @@ def test_a_poll_being_typed_stays_when_the_settings_arrive(page, case):
     then applied again): the field is the element it was with what is
     typed and the focus, and nothing typed was saved; left, it saves what
     it holds."""
+    # the page's start sends its settings a second after it read none (loadPreferences),
+    # and takes the server's answer over a poll stored here meanwhile (takeStoredSettings)
+    assert wait_until(page, "!prefsSync.timer && !!prefsSync.held.ui", 5), "the page's start has pushed its settings"
     show_view(page, "prefs")
     field = page.locator("#poll-input")
     was = page.evaluate("state.settings.poll")
