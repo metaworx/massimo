@@ -172,6 +172,43 @@ function left(r: FormRecord): void {
   if (r.changed && (p === "" || p === "saved")) setPhase(r, "unsaved");
 }
 
+/** Whether a mouse button, or a tap's emulation of one, is down anywhere on the page. */
+let pressing = false;
+/** The forms a press took the focus from, which wait for it to end. */
+const leaving = new Set<FormRecord>();
+
+/** release ends the press: the forms that waited for it are left. */
+function release(): void {
+  pressing = false;
+  for (const r of leaving) left(r);
+  leaving.clear();
+}
+
+window.addEventListener("mousedown", () => {
+  pressing = true;
+}, true);
+// The click, before what it presses hears of it, so that what asks for unsaved changes at that click sees them; and what ends a press that
+// brings no click: a menu, a drag, a touch taken for a scroll, a key but one that only modifies, the window left, or a button let go, after
+// which any click there is has run (a button disabled while held gets a pointerup alone). One let go over a frame waits for the next click,
+// key or blur.
+for (const type of ["click", "contextmenu", "dragstart", "pointercancel"]) window.addEventListener(type, release, true);
+for (const type of ["pointerup", "mouseup"]) window.addEventListener(type, () => setTimeout(release), true);
+window.addEventListener("keydown", (ev) => {
+  if (!["Shift", "Control", "Alt", "AltGraph", "Meta"].includes(ev.key)) release();
+}, true);
+window.addEventListener("blur", release);
+
+/**
+ * leftByFocus is left as the focus leaves a form. Where a press takes it,
+ * the form is left once the press ends: the disks an unsaved form brings up
+ * can move what is pressed from under the pointer (a card's head that
+ * wraps), and the press would be lost.
+ */
+function leftByFocus(r: FormRecord): void {
+  if (pressing) leaving.add(r);
+  else left(r);
+}
+
 /** touched is the user's change: back to changed from unsaved, and the minute starts again. */
 function touched(r: FormRecord): void {
   if (r.phase.peek() === "unsaved" || r.phase.peek() === "saved") r.phase.value = "";
@@ -359,7 +396,7 @@ export function useForm({ key, name, open }: { key: string; name: FormName; open
       onFocusOut(ev) {
         const to = ev.relatedTarget as Node | null;
         if (pressed.current || (to && ref.current?.contains(to))) return;
-        left(r);
+        leftByFocus(r);
       },
       // a press inside the form on what takes no focus leaves the focus nowhere: not a leaving
       onPointerDown() {

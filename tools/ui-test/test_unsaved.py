@@ -39,7 +39,7 @@ import pytest
 
 from conftest import URL, api_call
 from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll,
-                     held_stream, frames, held_timers, hold, open_cube_panel, open_personal_page, show_view, sign_out, unhold, wait_held, wait_until,
+                     held_stream, frames, held_timers, hold, settled, open_cube_panel, open_personal_page, show_view, sign_out, unhold, wait_held, wait_until,
                      sign_in, expire, expert, LEAVING_DIALOG, config_tab, first_thermostat_room, in_tile, save_state, wait_save, own_page,
                      open_vwt, vwt_room, plan_of)
 
@@ -1393,3 +1393,96 @@ def test_sign_out_asks_first(new_context, case, watch, guard):
     finally:
         unhold(page, room["path"] + "/config", held)
     assert seen == [], f"no browser prompt: {seen}"
+
+
+def typed_in_a_tile(page):
+    """The first room with a thermostat, its configuration open and a value
+    typed in it, the focus there; its id and its tile."""
+    room = first_thermostat_room(page)["id"]
+    tile = page.locator('.room[data-id="%s"]' % room)
+    tile.locator(".tile-cog").click()
+    field = tile.locator(".config-body form input:visible").first
+    # the room's name, or the first temperature where the configuration opens on another tab
+    field.fill("19.5" if field.get_attribute("type") == "number" else "Typed")
+    return room, tile
+
+
+@pytest.mark.cases("390-de")
+def test_the_press_that_leaves_a_form_is_not_lost(page, case):
+    """A name typed on a tile, then a press on the tile's plus button: the
+    button stays under the pointer until it is let go, though the unsaved
+    form's disk wraps the card's head, and the temperature is sent."""
+    room, tile = typed_in_a_tile(page)
+    sent = []
+    safe_route(page, f"**/api/v1/cubes/KEQ0000100/rooms/{room}/setpoint", lambda route: (sent.append(1), route.fulfill(status=200, content_type="application/json", body="{}")))
+    plus = tile.locator(".step-plus")
+    plus.scroll_into_view_if_needed()
+    box = plus.bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    held = plus.bounding_box()
+    page.mouse.up()
+    assert held["y"] == box["y"], "the button stays where it was pressed"
+    page.clock.run_for(2500)
+    assert wait_until(page, "document.querySelector('.cube-card header .card-signs use[href=\"#icon-disk-small\"]')", 5), "then the form is unsaved"
+    assert settled(page, lambda: len(sent), lambda n: n > 0, 5)[0], "the temperature is sent"
+
+
+@pytest.mark.cases("390-de")
+@pytest.mark.parametrize("how", ["tab", "elsewhere", "disabled", "script"])
+def test_a_form_left_is_unsaved_however_it_is_left(page, case, how):
+    """The form is unsaved once it is left: by a key; by a middle press,
+    which brings no click; by a press on a button that is disabled while it
+    is held, which gets neither a mouseup nor a click; and by a script,
+    with no press."""
+    room, tile = typed_in_a_tile(page)
+    disk = "!!document.querySelector('.cube-card header .card-signs use[href=\"#icon-disk-small\"]')"
+    assert not page.evaluate(disk), "no disk while the user is in the form"
+    if how == "tab":
+        for _ in range(12):
+            page.keyboard.press("Tab")
+            if not page.evaluate("!!document.activeElement.closest('.config-body form')"):
+                break
+    elif how == "script":
+        page.evaluate("document.activeElement.blur()")
+    elif how == "elsewhere":
+        box = tile.locator(".room-name").bounding_box()
+        page.mouse.move(box["x"] + 2, box["y"] + 2)
+        page.mouse.down(button="middle")
+        page.mouse.up(button="middle")
+    else:
+        plus = tile.locator(".step-plus")
+        plus.scroll_into_view_if_needed()
+        box = plus.bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        plus.evaluate("(b) => { b.disabled = true; }")
+        page.mouse.up()
+    page.clock.run_for(100)
+    assert wait_until(page, disk, 5), "unsaved"
+
+
+@pytest.mark.parametrize("how", ["link", "sign out"])
+def test_a_press_in_the_menu_that_leaves_a_form_is_taken(new_context, case, watch, guard, how):
+    """A name typed on a tile, then a press in ☰, open without the focus
+    having left the form, so that this press is what leaves it: on a page's
+    link the page is shown, and nothing is asked, moving inside the page
+    drops nothing; on Sign out the question on unsaved changes comes up."""
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    _, tile = typed_in_a_tile(page)
+    field = tile.locator(".config-body form input:visible").first
+    typed = field.input_value()
+    page.evaluate("document.getElementById('nav-menu').open = true")
+    assert page.evaluate("!!document.activeElement.closest('.config-body form')"), "the focus still in the form"
+    page.locator("#menu-me" if how == "link" else "#menu-logout").click()
+    if how == "link":
+        page.locator("#me").wait_for(state="visible")
+        assert not dialog_open(page), "nothing asked"
+        show_view(page, "tiles")
+        assert field.input_value() == typed, "the draft is there on coming back"
+    else:
+        assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(LEAVING_DIALOG), 5), "the dialog asks"
+        assert len(dialog_forms(page)) == 1, f"listing the form: {dialog_forms(page)}"
+    assert page.evaluate("MassimoParts.leaving.changes()"), "the draft kept"
