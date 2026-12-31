@@ -121,13 +121,24 @@ D73-A and D74-A on 2026-12-26.
   and one stream of all apartments stay with AP HomePage, Block 9.
 - **"Cubes loaded at once" changes nothing for someone limited to apartments:**
   no route of a Cube is asked under any of its values.
+- **The home page's row (AP HomePage, Block 7) is the title alone**
+  where an apartment is shown and for someone limited to apartments:
+  no Cube in it, no list of the cards, and it is not kept at the top.
+- **The order of the cards is a list of Cube serials,**
+  so the page of someone limited to apartments neither shows nor uses it.
+  It does send it: a save of one setting replaces them all,
+  so the page sends back the order the server holds, unchanged, and never the browser's.
+  A card moved in the same second in which the limit comes goes back to its place.
+  A sign-out takes the order out of the browser for everyone,
+  so that it does not pass to the next user.
 - **An apartment's room says whether its Cube is connected** (`connected`),
   for the flame and for the modes that cannot be sent: `false` only while the Cube is lost,
   so that a guest does not see a reconnect made on purpose. It is new to a guest that a short loss shows at once.
-- **The page Week programmes and a room's reviewed Copy are not for who is limited to apartments,**
-  whatever its role allows: `#programmes` shows the rooms, and the page asks for no run and no overview
+- **The pages Week programmes and Settings of all rooms and a room's reviewed Copy
+  are not for who is limited to apartments,** whatever its role allows:
+  `#programmes` and `#roomsettings` show the rooms, and the page asks for no run and no overview
   (D73-A: AP HouseSettings Block 10 builds the settings of all rooms for a resident).
-  Who becomes limited while the page is open loses it at once,
+  Who becomes limited while one of them is open loses it at once,
   with its choices, reviews and runs, the tab's stored choices among them.
 - **In an apartment's view a run holds the settings of the tiles of its own Cube alone,**
   for who reads Cubes. A guest reads no run: its page learns of one by the refusal.
