@@ -30,6 +30,11 @@ const (
 	logUpdateKey  = "log.update_logged"  // the helper's status time last logged
 )
 
+// maxLogValue is how many bytes a log line takes of a value of a request
+// or of a provider's answer: anyone who can reach the server writes the
+// name of a failed sign-in and the error of a provider's callback.
+const maxLogValue = 200
+
 // systemEvent is an event of the server's own: a kind, who asked for it
 // (0 for nobody) and what it says in short.
 func systemEvent(kind string, userID int64, summary map[string]any) event {
@@ -192,7 +197,8 @@ func (s *Server) LogRotated(why, previous string, kept int, removed []string, er
 
 // logSignIn writes a sign-in (login), or a failed one (login_failed, at
 // warn), as a line of the server's that only a user with audit sees: the
-// login name, the user where known, and the address it came from.
+// login name, cut since a failed one is whatever was typed, the user where
+// known, and the address it came from.
 func (s *Server) logSignIn(kind, name string, userID int64, remote string) {
 	s.logSignInWith(kind, name, userID, remote, "", "")
 }
@@ -205,7 +211,7 @@ func (s *Server) logSignIn(kind, name string, userID int64, remote string) {
 // never from the request, so that no code or password gets into it (AP
 // SecondFactor, Block 33, D130-A).
 func (s *Server) logSignInWith(kind, name string, userID int64, remote, step, second string) {
-	ev := event{Kind: kind, Source: "server", Time: time.Now(), userID: userID, audit: true, Summary: map[string]any{"user": name, "remote": remote}}
+	ev := event{Kind: kind, Source: "server", Time: time.Now(), userID: userID, audit: true, Summary: map[string]any{"user": cutBytes(name, maxLogValue), "remote": remote}}
 	if kind == "login_failed" {
 		ev.Level = "warn"
 	}
