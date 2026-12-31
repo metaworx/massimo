@@ -386,9 +386,9 @@ function setSetting(key, v) {
     storeDeviceOverrides(d);
     return;
   }
+  markOwner(); // login.js: whose the browser's values are, before they are read as this user's
   noteHeld("ui"); // login.js: the settings before the change, where the page knows none that hold
   noteMade("ui", key); // login.js: when it was changed
-  markOwner(); // login.js: whose the browser's values are
   storeUserSetting(key, v);
   schedulePreferences("ui", key, validSetting(key, v)); // login.js: marked, to be sent
 }

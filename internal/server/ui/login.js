@@ -566,6 +566,7 @@ function sendAgain(key) {
 function resumePushes(held) {
   for (const key of held.prefs) schedulePreferences(key);
   if (held.notify) MassimoParts.notify.save(); // ui/src/notify/
+  if (heldNow && state.token) loadPreferences(); // what a read handed on to a sign-in that did not come
 }
 
 // settleSignIn follows a sign-in of askLogin after a 401, before the
@@ -1619,6 +1620,7 @@ async function takePreferences(read, { kept, who, sync, rules, queued }) {
   const mark = without(read.mark, over);
   read.mark = null; // judged here
   if (kept) store(HELD_KEY, null);
+  markOwner(); // the browser's values are this user's before they are read
   // the browser's values of those names, before anything of the answer is taken
   const mine = storedSettings(); // app.js
   const ownSettings = Object.fromEntries([...over.ui].map((k) => [k, mine[k]]));
@@ -1629,7 +1631,6 @@ async function takePreferences(read, { kept, who, sync, rules, queued }) {
   const now = Date.now();
   const told = [];
   if (sync) {
-    markOwner();
     prefsSync.read = true;
     prefsSync.handOver.clear();
     const theirs = prefs.schemes ? schemesOf(prefs.schemes) : null; // theme.js

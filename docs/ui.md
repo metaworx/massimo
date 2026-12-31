@@ -3223,6 +3223,9 @@ One that holds no name yet keeps them for whoever is in.
 Tabs with two users signed in each keep their own,
 the browser holding those of the one who changed or read them last;
 what is chosen on the sign-in card after a Sign out is the next one's.
+A browser keeps one set of settings:
+where a user whose settings follow them signs in in it, also in another tab,
+a guest's own, which are nowhere else, give way.
 A guest, a server without users and the API token keep every setting in the browser,
 without the switches.
 

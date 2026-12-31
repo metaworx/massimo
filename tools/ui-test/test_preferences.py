@@ -1380,3 +1380,65 @@ def test_what_another_tab_of_the_user_stored_is_not_sent_with_a_held_change(two_
     else:
         ok, got = settled(page, stored, lambda got: "Mine" in [s["name"] for s in got])
         assert ok and sorted(s["name"] for s in got) == ["Mine", "Theirs"], f"both on the server: {got}"
+
+
+@pytest.mark.parametrize("what", ["setting", "scheme"])
+def test_a_baseline_taken_after_another_tab_wrote_is_the_users_own(two_users, watch, what):
+    """The operator's read of the settings fails and the server holds no
+    settings of theirs; the owner signs in in another tab and changes theirs.
+    A change of the operator's then hands over none of the owner's, and a
+    scheme made as the session ends is sent after the sign-in, to a server
+    that holds a list of theirs."""
+    page, op = two_users
+    clear_user(op)
+    if what == "scheme":
+        api_call("PUT", "api/v1/me/preferences/schemes", {"format": "massimo-schemes/1", "schemes": []}, token=op)
+    failing = [True]
+    safe_route(page, "**/api/v1/me/preferences", lambda route: route.fulfill(
+        status=500, content_type="application/json", body='{"error": "disk full"}') if failing else route.fallback())
+    watch.expected += [("/api/v1/me/preferences", 500)]
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")
+    tab = second_tab(page, watch, key=True)
+    tab.evaluate("() => { setSetting('poll', 20); setSetting('theme', 'dark'); }")
+    ui_of(tab, None, poll=20, theme="dark")
+    sees_owner(page, "owner")
+    assert wait_until(page, "localStorage.getItem('massimo.theme') === 'dark'", 5), "the owner's in the browser"
+    failing.clear()
+    if what == "setting":
+        page.evaluate("() => { setSetting('clock', 'cube'); }")
+        ui_of(page, op, clock="cube", poll=10, theme="system")
+    else:
+        watch.expected += [("/api/v1/me", 401)]
+        page.evaluate("() => { const d = schemeById('massimo'); putCustomScheme('Mine', d.light, d.dark);"
+                      " setToken('expired-session'); loadMe(); }")
+        assert wait_until(page, DIALOG_OPEN, 5), "the sign-in asked for"
+        sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")
+        ok, got = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=op),
+                          lambda got: [s["name"] for s in (got.get("schemes") or {}).get("schemes") or []] == ["Mine"])
+        assert ok, f"the scheme sent: {got.get('schemes')}"
+        assert got["ui"]["poll"] == 10 and got["ui"]["theme"] == "system", f"and none of the owner's: {got['ui']}"
+
+
+def test_a_change_a_read_handed_on_goes_as_the_second_card_is_dismissed(two_users, watch):
+    """A poll held by the sign-in card, the read after the sign-in still out
+    as a second card opens, which the read's answer leaves the poll to: the
+    card dismissed with a session held, it is sent, and once."""
+    page, _ = two_users
+    sign_in(page, key=True, wait="started")
+    assert start_pushed(page)
+    token = page.evaluate("state.token")
+    watch.expected += [("/api/v1/me", 401)]
+    page.evaluate("() => { setSetting('poll', 21); setToken('expired-session'); loadMe(); }")
+    assert wait_until(page, DIALOG_OPEN, 5), "the sign-in asked for"
+    saves = sent_requests(page, "PATCH", "**/api/v1/me/preferences/ui")
+    reads = []
+    hold(page, "**/api/v1/me/preferences", "GET", reads, [])
+    sign_in(page, key=True, wait=None)
+    assert wait_held(page, reads), "the sign-in's read, still out"
+    expire(page)
+    released(page, reads[0])
+    unhold(page, "**/api/v1/me/preferences", [])
+    assert not saves, "nothing while the second card is open"
+    page.evaluate("(t) => { setToken(t); loginPromise.ask.dismiss(); loadMe(); }", token)
+    ui_of(page, None, poll=21)
+    assert [r.post_data_json for r in saves] == [{"poll": 21}], f"once: {[r.post_data_json for r in saves]}"
