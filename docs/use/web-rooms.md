@@ -182,35 +182,9 @@ makes it the one seen last
 ([The Cube seen last](web-basics.md#the-cube-seen-last));
 it empties nothing on any card.
 
-<a id="one-cube-at-a-time"></a>
-**One Cube at a time.**
-The setting `page.cubes_loaded` says how many Cubes a page loads at once
-(System settings → Maintenance; `GET /healthz` `cubes_loaded`,
-read at the page's start and at each poll; missing, as `all`).
-The page's start waits 2 s for that answer at most,
-loads as `all` without it, and moves over as it comes.
-Under `one` the page shows every card all the same, one open at a time:
-opening one closes the other,
-a single card starts open and stays so as a Cube is added,
-and only the open card's rooms are read and only its Cube is followed;
-the log, Cube settings, Week programmes and Room settings
-read the rooms of the Cube seen last as well.
-A closed card shows the name, the signs, **⋯** and, for a Cube not connected,
-that it is and when it was last read, as `GET /api/v1/cubes` says, at each poll;
-no room lines, no flame and no mode.
-Nothing typed, ticked or chosen is dropped by closing a card:
-it shows again as it was once the card is opened and the Cube read anew,
-never with what was read before.
-A write under way on a card that is closed ends on its own Cube,
-and the message line says how it went.
-The browser keeps whether the one card is open (`massimo.card.one`),
-the choices for several cards (`massimo.cards`) stay as they are.
-With every card closed the stream of the Cube seen last stays,
-for the server's events and the notifications.
-A change of the setting is taken while the page is open, with no reload:
-to `one`, the card of the Cube seen last stays open, else the first open one's.
-On a page other than Cubes the Cube seen last stays it,
-since what is shown is its own, and another Cube's open card closes.
+Where the page loads one Cube at a time
+([One Cube at a time](#one-cube-at-a-time)),
+one card is open at a time.
 
 **A write goes to the Cube of the card it was made on**,
 whichever Cube was looked at since:
@@ -1031,6 +1005,36 @@ when a device reports or the rooms are loaded again.
 So does the configuration, with the focus in it or not:
 its tab, what is typed, an explanation shown, the week programme's edits
 and a click on its buttons.
+
+### One Cube at a time
+
+The setting `page.cubes_loaded` says how many Cubes a page loads at once
+(System settings → Maintenance; `GET /healthz` `cubes_loaded`,
+read at the page's start and at each poll; missing, as `all`).
+The page's start waits 2 s for that answer at most,
+loads as `all` without it, and moves over as it comes.
+Under `one` the page shows every card all the same, one open at a time:
+opening one closes the other,
+a single card starts open and stays so as a Cube is added,
+and only the open card's rooms are read and only its Cube is followed;
+the log, Cube settings, Week programmes and Room settings
+read the rooms of the Cube seen last as well.
+A closed card shows the name, the signs, **⋯** and, for a Cube not connected,
+that it is and when it was last read, as `GET /api/v1/cubes` says, at each poll;
+no room lines, no flame and no mode.
+Nothing typed, ticked or chosen is dropped by closing a card:
+it shows again as it was once the card is opened and the Cube read anew,
+never with what was read before.
+A write under way on a card that is closed ends on its own Cube,
+and the message line says how it went.
+The browser keeps whether the one card is open (`massimo.card.one`),
+the choices for several cards (`massimo.cards`) stay as they are.
+With every card closed the stream of the Cube seen last stays,
+for the server's events and the notifications.
+A change of the setting is taken while the page is open, with no reload:
+to `one`, the card of the Cube seen last stays open, else the first open one's.
+On a page other than Cubes the Cube seen last stays it,
+since what is shown is its own, and another Cube's open card closes.
 
 ### Repairs
 
