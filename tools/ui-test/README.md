@@ -1240,7 +1240,9 @@ hence `failed_checks_forgotten`.
   Two tabs of two users keep to their own on the page, in the browser and
   on the server; a change held by the sign-in card goes with its own value,
   also over a reload, and nothing another tab wrote with it;
-  a language and a mode chosen on the card after a Sign out stay.
+  a language and a mode chosen on the card after a Sign out stay;
+  what another tab of the same user stored, a setting or a scheme, is
+  neither sent nor deleted with a change the card holds.
   Since the four cases share the server,
   the page fixture removes the token's user's preferences before every page,
   marks every warning of the log seen,

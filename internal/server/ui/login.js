@@ -1323,6 +1323,17 @@ function without(mark, names) {
   return m.ui || m.schemes || m.notify ? m : null;
 }
 
+// cardedMark is what of the held changes a read judges the sign-in card
+// took meanwhile (tellReads), null for none.
+function cardedMark(who, read) {
+  const m = { who };
+  for (const key of ["ui", "schemes"]) {
+    const took = Object.entries(read.mark?.[key] || {}).filter(([name]) => read.card[key].includes(name));
+    if (took.length) m[key] = Object.fromEntries(took);
+  }
+  return m.ui || m.schemes ? m : null;
+}
+
 // preferenceBody is a preference as the browser keeps it now: ui is the
 // user's values, without this device's, schemes the user's schemes.
 function preferenceBody(key) {
@@ -1595,6 +1606,9 @@ async function takePreferences(read, { kept, who, sync, rules, queued }) {
   }
   // the settings of the user before, or a newer read's to take
   if (!MassimoParts.stillSession(read.n) || read.no !== lastRead) return;
+  // the held changes the card took from this read, which the sign-in judges: no mark of this tab's has them
+  const carded = cardedMark(who, read);
+  if (carded) heldNow = joinMarks(heldNow, carded);
   if (!prefs) {
     const left = without(read.mark, read); // what the card holds stays: nothing has judged it
     if (read.mark) store(HELD_KEY, left && JSON.stringify(left)); // for the same user's next sign-in
@@ -1765,29 +1779,39 @@ function noteMade(key, name) {
   for (const read of prefsReads) read[key].add(name);
 }
 
-// settingChanges are the user's settings changed against those that hold
-// (prefsSync.held.ui), by key, each as {from, to, at}: the value that
-// held, the one this tab gave it, and when it was changed (madeAt); none
-// where the page knows none that hold. Only what this tab marked, or a
-// read under way judges, is taken, with that value and not the browser's,
-// where another tab may have written another user's.
+// ownValues are, by name, the values of a preference that are this tab's
+// to hold: those of the held changes a read under way judges, and over
+// them what this tab marked. What another tab stored in the browser is
+// none of them.
+function ownValues(key) {
+  const mine = new Map();
+  for (const read of prefsReads) for (const [name, c] of Object.entries(read.mark?.[key] || {})) mine.set(name, c.to);
+  return new Map([...mine, ...marked(key)]);
+}
+
+// settingChanges are this tab's settings (ownValues) changed against those
+// that hold (prefsSync.held.ui), by key, each as {from, to, at}: the value
+// that held, this tab's, and when it was changed (madeAt); none where the
+// page knows none that hold.
 function settingChanges() {
   const held = prefsSync.held.ui;
   const changes = {};
   if (!held) return changes;
-  const mine = new Map();
-  for (const read of prefsReads) for (const [k, c] of Object.entries(read.mark?.ui || {})) mine.set(k, c.to);
-  for (const [k, to] of [...mine, ...marked("ui")]) if (to !== held[k]) changes[k] = { from: held[k], to, at: madeAt.ui[k] || Date.now() };
+  for (const [k, to] of ownValues("ui")) if (to !== held[k]) changes[k] = { from: held[k], to, at: madeAt.ui[k] || Date.now() };
   return changes;
 }
 
-// heldSchemeChanges are the colour schemes changed against those that
-// hold (prefsSync.held.schemes), by name, each as {from, to, at}: the
-// colours that held and the page's, null for none, and when it was
-// changed (madeAt).
+// heldSchemeChanges are this tab's colour schemes (ownValues) changed
+// against those that hold (prefsSync.held.schemes), by name, each as
+// {from, to, at}: the colours that held and the page's, null for none, and
+// when it was changed (madeAt).
 function heldSchemeChanges() {
   const changes = schemeChanges(prefsSync.held.schemes); // theme.js
-  for (const [name, c] of Object.entries(changes)) c.at = madeAt.schemes[name] || Date.now();
+  const mine = ownValues("schemes");
+  for (const [name, c] of Object.entries(changes)) {
+    if (mine.has(name)) c.at = madeAt.schemes[name] || Date.now();
+    else delete changes[name];
+  }
   return changes;
 }
 

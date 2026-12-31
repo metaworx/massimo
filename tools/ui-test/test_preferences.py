@@ -1342,3 +1342,41 @@ def test_what_another_tab_wrote_after_a_sign_out_is_not_handed_over(two_users, w
     assert page.evaluate(STORED) == ["user:owner", None, []], "nothing of the operator's before the read is through"
     unhold(page, "**/api/v1/me/preferences", reads)
     ui_of(page, None, theme="system", poll=10)
+
+
+@pytest.mark.parametrize("what", ["setting", "scheme"])
+def test_what_another_tab_of_the_user_stored_is_not_sent_with_a_held_change(two_users, watch, what):
+    """Another tab of the same user stores a clock, set back elsewhere since,
+    or a colour scheme. This tab's own change, a poll or a scheme, waits as
+    its session ends and the same user signs in: it alone is sent, and the
+    other tab's clock is not brought back nor its scheme deleted."""
+    page, _ = two_users
+    if what == "scheme":
+        api_call("DELETE", "api/v1/me/preferences/schemes")  # no list: the browser's is what holds
+    sign_in(page, key=True, wait="started")
+    assert start_pushed(page)
+    tab = second_tab(page, watch, key=True)
+    stored = lambda: (api_call("GET", "api/v1/me/preferences").get("schemes") or {}).get("schemes") or []
+    if what == "setting":
+        tab.evaluate("() => { setSetting('clock', 'cube'); }")
+        ui_of(tab, None, clock="cube")
+        api_call("PATCH", "api/v1/me/preferences/ui", {"clock": "browser"})  # set back elsewhere
+        assert wait_until(page, "localStorage.getItem('massimo.clock') === 'cube'", 5), "the tab's value in the browser"
+        change = "setSetting('poll', 21);"
+    else:
+        tab.evaluate(SCHEME_STORED, ["Theirs", None])
+        ok, got = settled(tab, stored, lambda got: [s["name"] for s in got] == ["Theirs"])
+        assert ok, f"the tab's scheme saved: {got}"
+        pushes_done(tab)
+        assert wait_until(page, "(localStorage.getItem('massimo.schemes') || '').includes('Theirs')", 5), "in the browser"
+        change = "const d = schemeById('massimo'); putCustomScheme('Mine', d.light, d.dark);"
+    watch.expected += [("/api/v1/me", 401)]
+    page.evaluate(f"() => {{ {change} setToken('expired-session'); loadMe(); }}")
+    assert wait_until(page, DIALOG_OPEN, 5), "the sign-in asked for"
+    sign_in(page, key=True, wait="started")
+    pushes_done(page)
+    if what == "setting":
+        ui_of(page, None, poll=21, clock="browser")
+    else:
+        ok, got = settled(page, stored, lambda got: "Mine" in [s["name"] for s in got])
+        assert ok and sorted(s["name"] for s in got) == ["Mine", "Theirs"], f"both on the server: {got}"
