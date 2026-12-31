@@ -644,6 +644,21 @@ A new password is typed twice; one eye shows and hides both,
 and the second field turns red, with a line under it, while the two differ.
 Submitted so, the form says it there only and puts you in the second field.
 
+## Which browser
+
+Massimo's pages need a current browser.
+The oldest one they are known to work in is Chromium 105 (Google Chrome,
+Edge and other browsers built on it):
+it was tried with Massimo's pages on a computer, not on a phone.
+In an older browser a warning at the top of the page
+says what will not work and what is missing.
+It can be closed, and the page stays as it is:
+there is nothing that does the missing work instead.
+Update the browser; on Android, update the app "Android System WebView".
+For Safari and Firefox no oldest version is stated.
+In Firefox 115 (IceCat 115.24.0 on Windows) the warning shows, naming `:has()`,
+and the password sign-in works.
+
 ## At home, in a browser
 
 A browser that shows the server at its public address may lose it,
