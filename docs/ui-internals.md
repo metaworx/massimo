@@ -696,11 +696,16 @@ A choice for a device that has left its room is not sent:
 the foot and the review name it and offer to remove it.
 A room whose choice changed since a run offers no **Retry** for it.
 The **head** (`filterbar.tsx`) chooses all Cubes or one,
-no choice where `cubes_loaded` is `one`, and only what differs.
+no choice where `cubes_loaded` is `one`, and only what differs,
+in the words each page gives it.
 The **budget strip** (`budget.tsx`) stays under the header and the page's row,
-a line per Cube shown, with a choice or with a run.
+a line per Cube shown, with a choice or with a run,
+the names, the bars and the words in three columns.
 The **foot** (`tray.tsx`) holds the runs,
 with **Abort**, **Undo…** and **Dismiss** for a result, in this browser,
+in columns in a wide window
+(a result with every room confirmed leaves 10 minutes
+after this browser first saw it so, `dismissed.ts`),
 and the selection with its share of the budget,
 how many devices the filter hides, **Reset** and **Review…**.
 The share is planned again once a run of the Cube ends
@@ -716,7 +721,7 @@ the page reads it as it does at a reload or at back and forward,
 so that the card calls nothing of `house/` and chooses no Cube itself.
 From a card (`openAddress` of `shared/pages.ts`),
 and at an address that names another Cube than the page's,
-**Only differences** is turned off (and Room settings' value filters),
+the filter of the differences is turned off (and Room settings' value filters),
 so that the Cube's rooms show;
 back, forward and ☰ to what the page showed keep them.
 A Cube nobody has is dropped once every Cube listed has its serial number:

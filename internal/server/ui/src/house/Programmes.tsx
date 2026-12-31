@@ -166,7 +166,7 @@ function Page() {
           </p>
         )}
       </div>
-      <FilterBar filter={f} set={(next) => {
+      <FilterBar filter={f} only={t("programmes.onlyDiffering")} set={(next) => {
         filter.value = next;
       }} />
       <BudgetStrip shown={shown} narrow={narrow.value} />

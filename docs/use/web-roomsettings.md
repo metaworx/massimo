@@ -40,7 +40,8 @@ A value is marked in words where it is **out of date**, **not reported**,
 **on its way**, **not confirmed** or **unknown**.
 
 The Cubes stand in the order of their cards on Home.
-**Cube** and **Only differences** narrow what is shown.
+**Cube** and **Only differences** narrow what is shown;
+the second leaves the settings with more than one value.
 The **Week programmes** card leads to that page.
 
 ## Choosing and sending

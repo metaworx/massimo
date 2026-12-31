@@ -9,7 +9,8 @@
  * chosen and not sent yet, with its share of the radio budget, how much of
  * it the page's filter hides, Reset and Review. A chosen device that has
  * left its room is named and can be taken away. A finished result can be
- * put away, in this browser. Where an action takes away the control it was
+ * put away, in this browser; that of a run confirmed in every room leaves
+ * by itself, the time left on its Dismiss. Where an action takes away the control it was
  * on, the page is asked for the focus (back).
  */
 
@@ -18,13 +19,14 @@ import { useLook } from "../shared/look";
 import { can } from "../shared/me";
 import { StateLine } from "../shared/badge";
 import { inOrder, orderedCubes } from "../shared/order";
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { replan, useSharedPlan } from "../shared/runcost";
-import { dismiss, dismissed } from "./dismissed";
+import { dismiss, dismissed, leavesAt } from "./dismissed";
 import { AbortButton, headText } from "./progress";
 import { leftDevices, leftWords } from "./review";
 import { barred, type Choice, choices, chosenOf, discard, gone, requestOf, reset, unsent } from "../shared/runselection";
-import { isLive, review, runOf, runs, show } from "../shared/runs";
+import { isLive, review, runOf, runs, show, view } from "../shared/runs";
+import { fmtShortTime } from "../shared/time";
 
 /** lost gives the focus back where an action left it on the page's body. */
 function lost(back: () => void): void {
@@ -43,6 +45,22 @@ function badEnd(run: ConfigRun): string {
   return has("unconfirmed") || has("sent") ? t("programmes.mark.unconfirmed") : "";
 }
 
+/** Left is the time left until at (ms) as minutes and seconds; over calls once it is up. */
+function Left({ at, over }: { at: number; over: () => void }) {
+  const [now, setNow] = useState(Date.now());
+  const last = useRef(over);
+  last.current = over;
+  // before the page is drawn: a result whose time ran out while the page was closed never shows
+  useLayoutEffect(() => {
+    const tick = () => (Date.now() >= at ? last.current() : setNow(Date.now()));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [at]);
+  const s = Math.max(0, Math.ceil((at - now) / 1000));
+  return <span class="house-left-time" aria-hidden="true"> {Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}</span>;
+}
+
 /**
  * RunLine is a Cube's run at the foot. short, a narrow window with
  * something chosen: a result is one line and one button, Undo and Dismiss
@@ -56,25 +74,40 @@ function RunLine({ serial, run, short, back }: { serial: string; run: ConfigRun;
   const aborting = live && runs.of(serial).aborting === run.id;
   const [refused, setRefused] = useState("");
   const open = useRef<HTMLButtonElement>(null);
+  const row = useRef<HTMLDivElement>(null);
   const brief = short && !live && run.kind !== "restore";
   const rooms = run.rooms || [];
   const bad = brief ? badEnd(run) : "";
+  const at = live || run.kind === "restore" ? 0 : leavesAt(run);
+  const put = () => {
+    dismiss(run.id || "");
+    lost(back);
+  };
+  /** leave puts the result away by itself, not while its dialog shows it: then at the next second after. A focus elsewhere stays there. */
+  const leave = () => {
+    const v = view.peek();
+    if (v?.kind === "progress" && v.serials.includes(serial)) return;
+    if (row.current?.contains(document.activeElement)) put();
+    else dismiss(run.id || "");
+  };
   const words = brief
     ? t("house.tray.short", { cube: name, ok: rooms.filter((r) => r.state === "confirmed").length, n: rooms.length }) + (bad && " · " + bad)
-    : name + ": " + (run.kind === "restore" ? t("house.restoreElsewhere") : headText(run, aborting));
+    : (run.kind === "restore" ? t("house.restoreElsewhere") : headText(run, aborting));
   return (
-    <div class="house-job" data-cube={serial}>
-      <span role="status">{words}</span>
+    <div ref={row} class="house-job" data-cube={serial}>
+      <span role="status" class="house-job-said">
+        {!brief && <span class="house-job-name">{name}<span class="visually-hidden">: </span></span>}
+        <span class="house-job-words">{words}</span>
+      </span>
+      {!brief && run.started && <span class="muted small house-job-started">{t("house.tray.started", { when: fmtShortTime(Date.parse(run.started)) })}</span>}
       {run.kind !== "restore" && <button ref={open} type="button" class="house-show" onClick={() => show([serial], () => lost(back))}>{t(live ? "house.showProgress" : "house.tray.result")}</button>}
       {live && manage && !aborting && <AbortButton serial={serial} done={(error) => {
         setRefused(error);
         if (!error) open.current?.focus();
       }} />}
       {!live && !brief && manage && run.kind === "send" && <button type="button" class="house-tray-undo" onClick={() => show([serial])}>{t("house.tray.undo")}</button>}
-      {!live && !brief && run.id && <button type="button" class="house-dismiss" onClick={() => {
-        dismiss(run.id || "");
-        lost(back);
-      }}>{t("house.tray.dismiss")}</button>}
+      {!live && !brief && run.id && <button type="button" class="house-dismiss" onClick={put}>{t("house.tray.dismiss")}{!!at && <Left at={at} over={leave} />}</button>}
+      {brief && !!at && <span hidden><Left at={at} over={leave} /></span>}
       <StateLine text={refused} ok={false} cls="small" role="alert" />
     </div>
   );
@@ -160,7 +193,11 @@ export function Tray({ narrow, hides, back }: { narrow: boolean; hides: (c: Choi
   if (!jobs.length && !choices.value.length) return null;
   return (
     <section class="house-tray" aria-label={t("house.tray.label")}>
-      {jobs.map((j) => <RunLine key={j.serial} serial={j.serial} run={j.run} short={narrow && !!unsent().length} back={back} />)}
+      {!!jobs.length && (
+        <div class={narrow ? "house-jobs" : "house-jobs in-columns"}>
+          {jobs.map((j) => <RunLine key={j.serial} serial={j.serial} run={j.run} short={narrow && !!unsent().length} back={back} />)}
+        </div>
+      )}
       <Draft hides={hides} back={back} />
     </section>
   );
