@@ -463,6 +463,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 **helpers.py, the sign-in**
 
+- `fresh`:
+  a browser context of its own with the token and nothing else.
+- `rule_row`:
+  the row of a kind's rule on Notifications.
 - `sign_in`:
   the card's sign-in by password or key, the one way a test signs in,
   with the wait the test needs after it.
@@ -731,7 +735,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the selector of the device_stale rule's switch.
   ("The helpers the test files shared")
 - `notify_puts`:
-  the page's PUTs of the notify preference from now on.
+  the page's PATCHes of the notify preference from now on.
   ("The helpers the test files shared")
 - `flip_stale`:
   the device_stale rule's switch flipped without the click's waits.
@@ -1222,6 +1226,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `server_ui`:
   the owner's ui preference on the server.
   ("The helpers the test files shared")
+- `server_pref`:
+  the owner's preference of a key on the server.
 - `wait_server`:
   waits until the server's ui preference satisfies a check.
   ("The helpers the test files shared")
