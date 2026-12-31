@@ -132,11 +132,24 @@ abstract class EmulatorTest {
         page.waitFor("!!conn.probes[${q(id)}] && conn.probes[${q(id)}].state === 'lan'", "the server's probe")
     }
 
-    /** tap taps the server [id] in the list, once its probe found it. */
-    protected fun tap(id: String) {
-        ready(id)
+    /**
+     * tap taps the server [id] in the list, once its probe found it at [state]: lan, its address at home, remote, its
+     * public one, or cert, a certificate that is not the one trusted. The app drops a tap while the row's probe runs
+     * (the connect page's openServer) and the row shows the state of the probe before it, and a probe may start at any
+     * time (the page's start, the app's network event, which comes a second after the default network's last change, a
+     * refresh): so the state is read and the click made in one script, and the script is asked again until it clicked.
+     * [ready] and a click in a second script leave the probe room to start between them. Each try of [Page.waitFor] has
+     * 5 s for the page's answer, where the old page.click had 15 s: a click whose answer takes longer than 5 s after the
+     * page navigated reads as a failure after the 30 s though the tap worked, which needs a stalled renderer.
+     */
+    protected fun tap(id: String, state: String = "lan") {
         Rig.say("tap $id")
-        page.click(row(id) + " .server-open")
+        val probe = "conn.probes[${q(id)}]"
+        page.waitFor(
+            "(() => { if (!$probe || $probe.state !== ${q(state)}) return false; " +
+                "const e = document.querySelector(${q(row(id) + " .server-open")}); if (!e) return false; e.click(); return true; })()",
+            "the tap at the server's row, its probe having found it at $state",
+        )
     }
 
     /**
