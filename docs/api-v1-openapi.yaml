@@ -4976,7 +4976,7 @@ paths:
                     error: {type: string, description: "What failed, in the server's English words"}
                     code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\"); absent for an event kept before the codes"}
                     params: {type: object, additionalProperties: true, description: "The error's params, by name"}
-                    summary: {type: object, description: "What a line holds in short: a connection's devices, rooms, firmware, duty_cycle_pct, free_memory_slots, cause and down_for_s; a hello's budget; a list's rooms and devices; a configuration's main values; on a proxy's line that counts repeated ones, more (how many) and like (the id of the line written that they are like); a linked setpoint change's partner, the other device's radio address"}
+                    summary: {type: object, description: "What a line holds in short: a connection's devices, rooms, firmware, duty_cycle_pct, free_memory_slots, cause and down_for_s; a hello's budget; a list's rooms and devices; a configuration's main values; on a proxy's line that counts repeated ones, more (how many) and like (the id of the line written that they are like); on a proxy client's failed command, and the line that counts more of them, asked (proxy) and remote, rest where they were for further devices; a linked setpoint change's partner, the other device's radio address"}
                     list_changes:
                       type: array
                       description: A metadata event's differences of the room and device list
@@ -5089,8 +5089,8 @@ paths:
         settle it, which a later sign-in of the name does not do. An open
         alert that a person settles stays in the log past log.keep_days,
         but a login_failed, a proxy_discarded, a proxy_delete_refused, a
-        proxy_reset_refused, a command and an unconfirmed, which leave it
-        by their age. A reset
+        proxy_reset_refused, a proxy_command_refused, a command and an
+        unconfirmed, which leave it by their age. A reset
         of a user's second factor (second_factor_reset) goes as a failed
         sign-in does in the audit's lines, but only a holder of audit has it
         and settles it, not the user, not users or guests, and not the
@@ -5265,7 +5265,8 @@ paths:
         the LAN
         proxy's, source proxy: proxy_connected, proxy_disconnected,
         proxy_refused, proxy_discarded, proxy_deleted, proxy_delete_refused,
-        proxy_pairing, proxy_warning, proxy_reset_refused. A state
+        proxy_pairing, proxy_warning, proxy_reset_refused,
+        proxy_command_refused. A state
         event after a device's first one has "changes": per changed value
         of state, {"from": …, "to": …} (null for a value the device did not
         have), and "reported" when the Cube gained or lost its state. A

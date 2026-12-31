@@ -80,7 +80,8 @@ then "sent once more, confirmed by every thermostat after 25 s",
 which settles the warning, or a warning "sent once more,
 still not confirmed after 5 min: Window (mode auto, setpoint 20.0)".
 The LAN proxy's clients have lines of their own: a client connected or gone,
-turned away, its deletes, a pairing for it and the proxy's warnings;
+turned away, its deletes, a command of it refused,
+a pairing for it and the proxy's warnings;
 a line a client passes on to the Cube is a command like the web UI's.
 The sign-ins, failed ones and lockouts are lines for those who may see the audit alone;
 a sign-in that waits for its second step is a **sign-in waiting** line
@@ -110,7 +111,10 @@ shows in expert mode only; the Cube's own configuration reads "Cube KEQ0000000".
 Expert mode shows each line's id too, such as "#4711",
 once the line was read from the log: a line that just came in has none.
 A line that counts a proxy client's repeated ones reads
-"3 more events like #4711" (`docs/api-v1.md`, "GET /api/v1/cubes/{sn}/events").
+"3 more events like #4711" (`docs/api-v1.md`, "GET /api/v1/cubes/{sn}/events"),
+and one that counts such clients' failed commands
+"3 more failed commands of proxy clients like #4711",
+or "7 more failed commands of proxy clients, for other devices".
 A removed device reads "Removed radiator thermostat MEQ0000101 (Window)",
 with its name as it was.
 A device's state line says what changed ("window opened", "set 18.0 → 21.0",
@@ -194,7 +198,7 @@ at the line that set them;
 a communication error's line names the radiogram that failed,
 "communication error: TimeInformation (0x03)", as the badge's tooltip does.
 One that no later line settles,
-a command of a client of the LAN proxy discarded, a delete refused,
+a command of a client of the LAN proxy discarded or refused, a delete refused,
 a structure change not confirmed,
 or what was set up before the server's first regular user,
 has **Settle** on its line, for anyone who may read the log,
