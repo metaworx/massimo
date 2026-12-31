@@ -25,7 +25,7 @@ import (
 // settings preferences, and neither the other (AP IntegrationLeftovers,
 // D7-C, D14-A): a viewer whose role loses notifications is refused the
 // list and the making of her subscriptions and the rules of what notifies
-// her, PUT and DELETE …/me/preferences/notify, 403 naming notifications,
+// her, PUT, PATCH and DELETE …/me/preferences/notify, 403 naming notifications,
 // keeps her settings, and removes only a subscription of her own key, as
 // a caller without notifications does (AP SubscriptionRemoval, D1-A); a
 // role with notifications and without preferences is the other way round,
@@ -81,8 +81,10 @@ func TestNotificationsRoutes(t *testing.T) {
 			{"GET", "/api/v1/me/push", "", "notifications"},
 			{"POST", "/api/v1/me/push", subscription(t, "https://push.example.net/send/"+who.user, ""), "notifications"},
 			{"PUT", "/api/v1/me/preferences/notify", `{"frost": {"on": false}}`, "notifications"},
+			{"PATCH", "/api/v1/me/preferences/notify", `{"frost": {"on": false}}`, "notifications"},
 			{"DELETE", "/api/v1/me/preferences/notify", "", "notifications"},
 			{"PUT", "/api/v1/me/preferences/ui", `{"poll": 20}`, "preferences"},
+			{"PATCH", "/api/v1/me/preferences/ui", `{"poll": 30}`, "preferences"},
 			{"DELETE", "/api/v1/me/preferences/ui", "", "preferences"},
 		} {
 			code, text := callAPI(t, ts, r.method, r.path, who.token, r.body)
@@ -113,15 +115,15 @@ func TestNotificationsRoutes(t *testing.T) {
 	}
 	var sets []string
 	for _, r := range auditRows(t, ts, "secret", "?limit=100") {
-		if (r.Action == "preference.set" || r.Action == "preference.delete") && r.Target != "preference:ui" {
+		if strings.HasPrefix(r.Action, "preference.") && r.Target != "preference:ui" {
 			sets = append(sets, r.User+" "+r.Action+" "+r.Target+" "+r.Result)
 		}
 	}
 	slices.Reverse(sets) // the audit lists the newest first
 	want := []string{
-		"vera preference.set preference:notify refused", "vera preference.delete preference:notify refused",
-		"toni preference.set preference:notify ok", "toni preference.delete preference:notify ok",
-		"gus preference.set preference:notify refused", "gus preference.delete preference:notify refused",
+		"vera preference.set preference:notify refused", "vera preference.change preference:notify refused", "vera preference.delete preference:notify refused",
+		"toni preference.set preference:notify ok", "toni preference.change preference:notify ok", "toni preference.delete preference:notify ok",
+		"gus preference.set preference:notify refused", "gus preference.change preference:notify refused", "gus preference.delete preference:notify refused",
 		"toni preference.set preference:notify ok", "toni preference.set preference:notify failed",
 	}
 	if !slices.Equal(sets, want) {
