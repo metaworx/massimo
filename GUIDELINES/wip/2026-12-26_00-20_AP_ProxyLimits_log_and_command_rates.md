@@ -1,4 +1,4 @@
-# AP ProxyLimits v1.5: Log and command rates
+# AP ProxyLimits v1.6: Log and command rates
 
 ## TL;DR
 
@@ -129,7 +129,7 @@ and each client address gets a limit on what it may ask.
   Massimo's own factory reset in the maintenance mode.**
   The mode lets in a session the maintenance key opened
   and the settings file's key from the box.
-  - **A (recommended).**
+  - **A (taken, the owner, 2026-12-31).**
     Kept for them: the mode shuts LAN clients and other users out,
     not the person at work in it.
   - B.
@@ -354,3 +354,5 @@ The plan: `chore(aps): +ProxyLimits v1.0`
 - v1.5 (2026-12-30): the maintenance mode closes a factory reset's window
   and passes no client's `a:`, in Block 3 (the owner's order);
   D15 asked.
+- v1.6 (2026-12-31): D15-A, Massimo's own factory reset stays usable
+  in the maintenance mode (the owner's word).
