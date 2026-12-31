@@ -61,7 +61,7 @@ export SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || date 
 # The container the package test runs in (make deb-test).
 DEB_IMAGE ?= debian:trixie-slim
 
-.PHONY: all ui ui-check api-types cli-docs credits build test vet race stream-bench test-armv6 test-armv6-qemu fuzz store-bench ui-test ui-screenshots ui-brand lan-test target-test app-emulator-test app-core-android app-core-ios actionlint windows linux linux-arm64 linux-armv7 linux-armv6 darwin darwin-amd64 darwin-arm64 cross cross-check deb-unit packages debver version deb-test deb-systemd-test apt-test fdroid-test fdroid-rolling-test fdroid-rolling-site-test site build-release release release-files clean clean-tests distclean release-alpha release-beta release-rc release-stable freeze
+.PHONY: all ui ui-check api-types cli-docs credits build test vet race stream-bench test-armv6 test-armv6-qemu fuzz store-bench ui-test ui-screenshots ui-brand lan-test target-test app-emulator-test app-core-android app-core-ios app-ios-project app-ios-drift app-ios-test app-ios-build actionlint windows linux linux-arm64 linux-armv7 linux-armv6 darwin darwin-amd64 darwin-arm64 cross cross-check deb-unit packages debver version deb-test deb-systemd-test apt-test fdroid-test fdroid-rolling-test fdroid-rolling-site-test site build-release release release-files clean clean-tests distclean release-alpha release-beta release-rc release-stable freeze
 
 # Development happens on main; a release is a tag on main, or on the
 # maintenance branch maint/<x.y> of its line once that line is frozen
@@ -531,8 +531,8 @@ app-emulator-test: ui
 # That holds for the .aar alone: the iOS XCFramework is not reproducible yet.
 # Measured on a Mac, no path is in it, but gomobile writes the framework's
 # CFBundleVersion as 0.0.<build time> and the modification time of an ar
-# member inside the Mach-O differs by two bytes between builds; Block 9
-# has to give both a fixed time. The recipes use no feature of GNU Make 4
+# member inside the Mach-O differs by two bytes between builds; AP IosApp's
+# Block 10 has to give both a fixed time. The recipes use no feature of GNU Make 4
 # and no GNU-only tool, since the iOS one runs on macOS's make 3.81 and sh.
 # The add-on "Massimo Server" (app/android/server, :server) carries the
 # .aar when it is there, the app itself not (AP MobileApp v2.0, Block 7,
@@ -606,6 +606,41 @@ app-core-ios: ui
 	$(APP_CORE_BUILD_TOOLS)
 	PATH="$(CURDIR)/$(APP_CORE_TOOLS):$$PATH" GOFLAGS="-buildvcs=false $$GOFLAGS" \
 		$(APP_CORE_TOOLS)/gomobile bind -target ios,iossimulator $(APP_CORE_BIND) -o $(APP_CORE_XCF) $(APP_CORE_PKG)
+
+# The iOS app (app/ios; app/README.md, "The iOS app"), on macOS with Xcode
+# alone; the scripts are tools/app-ios/'s. app-ios-project writes the Xcode
+# project from app/ios/project.yml with the pinned XcodeGen, built from its
+# source under APP_IOS_TOOLS the first time; app-ios-drift fails where the
+# committed project differs from what project.yml generates; app-ios-test
+# runs the package's tests on the Mac itself; app-ios-build builds the app for
+# the Simulator from the committed project, its web UI made by the build, to
+# APP_IOS_DERIVED. The recipes use no feature of GNU Make 4: macOS's make is
+# 3.81.
+APP_IOS_TOOLS       ?= $(OUT)/app-ios-tools
+APP_IOS_DERIVED     ?= $(OUT)/app-ios-derived
+APP_IOS_DESTINATION ?= generic/platform=iOS Simulator
+APP_IOS_CHECK = if [ "$$(uname -s)" != Darwin ]; then \
+		echo "$@: needs macOS with Xcode; this is $$(uname -s)" >&2; exit 1; fi; \
+	if ! command -v xcodebuild >/dev/null 2>&1 || ! xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then \
+		echo "$@: no Xcode with the iOS Simulator SDK: install Xcode and select it (xcode-select -s <Xcode.app>/Contents/Developer)" >&2; exit 1; fi
+
+app-ios-project:
+	@$(APP_IOS_CHECK)
+	APP_IOS_TOOLS="$(APP_IOS_TOOLS)" sh tools/app-ios/generate.sh
+
+app-ios-drift:
+	@$(APP_IOS_CHECK)
+	APP_IOS_TOOLS="$(APP_IOS_TOOLS)" sh tools/app-ios/drift.sh
+
+app-ios-test:
+	@$(APP_IOS_CHECK)
+	swift test --package-path app/ios --scratch-path "$(APP_IOS_DERIVED)/swiftpm"
+
+app-ios-build:
+	@$(APP_IOS_CHECK)
+	xcodebuild -project app/ios/Massimo.xcodeproj -scheme Massimo -configuration Debug \
+		-destination '$(APP_IOS_DESTINATION)' -derivedDataPath "$(APP_IOS_DERIVED)" \
+		GO="$$(command -v go)" build
 
 # The workflows under .github/workflows/ by actionlint, their run:
 # scripts by shellcheck where it is on the PATH. The tool is pinned in a
@@ -785,4 +820,4 @@ clean-tests:
 # (tools/ui-test/README.md), or what every checkout shares: Go's caches,
 # npm's and Docker's images (AP CleanRuns, D5-A).
 distclean: clean clean-tests
-	rm -rf GUIDELINES/temp/ui-check tools/ui-check/node_modules $(BRAND_VENV) app/android/app/build app/android/link/build app/android/server/build app/android/build app/android/.gradle app/android/.kotlin app/android/core app/ios/Frameworks
+	rm -rf GUIDELINES/temp/ui-check tools/ui-check/node_modules $(BRAND_VENV) app/android/app/build app/android/link/build app/android/server/build app/android/build app/android/.gradle app/android/.kotlin app/android/core app/ios/Frameworks app/ios/.build app/ios/.swiftpm
