@@ -1600,6 +1600,12 @@ async function loadCubes() {
   if (!MassimoParts.stillSession(n)) return false; // the user before's
   state.cubes = all.filter(isConfigured);
   state.found = all.filter((c) => !isConfigured(c));
+  // under "one", at the page's start: a house page's address names the Cube to read first, not the one seen last
+  if (!state.lastPoll && loadsOne()) {
+    const named = /^#(?:programmes|roomsettings)\?(.*)$/.exec(location.hash);
+    const cube = named && new URLSearchParams(named[1]).get("cube");
+    if (cube && state.cubes.some((c) => c.serial === cube)) seeCube(cube);
+  }
   cubesBack(state.cubes); // notify.js: a "Cube offline" goes once its Cube is back, or is no longer served
   MassimoParts.cubes.polled(); // the panels follow the list, a Cube gone forgets its forms
   state.lastPoll = new Date();
@@ -2419,7 +2425,8 @@ async function init() {
   // under "one" the rooms of the Cube seen last may not be read, its card closed: its log, Cube settings, Week programmes and Settings read them
   for (const view of ["log", "cube", "programmes", "roomsettings"]) {
     MassimoParts.pages.onView(view, () => {
-      if (loadsOne() && state.serial && !cubeFresh(state.serial)) loadRooms().catch(() => {});
+      // before the Cubes are listed the first refresh reads them, of the Cube an address may name (loadCubes)
+      if (loadsOne() && state.cubes.length && state.serial && !cubeFresh(state.serial)) loadRooms().catch(() => {});
     });
   }
   MassimoParts.log.mount(); // the log's page into its section

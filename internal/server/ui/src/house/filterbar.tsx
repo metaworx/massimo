@@ -23,7 +23,8 @@ export interface Filter {
 
 /** cubesShown are the serial numbers of the Cubes a page shows. */
 export function cubesShown(filter: Filter): string[] {
-  if (oneCube.value) return shownCube() ? [shownCube()] : [];
+  // none before the Cubes are listed: an address may name another than the one seen last (app.js's loadCubes)
+  if (oneCube.value) return state.cubes.length && shownCube() ? [shownCube()] : [];
   const all = orderedCubes().map((c) => c.serial).filter(Boolean);
   return filter.cube && all.includes(filter.cube) ? [filter.cube] : all;
 }

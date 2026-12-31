@@ -1738,6 +1738,9 @@ def test_one_cube_settings_page_reads_and_follows_the_cube_it_shows(page, one):
     comfort_temp(page)
     settings_shows(page, SECOND)
     assert streams(asked)[-1] == SECOND and room_reads(asked, SECOND) >= 1, asked
+    # nothing of the Cube seen last before is read first
+    assert streams(asked) == [SECOND] and room_reads(asked, FIRST) == 0, asked
+    assert not [u for u in asked if u.endswith(f"/cubes/{FIRST}/config")], asked
 
 
 def test_one_cube_a_menu_and_a_choice_stay_with_the_cube_shown(page, one):

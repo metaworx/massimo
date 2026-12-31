@@ -717,6 +717,20 @@ def test_the_filtered_cube_is_the_one_shown_once_the_page_follows_one(page, case
     shown_cube(page, SECOND)
 
 
+def test_a_filter_set_by_hand_ends_the_wait_for_an_addresss_cube(page, case, two_cubes):
+    """Under all Cubes, an address' Cube is forgotten once the filter is set
+    by hand: a later change to one Cube does not go back to it."""
+    opened(page)
+    page.evaluate(f"location.hash = '#programmes?cube={SECOND}'")
+    shown_cube(page, SECOND)
+    page.locator(PAGE + " .house-filters select[name=cube]").select_option("")
+    assert wait_until(page, "location.hash === '#programmes'", 5), page.evaluate("location.hash")
+    loads_one(page)
+    shown_cube(page, SERIAL)
+    answered(page)
+    assert page.evaluate("state.serial") == SERIAL
+
+
 def test_copy_to_and_set_for_all_count_what_thermostats_lose(page, case):
     one, two = shown_rooms()[:2]
     with_wall(page, two)
