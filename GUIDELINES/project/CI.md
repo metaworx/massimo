@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.130.1)
+# Massimo — CI Conventions (v1.130.2)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1180,7 +1180,7 @@ since no Linux test builds it,
 and a file a gate leaves out by its name must not be built for that platform.
 `_other` files are let through on both, as most are built on one of the two,
 `internal/cubelan/fakecube/listen_other.go` on both,
-which `massimo fakecube` runs there.
+which `massimo dev fakecube` runs there.
 The platforms' compile errors are caught on every pull request by Vet and test's
 `GOOS=darwin` and `GOOS=windows` vet;
 the lists are of the paths that hold the platforms' behaviour,

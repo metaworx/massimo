@@ -4,7 +4,7 @@ The web UI in brief, signing in, the first owner,
 and what becomes of a session.
 
 `massimo serve` serves the web UI at its listen address, by default
-<http://127.0.0.1:8099/>. A box installed with `massimo install` serves it
+<http://127.0.0.1:8099/>. A box installed with `massimo service install` serves it
 on the address its `-listen` names.
 The page works on a phone as well as on a desktop,
 and follows the system's light or dark mode.

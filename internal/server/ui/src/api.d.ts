@@ -2548,7 +2548,7 @@ export interface UpdateInfo {
   suite?: string;
   /**
    * The package manager that owns the binary (apt, brew); absent on a box
-   * massimo install set up
+   * massimo service install set up
    */
   manager?: string;
   /**

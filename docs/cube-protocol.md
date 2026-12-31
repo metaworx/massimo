@@ -1194,7 +1194,7 @@ So the room byte follows a 0x22, and a 0x23 of the room it names;
 a 0x23 of any other room changes nothing and flags the device.
 What a 0x23 does that names room 0 was not tried.
 Massimo's moves follow it since AP FakeGroup (Block 4, above),
-and `massimo fakecube` does the same (docs/admin/cli.md).
+and `massimo dev fakecube` does the same (docs/admin/cli.md).
 
 The C line is the Cube's record of the device's room,
 and the device can hold another,

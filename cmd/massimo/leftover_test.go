@@ -105,14 +105,14 @@ func TestCommandsRefuseALeftoverArgument(t *testing.T) {
 		{"cube restore", []string{"restore", "-addr", "ADDR", "-from", backupFile, stray, "-dry-run"}},
 		{"cube watch", []string{"watch", "-addr", "ADDR", stray, "-poll", "0"}},
 		{"cube status", []string{"status", "-addr", "ADDR", stray, "-sn", "KEQ0000000"}},
-		{"config", []string{"config", stray, "-sn", "KEQ0000000"}},
+		{"server settings", []string{"config", stray, "-sn", "KEQ0000000"}},
 		{"discover", []string{"discover", "-addr", "127.0.0.1", "-wait", "10ms", stray, "-json"}},
-		{"install", []string{"install", "-root", "DIR", "-no-start", "remove", "-dry-run"}},
+		{"service install", []string{"install", "-root", "DIR", "-no-start", "remove", "-dry-run"}},
 		{"legacy", []string{"legacy", "-dir", jarDir, "-java", "DIR/no-java", "-out", "DIR/out.txt", stray, "-all"}},
-		{"update", []string{"update", "-request", "REQUEST", "-status", "DIR/status.json", stray, "-yes"}},
-		{"fakecube", []string{"fakecube", "-fixture", "rooms", "-listen", "127.0.0.1:0", stray, "-apply=false"}},
+		{"service update", []string{"update", "-request", "REQUEST", "-status", "DIR/status.json", stray, "-yes"}},
+		{"dev fakecube", []string{"fakecube", "-fixture", "rooms", "-listen", "127.0.0.1:0", stray, "-apply=false"}},
 		{"tls show", []string{"tls", "show", stray, "-x"}},
-		{"decode", []string{"decode", in("lines.txt", ""), stray, "-x"}},
+		{"dev decode", []string{"decode", in("lines.txt", ""), stray, "-x"}},
 		{"version", []string{"version", stray, "-x"}},
 		{"version", []string{"--version", stray}},
 		{"version", []string{"-v", stray}},
@@ -131,7 +131,7 @@ func TestCommandsRefuseALeftoverArgument(t *testing.T) {
 				args[i] = r.Replace(a)
 			}
 			want := stray
-			if c.command == "install" {
+			if c.command == "service install" {
 				want = "remove"
 			}
 			code, stdout, stderr := runLeftover(t, dir, data, []string{update.APIVar + "=http://" + ln.Addr().String()}, args...)

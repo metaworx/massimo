@@ -26,7 +26,7 @@ import (
 const (
 	restartSwitchedOff      = "the restart is switched off (-restart off)"
 	restartNoServiceManager = "no service manager would start this server again (in a terminal, or under one massimo does not know: -restart exit if it restarts serve)"
-	restartJobObject        = "the server runs in a job object that would end massimo restart with it; restart the service from an administrator prompt (massimo restart)"
+	restartJobObject        = "the server runs in a job object that would end massimo service restart with it; restart the service from an administrator prompt (massimo service restart)"
 )
 
 var (
@@ -64,7 +64,7 @@ var (
 // cannot read). updateNoHealthURL is HealthURL's text, the address and
 // the reason it could not be read its verbs.
 const (
-	updateJobObject   = "the server runs in a job object that would end the update helper with it; update from an administrator prompt (massimo update -restart massimo)"
+	updateJobObject   = "the server runs in a job object that would end the update helper with it; update from an administrator prompt (massimo service update -restart massimo)"
 	updateNoHealthURL = "-listen or MASSIMO_LISTEN: the update helper cannot ask %q for /healthz: %s"
 )
 

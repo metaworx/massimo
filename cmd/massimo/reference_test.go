@@ -60,8 +60,9 @@ type reference struct {
 }
 
 // isGroup reports whether a command of that name only passes on to its
-// subcommands: it has no flags of its own.
-func isGroup(name string) bool { return subHelp(name) != "" }
+// subcommands: it has no flags of its own. server backups has commands
+// under it and lists by itself.
+func isGroup(name string) bool { return subHelp(name) != "" && name != cmdServerBackups }
 
 // onPage reports whether the page describes the command itself; the
 // others have a row of the overview and a link (D22-A).
@@ -121,7 +122,7 @@ func recordFlags(t *testing.T, cmds []command) (flagSets, map[string]string) {
 			continue // it takes no flag, and prints the list
 		}
 		run, args := c.run, []string{"-h"}
-		if group, sub, ok := strings.Cut(c.name, " "); ok && group != cmdCube {
+		if group, sub, ok := strings.Cut(c.name, " "); ok && run == nil {
 			g, _ := lookup(group)
 			run, args = g.run, []string{sub, "-h"}
 		}
@@ -226,7 +227,7 @@ func checkDispatch(r reference) []string {
 			}
 		} else {
 			for _, c := range r.cmds {
-				if sub, ok := strings.CutPrefix(c.name, group+" "); ok {
+				if sub, ok := strings.CutPrefix(c.name, group+" "); ok && c.run == nil {
 					have = append(have, sub)
 				}
 			}
@@ -245,10 +246,12 @@ func checkDispatch(r reference) []string {
 	}
 	for _, c := range r.cmds {
 		group, _, sub := strings.Cut(c.name, " ")
-		if (!sub || group == cmdCube) && c.run == nil {
+		if !sub && c.run == nil {
 			faults = append(faults, fmt.Sprintf("massimo %s is in the table and nothing runs it", c.name))
 		}
-		if sub && group != cmdCube {
+		// A subcommand the table does not run is run by its group's
+		// switch.
+		if sub && c.run == nil {
 			if _, ok := r.cases[group]; !ok {
 				faults = append(faults, fmt.Sprintf("massimo %s: no dispatch switch is read for %s", c.name, group))
 			}
@@ -454,6 +457,9 @@ func region(r reference, id string, headings map[string]string) string {
 			for _, old := range c.old {
 				fmt.Fprintf(&b, "| `massimo %s` | `massimo %s` | %s |\n", old, c.name, c.removedIn)
 			}
+			for _, old := range c.kept {
+				fmt.Fprintf(&b, "| `massimo %s` | `massimo %s` | never |\n", old, c.name)
+			}
 		}
 	default:
 		name := strings.TrimPrefix(id, regionCommand)
@@ -464,7 +470,8 @@ func region(r reference, id string, headings map[string]string) string {
 		c := r.cmds[i]
 		fmt.Fprintf(&b, "%s\n\n```text\n", cell(c.purpose))
 		data := ""
-		if group, _, _ := strings.Cut(c.name, " "); group == "store" || group == "user" || group == "maintenance" {
+		if group, _, _ := strings.Cut(c.name, " "); group == "store" || group == "user" || group == "maintenance" ||
+			c.name == cmdServer || strings.HasPrefix(c.name, cmdServerBackup) || c.name == cmdServerRestore {
 			data = "[-data <dir>] "
 		}
 		for _, form := range strings.Split(c.synopsis, "\n") {
@@ -849,22 +856,25 @@ func (r reference) oneCommand(line string) error {
 		return globalOption{}, false
 	}
 	isHelpFlag := func(w string) bool { return slices.Contains([]string{"h", "help"}, name(w)) }
-	top := func(w string) (command, bool) {
-		if n, ok := commandWords[w]; ok {
-			w = n
-		}
-		for _, c := range r.cmds {
-			if !strings.Contains(c.name, " ") && (c.name == w || slices.Contains(c.old, w)) {
-				return c, true
+	// match is the command the words start with, by its name or an older
+	// one, the longest first, and the number of words of it.
+	match := func(words []string) (command, int) {
+		for n := min(len(words), 3); n > 0; n-- {
+			if slices.ContainsFunc(words[1:n], isFlag) {
+				continue
+			}
+			first := words[0]
+			if m, ok := commandWords[first]; ok {
+				first = m
+			}
+			name := strings.Join(append([]string{first}, words[1:n]...), " ")
+			for _, c := range r.cmds {
+				if c.name == name || slices.Contains(c.kept, name) || slices.Contains(c.old, name) {
+					return c, n
+				}
 			}
 		}
-		// The older names are the subcommands' of the cube group.
-		for _, c := range r.cmds {
-			if slices.Contains(c.old, w) {
-				return c, true
-			}
-		}
-		return command{}, false
+		return command{}, 0
 	}
 
 	switch {
@@ -908,7 +918,7 @@ func (r reference) oneCommand(line string) error {
 		}
 		return nil
 	default:
-		if _, ok := top(words[0]); !ok {
+		if _, n := match(words); n == 0 {
 			return nil
 		}
 	}
@@ -916,17 +926,19 @@ func (r reference) oneCommand(line string) error {
 	if strings.HasPrefix(words[0], "<") {
 		return nil // a placeholder for any command
 	}
-	c, ok := top(words[0])
-	if !ok {
+	c, n := match(words)
+	if n == 0 {
 		return fmt.Errorf("no command %s", words[0])
 	}
-	words = words[1:]
+	// A name kept for good is said as the line has it.
+	said := c.name
+	if typed := strings.Join(words[:n], " "); slices.Contains(c.kept, typed) {
+		said = typed
+	}
+	words = words[n:]
 	if len(words) > 0 && !isFlag(words[0]) && c.name != "help" {
-		j := slices.IndexFunc(r.cmds, func(s command) bool { return s.name == c.name+" "+words[0] })
 		switch {
-		case j >= 0:
-			c, words = r.cmds[j], words[1:]
-		case isGroup(c.name) && !strings.HasPrefix(words[0], "<"):
+		case (isGroup(c.name) || c.name == cmdServerBackups) && !strings.HasPrefix(words[0], "<"):
 			return fmt.Errorf("massimo %s has no subcommand %s", c.name, words[0])
 		// cube takes protocol lines, which have a colon.
 		case c.name == cmdCube && !strings.Contains(words[0], ":") && words[0] != "line" && !strings.HasPrefix(words[0], "<"):
@@ -938,7 +950,7 @@ func (r reference) oneCommand(line string) error {
 			continue
 		}
 		if fs := r.sets[c.name]; fs == nil || fs.Lookup(name(w)) == nil {
-			return fmt.Errorf("massimo %s has no flag %s", c.name, w)
+			return fmt.Errorf("massimo %s has no flag %s", said, w)
 		}
 	}
 	return nil
@@ -1019,8 +1031,8 @@ func TestCommandReference(t *testing.T) {
 	}
 	// The synopsis of the table is what the command's own usage says.
 	for _, c := range r.cmds {
-		if !onPage(c) || c.name == "help" || strings.Contains(c.name, " ") && !strings.HasPrefix(c.name, cmdCube+" ") {
-			continue // a group's subcommand prints the table's
+		if !onPage(c) || c.name == "help" {
+			continue
 		}
 		usage := strings.ReplaceAll(usages[c.name], "[-data <dir>] ", "")
 		for _, form := range strings.Split(c.synopsis, "\n") {
@@ -1085,14 +1097,14 @@ func TestCommandReferenceFaults(t *testing.T) {
 	t.Run("a marker at fault", func(t *testing.T) {
 		begin := func(id string) string { return regionBegin + id + regionNote }
 		info := begin(regionCommand + "store info")
-		// decode's end marker below the paragraph after it, and cube
+		// dev decode's end marker below the paragraph after it, and cube
 		// status's above the last row of its table and inside its synopsis.
 		at := func(id string) (int, int) {
 			i := strings.Index(page, begin(regionCommand+id))
 			j := i + strings.Index(page[i:], regionEnd+"\n")
 			return i, j
 		}
-		_, j := at("decode")
+		_, j := at("dev decode")
 		after := j + len(regionEnd+"\n\n")
 		k := after + strings.Index(page[after:], "\n\n")
 		movedDown := page[:j] + page[j+len(regionEnd+"\n"):k+1] + regionEnd + "\n" + page[k+1:]

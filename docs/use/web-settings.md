@@ -278,14 +278,14 @@ settings forms and have none of it.
   a Cube a proxy of another server serves names that server too.
   Under them, **Lines for the settings file**, a fold of its own
   with one copy icon for all of them, serve the Cubes too
-  (`/etc/massimo/env` for a server installed with `massimo install`,
+  (`/etc/massimo/env` for a server installed with `massimo service install`,
   otherwise `.env`):
   the server serves a Cube once its `MASSIMO_CUBE_<SERIAL>_ADDRESS`,
   or only a `_NAME`, is there and the server has been restarted;
   with a name alone it takes the address from discovery and follows it.
   With several Cubes each also needs a `_PROXY` address (docs/admin/configuration.md,
   "Every variable").
-  A Cube served for this run only (`serve -addr` or `-sn`) cannot be changed here.
+  A Cube served for this run only (`server run -addr` or `-sn`) cannot be changed here.
 
   A Cube's panel has two groups under its head: its facts,
   and its settings with **Hidden devices** and **Save**;

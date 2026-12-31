@@ -368,7 +368,7 @@ func restartNeeded(o serverbackup.RestoreOptions, v restartView) string {
 		return ""
 	}
 	return "this server cannot restart itself (" + v.Blocked + "), and a restore of users and sign-in or of the identity needs it: " +
-		"stop the server and run massimo store restore on the box"
+		"stop the server and run massimo server restore on the box"
 }
 
 // checkServerBackupKey handles POST /api/v1/server-backups/{id}/check-key:

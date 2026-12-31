@@ -567,7 +567,7 @@ def pairing_clean():
     pairing_settled()
 
 
-# The fake Cube's control of the worker's set (massimo fakecube -control),
+# The fake Cube's control of the worker's set (massimo dev fakecube -control),
 # which run.sh hands over in UI_TEST_CONTROL_URL; "" for a server started
 # by hand, whose fake Cube is not reset.
 CONTROL = os.environ.get("UI_TEST_CONTROL_URL", "")

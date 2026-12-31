@@ -12,10 +12,10 @@ so the duty cycle and the memory slots are accounted for once.
 **The proxy has no authentication, like the Cube: bind it to a trusted LAN.**
 
 ```bash
-massimo serve                       # proxy on :62910, discovery on UDP 23272
-massimo serve -proxy 192.168.1.5    # one interface
-massimo serve -proxy off            # API only
-massimo serve -proxy KEQ0000200=:62910 -proxy KEQ0000100=:62911
+massimo server run                       # proxy on :62910, discovery on UDP 23272
+massimo server run -proxy 192.168.1.5    # one interface
+massimo server run -proxy off            # API only
+massimo server run -proxy KEQ0000200=:62910 -proxy KEQ0000100=:62911
 ```
 
 Without `-proxy`, each Cube listens on its `MASSIMO_CUBE_<SERIAL>_PROXY` address,
@@ -238,7 +238,7 @@ The Cube answers a `t:` with an `A:` line for each device it names,
 each when it is done with it;
 the server waits for all of them before the next command,
 and the client gets one for each device it named, the hidden ones included.
-`serve -show-hidden` switches all of this off.
+`server run -show-hidden` switches all of this off.
 Once the Cube answered a client's `t:`,
 the server's copy forgets the devices it deleted,
 as after `DELETE /api/v1/cubes/{sn}/devices/{rf}`,
@@ -447,7 +447,7 @@ give the server a different serial for discovery replies,
 for example the real one with the first letter changed:
 
 ```bash
-massimo serve -proxy-serial XEQ0000200
+massimo server run -proxy-serial XEQ0000200
 ```
 
 or, in `.env`, `MASSIMO_CUBE_<SERIAL>_PROXY_SERIAL=XEQ0000200`.

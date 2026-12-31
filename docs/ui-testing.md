@@ -3348,7 +3348,7 @@ the server's and the test's, in order,
   AP SteadyTests, Block 5):
   before a file's first test the worker's fake Cube goes back to the greeting
   it started with (`greeting.txt`) through its control's `POST /reset`
-  (`massimo fakecube -control`, on a port of its own, `UI_TEST_CONTROL_PORT`):
+  (`massimo dev fakecube -control`, on a port of its own, `UI_TEST_CONTROL_PORT`):
   its devices, their states, its rooms and M lines,
   no device joined by pairing,
   and nothing an earlier file sent applied after the reset.
@@ -4102,7 +4102,7 @@ in Cypress it needs `state.events`, which section 4 says how to reach.
 A truer test would have the server send the event:
 a control port on the fake Cube that changes a device's state,
 so that the server sends a real `state` event through the real stream.
-That is a change to `massimo fakecube`, open question 3.
+That is a change to `massimo dev fakecube`, open question 3.
 
 ### The work ahead
 

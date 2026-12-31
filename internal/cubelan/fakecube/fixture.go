@@ -15,7 +15,7 @@ import (
 // house a test needs, from device lines recorded on hardware with other
 // addresses, serials and rooms. Every address and serial is a placeholder.
 
-// Fixtures names the fixtures `massimo fakecube -fixture` serves.
+// Fixtures names the fixtures `massimo dev fakecube -fixture` serves.
 var Fixtures = map[string]func() ([]cube.Message, error){
 	"rooms": RoomsFixture,
 }

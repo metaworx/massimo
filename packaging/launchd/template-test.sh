@@ -24,7 +24,7 @@ if [ -e "$plist" ] || [ -e /usr/local/bin/massimo ] || [ -e /etc/massimo ]; then
 	echo "massimo is installed on this Mac: stopping without a change" >&2
 	exit 1
 fi
-trap 'sudo "$bin" install -remove -purge >/dev/null 2>&1; rm -rf "$work"' EXIT
+trap 'sudo "$bin" service remove -purge >/dev/null 2>&1; rm -rf "$work"' EXIT
 
 ok() { echo "  ok   $*"; }
 bad() {
@@ -137,7 +137,7 @@ envset "cat /etc/massimo/env.saved"
 sudo rm /etc/massimo/env.saved
 
 echo "7. The web UI's way: install, start, the first owner from the form's route, install again"
-run sudo "$bin" install -remove -purge
+run sudo "$bin" service remove -purge
 inst
 check "the message is shown" message
 run sudo launchctl bootstrap system "$plist"
@@ -152,7 +152,7 @@ up
 check "install again restarts it (PID $p1 -> $(pid)), no message" [ "$(pid)" != "$p1" ] && no_message
 
 echo "8. Remove and purge: nothing left"
-run sudo "$bin" install -remove -purge
+run sudo "$bin" service remove -purge
 for l in ch.metaworx.massimo ch.metaworx.massimo-update ch.metaworx.massimo-reboot; do
 	check "$l not loaded, its plist gone" [ ! -e "/Library/LaunchDaemons/$l.plist" ] && not_loaded "$l"
 done
