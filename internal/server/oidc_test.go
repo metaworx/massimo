@@ -18,6 +18,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
@@ -38,8 +39,11 @@ type fakeIdP struct {
 	// access token, its status userinfoStatus where not 0.
 	userinfo       map[string]any
 	userinfoStatus int
-	mu             sync.Mutex
-	grants         map[string]fakeGrant
+	// issuer, where set, is what the discovery document calls the
+	// provider, in place of its address.
+	issuer string
+	mu     sync.Mutex
+	grants map[string]fakeGrant
 }
 
 type fakeGrant struct {
@@ -54,7 +58,7 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 	f := &fakeIdP{t: t, secret: "s3cr:et", grants: map[string]fakeGrant{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
-		doc := map[string]any{"issuer": f.srv.URL, "authorization_endpoint": f.srv.URL + "/authorize?prompt=login",
+		doc := map[string]any{"issuer": cmp.Or(f.issuer, f.srv.URL), "authorization_endpoint": f.srv.URL + "/authorize?prompt=login",
 			"token_endpoint": f.srv.URL + "/token", "token_endpoint_auth_methods_supported": f.methods}
 		if f.userinfo != nil {
 			doc["userinfo_endpoint"] = f.srv.URL + "/userinfo"
@@ -442,6 +446,104 @@ func TestOIDCUserinfo(t *testing.T) {
 	}
 	if name := signedInAs(t, ts, f.signIn(t, ts, "cloud", map[string]any{"sub": "mdr"})); name != "carl" {
 		t.Fatalf("by the user id: %q", name)
+	}
+}
+
+// What a request or a provider's answer says is cut for the log: anyone
+// who can reach the server may start a sign-in and call its callback with
+// an error of any length, again and again, and an issuer, an e-mail or a
+// claim is as long as the provider makes it.
+func TestOIDCLogBounded(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")), withLog(nil), quiet())
+	ts, st := r.ts, r.st
+	add := func(key string, groups ...string) *fakeIdP {
+		t.Helper()
+		f := newFakeIdP(t)
+		if _, err := st.AddProvider(t.Context(), store.AuthProvider{Key: key, Issuer: f.srv.URL, ClientID: fakeClientID, ClientSecret: f.secret, AllowedGroups: groups, Enabled: true}, 0); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	// each limit falls inside one of these two-byte characters
+	long := "a" + strings.Repeat("é", 100_000)
+	email := map[string]any{"email": long + "@example.com"}
+	cloud, club, info, renamed := add("cloud"), add("club", "members"), add("info"), add("renamed")
+	info.userinfo = map[string]any{"sub": "sub-1", "exp": json.RawMessage("1" + strings.Repeat("0", len(long)))}
+	renamed.issuer = long
+	anna := userToken(t, st, "anna", store.RoleOperator)
+	page := `{"redirect": "` + ts.URL + `/"}`
+	link := func(f *fakeIdP, key string, claims map[string]any) string {
+		t.Helper()
+		code, text := callAPI(t, ts, "POST", "/api/v1/users/anna/identities/link/"+key, anna, page)
+		if code != 200 {
+			t.Fatalf("link start: %d %s", code, text)
+		}
+		return f.grant(t, ts, text, claims).fragment
+	}
+
+	for _, c := range []struct {
+		name string
+		run  func() string // what the page is told
+		want string
+		msg  string // the log's line, its attribute with the text, and what that starts with
+		attr string
+		has  string
+	}{
+		{"the callback's error", func() string {
+			_, text := callAPI(t, ts, "POST", "/api/v1/login/oidc/cloud", "", page)
+			var started struct{ URL string }
+			json.Unmarshal([]byte(text), &started)
+			u, err := url.Parse(started.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return callback(t, ts, url.Values{"error": {long}, "state": {u.Query().Get("state")}}.Encode()).fragment
+		}, "oidc-error=denied", "api: OpenID Connect sign-in failed", "error", "the provider answered aéé"},
+		{"the id_token's issuer", func() string { return cloud.signIn(t, ts, "cloud", map[string]any{"iss": long}).fragment },
+			"oidc-error=failed", "api: OpenID Connect sign-in failed", "error", `id_token: issuer "aéé`},
+		{"the id_token's issuer, at a link", func() string { return link(cloud, "cloud", map[string]any{"iss": long}) },
+			"oidc-link-error=failed", "api: OpenID Connect link failed", "error", `id_token: issuer "aéé`},
+		{"the e-mail", func() string { return cloud.signIn(t, ts, "cloud", email).fragment },
+			"oidc-error=refused", "api: OpenID Connect sign-in refused", "account", "aéé"},
+		{"the e-mail, at a link", func() string { return link(club, "club", email) },
+			"oidc-link-error=group", "api: OpenID Connect link refused", "account", "aéé"},
+		{"the userinfo's answer", func() string { return info.signIn(t, ts, "info", nil).fragment },
+			"oidc-error=noemail", "api: OpenID Connect userinfo not read; the id_token's claims alone", "error", "userinfo: json: cannot unmarshal number 1000"},
+		{"the discovery's issuer", func() string {
+			code, _ := callAPI(t, ts, "POST", "/api/v1/login/oidc/renamed", "", page)
+			return itoa(int64(code))
+		}, "502", "api: OpenID Connect provider not reached", "error", `discovery: the document's issuer "aéé`},
+	} {
+		from := r.log.Mark()
+		if got := c.run(); got != c.want {
+			t.Errorf("%s: the page is told %q, not %q", c.name, got, c.want)
+		}
+		said := false
+		for _, line := range r.log.Since(from, nil) {
+			if len(line.Line) > 1000 {
+				t.Errorf("%s: a log line of %d bytes: %.150s", c.name, len(line.Line), line)
+			}
+			if line.Msg == c.msg {
+				said = true
+				if text := line.Attrs[c.attr]; !strings.HasPrefix(text, c.has) || !utf8.ValidString(text) || len(text) < maxLogValue-1 {
+					t.Errorf("%s: %s of %d bytes: %.1000q", c.name, c.attr, len(text), text)
+				}
+			}
+		}
+		if !said {
+			t.Errorf("%s: no line %q", c.name, c.msg)
+		}
+	}
+}
+
+// A text is cut where a character starts, and only one that is too long.
+func TestCutBytes(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{"": "", "short": "short", "abcdef": "abcde", "abcdä": "abcd", "ää ä": "ää ", "abc\U0001F600": "abc"} {
+		if got := cutBytes(in, 5); got != want {
+			t.Errorf("%q: %q, not %q", in, got, want)
+		}
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // A login answers a session that works until it is logged out; wrong
@@ -99,6 +100,39 @@ func TestLogin(t *testing.T) {
 	}
 	if code, _ := callAPI(t, ts, "POST", "/api/v1/logout", sess.Token, ""); code != 401 {
 		t.Fatalf("logout twice: %d", code)
+	}
+}
+
+// The name of a failed sign-in is what anyone typed: the log takes it
+// cut, by either way to sign in with a password.
+func TestLoginNameLogBounded(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")), withLog(nil), quiet())
+	// the limit falls inside one of these two-byte characters
+	long := "a" + strings.Repeat("é", 100_000)
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/login", "", `{"user":"`+long+`","password":"wrong"}`); code != 401 {
+		t.Fatalf("login: %d %.200s", code, text)
+	}
+	if _, code, text := opaqueSignIn(t, r.ts, long, "wrong", ""); code != 401 {
+		t.Fatalf("login by OPAQUE: %d %.200s", code, text)
+	}
+	cut := long[:maxLogValue-1]
+	for _, line := range r.log.Since(0, nil) {
+		if len(line.Line) > 1000 {
+			t.Errorf("a log line of %d bytes: %.150s", len(line.Line), line)
+		}
+	}
+	if n := r.log.Count(0, testkit.Msg("login failed", "user", cut)); n != 2 {
+		t.Errorf("%d failed sign-ins of the name cut, not 2", n)
+	}
+	var lines []struct{ Summary struct{ User string } }
+	if code := getJSON(t, r.ts, "secret", "/api/v1/log?kind=login_failed", &lines); code != 200 || len(lines) != 2 {
+		t.Fatalf("the log: %d, %d lines", code, len(lines))
+	}
+	for _, line := range lines {
+		if line.Summary.User != cut {
+			t.Errorf("the log's line has a user of %d bytes: %.300q", len(line.Summary.User), line.Summary.User)
+		}
 	}
 }
 

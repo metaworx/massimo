@@ -43,6 +43,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"go.metaworx.ch/massimo/internal/store"
 )
@@ -59,6 +60,10 @@ const (
 	oidcCallback = "api/v1/login/oidc/callback"
 	// oidcLeeway is the clock skew an id_token's exp is given.
 	oidcLeeway = time.Minute
+	// oidcLogError is how many bytes a log line takes of an error that may
+	// hold a provider's text: more than maxLogValue, since the reason comes
+	// last, behind the address asked.
+	oidcLogError = 500
 )
 
 // The reasons a callback sends the page in #oidc-error=.
@@ -87,6 +92,20 @@ var oidcClient = &http.Client{Timeout: 10 * time.Second}
 // operator), owner aside.
 var adminCapabilities = []string{"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings",
 	"update", "restart", "reboot", "audit", "auth"}
+
+// cutBytes is s, cut to at most n bytes where a character starts.
+func cutBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// oidcErrorText is an error of the flow as the log takes it.
+func oidcErrorText(err error) string { return cutBytes(err.Error(), oidcLogError) }
 
 // oidcDiscovery is the part of a provider's discovery document the flow
 // uses.
@@ -414,7 +433,7 @@ func (s *Server) oidcStartFlow(w http.ResponseWriter, r *http.Request, p store.A
 	ctx := r.Context()
 	d, err := s.oidcDiscover(ctx, p)
 	if err != nil {
-		s.log.Warn("api: OpenID Connect provider not reached", "provider", p.Key, "error", err)
+		s.log.Warn("api: OpenID Connect provider not reached", "provider", p.Key, "error", oidcErrorText(err))
 		return fail(http.StatusBadGateway, "provider %s: %v", p.Key, err)
 	}
 	now := time.Now()
@@ -570,7 +589,7 @@ func (s *Server) exchange(ctx context.Context, p store.AuthProvider, started *oi
 			if errors.Is(err, errOtherSubject) {
 				return oidcClaims{}, err
 			}
-			s.log.Warn("api: OpenID Connect userinfo not read; the id_token's claims alone", "provider", p.Key, "error", err)
+			s.log.Warn("api: OpenID Connect userinfo not read; the id_token's claims alone", "provider", p.Key, "error", oidcErrorText(err))
 		}
 	}
 	return c, nil
@@ -773,7 +792,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 	}
 	refuse := func(reason, who string, err error) error {
 		if err != nil {
-			s.log.Warn("api: OpenID Connect sign-in failed", "provider", started.provider, "remote", ip, "error", err)
+			s.log.Warn("api: OpenID Connect sign-in failed", "provider", started.provider, "remote", ip, "error", oidcErrorText(err))
 		} else {
 			s.log.Warn("api: OpenID Connect sign-in refused", "provider", started.provider, "remote", ip, "account", who, "reason", reason)
 		}
@@ -786,7 +805,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 		return back("oidc-error=" + reason)
 	}
 	if e := q.Get("error"); e != "" {
-		return refuse(oidcDenied, "", fmt.Errorf("the provider answered %s", e))
+		return refuse(oidcDenied, "", fmt.Errorf("the provider answered %s", cutBytes(e, maxLogValue)))
 	}
 	p, ok, err := s.opts.Store.Provider(ctx, started.provider)
 	if err != nil || !ok || !p.Enabled {
@@ -795,12 +814,13 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 	claims, err := s.exchange(ctx, p, started, q.Get("code"))
 	if err != nil {
 		if started.linkUser != 0 {
-			s.log.Warn("api: OpenID Connect link failed", "provider", started.provider, "remote", ip, "error", err)
+			s.log.Warn("api: OpenID Connect link failed", "provider", started.provider, "remote", ip, "error", oidcErrorText(err))
 			return back("oidc-link-error=" + oidcFailed)
 		}
 		return refuse(oidcFailed, "", err)
 	}
-	who := cmpOr(claims.Email, p.Key+":"+claims.Subject)
+	// the account as the log names it
+	who := cutBytes(cmpOr(claims.Email, p.Key+":"+claims.Subject), maxLogValue)
 	if !p.AdmitsGroups(claims.groupsOf(p.GroupsClaim)) {
 		if started.linkUser != 0 {
 			s.log.Warn("api: OpenID Connect link refused", "provider", p.Key, "remote", ip, "account", who, "reason", oidcGroup)
