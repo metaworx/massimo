@@ -7,6 +7,7 @@ numbers, and the read is held where the first Cube's tiles are to stay.
 Every write is answered by the test: nothing reaches a Cube."""
 import copy
 import json
+from datetime import datetime, timezone
 
 import pytest
 
@@ -596,10 +597,16 @@ def test_a_refusal_ends_the_tiles_waiting(page, case, cubes, watch):
 # --- the House panel, the failed read and the devices without a room -------
 
 
+@pytest.mark.clock
 def test_house_panel_does_not_cross_to_another_cube(page, case, cubes):
     """The panel, opened on the first Cube with its value prefilled and an
     end typed, is closed where the second Cube's rooms are drawn: nothing
-    of it can be sent there, and it opens with its own defaults."""
+    of it can be sent there, and it opens with its own defaults. The
+    page's day is held at noon: Holiday's end by default is a week ahead
+    of the day the panel opens on, so a run across the page's midnight
+    would read the first default of one day and the second of the next."""
+    noon = page.evaluate("(() => { const d = new Date(); d.setHours(12, 0, 0, 0); return d.getTime(); })()")
+    page.clock.set_system_time(datetime.fromtimestamp(noon / 1000, tz=timezone.utc))
     for room in cubes.second:
         for d in thermostats(room):
             if d.get("state", {}).get("setpoint") is not None:
