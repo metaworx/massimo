@@ -1,4 +1,4 @@
-# AP DocLeftovers v1.1: Documents say what's so
+# AP DocLeftovers v1.2: Documents say what's so
 
 ## TL;DR
 
@@ -72,6 +72,7 @@ This plan corrects them; no behaviour changes.
   The builder asks the coordinating session before it sends it.
   - Not taken: **B**, leave the step out;
     the gap would stay until a capture turns up.
+  - Read on 2026-12-30 (Block 1, step 6).
 
 ### Not in this plan
 
@@ -351,6 +352,14 @@ no shipped path, no CHANGELOG bullet, said in "Key changes").
    Where the Cube cannot be reached or gives no reply,
    the block leaves this step out and says so in the pull request.
    No reply is made up.
+
+   **Done on 2026-12-30,** after the block's pull request, which left it out.
+   The coordinating session sent `f:` at the owner's word
+   to one of the owner's Cubes, firmware 1.1.3,
+   through Massimo's LAN proxy; the reply is in the document. No radio.
+   **Deviation:** not the test Cube of the test server on this host:
+   the owner named the other box,
+   and the read went through that box's proxy.
 
 **Commit 1b, the budget field and the comment** (shipped: `internal/**`).
 
@@ -654,12 +663,11 @@ and the documents are the change.
 
 ## Proposed commit message
 
-This revision, which rides with Block 1's pull request:
+This revision, in one commit with the LeftOpen and PrefsSync analyses:
 
 ```
-chore(aps): DocLeftovers v1.1
-
-The open decisions are taken and the blocks fit the lines as they are now.
+chore(aps): +DocLeftovers v1.2, +PageLeftovers v1.8, +ANALYSIS LeftOpen,
++ANALYSIS PrefsSync
 
 Assisted-by: claude-code:<model-id>
 ```
@@ -680,6 +688,9 @@ The blocks' summary lines:
 
 ## Change History
 
+- v1.2 (2026-12-30): Block 1, step 6 done: the `f:` reply read and recorded,
+  from one of the owner's Cubes through its box's proxy,
+  not from the test Cube the step named.
 - v1.1 (2026-12-25): every open decision taken as recommended
   (D6-A, D9-A; the owner, PLAN++);
   lines set by the lowest of `maint/0.19`, `maint/0.20` and `main` with the

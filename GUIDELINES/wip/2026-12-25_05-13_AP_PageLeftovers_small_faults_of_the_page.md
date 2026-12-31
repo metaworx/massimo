@@ -1,4 +1,4 @@
-# AP PageLeftovers v1.7: small faults of the page
+# AP PageLeftovers v1.8: small faults of the page
 
 ## TL;DR
 
@@ -22,6 +22,10 @@ each with the test that shows it.
 - a late `/me` answer paired with a newer token → not taken, read again
 - Blocks 1 to 6 and 8 to 11 on `maint/0.19` → `maint/0.20` → `main`;
   Block 7 on `main`
+- browser too old: the warning names what is missing → says what will not
+  work; Chromium 105 stated as the oldest supported,
+  once a run of it confirms it
+- Block 12 on `maint/0.20` → `main`
 
 ### Blocks
 
@@ -36,6 +40,7 @@ each with the test that shows it.
 9. A scheme waiting behind the settings' save is kept
 10. No preference is saved before the page has read who signed in
 11. A request keeps its sign-in, and who is in is taken with its token
+12. The warning says what will not work, and the oldest browser is stated
 
 ## Discussion
 
@@ -171,6 +176,23 @@ In this plan `ui/` is `internal/server/ui/`.
   - A (taken): a new Block 11 closes both.
   - B (not taken): both are left, named in the plan.
   - C (not taken): a Block 11 for the retries only.
+- **D15-A.** The oldest browser the pages work in
+  (the owner, 2026-12-31, asked as
+  "Which do you take for PageLeftovers.D15, pages below Chromium 105?":
+  "A: and add to the warning for each missing function WHAT will not work").
+  A taken by the owner, 2026-12-31.
+  - A (taken): Chromium 105 is recorded as the oldest supported,
+    once a run of it confirms that;
+    there is no fallback code,
+    and the warning says plainly, for each missing need,
+    what will not work, and without `dialog:modal`
+    what of the page that is (Block 12).
+  - B (not taken): a fallback for the selector `dialog:modal` at its sites:
+    the pages would work from about Chromium 97;
+    below it the password sign-in still fails
+    (from the browsers' documentation, not run).
+  - C (not taken): A and B.
+  - D (not taken): record only, and leave LeftOpen's UI-13 open.
 
 ### Not in this plan
 
@@ -403,6 +425,58 @@ The lines are those of `ui/login.js` on `maint/0.19` with Blocks 1 to 8.
   The same loss takes a Log out during the first `PUT`,
   and a page closed during it.
 - Lines: `maint/0.19`, `maint/0.20` and `main`.
+
+### The oldest browser
+
+Added with v1.8; unlike the rest of this section, it was tried in browsers,
+with the pages of `main` as of 2026-12-30:
+the headless run on 2026-12-30 and 31,
+the owner's observation on 2026-12-31.
+
+- The owner, IceCat 115.24.0 on Windows (built on Firefox ESR 115;
+  the site had to be allowed in its LibreJS add-on first),
+  against a `main` build of the server with no Cube connected:
+  the warning shows and names `:has()`; after **Close**, sign-in works;
+  no rooms were seen, since no Cube was connected.
+- A headless run against a fake Cube, widths 1100 and 390, English only,
+  Chromium 161 (control), 104.0.5112 and 91.0.4472:
+  - 161: no warning, everything tried works.
+  - 104: the warning names `:has()` and `dialog:modal`.
+    Password sign-in, room tiles, a setpoint change and the week dialog
+    (focus kept inside, page behind blocked) work.
+    Choosing a page from the menu ☰ stays on **Rooms**;
+    the menus (**More**, a device's ⋯, ☰) open
+    but close neither by Escape nor by a click outside;
+    the dialog that asks the password again never opens (**Save** spins);
+    a toast is hidden under an open dialog;
+    the **Copy** button's bubble does not show;
+    the header shows behind the sign-in card (`:has()` missing).
+    Pages do show when their address is typed.
+  - 91: the warning names `Array.at`, `:has()` and `dialog:modal`.
+    As 104, except: the password sign-in fails
+    ("WebAssembly.compile(): Wasm code generation disallowed by embedder":
+    the browser ignores the Content-Security-Policy source
+    `'wasm-unsafe-eval'`, set in `internal/server/ui.go`;
+    an API key signs in);
+    the password-ask dialog opens;
+    a toast fades in without sliding and does not follow the finger
+    (CSS `translate` missing).
+- The main fault's cause, confirmed in the code of `main` and `maint/0.20`:
+  `dialog:modal` used as a selector throws where the browser does not know it
+  (`ui/src/shared/popup.ts`, `modals()`;
+  `ui/src/shared/toastover.ts`, `topDialog()`;
+  `ui/src/shared/dialog.tsx`, twice; `ui/components.js`, `showBubble`).
+- The check (`ui/browser-check.js`) names the need,
+  but its text says only "Parts of the page may not work".
+  It does not test the Content-Security-Policy source:
+  it tests only that `WebAssembly` exists.
+- Not run: any version between 104 and 161; a real Android WebView,
+  a phone or an installed app; the apps' connect page;
+  languages other than English; most pages' controls.
+- The check is on `maint/0.20` and `main`, not on `maint/0.19`.
+- From AP UiCleanup, not checked again:
+  `Array.prototype.at`, the CSS `translate` property and `inert`
+  need Chromium 92, 104 and 102, and `dialog:modal` needs 105.
 
 ## Implementation Plan
 
@@ -1204,6 +1278,69 @@ The lines are those of `ui/login.js` on `maint/0.19` with Blocks 1 to 8.
 - **Upward:** 0.19 into 0.20, then into `main`;
   `ui/app.js` differs between the lines: take each line's neighbours.
 
+### Block 12: The warning says what will not work, and the oldest browser is stated
+
+- Line: `maint/0.20`, the lowest line that has the check,
+  then merged into `main`; one pull request.
+  Its commits cite `AP PageLeftovers v1.8, Block 12`.
+- The warning (D15-A): for each need that `ui/browser-check.js` tests
+  (the list on `maint/0.20`), a short text of what will not work without it,
+  in every language of the page,
+  translated also where the check reads the table itself.
+  The texts stand in the skeleton's warning, in `index.html` and
+  `connect.html` both, hidden, in English with `data-i18n`,
+  and the check shows those of what is missing;
+  so `i18n.js` and the check's own reading both translate them.
+  The check stays ES5 (`TestUIBrowserCheck`).
+  A need whose lack stops most of the page, `dialog:modal` at least,
+  names what fails:
+  changing pages, closing menus, the password asked again.
+  Each text is taken from where the page's code uses the need;
+  needs with the same effect may share one.
+  Where a need's effect cannot be established,
+  the pull request says "not established" and no effect is guessed.
+  In the warning such a need shows its name alone.
+- The check also tests that the browser takes `'wasm-unsafe-eval'`:
+  a need of its own, asked only where `WebAssembly` exists,
+  `new WebAssembly.Module` of the 8-byte empty module,
+  which is synchronous and throws where the policy refuses it
+  (`WebAssembly.validate` does not ask the policy,
+  and `WebAssembly.compile` answers after the warning is written).
+  Its text: the password sign-in will not work, an API key does.
+  Tried in a current Chromium with the server's header; not tried in 91:
+  the block's run of an old Chromium confirms it there, or says it could not.
+- Before the minimum is written, Chromium 105 (Playwright 1.25 ships it)
+  is run against a fake Cube as in the Analysis ("The oldest browser"),
+  and the result is recorded.
+  Where 105 does not work, the block stops and reports.
+- Docs: no document on `maint/0.20` names a minimum today.
+  It is written in `docs/user-manual.md` (a browser),
+  `docs/app.md`, "The connect page" (Android WebView),
+  and at the check in `docs/ui.md`, "The plain scripts":
+  Chromium 105, with what was run.
+  On `main` the manual's and `docs/ui.md`'s texts are in `docs/use/`
+  and `docs/ui-internals.md`: the upward merge puts them there.
+  Safari's and Firefox's minimum only as far as a run
+  or the check's own needs establish them;
+  for Firefox 115 the owner's IceCat observation is cited.
+- What stays: no fallback is built;
+  below the minimum the page warns and stays as it is.
+- Tests, `tools/ui-test/test_browser_check.py`:
+  each need's text shows where that need is simulated missing,
+  in the four cases (English and German);
+  French, Italian, Dutch and Polish by the language files' comparison
+  (`TestUITranslations`), and one of them through the stored language.
+  They fail without the block.
+- CHANGELOG:
+  `CHANGELOG.d/0.20/Fixed/claude-pageleftovers-browser-warning.md`,
+  "- The warning of a browser too old says what will not work in it."
+- **Verification:**
+  `tools/ui-test/run.sh smoke test_browser_check.py` in the four cases;
+  the `TestUI` run and the guards of Block 1;
+  `gofmt -l .`; `go vet` for linux, windows and darwin.
+  The whole suite is CI's.
+- **Upward:** 0.20 into `main`.
+
 ## Proposed commit message
 
 Registration, made:
@@ -1225,9 +1362,12 @@ Revision v1.5, made:
 Revision v1.6, made:
 `chore(aps): +PageLeftovers v1.6` -
 "D13-D and Block 10."
-This revision:
+Revision v1.7, made:
 `chore(aps): +PageLeftovers v1.7` -
 "D14-A and Block 11."
+This revision, in one commit with other plan files:
+`chore(aps): +DocLeftovers v1.2, +PageLeftovers v1.8, +ANALYSIS LeftOpen,
++ANALYSIS PrefsSync`.
 
 One per block:
 
@@ -1244,9 +1384,13 @@ One per block:
 9. `fix(ui): A scheme waiting behind the settings' save is kept`
 10. `fix(ui/prefs): No save before the page has read who signed in`
 11. `fix(ui): A request keeps its sign-in, and who is in is taken with its token`
+12. `fix(ui): The warning of a browser too old says what will not work`
 
 ## Change History
 
+- v1.8 (2026-12-31): the owner's decision D15-A and the new Block 12,
+  for the oldest browser the pages work in (LeftOpen's UI-13),
+  with what two tests in old browsers found.
 - v1.7 (2026-12-26): the owner's decision D14-A and the new Block 11,
   which closes the retried request and the slow read of who is in
   that Block 10's "What stays" named.
