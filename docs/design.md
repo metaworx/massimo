@@ -160,6 +160,23 @@ follows the event stream with its ids and resume,
 and edits week programmes with the web UI's editor element.
 Its owner, with a lease as Loxone's, is still to be decided.
 
+### Heating units
+
+A unit is a heat source that a registered integration provides
+(since 0.23; AP HeatSource).
+Its source describes it: its fields, options and actions, with their labels,
+and the values it reports.
+Massimo knows no vocabulary of the source:
+it stores and shows the description,
+and a command goes back to the source, which carries it out and confirms it
+([api-v1.md](api-v1.md#units-apiv1units);
+[homeassistant.md](homeassistant.md#heating-units)).
+
+The way chosen for the rooms to steer the heat source is outside Massimo,
+in Home Assistant: HeatNexus's Automatik, fed by the rooms' `climate` entities.
+A control rule of Massimo's own stays possible and is not built;
+its lease is open.
+
 ## 5. REST API, web UI, events and webhooks
 
 API versioned under `/api/v1`, OpenAPI description, resources for sites,
