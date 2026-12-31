@@ -4262,5 +4262,6 @@
   "house.lockNotSent.one": "De toetsenvergrendeling van {n} apparaat wordt niet verzonden: je mag die niet meer wijzigen.",
   "house.lockNotSent.other": "De toetsenvergrendeling van {n} apparaten wordt niet verzonden: je mag die niet meer wijzigen.",
   "roomsettings.aboveMax": "{value} ligt boven het maximum {other} van {device}",
-  "roomsettings.belowMin": "{value} ligt onder het minimum {other} van {device}"
+  "roomsettings.belowMin": "{value} ligt onder het minimum {other} van {device}",
+  "connect.allRoomSettings": "Instellingen van alle kamers"
 }

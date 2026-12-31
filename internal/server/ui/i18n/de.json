@@ -4261,5 +4261,6 @@
   "house.lockNotSent.one": "Die Tastensperre von {n} Gerät wird nicht gesendet: du darfst sie nicht mehr ändern.",
   "house.lockNotSent.other": "Die Tastensperre von {n} Geräten wird nicht gesendet: du darfst sie nicht mehr ändern.",
   "roomsettings.aboveMax": "{value} liegt über dem Maximum {other} von {device}",
-  "roomsettings.belowMin": "{value} liegt unter dem Minimum {other} von {device}"
+  "roomsettings.belowMin": "{value} liegt unter dem Minimum {other} von {device}",
+  "connect.allRoomSettings": "Einstellungen aller Räume"
 }

@@ -1791,3 +1791,18 @@ def test_one_cube_another_cubes_run_locks_its_settings(page, one):
     value.wait_for()
     assert value.get_attribute("aria-disabled") == "true", value.inner_text()
 
+
+@pytest.mark.parametrize("view", ("programmes", "roomsettings"))
+def test_one_cube_a_cards_menu_opens_the_page_at_its_cube(page, one, view):
+    """Under "one" the card's ⋯ of the other Cube makes it the one the page
+    shows; an address of a Cube nobody has leaves the page at the one shown,
+    whose address then still follows the page's own choice."""
+    values_of_second(page)
+    choose_dots(card(page, SECOND).locator(".cube-card-head"), ".card-" + view)
+    followed(page, SECOND)
+    assert wait_until(page, f"location.hash === '#{view}?cube={SECOND}'", 5), page.evaluate("location.hash")
+    assert page.evaluate("state.serial") == SECOND
+    page.evaluate(f"location.hash = '#{view}?cube=KEQ0000999'")
+    assert wait_until(page, f"location.hash === '#{view}?cube={SECOND}'", 5), page.evaluate("location.hash")
+    page.locator(f"#{view} .house-filters select[name=cube]").select_option(FIRST)
+    assert wait_until(page, f"location.hash === '#{view}?cube={FIRST}'", 10), page.evaluate("location.hash")

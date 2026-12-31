@@ -7,7 +7,10 @@ The week programmes have [a page of their own](web-programmes.md).
 ## The page
 
 The page is for those who may set up a Cube.
-It has no entry in ☰ yet; open it by its address, `#roomsettings`
+Open it under **☰** → **Settings**,
+or from a Cube card's **⋯** → **Settings** on the home page,
+which shows that Cube's rooms alone.
+Its address is `#roomsettings`
 (`#roomsettings?cube=<serial number>` shows one Cube).
 
 There is a card for each setting:
