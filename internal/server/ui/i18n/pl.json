@@ -54,7 +54,7 @@
   "browser.effect.pages": "Zmiana stron, zamykanie menu i ponowne pytanie o hasło nie działają.",
   "browser.effect.save": "Nie można zapisać zmian, a logowanie hasłem nie działa.",
   "browser.effect.password": "Logowanie hasłem nie działa; kluczem API tak.",
-  "browser.effect.names": "Logowanie hasłem i zmiana nazw nie działają, a Programy tygodniowe i Ustawienia pokoi niczego nie wysyłają; kluczem API można się zalogować.",
+  "browser.effect.names": "Logowanie hasłem nie działa, kluczem API tak; zmiana nazw nie działa, a Programy tygodniowe i Ustawienia pokoi niczego nie wysyłają.",
   "browser.effect.live": "Zmiany z innych miejsc widać z kilkusekundowym opóźnieniem, a dziennik sam się nie uzupełnia.",
   "browser.effect.week": "Nie można edytować programu tygodniowego.",
   "browser.effect.lines": "Nie można edytować programu tygodniowego, Ustawienia Cube nie pokazują żadnego Cube, a niektóre wiersze są puste.",

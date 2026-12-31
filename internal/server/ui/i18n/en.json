@@ -53,7 +53,7 @@
   "browser.effect.pages": "Changing pages, closing menus and the password asked again do not work.",
   "browser.effect.save": "Changes cannot be saved, and the password sign-in does not work.",
   "browser.effect.password": "The password sign-in does not work; an API key does.",
-  "browser.effect.names": "The password sign-in and changing names do not work, and Week programmes and Room settings send nothing; an API key signs in.",
+  "browser.effect.names": "The password sign-in does not work, an API key does; changing names does not work, and Week programmes and Room settings send nothing.",
   "browser.effect.live": "Changes made elsewhere show some seconds late, and the log does not go on by itself.",
   "browser.effect.week": "The week programme cannot be edited.",
   "browser.effect.lines": "The week programme cannot be edited, Cube settings shows no Cube, and some lines stay empty.",

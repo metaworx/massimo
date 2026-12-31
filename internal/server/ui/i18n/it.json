@@ -54,7 +54,7 @@
   "browser.effect.pages": "Il cambio pagina, la chiusura dei menu e la nuova richiesta della password non funzionano.",
   "browser.effect.save": "Le modifiche non si possono salvare e l’accesso con password non funziona.",
   "browser.effect.password": "L’accesso con password non funziona; con una chiave API sì.",
-  "browser.effect.names": "L’accesso con password e la modifica dei nomi non funzionano, e Programmi settimanali e Impostazioni delle stanze non inviano nulla; una chiave API permette di accedere.",
+  "browser.effect.names": "L’accesso con password non funziona, con una chiave API sì; la modifica dei nomi non funziona, e Programmi settimanali e Impostazioni delle stanze non inviano nulla.",
   "browser.effect.live": "Le modifiche fatte altrove compaiono con qualche secondo di ritardo e il registro non avanza da solo.",
   "browser.effect.week": "Il programma settimanale non si può modificare.",
   "browser.effect.lines": "Il programma settimanale non si può modificare, Impostazioni del Cube non mostra alcun Cube e alcune righe restano vuote.",

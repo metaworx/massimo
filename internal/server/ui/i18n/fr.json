@@ -54,7 +54,7 @@
   "browser.effect.pages": "Changer de page, fermer les menus et redemander le mot de passe ne fonctionnent pas.",
   "browser.effect.save": "Les changements ne peuvent pas être enregistrés, et la connexion par mot de passe ne fonctionne pas.",
   "browser.effect.password": "La connexion par mot de passe ne fonctionne pas ; une clé API, oui.",
-  "browser.effect.names": "La connexion par mot de passe et le changement de noms ne fonctionnent pas, et Programmes hebdomadaires et Réglages des pièces n’envoient rien ; une clé API permet de se connecter.",
+  "browser.effect.names": "La connexion par mot de passe ne fonctionne pas, mais une clé API permet de se connecter ; le changement de noms ne fonctionne pas, et Programmes hebdomadaires et Réglages des pièces n’envoient rien.",
   "browser.effect.live": "Les changements faits ailleurs apparaissent avec quelques secondes de retard, et le journal n’avance pas tout seul.",
   "browser.effect.week": "Le programme hebdomadaire ne peut pas être modifié.",
   "browser.effect.lines": "Le programme hebdomadaire ne peut pas être modifié, Réglages du Cube n’affiche aucun Cube et certaines lignes restent vides.",

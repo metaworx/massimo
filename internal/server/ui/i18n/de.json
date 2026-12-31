@@ -53,7 +53,7 @@
   "browser.effect.pages": "Seiten wechseln, Menüs schließen und die erneute Passwortabfrage funktionieren nicht.",
   "browser.effect.save": "Änderungen lassen sich nicht speichern, und die Anmeldung mit Passwort funktioniert nicht.",
   "browser.effect.password": "Die Anmeldung mit Passwort funktioniert nicht, mit einem API-Schlüssel schon.",
-  "browser.effect.names": "Die Anmeldung mit Passwort und das Umbenennen funktionieren nicht, und „Wochenprogramme“ und „Raumeinstellungen“ senden nichts; mit einem API-Schlüssel kannst du dich anmelden.",
+  "browser.effect.names": "Die Anmeldung mit Passwort funktioniert nicht, mit einem API-Schlüssel schon; das Umbenennen funktioniert nicht, und „Wochenprogramme“ und „Raumeinstellungen“ senden nichts.",
   "browser.effect.live": "Anderswo gemachte Änderungen erscheinen einige Sekunden später, und das Protokoll läuft nicht von selbst weiter.",
   "browser.effect.week": "Das Wochenprogramm lässt sich nicht bearbeiten.",
   "browser.effect.lines": "Das Wochenprogramm lässt sich nicht bearbeiten, die Cube-Einstellungen zeigen keinen Cube, und manche Zeilen bleiben leer.",
