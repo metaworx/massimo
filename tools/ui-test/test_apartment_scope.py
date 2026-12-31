@@ -29,7 +29,7 @@ from conftest import CUBE, URL, api_call, api_open
 from helpers import (choose_cube, TWO_FIRST, open_house, press_house, GUEST_PASSWORD, LONG_AGO, LONG_OVER, GuestSet, Stay, guest_session, own_page, make_apartment, own_id,
                      remove_user, answered, apartment_item, apartment_tile, choose_apartment, choose_dots, frames, open_main_menu, page_text, pause_clock,
                      safe_route, wait_toast, close_toasts, sent_requests, settled, show_view, sign_in, sign_out, stub_me, remove_role, hold, unhold, wait_held,
-                     wait_until, apartment_with_rooms, DIALOG_OPEN, LEAVING_DIALOG, answer_all, expire)
+                     wait_until, apartment_with_rooms, DIALOG_OPEN, LEAVING_DIALOG, answer_all, expire, house_choices, stream_event)
 
 JSON = "application/json"
 LATER = "2099-07-12T15:00"
@@ -1308,3 +1308,104 @@ def test_a_guest_reloading_its_setpoint_changes_has_the_list(new_context, guard,
     page.reload()
     assert wait_until(page, "!!document.querySelector('#sp-lines .sp-entry')", 30), "the list after the reload"
 
+
+
+# --- Home's order and the page Settings for a limited user (AP HomePage, Block 7; HouseSettings, Block 7) ---
+
+
+
+def let_go(held):
+    """Every held request goes on to the server, so that its late answer is the server's."""
+    while held:
+        held.pop(0).continue_()
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_a_guest_is_refused_the_page_settings_and_shown_its_rooms(new_context, guard, watch, case, after_pages):
+    """The address of the page Settings gives a guest its apartment's rooms
+    and asks no route of a Cube."""
+    s = GuestSet(case, after_pages)
+    s.stay(0)
+    page = s.page(new_context, guard, watch)
+    apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
+    page.evaluate("location.hash = '#roomsettings'")
+    assert wait_until(page, "MassimoParts.pages.shown() !== 'roomsettings'", 5), "not opened"
+    answered(page)
+    assert apartment_tile(page, s.rooms[0]["room_uid"]).is_visible(), "its rooms are shown"
+    assert page.locator("#roomsettings [data-card]:visible").count() == 0
+    assert not cube_calls(page), f"no route of a Cube: {cube_calls(page)}"
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_a_user_limited_on_the_page_settings_keeps_no_value_and_no_choice(page):
+    """A user limited while the page Settings is open, a choice made and a
+    read of the values held back: cards, values and choice go, the tab's
+    store holds none, and the late answer brings nothing."""
+    names = [r["name"] for r in api_call("GET", f"api/v1/cubes/{CUBE}/config")["rooms"] if r["devices"]]
+    page.evaluate("MassimoParts.pages.showView('roomsettings')")
+    card = page.locator("#roomsettings [data-card='comfort_temp']")
+    card.locator(".section-fold").click()
+    entry = card.locator("[data-key^='e|comfort_temp|']").first
+    entry.locator("summary").click()
+    entry.locator(".sd-number input").fill("19")
+    entry.locator(".sd-number .sd-set").click()
+    assert wait_until(page, "!!document.querySelector('#roomsettings .house-tray')", 5) and house_choices(page), "a choice is made"
+    held, sent = [], []
+    pattern = f"**/api/v1/cubes/{CUBE}/config"
+    hold(page, pattern, "GET", held, sent)
+    try:
+        with page.expect_request(lambda r: r.url.endswith(f"/cubes/{CUBE}/config")):
+            stream_event(page, "config", {"cube_serial": CUBE})
+        assert wait_held(page, held, 10), "a read of the values is on its way"
+        stub_me(page, ["read", "configure"], scope={"apartments": []})
+
+        def left():
+            got = page.evaluate("""() => ({ cards: document.querySelectorAll('#roomsettings [data-card]').length,
+              rooms: document.querySelectorAll('#roomsettings .sd-room').length, text: document.querySelector('main').innerText })""")
+            return {"cards": got["cards"], "rooms": got["rooms"], "choices": house_choices(page),
+                    "names": [n for n in names if n in got["text"]]}
+
+        nothing = {"cards": 0, "rooms": 0, "choices": [], "names": []}
+        ok, got = settled(page, left, lambda g: g == nothing, 15)
+        assert ok, f"nothing of the Cube stays: {got}"
+        further = sent_requests(page, "GET", "**/api/v1/cubes/**")
+        let_go(held)
+        frames(page)
+        answered(page)
+        assert left() == nothing, f"nothing after the late answer: {left()}"
+        assert not further, f"no further read of a Cube: {[r.url for r in further]}"
+    finally:
+        unhold(page, pattern, held)
+
+
+@pytest.mark.cases("390-en", "1100-de")
+def test_home_has_no_title_before_who_is_in_and_never_the_cubes_one_for_a_guest(new_context, guard, watch, case, after_pages):
+    """While the read of who is in is held, Home has no title and no empty
+    heading that is read out; a guest is then told "Apartments", and the
+    title has said nothing else at any time."""
+    s = GuestSet(case, after_pages)
+    s.stay(0)
+    noted = """window.__titles = [];
+      new MutationObserver(() => {
+        const e = document.getElementById('rooms-title');
+        const text = e && !e.closest('.hidden') ? e.textContent.trim() : '';
+        if (text && !__titles.includes(text)) __titles.push(text);
+      }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });"""
+    page = own_page(new_context, guard, watch, token=guest_session(s.name), init=noted)
+    held, sent = [], []
+    hold(page, "**/api/v1/me", "GET", held, sent)
+    try:
+        page.goto(URL)
+        assert wait_held(page, held, 15), "who is in is asked for"
+        frames(page)
+        empty = """[...document.querySelectorAll('h1,h2,h3')].filter((h) => !h.textContent.trim() && h.checkVisibility()).map((h) => h.id)"""
+        assert page.evaluate("__titles") == [], "no title before who is in is known"
+        assert page.evaluate(empty) == [], "no empty heading"
+        let_go(held)
+        title = page.locator("#rooms-title")
+        assert wait_until(page, "state.me && state.roomsOf && document.getElementById('rooms-title')?.textContent.trim() !== ''", 15)
+        assert title.inner_text() == page_text(page, "apartments.title")
+        apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
+        assert page.evaluate("__titles") == [page_text(page, "apartments.title")], "never another one"
+    finally:
+        unhold(page, "**/api/v1/me", held)

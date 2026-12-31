@@ -12,7 +12,9 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, forget_rules, operator_key, server_holds_settings, wait_server
 from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
-                     Refusal, released, safe_route, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page)
+                     Refusal, released, safe_route, shown_order, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page,
+                     TWO_FIRST, TWO_SECOND, dots_button, has_focus,
+                     GUEST_PASSWORD, own_id, remove_role, remove_user)
 
 
 def fresh(new_context):
@@ -994,3 +996,114 @@ def test_the_card_comes_on_after_its_first_read_met_nobody(new_context, case, wa
             clear_operator(theirs)
         forget_rules()
         clear_preferences()
+
+
+# --- the order of the cards (AP HomePage v1.1, Block 7)
+
+
+def rows(page):
+    return page.locator(".order-list li").evaluate_all("(li) => li.map((x) => x.dataset.cube)")
+
+
+def test_an_order_set_in_one_browser_shows_in_another(page, new_context, case, cubes):
+    """My settings lists the cards with Move up and Move down; the order is
+    in the user's ui preference, which a fresh browser takes; "only on this
+    device" keeps one of this browser's own."""
+    assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the owner's settings follow the owner"
+    show_view(page, "prefs")
+    assert rows(page) == [TWO_FIRST, TWO_SECOND]
+    first = page.locator(f".order-list li[data-cube='{TWO_FIRST}']")
+    second = page.locator(f".order-list li[data-cube='{TWO_SECOND}']")
+    assert first.locator(".order-up").is_disabled() and second.locator(".order-down").is_disabled(), "off at the ends"
+    assert second.locator(".order-up").get_attribute("aria-label") == page.evaluate("t('order.upFor', {name: 'Second'})")
+    second.locator(".order-up").click()
+    assert rows(page) == [TWO_SECOND, TWO_FIRST]
+    assert has_focus(page, f".order-list li[data-cube='{TWO_SECOND}'] .order-down", 5), "the focus stays with the row, on the button that is on"
+    assert page.locator(".order-group .order-moved").inner_text() == page.evaluate("t('order.moved', {name: 'Second', n: 1, total: 2})")
+    ui = wait_server(page, lambda ui: ui.get("order") == [TWO_SECOND, TWO_FIRST])
+    assert ui["order"] == [TWO_SECOND, TWO_FIRST], "on the server"
+    assert page.evaluate("settingChanges()") == {}, "nothing held as changed once the server has it"
+
+    other = new_context()  # several cards start closed: no room tile to wait for, so not fresh()
+    other.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
+    other = other.new_page()
+    other.goto(URL)
+    wait_rooms(other, selector=".cube-card", state="attached")
+    assert wait_until(other, f"document.querySelector('#rooms .cube-card').dataset.cube === '{TWO_SECOND}'", 10), "a fresh browser takes it"
+    assert other.evaluate("settingChanges()") == {}, "and holds it as unchanged"
+    other.context.close()
+
+    page.locator("input[data-device-only=order]").check(force=True)
+    first.locator(".order-up").click()
+    assert rows(page) == [TWO_FIRST, TWO_SECOND]
+    assert json.loads(page.evaluate("localStorage.getItem('massimo.device')"))["order"] == [TWO_FIRST, TWO_SECOND]
+    assert page.evaluate("prefsSync.timer === null && prefsSync.keys.size === 0"), "no write of the settings waits for the server"
+    assert api_call("GET", "api/v1/me/preferences")["ui"]["order"] == [TWO_SECOND, TWO_FIRST], "the user's order stays"
+    page.locator("input[data-device-only=order]").uncheck(force=True)
+    assert wait_until(page, "document.querySelector('.order-list li').dataset.cube === " + json.dumps(TWO_SECOND), 5), "the user's applies again"
+
+
+def test_a_refused_push_of_the_order_is_taken_back(page, watch, cubes):
+    """A push of the order that meets a 401 goes back to what holds."""
+    assert wait_until(page, "!document.body.classList.contains('no-sync')", 5)
+    assert wait_server(page, lambda ui: ui.get("poll") == 10), "the first page hands its settings to the server"
+    show_view(page, "prefs")
+    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", watch=watch)
+    pause_clock(page)
+    page.locator(f".order-list li[data-cube='{TWO_SECOND}'] .order-up").click()
+    page.clock.run_for(1100)
+    assert wait_until(page, "state.settings.order.length === 0", 5), f"taken back: {refusal.sent}"
+    page.clock.resume()
+    assert wait_until(page, f"document.querySelector('.order-list li').dataset.cube === '{TWO_FIRST}'", 5)
+
+
+def test_a_user_without_preferences_keeps_the_order_in_the_browser(new_context, case, watch, guard, cubes, after_pages):
+    """A user who reads the Cubes and has no preferences on the server (a
+    role of the test's own: a guest reads no Cube)."""
+    clear_preferences()
+    name, role = "rdr-" + own_id()[:12], "reader-" + own_id()[:8]
+    api_call("POST", "api/v1/roles", {"key": role, "capabilities": ["read"]})
+    api_call("POST", "api/v1/users", {"name": name, "role": role, "password": GUEST_PASSWORD})
+    after_pages(lambda: (remove_user(name), remove_role(role)))
+    page = own_page(new_context, guard, watch)
+    writes = []
+    page.on("request", lambda r: writes.append(r.url) if r.method != "GET" and "/me/preferences" in r.url else None)
+    page.goto(URL)
+    sign_in(page, name, GUEST_PASSWORD, wait=None)
+    wait_rooms(page, selector=".cube-card", state="attached")
+    assert wait_until(page, f"document.querySelectorAll('.cube-card').length === 2", 10)
+    head = page.locator(f".cube-card[data-cube='{TWO_SECOND}'] .cube-card-head")
+    dots_button(head).click()
+    head.locator(".card-up").click()
+    assert wait_until(page, f"localStorage.getItem('massimo.order') === JSON.stringify(['{TWO_SECOND}', '{TWO_FIRST}'])", 5), "in the browser"
+    page.reload()
+    wait_rooms(page, selector=".cube-card", state="attached")
+    assert wait_until(page, f"document.querySelector('#rooms .cube-card').dataset.cube === '{TWO_SECOND}'", 10), "and after a reload"
+    assert page.evaluate("prefsSync.timer === null && prefsSync.keys.size === 0") and not writes, writes
+    head = page.locator(f".cube-card[data-cube='{TWO_SECOND}'] .cube-card-head")
+    dots_button(head).click()
+    head.locator(".card-down").click()
+    assert wait_until(page, "document.querySelector('#rooms .order-moved').textContent !== ''", 5), "the move is said"
+    sign_out(page)
+    sign_in(page, name, GUEST_PASSWORD, wait=None)
+    wait_rooms(page, selector=".cube-card", state="attached")
+    assert wait_until(page, "document.querySelectorAll('.cube-card').length === 2", 10)
+    assert page.locator("#rooms .order-moved").text_content() == "", "nothing of the last sign-in is said, a Cube's name neither"
+
+
+def test_an_order_on_the_server_that_is_none_is_passed_over(page, cubes):
+    """A preference written by another client: only a list of serials is
+    taken, one of each; the other settings of the same document apply."""
+    assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page's own settings are there first"
+    page.evaluate(f"setSetting('order', ['{TWO_SECOND}', '{TWO_FIRST}'])")
+    assert wait_server(page, lambda ui: ui.get("order") == [TWO_SECOND, TWO_FIRST])
+    held = api_call("GET", "api/v1/me/preferences")["ui"]
+    for poll, wrong in enumerate(("text", {"a": 1}, [1, 2], ["", TWO_FIRST], None), start=20):
+        api_call("PUT", "api/v1/me/preferences/ui", dict(held, poll=poll, order=wrong))
+        page.evaluate("loadPreferences()")
+        assert wait_until(page, f"state.settings.poll === {poll}", 5), "read"
+        assert page.evaluate("state.settings.order") == [TWO_SECOND, TWO_FIRST], f"{wrong!r} is no order"
+        assert shown_order(page) == [TWO_SECOND, TWO_FIRST]
+    api_call("PUT", "api/v1/me/preferences/ui", dict(held, order=[TWO_FIRST, TWO_SECOND, TWO_FIRST]))
+    page.evaluate("loadPreferences()")
+    assert wait_until(page, f"JSON.stringify(state.settings.order) === JSON.stringify(['{TWO_FIRST}', '{TWO_SECOND}'])", 5), "each once"

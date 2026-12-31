@@ -10,7 +10,10 @@
  * page shows the header's.
  */
 
+import { useLook } from "../shared/look";
+import { orderedCubes } from "../shared/order";
 import { oneCube } from "../shared/runs";
+import { shownCube } from "./view";
 
 /** What a page shows: one Cube by its serial number, "" for all, and whether only the differences. */
 export interface Filter {
@@ -20,13 +23,14 @@ export interface Filter {
 
 /** cubesShown are the serial numbers of the Cubes a page shows. */
 export function cubesShown(filter: Filter): string[] {
-  if (oneCube.value) return state.serial ? [state.serial] : [];
-  const all = state.cubes.map((c) => c.serial).filter(Boolean);
+  if (oneCube.value) return shownCube() ? [shownCube()] : [];
+  const all = orderedCubes().map((c) => c.serial).filter(Boolean);
   return filter.cube && all.includes(filter.cube) ? [filter.cube] : all;
 }
 
 /** FilterBar is a page's head, set told of each change. */
 export function FilterBar({ filter, set }: { filter: Filter; set: (next: Filter) => void }) {
+  useLook();
   return (
     <div class="house-filters">
       {!oneCube.value && state.cubes.filter((c) => c.serial).length > 1 && (
@@ -34,7 +38,7 @@ export function FilterBar({ filter, set }: { filter: Filter; set: (next: Filter)
           <span>{t("house.cubeFilter")}</span>
           <select name="cube" value={filter.cube} onChange={(ev) => set({ ...filter, cube: ev.currentTarget.value })}>
             <option value="">{t("house.allCubes")}</option>
-            {state.cubes.filter((c) => c.serial).map((c) => <option key={c.serial} value={c.serial}>{cubeName(c.serial)}</option>)}
+            {orderedCubes().filter((c) => c.serial).map((c) => <option key={c.serial} value={c.serial}>{cubeName(c.serial)}</option>)}
           </select>
         </label>
       )}

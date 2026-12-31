@@ -771,6 +771,25 @@ choosing into the selection, `sheets.tsx` Copy to… and Set for all,
 `grid.ts` the one stop of Tab and the arrow keys,
 and `view.ts` what the user chose to see, forgotten at a sign-out.
 
+The second is **Settings** (`Settings.tsx`, `#roomsettings`, `?cube=`;
+no entry in ☰ yet).
+It reads through `overview.ts` as Week programmes does,
+and shares its selection, head, strip and foot.
+`values.ts` says what each setting is, what a thermostat has and will have,
+and puts a choice or a Reset into the selection,
+refusing what `shared/configrules.ts` or a minimum above the maximum rules out
+(the rooms' configuration takes its ranges there too);
+`badges.tsx` draws the value badges and the entries,
+`menubox.tsx` their menus, drawn while open.
+`view.ts` alone reads and chooses the Cube of a page that follows one.
+
+Both pages open for a user who may `configure`
+and is not limited to apartments.
+For a limited user their addresses show the home page,
+no route of a Cube is asked,
+and one who is limited while a page is open keeps nothing of a Cube:
+what was chosen and read is forgotten, and an answer under way is dropped.
+
 The page reads each Cube's run when it knows the Cube,
 again at its events `config_run` and `config_run_room`, of any Cube,
 and at a resync;
@@ -1096,10 +1115,14 @@ The product's name in the header is the page's `h1`.
 A page's title is the page bar's (`chrome/Bar.tsx`); the log's, which has
 a tile of its own, is the `h2` in its head; the app's page has Servers, an
 `h2` that only a screen reader meets.
-The home page's is **Cubes** (`h2#rooms-title`), shown with the page
+The home page's is **Cubes** (`h2#rooms-title`), the title of its row
+(`rooms/Row.tsx`), shown with the page
 and before the home notice that says why the page is empty,
 so that a screen reader that jumps to it passes no reason;
 the Cubes' cards under it are `h3`, and their rooms `h4`.
+Where an apartment is shown, and for a user limited to apartments,
+it reads **Apartments** and the row is the title alone;
+until who is in is known, the title has no word and is not shown.
 Cube settings draws the Cube's panel in no card, under the page's `h2`, so
 that the panel has a card's title for the screen reader alone:
 `h3.cube-page-name`, the class `visually-hidden`, the Cube's name as the panel

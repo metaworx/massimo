@@ -104,7 +104,7 @@
   <symbol id="icon-plug-off" viewBox="0 0 24 24"><path d="M0.5 12h2"/><path d="M2.5 8.5h4a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-4z"/><path d="M17 10.5h-3.5M17 13.5h-3.5"/><path d="M17 7.5h3a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-3z"/><path d="M21 12h2.5"/></symbol>
   <symbol id="icon-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
   <!-- nothing wrong, in a problem pill's place -->
-  <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="icon-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></symbol>
   <!-- a Cube found on the network, and a Massimo proxy; copying a fact -->
   <symbol id="icon-cube3d" viewBox="0 0 24 24"><path d="M3.5 8.5h12v12h-12z"/><path d="M3.5 8.5l4.5-4.5h12l-4.5 4.5"/><path d="M15.5 20.5l4.5-4.5v-12"/></symbol>
   <symbol id="icon-proxy" viewBox="0 0 24 24"><path d="M7 10h14l-4-4"/><path d="M17 14H3l4 4"/></symbol>
@@ -224,11 +224,12 @@
   <div id="update-ask-slot" class="part-slot"></div>
   <p id="message" class="message hidden"></p>
 
-  <!-- The home page's title, the page's one h2, above the home notice (a screen reader that jumps to it passes no reason why
+  <!-- The home page's row (ui/src/rooms/Row.tsx): the title, the page's one h2, above the home notice (a screen reader that jumps to it passes no reason why
        the page is empty) and the Cubes' cards, h3, whose rooms are h4 (AP UiCleanup, Block 8; docs/ui-internals.md "Headers and their
-       levels"); it takes the focus where the last card goes (ui/src/rooms/Card.tsx). Empty and hidden until who is in is known, as its
-       word is by who that is (home.js renderHomeTitle) -->
-  <h2 id="rooms-title" class="home-title hidden" tabindex="-1"></h2>
+       levels"), which takes the focus where the last card goes, and, with several Cubes, an entry per card that fits and the menu
+       of all of them (AP HomePage v1.1, Block 7); with an apartment shown, or for a user limited to apartments, the title alone,
+       "Apartments", and before who is in is known none (AP Apartments v1.6) -->
+  <div id="rooms-bar" class="part-slot"></div>
 
   <!-- The home notice on Rooms: why it shows nothing, or only what the server last had, shown by home.js renderHomeNotice, its content a part (ui/src/header/HomeNotice.tsx). -->
   <div id="home-notice" class="notice home-notice hidden" role="status"></div>
@@ -337,6 +338,11 @@
   <!-- Week programmes (#programmes), every room's week over the Cubes, a part (ui/src/house/Programmes.tsx) drawn into #programmes-slot while the page is shown. -->
   <section id="programmes" class="settings settings-page programmes-page hidden" aria-label="Week programmes" data-i18n-attr="aria-label:programmes.title">
     <div id="programmes-slot" class="part-slot"></div>
+  </section>
+
+  <!-- Settings (#roomsettings), every room's settings over the Cubes, a part (ui/src/house/Settings.tsx) drawn into #roomsettings-slot while the page is shown. -->
+  <section id="roomsettings" class="settings settings-page roomsettings-page hidden" aria-label="Settings" data-i18n-attr="aria-label:roomsettings.title">
+    <div id="roomsettings-slot" class="part-slot"></div>
   </section>
 
   <!-- A card per Cube, a part (ui/src/rooms/). -->

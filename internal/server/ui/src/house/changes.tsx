@@ -11,6 +11,7 @@
  * alone (a Retry's).
  */
 
+import { useLook } from "../shared/look";
 import { dayName, fieldName, lines, valueText } from "./words";
 
 /** One change; old left out where only what is to be set is listed. */
@@ -22,6 +23,7 @@ export interface Change {
 
 /** ChangeList lists changes. */
 export function ChangeList({ changes }: { changes: Change[] }) {
+  useLook();
   return (
     <ul class="house-changes small">
       {lines(changes).map((l) => (l.days ? (
@@ -43,6 +45,7 @@ export function ChangeList({ changes }: { changes: Change[] }) {
 
 /** Changes are a room's changes under the devices they are of, those with the same ones together; a room of one thermostat names none. */
 export function Changes({ devices, deviceName, one }: { devices: { rf_address: string; changes: Change[] }[]; deviceName: (rf: string) => string; one: boolean }) {
+  useLook();
   const groups = new Map<string, { who: string[]; changes: Change[] }>();
   for (const d of devices) {
     const key = JSON.stringify(d.changes.map((c) => [c.field, c.old, c.new]));

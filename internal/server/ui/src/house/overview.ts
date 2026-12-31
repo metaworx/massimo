@@ -4,10 +4,10 @@
 /**
  * @file internal/server/ui/src/house/overview.ts
  *
- * Each Cube's rooms with their values (GET …/config), as the page
- * Week programmes shows them (AP HouseSettings, Block 6): read when the
- * page draws the Cube, and again once something says a week may have
- * changed (an event of the Cube, a run over, a resync), while the page is
+ * Each Cube's rooms with their values (GET …/config), as the pages Week
+ * programmes and Settings show them (AP HouseSettings, Blocks 6 and 7): read
+ * when a page draws the Cube, and again once something says a value may have
+ * changed (an event of the Cube, a run over, a resync), while such a page is
  * shown and at no other time. A Cube is read once at a time, and once more
  * where something came meanwhile, so that an older answer never draws over
  * a newer; a sign-out forgets all of it. The rooms of a run over are
@@ -25,8 +25,9 @@ import { onRunEnd } from "../shared/runs";
 import { session } from "../shared/session";
 import { settle } from "./weeks";
 
-/** The page's view (chrome/pages.ts). */
+/** The pages' views (chrome/pages.ts), Week programmes and Settings, which both show the answers. */
 export const VIEW = "programmes";
+export const SETTINGS_VIEW = "roomsettings";
 
 /** What is known of a Cube: the answer last read, why the last read failed, how often it was made stale, the runs seen to end and the rooms of them not read since. */
 const entries = liveMap(() => ({ data: null as ConfigOverview | null, error: "", stamp: 0, ends: 0, awaited: [] as number[] }));
@@ -53,7 +54,7 @@ function readerOf(serial: string): () => void {
       } catch (e) {
         if (stillCube(n)) entries.of(serial).error = (e as Error).message;
       }
-    }, () => isShown(VIEW));
+    }, () => isShown(VIEW) || isShown(SETTINGS_VIEW));
     readers.set(serial, reader = () => ask(serial));
   }
   return reader;

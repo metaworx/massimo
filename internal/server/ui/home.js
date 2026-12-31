@@ -19,23 +19,12 @@ function otherNetworkEls(c, address) {
     copyEl(line, { label: t("cubes.netconfigLine"), icon: true, cls: "mono netconfig-line" })];
 }
 
-// renderHomeTitle names the home page: "Apartments" where an apartment is shown and for a user limited to apartments, else "Cubes" (AP
-// Apartments v1.6; AP HomePage v1.1). Until who is in is known the heading is empty and hidden: a user limited to apartments reads "Cubes"
-// at no moment. The script's text, which a change of language draws again (applyLanguage, app.js).
-function renderHomeTitle() {
-  const el = $("rooms-title");
-  const text = state.me ? t(state.apt || cubeless() ? "apartments.title" : "home.title") : "";
-  if (el.textContent !== text) el.textContent = text;
-  el.classList.toggle("hidden", !text);
-}
-
 // renderHomeNotice shows the home notice on Home where no Cube is
 // configured, and draws it again (ui/src/header/HomeNotice.tsx); a Cube
 // not connected says so in its card. It is not said where an apartment is
 // shown, or to a user limited to apartments.
 function renderHomeNotice() {
   $("home-notice").classList.toggle("hidden", !!state.apt || cubeless() || state.cubes.length > 0);
-  renderHomeTitle();
   MassimoParts.header.render();
 }
 
