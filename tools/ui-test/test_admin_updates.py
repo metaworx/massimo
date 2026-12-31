@@ -740,7 +740,10 @@ def test_a_remove_question_goes_with_its_user(page, case, after_pages):
 
 def test_a_key_made_is_gone_at_the_next_read(page, case):
     """A12: a key just made shows once: the panel closed and opened again,
-    which reads the keys again, shows it no more."""
+    which reads the keys again, shows it no more. The panel is closed once
+    the read that follows the key has drawn its row: a read the close
+    meets is dropped, and the panel's next read then shows the key as
+    that one would have."""
     label = f"ui-test-once-{case.width}-{case.lang}"
     revoke_keys(label, exact=True)
     try:
@@ -749,6 +752,8 @@ def test_a_key_made_is_gone_at_the_next_read(page, case):
         panel.locator(".create-key").click()
         box = OP + " .user-key-box"
         assert wait_until(page, "!document.querySelector(%r).classList.contains('hidden')" % box, 5), "the key shown"
+        rows = OP + " .user-tokens li"
+        assert wait_until(page, "[...document.querySelectorAll(%r)].some((li) => li.textContent.includes(%r))" % (rows, label), 5), "the key listed"
         panel.locator("> summary").click()
         panel.locator("> summary").click()
         assert wait_until(page, "document.querySelector(%r).classList.contains('hidden')" % box, 5), "gone at the next read"
