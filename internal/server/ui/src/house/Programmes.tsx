@@ -15,9 +15,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Foldable } from "../shared/fold";
 import { useLook } from "../shared/look";
-import { page, setAddress } from "../shared/pages";
+import { page } from "../shared/pages";
 import { useLock } from "../shared/runlock";
-import { lockOf, oneCube } from "../shared/runs";
+import { lockOf } from "../shared/runs";
 import type { Choice } from "../shared/runselection";
 import { Modal } from "../shared/dialog";
 import { BudgetStrip } from "./budget";
@@ -28,7 +28,7 @@ import { overviewOf, Reader, VIEW } from "./overview";
 import { CopyWeek, Days, SetAll } from "./sheets";
 import { Room, type Shared } from "./Room";
 import { Tray } from "./tray";
-import { addressOf, asked, filter, narrow, type Sheet, sheet, shownDay, whole } from "./view";
+import { filter, narrow, type Sheet, sheet, shownDay, useCubeAddress, whole } from "./view";
 import { type DayKey, days, differing, keyOfWeek, lettersOf, type Row, rowsOf } from "./weeks";
 
 /** How many rooms with the same week are named before the rest is counted. */
@@ -39,6 +39,7 @@ const today = (): DayKey => days()[(new Date().getDay() + 6) % 7];
 
 /** Legend says what each letter is. */
 function Legend({ letters }: { letters: ReturnType<typeof lettersOf> }) {
+  useLook();
   const [open, setOpen] = useState(false);
   if (!letters.size) return null;
   return (
@@ -68,6 +69,7 @@ function sameAs(all: Row[], row: Row): string {
 
 /** DayChoice is a narrow window's One day or Whole week, and the day. */
 function DayChoice({ day }: { day: DayKey }) {
+  useLook();
   return (
     <div class="week-view">
       <div class="week-toggle" role="group" aria-label={t("programmes.viewChoice")}>
@@ -99,6 +101,7 @@ function titleOf(s: Sheet | null): string {
 
 /** SetAllButton opens Set for all over the rows shown; with every one of their Cubes being sent to it says why not. */
 function SetAllButton({ rows }: { rows: Row[] }) {
+  useLook();
   const free = rows.filter((r) => !lockOf(r.serial));
   const lock = useLock(free.length ? "" : rows[0]?.serial || "");
   if (!rows.length) return null;
@@ -115,6 +118,7 @@ function SetAllButton({ rows }: { rows: Row[] }) {
 
 /** Page is the page while it is shown. */
 function Page() {
+  useLook();
   const f = filter.value;
   const shown = cubesShown(f);
   const cubes = shown.map((serial) => {
@@ -131,19 +135,7 @@ function Page() {
   const loaded = cubes.some((c) => c.data);
   useGrid(grid, loaded);
 
-  // a page that follows one Cube chooses the one its address named; else the address says what is shown
-  const serial = state.serial;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: asked again once the mode, the address' Cube or the Cubes change
-  useEffect(() => {
-    const cube = asked.peek();
-    if (!oneCube.value || !cube || !state.cubes.some((c) => c.serial === cube)) return;
-    asked.value = "";
-    if (cube !== state.serial) selectCube(cube);
-  }, [oneCube.value, asked.value, state.cubes]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: what addressOf reads
-  useEffect(() => {
-    if (!oneCube.value || !asked.peek()) setAddress(addressOf(), "replace");
-  }, [serial, f.cube, oneCube.value, asked.value]);
+  useCubeAddress(VIEW, filter);
   // the page left, its dialog is gone
   useEffect(() => () => {
     sheet.value = null;

@@ -4,18 +4,22 @@
 /**
  * @file internal/server/ui/src/house/view.ts
  *
- * What the page Week programmes shows, which its user chose (AP
- * HouseSettings, Block 6): the Cube and Only differences, the day or the
- * week of a narrow window, and the dialog open over it; the Cube in the
- * address (#programmes?cube=<serial>). A sign-out puts all of it back, so
- * that the next user starts from nothing of it.
+ * What the pages Week programmes and Room settings show, which their user chose
+ * (AP HouseSettings, Blocks 6 and 7): each page's Cube and Only differences,
+ * the day or the week of a narrow window and the dialog open over Week
+ * programmes; the open card, the value filtered by and the folded rooms of
+ * Room settings; the Cube in a page's address (#programmes?cube=<serial>). Where
+ * a page follows one Cube (cubes_loaded "one"), which that is and its choice
+ * are read and made here alone. A sign-out puts all of it back, so that the
+ * next user starts from nothing of it.
  */
 
-import { signal } from "@preact/signals";
-import { ownAddress } from "../shared/pages";
+import { type Signal, signal } from "@preact/signals";
+import { useEffect, useRef } from "preact/hooks";
+import { ownAddress, setAddress } from "../shared/pages";
 import { oneCube } from "../shared/runs";
 import type { Filter } from "./filterbar";
-import { VIEW } from "./overview";
+import { SETTINGS_VIEW, VIEW } from "./overview";
 import type { DayKey } from "./weeks";
 
 export const filter = signal<Filter>({ cube: "", differing: false });
@@ -39,30 +43,105 @@ query.addEventListener("change", () => {
   narrow.value = query.matches;
 });
 
-/** The Cube an address named, for a page that follows one Cube at a time to choose. */
-export const asked = signal("");
+/** The page Room settings' own head. */
+export const settingsFilter = signal<Filter>({ cube: "", differing: false });
 
-/** addressOf is the page's address. */
-export function addressOf(): string {
-  const cube = oneCube.peek() ? state.serial || "" : filter.peek().cube;
-  return "#" + VIEW + (cube ? "?cube=" + encodeURIComponent(cube) : "");
+/** The card open on Room settings, "" for none; per card the value filtered by; the rooms opened or folded by hand. */
+export const openCard = signal("");
+export const valueFilters = signal<Record<string, string>>({});
+export const folds = signal<Record<string, boolean>>({});
+
+/** The Cube an address named, for a page that follows one Cube at a time to choose. */
+const asked = signal("");
+
+/** shownCube is the Cube a page that follows one at a time shows. */
+export function shownCube(): string {
+  return state.serial || "";
 }
 
-ownAddress(VIEW, {
-  read(hash) {
-    const i = hash.indexOf("?");
-    const cube = new URLSearchParams(i < 0 ? "" : hash.slice(i + 1)).get("cube") || "";
-    filter.value = { ...filter.peek(), cube };
-    asked.value = cube;
-  },
-  write: addressOf,
-  shown() {},
-  opened() {},
-});
+/** chooseCube makes serial the Cube such a page shows. */
+export function chooseCube(serial: string): void {
+  if (serial !== shownCube()) selectCube(serial);
+}
+
+/**
+ * addressOf is a page's address: of the filter's Cube, on a page that
+ * follows one Cube at a time of the one shown, or of the one an address
+ * named that is still waited for.
+ */
+export function addressOf(view: string, f: Signal<Filter>): string {
+  const cube = oneCube.peek() ? asked.peek() || shownCube() : f.peek().cube;
+  return "#" + view + (cube ? "?cube=" + encodeURIComponent(cube) : "");
+}
+
+function ownCube(view: string, f: Signal<Filter>): void {
+  ownAddress(view, {
+    read(hash, followed) {
+      const i = hash.indexOf("?");
+      const cube = new URLSearchParams(i < 0 ? "" : hash.slice(i + 1)).get("cube") || "";
+      // a card's link, or an address of another Cube than the page's: nothing chosen before hides that Cube's
+      // rooms; back, forward and ☰ to what the page showed keep it
+      const reset = !!followed || (!!cube && cube !== (oneCube.peek() ? shownCube() : f.peek().cube));
+      f.value = { cube, differing: !reset && f.peek().differing };
+      if (reset && view === SETTINGS_VIEW) valueFilters.value = {};
+      asked.value = cube;
+    },
+    write: () => addressOf(view, f),
+    shown() {},
+    opened() {},
+  });
+}
+
+ownCube(VIEW, filter);
+ownCube(SETTINGS_VIEW, settingsFilter);
+
+/** nobodys reports whether no Cube is, or may turn out to be, serial. */
+function nobodys(serial: string): boolean {
+  return !!state.cubes.length && state.cubes.every((c) => c.serial && c.serial !== serial);
+}
+
+/**
+ * useCubeAddress keeps a shown page's Cube and its address: a page that
+ * follows one Cube chooses the one its address named; else the address says
+ * what is shown. A Cube nobody has is dropped once every Cube listed has its
+ * serial number: one configured by its address has none until it answered.
+ * Another Cube chosen meanwhile ends the wait for the one named.
+ */
+export function useCubeAddress(view: string, f: Signal<Filter>): void {
+  const serial = shownCube();
+  const cube = f.value.cube;
+  const unknown = !!cube && nobodys(cube);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: f is the page's one signal
+  useEffect(() => {
+    if (unknown) f.value = { ...f.peek(), cube: "" };
+  }, [unknown]);
+  const before = useRef(serial);
+  useEffect(() => {
+    if (before.current && serial !== before.current) asked.value = "";
+    before.current = serial;
+  }, [serial]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked again once the mode, the address' Cube or the Cubes change
+  useEffect(() => {
+    const named = asked.peek();
+    if (!oneCube.value || !named) return;
+    const listed = state.cubes.some((c) => c.serial === named);
+    if (!listed && !nobodys(named)) return; // asked again as the list changes
+    asked.value = "";
+    if (listed) chooseCube(named);
+  }, [oneCube.value, asked.value, state.cubes]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what addressOf reads
+  useEffect(() => {
+    if (!oneCube.value || !asked.peek()) setAddress(addressOf(view, f), "replace");
+  }, [serial, cube, oneCube.value, asked.value]);
+}
 
 /** forgetView puts back what the user chose, at a sign-out. */
 export function forgetView(): void {
   filter.value = { cube: "", differing: false };
+  settingsFilter.value = { cube: "", differing: false };
+  openCard.value = "";
+  valueFilters.value = {};
+  folds.value = {};
   shownDay.value = null;
   whole.value = false;
   sheet.value = null;

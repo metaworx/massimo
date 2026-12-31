@@ -153,8 +153,8 @@ func TestMenuPagesMatchTheApp(t *testing.T) {
 	for _, m := range regexp.MustCompile(`hash: "#([a-z]+)"`).FindAllSubmatch(b, -1) {
 		page = append(page, string(m[1]))
 	}
-	if len(page) != 6 {
-		t.Fatalf("ui/src/shared/menupages.ts has %d addresses, want the six of ☰: %q", len(page), page)
+	if len(page) != 8 {
+		t.Fatalf("ui/src/shared/menupages.ts has %d addresses, want the eight of ☰: %q", len(page), page)
 	}
 	kt, err := os.ReadFile("../../app/android/app/src/main/kotlin/ch/metaworx/massimo/ServerStore.kt")
 	if err != nil {
@@ -171,7 +171,7 @@ func TestMenuPagesMatchTheApp(t *testing.T) {
 	if !slices.Equal(page, app) {
 		t.Errorf("the pages of ☰ %q are not the adapter's ServerStore.PAGES %q", page, app)
 	}
-	// the UI tests' fake bridge opens the same six (tools/ui-test/fake_bridge.js, `opens`)
+	// the UI tests' fake bridge opens the same pages (tools/ui-test/fake_bridge.js, `opens`)
 	fb, err := os.ReadFile("../../tools/ui-test/fake_bridge.js")
 	if err != nil {
 		t.Fatal(err)

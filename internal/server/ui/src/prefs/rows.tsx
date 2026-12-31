@@ -21,7 +21,7 @@ import { useLook } from "../shared/look";
 const DEVICE_CELL = "dev-cell needs-sync";
 
 /** DeviceOnly is a setting's switch that keeps its value on this device alone, its tooltip and name the setting's. */
-function DeviceOnly({ setting }: { setting: string }) {
+export function DeviceOnly({ setting }: { setting: string }) {
   useLook(); // whether the setting is kept here is state.device, a signal (shared/data.ts)
   const label = t("settings.thisDeviceFor", { setting: t(SETTING_LABELS[setting]) });
   return (

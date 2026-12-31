@@ -24,7 +24,7 @@ const state = {
   eventsOpen: false,
   eventsCube: null, // the one Cube the open stream follows, null where it follows every Cube
   cubesLoaded: "all", // the server's page.cubes_loaded in effect, "all" or "one" (takeCubesLoaded)
-  settings: { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium", toastShown: 40 },
+  settings: { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium", toastShown: 40, order: [] },
   device: {}, // the settings kept for this device alone (deviceOverrides), as last stored
   tz: {}, // per serial: {winter, summer} time zone rules from the cube detail
   details: {}, // device detail by rf address, fetched on demand
@@ -359,7 +359,7 @@ function clockOffSent(resp, data, sent) {
 // the capability preferences also keeps on the server, so that it follows
 // the user to every browser (login.js, loadPreferences); a setting can be
 // kept for this device only instead, in massimo.device, which then wins.
-const SETTING_KEYS = ["poll", "expert", "clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor", "toastStay", "readingSpeed", "toastShown"];
+const SETTING_KEYS = ["poll", "expert", "clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor", "toastStay", "readingSpeed", "toastShown", "order"];
 
 // SETTING_LABELS name each setting's row, for its "only on this device"
 // switch.
@@ -377,6 +377,7 @@ const SETTING_LABELS = {
   toastStay: "settings.toastStay",
   readingSpeed: "settings.readingSpeed",
   toastShown: "settings.toastShown",
+  order: "settings.order",
 };
 
 // SETTING_STORE writes a value as massimo.<key> has always held it; the
@@ -395,7 +396,27 @@ const SETTING_STORE = {
   toastStay: (v) => (v ? "1" : null),
   readingSpeed: (v) => (v === "medium" ? null : v),
   toastShown: (v) => (v === 40 ? null : String(v)),
+  order: (v) => (v.length ? JSON.stringify(v) : null),
 };
+
+// ORDER_MAX is how many serials the order of the cards holds at most, far
+// more than a server has Cubes, so that the preference stays small.
+const ORDER_MAX = 500;
+
+// sameSetting says whether two values of a setting are the same: the
+// order of the cards is a list, the others are single values.
+function sameSetting(a, b) {
+  return a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]));
+}
+
+// parsedOrder is the order as the browser keeps it, as text.
+function parsedOrder(text) {
+  try {
+    return JSON.parse(text || "[]");
+  } catch (e) {
+    return undefined;
+  }
+}
 
 // validSetting is a value of a setting when it is one, else undefined.
 function validSetting(key, v) {
@@ -430,6 +451,9 @@ function validSetting(key, v) {
       const n = parseInt(v, 10);
       return n === 25 || n === 40 || n === 60 ? n : undefined;
     }
+    // the cards' order: Cube serials, each once, those of Cubes not listed now too (ui/src/shared/order.ts)
+    case "order":
+      return Array.isArray(v) && v.length <= ORDER_MAX && v.every((s) => typeof s === "string" && s !== "") ? [...new Set(v)] : undefined;
   }
   return undefined;
 }
@@ -437,7 +461,7 @@ function validSetting(key, v) {
 // storedSettings are the user's values as the browser keeps them, the
 // defaults where it keeps none.
 function storedSettings() {
-  const s = { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium", toastShown: 40 };
+  const s = { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys", toastStay: false, readingSpeed: "medium", toastShown: 40, order: [] };
   const poll = validSetting("poll", readStored("massimo.poll"));
   if (poll !== undefined) s.poll = poll;
   s.expert = readStored("massimo.expert") === "1";
@@ -446,6 +470,8 @@ function storedSettings() {
     const v = validSetting(k, readStored("massimo." + k));
     if (v !== undefined) s[k] = v;
   }
+  const order = validSetting("order", parsedOrder(readStored("massimo.order")));
+  if (order !== undefined) s.order = order;
   return s;
 }
 
@@ -460,7 +486,7 @@ function deviceOverrides() {
 }
 
 function storeDeviceOverrides(d) {
-  store("massimo.device", Object.keys(d).length ? JSON.stringify(d) : null);
+  if (!state.maint) store("massimo.device", Object.keys(d).length ? JSON.stringify(d) : null); // as storeUserSetting
   state.device = { ...d };
 }
 
@@ -489,9 +515,10 @@ function loadSettings() {
   s.scheme = validScheme(s.scheme);
 }
 
-// storeUserSetting keeps the user's value of a setting in the browser.
+// storeUserSetting keeps the user's value of a setting in the browser; a
+// tab the maintenance key opened keeps none, what is there being another's.
 function storeUserSetting(key, v) {
-  store("massimo." + key, SETTING_STORE[key](v));
+  if (!state.maint) store("massimo." + key, SETTING_STORE[key](v));
 }
 
 // forgetUserSettings takes the user's values out of the browser, the
@@ -516,10 +543,12 @@ function setSetting(key, v) {
     storeDeviceOverrides(d);
     return;
   }
+  markOwner(); // login.js: whose the browser's values are, before they are read as this user's
   noteHeld("ui"); // login.js: the settings before the change, where the page knows none that hold
   noteMade("ui", key); // login.js: when it was changed
+  chose("ui", key);
   storeUserSetting(key, v);
-  schedulePreferences("ui");
+  schedulePreferences("ui", key, validSetting(key, v)); // login.js: marked, to be sent
 }
 
 // setDeviceOnly keeps a setting for this device only, with the value in
@@ -533,14 +562,120 @@ function setDeviceOnly(key, on) {
   applyStoredSettings();
 }
 
+// pageSettings is what the page holds of the settings and schemes, as text.
+function pageSettings() {
+  return JSON.stringify([state.settings, state.device, themeState.custom]); // theme.js
+}
+
 // applyStoredSettings applies the settings again after the user's values
-// or the overrides changed; a change of language redraws the page.
-function applyStoredSettings() {
-  const lang = state.settings.lang;
+// or the overrides changed; a change of language redraws the page. Given
+// what the page held before (pageSettings), nothing is applied or drawn
+// where it holds the same again.
+function applyStoredSettings(had) {
+  const { lang, poll } = state.settings;
   loadSettings();
-  applySettings();
+  if (had && had === pageSettings()) return Promise.resolve();
+  applySettings(state.settings.poll !== poll);
   if (state.settings.lang !== lang) return changeLanguage(state.settings.lang).then(applyLanguage);
   return Promise.resolve();
+}
+
+// chose tells the other tabs that this one has chosen a value of a
+// preference, ui or schemes, under a name, so that theirs of it, marked and
+// not sent, goes (followOtherTabs). It says whose the choice is, as the
+// event may be heard while the browser names another user as its settings'.
+// It is said before the value is stored, and nothing of it stays in the
+// browser; a tab the maintenance key opened says none, as it stores none.
+function chose(key, name) {
+  if (state.maint) return;
+  store("massimo.chose", JSON.stringify([whoIs(state.me), key, name, Math.random()])); // each an event of its own
+  store("massimo.chose", null);
+}
+
+// ownStorage says whether what the browser stores is for this tab to take.
+// It is not in a tab the maintenance key opened, nor while the sign-in card
+// is open, nor where the stored token is not this tab's, stored by a
+// sign-out or a sign-in elsewhere (this tab learns of its own session's end
+// by a 401, dropToken), nor where the browser names another user as its
+// settings' (login.js markOwner): the token is the last sign-in's, and
+// another user's tab writes under its own.
+function ownStorage() {
+  if (state.maint || loginPromise || (readStored("massimo.token") || "") !== (state.token || "")) return false; // login.js
+  const owner = readStored(OWNER_KEY); // login.js
+  return !owner || owner === whoIs(state.me);
+}
+
+// keepOwnChanges puts what this tab has changed and not sent (login.js
+// marked) back into the browser where it holds something else. Every choice
+// is said before it is stored (chose), so a change still marked is one that
+// nobody chose after: what differs, another tab's answer stored, or
+// something took out. It is said as a choice too, so that no two tabs put
+// theirs back in turn.
+function keepOwnChanges() {
+  const { changed } = prefsSync; // login.js
+  for (const [name, v] of changed.ui) {
+    if (sameSetting(storedSettings()[name], v)) continue;
+    chose("ui", name);
+    storeUserSetting(name, v);
+  }
+  for (const [name, v] of changed.schemes) {
+    if (sameScheme(schemeColours(storedSchemes(), name), v)) continue; // theme.js
+    chose("schemes", name);
+    const list = withScheme(storedSchemes(), name, v);
+    store("massimo.schemes", list.length ? JSON.stringify(list) : null);
+  }
+}
+
+// followOtherTabs takes over what another tab of the browser stored of the
+// settings, the colour schemes and what is kept for this device only, once
+// for keys written together. It listens from before the page reads them,
+// and what it returns is called once the page has started: it takes then
+// what another tab stored meanwhile, during the sign-in card too, and
+// nothing where none did. A take that leaves the page holding what it held
+// draws nothing. It sends nothing, and writes only to put back a
+// change of this tab that is not sent (keepOwnChanges). While the sign-in
+// card is open it waits for a sign-in, and it takes nothing of another
+// session (ownStorage). What this tab sends goes first: a push under way,
+// the one at leaving, and one that waits for its second; not one that waits
+// for the settings' read, which failed, as no timer sends it.
+// A scheme editor's untouched draft starts again from the scheme as taken.
+function followOtherTabs() {
+  let timer = null;
+  let started = false;
+  let missed = false; // another tab stored something before the start was over
+  const again = (ms) => {
+    if (!started) return void (missed = true);
+    clearTimeout(timer);
+    timer = setTimeout(take, ms);
+  };
+  const take = () => {
+    if (loginPromise) return void loginPromise.then((ok) => ok && again(50)); // login.js
+    if (!ownStorage()) return;
+    const { read, keys, sending, leaving } = prefsSync; // login.js
+    if (read && keys.size) return void again(200);
+    if (["ui", "schemes"].some((k) => sending[k].length || leaving[k])) return void again(200);
+    keepOwnChanges(); // a push that failed meanwhile has marked its changes again
+    const had = pageSettings(); // before the list of schemes is read anew
+    const draft = themeState.draft; // theme.js
+    const untouched = draft && sameScheme(draft, schemeById(themeState.base));
+    loadCustomSchemes();
+    const base = untouched && schemeById(themeState.base);
+    if (base) themeState.draft = { ...draft, light: { ...base.light }, dark: { ...base.dark } };
+    applyStoredSettings(had);
+  };
+  window.addEventListener("storage", (e) => {
+    if (e.key === "massimo.chose" && e.newValue) {
+      const [who, key, name] = JSON.parse(e.newValue); // chose
+      // under way too: a push that fails then does not mark it again
+      if (who === whoIs(state.me) && ownStorage()) for (const marks of [...prefsSync.sending[key], prefsSync.changed[key]]) marks.delete(name);
+    }
+    // the owner's name too: what was written under nobody's is there to take
+    if ([...SETTING_KEYS, "schemes", "device", "settings.owner"].some((k) => e.key === "massimo." + k)) again(50);
+  });
+  return () => {
+    started = true;
+    if (missed) take();
+  };
 }
 
 // --- API --------------------------------------------------------------
@@ -1337,13 +1472,13 @@ function clockText(cube) {
   return { text, title: utc };
 }
 
-function applySettings() {
+function applySettings(repoll = true) {
   const s = state.settings;
   document.body.classList.toggle("expert", s.expert);
   applyAppearance();
   const cube = state.cubes.find((c) => c.serial === state.serial);
   if (cube) renderHeader(cube);
-  restartPolling();
+  if (repoll) restartPolling();
 }
 
 // --- the Cubes' data --------------------------------------------------
@@ -1434,13 +1569,13 @@ function loadsOne() {
 
 // pageCubes are the Cubes the page reads and follows: every one it serves,
 // or under "one" the chosen Cube while something shows its rooms, its card
-// open, its log, Cube settings or the page Week programmes, whose review and
-// choices go by the rooms, else none. A card shown is another
+// open, its log, Cube settings or the pages Week programmes and Settings, whose
+// review and choices go by the rooms, else none. A card shown is another
 // matter: every Cube has one. Another Cube's rooms are read where something
 // asks for them (loadRooms).
 function pageCubes() {
   if (!loadsOne()) return state.cubes.map((c) => c.serial).filter(Boolean);
-  const needed = MassimoParts.rooms.cardOpen(state.serial) || ["log", "cube", "programmes"].some((v) => MassimoParts.pages.isShown(v));
+  const needed = MassimoParts.rooms.cardOpen(state.serial) || ["log", "cube", "programmes", "roomsettings"].some((v) => MassimoParts.pages.isShown(v));
   return state.serial && needed ? [state.serial] : [];
 }
 
@@ -2343,6 +2478,7 @@ async function init() {
   if (state.maint) MassimoParts.signIn.maintenance("session");
   await oidcReturn(); // login.js: back from a provider's sign-in, before the page reads its address
   state.serial = readStored("massimo.serial");
+  const takeMissed = followOtherTabs(); // heard from here on, before anything is read
   loadSettings();
   await changeLanguage(state.settings.lang);
   if (I18N.en) applyI18n(document);
@@ -2357,14 +2493,15 @@ async function init() {
   initRooms();
   window.addEventListener("popstate", () => MassimoParts.pages.showAddress()); // back and forward, a page named in the address bar
   MassimoParts.pages.onView("tiles", homeShown); // Rooms shown from another page polls, its rooms with it
-  // under "one" the chosen Cube's rooms may not be read, its card closed: its log, Cube settings and Week programmes read them
-  for (const view of ["log", "cube", "programmes"]) {
+  // under "one" the chosen Cube's rooms may not be read, its card closed: its log, Cube settings, Week programmes and Settings read them
+  for (const view of ["log", "cube", "programmes", "roomsettings"]) {
     MassimoParts.pages.onView(view, () => {
       if (loadsOne() && state.serial && !cubeFresh(state.serial)) loadRooms().catch(() => {});
     });
   }
   MassimoParts.log.mount(); // the log's page into its section
   initNotify(); // notify.js, before the page the address names is shown
+  takeMissed();
   const hadSerial = !!state.serial;
   MassimoParts.pages.showAddress(); // the page the address names, the log with its choices
   startPolling(); // only now, beside the first refresh: nothing of the page is read behind the start's card

@@ -87,16 +87,21 @@ export function fieldNames(fields: string[]): string {
   return lines(fields.map((field) => ({ field, new: null }))).map((l) => (l.days ? l.days.map(dayName).join(", ") : fieldName(l.field))).join(", ");
 }
 
-/** valueText is a field's value, "?" for one the Cube does not say. */
+/** signed is an offset with its sign. */
+const signed = (v: number) => (v > 0 ? "+" : "") + fmtTemp(v);
+
+/** valueText is a field's value in words, for the page Room settings and the review alike; "unknown" for one the Cube does not say. */
 export function valueText(field: string, v: unknown): string {
-  if (v === null || v === undefined) return "?";
+  if (v === null || v === undefined) return t("roomsettings.unknown");
   if (field.startsWith(DAY)) return (v as { temp: number; until: string }[]).map((p) => t("house.tempUntilTime", { temp: fmtSetpoint(p.temp), time: p.until })).join(" · ");
-  if (typeof v === "boolean") return t(v ? "house.on" : "house.off");
+  if (field === "display_actual") return t(v ? "roomsettings.displayMeasured" : "roomsettings.displaySet");
+  if (field === "locked") return t(v ? "roomsettings.lockOn" : "roomsettings.lockOff");
   if (field === "decalc_day") return t("day." + String(v));
   if (field === "decalc_hour") return v + ":00";
+  if (field === "temp_offset") return signed(v as number);
   if (field.endsWith("_minutes")) return v + " " + t("unit.minutes");
   if (field.endsWith("_pct")) return v + " %";
-  return fmtTemp(v as number);
+  return fmtSetpoint(v as number);
 }
 
 /** The badge kind of a room's state; its word is the state, the mark and colour add to it. */

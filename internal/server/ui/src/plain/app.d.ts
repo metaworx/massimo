@@ -78,7 +78,7 @@ declare global {
     /** Who the page is signed in as (GET /api/v1/me), null before it is read and after a sign-out. */
     me: Me | null;
     /** The person's settings in effect, as far as a part reads them: this device's where it keeps one, else the user's. */
-    settings: { poll: number; expert: boolean; clock: string; lang: string; theme: string; scheme: string; blink: string; iconWindow: string; iconRadio: string; iconFactor: string; toastStay: boolean; readingSpeed: ReadingSpeed; toastShown: number };
+    settings: { poll: number; expert: boolean; clock: string; lang: string; theme: string; scheme: string; blink: string; iconWindow: string; iconRadio: string; iconFactor: string; toastStay: boolean; readingSpeed: ReadingSpeed; toastShown: number; order: string[] };
     /** Each Cube's daylight-saving rules by its serial, false where it has none, none while they are not known, from the Cube's detail (app.js loadTimeZone). */
     tz: Record<string, unknown>;
     /** The settings kept for this device alone, by key, as last stored (app.js storeDeviceOverrides). */
@@ -95,7 +95,7 @@ declare global {
   /** Keeps a setting for this device alone with the value in effect, or stops: the user's value applies again. */
   function setDeviceOnly(key: string, on: boolean): void;
   /** Applies the settings in effect to the page: expert mode, the appearance, the header, the poll's pace where it runs. */
-  function applySettings(): void;
+  function applySettings(repoll?: boolean): void;
   /** Starts the page's poll again at the poll setting's pace. */
   function startPolling(): void;
   /** Starts the page's poll again at the poll setting's pace where it runs; a poll that does not run stays stopped. */

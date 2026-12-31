@@ -2036,6 +2036,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/me/preferences", "any", s.getPreferences)
 	api("GET /api/v1/me/preferences/{key}", "any", s.getPreference)
 	api("PUT /api/v1/me/preferences/{key}", "preferences", s.putPreference)
+	api("PATCH /api/v1/me/preferences/{key}", "preferences", s.patchPreference)
 	api("DELETE /api/v1/me/preferences/{key}", "preferences", s.deletePreference)
 	// The rules of what notifies, the key notify (notify.PrefKey), are
 	// part of being notified (AP IntegrationLeftovers, D14-A): routes of
@@ -2043,6 +2044,7 @@ func (s *Server) routes() {
 	// stays any signed-in user's.
 	api("GET /api/v1/me/preferences/notify", "any", notifyPreference(s.getPreference))
 	api("PUT /api/v1/me/preferences/notify", "notifications", notifyPreference(s.putPreference))
+	api("PATCH /api/v1/me/preferences/notify", "notifications", notifyPreference(s.patchPreference))
 	api("DELETE /api/v1/me/preferences/notify", "notifications", notifyPreference(s.deletePreference))
 	api("GET /api/v1/push/vapid", "read", s.getVAPID)
 	api("GET /api/v1/me/push", "notifications", s.listPush)

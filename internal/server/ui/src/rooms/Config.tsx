@@ -29,6 +29,7 @@
  */
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { rule } from "../shared/configrules";
 import type { RunChange } from "../shared/runcost";
 import { useLock } from "../shared/runlock";
 import { isLive, review, runOf, show } from "../shared/runs";
@@ -103,12 +104,12 @@ function RoomTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
 /** The Temperatures tab's fields, in their order. */
 function tempRows(): NumberRow[] {
   return [
-    { f: "comfort_temp", label: "cfg.comfort", help: "comfort", min: MIN_TEMP, max: MAX_TEMP, step: STEP },
-    { f: "eco_temp", label: "cfg.eco", help: "eco", min: MIN_TEMP, max: MAX_TEMP, step: STEP },
-    { f: "window_open_temp", label: "cfg.windowTemp", help: "windowTemp", min: MIN_TEMP, max: MAX_TEMP, step: STEP },
-    { f: "window_open_minutes", label: "cfg.windowMinutes", help: "windowMinutes", min: 0, max: 60, step: 5, unit: "unit.minutes" },
-    { f: "max_setpoint", label: "cfg.maxTemp", help: "maxTemp", min: MIN_TEMP, max: MAX_TEMP, step: STEP },
-    { f: "min_setpoint", label: "cfg.minTemp", help: "minTemp", min: MIN_TEMP, max: MAX_TEMP, step: STEP },
+    { f: "comfort_temp", label: "cfg.comfort", help: "comfort", ...rule("comfort_temp") },
+    { f: "eco_temp", label: "cfg.eco", help: "eco", ...rule("eco_temp") },
+    { f: "window_open_temp", label: "cfg.windowTemp", help: "windowTemp", ...rule("window_open_temp") },
+    { f: "window_open_minutes", label: "cfg.windowMinutes", help: "windowMinutes", ...rule("window_open_minutes"), unit: "unit.minutes" },
+    { f: "max_setpoint", label: "cfg.maxTemp", help: "maxTemp", ...rule("max_setpoint") },
+    { f: "min_setpoint", label: "cfg.minTemp", help: "minTemp", ...rule("min_setpoint") },
   ];
 }
 

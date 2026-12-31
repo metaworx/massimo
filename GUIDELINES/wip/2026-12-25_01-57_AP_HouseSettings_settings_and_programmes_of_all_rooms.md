@@ -1,11 +1,11 @@
-# AP HouseSettings v1.20: Programmes and settings of all rooms
+# AP HouseSettings v1.23: Programmes and settings of all rooms
 
 ## TL;DR
 
 Two pages show every room's week programme and settings, over all Cubes,
 and send what was chosen in one run on the server per Cube.
 
-- one room at a time → **Week programmes** and **Settings** pages
+- one room at a time → **Week programmes** and **Room settings** pages
 - choose → review with radio cost → send differences only
 - Copy in the browser → a server run that waits for radio budget
 - run: at most 70 % of the hour's budget (estimated), abort, retry, undo
@@ -14,13 +14,13 @@ and send what was chosen in one run on the server per Cube.
 - the Cube being sent to: its settings locked; temperature and mode free
 - a Cube's restore is a run too: names, moves one by one, settings, states
 
-Blocks 1 to 6 and 8 are in main, for 0.21: the server part, Copy
-and the page Week programmes (by its address until Block 9).
+Blocks 1 to 9 are in main, for 0.21: the server part, Copy
+and the two pages, in ☰ and in a Cube card's ⋯.
 Block 10 is for 0.22.
 Radio figures are estimates.
 On a real Cube only one run was tried, by the owner (2026-12-30):
 the weeks of six rooms, all confirmed.
-No decision is open; Blocks 7, 9 and 10 wait for the owner's go.
+No decision is open; Block 10 waits for the owner's go.
 
 ### Blocks
 
@@ -59,6 +59,7 @@ No decision is open; Blocks 7, 9 and 10 wait for the owner's go.
 | D16-B | `massimo restore` is refused where no server of this computer runs; only `-direct` goes straight to the Cube. The same holds for a Cube the running server does not manage. `-dry-run` sends nothing and is allowed in both cases without `-direct` (taken 2026-12-28). |
 | D17-A | `massimo restore` shows the server `MASSIMO_API_TOKEN` of the settings file or the environment, as `massimo store restore` does; none on an open server. Without a key, or with one that may not `restore`, the command ends, says what is missing and names `-direct` (taken 2026-12-28). |
 | D18-A | Where the ceiling holds a run, the Cube's budget is read again 2 minutes after the last send, not 10, the wait doubling up to 10 minutes; the cost estimate stays until a second run can be compared (taken 2026-12-30). |
+| D19-A | The page Settings is called **Room settings** in ☰, in its heading and in the app, as ☰ also has Cube settings, System settings and Personal settings; its address stays `#roomsettings` (taken 2026-12-31). Where this plan says page Settings, it is that page. |
 
 Also taken: a run never takes its Cube above **70 %** of the hour's budget;
 each Cube's budget stays in view, its values in columns;
@@ -141,7 +142,6 @@ and the server filters what a user may see.
 
 ### Chosen while building Block 6 (the builder's, for the owner to see)
 
-- The page has no entry in ☰ yet: `#programmes` opens it until Block 9.
 - A day changed in the week editor is chosen for every thermostat of the room;
   only the days that were changed are chosen.
 - Each thermostat that loses a week of its own is named in the review;
@@ -161,6 +161,34 @@ and the server filters what a user may see.
 - The page counts as open work: no automatic reload after an update.
 - Left out of the mockup, as the plan does not ask for them:
   "also differs in: comfort 22°", the filters by room and apartment.
+
+### Chosen while building Block 7 (the builder's, for the owner to see)
+
+- The two pages share what is chosen; each has its own filter
+  (Cube, Only differences).
+- No card is open at first.
+- **Only differences** hides the cards with one value,
+  unless something is chosen there.
+- A room is unfolded where values differ, one is unknown or one is chosen.
+- A choice at a device in a room of several is for that device alone.
+- Display and key lock have two values;
+  the one not in use stands under "Other value".
+- "differs" marks the devices without the room's most common value,
+  by the values once sent; without a most common value it marks them all.
+  An unknown value is called unknown, never different.
+- The filter marks who has the value once sent, not who has it now.
+- A value on its way, not confirmed or not read again
+  is marked on the closed card's badge too.
+- A Cube not read yet is named wherever "all" would leave it out.
+- Comfort and eco are not held within minimum and maximum,
+  as the server does not ask for it.
+- Both pages and the review write a value the same way:
+  OFF, "measured temperature", the offset with its sign.
+- The Cubes stand on both pages in the user's own order of Home's cards.
+- A key lock chosen before the right `lock` went is not sent, says so,
+  and can only be taken back.
+- Left out of the mockup: the line that explains the marks,
+  and the filter bar that stays in view on the phone.
 
 ### Chosen while building Block 8 (the builder's, for the owner to see)
 
@@ -201,6 +229,18 @@ Settled by default:
   is gone, disabled or without `configure` (`lock` for key locks).
 - Without a writable store, or for a Cube without a row in it,
   a run is held in memory and ends with the server.
+
+### Chosen while building Block 9 (the builder's, for the owner to see)
+
+- In ☰ both pages stand right after the log, above the settings pages.
+- In a Cube card's ⋯ they stand after Cube settings and Search again,
+  above Move up and Move down.
+- Opened from a card, a page shows that Cube's rooms alone,
+  and an earlier filter that could hide them is off;
+  what was chosen stays.
+- A Cube in the address that nobody has is dropped: all Cubes are shown.
+  A Cube without a serial number yet is waited for,
+  unless another Cube is chosen meanwhile.
 
 ### Failed and not confirmed
 
@@ -754,7 +794,9 @@ the page reads equal after a run and its follow-up.
 
 ### Block 7: Page Settings
 
-Files: `ui/src/house/Settings.tsx`, `badges.tsx`.
+Files: `ui/src/house/`: `Settings.tsx`, `badges.tsx`, `menubox.tsx`,
+`values.ts`; `ui/src/shared/configrules.ts` (the ranges, shared with a room's
+Configuration); `docs/use/web-roomsettings.md`.
 
 - A card per setting, one open: week (a link), comfort, eco, open-window
   temperature and minutes, maximum, minimum, boost duration and valve,
@@ -768,11 +810,12 @@ Files: `ui/src/house/Settings.tsx`, `badges.tsx`.
   A count of what is not sent yet, being sent and hidden by the filter.
 - **List:**
   per Cube, one room per line with its value once sent, or mixed;
-  it opens to the devices, and starts open where they differ.
+  it opens to the devices, and starts open where they differ,
+  one is unknown or one is chosen.
 - **Entry menu:**
   the values where mixed; **Reset to …** where selected;
   **Set others like this** (room, Cube, all Cubes; not where mixed,
-  nor for the offset); values in use; another value or programme.
+  nor for the offset); values in use; another value.
   A refusal (range, minimum above maximum) is said in the menu, at Reset too.
 - **Filter:**
   matches and partial matches are marked, the rest grey, never by colour alone.
@@ -1010,9 +1053,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.19, Block 6 as built
+    chore(aps): HouseSettings v1.23, the page Room settings
 
-    The page Week programmes shows and changes every room's week; the choices made while building it are listed.
+    D19-A is taken: the page Settings is called Room settings.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -1067,3 +1110,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   and the choices made while building it.
 - **v1.20** (2026-12-30): D18-A taken and built, after the first run
   on a real Cube: the budget is read again after 2 minutes.
+- **v1.21** (2026-12-30): Block 7 as built: the page Settings,
+  and the choices made while building it.
+- **v1.22** (2026-12-31): Block 9 as built: both pages in ☰,
+  in a Cube card's ⋯ and in the app; D19, the page's name, opened.
+- **v1.23** (2026-12-31): D19-A taken: the page Settings is called
+  Room settings.

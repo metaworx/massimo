@@ -37,7 +37,7 @@ import pytest
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, assert_error_colour, assert_error_x, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, boxes, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
-                     sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results, show_toast, toast_aside)
+                     sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results, show_toast, toast_aside, said_n)
 
 CONNECT = URL + "ui/connect.html"
 
@@ -3671,11 +3671,6 @@ def test_connect_turn_off_key_refused(new_context, case, watch, guard):
     ask_yes(page)
     wait_toast(page, page_text(page, "connect.loginOffRefused", name="Cabin"))
     assert other.locator(".server-key-left").count() == 0, "nothing noted by an id it does not know"
-
-
-def said_n(page, key, n, **params):
-    """The text of the plural key for n in the page's language."""
-    return page.evaluate("([k, n, p]) => tn(k, n, p)", [key, n, params])
 
 
 def test_connect_forget_all_says_nothing_more_of_a_refused_key(new_context, case, watch, guard):
@@ -9265,11 +9260,11 @@ def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, gua
     lists them, in its order, from the capabilities the app's check of the
     session kept (`capabilities` of the server): a viewer sees Log, System
     info and Personal settings, an operator also Maintenance (operators have
-    backup), an owner all six; a server whose session was not checked, and
+    backup), an owner all eight, Week programmes and Room settings with configure; a server whose session was not checked, and
     one with none held, show none (the next test). Each item opens the server at its page
     through the bridge's open, with the icon and the label of the server's
     ☰, and the ⋯ keeps its tooltip and its long press."""
-    viewer, operator, owner = ["read"], ["read", "backup"], ["read", "cubes", "pair", "roles", "backup", "users", "settings"]
+    viewer, operator, owner = ["read"], ["read", "backup"], ["read", "configure", "cubes", "pair", "roles", "backup", "users", "settings"]
     servers = [dict(server("s1", "Alpha", NODE1, lan=HOME_LAN, session="vera"), capabilities=viewer),
                dict(server("s2", "Bravo", NODE2, lan=CABIN_LAN, session="otto"), capabilities=operator),
                dict(server("s3", "Charlie", NODE3, remote=OFFICE_REMOTE, session="olga"), capabilities=owner),
@@ -9277,7 +9272,8 @@ def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, gua
     page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {s["lan"] or s["remote"]: {"node": s["node"]} for s in servers}})
     for name, where in (("Alpha", "lan"), ("Bravo", "lan"), ("Charlie", "remote"), ("Echo", "lan")):
         wait_state(page, name, STATE[case.lang][where])
-    entries = (("log", "#icon-log", "nav.logTitle"), ("cube", "#icon-cube3d", "nav.cubeTitle"), ("system", "#icon-cog", "nav.settingsTitle"),
+    entries = (("log", "#icon-log", "nav.logTitle"), ("programmes", "#icon-week", "programmes.title"),
+               ("roomsettings", "#icon-room", "roomsettings.title"), ("cube", "#icon-cube3d", "nav.cubeTitle"), ("system", "#icon-cog", "nav.settingsTitle"),
                ("maint", "#icon-tool", "nav.maintTitle"), ("info", "#icon-info", "nav.infoTitle"), ("me", "#icon-user", "nav.userTitle"))
 
     def pages(name):
@@ -9297,7 +9293,7 @@ def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, gua
         return [[v, icon, page_text(page, key)] for v, icon, key in entries if v in views]
     assert pages("Alpha") == (expect("log", "info", "me"), 1), "a viewer: Log, System info, Personal settings"
     assert pages("Bravo") == (expect("log", "maint", "info", "me"), 1), "an operator: Maintenance too, in the server's order"
-    assert pages("Charlie") == (expect("log", "cube", "system", "maint", "info", "me"), 1), "an owner: all six"
+    assert pages("Charlie") == (expect("log", "programmes", "roomsettings", "cube", "system", "maint", "info", "me"), 1), "an owner: all eight"
     assert pages("Echo") == ([], 0), "signed out: none, and no rule"
 
     # the ⋯'s own items stay above, in their order, and Block 9's tooltip stays on its summary

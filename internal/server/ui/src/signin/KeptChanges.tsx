@@ -43,6 +43,8 @@ function settingText(key: string, v: unknown): string {
       return t("settings.toastShownPct", { pct: s });
     case "lang":
       return s === "auto" ? t("lang.auto") : LANGUAGE_NAMES[s] || s;
+    case "order":
+      return (v as string[]).map((serial) => state.cubes.find((c) => c.serial === serial)?.name || serial).join(", ");
     case "scheme":
       if (s.startsWith(CUSTOM_PREFIX)) return s.slice(CUSTOM_PREFIX.length);
       return BUILTIN_SCHEMES[s] ? t("appearance.scheme." + s) : s;

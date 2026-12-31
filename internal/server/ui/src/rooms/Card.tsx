@@ -9,8 +9,10 @@
  * the name; the Cube's sign and the icons of its problems; the mode in
  * effect, below 900 px a badge with a menu, from 900 px five buttons, each
  * of which opens the Cube's panel (House.tsx) and sends nothing; and ⋯
- * with the last update, Cube settings and, while the Cube is not
- * connected, Search again. Closed, a line per room: flame, measured and set
+ * with the last update, Cube settings, while the Cube is not connected
+ * Search again, once the Cube has a serial number Week programmes and
+ * Room settings at its rooms (AP HouseSettings, Block 9), and, with several Cubes, Move up and Move down
+ * (Block 7). Closed, a line per room: flame, measured and set
  * temperature, name. Open: the notice of a Cube not connected, the note of
  * writes pending, the figures of expert mode, the summary of the Cube
  * (HouseSummary), a tile per room and the devices
@@ -30,8 +32,10 @@ import { useHandover } from "../shared/handover";
 import { Icon } from "../shared/icon";
 import { useLook } from "../shared/look";
 import { can } from "../shared/me";
+import { MENU_ENTRIES } from "../shared/menupages";
+import { moveCube, orderedCubes } from "../shared/order";
 import { Dropdown, MENU_BUTTONS, MenuItem } from "../shared/menu";
-import { showView } from "../shared/pages";
+import { mayShow, openAddress, showView } from "../shared/pages";
 import { KindIcons, problemKinds } from "../shared/problems";
 import { fmtSetpoint } from "../shared/setpoint";
 import { useTipOn } from "../shared/tip";
@@ -154,10 +158,25 @@ function onBrowserClock(at: string | undefined): string | undefined {
   return isNaN(ms) ? undefined : new Date(ms - serverSkew).toISOString();
 }
 
-/** CardMenu is ⋯: when the Cube was last read, which everyone may see, and what can be done with this Cube. */
+/** move moves the card one place up or down, and brings its head into sight where the move took it out of it. */
+function move(cube: string, by: -1 | 1): void {
+  moveCube(cube, by);
+  requestAnimationFrame(() => document.querySelector('.cube-card[data-cube="' + cube + '"] > header')?.scrollIntoView({ block: "nearest" }));
+}
+
+/** The pages of every Cube's rooms, which a card's ⋯ opens at its own Cube's. */
+const ROOM_PAGES = MENU_ENTRIES.filter((p) => p.view === "programmes" || p.view === "roomsettings");
+
+/**
+ * CardMenu is ⋯: when the Cube was last read, which everyone may see, what
+ * can be done with this Cube, and, with several, Move up and Move down, the
+ * first card without the one and the last without the other.
+ */
 function CardMenu({ c, name }: { c: Cube; name: string }) {
   const settings = can("cubes") || can("pair");
   const search = !c.connected && can("discover");
+  const cards = orderedCubes();
+  const at = cards.findIndex((x) => x.serial === c.serial);
   return (
     <Dots cls="card-dots" label={t("card.menu", { name })}>
       <p class="card-updated muted small">{t("header.cubeRead")} <Age at={onBrowserClock(c.updated)} plain /></p>
@@ -168,6 +187,12 @@ function CardMenu({ c, name }: { c: Cube; name: string }) {
         }} />
       )}
       {search && <MenuItem cls="card-search" label={t("cubes.searchAgain")} onClick={() => void window.MassimoParts.cubes.search(c.serial)} />}
+      {!!c.serial && ROOM_PAGES.filter((p) => mayShow(p.view)).map((p) => (
+        // by the address, as a link followed: the page reads which Cube it shows from it
+        <MenuItem key={p.view} cls={"card-" + p.view} label={t(p.key)} onClick={() => openAddress(p.hash + "?cube=" + encodeURIComponent(c.serial))} />
+      ))}
+      {at > 0 && <MenuItem cls="card-up" label={t("order.up")} onClick={() => move(c.serial, -1)} />}
+      {at >= 0 && at < cards.length - 1 && <MenuItem cls="card-down" label={t("order.down")} onClick={() => move(c.serial, 1)} />}
     </Dots>
   );
 }

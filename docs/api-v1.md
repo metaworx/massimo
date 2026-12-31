@@ -191,7 +191,8 @@ every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
 At its right end the header has the server's sign with every Cube's problems,
 the Cube choice, the home button (a house) and ☰.
-☰ holds the pages the role may open: the log, Cube settings, System settings,
+☰ holds the pages the role may open: the log, Week programmes and Room settings
+(every Cube's rooms, `#programmes` and `#roomsettings`), Cube settings, System settings,
 Maintenance, System info and Personal settings;
 its first row is the server's version.
 The log lists the Cube's recent events from `GET …/log` and then the live ones,
@@ -405,8 +406,8 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | Capability | Allows | Routes |
 |---|---|---|
 | `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/config`, `GET …/config/run`, `GET …/proxy/reset-window`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET /api/v1/events`, `POST /api/v1/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
-| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
-| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
+| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
+| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `POST …/config/plan`, `POST`/`DELETE …/config/run`, `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`; the copy of a room's settings in `PUT …/devices/{rf}` |
@@ -1158,6 +1159,7 @@ and a change of a Cube that has not said its serial:
 | `cube_refresh_failed` | 502 | `cube`, `reason` | the refresh's reconnect failed, for `reason`, with the link's state where it is down |
 | `cube_reboot_failed` | 502 | `cube`, `reason` | the R was not sent, for `reason` |
 | `reset_window_seconds_invalid` | 400 | `max` | `POST …/proxy/reset-window`: `seconds` outside 1 to `max` |
+| `reset_window_in_maintenance` | 409 | – | `POST …/proxy/reset-window` while the maintenance mode is on |
 | `cube_reset_running` | 409 | – | `POST …/factory-reset`: another `a:` is under way |
 | `cube_reset_wrong_cube` | 409 | `found`, `serial` | `POST …/factory-reset`: the Cube connected reports the serial `found`, not `serial`; nothing was sent |
 | `cube_reset_not_sent` | 502 | `reason` | the `a:` was not sent, for `reason` |
@@ -4550,8 +4552,8 @@ A key in use is `409`, an unknown one `404`.
 ### Preferences: /api/v1/me/preferences
 
 `GET /api/v1/me/preferences`; `GET`,
-`PUT` and `DELETE /api/v1/me/preferences/{key}`;
-`GET`, `PUT` and `DELETE /api/v1/me/preferences/notify`.
+`PUT`, `PATCH` and `DELETE /api/v1/me/preferences/{key}`;
+`GET`, `PUT`, `PATCH` and `DELETE /api/v1/me/preferences/notify`.
 
 The signed-in user's preferences (docs/store.md section 9 (c)):
 a JSON document per key, which the web UI uses so that its settings follow
@@ -4560,13 +4562,17 @@ The page keeps these keys, and `notify` (below):
 
 ```json
 {
-  "ui": {"poll": 10, "expert": false, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "custom:Mine"},
+  "ui": {"poll": 10, "expert": false, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "custom:Mine", "order": ["KEQ0000001", "KEQ0000000"]},
   "schemes": {"format": "massimo-schemes/1", "schemes": [{"format": "massimo-scheme/1", "name": "Mine", "light": {…}, "dark": {…}}]},
   "log.seen": {"all": 4711, "lines": [4720]},
   "signins.hidden": {"all": 4730},
   "factor_resets.hidden": {"lines": [4780]}
 }
 ```
+
+`ui` holds the page's settings; `order` among them is the order of the
+Cubes' cards on the home page, a list of Cube serials,
+of which the page passes over those it does not serve.
 
 `log.seen` is the user's marks of the log's alerts (`GET /api/v1/log/alerts`):
 `all` marks every line up to that id seen, **Mark all as seen**,
@@ -4595,12 +4601,39 @@ the key's and answers how it was stored:
 ```
 
 `version` counts the writes of the key;
-between two browsers the later write wins.
+between two writes of the whole document the later one wins.
+
+`PATCH …/{key}` changes part of the document:
+the body is a JSON merge patch ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396))
+laid over the stored one, in one transaction,
+so that of two changes at the same moment both hold.
+Objects are merged field by field, `null` removes a field,
+and anything else, a list included, replaces what was there;
+a key that is not set starts empty.
+The answer is the merged document,
+and the 64 KiB limit and the checks of `notify` and `log.seen` apply to it
+as well as the limit to the body.
+The web UI writes `ui`, `schemes` and `notify` this way,
+and sends only what was changed in that browser tab.
+A server from before this route answers `405` and changes nothing.
+The body is `application/merge-patch+json` or `application/json`;
+the header is not checked.
+
+A merge patch cannot reach into a list, so for `schemes` there is one rule more:
+where the patch's `schemes` is an object, it is taken by name.
+Each name's scheme replaces the one of that name whole, or is added,
+and `null` removes it:
+
+```json
+{"schemes": {"Mine": {"format": "massimo-scheme/1", "name": "Mine", "light": {…}, "dark": {…}}, "Old": null}}
+```
+
+A scheme under another name than its own is `400`.
 `DELETE …/{key}` removes it,
 `{"ok": true, "key": "ui"}` also when it was not set.
 A key is 1 to 32 of lower-case letters, digits, `_`, `.` and `-`,
 starting with a letter; a bad key or a body that is not JSON is `400`,
-a body over 64 KiB `413`.
+a body over 64 KiB, or a merged document over it, `413`.
 
 Reading needs a signed-in user only; writing needs `preferences`,
 which manager, operator, viewer and the role integration have and guest not:
@@ -4608,12 +4641,13 @@ a guest's settings stay in its browser.
 Writing `notify`, the rules of what notifies one (Notifications, below),
 needs `notifications` in its place, which the same roles have:
 being told and choosing what go together (AP IntegrationLeftovers, D14-A),
-through routes of its own, `PUT` and `DELETE …/me/preferences/notify`,
+through routes of its own, `PUT`, `PATCH` and `DELETE …/me/preferences/notify`,
 beside its `GET`, which reads it as for any key.
 Without a signed-in user (an open server,
 or the API token) the routes answer `409`, and without a store `503`;
 the page then keeps its settings in the browser as before.
-A write is an audit row (`preference.set`, `preference.delete`,
+A write is an audit row (`preference.set` for a `PUT`,
+`preference.change` for a `PATCH`, `preference.delete`,
 the target `preference:<key>`) but no command, since nothing goes to a Cube,
 and takes no `Idempotency-Key`.
 
@@ -7673,6 +7707,12 @@ The window closes when the Cube answers a passed `a:` with `A:`;
 one the Cube does not answer leaves it open until it ends.
 While one `a:` is under way, however long its answer takes, another is refused.
 The window is kept in memory, so that a restart of the server closes it.
+The maintenance mode closes it too: switching the mode on closes every
+window, the change line `cube.reset_window.close` with who switched it on
+from the page, without a user for the command line or an app.
+While the mode is on no client's `a:` passes,
+and `POST` is `409` `reset_window_in_maintenance`
+for the requests the mode lets in.
 Opening and closing it are lines of the log with the user,
 and so is what became of a passed `a:`
 (a `change` with `action` `cube.reset_window.accepted` or `cube.reset_window.unanswered`,
@@ -8853,6 +8893,7 @@ see POST /restore),
 `failed`, `skipped`, `unsent`, `unknown`, `duty_pct`, `free_slots`,
 `ceiling_pct`;
 `state` also `paused` at the server's stop and `resumed` after its start;
+of a restore's run `kind` and `steps` in place of `rooms`;
 `warn` where a run ends with a room failed, partial or unknown,
 which raises no alert) and `config_run_room`
 (a room of it: `id`, `room`, `state`, `why`, `duty_pct`, `free_slots`),
@@ -9038,7 +9079,7 @@ and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor
 (`user`, and `by`, the name of who reset it, with `remote`,
 or `via`: `cli`).
-A `login_failed` has in `user` the name its sign-in gave,
+A `login_failed` has in `user` the name its sign-in gave, cut to 200 bytes,
 which need be no user's:
 the name typed, or, through a provider, the user's name,
 else the account's e-mail or `<provider>:<subject>`,

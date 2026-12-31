@@ -375,7 +375,7 @@ that the web page registers (`helpHost` of `shared/help.tsx`, called by
 `index.ts` with `helpOpen` of `app.js`);
 the connect page registers none.
 **A server's pages in the row's ⋯** (AP AppPages v1.4, Block 20, F7, D32-A):
-the six pages of the server's ☰, their addresses, their entries' ids, icons
+the pages of the server's ☰, their addresses, their entries' ids, icons
 and name keys and who may open them, are ONE list, `MENU_ENTRIES` of
 `ui/src/shared/menupages.ts`, which the server's ☰ (`chrome/pages.ts`:
 `MENU_PAGES`, `PAGE_VIEWS`) and the app's ⋯ (`serverhead.tsx`, through
@@ -709,7 +709,19 @@ In a narrow window the strip keeps at its top only the Cubes with a run
 or a choice.
 
 The first of those pages is **Week programmes** (`Programmes.tsx`,
-`#programmes`, `?cube=`; no entry in ☰ yet).
+`#programmes`, `?cube=`).
+Both pages are entries of ☰ (`MENU_ENTRIES` of `shared/menupages.ts`)
+and of a Cube card's ⋯ (`rooms/Card.tsx`), which sets the address with `?cube=`:
+the page reads it as it does at a reload or at back and forward,
+so that the card calls nothing of `house/` and chooses no Cube itself.
+From a card (`openAddress` of `shared/pages.ts`),
+and at an address that names another Cube than the page's,
+**Only differences** is turned off (and Room settings' value filters),
+so that the Cube's rooms show;
+back, forward and ☰ to what the page showed keep them.
+A Cube nobody has is dropped once every Cube listed has its serial number:
+a Cube configured by its address has none until it answered,
+and an address naming it waits for that.
 `overview.ts` reads `GET /api/v1/cubes/{serial}/config` for the Cubes shown,
 when the page is opened, and again after the Cube's values change,
 after its run and at a resync, one read at a time, nothing while not shown.
@@ -722,6 +734,17 @@ after each read it drops the choices a device turns out to have;
 choosing into the selection, `sheets.tsx` Copy to… and Set for all,
 `grid.ts` the one stop of Tab and the arrow keys,
 and `view.ts` what the user chose to see, forgotten at a sign-out.
+
+The second is **Room settings** (`Settings.tsx`, `#roomsettings`, `?cube=`).
+It reads through `overview.ts` as Week programmes does,
+and shares its selection, head, strip and foot.
+`values.ts` says what each setting is, what a thermostat has and will have,
+and puts a choice or a Reset into the selection,
+refusing what `shared/configrules.ts` or a minimum above the maximum rules out
+(the rooms' configuration takes its ranges there too);
+`badges.tsx` draws the value badges and the entries,
+`menubox.tsx` their menus, drawn while open.
+`view.ts` alone reads and chooses the Cube of a page that follows one.
 
 The page reads each Cube's run when it knows the Cube,
 again at its events `config_run` and `config_run_room`, of any Cube,
@@ -1026,7 +1049,8 @@ The product's name in the header is the page's `h1`.
 A page's title is the page bar's (`chrome/Bar.tsx`); the log's, which has
 a tile of its own, is the `h2` in its head; the app's page has Servers, an
 `h2` that only a screen reader meets.
-The home page's is **Cubes** (`h2#rooms-title`), shown with the page
+The home page's is **Cubes** (`h2#rooms-title`), the title of its row
+(`rooms/Row.tsx`), shown with the page
 and before the home notice that says why the page is empty,
 so that a screen reader that jumps to it passes no reason;
 the Cubes' cards under it are `h3`, and their rooms `h4`.

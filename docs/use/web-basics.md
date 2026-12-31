@@ -573,7 +573,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   or it is gone; its tooltip adds the serial, the address and the link in words,
   and the pile shows the link's sign with its mark where it is not connected (see
   [Signs, texts and buttons](../ui-internals.md#signs-texts-and-buttons)).
-  Open, each Cube has the cube, its name, its sign after it, always,
+  Open, the Cubes are in the order of their cards (see [Rooms](web-rooms.md#rooms)),
+  each with the cube, its name, its sign after it, always,
   then an icon for each kind of problem it has (the radio, a battery,
   a window open too long, a device's link and,
   for one who may change the settings, the cog,
@@ -690,6 +691,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
 - **⌂** shows the home page, **Cubes**, the header's one page button.
 - **☰** holds every other page, at every width,
   each for the roles that may open it and with the icon of its page: **Log**;
+  [**Week programmes**](web-programmes.md) and [**Room settings**](web-roomsettings.md),
+  every Cube's rooms side by side, for a role with `configure`; after a rule,
   **Cube settings**, the chosen Cube's, for a role with `cubes` or with `pair`,
   **System settings**, for a role with one of its capabilities, **Maintenance**,
   for those and a role with `backup`, `settings`, `update`,
@@ -753,7 +756,11 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   `#me` (Personal settings, or at a card `#profile`, `#prefs` and `#notify`;
   `#profile?key=<id>` marks a key, `#profile?password` opens Change password
   and `#profile?factor` sets a second factor up,
-  see [My profile](web-account.md#my-profile)), `#cube` (Cube settings),
+  see [My profile](web-account.md#my-profile)),
+  `#programmes` ([Week programmes](web-programmes.md))
+  and `#roomsettings` ([Room settings](web-roomsettings.md)),
+  each with `?cube=<serial number>` where it shows one Cube,
+  `#cube` (Cube settings),
   `#system` (System settings),
   `#maintenance` (Maintenance) and `#info` (System info),
   so that a reload opens it again,

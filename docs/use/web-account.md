@@ -327,8 +327,16 @@ and every browser you sign in on takes them at sign-in,
 the first one handing over what it had.
 Once the server has your schemes, its list is the list:
 a scheme deleted in one browser goes from the others when they next load the page.
+The tabs of one browser that are signed in as the same user show at once what is changed in one of them.
 A setting is saved as it is chosen, Poll every as its field is left,
 and a poll being typed stays when your settings arrive from the server.
+A browser tab saves only what you changed in it, a setting or a scheme,
+so that one left open does not put back what you changed elsewhere since;
+after a save it shows what the server then has.
+For the same setting, scheme or notification rule the later save wins.
+A change that could not be sent goes with the next save,
+also over one made elsewhere meanwhile.
+The order of the cards is one setting, saved whole.
 **Reading speed**, **Shown in full** and **Mode** are sliding switches
 (the sign-in card's ☰ has the Mode's too):
 their options side by side,
@@ -341,7 +349,7 @@ as on a phone's width or with a large text size,
 they take more rows, none cut.
 Beside each of **Poll every**, **Expert mode**, **Cube clock shown in**,
 **Language**, **Messages stay until closed**, **Reading speed**,
-**Shown in full**, **Mode**,
+**Shown in full**, **Order of the cards**, **Mode**,
 **Colour scheme**, **Blinking signs**,
 **Window icon**, **Radio icon** and **Second factor icon**,
 in a column of its own at the right headed **only on this device**,
@@ -355,8 +363,21 @@ a change made just before still reaching the server,
 so that the next one to sign in there starts from the defaults
 and does not take yours into its account;
 what is kept only on this device stays.
+The same goes where another signs in with no sign-out before,
+after a reload or a read of who is in that failed:
+the browser keeps whose settings it holds (`massimo.settings.owner`).
+One that holds no name yet keeps them for whoever is in.
+Tabs with two users signed in each keep their own,
+the browser holding those of the one who changed or read them last;
+what is chosen on the sign-in card after a Sign out is the next one's.
+A browser keeps one set of settings:
+where a user whose settings follow them signs in in it, also in another tab,
+a guest's own, which are nowhere else, give way.
 A guest, a server without users and the API token keep every setting in the browser,
 without the switches.
+In a tab the maintenance key opened, the settings are neither taken from the server
+nor sent to it, and a change is kept neither there nor in the browser:
+what the browser holds stays for its user or guest.
 
 - **Poll every**:
   how often the page asks the server for the state.
@@ -387,6 +408,11 @@ without the switches.
   ([Toasts](web-basics.md#toasts), "The limit");
   texts that do not fit are shortened and scroll
   inside their cards, and a preview that has no room left goes into the pile.
+- **Order of the cards**, with several Cubes:
+  a row for each Cube in the order of the cards,
+  with **Move up** and **Move down**, off at the ends (see [Rooms](web-rooms.md#rooms)).
+  A move is saved at once.
+  Its switch for this device keeps an order of this browser's own.
 - **Appearance**:
   **Mode** is **Light**, **Dark** or **System**, as the system,
   which follows the device's setting and changes with it.
@@ -470,7 +496,8 @@ also while no page is open.
   without push, or with notifications blocked for the page, a line says so.
   On an iPhone or iPad the page has to be added to the Home Screen first.
 - **What notifies you**:
-  a switch per kind, with its delay or threshold, each with its help:
+  a switch per kind, with its delay or threshold, each with its help
+  (a change is saved for its kind alone, so that another browser's stay):
   a window open (after 30 min), frost (below 8 °C),
   "Batteries low, replace now" and "Batteries weak, replace soon",
   a device's communication error or link error,
