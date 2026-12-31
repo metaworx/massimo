@@ -576,7 +576,11 @@ function applyStoredSettings() {
 // another. While the sign-in card is open it waits for a sign-in. It takes
 // nothing where the stored token is not this tab's: a sign-out or a sign-in
 // elsewhere stored it, and this tab learns of its own session's end by a
-// 401 (dropToken). A change of this tab that waits to be sent goes first.
+// 401 (dropToken). What this tab sends goes first: a push under way, the
+// one at leaving, and one that waits for its second; not one that waits
+// for the settings' read, which failed, as no timer sends it. A change
+// marked here that the browser no longer holds, another tab's over it
+// after a push that failed, is not sent any more (login.js marked).
 // A scheme editor's untouched draft starts again from the scheme as taken.
 function followOtherTabs() {
   let timer = null;
@@ -587,7 +591,13 @@ function followOtherTabs() {
   const take = () => {
     if (loginPromise) return void loginPromise.then((ok) => ok && again(50)); // login.js
     if ((readStored("massimo.token") || "") !== (state.token || "")) return;
-    if (prefsSync.keys.size) return void again(200); // login.js
+    const { read, keys, sending, leaving, changed } = prefsSync; // login.js
+    if (read && keys.size) return void again(200);
+    if (["ui", "schemes"].some((k) => sending[k].length || leaving[k])) return void again(200);
+    const kept = storedSettings();
+    for (const [name, v] of changed.ui) if (!sameSetting(kept[name], v)) changed.ui.delete(name);
+    const schemes = storedSchemes(); // theme.js
+    for (const [name, v] of changed.schemes) if (!sameScheme(schemeColours(schemes, name), v)) changed.schemes.delete(name);
     const draft = themeState.draft; // theme.js
     const untouched = draft && sameScheme(draft, schemeById(themeState.base));
     loadCustomSchemes();

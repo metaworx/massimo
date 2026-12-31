@@ -13,7 +13,7 @@ import pytest
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, forget_rules, operator_key, server_holds_settings, wait_server
 from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
                      Refusal, released, report_to, safe_route, shown_order, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page,
-                     TWO_FIRST, TWO_SECOND, choose_dots, dots_button, has_focus,
+                     TWO_FIRST, TWO_SECOND, choose_dots, dots_button, has_focus, mark, replaced,
                      fresh, unhold)
 
 
@@ -1215,13 +1215,18 @@ AFTER_THE_TAKE = """() => {
 }"""
 
 
-def second_tab(page, watch):
+# Nothing of the tab's settings waits to be sent or is out, whose answer
+# would write the server's over what a test stores itself.
+SENT = "!prefsSync.keys.size && !['ui', 'schemes'].some((k) => prefsSync.sending[k].length)"
+
+
+def second_tab(page, watch, rooms=".room"):
     """A second tab of page's browser, started, the writes of its own of the
     settings noted in the list returned beside it."""
     other = page.context.new_page()
     report_to(other, watch.problems)
     other.goto(URL)
-    wait_rooms(other)
+    wait_rooms(other, selector=rooms, state="attached")
     answered(other)
     writes = []
     other.on("request", lambda r: writes.append(f"{r.method} {r.url}") if r.method != "GET" and "/me/preferences" in r.url else None)
@@ -1267,6 +1272,9 @@ def test_the_other_tabs_show_a_change_at_once(page, watch, case):
     assert wait_until(other, "state.device.clock === 'cube' && state.settings.clock === 'cube'", 5), "kept on this device only"
     assert other.locator("input[data-device-only=clock]").is_checked(), "its switch too"
 
+    assert wait_until(page, SENT, 5), "the first tab's changes are sent"
+    other.evaluate(AFTER_THE_TAKE)
+    page.evaluate("localStorage.setItem('massimo.toastStay', '1')")  # a last write of its own, for the takes before to have run
     taken_over(other)
     other.evaluate("() => { window.applied = 0; const apply = applySettings; applySettings = (...a) => { applied++; apply(...a); }; }")
     polls = other.evaluate("state.pollTimer")
@@ -1405,3 +1413,94 @@ def test_what_comes_while_the_sign_in_card_is_open_shows_after_it(new_context, c
     assert other.evaluate("state.settings.poll") == 45, "nothing while the card is open"
     sign_in(other, "guest1", "visit-pass")
     assert wait_until(other, "state.settings.poll === 55", 5), "it shows after the sign-in"
+
+
+# A scheme list another tab stores, the one a tab made not in it.
+THEIRS = """() => localStorage.setItem('massimo.schemes',
+  JSON.stringify(schemesDocument([{ ...schemeById('massimo'), name: 'Theirs' }]).schemes))"""
+NAMES = "themeState.custom.map((c) => c.name)"
+
+
+@pytest.mark.parametrize("leaving", [False, True], ids=["under-way", "at-leaving"])
+def test_another_tabs_list_waits_while_a_push_is_out(page, watch, case, leaving):
+    """A scheme just made stays while its push is out, under way or sent as
+    the tab is hidden, though another tab stores a list without it."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other, _ = second_tab(page, watch)
+    held, sent = [], []
+    pattern = "**/api/v1/me/preferences/schemes"
+    hold(other, pattern, "PATCH", held, sent)
+    try:
+        other.evaluate("() => putCustomScheme('Mine', schemeById('massimo').light, schemeById('massimo').dark)")
+        if leaving:
+            other.evaluate(HIDE_PAGE)
+        assert wait_held(other, held), "the push is out"
+        assert other.evaluate("[prefsSync.keys.size, prefsSync.sending.schemes.length, prefsSync.leaving.schemes]") == \
+            ([0, 0, 1] if leaving else [0, 1, 0])
+        page.evaluate(THEIRS)
+        taken_over(other)
+        assert other.evaluate(NAMES) == ["Mine"], "the scheme does not vanish"
+        released(other, held[0])
+        page.evaluate("localStorage.setItem('massimo.toastShown', '60')")
+        assert wait_until(other, "state.settings.toastShown === 60", 5), "once answered, the tab follows again"
+    finally:
+        unhold(other, pattern, held)
+
+
+def test_a_change_another_tab_has_replaced_is_not_sent_after_a_failed_push(page, watch, case):
+    """After a push that failed, another tab's newer value shows, and the
+    next save sends nothing of the old one over it."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other, _ = second_tab(page, watch)
+    refusal = Refusal(other, "**/api/v1/me/preferences/*", "PATCH", armed=2, status=500, error="internal", watch=watch)
+    other.evaluate("""() => {
+      setSetting('poll', 45);
+      putCustomScheme('Mine', schemeById('massimo').light, schemeById('massimo').dark);
+    }""")
+    marked = "[[...prefsSync.changed.ui.keys()], [...prefsSync.changed.schemes.keys()], prefsSync.keys.size, prefsSync.sending.ui.length + prefsSync.sending.schemes.length]"
+    assert wait_until(other, f"JSON.stringify({marked}) === JSON.stringify([['poll'], ['Mine'], 0, 0])", 5), f"both pushes failed: {refusal.sent}"
+    page.evaluate(THEIRS)
+    page.evaluate("localStorage.setItem('massimo.poll', '50')")
+    assert wait_until(other, f"state.settings.poll === 50 && JSON.stringify({NAMES}) === JSON.stringify(['Theirs'])", 5), "the other tab's show"
+    assert other.evaluate(marked)[:2] == [[], []], "nothing of the replaced is marked"
+    patches = sent_requests(other, "PATCH", "**/api/v1/me/preferences/*")
+    other.evaluate("setSetting('toastShown', 60)")
+    assert wait_held(other, patches), "the next save"
+    assert [p.post_data_json for p in patches] == [{"toastShown": 60}], "sends the new change alone"
+
+
+def test_a_tab_whose_read_of_the_settings_failed_still_follows(page, watch, case):
+    """A change waiting for a read of the settings that failed, which no
+    timer sends, does not keep the tab from following the others."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other = page.context.new_page()
+    report_to(other, watch.problems)
+    refusal = Refusal(other, "**/api/v1/me/preferences", "GET", armed=99, status=500, error="internal", watch=watch)
+    other.goto(URL)
+    wait_rooms(other)
+    other.evaluate("setSetting('expert', true)")
+    assert wait_until(other, "!prefsSync.read && prefsSync.keys.size === 1 && prefsSync.timer === null && !prefsReads.size", 10), \
+        f"the change waits for a read that failed: {refusal.sent}"
+    page.evaluate("localStorage.setItem('massimo.toastShown', '60')")
+    assert wait_until(other, "state.settings.toastShown === 60", 5), "it follows all the same"
+
+
+def test_the_cards_order_set_in_one_tab_moves_them_in_the_others(page, watch, case, cubes):
+    """The order of the Cubes' cards, the user's and then this device's,
+    moves the cards of a second tab, none drawn anew, the focus staying."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other, writes = second_tab(page, watch, rooms=".cube-card")  # two cards start closed
+    cards = [f"#rooms .cube-card[data-cube='{s}']" for s in (TWO_FIRST, TWO_SECOND)]
+    assert wait_until(other, "document.querySelectorAll('#rooms .cube-card').length === 2", 10)
+    assert shown_order(other) == [TWO_FIRST, TWO_SECOND]
+    mark(other, cards)
+    other.locator(cards[0] + " .card-fold").focus()
+    page.evaluate(f"setSetting('order', ['{TWO_SECOND}', '{TWO_FIRST}'])")
+    assert wait_until(other, f"document.querySelector('#rooms .cube-card').dataset.cube === '{TWO_SECOND}'", 5), "the cards move"
+    assert replaced(other, cards) == [], "none drawn anew"
+    assert has_focus(other, cards[0] + " .card-fold"), "the focus stays"
+    page.evaluate(f"() => {{ setDeviceOnly('order', true); setSetting('order', ['{TWO_FIRST}', '{TWO_SECOND}']); }}")
+    assert wait_until(other, f"document.querySelector('#rooms .cube-card').dataset.cube === '{TWO_FIRST}' && deviceOnly('order')", 5), \
+        "kept on this device only"
+    assert has_focus(other, cards[0] + " .card-fold"), "the focus stays"
+    assert not writes, f"nothing is sent: {writes}"
