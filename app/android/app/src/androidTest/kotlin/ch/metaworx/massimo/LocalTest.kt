@@ -148,9 +148,21 @@ abstract class LocalTest {
         }
     }
 
-    /** closed waits until nothing listens at the phone's own port. */
+    /** closed waits until nothing listens at the phone's own port, which is before the core's Stop has returned: [stopped] waits for that too. */
     protected fun closed(what: String = "the phone's own port closed") {
         Wait.until(what, Local.STOPPED_MS) { !Local.listening() }
+    }
+
+    /**
+     * stopped waits until the phone's server is off as the app sees it: nothing listens at the port, [closed], and the
+     * status says the core does not run. The port closes a moment before the core's Stop returns, and the status says
+     * "running" until its run is cleared, after the store is closed; the app opens the server, and sends it a request, only
+     * where the status says it runs (AddonClient.serves), so that a test that goes on to ask whether the app does, or
+     * to read the status, waits for both.
+     */
+    protected fun stopped(what: String = "the phone's own port closed") {
+        closed(what)
+        Wait.until("the status says the core stopped", Local.STOPPED_MS) { !Local.status().getBoolean("running") }
     }
 
     /** setupDone waits until the add-on's screen, which the mode Always opens, is gone and the app is in front again. */
