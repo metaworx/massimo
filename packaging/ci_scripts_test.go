@@ -706,6 +706,93 @@ func TestCIReportUnrunAfterAFailure(t *testing.T) {
 	}
 }
 
+// TestCIReportUnrunBeyondOneArgument: the earlier attempts' jobs of a run
+// with many jobs, as run 52369482532 had (267 KB at its second attempt, as
+// jq -s . prints them), are more than the 131072 bytes that one argument of
+// a command line may hold: the job no runner took, in each of three
+// attempts, still counts as not run, and the run passes.
+func TestCIReportUnrunBeyondOneArgument(t *testing.T) {
+	const mac = "Platforms / macOS LaunchDaemon"
+	names := []string{"Android emulator (1/3)", "Android emulator (2/3)", "Android emulator (3/3)",
+		"Guidelines", "UI test (390-en, 1/2)", "UI test (390-en, 2/2)", "UI test (390-de, 1/2)", "UI test (390-de, 2/2)",
+		"UI test (1100-en, 1/2)", "UI test (1100-en, 2/2)", "UI test (1100-de, 1/2)", "UI test (1100-de, 2/2)",
+		"Debian package (debian:trixie-slim)", "Debian package (debian:bookworm-slim)", "govulncheck (windows)",
+		"govulncheck (linux)", "Race", "App core", "Android app", "UI test (screenshots)", "UI types",
+		"Debian and Race reach", "LAN against avahi", "Backup targets", "armv6 (ARM runner)", "Site", "actionlint",
+		"Vet and test", "Code result", "Build", "Release", "Deploy site", "Platforms / Windows service"}
+	// A job of such a run lists the steps it took, a few dozen.
+	steps := make([]ciStep, 30)
+	for i := range steps {
+		steps[i].Name = "Run ./.github/actions/step-" + strconv.Itoa(i)
+	}
+	attempts := func(last int) (all []ciJob) {
+		for n := 1; n <= last; n++ {
+			id := int64(100 * n)
+			next := func() int64 { id++; return id }
+			all = append(all, ran(next(), n, "What to test", "success", 0))
+			for _, name := range names {
+				job := ran(next(), n, name, "success", 1)
+				job.Steps = steps
+				all = append(all, job)
+			}
+			all = append(all, notRun(next(), n, mac, "cancelled"), notRun(next(), n, "Fuzz", "skipped"))
+			if n < last {
+				all = append(all, ran(next(), n, "All tests passed", "failure", 9))
+			} else {
+				all = append(all, running(next(), n))
+			}
+		}
+		return all
+	}
+	all := attempts(3)
+	if b, err := json.Marshal(all); err != nil || len(b) <= 128<<10 {
+		t.Fatalf("the jobs of the three attempts are %d bytes (%v), no more than one argument holds: the test proves nothing", len(b), err)
+	}
+	var latest []ciJob
+	for _, j := range all {
+		if j.RunAttempt == 3 {
+			latest = append(latest, j)
+		}
+	}
+	res := runCIReport(t, ciReportRun{attempt: 3, pr: "7", needs: unrunNeeds, latest: latest, all: all})
+	if res.outputs != "unrun=platforms\n" {
+		t.Errorf("outputs = %q, want unrun=platforms", res.outputs)
+	}
+	wants(t, "summary", res.summary,
+		"### Every test job passed or was skipped, 1 not run for want of a runner\n",
+		"| "+mac+" | not run, as no runner took it |",
+		"Not run, as no runner took them; the Tested record leaves them out, and the push of the merged tree runs them:\n\n"+
+			"- "+mac+"\n")
+	wants(t, "output", res.out,
+		"::warning::"+mac+": no runner took it, so it did not run on this pull request; the push of the merged tree runs it\n")
+	lacks(t, "output", res.out, "::error::", "could not be marked", "too long")
+	lacks(t, "summary", res.summary, "Warning", "re-run")
+}
+
+// TestCIReportMarkingFailureShows: where the marking of the jobs no runner
+// took fails, here for UNRUN_JOBS that is no JSON and none that is an
+// object, jq's own error is in the log, and a warning, in the summary too,
+// says what it means: the job counts as failed, as before, and no job
+// passes for the failure.
+func TestCIReportMarkingFailureShows(t *testing.T) {
+	for name, value := range map[string]string{
+		"no JSON":   `platforms`,
+		"no object": `["Platforms / macOS LaunchDaemon"]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := runCIReport(t, ciReportRun{attempt: 1, pr: "7", needs: unrunNeeds, latest: unrunJobs(false), unrunJobs: value})
+			if res.outputs != "unrun=\n" {
+				t.Errorf("outputs = %q, want unrun empty", res.outputs)
+			}
+			const warning = "the jobs that no runner took could not be marked as not run (jq failed, its error is in the log above): they count as failed."
+			wants(t, "output", res.out, "jq: ", "::warning::"+warning+"\n",
+				"::error::Platforms / macOS LaunchDaemon: cancelled before a runner took it\n")
+			wants(t, "summary", res.summary, "### 1 test job(s) did not pass\n", "- **Warning:** "+warning+"\n")
+			lacks(t, "summary", res.summary, "not run, as no runner took it")
+		})
+	}
+}
+
 // TestCIReportUnrunJobsAreCIJobs: the names and ids ci.yml gives as
 // UNRUN_JOBS are those of its jobs: the caller Platforms, which calls
 // platforms.yml, and that workflow's jobs, which are all of its jobs, so

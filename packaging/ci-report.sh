@@ -122,12 +122,22 @@ fi
 # that a re-run no runner took would hide fails. Its id goes into the
 # output unrun, and the verdict counts it as passed. Names that UNRUN_JOBS
 # does not hold, a tag, UNRUN_JOBS that is no JSON object, and earlier
-# attempts that could not be read leave every such job failed.
+# attempts that could not be read leave every such job failed, and so does
+# a marking that fails, with jq's error in the log and a warning.
 unrun_result="not run, as no runner took it"
 unrun='[]'
-if [ -n "$spare" ] && [ -n "$unrun_jobs" ] && [ "$all_read" = true ] &&
+# The earlier attempts' jobs reach jq in a file, one JSON object a line,
+# which --slurpfile reads back as the list: they are no argument, for one
+# argument of a command line holds no more than 131072 bytes, and the jobs
+# of two attempts are more.
+all_file="$(mktemp)"
+trap 'rm -f "$all_file"' EXIT
+marking=false
+marking_failed=false
+if [ -n "$spare" ] && [ -n "$unrun_jobs" ] && [ "$all_read" = true ]; then marking=true; fi
+if [ "$marking" = true ] && jq -c '.[]' <<<"$all" >"$all_file" &&
 	marked=$(jq --argjson ok "$unrun_jobs" --argjson needs "$needs" --arg not "$unrun_result" \
-		--argjson all "$all" --argjson attempt "$attempt" '
+		--slurpfile all "$all_file" --argjson attempt "$attempt" '
 		([.[] | select($ok[.name] != null)] | group_by($ok[.name])
 			| map({key: $ok[.[0].name], value: all(.[]; .result | IN("passed", "skipped", "cancelled before a runner took it"))})
 			| from_entries) as $clean
@@ -140,13 +150,15 @@ if [ -n "$spare" ] && [ -n "$unrun_jobs" ] && [ "$all_read" = true ] &&
 		| map(if .result == "cancelled before a runner took it" and $ok[.name] != null and $clean[$ok[.name]]
 			and $earlier[.name] != false
 			and ($needs[$ok[.name]].result | IN("cancelled", "abandoned", "failure"))
-		then .result = $not | .need = $ok[.name] else . end)' <<<"$jobs" 2>/dev/null); then
+		then .result = $not | .need = $ok[.name] else . end)' <<<"$jobs"); then
 	jobs="$marked"
 	unrun=$(jq '[.[] | .need // empty] | unique' <<<"$jobs")
 	verdict=$(jq -r --argjson unrun "$unrun" '
 		if all(to_entries[]; .value.result == "success" or .value.result == "skipped"
 			or ((.value.result | IN("cancelled", "abandoned", "failure")) and (.key | IN($unrun[]))))
 		then "passed" else "failed" end' <<<"$needs")
+elif [ "$marking" = true ]; then
+	marking_failed=true
 fi
 echo "unrun=$(jq -r 'join(" ")' <<<"$unrun")" >>"$output"
 u=$(jq length <<<"$unrun")
@@ -213,7 +225,7 @@ untaken=''
 case "$ref" in
 refs/tags/*)
 	untaken=$(jq -r --argjson ok "$unrun_jobs" '.[]
-		| select(.result == "cancelled before a runner took it" and $ok[.name] != null) | "- \(.name)"' <<<"$jobs" 2>/dev/null) || untaken=''
+		| select(.result == "cancelled before a runner took it" and $ok[.name] != null) | "- \(.name)"' <<<"$jobs") || untaken=''
 	;;
 esac
 {
@@ -247,6 +259,7 @@ jq -r --arg not "$unrun_result" --arg warning "$unrun_warning" '.[] | select(.re
 	| "::warning::\(.name): \($warning)"' <<<"$jobs"
 jq -r "${jq_before}"'.[] | "::warning::\(.name) passed only on a re-run: \(before)"' <<<"$reruns"
 [ "$reruns_failed" = false ] || warn "the earlier attempts' jobs could not be read: a job that passed only on a re-run is not named."
+[ "$marking_failed" = false ] || warn "the jobs that no runner took could not be marked as not run (jq failed, its error is in the log above): they count as failed."
 
 [ -n "$pr" ] || exit 0
 
@@ -260,7 +273,7 @@ rerun_table() {
 
 marker='<!-- ci-report -->'
 comment="$(mktemp)"
-trap 'rm -f "$comment"' EXIT
+trap 'rm -f "$all_file" "$comment"' EXIT
 {
 	echo "$marker"
 	echo "**${head}** on ${sha:0:7}, [run ${run} attempt ${attempt}](${run_url})."
