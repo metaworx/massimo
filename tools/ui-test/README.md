@@ -1237,6 +1237,10 @@ hence `failed_checks_forgotten`.
   of the operator's theme, poll or colour scheme, on the page before the
   settings are read, in the browser or on the server;
   the operator's own return keeps them.
+  Two tabs of two users keep to their own on the page, in the browser and
+  on the server; a change held by the sign-in card goes with its own value,
+  also over a reload, and nothing another tab wrote with it;
+  a language and a mode chosen on the card after a Sign out stay.
   Since the four cases share the server,
   the page fixture removes the token's user's preferences before every page,
   marks every warning of the log seen,

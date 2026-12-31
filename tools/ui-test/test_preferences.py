@@ -12,7 +12,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, forget_rules, operator_key, server_holds_settings, wait_server
 from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
-                     Refusal, released, safe_route, sent_requests, settled, show_view, sign_out, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page, fresh, unhold)
+                     Refusal, released, safe_route, pushes_done, sent_requests, settled, show_view, sign_out, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page, fresh, unhold)
 
 
 
@@ -1082,13 +1082,14 @@ KEPT = """() => ({ poll: state.settings.poll, theme: state.settings.theme, clock
 
 
 @pytest.mark.parametrize("way,who", [("read-failed", "another"), ("reload", "another"), ("other-tab", "another"),
-                                     ("log-out", "another"), ("read-failed", "guest"), ("read-failed", "the-same"),
+                                     ("log-out", "another"), ("tab-first", "another"), ("read-failed", "guest"), ("read-failed", "the-same"),
                                      ("reload", "the-same"), ("other-tab", "the-same")])
 def test_the_browsers_settings_are_their_users(new_context, case, watch, guard, way, who):
     """The operator's theme, poll and colour scheme are in the browser as
     the page comes to know nobody: a read of who is in fails, the page is
     reloaded or another tab loaded once the session has ended, or Log out
-    is pressed with nobody known. Another who then signs in, the owner or
+    is pressed with nobody known. Another who then signs in, in another tab
+    first too, the owner or
     a guest, gets none of them, from the first drawing on, and the owner's
     server none either; the operator's own return keeps them, the change
     still waiting too."""
@@ -1116,6 +1117,11 @@ def test_the_browsers_settings_are_their_users(new_context, case, watch, guard, 
                 expire(page)
             else:
                 page.evaluate("() => { logout(); }")
+        elif way == "tab-first":
+            page.evaluate("() => { takeMe(null); }")
+            second_tab(page, watch, key=True)
+            sees_owner(page, "owner")
+            expire(page)
         else:
             page.evaluate("() => { localStorage.setItem('massimo.token', 'expired-session'); }")
             if way == "other-tab":
@@ -1163,3 +1169,176 @@ def test_the_browsers_settings_are_their_users(new_context, case, watch, guard, 
         clear_operator(op)
         api_call("DELETE", f"api/v1/users/operator/tokens/{op_id}")
         clear_preferences()
+
+
+# What the browser keeps under its owner's name: the name, the mode and the colour schemes.
+STORED = """[localStorage.getItem('massimo.settings.owner'), localStorage.getItem('massimo.theme'),
+  JSON.parse(localStorage.getItem('massimo.schemes') || '[]').map((s) => s.name)]"""
+
+
+def second_tab(page, watch, user=None, password=None, **how):
+    """Another tab of the page's browser with someone else signed in on it, the page's own session left as it is."""
+    tab = page.context.new_page()
+    tab.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    tab.add_init_script("if (!sessionStorage.getItem('ui-test-tab')) {"
+                        " sessionStorage.setItem('ui-test-tab', '1'); localStorage.setItem('massimo.token', 'expired-session'); }")
+    watch.expected += [("/api/v1/me", 401)]
+    tab.goto(URL)
+    sign_in(tab, user, password, wait="started", **how)
+    assert start_pushed(tab), "the tab's start is through"
+    return tab
+
+
+def sees_owner(page, name):
+    """Waits until a tab sees the name another tab wrote, which the browser passes on a moment later."""
+    assert wait_until(page, f"localStorage.getItem('massimo.settings.owner') === 'user:{name}'", 5), f"the browser holds {name}'s"
+
+
+def ui_of(page, token, **want):
+    """Waits until the server's settings of a token's user are those of want."""
+    ok, got = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=token),
+                      lambda got: all(got.get("ui", {}).get(k) == v for k, v in want.items()))
+    assert ok, f"the server has {want}: {got.get('ui')}"
+    pushes_done(page)  # the answer written into the browser before another tab acts
+    return got
+
+
+@pytest.fixture
+def two_users(new_context, case, watch, guard):
+    """A page, the operator's key, the operator's settings (dark) and the owner's (light) on the server."""
+    op, op_id = operator_key()
+    server_holds_settings(True, token=op, theme="dark", poll=41)
+    server_holds_settings(True, theme="light", poll=20)
+    page = own_page(new_context, guard, watch)
+    try:
+        page.goto(URL)
+        yield page, op
+    finally:
+        page.context.close()
+        clear_operator(op)
+        api_call("DELETE", f"api/v1/users/operator/tokens/{op_id}")
+        clear_preferences()
+
+
+def test_two_tabs_of_two_users_keep_to_their_own(two_users, watch):
+    """The operator in one tab, the owner signed in in another: each tab
+    reads who is in and keeps its own user's settings, and each change,
+    each answer and each read of the settings leaves the browser holding
+    that user's alone, under their name, and the server each user's own."""
+    page, op = two_users
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")
+    assert start_pushed(page)
+    page.evaluate(SCHEME_STORED, ["Operators", None])
+    ui_of(page, op, theme="dark")
+    tab = second_tab(page, watch, key=True)
+    tab.evaluate(SCHEME_STORED, ["Owners", None])
+    pushes_done(tab)
+    sees_owner(page, "owner")
+    held = "[state.settings.theme, themeState.custom.map((c) => c.name)]"
+    mine, theirs = ["user:operator", "dark", ["Operators"]], ["dark", ["Operators"]]
+    owner = tab.evaluate(STORED)
+    assert owner[1:] == ["light", ["Owners"]] and owner[0] != mine[0], f"the owner's in the browser: {owner}"
+    for p in (page, tab):
+        p.evaluate("() => loadMe()")
+    assert page.evaluate(held) == theirs, "the operator's page keeps the operator's"
+    assert tab.evaluate(held) == ["light", ["Owners"]] and tab.evaluate(STORED) == owner, "and the browser the owner's"
+
+    sees_owner(page, "owner")
+    now = page.evaluate(f"() => {{ setSetting('poll', 42); return {STORED}; }}")
+    assert now == mine, f"a setting changed: {now}"
+    ui_of(page, op, poll=42, theme="dark")
+    sees_owner(tab, "operator")
+    now = tab.evaluate(f"() => {{ setSetting('poll', 21); return {STORED}; }}")
+    assert now == owner, f"and the other tab's: {now}"
+    ui_of(tab, None, poll=21, theme="light")
+    sees_owner(page, "owner")
+    now = page.evaluate(f"() => {{ const d = schemeById('massimo'); putCustomScheme('Second', d.light, d.dark); return {STORED}; }}")
+    assert now == ["user:operator", "dark", ["Operators", "Second"]], f"a scheme made: {now}"
+    ok, got = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=op),
+                      lambda got: len(got["schemes"]["schemes"]) == 2)
+    assert ok, f"saved: {got['schemes']}"
+    pushes_done(page)
+
+    saves = []
+    hold(page, "**/api/v1/me/preferences/ui", "PATCH", saves, [])
+    page.evaluate("() => { setSetting('poll', 43); }")
+    assert wait_held(page, saves), "the operator's save, still out"
+    sees_owner(tab, "operator")
+    tab.evaluate("() => { setSetting('poll', 22); }")
+    sees_owner(page, "owner")
+    released(page, saves[0])
+    sees_owner(page, "operator")  # its answer is theirs
+    assert page.evaluate(STORED)[1] == "dark"
+    sees_owner(tab, "operator")
+    tab.evaluate("() => { setSetting('poll', 23); }")
+    sees_owner(page, "owner")
+    page.evaluate("() => loadPreferences()")
+    assert page.evaluate(STORED) == ["user:operator", "dark", ["Operators", "Second"]], "and so is a read"
+    assert page.evaluate(held) == ["dark", ["Operators", "Second"]]
+    ui_of(tab, None, poll=23, theme="light")
+    ui_of(page, op, poll=43, theme="dark")
+    assert [s["name"] for s in api_call("GET", "api/v1/me/preferences")["schemes"]["schemes"]] == ["Owners"]
+
+
+@pytest.mark.parametrize("how", ["same-page", "reload"])
+def test_a_held_change_is_sent_with_its_own_value_alone(two_users, watch, how):
+    """The owner's poll is held by the sign-in card, also over a reload: it
+    is sent after the owner's sign-in. What another tab's user wrote into
+    the browser meanwhile is not sent as the owner's change."""
+    page, op = two_users
+    sign_in(page, key=True, wait="started")
+    assert start_pushed(page)
+    tab = second_tab(page, watch, "operator", OPERATOR_PASSWORD) if how == "same-page" else None
+    watch.expected += [("/api/v1/me", 401)]
+    page.evaluate("() => { setSetting('poll', 21); setToken('expired-session'); loadMe(); }")
+    assert wait_until(page, DIALOG_OPEN, 5), "the sign-in asked for"
+    if tab:
+        sees_owner(tab, "owner")
+        tab.evaluate("() => { setSetting('clock', 'cube'); }")
+        ui_of(tab, op, clock="cube")
+    else:
+        page.reload()
+        assert wait_until(page, DIALOG_OPEN, 10), "asked for again"
+    sign_in(page, key=True, wait="started")
+    ui_of(page, None, poll=21, theme="light", clock="browser")
+
+
+@pytest.mark.parametrize("who", ["guest", "nothing-on-the-server"])
+def test_what_is_chosen_on_the_card_after_a_sign_out_stays(two_users, who):
+    """A language and a mode chosen on the sign-in card after the operator
+    signed out are the next one's: a guest's, and the owner's where the
+    server holds none of theirs, which takes them."""
+    page, _ = two_users
+    clear_preferences()
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")
+    assert start_pushed(page)
+    sign_out(page)
+    assert wait_until(page, DIALOG_OPEN, 5), "signed out"
+    page.evaluate("() => { setSetting('lang', 'fr'); setSetting('theme', 'dark'); applySettings(); }")
+    if who == "guest":
+        sign_in(page, "guest1", "visit-pass", wait="started")
+    else:
+        sign_in(page, key=True, wait="started")
+        ui_of(page, None, lang="fr", theme="dark")
+    assert page.evaluate("[state.settings.lang, state.settings.theme]") == ["fr", "dark"]
+
+
+def test_what_another_tab_wrote_after_a_sign_out_is_not_handed_over(two_users, watch):
+    """The owner signs out of a tab and the operator signs in in another:
+    the owner's next sign-in in the first, on a server that holds nothing of
+    theirs, gets none of the operator's."""
+    page, _ = two_users
+    sign_in(page, key=True, wait="started")
+    assert start_pushed(page)
+    sign_out(page)
+    assert wait_until(page, DIALOG_OPEN, 5), "signed out"
+    second_tab(page, watch, "operator", OPERATOR_PASSWORD)
+    sees_owner(page, "operator")
+    clear_preferences()
+    reads = []
+    hold(page, "**/api/v1/me/preferences", "GET", reads, [])
+    sign_in(page, key=True, wait=None)
+    assert wait_held(page, reads), "the owner's settings asked for, still out"
+    assert page.evaluate(STORED) == ["user:owner", None, []], "nothing of the operator's before the read is through"
+    unhold(page, "**/api/v1/me/preferences", reads)
+    ui_of(page, None, theme="system", poll=10)

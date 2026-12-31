@@ -3220,6 +3220,9 @@ The same goes where another signs in with no sign-out before,
 after a reload or a read of who is in that failed:
 the browser keeps whose settings it holds (`massimo.settings.owner`).
 One that holds no name yet keeps them for whoever is in.
+Tabs with two users signed in each keep their own,
+the browser holding those of the one who changed or read them last;
+what is chosen on the sign-in card after a Sign out is the next one's.
 A guest, a server without users and the API token keep every setting in the browser,
 without the switches.
 

@@ -229,6 +229,7 @@ function loadCustomSchemes() {
 function storeCustomSchemes(name) {
   noteHeld("schemes"); // login.js: the browser's schemes before the change
   noteMade("schemes", name); // login.js: when it was changed
+  markOwner(); // login.js: whose the browser's schemes are
   store("massimo.schemes", themeState.custom.length ? JSON.stringify(themeState.custom) : null);
   const entry = schemesDocument().schemes.find((s) => s.name === name) || null;
   schedulePreferences("schemes", name, entry); // login.js: the user's schemes follow the user

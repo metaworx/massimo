@@ -207,6 +207,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `start_pushed`:
   whether the server holds the settings the page pushed.
   ("Whether the server holds the user's settings")
+- `pushes_done`:
+  waits until no push of the settings waits or is under way.
 
 **helpers.py, the stream held**
 
