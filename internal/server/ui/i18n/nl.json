@@ -4181,7 +4181,7 @@
   "programmes.all.unread": "Overgeslagen, waarden niet gelezen: {cubes}",
   "programmes.all.again": "Er is niets gewijzigd. Druk nogmaals op “{add}” om de getoonde week te nemen.",
   "house.tray.short": "{cube}: {ok}/{n} bevestigd",
-  "roomsettings.title": "Instellingen",
+  "roomsettings.title": "Kamerinstellingen",
   "roomsettings.windowTemp": "Temperatuur bij open raam",
   "roomsettings.windowMinutes": "Minuten bij open raam",
   "roomsettings.display": "Weergave",
@@ -4258,6 +4258,5 @@
   "house.lockNotSent.one": "De toetsenvergrendeling van {n} apparaat wordt niet verzonden: je mag die niet meer wijzigen.",
   "house.lockNotSent.other": "De toetsenvergrendeling van {n} apparaten wordt niet verzonden: je mag die niet meer wijzigen.",
   "roomsettings.aboveMax": "{value} ligt boven het maximum {other} van {device}",
-  "roomsettings.belowMin": "{value} ligt onder het minimum {other} van {device}",
-  "connect.allRoomSettings": "Instellingen van alle kamers"
+  "roomsettings.belowMin": "{value} ligt onder het minimum {other} van {device}"
 }

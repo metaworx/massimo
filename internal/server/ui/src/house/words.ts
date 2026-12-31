@@ -90,7 +90,7 @@ export function fieldNames(fields: string[]): string {
 /** signed is an offset with its sign. */
 const signed = (v: number) => (v > 0 ? "+" : "") + fmtTemp(v);
 
-/** valueText is a field's value in words, for the page Settings and the review alike; "unknown" for one the Cube does not say. */
+/** valueText is a field's value in words, for the page Room settings and the review alike; "unknown" for one the Cube does not say. */
 export function valueText(field: string, v: unknown): string {
   if (v === null || v === undefined) return t("roomsettings.unknown");
   if (field.startsWith(DAY)) return (v as { temp: number; until: string }[]).map((p) => t("house.tempUntilTime", { temp: fmtSetpoint(p.temp), time: p.until })).join(" · ");

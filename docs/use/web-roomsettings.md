@@ -1,4 +1,4 @@
-# Settings
+# Room settings
 
 The page with every room's settings side by side,
 and how to change several at once.
@@ -7,8 +7,8 @@ The week programmes have [a page of their own](web-programmes.md).
 ## The page
 
 The page is for those who may set up a Cube.
-Open it under **☰** → **Settings**,
-or from a Cube card's **⋯** → **Settings** on the home page,
+Open it under **☰** → **Room settings**,
+or from a Cube card's **⋯** → **Room settings** on the home page,
 which shows that Cube's rooms alone.
 Its address is `#roomsettings`
 (`#roomsettings?cube=<serial number>` shows one Cube).

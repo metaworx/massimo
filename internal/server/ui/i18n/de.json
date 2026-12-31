@@ -4180,7 +4180,7 @@
   "programmes.all.unread": "Ausgelassen, Werte nicht gelesen: {cubes}",
   "programmes.all.again": "Nichts wurde geändert. „{add}“ erneut drücken, um die Woche wie angezeigt zu nehmen.",
   "house.tray.short": "{cube}: {ok}/{n} bestätigt",
-  "roomsettings.title": "Einstellungen",
+  "roomsettings.title": "Raumeinstellungen",
   "roomsettings.windowTemp": "Temperatur bei offenem Fenster",
   "roomsettings.windowMinutes": "Minuten bei offenem Fenster",
   "roomsettings.display": "Anzeige",
@@ -4257,6 +4257,5 @@
   "house.lockNotSent.one": "Die Tastensperre von {n} Gerät wird nicht gesendet: du darfst sie nicht mehr ändern.",
   "house.lockNotSent.other": "Die Tastensperre von {n} Geräten wird nicht gesendet: du darfst sie nicht mehr ändern.",
   "roomsettings.aboveMax": "{value} liegt über dem Maximum {other} von {device}",
-  "roomsettings.belowMin": "{value} liegt unter dem Minimum {other} von {device}",
-  "connect.allRoomSettings": "Einstellungen aller Räume"
+  "roomsettings.belowMin": "{value} liegt unter dem Minimum {other} von {device}"
 }

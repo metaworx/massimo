@@ -9260,10 +9260,10 @@ def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, gua
     lists them, in its order, from the capabilities the app's check of the
     session kept (`capabilities` of the server): a viewer sees Log, System
     info and Personal settings, an operator also Maintenance (operators have
-    backup), an owner all eight, Week programmes and Settings with configure; a server whose session was not checked, and
+    backup), an owner all eight, Week programmes and Room settings with configure; a server whose session was not checked, and
     one with none held, show none (the next test). Each item opens the server at its page
     through the bridge's open, with the icon and the label of the server's
-    ☰ (but Settings, which the ⋯ has as its own item already), and the ⋯ keeps its tooltip and its long press."""
+    ☰, and the ⋯ keeps its tooltip and its long press."""
     viewer, operator, owner = ["read"], ["read", "backup"], ["read", "configure", "cubes", "pair", "roles", "backup", "users", "settings"]
     servers = [dict(server("s1", "Alpha", NODE1, lan=HOME_LAN, session="vera"), capabilities=viewer),
                dict(server("s2", "Bravo", NODE2, lan=CABIN_LAN, session="otto"), capabilities=operator),
@@ -9273,7 +9273,7 @@ def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, gua
     for name, where in (("Alpha", "lan"), ("Bravo", "lan"), ("Charlie", "remote"), ("Echo", "lan")):
         wait_state(page, name, STATE[case.lang][where])
     entries = (("log", "#icon-log", "nav.logTitle"), ("programmes", "#icon-week", "programmes.title"),
-               ("roomsettings", "#icon-room", "connect.allRoomSettings"), ("cube", "#icon-cube3d", "nav.cubeTitle"), ("system", "#icon-cog", "nav.settingsTitle"),
+               ("roomsettings", "#icon-room", "roomsettings.title"), ("cube", "#icon-cube3d", "nav.cubeTitle"), ("system", "#icon-cog", "nav.settingsTitle"),
                ("maint", "#icon-tool", "nav.maintTitle"), ("info", "#icon-info", "nav.infoTitle"), ("me", "#icon-user", "nav.userTitle"))
 
     def pages(name):

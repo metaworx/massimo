@@ -191,7 +191,7 @@ every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
 At its right end the header has the server's sign with every Cube's problems,
 the Cube choice, the home button (a house) and ☰.
-☰ holds the pages the role may open: the log, Week programmes and Settings
+☰ holds the pages the role may open: the log, Week programmes and Room settings
 (every Cube's rooms, `#programmes` and `#roomsettings`), Cube settings, System settings,
 Maintenance, System info and Personal settings;
 its first row is the server's version.

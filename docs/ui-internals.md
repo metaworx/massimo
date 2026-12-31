@@ -716,7 +716,7 @@ the page reads it as it does at a reload or at back and forward,
 so that the card calls nothing of `house/` and chooses no Cube itself.
 From a card (`openAddress` of `shared/pages.ts`),
 and at an address that names another Cube than the page's,
-**Only differences** is turned off (and Settings' value filters),
+**Only differences** is turned off (and Room settings' value filters),
 so that the Cube's rooms show;
 back, forward and ☰ to what the page showed keep them.
 A Cube nobody has is dropped once every Cube listed has its serial number:
@@ -735,7 +735,7 @@ choosing into the selection, `sheets.tsx` Copy to… and Set for all,
 `grid.ts` the one stop of Tab and the arrow keys,
 and `view.ts` what the user chose to see, forgotten at a sign-out.
 
-The second is **Settings** (`Settings.tsx`, `#roomsettings`, `?cube=`).
+The second is **Room settings** (`Settings.tsx`, `#roomsettings`, `?cube=`).
 It reads through `overview.ts` as Week programmes does,
 and shares its selection, head, strip and foot.
 `values.ts` says what each setting is, what a thermostat has and will have,
