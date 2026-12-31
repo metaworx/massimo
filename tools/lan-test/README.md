@@ -20,7 +20,7 @@ bridge has both.
 `compose.yaml` puts seven hosts on one bridge network of their own:
 
 - **cube**:
-  `massimo fakecube` with the UI suite's greeting (`tools/ui-test/greeting.txt`,
+  `massimo dev fakecube` with the UI suite's greeting (`tools/ui-test/greeting.txt`,
   the serial `KEQ0000100`), answering discovery on UDP 23272,
   with the MAC `00:1a:22:00:00:01`: eQ-3's prefix, as a Cube's,
   and a placeholder (`tools/identifiers`);
@@ -32,7 +32,7 @@ bridge has both.
   through `POST /api/v1/cubes/discover` on its own address,
   as the web UI's search does;
 - **box**:
-  avahi-daemon, then `massimo serve -listen 0.0.0.0:8099 -tls self-signed -poll 5s`
+  avahi-daemon, then `massimo server run -listen 0.0.0.0:8099 -tls self-signed -poll 5s`
   against the Cube, its proxy answering discovery for it;
 - **client**:
   avahi-daemon of its own;
@@ -40,7 +40,7 @@ bridge has both.
   `massimo serve` with the Cube by its serial alone (`MASSIMO_CUBE_KEQ0000100_NAME`),
   no proxy and no announcement, `-discover-interval 0` and `-poll 5s`;
 - **cube2**:
-  a second `massimo fakecube`, the serial `KEQ0000101`,
+  a second `massimo dev fakecube`, the serial `KEQ0000101`,
   that serves one client at a time as a Cube does (`-single-client`),
   with its control on its loopback;
 - **holder**:

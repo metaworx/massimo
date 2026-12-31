@@ -5,7 +5,7 @@ The script:
 
 1. builds massimo, the page's parts first (`make ui`);
 2. starts a server set for each of four pytest-xdist workers (`UI_TEST_WORKERS`,
-   default 4), each set: the fake Cube (`massimo fakecube`),
+   default 4), each set: the fake Cube (`massimo dev fakecube`),
    which also answers discovery and has a device that joins pairing mode
    (`-pair 0a010d,0abcde,TEQ0000001`: a copy of the radiator thermostat 0a010d,
    two seconds after `n:`, again after it was removed), with `greeting.txt`,

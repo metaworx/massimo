@@ -17,7 +17,7 @@ install)
 	if [ -e /etc/systemd/system/massimo.service ]; then
 		echo "massimo: a hand install is in place (/etc/systemd/system/massimo.service)." >&2
 		echo "massimo: remove it first, which keeps the settings and the store:" >&2
-		echo "massimo:     sudo massimo install -remove" >&2
+		echo "massimo:     sudo massimo service remove" >&2
 		exit 1
 	fi
 	;;
