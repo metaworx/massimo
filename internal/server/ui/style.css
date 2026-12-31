@@ -2368,6 +2368,10 @@ dialog {
   width: min(92vw, 380px);
 }
 dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+/* the page behind a dialog does not scroll (shared/pagehold.ts); on the body, whose overflow is the window's: on the root it would make the body a
+   scroller of its own, and what is sticky in it would leave its place */
+html.page-held > body { overflow: hidden; }
+html.bar-kept { scrollbar-gutter: stable; }
 /* A dialog that is modal without the browser's top layer (dialog.tsx
    PageModal: the password asked again, whose form a password manager
    fills with nodes its extension adds to the body, which the top layer

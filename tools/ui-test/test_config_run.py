@@ -589,3 +589,58 @@ def test_the_tabs_choices_are_their_users(page, case):
     kept_for(user)
     page.evaluate("MassimoParts.signedOut()")
     assert page.evaluate(f"!{kept}"), "a sign-out drops them"
+
+
+def test_the_page_behind_the_result_does_not_scroll(page, case):
+    """A wheel over the dialog, at its end too, and over the dim beside it
+    leaves the page where it is; what is sticky keeps its place, and closed,
+    the page scrolls again."""
+    run_over(page, SERIAL)
+    stub = Stub(page)
+    stub.plan = plan_of(rooms_of_server()[0])
+    stub.run = stubbed_run("done", *((room, "unconfirmed") for room in rooms_of_server()[:4]))
+    page.evaluate("MassimoParts.pages.showView('programmes')")
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    show = page.locator("#programmes .house-job .house-show")
+    show.wait_for()
+    # as tall as a house of many rooms makes it
+    page.evaluate("document.querySelector('#programmes').style.minHeight = '300vh'; window.scrollTo(0, 200)")
+    show.click()
+    dialog = page.locator(DIALOG)
+    dialog.locator(".house-close").wait_for()
+    where = page.evaluate("[window.scrollY, document.querySelector('.top').getBoundingClientRect().top]")
+    box = dialog.bounding_box()
+    for x, y in ((box["x"] + box["width"] / 2, box["y"] + box["height"] / 2), (3, 3)):
+        page.mouse.move(x, y)
+        for delta in (2000, 2000, -4000, 2000):
+            page.mouse.wheel(0, delta)
+            page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    assert page.evaluate("[window.scrollY, document.querySelector('.top').getBoundingClientRect().top]") == where, "the page held still"
+    dialog.locator(".house-close").click()
+    before = page.evaluate("window.scrollY")
+    page.mouse.move(150, 300)
+    page.mouse.wheel(0, 150)
+    assert wait_until(page, f"window.scrollY !== {before}", 5), "closed, it scrolls again"
+
+
+def test_retry_sends_every_room_not_confirmed_at_once(page, case):
+    """One button for all of a Cube's rooms that can be retried, none where
+    there is one alone."""
+    run_over(page, SERIAL)
+    source, one, two, three = rooms_of_server()[:4]
+    stub = Stub(page)
+    stub.plan = plan_of(one)
+    stub.run = stubbed_run("done", (one, "unconfirmed"), (two, "failed"), (three, "confirmed"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    copy_tab(page, source).locator(".copy-result").click()
+    dialog = page.locator(DIALOG)
+    button = dialog.locator(".house-retry-all")
+    button.wait_for()
+    assert " 2 " in " " + button.inner_text(), button.inner_text()
+    assert {"of": "stubbed", "action": "retry"} in stub.plans, f"planned for all rooms: {stub.plans}"
+    button.click()
+    assert focus_awaited(page, ".house-head"), "the focus is on the run's line"
+    stub.run = stubbed_run("done", (one, "unconfirmed"), (three, "confirmed"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    button.wait_for(state="detached")
+    dialog.locator(".house-retry").wait_for()

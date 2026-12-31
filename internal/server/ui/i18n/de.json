@@ -2404,6 +2404,7 @@
   "house.abortAsk": "Senden an {cube} abbrechen? Bereits gesendete Räume behalten die neuen Werte, der laufende Raum wird fertig, der Rest wird nicht gesendet.",
   "house.aborting": "Wird abgebrochen; der laufende Raum wird fertig gesendet.",
   "house.retry": "Erneut (etwa {cost} %)",
+  "house.retryAll": "{n} Räume erneut (etwa {cost} %)",
   "house.undo": "Rückgängig (etwa {cost} % Funkbudget)",
   "house.leftAlone.one": "{n} seither geänderter Wert bleibt, wie er ist.",
   "house.leftAlone.other": "{n} seither geänderte Werte bleiben, wie sie sind.",

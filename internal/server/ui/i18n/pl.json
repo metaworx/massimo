@@ -2491,6 +2491,7 @@
   "house.abortAsk": "Przerwać wysyłanie do {cube}? Wysłane pomieszczenia zachowają nowe wartości, bieżące zostanie dokończone, reszta nie będzie wysłana.",
   "house.aborting": "Trwa przerywanie; bieżące pomieszczenie zostanie dokończone.",
   "house.retry": "Ponów (ok. {cost} %)",
+  "house.retryAll": "Ponów pomieszczenia: {n} (ok. {cost} %)",
   "house.undo": "Cofnij (ok. {cost} % budżetu radiowego)",
   "house.leftAlone.one": "{n} zmieniona od tamtej pory wartość zostaje.",
   "house.leftAlone.few": "{n} zmienione od tamtej pory wartości zostają.",

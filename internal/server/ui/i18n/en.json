@@ -2404,6 +2404,7 @@
   "house.abortAsk": "Abort sending to {cube}? Rooms already sent keep the new values, the one being sent finishes, the rest is not sent.",
   "house.aborting": "Aborting; the room being sent finishes.",
   "house.retry": "Retry (about {cost} %)",
+  "house.retryAll": "Retry {n} rooms (about {cost} %)",
   "house.undo": "Undo (about {cost} % radio budget)",
   "house.leftAlone.one": "{n} value changed since and is left alone.",
   "house.leftAlone.other": "{n} values changed since and are left alone.",

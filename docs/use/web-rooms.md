@@ -1144,7 +1144,7 @@ The progress shows each room.
 *Confirmed* means that the device's configuration shows the new value;
 a room that is *not confirmed* may still have taken the change.
 **Abort** stops before the next room,
-**Retry** sends one room again
+**Retry** sends one room again, or all that are not confirmed at once,
 and **Undo** sends the old values back.
 The Copy tab opens the progress or the result again.
 
@@ -1176,6 +1176,8 @@ each room with its state,
 **Abort**, which asks first and says what stays,
 and once it is over **Retry** per room, above it what its plan sends
 (under each device where they differ, folded past four lines),
+**Retry** for all of the Cube's rooms not confirmed where there are several
+(not while one of them has a newer choice not sent yet),
 and **Undo**, each with its cost.
 Neither shows where the server plans nothing to send.
 Undo is asked for every ended run of **Send**:

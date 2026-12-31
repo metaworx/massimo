@@ -2407,6 +2407,7 @@
   "house.abortAsk": "Interrompre l’envoi à {cube} ? Les pièces déjà envoyées gardent les nouvelles valeurs, celle en cours se termine, le reste n’est pas envoyé.",
   "house.aborting": "Interruption en cours ; la pièce en cours se termine.",
   "house.retry": "Réessayer (environ {cost} %)",
+  "house.retryAll": "Réessayer {n} pièces (environ {cost} %)",
   "house.undo": "Annuler l’envoi (environ {cost} % du budget radio)",
   "house.leftAlone.one": "{n} valeur modifiée depuis est laissée telle quelle.",
   "house.leftAlone.other": "{n} valeurs modifiées depuis sont laissées telles quelles.",
