@@ -193,8 +193,9 @@ def test_a_held_move_stays_where_the_language_arrives_while_it_is_being_sent(pag
         assert wait_held(page, held, 10), "the move is being sent"
         asked.pop(0).continue_()
         assert wait_until(page, "i18n.lang === 'fr'", 10), "the table has arrived"
-        frames(page)
-        assert shown_order(page) == TURNED, "the move is shown"
+        ok, got = settled(page, lambda: shown_order(page), lambda got: len(got) == len(TURNED), 15)
+        assert ok, f"the cards are drawn after the table: {got}"
+        assert got == TURNED, "the move is shown"
         assert page.evaluate(stored) == moved, "and kept in the browser"
         assert held[0].request.post_data_json["order"] == TURNED, "as it was sent"
         held.pop(0).continue_()
