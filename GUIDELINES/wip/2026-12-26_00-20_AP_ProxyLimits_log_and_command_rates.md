@@ -1,4 +1,4 @@
-# AP ProxyLimits v1.6: Log and command rates
+# AP ProxyLimits v1.7: Log and command rates
 
 ## TL;DR
 
@@ -183,11 +183,16 @@ What the two clients we know send:
   A LAN host can still send `R` to the Cube itself.
 - Limits are per address: a client with many addresses is not held back.
 
+**Seen on 2026-12-31** (the original software, a test proxy that discarded
+from the fourth radio command on, before a real Cube's proxy):
+on a discard at a low duty cycle, at a week programme's first part
+or in mid-programme, it sends no further part, reports that the configuration
+was not transferred, does not send again by itself and stays usable.
+The parts sent before the discard reached the Cube.
+
 **Unverified** (needs the original software, or hardware):
 
 - its reply timeout, and so how long a delay it bears;
-- what it does on a discard at a low duty cycle in mid-programme (seen only:
-  "Command discarded" for a device in error);
 - how many lines it sends at connect and in a restore-sized action;
 - what a passed-on `a:` does in the Cube.
 
@@ -356,3 +361,5 @@ The plan: `chore(aps): +ProxyLimits v1.0`
   D15 asked.
 - v1.6 (2026-12-31): D15-A, Massimo's own factory reset stays usable
   in the maintenance mode (the owner's word).
+- v1.7 (2026-12-31): the original software's answer to a discard is seen
+  and no longer unverified (the owner's test).
