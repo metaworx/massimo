@@ -4713,6 +4713,12 @@ and one whose settling line was pruned stays settled.
   as a command only sent, which the settler says from the line alone.
   Of a kind that only its own device's lines settle
   it reads that device's rows alone, found in `log_open`.
+- A command acknowledged reads the open failed ones of its device,
+  a room's command those of no device.
+  A LAN proxy client can cause any number of these,
+  so its failed commands are counted
+  and each such line settles the older ones like it (D14-A, D15-B):
+  of no device, three at most are open of these clients.
 - `log_open` holds the open rows by their Cube, kind, visibility and level,
   and within these, a group, by their id, with the device.
   A read lists the groups of a Cube first, by three seeks for each at most,
@@ -4734,9 +4740,9 @@ and one whose settling line was pruned stays settled.
   so that those of a busy box do not stay among the open ones.
 - The prune spares the open rows of the kinds a person settles, however old,
   until somebody settles them (D8-A); it takes every other row by its age.
-  Among these are six kinds a person settles (D9-A, D13-A):
+  Among these are seven kinds a person settles (D9-A, D13-A, D16-B):
   `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
-  `proxy_reset_refused`, `command` and `unconfirmed`,
+  `proxy_reset_refused`, `proxy_command_refused`, `command` and `unconfirmed`,
   which whoever reaches the server or its proxy can have written,
   so that a flood of them does not fill the store for good.
 - `BackfillSettled` brings the rows from before migration 0303,
