@@ -8,7 +8,7 @@
  * AP UiParts Block 14): ↑ while the header is compacted, Rooms, and ☰
  * with every page but Rooms, at every width, each for the roles that may
  * open it (their needs-* classes, login.js applyCaps): the log, Week
- * programmes and Settings; the settings pages; Personal settings, named after who is in in its
+ * programmes and Room settings; the settings pages; Personal settings, named after who is in in its
  * tooltip; a rule, then in the app App settings, This server's settings,
  * each where the app has its call, which hand over to the app's own page
  * as Select server does (AP MobileApp, D73-A), and Select server, none

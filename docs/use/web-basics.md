@@ -629,7 +629,7 @@ The compacted header has **↑**, back to the top, first of the page buttons:
 - **⌂** shows the home page, **Cubes**, the header's one page button.
 - **☰** holds every other page, at every width,
   each for the roles that may open it and with the icon of its page: **Log**;
-  [**Week programmes**](web-programmes.md) and [**Settings**](web-roomsettings.md),
+  [**Week programmes**](web-programmes.md) and [**Room settings**](web-roomsettings.md),
   every Cube's rooms side by side, for a role with `configure`; after a rule,
   **Cube settings**, for a role with `cubes` or with `pair`,
   **System settings**, for a role with one of its capabilities, **Maintenance**,
@@ -696,7 +696,7 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   and `#profile?factor` sets a second factor up,
   see [My profile](web-account.md#my-profile)),
   `#programmes` ([Week programmes](web-programmes.md))
-  and `#roomsettings` ([Settings](web-roomsettings.md)),
+  and `#roomsettings` ([Room settings](web-roomsettings.md)),
   each with `?cube=<serial number>` where it shows one Cube,
   `#cube` (Cube settings),
   `#system` (System settings),
@@ -807,7 +807,7 @@ and nothing else writes it: opening a card or its ⋯,
 a card's row or its **Cube settings**, a room opened,
 a restore, and a choice on Cube settings or in the log.
 Under `page.cubes_loaded` `one`, so do the choice of the Cube
-on Week programmes and Settings
+on Week programmes and Room settings
 and an address of either that names one (`?cube=<serial>`).
 Cube settings shows it, the log and the setpoint history start with it,
 and under `one` it is the Cube read and followed.

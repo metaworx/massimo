@@ -10,13 +10,15 @@ package server
 // it (D10-A), and while one a: waits for its answer another is refused.
 // It is kept in memory, so a restart closes it. The window, the Cube's
 // serial and that no restore or settings run goes are asked again when
-// the a:'s turn in the queue has come.
+// the a:'s turn in the queue has come. The maintenance mode closes it:
+// while the mode is on, none is opened and no client's a: passes.
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"strings"
@@ -26,6 +28,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/proxy"
+	"go.metaworx.ch/massimo/internal/store"
 )
 
 // How long a factory reset's window is open: the default, where the
@@ -40,8 +43,11 @@ const (
 const proxyResetLockWait = 2 * time.Second
 
 // The actions of the change lines that a proxy client's a: writes, with
-// who opened the window: the Cube answered A:, or it did not.
+// who opened the window: the Cube answered A:, or it did not. And that
+// of a window closed, DELETE's in audit.go, which the maintenance mode
+// writes too.
 const (
+	actionResetClosed     = "cube.reset_window.close"
 	actionResetAccepted   = "cube.reset_window.accepted"
 	actionResetUnanswered = "cube.reset_window.unanswered"
 )
@@ -82,6 +88,15 @@ func (g *resetGate) close() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.gen, g.until = g.gen+1, time.Time{}
+}
+
+// shut closes the window and reports whether it was open.
+func (g *resetGate) shut() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	open := g.clock().Before(g.until)
+	g.gen, g.until = g.gen+1, time.Time{}
+	return open
 }
 
 // state is the window as the API answers it: whether it is open, then
@@ -156,6 +171,39 @@ func (g *resetGate) answered(accepted bool) {
 	if accepted {
 		g.gen, g.until = g.gen+1, time.Time{}
 	}
+}
+
+// closeResetWindows closes every Cube's open window for the maintenance
+// mode, each a change line of its Cube's log as a close by hand is, with
+// who switched the mode on; both 0 where the server only read that it is
+// on.
+func (s *Server) closeResetWindows(by, real int64) {
+	for _, rt := range s.runtimes() {
+		if rt.reset.shut() {
+			s.emitBy(rt, event{Kind: "change", Source: "config", Time: time.Now(), userID: by, realUserID: real,
+				Summary: map[string]any{"action": actionResetClosed, "target": "cube:" + rt.cubeSerial()}})
+		}
+	}
+}
+
+// maintenanceHolds reports whether the maintenance mode keeps a proxy
+// client's a: back, and closes the windows where it is on. The store is
+// read here, not left to the tick: the command line switches the mode on
+// beside the server. A store that cannot be read holds the a: back and
+// closes nothing.
+func (s *Server) maintenanceHolds(ctx context.Context) bool {
+	if s.opts.Store == nil {
+		return false
+	}
+	m, err := s.opts.Store.Maintenance(ctx)
+	if err != nil && !errors.Is(err, store.ErrMaintenanceValue) {
+		logFailed(ctx, s.log, slog.LevelError, "proxy: maintenance mode not read; the factory reset is not passed on", err)
+		return true
+	}
+	if m.On {
+		s.closeResetWindows(0, 0)
+	}
+	return m.On
 }
 
 // sameCube reports whether the Cube connected is the runtime's: its
@@ -264,6 +312,9 @@ func resetOutcome(res engine.Result) (sent, accepted bool) {
 // who opened the window.
 func (s *Server) proxyReset(rt *runtime) func(remote string) (*proxy.Reset, string) {
 	return func(remote string) (*proxy.Reset, string) {
+		if s.maintenanceHolds(context.Background()) {
+			return nil, ""
+		}
 		gen, by, real, why, ok := rt.reset.claimWindow()
 		if !ok {
 			return nil, why
@@ -285,7 +336,7 @@ func (s *Server) proxyReset(rt *runtime) func(remote string) (*proxy.Reset, stri
 		return &proxy.Reset{
 			Wanted: func() bool {
 				_, ok := rt.sameCube()
-				return ok && rt.reset.send(gen)
+				return ok && !s.maintenanceHolds(context.Background()) && rt.reset.send(gen)
 			},
 			Done: func(res engine.Result) {
 				sent, accepted := resetOutcome(res)
@@ -326,6 +377,11 @@ func (s *Server) openResetWindow(w http.ResponseWriter, r *http.Request) error {
 			return refuse(http.StatusBadRequest, codeResetWindowSeconds, int(maxResetWindow.Seconds()))
 		}
 		d = time.Duration(*req.Seconds) * time.Second
+	}
+	// Only a session the maintenance key opened, or the settings file's
+	// key from the box, gets here while the mode is on.
+	if s.maintenance(r).On {
+		return refuse(http.StatusConflict, codeResetWindowMaintenance)
 	}
 	var by, real int64
 	if p := principalOf(r); p.named() {

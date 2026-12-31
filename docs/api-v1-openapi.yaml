@@ -4802,8 +4802,9 @@ paths:
       description: |
         Opens, or starts anew, the window in which a client of the LAN
         proxy may send a:, the Cube's factory reset. It closes when the
-        Cube answers a passed a: with A:, when it ends, on DELETE and
-        with the server.
+        Cube answers a passed a: with A:, when it ends, on DELETE, with
+        the server and when the maintenance mode is switched on, which
+        lets no client's a: pass and opens no window.
       parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/idempotencyKey"}]
       requestBody:
         required: false
@@ -4822,6 +4823,11 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: reset_window_in_maintenance, the maintenance mode is on
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
     get:

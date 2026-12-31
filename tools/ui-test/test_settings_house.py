@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""The page Settings (AP HouseSettings, Block 7): a card per setting with a
+"""The page Room settings (AP HouseSettings, Block 7): a card per setting with a
 badge per value and a line per Cube, room and device; Set all, Set others
 like this and Reset, the refusals, the filter, the offset of each device,
 a wall thermostat's display, the key lock's capability, the selection it

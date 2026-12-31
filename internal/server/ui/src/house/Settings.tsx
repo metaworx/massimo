@@ -4,7 +4,7 @@
 /**
  * @file internal/server/ui/src/house/Settings.tsx
  *
- * The page Settings (#roomsettings; AP HouseSettings, Block 7): a card per
+ * The page Room settings (#roomsettings; AP HouseSettings, Block 7): a card per
  * setting over the rooms of the Cubes shown, one open at a time, its head
  * with a badge per value in use and its body with each Cube, room and
  * device; the week programme, a page of its own, is a link. What is chosen

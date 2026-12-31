@@ -1,4 +1,4 @@
-# AP ProxyLimits v1.4: Log and command rates
+# AP ProxyLimits v1.7: Log and command rates
 
 ## TL;DR
 
@@ -125,6 +125,15 @@ and each client address gets a limit on what it may ask.
     six languages and tests.
   - B.
     Settings, with these values as defaults.
+- **D15.
+  Massimo's own factory reset in the maintenance mode.**
+  The mode lets in a session the maintenance key opened
+  and the settings file's key from the box.
+  - **A (taken, the owner, 2026-12-31).**
+    Kept for them: the mode shuts LAN clients and other users out,
+    not the person at work in it.
+  - B.
+    Blocked too: no factory reset while the mode is on.
 
 ## Analysis
 
@@ -174,11 +183,16 @@ What the two clients we know send:
   A LAN host can still send `R` to the Cube itself.
 - Limits are per address: a client with many addresses is not held back.
 
+**Seen on 2026-12-31** (the original software, a test proxy that discarded
+from the fourth radio command on, before a real Cube's proxy):
+on a discard at a low duty cycle, at a week programme's first part
+or in mid-programme, it sends no further part, reports that the configuration
+was not transferred, does not send again by itself and stays usable.
+The parts sent before the discard reached the Cube.
+
 **Unverified** (needs the original software, or hardware):
 
 - its reply timeout, and so how long a delay it bears;
-- what it does on a discard at a low duty cycle in mid-programme (seen only:
-  "Command discarded" for a device in error);
 - how many lines it sends at connect and in a restore-sized action;
 - what a passed-on `a:` does in the Cube.
 
@@ -283,6 +297,9 @@ What the two clients we know send:
   one that fails or gets no answer leaves it open until its time is up.
   While one waits for its answer, another is refused.
   Kept in memory: a restart closes it.
+  The maintenance mode closes every Cube's window,
+  and while it is on none is opened and no client's `a:` passes,
+  the proxies kept too (v1.5).
   Opening, closing and the passed line are logged, with the user.
 - **Factory reset:**
   `POST /api/v1/cubes/{sn}/factory-reset`, `factory.reset`,
@@ -339,3 +356,10 @@ The plan: `chore(aps): +ProxyLimits v1.0`
   in Block 3 (the owner's words).
 - v1.4 (2026-12-28): D14-A, the pacing of Massimo's own radio commands in
   Block 2 (the owner's word).
+- v1.5 (2026-12-30): the maintenance mode closes a factory reset's window
+  and passes no client's `a:`, in Block 3 (the owner's order);
+  D15 asked.
+- v1.6 (2026-12-31): D15-A, Massimo's own factory reset stays usable
+  in the maintenance mode (the owner's word).
+- v1.7 (2026-12-31): the original software's answer to a discard is seen
+  and no longer unverified (the owner's test).

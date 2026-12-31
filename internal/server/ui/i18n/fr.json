@@ -228,6 +228,7 @@
   "err.cube_proxy_serial_bad": "le numéro de série {serial} contient d'autres caractères que des lettres et des chiffres, ou plus de 16",
   "err.cube_reboot_failed": "le redémarrage du Cube {cube} n'a pas été envoyé : {reason}",
   "err.reset_window_seconds_invalid": "secondes : 1 à {max}",
+  "err.reset_window_in_maintenance": "pas de réinitialisation d'usine pour les clients du proxy tant que le serveur est en maintenance",
   "err.cube_reset_running": "une réinitialisation d'usine du Cube attend sa réponse",
   "err.cube_reset_wrong_cube": "le Cube connecté annonce le numéro de série « {found} », pas « {serial} » : rien n'a été envoyé",
   "err.cube_reset_not_sent": "la réinitialisation d'usine n'a pas été envoyée : {reason}",
@@ -4184,7 +4185,7 @@
   "programmes.all.unread": "Exclus, valeurs non lues : {cubes}",
   "programmes.all.again": "Rien n’a été modifié. Appuyez de nouveau sur « {add} » pour prendre la semaine affichée.",
   "house.tray.short": "{cube} : {ok}/{n} confirmées",
-  "roomsettings.title": "Réglages",
+  "roomsettings.title": "Réglages des pièces",
   "roomsettings.windowTemp": "Température fenêtre ouverte",
   "roomsettings.windowMinutes": "Minutes fenêtre ouverte",
   "roomsettings.display": "Affichage",
@@ -4264,6 +4265,5 @@
   "house.lockNotSent.one": "Le verrouillage de {n} appareil n’est pas envoyé : vous n’avez plus le droit de le changer.",
   "house.lockNotSent.other": "Le verrouillage de {n} appareils n’est pas envoyé : vous n’avez plus le droit de le changer.",
   "roomsettings.aboveMax": "{value} dépasse le maximum {other} de {device}",
-  "roomsettings.belowMin": "{value} est sous le minimum {other} de {device}",
-  "connect.allRoomSettings": "Réglages de toutes les pièces"
+  "roomsettings.belowMin": "{value} est sous le minimum {other} de {device}"
 }

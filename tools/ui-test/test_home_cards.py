@@ -1692,12 +1692,12 @@ SETTINGS_PAGE = "#roomsettings"
 
 
 def settings_blocks(page):
-    """The Cubes whose rooms the open card of the page Settings shows."""
+    """The Cubes whose rooms the open card of the page Room settings shows."""
     return page.locator(SETTINGS_PAGE + " .sd-cube-block").evaluate_all("(els) => els.map((e) => e.dataset.cube)")
 
 
 def settings_shows(page, serial):
-    """The page Settings follows serial and its open card shows that Cube alone."""
+    """The page Room settings follows serial and its open card shows that Cube alone."""
     followed(page, serial)
     assert wait_until(page, f"[...document.querySelectorAll('#roomsettings .sd-cube-block')].map((e) => e.dataset.cube).join() === '{serial}'", 10), settings_blocks(page)
 
@@ -1715,7 +1715,7 @@ def comfort_temp(page):
 
 
 def test_one_cube_settings_page_reads_and_follows_the_cube_it_shows(page, one):
-    """With one Cube read at a time and every card closed, the page Settings
+    """With one Cube read at a time and every card closed, the page Room settings
     reads and follows the Cube it shows: the one seen last, the one its
     address names, on a page opened by it too, and the one its choice has."""
     values_of_second(page)
@@ -1744,7 +1744,7 @@ def test_one_cube_settings_page_reads_and_follows_the_cube_it_shows(page, one):
 
 
 def test_one_cube_a_menu_and_a_choice_stay_with_the_cube_shown(page, one):
-    """A menu of the page Settings, and the week for all rooms of Week
+    """A menu of the page Room settings, and the week for all rooms of Week
     programmes, opened for one Cube, are closed by another Cube shown, and
     what is chosen then is of that Cube alone."""
     values_of_second(page)
@@ -1775,7 +1775,7 @@ def test_one_cube_a_menu_and_a_choice_stay_with_the_cube_shown(page, one):
 
 
 def test_one_cube_another_cubes_run_locks_its_settings(page, one):
-    """With one Cube read at a time, the page Settings shows the run of the
+    """With one Cube read at a time, the page Room settings shows the run of the
     Cube chosen, read as the stream of that Cube opens, and holds its
     settings."""
     values_of_second(page)

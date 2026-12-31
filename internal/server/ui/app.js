@@ -1563,7 +1563,7 @@ function loadsOne() {
 
 // pageCubes are the Cubes the page reads and follows: every one it serves,
 // or under "one" the Cube seen last while something shows its rooms, its
-// card open, its log, Cube settings or the pages Week programmes and Settings,
+// card open, its log, Cube settings or the pages Week programmes and Room settings,
 // whose review and choices go by the rooms, else none. A card shown is another
 // matter: every Cube has one. Another Cube's rooms are read where something
 // asks for them (loadRooms).
@@ -2031,7 +2031,7 @@ function markSeen(serial) {
 }
 
 // chooseCube takes a choice of the Cube to show, on Cube settings, in the
-// log or, under "one", on Week programmes and Settings: what the message line says is of the Cube left, but for the outcomes
+// log or, under "one", on Week programmes and Room settings: what the message line says is of the Cube left, but for the outcomes
 // said with their Cube's name (keepElsewhere), and goes with it.
 function chooseCube(serial) {
   if (serial !== state.serial && !keepElsewhere()) showMessage("");
@@ -2532,7 +2532,7 @@ async function init() {
   initRooms();
   window.addEventListener("popstate", () => MassimoParts.pages.showAddress()); // back and forward, a page named in the address bar
   MassimoParts.pages.onView("tiles", homeShown); // Rooms shown from another page polls, its rooms with it
-  // under "one" the rooms of the Cube seen last may not be read, its card closed: its log, Cube settings, Week programmes and Settings read them
+  // under "one" the rooms of the Cube seen last may not be read, its card closed: its log, Cube settings, Week programmes and Room settings read them
   for (const view of ["log", "cube", "programmes", "roomsettings"]) {
     MassimoParts.pages.onView(view, () => {
       // before the Cubes are listed the first refresh reads them, of the Cube an address may name (loadCubes)

@@ -225,6 +225,7 @@
   "err.cube_proxy_serial_bad": "the serial {serial} has other characters than letters and digits, or more than 16",
   "err.cube_reboot_failed": "the reboot of the Cube {cube} was not sent: {reason}",
   "err.reset_window_seconds_invalid": "seconds: 1 to {max}",
+  "err.reset_window_in_maintenance": "no factory reset for proxy clients while the server is in maintenance mode",
   "err.cube_reset_running": "a factory reset of the Cube waits for its answer",
   "err.cube_reset_wrong_cube": "the Cube connected reports the serial \"{found}\", not \"{serial}\": nothing was sent",
   "err.cube_reset_not_sent": "the factory reset was not sent: {reason}",
@@ -4181,7 +4182,7 @@
   "programmes.all.unread": "Left out, values not read: {cubes}",
   "programmes.all.again": "Nothing was edited. Press “{add}” again to take the week as shown.",
   "house.tray.short": "{cube}: {ok}/{n} confirmed",
-  "roomsettings.title": "Settings",
+  "roomsettings.title": "Room settings",
   "roomsettings.windowTemp": "Open window temperature",
   "roomsettings.windowMinutes": "Open window minutes",
   "roomsettings.display": "Display",
@@ -4261,6 +4262,5 @@
   "house.lockNotSent.one": "The key lock of {n} device is not sent: you may no longer change it.",
   "house.lockNotSent.other": "The key lock of {n} devices is not sent: you may no longer change it.",
   "roomsettings.aboveMax": "{value} is above the maximum {other} of {device}",
-  "roomsettings.belowMin": "{value} is below the minimum {other} of {device}",
-  "connect.allRoomSettings": "Settings of all rooms"
+  "roomsettings.belowMin": "{value} is below the minimum {other} of {device}"
 }

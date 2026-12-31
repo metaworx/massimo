@@ -827,9 +827,7 @@ Block 20, F7, D32-A).
 Under its own items and a rule the ⋯ of a server whose session is held and
 checked (its `capabilities`, in "A server" below) draws an item for each page of the
 server's ☰ that the session may open, in ☰'s order, with ☰'s icons and its
-names (but Settings, there "Settings of all rooms",
-as the ⋯ has a Settings of its own),
-as `.server-menu-page-<view>` (`log`, `programmes`, `roomsettings`,
+names, as `.server-menu-page-<view>` (`log`, `programmes`, `roomsettings`,
 `cube`, `system`, `maint`, `info`, `me`).
 A tap runs `open(id, url + hash)` as a tap on the row would with that place,
 the opening rule (the fingerprint first where the phone asks) unchanged, and

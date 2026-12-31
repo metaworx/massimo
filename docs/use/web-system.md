@@ -72,6 +72,8 @@ A time, 60 s to begin with and 300 at most, and **Allow factory reset**;
 while it is allowed, the countdown and **Stop allowing**.
 While a factory reset is on its way to the Cube the row says so,
 as **Stop allowing** is too late for it.
+The maintenance mode closes the window,
+and while it is on the row's **Allow factory reset** is refused.
 The row follows the server each second, so that it goes back
 when the Cube has answered a reset or the time is over.
 The panel is shown only with `cubes` or `pair`,

@@ -603,7 +603,7 @@ Under `one` (`state.cubesLoaded`, above) it follows one Cube alone,
 `GET /api/v1/cubes/{sn}/events` with that route's ticket (`state.eventsCube`),
 opened anew where another Cube is chosen;
 `pageCubes` is then the Cube seen last while its card is open or the log,
-Cube settings, Week programmes or Settings is shown, else none,
+Cube settings, Week programmes or Room settings is shown, else none,
 `cubeFresh` holds only for the Cube followed,
 and what was held of a Cube not followed is marked old (`state.data[sn].old`)
 and drawn by no card until read anew.
@@ -717,7 +717,7 @@ the page reads it as it does at a reload or at back and forward,
 so that the card calls nothing of `house/` and chooses no Cube itself.
 From a card (`openAddress` of `shared/pages.ts`),
 and at an address that names another Cube than the page's,
-**Only differences** is turned off (and Settings' value filters),
+**Only differences** is turned off (and Room settings' value filters),
 so that the Cube's rooms show;
 back, forward and ☰ to what the page showed keep them.
 A Cube nobody has is dropped once every Cube listed has its serial number:
@@ -736,7 +736,7 @@ choosing into the selection, `sheets.tsx` Copy to… and Set for all,
 `grid.ts` the one stop of Tab and the arrow keys,
 and `view.ts` what the user chose to see, forgotten at a sign-out.
 
-The second is **Settings** (`Settings.tsx`, `#roomsettings`, `?cube=`).
+The second is **Room settings** (`Settings.tsx`, `#roomsettings`, `?cube=`).
 It reads through `overview.ts` as Week programmes does,
 and shares its selection, head, strip and foot.
 `values.ts` says what each setting is, what a thermostat has and will have,
@@ -835,7 +835,7 @@ A user who is gone takes back every line the plain scripts wrote
 of what the page said to the one before, a success's time included,
 which runs only while its line is seen;
 a Cube chosen on Cube settings or in the log, or, under `cubes_loaded` `one`,
-on Week programmes or Settings (`chooseCube`) takes back the message line,
+on Week programmes or Room settings (`chooseCube`) takes back the message line,
 since it is about the Cube left, but for the outcomes that name their Cube,
 and a Cube merely looked at (`seeCube`) takes back a failed read's text;
 a read that works and a reconnect of the stream leave it.

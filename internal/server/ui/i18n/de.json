@@ -225,6 +225,7 @@
   "err.cube_proxy_serial_bad": "die Seriennummer {serial} hat andere Zeichen als Buchstaben und Ziffern, oder mehr als 16",
   "err.cube_reboot_failed": "der Neustart des Cubes {cube} wurde nicht gesendet: {reason}",
   "err.reset_window_seconds_invalid": "Sekunden: 1 bis {max}",
+  "err.reset_window_in_maintenance": "kein Werksreset für Proxy-Clients, solange der Server im Wartungsmodus ist",
   "err.cube_reset_running": "ein Werksreset des Cubes wartet auf seine Antwort",
   "err.cube_reset_wrong_cube": "der verbundene Cube meldet die Seriennummer \"{found}\", nicht \"{serial}\": nichts wurde gesendet",
   "err.cube_reset_not_sent": "der Werksreset wurde nicht gesendet: {reason}",
@@ -4181,7 +4182,7 @@
   "programmes.all.unread": "Ausgelassen, Werte nicht gelesen: {cubes}",
   "programmes.all.again": "Nichts wurde geändert. „{add}“ erneut drücken, um die Woche wie angezeigt zu nehmen.",
   "house.tray.short": "{cube}: {ok}/{n} bestätigt",
-  "roomsettings.title": "Einstellungen",
+  "roomsettings.title": "Raumeinstellungen",
   "roomsettings.windowTemp": "Temperatur bei offenem Fenster",
   "roomsettings.windowMinutes": "Minuten bei offenem Fenster",
   "roomsettings.display": "Anzeige",
@@ -4261,6 +4262,5 @@
   "house.lockNotSent.one": "Die Tastensperre von {n} Gerät wird nicht gesendet: du darfst sie nicht mehr ändern.",
   "house.lockNotSent.other": "Die Tastensperre von {n} Geräten wird nicht gesendet: du darfst sie nicht mehr ändern.",
   "roomsettings.aboveMax": "{value} liegt über dem Maximum {other} von {device}",
-  "roomsettings.belowMin": "{value} liegt unter dem Minimum {other} von {device}",
-  "connect.allRoomSettings": "Einstellungen aller Räume"
+  "roomsettings.belowMin": "{value} liegt unter dem Minimum {other} von {device}"
 }

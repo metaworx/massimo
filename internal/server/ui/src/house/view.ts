@@ -4,11 +4,11 @@
 /**
  * @file internal/server/ui/src/house/view.ts
  *
- * What the pages Week programmes and Settings show, which their user chose
+ * What the pages Week programmes and Room settings show, which their user chose
  * (AP HouseSettings, Blocks 6 and 7): each page's Cube and Only differences,
  * the day or the week of a narrow window and the dialog open over Week
  * programmes; the open card, the value filtered by and the folded rooms of
- * Settings; the Cube in a page's address (#programmes?cube=<serial>). Where
+ * Room settings; the Cube in a page's address (#programmes?cube=<serial>). Where
  * a page follows one Cube (cubes_loaded "one"), which that is and its choice
  * are read and made here alone. A sign-out puts all of it back, so that the
  * next user starts from nothing of it.
@@ -43,10 +43,10 @@ query.addEventListener("change", () => {
   narrow.value = query.matches;
 });
 
-/** The Settings page's own head. */
+/** The page Room settings' own head. */
 export const settingsFilter = signal<Filter>({ cube: "", differing: false });
 
-/** The card open on Settings, "" for none; per card the value filtered by; the rooms opened or folded by hand. */
+/** The card open on Room settings, "" for none; per card the value filtered by; the rooms opened or folded by hand. */
 export const openCard = signal("");
 export const valueFilters = signal<Record<string, string>>({});
 export const folds = signal<Record<string, boolean>>({});
