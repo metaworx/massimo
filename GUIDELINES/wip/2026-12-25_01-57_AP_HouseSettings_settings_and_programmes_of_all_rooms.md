@@ -1,4 +1,4 @@
-# AP HouseSettings v1.23: Programmes and settings of all rooms
+# AP HouseSettings v1.24: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -60,8 +60,14 @@ No decision is open; Block 10 waits for the owner's go.
 | D17-A | `massimo restore` shows the server `MASSIMO_API_TOKEN` of the settings file or the environment, as `massimo store restore` does; none on an open server. Without a key, or with one that may not `restore`, the command ends, says what is missing and names `-direct` (taken 2026-12-28). |
 | D18-A | Where the ceiling holds a run, the Cube's budget is read again 2 minutes after the last send, not 10, the wait doubling up to 10 minutes; the cost estimate stays until a second run can be compared (taken 2026-12-30). |
 | D19-A | The page Settings is called **Room settings** in ☰, in its heading and in the app, as ☰ also has Cube settings, System settings and Personal settings; its address stays `#roomsettings` (taken 2026-12-31). Where this plan says page Settings, it is that page. |
+| D20-C | On Week programmes the filter keeps its rule, rooms with a thermostat that differs from its room, and says so: **Only rooms with a differing thermostat**, and "No thermostat differs from its room."; on Room settings it stays **Only differences** (taken 2026-12-31). |
 
-Also taken: a run never takes its Cube above **70 %** of the hour's budget;
+Also taken: a result says **Finished** only once every room is confirmed,
+**Sent** while one is not yet, **Ended** where one failed or was left out;
+a **Finished** result leaves the foot by itself after 10 minutes,
+the time left on its **Dismiss**, any other stays until dismissed;
+the results stand in columns, each with its start (2026-12-31);
+a run never takes its Cube above **70 %** of the hour's budget;
 each Cube's budget stays in view, its values in columns;
 the progress dialog closes and reopens;
 aborting returns what was not sent to the selection.
@@ -1053,9 +1059,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.23, the page Room settings
+    chore(aps): HouseSettings v1.24, what the filter and a result say
 
-    D19-A is taken: the page Settings is called Room settings.
+    D20-C is taken: the filter of Week programmes says what it leaves.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -1116,3 +1122,7 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   in a Cube card's ⋯ and in the app; D19, the page's name, opened.
 - **v1.23** (2026-12-31): D19-A taken: the page Settings is called
   Room settings.
+- **v1.24** (2026-12-31): D20-C taken: the filter of Week programmes
+  says what it leaves; a result's first word follows its rooms;
+  the budget strip and the results in columns;
+  a finished result leaves after 10 minutes.

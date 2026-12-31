@@ -219,6 +219,31 @@ def copy_tab(page, room):
     return config_tab(page.locator(in_tile(room)), "copy")
 
 
+@pytest.mark.parametrize("kind, states, key", (
+    ("send", ("confirmed", "confirmed"), "done"),
+    ("send", ("confirmed", "unconfirmed"), "sent"),
+    ("send", ("failed", "sent"), "sent"),
+    ("send", ("confirmed", "failed"), "ended"),
+    ("undo", ("confirmed", "confirmed"), "undone"),
+    ("undo", ("confirmed", "unconfirmed"), "undoSent"),
+    ("undo", ("confirmed", "skipped"), "undoEnded"),
+))
+def test_a_run_is_finished_only_once_every_room_is_confirmed(page, case, kind, states, key):
+    """The foot's line of a run that is over: its first word says no more
+    than the rooms' states do."""
+    run_over(page, SERIAL)
+    stub = Stub(page)
+    stub.run = stubbed_run("done", *zip(rooms_of_server(), states), kind=kind)
+    page.evaluate("MassimoParts.pages.showView('programmes')")
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    line = page.locator("#programmes .house-job [role=status]")
+    line.wait_for()
+    said = line.inner_text()
+    assert page.evaluate("(k) => t('house.head.' + k)", key) in said, said
+    waits = page.evaluate("t('house.tally.unconfirmed', {n: 1})")
+    assert (waits in said) == any(s in ("sent", "unconfirmed") for s in states), said
+
+
 def test_the_result_stays_in_reach_and_the_focus_is_kept(page, case, watch):
     """A run over is opened from the Copy tab; after Retry and Undo the
     focus is on the run's line, after a refused Undo on Undo, after a
@@ -237,7 +262,8 @@ def test_the_result_stays_in_reach_and_the_focus_is_kept(page, case, watch):
     dialog = page.locator(DIALOG)
     head = dialog.locator(".house-head").inner_text()
     assert dialog.locator(".house-result-dismiss").count() == 0, "no page's foot to put the result away from"
-    for word in ("sent", "partial", "skipped"):
+    assert page.evaluate("t('house.head.sent')") in head, f"sent, not finished, while a room is not confirmed: {head}"
+    for word in ("unconfirmed", "partial", "skipped"):
         assert page.evaluate("(k) => t(k, {n: 1})", "house.tally." + word) in head, f"the result line names the {word} room: {head}"
     assert dialog.inner_text().count("Fake Cube") == 1, "the Cube's name once"
     ask_again = dialog.locator(".house-undo, .house-replan").last
