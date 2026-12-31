@@ -72,6 +72,34 @@ def test_update_through_apt(page):
     page.unroute("**/api/v1/update*")
 
 
+def test_an_empty_answer_is_a_failed_read(page):
+    """GET /api/v1/update answered with an empty body, as a proxy in front
+    of the server can: Maintenance says that the server cannot be asked,
+    as for a refused read, and raises no error, which the guard of every
+    test checks; a good answer after it takes the line back on its
+    version. The page's own read of the versions, which the server may
+    hold while it checks for a release, is waited for first, as its answer
+    would be drawn over the stub's."""
+    assert wait_until(page, "(document.getElementById('update-text')?.textContent || '–') !== '–'", 30), \
+        "the page's start has drawn its read of the versions"
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=""))
+    try:
+        show_view(page, "maint")
+        says = page.evaluate("t('update.cannotAsk', {error: t('api.noAnswer')})")
+        assert wait_until(page, "document.getElementById('update-text').textContent === %s" % json.dumps(says), 5), \
+            "the line says the server cannot be asked: %r" % page.locator("#update-text").text_content()
+    finally:
+        page.unroute("**/api/v1/update*")
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=update_json("up-to-date", "v0.0.1-test", False)))
+    try:
+        page.locator("#update-check").click()
+        assert wait_until(page, "document.getElementById('update-text').textContent.includes('v0.0.0-test')", 5), \
+            "a good answer takes the line back to its version: %r" % page.locator("#update-text").text_content()
+    finally:
+        page.unroute("**/api/v1/update*")
+
+
 def test_version_line_from_the_source(page):
     """On a box apt updates, a release is offered once apt has it: one
     out on GitHub that apt has not yet is named as such, without Update;
