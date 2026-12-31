@@ -1103,7 +1103,7 @@ paths:
                 type: object
                 additionalProperties: {description: The JSON document of the key}
               example:
-                ui: {poll: 10, expert: false, clock: browser, lang: auto, theme: system, scheme: massimo}
+                ui: {poll: 10, expert: false, clock: browser, lang: auto, theme: system, scheme: massimo, order: [KEQ0000001, KEQ0000000]}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "409": {$ref: "#/components/responses/NoSignedInUser"}
@@ -1149,6 +1149,37 @@ paths:
       responses:
         "200":
           description: How it was stored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Preference"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/NoSignedInUser"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    patch:
+      summary: Change part of one of the signed-in user's preferences
+      x-capability: preferences
+      description: |
+        The body is a JSON merge patch (RFC 7396) laid over the stored
+        document in one transaction; for schemes it may give schemes as
+        an object by name, each replaced whole, added, or removed by null
+        (docs/api-v1.md, "Preferences"). The 64 KiB limit applies to the
+        body and, with the checks, to the merged document. An audit row,
+        no command.
+      parameters: [{$ref: "#/components/parameters/prefKey"}]
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {description: A merge patch}
+          application/json:
+            schema: {description: A merge patch}
+      responses:
+        "200":
+          description: The merged document and how it was stored
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Preference"}
@@ -1219,6 +1250,34 @@ paths:
       responses:
         "200":
           description: How it was stored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Preference"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/NoSignedInUser"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    patch:
+      summary: Change part of the signed-in user's rules of what notifies them
+      x-capability: notifications
+      description: |
+        A JSON merge patch (RFC 7396) laid over the rules, as for any key
+        (docs/api-v1.md, "Preferences"); a merged document the rules cannot
+        read is 400. Needs notifications, as the PUT does. An audit row
+        (preference.change), no command.
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {description: A merge patch of the rules}
+          application/json:
+            schema: {description: A merge patch of the rules}
+      responses:
+        "200":
+          description: The merged rules and how they were stored
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Preference"}

@@ -125,6 +125,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   no settings run of a Cube goes; one left is aborted and waited for.
 - `stream_event`:
   an event dispatched on the page's open stream as the server would send it.
+- `reread`:
+  an event of a Cube's values, and the read it asks, waited for.
 - `answered`:
   waits until the page's reads have all answered and none starts.
   ("The page's reads all answered")
@@ -457,6 +459,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 **helpers.py, the sign-in**
 
+- `fresh`:
+  a browser context of its own with the token and nothing else.
+- `rule_row`:
+  the row of a kind's rule on Notifications.
 - `sign_in`:
   the card's sign-in by password or key, the one way a test signs in,
   with the wait the test needs after it.
@@ -725,7 +731,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the selector of the device_stale rule's switch.
   ("The helpers the test files shared")
 - `notify_puts`:
-  the page's PUTs of the notify preference from now on.
+  the page's PATCHes of the notify preference from now on.
   ("The helpers the test files shared")
 - `flip_stale`:
   the device_stale rule's switch flipped without the click's waits.
@@ -1216,6 +1222,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `server_ui`:
   the owner's ui preference on the server.
   ("The helpers the test files shared")
+- `server_pref`:
+  the owner's preference of a key on the server.
 - `wait_server`:
   waits until the server's ui preference satisfies a check.
   ("The helpers the test files shared")
@@ -1453,12 +1461,33 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the second Cube of `TwoCubes` answered as connected, and the Cubes read.
 - `cube_card`:
   the card of a Cube on Home.
+- `shown_order`:
+  the Cubes of Home's cards, in the order they stand.
 
 **conftest.py, two Cubes with the same room numbers**
 
 - `cubes`:
   the second Cube added for the test, both Cubes' rooms answered by it (`TwoCubes`),
   and removed again.
+
+**helpers.py, the pages of all rooms (house/)**
+
+- `house_choices`:
+  the choices the tab's selection holds.
+- `with_wall`:
+  a room answered with wall thermostats beside its radiator thermostat.
+- `stub_config_plan`:
+  the plan of a choice answered by the test,
+  for a thermostat or a Cube the server cannot plan.
+- `planning`:
+  the answer of the next plan the page asks.
+- `said_n`:
+  a plural text of the page's language.
+
+**conftest.py, two Cubes with the same room numbers**
+
+- `two_cubes`:
+  a second Cube for the pages of all rooms.
 
 ### The entries
 

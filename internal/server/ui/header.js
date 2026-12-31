@@ -85,7 +85,7 @@ function linkWord(c) {
 // settings form with changes not saved, for which the browser would ask.
 function somethingOpen() {
   if (MassimoParts.leaving.changes()) return true; // ui/src/leaving/
-  if (["me", "system", "maint", "cube", "programmes"].some((v) => MassimoParts.pages.isShown(v))) return true;
+  if (["me", "system", "maint", "cube", "programmes", "roomsettings"].some((v) => MassimoParts.pages.isShown(v))) return true;
   if (MassimoParts.rooms.houseOpen()) return true;
   if ($("login-dialog").open) return true;
   for (const ui of Object.values(state.ui)) {
