@@ -810,7 +810,7 @@ function logProxyMoreText(s: Loose): string {
  * logCommandMoreText is the text of a line that counts the failed
  * commands of a proxy's clients (AP AlertsStored, Block 4): how many
  * more, and the line written that they are like, or that they were for
- * further devices.
+ * further devices or rooms.
  */
 function logCommandMoreText(s: Loose): string {
   if (s.rest) return tn("log.sum.commandMoreRest", s.more);
