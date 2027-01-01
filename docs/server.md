@@ -337,6 +337,41 @@ The notice shares Mail's limits:
 an address gets at most five of them a day,
 and for a later step that day Mail's notice that more changes followed.
 A step run while mail is not set up is never told by mail.
+Where the sign-in offers a password reset by mail
+and the step did not leave it off,
+the notice of a step that removed passwords says so, in one sentence
+that is the same for everybody.
+
+**Reset by mail afterwards** (AP IncidentTools v1.4, Block 13).
+A user whose password `remove-passwords` or `end-keys` removed
+can set a new one by a mailed link ("Password reset by mail", docs/api-v1.md),
+with an address confirmed more than 30 days before the removal.
+`-addresses-before <date>` gives another cut-off, a date or an RFC 3339 time,
+not later than now;
+`-no-reset-by-mail` leaves reset by mail off for those users.
+The two go with no other step, and not together:
+
+    sudo -u _massimo massimo user remove-passwords -all -addresses-before 2026-01-02
+    sudo -u _massimo massimo user end-keys -all -no-reset-by-mail
+
+The command says, before it asks and after the step,
+the cut-off or that it is off, how many accounts without a password are admitted,
+and whether reset by mail is on at all.
+A cut-off holds also while the reset by mail is off,
+and counts once it is switched on.
+Everything else the reset asks of an account stays asked:
+the roles it never mails, and a second factor where the role needs one.
+A user who never had a password gets no reset by mail.
+After a second removal, a user still without a password is held
+by the stricter choice of the two: no reset by mail over a date,
+an earlier date over a later one.
+The choice ends with the user's next password,
+and with a removal of that one user's password on purpose;
+a one-time code leaves it.
+No backup brings or removes it.
+Every link mailed before the step stops working,
+and the mails that wait with one, or ask a manager, are not sent.
+
 A running server refuses the ended sessions and keys at once
 and ends their event streams within 30 seconds.
 
@@ -347,6 +382,9 @@ The page spares who presses: their session stays,
 at the passwords' step they set their new password with it,
 and the other owners' one-time codes are shown there once
 instead of one for each enabled owner.
+At **Remove all passwords** the page asks too who may reset theirs by mail:
+for addresses confirmed more than 30 days ago,
+confirmed before a date, or nobody.
 The page has no button for `end-keys`.
 
 `end-keys` cannot end the settings file's `MASSIMO_API_TOKEN`,

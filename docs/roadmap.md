@@ -187,7 +187,7 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     the owner, 2026-12-26), after AP Mail:
     the owner's buttons (sessions, passwords), built;
     notices by mail, the command line's runs included;
-    reset by mail as a way back for a user whose password a step removed;
+    reset by mail as a way back for a user whose password a step removed, built;
     "Confirm your address again", with its restore rule.
 32. **After AP Apartments** (no plan yet):
     apartment twins of the routes a scoped user holding `configure` lacks,
