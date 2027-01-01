@@ -13,7 +13,7 @@ import (
 )
 
 // A store of v0.20 (schema 204), one of main's with 0300_log_setpoints, one
-// with 0301_config_runs and one with 0304_config_run_steps each go up to 0502
+// with 0301_config_runs and one with 0304_config_run_steps each go up to 0503
 // and back to where they were, with a log row that has a room, and from 301
 // a settings run: 0400 does not add the column and index 0300 has, and its
 // down part leaves them (AP Apartments v1.6, Block 19).
@@ -61,13 +61,13 @@ func TestRenumberedMigrationsFromEarlierStores(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if v, mr := s.SchemaVersion(); v != 502 || mr != 405 {
+			if v, mr := s.SchemaVersion(); v != 503 || mr != 405 {
 				t.Fatalf("schema %d min_reader %d", v, mr)
 			}
 			if from >= 301 {
 				var runs int
 				if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM config_run_values`).Scan(&runs); err != nil || runs != 1 {
-					t.Fatalf("the settings run at 502: %d %v", runs, err)
+					t.Fatalf("the settings run at 503: %d %v", runs, err)
 				}
 			}
 			if from == 204 {
@@ -77,7 +77,7 @@ func TestRenumberedMigrationsFromEarlierStores(t *testing.T) {
 			}
 			rows, err := s.Events(ctx, EventQuery{CubeIDs: []int64{1}})
 			if err != nil || len(rows) != 1 || rows[0].RoomID == 0 || (from >= 300) != (rows[0].SetBy == "user") {
-				t.Fatalf("the row at 502: %+v %v", rows, err)
+				t.Fatalf("the row at 503: %+v %v", rows, err)
 			}
 			s.Close()
 
