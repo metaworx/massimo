@@ -1524,7 +1524,7 @@ func (s *Server) setKeyOnly(r *http.Request, st *store.Store, u store.User, by i
 	s.logins.dropProofs(u.ID) // of the password that went
 	s.streamNudge.nudge()
 	if took.Factor {
-		s.logFactorReset(u.Name, principalOf(r).user, s.clientIP(r))
+		s.logFactorReset(u, principalOf(r).user, s.clientIP(r))
 		tellSessions()
 		s.tellFactor(u.ID, factorReset, values)
 	}

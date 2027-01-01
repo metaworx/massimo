@@ -320,7 +320,9 @@ func eventLine(log *slog.Logger, serial string, ev event) {
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		add(k, summaryValue(ev.Summary[k]))
+		if v := ev.Summary[k]; v != nil { // none: a failed sign-in's user_uuid
+			add(k, summaryValue(v))
+		}
 	}
 	log.LogAttrs(ctx, slog.Level(level), eventMessage(ev), attrs...)
 }

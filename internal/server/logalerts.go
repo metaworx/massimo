@@ -476,7 +476,7 @@ func factorResetSettles(p *principal, line *event, byOther bool) bool {
 	switch {
 	case !p.has("audit"), p.throughIntegration():
 		return false
-	case p.named() && signInName(line) == store.NormalName(p.user.Name):
+	case p.named() && namesUser(p.user, line):
 		return false
 	case !byOther || line.userID == 0 || !p.named():
 		return true
@@ -706,21 +706,41 @@ func (s *Server) namedLines(ctx context.Context, st *store.Store, since time.Tim
 // store keeps names: of a sign-in the one typed or a provider's.
 func signInName(line *event) string { return store.NormalName(summaryText(line, "user")) }
 
-// ownLine reports whether a line of namedKinds is p's own: of
-// its name, the rights of an own name being a regular user's alone,
-// never a call's through an integration (selfOf), and not before the
-// account was made, so that a name taken again inherits nothing of a
-// removed user's (AP FailedSignIns v1.0, D11-A).
+// lineUser is the uuid of the user a line of namedKinds names, "" for a
+// failed sign-in's name that was no user's (sayWhoseName), and whether the
+// line says so: one written before Massimo kept it does not, and goes by
+// its name (signInName). A login name may be changed, and taken by another
+// user, and the uuid may not.
+func lineUser(line *event) (uuid string, said bool) {
+	_, said = line.Summary["user_uuid"]
+	return summaryText(line, "user_uuid"), said
+}
+
+// namesUser reports whether a line of namedKinds names the user u.
+func namesUser(u store.User, line *event) bool {
+	if uuid, said := lineUser(line); said {
+		return uuid == u.UUID
+	}
+	return signInName(line) == store.NormalName(u.Name)
+}
+
+// ownLine reports whether a line of namedKinds is p's own: of the user,
+// the rights of an own name being a regular user's alone, never a call's
+// through an integration (selfOf), and not before the account was made, so
+// that a name taken again inherits nothing of a removed user's (AP
+// FailedSignIns v1.0, D11-A).
 func ownLine(p *principal, line *event) bool {
-	return selfOf(p, signInName(line)) && !line.Time.Before(p.user.CreatedAt)
+	return p.named() && selfOf(p, p.user.Name) && namesUser(p.user, line) && !line.Time.Before(p.user.CreatedAt)
 }
 
 // signInRights are what a principal may settle of the lines of
-// namedKinds, by the name they have (AP FailedSignIns v1.0, D1-C).
+// namedKinds, by the user whose name they have, or else by the name (AP
+// FailedSignIns v1.0, D1-C).
 type signInRights struct {
 	p      *principal
 	all    bool            // users: every name's
-	guests map[string]bool // guests: the names of the users it reaches
+	guests map[string]bool // guests: the uuids of the users it reaches
+	names  map[string]bool // and their names
 }
 
 // signInRightsOf is p's signInRights: with users every name's, which an
@@ -736,10 +756,10 @@ func (s *Server) signInRightsOf(ctx context.Context, st *store.Store, p *princip
 	if err != nil {
 		return rights, fail(http.StatusInternalServerError, "%v", err)
 	}
-	rights.guests = map[string]bool{}
+	rights.guests, rights.names = map[string]bool{}, map[string]bool{}
 	for _, u := range users {
 		if a.guestOf(u) {
-			rights.guests[u.Name] = true
+			rights.guests[u.UUID], rights.names[u.Name] = true, true
 		}
 	}
 	return rights, nil
@@ -747,13 +767,18 @@ func (s *Server) signInRightsOf(ctx context.Context, st *store.Store, p *princip
 
 // manages reports whether users or guests lets the principal settle the
 // alert of a line of namedKinds, and so see it without audit (D9-A).
-func (r signInRights) manages(line *event) bool { return r.all || r.guests[signInName(line)] }
+func (r signInRights) manages(line *event) bool {
+	if uuid, said := lineUser(line); said {
+		return r.all || r.guests[uuid]
+	}
+	return r.all || r.names[signInName(line)]
+}
 
 // may reports whether the principal may settle the alert of a line of
 // namedKinds: by users or guests, or as its own.
 func (r signInRights) may(line *event) bool { return r.manages(line) || ownLine(r.p, line) }
 
-// ownAlerts are the open alerts of signInKinds on p's own name (ownLine),
+// ownAlerts are the open alerts of signInKinds that are p's own (ownLine),
 // newest first, each p's to settle, whether p holds audit or not: for GET
 // /api/v1/me (AP FailedSignIns v1.0, D5-B). None for anyone but a regular
 // user signed in, not through an integration, and none while the alerts
@@ -784,7 +809,7 @@ func (s *Server) ownAlerts(ctx context.Context, st *store.Store, p *principal) (
 // factorResetsOf are the resets of u's second factor since u last set one
 // up, settled or not, newest first (GET /api/v1/me, the sign-in's step that
 // sets a factor up; AP SecondFactor v1.20, Block 32, D126-A, D127-A): the
-// lines of the log with u's name from when the account was made, and, where
+// lines of the log that name u from when the account was made, and, where
 // u has a factor, after it was made. A log that cannot be read says none.
 func (s *Server) factorResetsOf(ctx context.Context, u store.User) []factorResetNotice {
 	st := s.opts.Store
@@ -803,7 +828,7 @@ func (s *Server) factorResetsOf(ctx context.Context, u store.User) []factorReset
 	}
 	var out []factorResetNotice
 	for _, ev := range lines {
-		if signInName(&ev) != u.Name || ev.Time.Before(u.CreatedAt) || !since.IsZero() && !ev.Time.After(since) {
+		if !namesUser(u, &ev) || ev.Time.Before(u.CreatedAt) || !since.IsZero() && !ev.Time.After(since) {
 			continue
 		}
 		out = append(out, factorResetNotice{ID: ev.ID, Time: ev.Time, By: summaryText(&ev, "by")})
@@ -827,7 +852,7 @@ func (s *Server) lastFactorResetOf(ctx context.Context, u store.User) *factorRes
 		s.log.Warn("api: the last reset of a second factor not read", "user", u.Name, "error", err)
 		return nil
 	}
-	i := slices.IndexFunc(lines, func(ev event) bool { return signInName(&ev) == u.Name && !ev.Time.Before(u.CreatedAt) })
+	i := slices.IndexFunc(lines, func(ev event) bool { return namesUser(u, &ev) && !ev.Time.Before(u.CreatedAt) })
 	if i < 0 || !st.AlertsSettled() {
 		return nil
 	}

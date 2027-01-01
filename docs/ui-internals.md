@@ -910,7 +910,12 @@ A request waits about 20 seconds for its answer (`apiRequest` of `app.js`,
 AP MobileApp, D82-A),
 so that a link that stalls leaves no button turning for good:
 then it fails as "no answer from the server",
-a write adding that it may have been done all the same;
+a write adding that it may have been done all the same.
+A 502, 503 or 504 whose body is not the server's JSON,
+as a proxy in front of the server gives while it is away,
+reads the same;
+a proxy's HTML page with another status is said as that status,
+never as its HTML;
 the routes that wait longer by design have limits of their own (`waitOf`),
 each a little longer than the server's own:
 a repair's run ten and a half minutes, the server's being ten;

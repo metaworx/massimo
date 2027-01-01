@@ -139,6 +139,15 @@ The first run on a machine also fetches the test libraries.
    which would bring the lock screen back,
    so the run goes on with a warning,
    the radio's log in the device's (below, "The results");
+   then its captive-portal check off (`settings put global captive_portal_mode 0`),
+   the value read back, three tries,
+   and Wi-Fi off and on, since Android reads the setting as a network comes up,
+   each step waited for in `cmd wifi status` (off within 30 s,
+   connected again within 60 s):
+   the emulator's Wi-Fi at times never got its internet validation,
+   and the mobile data then stayed the default network,
+   which `RouteTest.onePageAtHomeAndAway` cannot run on (AP MobileApp, D214-C);
+   a setting that does not stick, or a step not seen in time, is a warning;
    then the PIN `1111` set (`adb shell locksettings set-pin`),
    which a fingerprint needs,
    the lock screen taken away before it and, with the PIN, after it;
@@ -724,7 +733,8 @@ Where a passing run's log still shows the app's "Destroy timeout of remove-task"
 
 A kill whose reason is "depends on provider … in dying proc …"
 ended the app with another app's process whose content provider it held.
-CI saw it on 2026-11-27 and 2026-11-28, in `ConnectPageTest` and `CodesTest`:
+CI saw it on 2026-11-27 and 2026-11-28, in `ConnectPageTest` and `CodesTest`,
+and on the 0.17 line on 2026-12-31, in `ConnectPageTest`:
 "depends on provider com.google.android.gms/.fonts.provider.FontsProvider
 in dying proc com.google.android.gms.persistent",
 Google Play services' font provider.
