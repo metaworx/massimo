@@ -2069,7 +2069,12 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 .card-fold { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
 .card-fold .fold-i { flex: none; width: 16px; height: 16px; transition: transform 0.15s; }
 .card-fold[aria-expanded="true"] .fold-i { transform: rotate(90deg); }
-.card-fold .cube-icon { flex: none; }
+/* The disk of unsaved changes on the cube's lower right corner: laid over, so that the head is the same with and without it, cut out of the
+   cube by the head's own background; its colour is its tone's (AP HomePage v1.2, D20-A). */
+.card-cube { position: relative; display: inline-flex; flex: none; }
+.ni.card-disk { position: absolute; right: -6px; bottom: -6px; width: 15px; height: 15px; padding: 1px; box-sizing: border-box; border-radius: 4px; background: var(--card-head); stroke-width: 2.4; }
+/* the server gone: greyed by its colour, not as the other signs, whose opacity would let the cube's lines through its background */
+body.server-down main .ni.sign.card-disk { filter: none; opacity: 1; color: var(--muted); }
 .card-name { min-width: 0; overflow-wrap: anywhere; }
 .card-signs { gap: 6px; }
 .cube-card-head .head-end { gap: 6px; }
