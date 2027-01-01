@@ -2016,6 +2016,7 @@
   "log.runWhy.starter": "wer ihn gestartet hat, darf nicht mehr senden",
   "log.runWhy.update": "ein Software-Update ist an der Reihe",
   "log.runWhy.store": "der Lauf konnte nicht gespeichert werden",
+  "log.runWhy.turn": "der Raum eines anderen Cubes ist an der Reihe",
   "log.sum.settled": "die Warnung der Zeile {line} ({kind})",
   "log.keyFileOccasion.first_start": "erster Start ohne die Option",
   "log.keyFileOccasion.first_config": "erste Sicherungseinrichtung",

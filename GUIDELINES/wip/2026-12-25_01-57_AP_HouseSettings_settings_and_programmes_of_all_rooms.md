@@ -1,4 +1,4 @@
-# AP HouseSettings v1.25: Programmes and settings of all rooms
+# AP HouseSettings v1.26: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -9,6 +9,7 @@ and send what was chosen in one run on the server per Cube.
 - choose → review with radio cost → send differences only
 - Copy in the browser → a server run that waits for radio budget
 - run: at most 70 % of the hour's budget (estimated), abort, retry, undo
+- all Cubes: one room at a time over all of them (D21-A)
 - run stored: resumes after a restart; an update gets its turn
 - settings run ends by itself: 2 h idle, over 24 h away, starter gone
 - the Cube being sent to: its settings locked; temperature and mode free
@@ -20,7 +21,9 @@ Block 10 is for 0.22.
 Radio figures are estimates.
 On real Cubes the owner tried runs on 2026-12-30 (one Cube, all confirmed)
 and 2026-12-31 (five Cubes at once, most rooms not confirmed).
-Open: D21, whether the Cubes take turns, and D22, a Cube that sends nothing on.
+Since then the Cubes take turns (D21-A); not yet tried on real Cubes.
+Open: D22, a Cube that sends nothing on,
+and D23, whether the API's other writes take turns too.
 Block 10 waits for the owner's go.
 
 ### Blocks
@@ -49,7 +52,7 @@ Block 10 waits for the owner's go.
 | D5-A | By release: AppPages and MobileApp Block 1 (Core) in 0.20; this plan, the setpoint history and the all-Cubes page in 0.21; Apartments in 0.22. This plan builds after the all-Cubes page's changes. |
 | D6-A | A run locks the settings of the Cubes it is still sending to, for everyone, on the server too. |
 | D7-A | Temperature and mode stay usable during a run. |
-| D8-A | Each Cube has its own run, side by side, with its own abort, retry, undo. |
+| D8-A | Each Cube has its own run, with its own abort, retry, undo; in turn since D21-A. |
 | D9-B | A run is stored and resumes by itself after a restart: an automatic update might otherwise prevent a change run over night on purpose. So an update does not end a run, and a run does not hold up the update for a night. |
 | D10-A | The Copy tab stays; its button opens the review and starts a run. |
 | D11-A | A Cube's restore uses the run, as a block of its own in 0.21, after the two pages and before Apartments. Temperature and mode stay immediate (D7-A); repairs and the move of one device stay as they are. |
@@ -81,20 +84,39 @@ The owner sent to five Cubes in the same second.
   The run gave it all rooms within 11 seconds,
   before the Cube reported what they cost.
 
-**D21: Do the Cubes send in turn?** Open. It changes D8-A in part:
-each run keeps its own abort, retry and undo.
+**D21: Do the Cubes send in turn?** D21-A, the owner, 2027-01-01.
+It changes D8-A in part: each run keeps its own abort, retry and undo.
 
-- D21-A (recommended): one room at a time over all Cubes;
+- D21-A (taken): one room at a time over all Cubes;
   the next once the last is confirmed, has failed, or after 60 seconds.
 - D21-B: one Cube after the other, its rooms as fast as today.
 - D21-C: side by side as today; what is not confirmed is retried once,
   alone, after the other Cubes are done.
+
+As built: the turn is the server's (`config_run_turn.go`), not a Cube's.
+Runs stand in line by who asked first and ask again for each room,
+so the Cubes alternate.
+A run that waits for budget, its Cube or an update steps out of the line,
+and what it has on the air still counts for the 60 seconds.
+The wait is no idle time; `why` is `turn` while another Cube's room is sent.
+A restore and the API's other writes take no turn.
 
 **D22: What does a run do with a Cube that sends nothing on?** Open.
 
 - D22-A (recommended): the review says so and offers **Reboot the Cube**;
   a run that meets it waits and says why.
 - D22-B: the review says so; the run sends all the same.
+
+**D23: Do the API's other writes take turns too?** Open;
+the owner asked on 2027-01-01 whether D21-A can be a general rule.
+A write of the API is answered once the Cube took it, within 2 to 5 minutes.
+
+- D23-A (recommended): settings, week programmes and restores take the turn,
+  a single write before the runs in line;
+  temperature, mode, boost and key lock go at once,
+  and the next room waits a few seconds after them.
+- D23-B: every write takes the turn, a temperature too.
+- D23-C: the runs alone, as built.
 
 Also taken: a result says **Finished** only once every room is confirmed,
 **Sent** while one is not yet, **Ended** where one failed or was left out;
@@ -1093,7 +1115,7 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.25, the Cubes in turn (D21, D22)
+    chore(aps): HouseSettings v1.26, one room at a time over all Cubes (D21-A)
 
     Five Cubes sending at once left most rooms not confirmed.
 
@@ -1163,3 +1185,5 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.25** (2026-12-31): the runs on five Cubes at once, with D21 and D22 opened;
   **Retry** for all rooms of a Cube not confirmed;
   the page behind a dialog does not scroll.
+- **v1.26** (2027-01-01): D21-A taken and built:
+  one room at a time over all Cubes; D23 opened.

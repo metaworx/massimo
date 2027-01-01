@@ -1138,6 +1138,10 @@ and how much of the hour's radio budget it takes.
 
 The server sends the rooms one after another and goes on
 when you close the page.
+It sends one room at a time, also where several Cubes are being sent to,
+because the Cubes disturb each other on the air:
+the next room follows once the last one is confirmed or has failed,
+or after a minute.
 It uses at most 70 % of the budget of an hour;
 beyond that it waits and goes on by itself.
 The progress shows each room.

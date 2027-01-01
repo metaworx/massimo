@@ -2019,6 +2019,7 @@
   "log.runWhy.starter": "son auteur n'a plus le droit d'envoyer",
   "log.runWhy.update": "une mise à jour du logiciel passe d'abord",
   "log.runWhy.store": "l'exécution n'a pas pu être enregistrée",
+  "log.runWhy.turn": "c'est le tour d'une pièce d'un autre Cube",
   "log.sum.settled": "l'alerte de la ligne {line} ({kind})",
   "log.keyFileOccasion.first_start": "premier démarrage sans l'option",
   "log.keyFileOccasion.first_config": "première configuration de sauvegarde",

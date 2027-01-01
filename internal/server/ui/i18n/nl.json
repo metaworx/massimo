@@ -2017,6 +2017,7 @@
   "log.runWhy.starter": "wie hem startte mag niet meer verzenden",
   "log.runWhy.update": "een software-update is aan de beurt",
   "log.runWhy.store": "de run kon niet worden opgeslagen",
+  "log.runWhy.turn": "een kamer van een andere Cube is aan de beurt",
   "log.sum.settled": "de waarschuwing van regel {line} ({kind})",
   "log.keyFileOccasion.first_start": "eerste start zonder de optie",
   "log.keyFileOccasion.first_config": "eerste back-upinstelling",

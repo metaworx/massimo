@@ -2019,6 +2019,7 @@
   "log.runWhy.starter": "chi lo ha avviato non può più inviare",
   "log.runWhy.update": "è il turno di un aggiornamento del software",
   "log.runWhy.store": "non è stato possibile salvare l'esecuzione",
+  "log.runWhy.turn": "è il turno di una stanza di un altro Cube",
   "log.sum.settled": "l'avviso della riga {line} ({kind})",
   "log.keyFileOccasion.first_start": "primo avvio senza l'opzione",
   "log.keyFileOccasion.first_config": "prima configurazione del backup",
