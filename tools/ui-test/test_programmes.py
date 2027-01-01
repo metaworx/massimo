@@ -1075,6 +1075,7 @@ def test_on_a_phone_a_result_is_one_line_while_something_is_chosen(page, case):
     stub_config_plan(page, (one,), [])
     opened(page)
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
     job = page.locator(PAGE + " .house-job")
     job.locator(".house-dismiss").wait_for()
     tall = job.bounding_box()["height"]
@@ -1106,6 +1107,7 @@ def test_a_phones_short_line_says_that_a_run_did_not_end_well(page, case, state,
     stub_config_plan(page, (one,), [])
     opened(page)
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
     job = page.locator(PAGE + " .house-job")
     job.locator(".house-dismiss").wait_for()
     choose_day(page, one, "monday", other_temp(one["value"]["program"]["monday"]))
@@ -1276,6 +1278,7 @@ def results_of(page, *runs):
     opened(page)
     for serial, _ in runs:
         stream_event(page, "config_run", {"cube_serial": serial})
+    answered(page)
 
 
 @pytest.mark.clock
