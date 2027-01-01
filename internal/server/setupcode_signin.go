@@ -156,7 +156,7 @@ func (s *Server) openReset(ctx context.Context, u store.User) map[string]any {
 func (s *Server) wrongOneTimeCode(ctx context.Context, u store.User, ip string, failures int) []string {
 	s.tellFactor(u.ID, factorWrongCode, map[string]any{"address": ip})
 	locked := s.countFailure(ctx, store.LockoutUser(u.Name), store.LockoutAddr(ip), ip)
-	s.logWrongCode(u.Name, ip, "setup_code")
+	s.logWrongCode(u, ip, "setup_code")
 	if failures == store.FactorMaxFailures {
 		s.log.Warn("api: too many wrong one-time codes in a row; the code is void", "user", u.Name, "failures", failures)
 	}

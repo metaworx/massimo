@@ -3,9 +3,9 @@
 
 package server
 
-// The room checks (AP RadioHealth v1.2, Block 9, D162-A's second and
-// third tier): the members of a room that disagree, and a member that
-// does not follow its week programme. A room's members are the
+// The room checks (AP RadioHealth v1.2, Block 9, RadioHealth.D162-A's
+// second and third tier): the members of a room that disagree, and a member
+// that does not follow its week programme. A room's members are the
 // thermostats whose C line names it, as the Cube goes by; hidden and
 // parked devices, window contacts, members in boost and members whose
 // entry is out of date are left out. A room is left out while a window
@@ -13,13 +13,13 @@ package server
 // temperature), while a structure change of Massimo's concerns it
 // (structure.go), while a command to it waits or runs in the queue and
 // while a write to it is pending or under way (roomConfirming: Block 8's
-// re-send, D199-A, and a LAN proxy client's setpoint); a disagreement not yet
-// reported starts again after that, and one reported and not yet re-sent
-// waits disagreeAfter again after a write. A write past its deadline
-// leaves no room out. While a setpoint to a thermostat of the room is
-// past its deadline and not shown (setpointUnshown), the checks report
-// the room and send nothing to it: the write may still be on its way and
-// be newer than the state they would send (AP ServerLeftovers v1.2,
+// re-send, RadioHealth.D199-A, and a LAN proxy client's setpoint); a
+// disagreement not yet reported starts again after that, and one reported
+// and not yet re-sent waits disagreeAfter again after a write. A write past
+// its deadline leaves no room out. While a setpoint to a thermostat of the
+// room is past its deadline and not shown (setpointUnshown), the checks
+// report the room and send nothing to it: the write may still be on its way
+// and be newer than the state they would send (AP ServerLeftovers v1.2,
 // D7-A, D8-D). A setpoint asked for, a turn by hand or a switch point
 // after a check decided to send drops that command when its turn comes in
 // the queue (resendRoom).
@@ -33,9 +33,9 @@ package server
 // thermostats only together. Differing for disagreeAfter, a Warn names
 // the room, the members and what differs; still differing a
 // disagreeAfter later, the room's intended state is sent once more as a
-// room command, taken in this order (D188, as AP RoomMajority's D4-A,
-// D3-A, D7-C and D9 change it; referenceState): Massimo's last setpoint
-// to the room, where it is recent and a member still shows it, auto
+// room command, taken in this order (RadioHealth.D188, as AP RoomMajority's
+// D4-A, D3-A, D7-C and D9 change it; referenceState): Massimo's last
+// setpoint to the room, where it is recent and a member still shows it, auto
 // again where it was auto, which takes the programme's value now; else
 // the state held for the room before a structure change brought a
 // newcomer into it (holdReference), in place of the state more than
@@ -48,8 +48,8 @@ package server
 // It goes through the queue at low priority, never while the queue holds
 // the radio for the duty cycle or the memory slots, and at most once a
 // day per room, a day shared with Block 8's re-send of an unconfirmed
-// room setpoint (resend.go, D199-A), the day's re-sends of both seeded
-// from the log at the first check. Agreeing again, an Info says so.
+// room setpoint (resend.go, RadioHealth.D199-A), the day's re-sends of both
+// seeded from the log at the first check. Agreeing again, an Info says so.
 //
 // Programme drift: in a room in auto, a member whose setpoint has not
 // been its own programme's temperature at the Cube's time for
@@ -112,8 +112,8 @@ const (
 )
 
 // The re-sent state's origins, the summary's from, in the order they
-// are taken (D188, RoomMajority.D9): Massimo's last setpoint, the
-// members' majority (of those before a structure change, where one was
+// are taken (RadioHealth.D188, RoomMajority.D9): Massimo's last setpoint,
+// the members' majority (of those before a structure change, where one was
 // held: before_change), the newest change, then the room's order; the
 // last five are roomorder.State's rules.
 const (
@@ -186,7 +186,7 @@ type roomIntent struct {
 // shownBy reports whether a member shows the setpoint: its mode, and its
 // temperature but for auto on the programme, and its until in vacation.
 // Auto with a temperature is shown also by a member on its programme,
-// as after a switch point (D188).
+// as after a switch point (RadioHealth.D188).
 func (in roomIntent) shownBy(m roomMember) bool {
 	st := m.st
 	if st.Mode != in.mode {
@@ -1189,7 +1189,7 @@ func (s *Server) seedRoomChecks(ctx context.Context, rt *runtime, now time.Time)
 				continue
 			}
 			switch outcome, _ := ev.Summary["outcome"].(string); {
-			case kind != "drift" && (outcome == "resent" || outcome == "resend_failed"): // the room checks' and Block 8's (D199-A)
+			case kind != "drift" && (outcome == "resent" || outcome == "resend_failed"): // the room checks' and Block 8's (RadioHealth.D199-A)
 				if room, ok := ev.Summary["room"].(float64); ok && row.Time.After(resent[uint8(room)]) {
 					resent[uint8(room)] = row.Time
 				}
