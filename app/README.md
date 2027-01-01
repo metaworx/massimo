@@ -461,17 +461,18 @@ The bundle id is `ch.metaworx.massimo`, as Android's, for the iPhone alone.
 The lowest iOS is 15, but **only iOS 26 is tested**:
 the compiler refuses an interface newer than 15,
 and how an older iOS behaves is not known.
-The app is at its first block:
-it shows the connect page, judges a server's certificate and answers the bridge,
-and keeps no server yet (`docs/app.md`, "The bridge, `window.massimo`").
+The app is at its second block:
+it keeps, searches, probes and trusts servers,
+and does not yet sign in or open them
+(`docs/app.md`, "The bridge, `window.massimo`").
 
 | Path | What |
 |---|---|
 | `ios/project.yml` | the source of the Xcode project: the one app target, its settings and the two scripts its build runs |
 | `ios/Massimo.xcodeproj/project.pbxproj` | what XcodeGen makes of it, committed, so that a build needs no XcodeGen; never changed by hand or in Xcode |
 | `ios/Info.plist` | the app's keys, written by hand |
-| `ios/Massimo/` | the app's entry (`MassimoApp.swift`) and a Debug build's check hook (`DebugHook.swift`) |
-| `ios/Sources/MassimoKit/` | what needs no web view: the trust (`CaTrust.swift`, `PageTrust.swift`), the origins (`Origins.swift`), the bridge's messages (`Bridge.swift`) and its script (`bridge.js`), the store's seam (`ServerStore.swift`), the bundled page's files (`BundledUI.swift`) |
+| `ios/Massimo/` | the app's entry (`MassimoApp.swift`), a Debug build's check hook (`DebugHook.swift`) and the text of iOS's question for the local network (`*.lproj/InfoPlist.strings`) |
+| `ios/Sources/MassimoKit/` | what needs no web view: the store (`ServerStore.swift`, `AppSettings.swift`), the trust (`TrustRule.swift`, `CaTrust.swift`, `CertFields.swift`, `PageTrust.swift`, `SignedTexts.swift`, `Proven.swift`), the requests (`Exchange.swift`, `Prober.swift`, `ServerApi.swift`, `TakeOn.swift`), the search and the network (`Discovery.swift`, `NetworkWatch.swift`), the origins (`Origins.swift`), the bridge's messages (`Bridge.swift`) and its script (`bridge.js`), the texts (`Texts.swift`, `Resources/`, Android's of the same names), the bundled page's files (`BundledUI.swift`) |
 | `ios/Sources/MassimoShell/` | the adapter with the web view: `ShellViewController.swift`, `BundledPage.swift`, `Bridge.swift` |
 | `ios/Tests/MassimoKitTests/` | the tests of `MassimoKit` |
 
@@ -499,9 +500,16 @@ make app-ios-test
 ```
 
 runs the tests of `MassimoKit` on the Mac itself, with no Simulator:
-the trust against certificates the test makes and the Go server's vectors,
-the bridge's messages and who may send them, and what the bundled page's
-origin serves.
+the store and the settings, the trust and the probe against HTTPS servers
+that the tests start on the loopback with certificates made in the test,
+the Go server's vectors, a search for a service that the test announces,
+the bridge's messages and who may send them,
+that the texts are Android's,
+and what the bundled page's origin serves.
+They need macOS 15: a test's server takes its identity
+from `/usr/bin/openssl`, which writes the key and a PKCS#12
+to a temporary directory for that moment; both are deleted,
+and the identity is imported into memory alone, into no keychain.
 
 ```bash
 make app-ios-build
@@ -542,13 +550,18 @@ and the build setting `GO` names it otherwise.
 
 ### In the Simulator
 
-A Debug build takes three launch arguments, for checking the trust and the
-bridge while the app keeps no server; a Release build holds none of them:
+A Debug build takes four launch arguments, for checking the trust and the
+bridge; a Release build holds none of them:
 `-massimoOpen <url>` loads a server's page in place of the list,
 `-massimoCA <key>` gives the CA key of the server there
 (its SubjectPublicKeyInfo in base64), and
 `-massimoCheck` logs whether the bridge answered each loaded page's calls,
-and the code of those it did not, never what a call answered.
+and the code of those it did not, never what a call answered, and
+`-massimoScript <base64>` runs the body of an async function on each loaded
+page and logs what it returns, to drive the connect page without a hand.
+
+The Simulator finds by mDNS a `serve` that runs on the Mac itself
+and listens on the Mac's address on the LAN.
 
 ```bash
 xcrun simctl launch <udid> ch.metaworx.massimo -massimoCheck

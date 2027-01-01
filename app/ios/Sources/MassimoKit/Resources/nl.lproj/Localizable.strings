@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 The Massimo Authors */
+/* Android's texts of the same names (app/android, strings.xml). */
+"err_not_allowed" = "Deze pagina mag de app dat niet vragen.";
+"err_bad_call" = "De pagina vroeg de app iets wat die niet kent.";
+"err_no_server" = "Deze server bestaat niet in de app.";
+"err_no_address" = "Een server heeft een adres op het LAN of een adres van buitenaf nodig.";
+"err_bad_address" = "Geen adres van een server: %1$@";
+"err_take_saved" = "De bewaarde server antwoordt weer op een van zijn adressen: er is niets over te nemen.";
+"err_take_gone" = "Er antwoordt nu geen server op de adressen van de server met dat id. Controleer opnieuw en probeer het dan nog eens.";
+"err_bad_fp" = "Dat is geen SHA-256-vingerafdruk.";
+"err_internal" = "Er ging iets mis in de app: %1$@";
+"probe_unreachable" = "Niet bereikbaar: %1$@";
+"probe_no_name" = "De naam van de server kan niet worden opgezocht: controleer de internetverbinding van de telefoon.";
+"probe_timeout" = "Geen antwoord binnen vier seconden.";
+"probe_not_massimo" = "Dit is geen Massimo-server.";
+"probe_status" = "De server antwoordde met status %1$ld.";
+"err_unproven" = "Dit adres heeft niet aangetoond dat het de server is, dus is er niets naartoe gestuurd.";
+"err_unproven_learned" = "Dit adres heeft niet aangetoond dat het de server is die de app kent, dus is er niets naartoe gestuurd. Is het de juiste server, verwijder hem dan hier en voeg hem opnieuw toe.";
+"err_ca_kept" = "De app kent voor deze server de sleutel van een certificeringsinstantie (CA), dus hier wordt niets veranderd van wat ze ervan vertrouwt. Heeft uw beheerder u gezegd dat de server opnieuw is geïnstalleerd, verwijder hem dan en voeg hem opnieuw toe; zo niet, neem dan contact met hem op.";
+"err_cert_dates" = "Het certificaat van de server is geldig van %1$@ tot %2$@ en de klok van deze telefoon staat op %3$@. Controleer de datum en tijd van de telefoon; kloppen die, dan moet het certificaat op de server worden vernieuwd.";
+"probe_ca_plain" = "Deze server heeft een certificeringsinstantie (CA), dus gebruikt de app er geen gewoon HTTP voor. Gebruik het https://-adres.";
+"probe_redirect_plain" = "Dit adres verwijst door naar een adres zonder versleuteling; dat volgt Massimo niet.";
+"probe_redirect_loop" = "Dit adres verwijst meer dan vijf keer achter elkaar door.";
+"probe_redirect_bad" = "Dit adres verwijst door naar iets dat geen Massimo-server is.";

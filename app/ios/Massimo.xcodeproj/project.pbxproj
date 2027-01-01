@@ -7,12 +7,19 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		66BE6A333475772360135CDF /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 32C139D13F5D7684CAA72795 /* InfoPlist.strings */; };
 		6BE38BA0C97AEF587CD0FF11 /* DebugHook.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1854818E6A668F2F2AC0533 /* DebugHook.swift */; };
 		9694F20D79A21BFA3B6F5F79 /* MassimoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B04D3EA4C656A7977367FF33 /* MassimoApp.swift */; };
 		AAF22D31A0D7115B2F73E605 /* MassimoShell in Frameworks */ = {isa = PBXBuildFile; productRef = 6DF7B410B26277092605CF64 /* MassimoShell */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		38F34D0389751CFF9530AE30 /* pl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = pl; path = pl.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		4C1ADD20D830FB724F3D5B73 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		4CC64E30AF0A5ABEE94EFB19 /* it */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = it; path = it.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		858EE1D57F45E072728A77A5 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		A193F1E913F48AAD01C0AA4B /* nl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = nl; path = nl.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		AD9889901D3C9BD0B3DE13E1 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		B04D3EA4C656A7977367FF33 /* MassimoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MassimoApp.swift; sourceTree = "<group>"; };
 		D06DD89B26F333E8A2C27E11 /* ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ios; path = .; sourceTree = SOURCE_ROOT; };
 		E1854818E6A668F2F2AC0533 /* DebugHook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugHook.swift; sourceTree = "<group>"; };
@@ -45,6 +52,7 @@
 			children = (
 				E1854818E6A668F2F2AC0533 /* DebugHook.swift */,
 				B04D3EA4C656A7977367FF33 /* MassimoApp.swift */,
+				32C139D13F5D7684CAA72795 /* InfoPlist.strings */,
 			);
 			path = Massimo;
 			sourceTree = "<group>";
@@ -73,6 +81,7 @@
 			buildConfigurationList = 984668DAB404DFF590532249 /* Build configuration list for PBXNativeTarget "Massimo" */;
 			buildPhases = (
 				1A1234C4AAE44B69ED38BBFA /* Sources */,
+				E1A4AFBBCD87C8334A941903 /* Resources */,
 				AA8A91807A2AB767D885751D /* Frameworks */,
 				E11E2A4BD7A67F15D3EF5C15 /* Bundle the web UI */,
 				DDE2FDC0F28F01A58AF63AA9 /* Set the version of app/version.json */,
@@ -105,7 +114,12 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				Base,
+				de,
 				en,
+				fr,
+				it,
+				nl,
+				pl,
 			);
 			mainGroup = 30DE0D00CA2E20FD17F9705B;
 			minimizedProjectReferenceProxies = 1;
@@ -121,6 +135,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E1A4AFBBCD87C8334A941903 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				66BE6A333475772360135CDF /* InfoPlist.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
 		DDE2FDC0F28F01A58AF63AA9 /* Set the version of app/version.json */ = {
@@ -175,6 +200,22 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		32C139D13F5D7684CAA72795 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				AD9889901D3C9BD0B3DE13E1 /* de */,
+				858EE1D57F45E072728A77A5 /* en */,
+				4C1ADD20D830FB724F3D5B73 /* fr */,
+				4CC64E30AF0A5ABEE94EFB19 /* it */,
+				A193F1E913F48AAD01C0AA4B /* nl */,
+				38F34D0389751CFF9530AE30 /* pl */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		AFC2293B27717E4061BBD821 /* Release */ = {

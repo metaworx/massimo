@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 The Massimo Authors */
+/* Android's texts of the same names (app/android, strings.xml). */
+"err_not_allowed" = "Diese Seite darf die App nicht darum bitten.";
+"err_bad_call" = "Die Seite hat die App um etwas gebeten, das sie nicht kennt.";
+"err_no_server" = "Diesen Server gibt es in der App nicht.";
+"err_no_address" = "Ein Server braucht eine Adresse im LAN oder eine von unterwegs.";
+"err_bad_address" = "Keine Adresse eines Servers: %1$@";
+"err_take_saved" = "Der gespeicherte Server antwortet wieder an einer seiner Adressen: Es gibt nichts zu übernehmen.";
+"err_take_gone" = "An den Adressen des Servers antwortet jetzt kein Server mit dieser ID. Erneut prüfen, dann nochmals versuchen.";
+"err_bad_fp" = "Das ist kein SHA-256-Fingerabdruck.";
+"err_internal" = "In der App ist etwas schiefgegangen: %1$@";
+"probe_unreachable" = "Nicht erreichbar: %1$@";
+"probe_no_name" = "Der Name des Servers lässt sich nicht auflösen: Prüfe die Internetverbindung des Telefons.";
+"probe_timeout" = "Keine Antwort innerhalb von vier Sekunden.";
+"probe_not_massimo" = "Das ist kein Massimo-Server.";
+"probe_status" = "Der Server hat mit Status %1$ld geantwortet.";
+"err_unproven" = "Diese Adresse hat nicht gezeigt, dass sie der Server ist, darum wurde nichts an sie gesendet.";
+"err_unproven_learned" = "Diese Adresse hat nicht gezeigt, dass sie der Server ist, den die App kennt, darum wurde nichts an sie gesendet. Ist es der richtige Server, entferne ihn hier und füge ihn neu hinzu.";
+"err_ca_kept" = "Die App kennt für diesen Server den Schlüssel einer Zertifizierungsstelle (CA), darum wird hier nichts von dem geändert, was sie ihm vertraut. Hat dein Administrator dir gesagt, dass der Server neu installiert wurde, entferne ihn und füge ihn neu hinzu; sonst melde dich bei ihm.";
+"err_cert_dates" = "Das Zertifikat des Servers gilt von %1$@ bis %2$@, die Uhr dieses Telefons zeigt %3$@. Datum und Uhrzeit des Telefons prüfen; stimmen sie, muss das Zertifikat auf dem Server erneuert werden.";
+"probe_ca_plain" = "Dieser Server hat eine Zertifizierungsstelle (CA), darum verwendet die App für ihn kein unverschlüsseltes HTTP. Nimm seine https://-Adresse.";
+"probe_redirect_plain" = "Diese Adresse leitet auf eine ohne Verschlüsselung weiter; dem folgt Massimo nicht.";
+"probe_redirect_loop" = "Diese Adresse leitet mehr als fünfmal hintereinander weiter.";
+"probe_redirect_bad" = "Diese Adresse leitet auf etwas weiter, das kein Massimo-Server ist.";
