@@ -74,11 +74,11 @@ const (
 	// ScopeCubes is Cubes by their serials, each with its rooms, its Cube
 	// backups and its commands.
 	ScopeCubes = "cubes"
-	// ScopeApartments is the apartments with their rooms and their stays
-	// (AP Apartments v1.4, Block 4): the rooms and the users are held by
-	// uuid, so a restore of cubes or users leaves them, and one whose
-	// target is gone is shown as lost; a restore of this scope carries
-	// the stays' dates.
+	// ScopeApartments is the apartments with their rooms, their units and
+	// their stays (AP Apartments v1.4, Block 4): the rooms, the units and
+	// the users are held by uuid, so a restore of cubes, units or users
+	// leaves them, and one whose target is gone is shown as lost; a restore
+	// of this scope carries the stays' dates.
 	ScopeApartments = "apartments"
 	// ScopeHistory is the audit, the log and the commands of no Cube.
 	ScopeHistory = "history"
@@ -260,6 +260,7 @@ var scopeTables = []scopeTable{
 
 	{table: "apartments", scope: ScopeApartments, match: []string{"key"}},
 	{table: "apartment_rooms", scope: ScopeApartments},
+	{table: "apartment_units", scope: ScopeApartments},
 	{table: "apartment_users", scope: ScopeApartments},
 	{table: "apartment_labels", scope: ScopeApartments},
 

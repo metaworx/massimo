@@ -620,6 +620,22 @@ CREATE TABLE apartment_rooms (                 -- migration 0402
     PRIMARY KEY (apartment_id, room_uuid)
 );
 
+CREATE TABLE apartment_units (                 -- migration 0503: the heating units of an apartment
+    id           INTEGER PRIMARY KEY,
+    uuid         TEXT    NOT NULL UNIQUE,
+    apartment_id INTEGER NOT NULL REFERENCES apartments (id) ON DELETE CASCADE,
+    unit_uuid    TEXT    NOT NULL,             -- units.uuid, held by uuid, no foreign key: another restore scope
+    created_at   TEXT    NOT NULL,
+    created_by   INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    updated_at   TEXT    NOT NULL,
+    updated_by   INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    version      INTEGER NOT NULL DEFAULT 1,
+    deleted_at   TEXT,
+    origin       TEXT    NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX apartment_units_target ON apartment_units (apartment_id, unit_uuid) WHERE deleted_at IS NULL;
+CREATE INDEX apartment_units_unit ON apartment_units (unit_uuid);
+
 CREATE TABLE apartment_users (                 -- migration 0402: one row per stay
     id           INTEGER PRIMARY KEY,
     uuid         TEXT    NOT NULL UNIQUE,      -- the stay's id in the API
@@ -1356,6 +1372,20 @@ Notes on the tables:
   a coming stay is deleted, a past one stays
   and only a purge deletes it; a deleted stay is a tombstone (`deleted_at`).
   A removed apartment's stays keep their dates.
+- `apartment_units` (migration 0503; AP HeatSource v1.3, Block 9)
+  are the heating units of each apartment, one row per unit in an apartment;
+  a unit may be in several.
+  The unit is held by uuid, as a room is, since units are in another restore scope:
+  the store checks it on write (`ErrNoUnit` for one that no read shows),
+  and one that is deleted, pruned or of a removed integration leaves the row,
+  shown as **lost** where the apartment's units are read, until it is taken out.
+  A source that deletes a unit and puts it again gets a new uuid,
+  so the row stays lost.
+  Putting a unit in twice changes nothing.
+  Unlike a room's, the row has `uuid`, `version`, `deleted_at` and `origin` of its own,
+  so a unit taken out is a tombstone and the apartment's `version` is not bumped.
+  Removing an apartment takes its units out in the same transaction;
+  its rooms and stays stay as they are.
 - `roles.guest`, `users.bound_by_maker`,
   `users.scoped` and `user_bounds` (migration 0405; AP Apartments v1.4, Block 9,
   part 9a; D42-A, D56-A, P4, Q1,
@@ -2259,6 +2289,15 @@ those of a unit it removes go with the unit,
 and none comes from the backup.
 The down part, `0502_unit_labels.down.sql`, drops the table,
 taking the file back to 501; it loses the labels.
+
+`0503_apartment_units.sql` (AP HeatSource v1.3, Block 9)
+adds the table `apartment_units` (section 5, `apartment_units`),
+additively, keeping `min_reader` 405.
+It is in the restore scope `apartments` ("Restore by scope", section 7).
+A rolled-back binary of 405 to 502 reads the file and ignores the table,
+and its restore of `apartments` takes no unit from the backup.
+The down part, `0503_apartment_units.down.sql`, drops the table,
+taking the file back to 502; it loses which units were in which apartment.
 
 Rules:
 
@@ -4924,7 +4963,7 @@ a table added later is placed there, or a restore would leave it out.
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `units` | `units` and `unit_labels`: the units the integrations provide, with their descriptions, states and the owner's labels; a unit is taken by its uuid, and needs its integration, restored with it or here already | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices and their labels (`room_labels`, `device_labels`), Cube backups and their files, and its commands | – |
-| `apartments` | `apartments`, `apartment_labels`, `apartment_rooms` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms and the users it names, so a restore of `cubes` or `users` leaves the memberships, and one whose target is gone is shown as lost; `users.scoped` is the users' scope's and never lowered by a restore of either ("The scope of a user", section 6) | – |
+| `apartments` | `apartments`, `apartment_labels`, `apartment_rooms`, `apartment_units` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms, the units and the users it names, so a restore of `cubes`, `units` or `users` leaves the memberships, and one whose target is gone is shown as lost (the units of a backup restored without `units` are lost unless the box has them); `users.scoped` is the users' scope's and never lowered by a restore of either ("The scope of a user", section 6) | – |
 | `history` | `audit`, `log` (with its `room_id`, `device_id` and `unit_id`, set to NULL where the rooms, devices or units are gone), the commands of no Cube, the units' among them (with their `unit_id`, likewise); `log.settled` is deleted | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
 | never | `push.vapid_retired`, `push.renewals`, `log.settled`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs`, `config_run_values`, `config_run_restores` and `config_run_steps`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
@@ -4989,6 +5028,11 @@ A new box started from a backup made before a step knows nothing of it:
 it restores that backup in full,
 and so does a box's files put back by hand (`massimo store decrypt`).
 
+A restore of `apartments` replaces which units each apartment holds:
+one from a backup made before migration 0503,
+whose store holds none once brought to this schema,
+takes every assignment away.
+
 The units' commands and log rows are the history's, as those of no Cube are.
 A restore of `integrations` alone may remove an integration that has units:
 its row then stays, marked removed, since the units name it,
@@ -5037,6 +5081,8 @@ Of a restricted backup nothing that lets someone in is restored:
   A restore of the units alone is refused:
   no backup is taken and nothing restarts.
   A unit sent again where the box had none has a new id.
+  So on a new box the apartments' restored units stay lost:
+  each has to be taken out and the new one put in.
   A restored command or log row whose unit is not on the box names none.
   An integration the restore adds, or brings back from a removed row,
   has `units_to_integrations` off.
