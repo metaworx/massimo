@@ -236,3 +236,18 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     It is an estimate, "about N min",
     from when the server first saw the boost and the room's boost time;
     a boost already running when the server connected has none.
+35. **AP UnitExport**, in `metaworx/massimo-homeassistant`
+    (a plan of its own; AP HeatSource), not released:
+    Home Assistant's side of the heating units
+    ([homeassistant.md](homeassistant.md#heating-units)).
+    Its code is merged there (2026-12-31);
+    open are the trial on the box and the release.
+36. **A filter of a unit's controls per apartment** (no plan yet;
+    AP HeatSource):
+    an apartment's users may set or run only some of a unit's controls.
+37. **Hardware note: the room sensor through Loxone**
+    (no plan yet; AP HeatSource), only if the rooms steering the heat source
+    through Home Assistant does not suffice
+    ([homeassistant.md](homeassistant.md#the-rooms-steer-the-heat-source)):
+    Loxone routes the room sensor by a resistance emulator
+    in place of a passive sensor, failing cold.
