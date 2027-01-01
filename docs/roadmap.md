@@ -239,10 +239,9 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
 35. **AP UnitExport**, in `metaworx/massimo-homeassistant`
     (a plan of its own; AP HeatSource), not released:
     Home Assistant's side of the heating units
-    ([homeassistant.md](homeassistant.md#heating-units)):
-    picking what Massimo shows, sending its description and state,
-    carrying out and confirming commands,
-    and leaving its own units out of what it imports.
+    ([homeassistant.md](homeassistant.md#heating-units)).
+    Its code is merged there (2026-12-31);
+    open are the trial on the box and the release.
 36. **A filter of a unit's controls per apartment** (no plan yet;
     AP HeatSource):
     an apartment's users may set or run only some of a unit's controls.

@@ -3,6 +3,8 @@
 How Home Assistant reads and controls the MAX! heating through Massimo:
 today with Home Assistant's own MAX! integration and Massimo's LAN proxy,
 and later with an integration of Massimo's own (AP HomeAssistant).
+It also says what an integration that bridges a heat source to Massimo does
+([Heating units](#heating-units)).
 Massimo stays where the Cube is handled:
 the radio queue and its duty cycle, pairing, week programmes, backups;
 Home Assistant is one more client, beside the web UI, the apps and Loxone.
@@ -130,6 +132,8 @@ what follows is what it asks of a source.
 In Home Assistant, the export of a unit comes with AP UnitExport,
 a plan of the integration's own repository,
 `metaworx/massimo-homeassistant`; it is not released.
+The owner's steps to add a unit are in the section "Heating units"
+of that repository's README.
 Massimo's web page has no card for units yet.
 
 ### What the source sends
@@ -192,9 +196,11 @@ the integration's key, the users it acts for, the users it made
 and an integration of the same installation id see none of them,
 so that nothing Home Assistant exports returns to it as an import.
 
-Other integrations see them only where the owner turns on
+Other integrations see a source's units only where the owner turns on
 **Heating units visible to other integrations**
-under System settings → Integrations, off by default.
+for that source, in its own panel under System settings → Integrations.
+The switch is off by default, and turning it on asks for the password
+([web-settings.md](use/web-settings.md)).
 A user limited to apartments sees no unit
 ([api-v1.md](api-v1.md#units-apiv1units)).
 
@@ -205,11 +211,18 @@ is in Home Assistant, not in Massimo:
 HeatNexus's Automatik, fed by Massimo's room `climate` entities,
 and no control rule in Massimo
 ([design.md](design.md#heating-units)).
-The entities are those of Massimo's own integration,
-which has no release yet.
-The owner's steps in Home Assistant:
+HeatNexus is the Home Assistant integration
+that holds the heat source's entities,
+those of the heating circuit, the buffer, the boiler and the gateway.
+Massimo's own integration, which has no release yet,
+provides the rooms' entities; each is named after its room
+(`climate.living_room`, say).
 
-1. Use HeatNexus's Automatik on the heating circuit.
-2. Give it up to 10 rooms, their `climate.massimo_*` entities.
-3. Set `raum_art` to `minimum` or `mittel`.
-4. Start in the "recommend" mode.
+The owner's steps in Home Assistant, written for HeatNexus 1.16.0
+and untried:
+
+1. Start in the "recommend" mode.
+2. Use HeatNexus's Automatik on the heating circuit.
+3. Give it up to 10 rooms,
+   the rooms' `climate` entities of the Massimo integration.
+4. Set `raum_art` to `minimum` or `mittel`.

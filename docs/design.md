@@ -174,8 +174,10 @@ and a command goes back to the source, which carries it out and confirms it
 
 The way chosen for the rooms to steer the heat source is outside Massimo,
 in Home Assistant: HeatNexus's Automatik, fed by the rooms' `climate` entities.
-A control rule of Massimo's own stays possible and is not built;
-its lease is open.
+A control rule of Massimo's own stays possible and is not built.
+What the heat source falls back to
+when such a rule or its connection goes silent (a lease, as Loxone's above)
+is undecided.
 
 ## 5. REST API, web UI, events and webhooks
 
