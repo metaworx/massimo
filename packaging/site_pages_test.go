@@ -252,3 +252,26 @@ func TestSitePages(t *testing.T) {
 	// The root is the most stable channel's home, its links into that channel.
 	has("index.html", "<title>Massimo</title>", `href="docs/alpha/docs/a.html"`)
 }
+
+// TestSiteCheckAnchor: the converter writes a link's anchor percent-encoded
+// and a heading's id as it is, and check holds the one to the other.
+func TestSiteCheckAnchor(t *testing.T) {
+	t.Parallel()
+	python, err := exec.LookPath("python3")
+	if err != nil || runtime.GOOS == "windows" {
+		t.Skip("needs python3")
+	}
+	dir := t.TempDir()
+	writeTreeFile(t, filepath.Join(dir, "a.html"), []byte(`<h2 id="über-größe">Über Größe</h2>`))
+	check := func(anchor string) (string, error) {
+		writeTreeFile(t, filepath.Join(dir, "b.html"), []byte(`<a href="a.html#`+anchor+`">a</a>`))
+		out, err := exec.Command(python, "-B", "site/site.py", "check", "--out", dir).CombinedOutput()
+		return string(out), err
+	}
+	if out, err := check("%C3%BCber-gr%C3%B6%C3%9Fe"); err != nil {
+		t.Errorf("check refuses the anchor of a heading with an umlaut: %v\n%s", err, out)
+	}
+	if out, err := check("%C3%BCber-nichts"); err == nil || !strings.Contains(out, "no such id") {
+		t.Errorf("check passes an anchor no heading has: %v\n%s", err, out)
+	}
+}
