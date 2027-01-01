@@ -184,7 +184,6 @@ the units and programs that are installed call them.
 | `massimo config` | `massimo server settings` | 0.24 |
 | `massimo serve` | `massimo server run` | never |
 | `massimo link` | `massimo server link` | 0.24 |
-| `massimo mail` | `massimo server mail` | 0.26 |
 | `massimo store backup` | `massimo server backup` | 0.24 |
 | `massimo store restore` | `massimo server restore` | 0.24 |
 | `massimo store backups` | `massimo server backups` | 0.24 |

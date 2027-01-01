@@ -39,14 +39,13 @@ func oldNames() map[string]string {
 
 // Blocks 18 and 19 of AP ReaderDocs rename these, the Cube commands in
 // 0.21 and the others in 0.22; the old names go two releases on (D18-C,
-// D27-B). massimo mail, which stands under server since 0.24, likewise.
+// D27-B).
 func TestOldNamesOfTheCommands(t *testing.T) {
 	t.Parallel()
 	want := map[string][2]string{
 		"status": {"cube status", "0.23"}, "watch": {"cube watch", "0.23"}, "backup": {"cube backup", "0.23"},
 		"restore": {"cube restore", "0.23"}, "netconfig": {"cube network", "0.23"},
 		"config": {"server settings", "0.24"}, "link": {"server link", "0.24"},
-		"mail":         {"server mail", "0.26"},
 		"store backup": {"server backup", "0.24"}, "store restore": {"server restore", "0.24"},
 		"store backups": {"server backups", "0.24"}, "store push": {"server backups push", "0.24"},
 		"store pull": {"server backups pull", "0.24"}, "store inspect": {"server backups inspect", "0.24"},
@@ -558,9 +557,7 @@ func TestHintsUseTheNewNames(t *testing.T) {
 				s, err := strconv.Unquote(lit.Value)
 				// The listen drop-in's comment is a unit's file, which
 				// keeps the frozen words as the units do.
-				// The label of a key derivation is no command, and
-				// another one would derive another key.
-				if err == nil && stale.MatchString(s) && !strings.HasPrefix(s, "# Written by `massimo install`") && s != "massimo mail recipient mark v1" {
+				if err == nil && stale.MatchString(s) && !strings.HasPrefix(s, "# Written by `massimo install`") {
 					t.Errorf("%s: %q", path, s)
 				}
 				return true
