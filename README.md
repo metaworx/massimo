@@ -137,6 +137,9 @@ nor named in `packaging/site/site.py` as left unlisted.
   System settings
 - [docs/use/web-maintenance.md](docs/use/web-maintenance.md):
   Maintenance and the maintenance mode
+- [docs/use/web-email.md](docs/use/web-email.md):
+  account mail: setting it up, one's address, the security notices
+  and resetting a password by mail
 - [docs/use/app-servers.md](docs/use/app-servers.md):
   the app's list of servers, a server's settings,
   and moving between servers
