@@ -319,7 +319,7 @@ func commandSettles(later *event) bool {
 }
 
 // commandSettled: a later command, acknowledged, settles the failed ones
-// of its device and key; a proxy client's failed one, or a count of them,
+// of its device and key, of no device those of its room; a proxy client's failed one, or a count of them,
 // the proxy clients' alone, but for the line it counts more of. The line
 // that counts further devices' (rest) stands for none of them: only the
 // next such line, or a person, settles it.
@@ -341,9 +341,11 @@ func countedCommand(ev *event) bool {
 	return !belowWarn(ev) && summaryText(ev, "asked") == setByProxy
 }
 
-// sameCommand: a command for the same device and key.
+// sameCommand: a command for the same device and key, and where it names
+// no device for the same room: a device may change rooms.
 func sameCommand(alert, later *event) bool {
-	return later.Device == alert.Device && summaryText(later, "key") == summaryText(alert, "key")
+	return later.Device == alert.Device && summaryText(later, "key") == summaryText(alert, "key") &&
+		(alert.Device != "" || summaryText(later, "room") == summaryText(alert, "room"))
 }
 
 // pairingSettles: a pairing not stopped settles at its end, one not

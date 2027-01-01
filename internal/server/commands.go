@@ -177,10 +177,19 @@ func (o *stepObserver) stepEvent(cmd engine.Command, parent, step int64, state, 
 	if ev.room == 0 {
 		ev.room = cmd.LogRoom
 	}
-	if who, ok := cmd.Asked.(*askedBy); ok && who.by == setByProxy && level == "warn" {
-		markProxyCommand(&ev, who.remote)
-		o.rt.commandLines.add(ev)
-		return
+	if who, ok := cmd.Asked.(*askedBy); ok && who.by == setByProxy {
+		// A proxy client's command has no key: where it names no device
+		// either, the room alone tells it from another one (sameCommand),
+		// by the Cube's number, which a restore or an unlisted room does
+		// not take from the line, as it does the row's room_id.
+		if ev.Device == "" && ev.room != 0 {
+			summary["room"] = int(ev.room)
+		}
+		if level == "warn" {
+			markProxyCommand(&ev, who.remote)
+			o.rt.commandLines.add(ev)
+			return
+		}
 	}
 	o.rt.emit(ev)
 }

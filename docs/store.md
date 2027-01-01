@@ -4717,8 +4717,12 @@ and one whose settling line was pruned stays settled.
   a room's command those of no device.
   A LAN proxy client can cause any number of these,
   so its failed commands are counted
-  and each such line settles the older ones like it (D14-A, D15-B):
-  of no device, three at most are open of these clients.
+  and each such line settles the older ones like it (D14-A, D15-B).
+  Of no device they are told apart by the room that the line's `summary` holds,
+  not by the row's `room_id`, which is empty for a room the Cube does not list
+  and which a restore may clear:
+  of these clients two at most are open for each room number,
+  two for no room, and one line of the further ones.
 - `log_open` holds the open rows by their Cube, kind, visibility and level,
   and within these, a group, by their id, with the device.
   A read lists the groups of a Cube first, by three seeks for each at most,

@@ -95,6 +95,15 @@ func (c *counted) failed(device, state, remote, why string, step int64) {
 	c.add(ev)
 }
 
+// failedRoom is failed for a room's command that names no device.
+func (c *counted) failedRoom(room int) {
+	c.at = c.at.Add(time.Second)
+	ev := event{Kind: "command", Source: "queue", Level: "warn", Time: c.at, room: uint8(room),
+		Summary: map[string]any{"state": "failed", "key": "", "room": room}}
+	markProxyCommand(&ev, "192.0.2.1:1")
+	c.add(ev)
+}
+
 // wrote is the lines written, each as its kind, remote, more and like.
 func (c *counted) wrote() []string {
 	var out []string
@@ -528,6 +537,90 @@ func TestCommandFloodLeavesFewLines(t *testing.T) {
 	}
 }
 
+// The commands that name no device are counted by their room, and the
+// line that counts them is that room's.
+func TestCommandCounterCountsByRoom(t *testing.T) {
+	t.Parallel()
+	c := newCountedCommands()
+	for _, room := range []int{1, 2, 1, 2, 2} {
+		c.failedRoom(room)
+	}
+	if n := len(c.lines); n != 2 {
+		t.Fatalf("%d lines at once, want one for each room: %q", n, c.wrote())
+	}
+	ack := event{Kind: "command", Source: "queue", Level: "info", room: 2, Summary: map[string]any{"state": "acknowledged", "key": "", "room": 2}}
+	c.ended(ack)
+	if n := len(c.lines); n != 3 || c.lines[2].room != 2 || c.lines[2].Summary["room"] != 2 || summaryID(&c.lines[2], "more") != 2 {
+		t.Fatalf("room 2 ended: %q, %+v", c.wrote(), c.lines[len(c.lines)-1])
+	}
+	c.failedRoom(1) // still counted
+	c.failedRoom(2) // written at once
+	if n := len(c.lines); n != 4 || c.lines[3].room != 2 {
+		t.Fatalf("after room 2 ended: %q", c.wrote())
+	}
+	c.clock.Add(proxyWindow)
+	if n := len(c.lines); n != 5 || c.lines[4].room != 1 || c.lines[4].Summary["room"] != 1 || summaryID(&c.lines[4], "more") != 2 {
+		t.Fatalf("room 1's count: %q", c.wrote())
+	}
+}
+
+// A proxy client's room commands to address 000000 name no device: each
+// room's failures are its own lines and alerts, and a room's command the
+// Cube takes settles that room's alone.
+func TestProxyRoomCommandsKeptApart(t *testing.T) {
+	t.Parallel()
+	clock := testkit.NewClock(time.Now())
+	ports := &testkit.Ports{}
+	addr := ports.Hold(t)
+	rg := startServer(t, stored(), withOptions(Options{Proxy: []ProxyListener{{Addr: addr}}, proxyAfter: kitAfter(clock)}), listenOn(ports))
+	cubeID := rowID(t, rg.st, "KEQ0000100")
+	conn, _ := proxyClient(t, addr)
+	send := func(room uint8) {
+		t.Helper()
+		m, err := cube.CmdSetTemperature(cube.Target{RFAddress: cube.ZeroAddress, RoomID: room, Room: true}, 21, cube.ModeManual, cube.Until{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Write([]byte(m.Wire())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rg.fc.Pause()
+	testkit.Eventually(t, "the Cube away", func() bool { return !rg.rt.client.Connected() })
+	send(1)
+	send(2)
+	testkit.Eventually(t, "a line for each room", func() bool { return len(commandRows(t, rg.st, cubeID, store.LevelWarn)) == 2 })
+	rooms := func() (out []int64) {
+		t.Helper()
+		list, _ := alertsOf(t, rg.ts, "", "?lines=true")
+		for _, a := range list {
+			if a.Kind == "command" {
+				summary, _ := a.Line["summary"].(map[string]any)
+				room, _ := summary["room"].(float64)
+				out = append(out, int64(room))
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got := rooms(); !slices.Equal(got, []int64{1, 2}) {
+		t.Fatalf("alerts of rooms %v, want 1 and 2", got)
+	}
+	if err := rg.fc.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Eventually(t, "the Cube back", rg.rt.client.Connected)
+	send(2)
+	testkit.Eventually(t, "room 2's command acknowledged", func() bool {
+		return slices.ContainsFunc(commandRows(t, rg.st, cubeID, store.LevelInfo), func(ev event) bool {
+			return acknowledged(&ev) && summaryID(&ev, "room") == 2
+		})
+	})
+	if got := rooms(); !slices.Equal(got, []int64{1}) {
+		t.Fatalf("alerts of rooms %v after room 2's, want 1", got)
+	}
+}
+
 // A proxy client's burst of commands while the Cube is away is one failed
 // line at once and one count of the others after the window, with a row
 // for each command; a command acknowledged for no device settles the line
@@ -734,6 +827,11 @@ func TestCountedCommandsSettleTheOlder(t *testing.T) {
 	}
 	acknowledged := line(100, "", map[string]any{"state": "acknowledged"})
 	acknowledged.Level = "info"
+	ofRoom := line(100, "", map[string]any{"state": "acknowledged", "room": 2})
+	ofRoom.Level = "info"
+	movedDevice := line(100, "0a0101", map[string]any{"state": "acknowledged", "room": 2})
+	movedDevice.Level = "info"
+	room := func(n int) map[string]any { return counted(map[string]any{"room": n}) }
 	for _, c := range []struct {
 		name  string
 		lines []event
@@ -748,6 +846,9 @@ func TestCountedCommandsSettleTheOlder(t *testing.T) {
 		{"a user's, the key's or a schedule's", []event{line(1, "", nil), line(2, "", counted(nil)), line(3, "", nil), line(4, "", counted(nil))}, []int64{1, 3, 4}},
 		{"acknowledged", []event{line(1, "", nil), line(2, "", counted(nil)), line(3, "", counted(map[string]any{"more": 1, "like": 2})),
 			line(4, "", counted(map[string]any{"more": 1, "rest": true})), acknowledged}, []int64{4}},
+		{"another room's next line", []event{line(1, "", room(1)), line(2, "", room(2)), line(3, "", room(1))}, []int64{2, 3}},
+		{"a room's acknowledged", []event{line(1, "", room(1)), line(2, "", room(2)), line(3, "", counted(nil)), ofRoom}, []int64{1, 3}},
+		{"a device's in another room", []event{line(1, "0a0101", map[string]any{"room": 1}), movedDevice}, nil},
 	} {
 		st := storekit.Open(t, "")
 		if err := st.SetSettler(t.Context(), alertSettler()); err != nil {

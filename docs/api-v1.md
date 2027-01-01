@@ -8630,7 +8630,7 @@ of the same Cube, or of the server for the server's own:
 | Kind | Settled by |
 |------|------------|
 | `disconnected`, also one the link held | the next `connected` |
-| `command` retried, failed or dropped | the same command key acknowledged for the same device, or a person's settle; a LAN proxy client's (`asked` `proxy`) also by the next one of these clients for the same device and key, written or counting more, but not by the line that counts more of it (`like`), so that the newest and its count are the alert; the line for further devices (`rest`) by the next such line or a person's settle alone |
+| `command` retried, failed or dropped | the same command key acknowledged for the same device, for a command with no device also the same `room`, or a person's settle; a LAN proxy client's (`asked` `proxy`) also by the next one of these clients for the same device and key (with no device, the same `room` too), written or counting more, but not by the line that counts more of it (`like`), so that the newest and its count are the alert; the line for further devices and rooms (`rest`) by the next such line or a person's settle alone |
 | `hold` | its end: the duty cycle's reset, or the wait for free slots |
 | `backup`, `restore_done`, `update_result`, `log_rotated` failed | the next one of its kind below warn |
 | `settings_read` with a value the next start would refuse, a file that does not parse or is there but cannot be read, or a note on the file | the next `settings_read`, also one at `warn`, whose line holds all that its read found, so that the newest is the alert; or `server_started` (a start's own notes follow it, as a `settings_read` of their own) |
@@ -9137,19 +9137,25 @@ A count line is a line of its kind: it settles and is settled as one.
 The `failed` and `dropped` lines of the commands these clients pass on
 (`command`, source `queue`, below) are counted in the same way, for each Cube:
 two are equal where their `device` and their `key` are,
+and for those with no `device` their `room`,
 whatever the client's address, the `error`, the `state` and the `step`.
 Such a line has `asked` `proxy` in its `summary`,
 with `remote`, the client's address without its port.
+A line of a proxy client's command that names no `device`,
+as a room's command whose header has radio address 000000,
+has `room`, the Cube's number of the room, at every level.
 The first is written at once, with its `command`;
-the count line has the first's `device`, `serial`, `key` and `state`, `asked`,
-`more` and `like`,
+the count line has the first's `device`, `serial`, `key`, `room` and `state`,
+`asked`, `more` and `like`,
 `remote` where every line counted had the first's,
 and no `step`, `error` or `command`.
-Ten devices have lines of their own in five minutes, no device counting as one;
+Ten devices have lines of their own in five minutes,
+each room of the commands with no device counting as one,
+as do those with neither;
 the lines of the further ones are counted in one with `asked`, `rest` `true`,
-`more` and `like`, and no `device`.
-A command of the same `device` and `key` acknowledged writes their count
-before its own line and ends their counting,
+`more` and `like`, and no `device` or `room`.
+A command of the same `device` and `key`, with no device of the same `room` too,
+acknowledged writes their count before its own line and ends their counting,
 so that the next failure is written at once.
 Such a line, written or counting, settles the older ones like it (see "Alerts").
 A counted command has no line of its outcome in the log:

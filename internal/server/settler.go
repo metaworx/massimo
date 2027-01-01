@@ -23,7 +23,7 @@ import (
 // settleVersion is the version of what settles what: raise it with every
 // change of settleRules or of a function it names, so that the backfill
 // runs again over the alerts still open (TestSettleVersion).
-const settleVersion = 1
+const settleVersion = 2
 
 // alertBackfillRetry is how long the server waits after a backfill that
 // failed before it tries again.
