@@ -359,7 +359,7 @@ func TestMismatchLineCases(t *testing.T) {
 	f.addConfig(0x0a0a01, 0x0a010b, 4, "MEQ0000201")
 	f.list(0x0a0a02, cube.DeviceRadiatorThermostat, 3, "MEQ0000202", "Listed only")
 	f.listed(0x0a010c).Type = cube.DeviceWallThermostat
-	f.dropConfig(0x0a010d) // listed, in the device list, without a C line (D194-A)
+	f.dropConfig(0x0a010d) // listed, in the device list, without a C line (RadioHealth.D194-A)
 	c := startMismatchCube(t, f.greeting(), nil, nil)
 
 	if nc := c.event(t, view.MismatchNoConfig, "0a010d", "found"); nc == nil || nc.Summary["list_room"] != float64(6) {

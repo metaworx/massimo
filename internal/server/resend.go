@@ -4,13 +4,13 @@
 package server
 
 // The re-send of an unconfirmed room command (AP RadioHealth v1.3,
-// Block 8; D162-A's first tier, D199-A). A room setpoint of the API's
-// that a member of the room does not show at its confirmation's
-// deadline (confirm.go) is sent once more, the same room command,
-// through the queue at low priority and behind its duty and slot holds;
-// the queue resets the room's flagged members before it (Block 2), as a
-// member whose communication error is set may have been held back. The
-// re-send's own write is confirmed as the first was: shown by every
+// Block 8; RadioHealth.D162-A's first tier, RadioHealth.D199-A). A room
+// setpoint of the API's that a member of the room does not show at its
+// confirmation's deadline (confirm.go) is sent once more, the same room
+// command, through the queue at low priority and behind its duty and slot
+// holds; the queue resets the room's flagged members before it (Block 2),
+// as a member whose communication error is set may have been held back.
+// The re-send's own write is confirmed as the first was: shown by every
 // member by its deadline, an Info says so; else a Warn names the members
 // that still do not show it and what each shows. Nothing more is sent
 // for it.
@@ -20,19 +20,19 @@ package server
 // something else when the queue's turn comes than at the deadline, and
 // than the write (changed); where a member that
 // showed it shows something else now, a person's change passed on in
-// the room or its window open, which D203-A leaves alone (changed; a
-// temperature in auto that a switch point has ended is no one's change);
-// while a command of Massimo's to the room waits or runs in the queue
-// (busy); for a boost, which ends by itself; and where the room was sent
-// a state once more within the day, by this or by the room checks
-// (drift.go): one lost room command, one extra write (D199-A). The first
-// two are asked again once the queue's turn has come
+// the room or its window open, which RadioHealth.D203-A leaves alone
+// (changed; a temperature in auto that a switch point has ended is no
+// one's change); while a command of Massimo's to the room waits or runs in
+// the queue (busy); for a boost, which ends by itself; and where the room
+// was sent a state once more within the day, by this or by the room checks
+// (drift.go): one lost room command, one extra write (RadioHealth.D199-A).
+// The first two are asked again once the queue's turn has come
 // (engine.Command.Wanted), and a temperature in auto that a switch point
 // has passed while it waited is dropped then: not sent where every member
 // that did not show it is in auto (switched), else sent on the programme.
 // A LAN proxy client's write is only reported, as its room-list writes are
-// left to it (D193-B), and so is a device's. Each outcome is a line of the
-// unconfirmed kind.
+// left to it (RadioHealth.D193-B), and so is a device's. Each outcome is a
+// line of the unconfirmed kind.
 
 import (
 	"context"
@@ -313,8 +313,9 @@ func (s *Server) resendUnconfirmed(ctx context.Context, rt *runtime, r confirmRe
 // resendState is what a re-send of w sets: st as it went, but auto with
 // a temperature, which lasts until the next switch point, as auto on the
 // week programme where a switch point of a member's programme has passed
-// since w, at the Cube's time (D188's rule for the room checks), or may
-// have, as that clock runs up to 59 s behind; program says so.
+// since w, at the Cube's time (RadioHealth.D188's rule for the room
+// checks), or may have, as that clock runs up to 59 s behind; program
+// says so.
 func (s *Server) resendState(rt *runtime, snap *cubelan.Snapshot, w confirmWrite, st cube.SetTemperature) (cube.SetTemperature, bool) {
 	if st.Mode != cube.ModeAuto || st.Setpoint == 0 {
 		return st, false
