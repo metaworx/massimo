@@ -12,7 +12,7 @@ Every release is a pre-release so far.
 - A MAX! Cube and its devices.
 - A computer on the Cube's network that runs `massimo serve`,
   all the time if the web UI is to be there all the time.
-- A browser.
+- [A browser](use/web-start.md#which-browser).
 
 ## What is supported
 

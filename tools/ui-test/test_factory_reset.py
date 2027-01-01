@@ -8,7 +8,7 @@ and the reset's request is stubbed: nothing is sent to the fake Cube."""
 import json
 
 from conftest import api_call
-from helpers import boxes, choose_cube, expert, hold, safe_route, show_view, stub_me, unhold, wait_held, wait_until
+from helpers import boxes, expert, hold, pick_page_cube, safe_route, show_view, stub_me, unhold, wait_held, wait_until
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000200"
@@ -77,7 +77,7 @@ def test_another_cubes_panel_has_no_countdown_of_the_first(page, after_pages):
         show_view(page, "cube")
         expert(page)
         page.locator(RESET + " .cube-reset-countdown").wait_for(state="visible")
-        choose_cube(page, SECOND)
+        pick_page_cube(page, SECOND)
         second = f"#cube-page .cube-panel[data-serial='{SECOND}'] .cube-reset"
         page.locator(second).wait_for(state="visible")
         wait_held(page, held)
@@ -85,7 +85,7 @@ def test_another_cubes_panel_has_no_countdown_of_the_first(page, after_pages):
     finally:
         unhold(page, pattern, held)
         api_call("DELETE", WINDOW)
-        page.evaluate("selectCube('KEQ0000100')")
+        page.evaluate("seeCube('KEQ0000100')")
         after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
 
 

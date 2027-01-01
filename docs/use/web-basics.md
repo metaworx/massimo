@@ -529,15 +529,14 @@ nothing, on the app's connect page as on the server's (UiCleanup.D107-A).
 The header's row has Massimo's logo at the left,
 the M as tall as the page buttons; at the right, the pile,
 a pill that starts with the server's sign and shows every Cube's problems;
-the Cube choice,
-the cube in the colour of the server's link to it and the chosen Cube's name;
-then the house, **Home**, and **☰**, the menu of every other page,
-the Cube choice as near to them as they are to each other.
+then the house, **Home**, and **☰**, the menu of every other page.
 They all end on one line, the logo's baseline and the buttons' lower edge.
+Where there are apartments to choose,
+their menu stands before the house.
+The header chooses no Cube: each card is its Cube's,
+and a page that shows one Cube chooses it itself (see "The Cube seen last").
 Where the row is short, it folds step by step, as far as it must:
 first the logo becomes its M, the M with the clock in its V;
-then the Cube choice becomes a button with the cube alone,
-whose tooltip names the chosen Cube and which opens the same list;
 then the pile goes to a row of its own under them, at the left.
 The M stays at every width.
 The row is measured as if ↑ were there,
@@ -558,74 +557,24 @@ above its title.
 
 The header stays at the top while the page scrolls.
 Scrolled, it keeps its rows as they are, the logo too,
-and the lines under them go until the page is back at its top,
-expert mode's line of the Cube's radio budget apart.
+and the lines under them go until the page is back at its top.
 The compacted header has **↑**, back to the top, first of the page buttons:
 ↑ ⌂ ☰.
 
-- **Cube**:
-  a menu that chooses the Cube when the server has several,
-  or an apartment, for who may see one
+- **Apartments**:
+  a menu in the header, before ⌂,
+  that chooses an apartment and no Cube
   ([Apartments and guests](web-apartments.md)).
-  Closed it shows the cube in the colour of how the server stands with the Cube,
-  then the chosen Cube's name (its serial where it has none):
-  green while connected,
-  amber while its lost connection is held open or it reboots,
-  red while it holds the server's old connection, another client has it,
-  or it is gone; its tooltip adds the serial, the address and the link in words,
-  and the pile shows the link's sign with its mark where it is not connected (see
-  [Signs, texts and buttons](../ui-internals.md#signs-texts-and-buttons)).
-  A user who is limited to apartments sees no Cube in the choice
-  ([Apartments and guests](web-apartments.md)).
-  Open, the Cubes are in the order of their cards (see [Rooms](web-rooms.md#rooms)),
-  each with the cube, its name, its sign after it, always,
-  then an icon for each kind of problem it has (the radio, a battery,
-  a window open too long, a device's link and,
-  for one who may change the settings, the cog,
-  and the disk while the Cube's settings or the settings of one of its rooms'
-  virtual wall thermostats are unsaved or a save of them failed),
-  each in its worst colour, and under it its serial and address,
-  the list as wide as they need; the arrow keys move between them.
-  Closed, it opens at Alt+ArrowDown, Alt+ArrowUp and F4 too,
-  as a browser's list, and at ArrowDown, as every menu,
-  the focus on the chosen Cube,
-  and the page does not scroll (AP ServerLimits, D16-A);
-  open, it keeps a menu's keys:
-  ArrowDown and ArrowUp move between its entries that can be chosen,
-  the Cubes, the Cubes found, the search and, in the app, Select server,
-  Alt+ArrowUp as ArrowUp, and Escape closes it, but F4 and Alt+ArrowUp do not.
-  Wherever a Cube is named with its sign, the cube is before its name,
-  in the text's colour, and the sign after it;
-  a blue cube is the sign of the Cubes found and not served.
-  Open, it stays open when data comes in, the focus where it was,
-  and shows what came: a Cube's new name, a problem, a Cube found.
-  In the app the list ends with **Select server**, which shows the app's
-  servers (docs/app.md).
-  The search's entry, **Search for new Cubes…**,
-  asks the server to look for Cubes on the LAN (about two seconds;
-  the server also looks every 30 minutes by itself),
-  and reads **Searching…** meanwhile.
-  What it found shows in a message at the page's foot ("Toasts"):
-  the number of Cubes found and not set up,
-  with **Show**, for a role that may add Cubes,
-  which opens them in System settings and stays until closed;
-  or that none was found;
-  a failed search as an error, with the server's reason.
-  Where the search went well and only the list cannot be read after it,
-  the message says what was found all the same,
-  then why the list cannot be loaded,
-  with **Show** only where the list as it stood holds one of the Cubes found.
-  Cubes it finds but does not serve are listed in the choice under "Found,
-  not configured",
-  as long as they answer: one that a search or the server's own look no
-  longer hears leaves the list at the page's next poll.
-  For a role that may add Cubes, a found Cube in the choice
-  opens System settings with **Cubes** in view and its found list open,
-  which lists them with **Add** and the lines for the server's settings file;
-  for others the choice's entries cannot be chosen.
-  A Cube the server finds by itself appears without reloading the page,
-  and in the log.
-- **The pile**, before the Cube choice:
+  It is not there without an apartment to choose.
+  For who sees the Cubes and may see the apartments,
+  its first entry is **Cubes**, the way back to the Cubes' cards,
+  then the apartments.
+  Closed it shows the house and the apartment's name,
+  or **Apartments** while the Cubes' cards show;
+  where the row is short, the house alone.
+  A user who is limited to apartments has its apartments alone there,
+  and no menu where the one apartment shown is all there is to choose.
+- **The pile**:
   a pill that starts with the server's sign (below),
   then a green check where nothing is wrong on any Cube; where something is,
   an icon per kind (a Cube's link, the radio, a battery, a window open too long,
@@ -697,7 +646,10 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   it is titled **Apartments**.
 - **☰** holds every other page, at every width,
   each for the roles that may open it and with the icon of its page: **Log**;
-  **Cube settings**, the chosen Cube's, for a role with `cubes` or with `pair`,
+  [**Week programmes**](web-programmes.md) and [**Room settings**](web-roomsettings.md),
+  every Cube's rooms side by side, for a role with `configure`
+(neither is there for a user limited to apartments); after a rule,
+  **Cube settings**, for a role with `cubes` or with `pair`,
   **System settings**, for a role with one of its capabilities, **Maintenance**,
   for those and a role with `backup`, `settings`, `update`,
   `restart` or `reboot`,
@@ -760,7 +712,11 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   `#me` (Personal settings, or at a card `#profile`, `#prefs` and `#notify`;
   `#profile?key=<id>` marks a key, `#profile?password` opens Change password
   and `#profile?factor` sets a second factor up,
-  see [My profile](web-account.md#my-profile)), `#cube` (Cube settings),
+  see [My profile](web-account.md#my-profile)),
+  `#programmes` ([Week programmes](web-programmes.md))
+  and `#roomsettings` ([Room settings](web-roomsettings.md)),
+  each with `?cube=<serial number>` where it shows one Cube,
+  `#cube` (Cube settings),
   `#system` (System settings),
   `#maintenance` (Maintenance) and `#info` (System info),
   so that a reload opens it again,
@@ -829,12 +785,16 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   else the new origin asks for its own sign-in.
   After an update the page reloads by itself only when nothing is open:
   no setting being edited, no panel and none of the settings pages.
-- In expert mode a line under the first shows the chosen Cube's name,
-  how long ago it was read and the server replied, as under Refresh now,
-  its duty cycle, free slots and radiograms pending,
-  and the commands queued while there are any.
+- Expert mode adds no line: a Cube's radio budget is in its card,
+  when it was last read in its card's ⋯,
+  and when the server last replied under Refresh now.
   The server's facts are in ☰ → **System info**,
   the Cube's in its panel under System settings → **Cubes**.
+- A Cube found on the LAN and not set up is a problem in the pile's list,
+  which opens System settings with **Cubes** and its found list;
+  **Search for new Cubes…** is on System settings → **Cubes**
+  (for a role with `cubes`),
+  and in the app **Select server** is in ☰.
 - With a certificate of the server's own, signed by the box's CA
   (`massimo server run -tls self-signed`) or by itself,
   the browser warned once, and a line under the header,
@@ -857,6 +817,23 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   get from Let's Encrypt yet, is a warning in the same line.
   The duty cycle and the free memory slots limit how many radio commands the
   Cube can send.
+
+## The Cube seen last
+
+The browser keeps the Cube a person looked at last (`massimo.serial`),
+and nothing else writes it: opening a card or its ⋯,
+a card's row or its **Cube settings**, a room opened,
+a restore, and a choice on Cube settings or in the log.
+Under `page.cubes_loaded` `one`, so do the choice of the Cube
+on Week programmes and Room settings
+and an address of either that names one (`?cube=<serial>`).
+Cube settings shows it, the log and the setpoint history start with it,
+and under `one` it is the Cube read and followed.
+Where none is stored, or the stored one is no longer served,
+the first Cube the server lists stands for it, unstored.
+No write, message or title goes by it: each names its own Cube.
+A user who is limited to apartments has none:
+the page reads and writes no Cube for it.
 
 ## The app is older than the server needs
 

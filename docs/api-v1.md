@@ -193,26 +193,25 @@ the page icons a navigation with the current page marked,
 every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
 At its right end the header has the server's sign with every Cube's problems,
-the Cube choice, the home button (a house) and ☰.
-☰ holds the pages the role may open: the log, Cube settings, System settings,
+the home button (a house) and ☰.
+☰ holds the pages the role may open: the log, Week programmes and Room settings
+(every Cube's rooms, `#programmes` and `#roomsettings`), Cube settings, System settings,
 Maintenance, System info and Personal settings;
 its first row is the server's version.
 The log lists the Cube's recent events from `GET …/log` and then the live ones,
 one line each with the local time, kind, device and a short state text,
 with a filter box and a clear that only empties the view;
 the tiles keep their state meanwhile.
-The Cube choice shows the Cube's name when one is configured.
+A Cube's card and its choice of the log and Cube settings show its name when one is configured.
 My settings, on the personal page ☰'s Personal settings opens,
 has the poll interval (10 s by default;
 the header is refreshed on it,
 and the rooms as well while the event stream is down;
 **Refresh now**, in the list of the server's sign, runs the same refresh
 at once, rooms included,
-and shows how long ago the chosen Cube was read and the server last replied),
+and shows how long ago the server last replied),
 the Expert mode switch (off by default; on,
-a line under the header shows the Cube's name, those two times,
-the duty cycle, free slots, pending radiograms and queued commands,
-and the tiles show radio addresses and device types;
+the tiles show radio addresses and device types;
 the Cube's firmware, addresses and clock are in its facts),
 and whether the Cube clock is shown in the browser's time zone or the Cube's own;
 that page says who is signed in and signs out.
@@ -229,7 +228,7 @@ otherwise the server's sign turns amber
 and its list offers "Reload the page for the new version".
 The Cube clock is converted from the Cube's time zone rules (`config.tz_winter`
 and `tz_summer` of the cube detail); hovering it shows the same instant as UTC.
-The selected Cube and the settings are kept in the browser;
+The Cube seen last and the settings are kept in the browser;
 the settings of a signed-in user with the capability `preferences`
 follow the user too.
 Results of every action appear in the tile,
@@ -408,8 +407,8 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | Capability | Allows | Routes |
 |---|---|---|
 | `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/config`, `GET …/config/run`, `GET …/proxy/reset-window`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET /api/v1/events`, `POST /api/v1/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
-| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
-| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
+| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
+| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons; of an apartment's devices beside `apartments` | `PUT …/devices/{rf}/lock`, `PUT …/apartments/{id}/devices/{device_uid}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `POST …/config/plan`, `POST`/`DELETE …/config/run`, `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/apartments/{id}/rooms/{room_uid}/config`, `PUT …/apartments/{id}/rooms/{room_uid}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
@@ -1477,6 +1476,7 @@ and a change of a Cube that has not said its serial:
 | `cube_refresh_failed` | 502 | `cube`, `reason` | the refresh's reconnect failed, for `reason`, with the link's state where it is down |
 | `cube_reboot_failed` | 502 | `cube`, `reason` | the R was not sent, for `reason` |
 | `reset_window_seconds_invalid` | 400 | `max` | `POST …/proxy/reset-window`: `seconds` outside 1 to `max` |
+| `reset_window_in_maintenance` | 409 | – | `POST …/proxy/reset-window` while the maintenance mode is on |
 | `cube_reset_running` | 409 | – | `POST …/factory-reset`: another `a:` is under way |
 | `cube_reset_wrong_cube` | 409 | `found`, `serial` | `POST …/factory-reset`: the Cube connected reports the serial `found`, not `serial`; nothing was sent |
 | `cube_reset_not_sent` | 502 | `reason` | the `a:` was not sent, for `reason` |
@@ -5886,8 +5886,8 @@ A key in use is `409`, an unknown one `404`.
 ### Preferences: /api/v1/me/preferences
 
 `GET /api/v1/me/preferences`; `GET`,
-`PUT` and `DELETE /api/v1/me/preferences/{key}`;
-`GET`, `PUT` and `DELETE /api/v1/me/preferences/notify`.
+`PUT`, `PATCH` and `DELETE /api/v1/me/preferences/{key}`;
+`GET`, `PUT`, `PATCH` and `DELETE /api/v1/me/preferences/notify`.
 
 The signed-in user's preferences (docs/store.md section 9 (c)):
 a JSON document per key, which the web UI uses so that its settings follow
@@ -5907,9 +5907,7 @@ The page keeps these keys, and `notify` (below):
 `ui` holds the page's settings; `order` among them is the order of the
 Cubes' cards on the home page, a list of Cube serials,
 of which the page passes over those it does not serve.
-The page of a user limited to apartments does not use `order`,
-and sends back what the server holds of it unchanged
-where it saves another setting of `ui`.
+The page of a user limited to apartments neither reads nor sends `order`.
 
 `log.seen` is the user's marks of the log's alerts (`GET /api/v1/log/alerts`):
 `all` marks every line up to that id seen, **Mark all as seen**,
@@ -5938,12 +5936,39 @@ the key's and answers how it was stored:
 ```
 
 `version` counts the writes of the key;
-between two browsers the later write wins.
+between two writes of the whole document the later one wins.
+
+`PATCH …/{key}` changes part of the document:
+the body is a JSON merge patch ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396))
+laid over the stored one, in one transaction,
+so that of two changes at the same moment both hold.
+Objects are merged field by field, `null` removes a field,
+and anything else, a list included, replaces what was there;
+a key that is not set starts empty.
+The answer is the merged document,
+and the 64 KiB limit and the checks of `notify` and `log.seen` apply to it
+as well as the limit to the body.
+The web UI writes `ui`, `schemes` and `notify` this way,
+and sends only what was changed in that browser tab.
+A server from before this route answers `405` and changes nothing.
+The body is `application/merge-patch+json` or `application/json`;
+the header is not checked.
+
+A merge patch cannot reach into a list, so for `schemes` there is one rule more:
+where the patch's `schemes` is an object, it is taken by name.
+Each name's scheme replaces the one of that name whole, or is added,
+and `null` removes it:
+
+```json
+{"schemes": {"Mine": {"format": "massimo-scheme/1", "name": "Mine", "light": {…}, "dark": {…}}, "Old": null}}
+```
+
+A scheme under another name than its own is `400`.
 `DELETE …/{key}` removes it,
 `{"ok": true, "key": "ui"}` also when it was not set.
 A key is 1 to 32 of lower-case letters, digits, `_`, `.` and `-`,
 starting with a letter; a bad key or a body that is not JSON is `400`,
-a body over 64 KiB `413`.
+a body over 64 KiB, or a merged document over it, `413`.
 
 Reading needs a signed-in user only; writing needs `preferences`,
 which manager, operator, viewer and the role integration have and guest not:
@@ -5951,12 +5976,13 @@ a guest's settings stay in its browser.
 Writing `notify`, the rules of what notifies one (Notifications, below),
 needs `notifications` in its place, which the same roles have:
 being told and choosing what go together (AP IntegrationLeftovers, D14-A),
-through routes of its own, `PUT` and `DELETE …/me/preferences/notify`,
+through routes of its own, `PUT`, `PATCH` and `DELETE …/me/preferences/notify`,
 beside its `GET`, which reads it as for any key.
 Without a signed-in user (an open server,
 or the API token) the routes answer `409`, and without a store `503`;
 the page then keeps its settings in the browser as before.
-A write is an audit row (`preference.set`, `preference.delete`,
+A write is an audit row (`preference.set` for a `PUT`,
+`preference.change` for a `PATCH`, `preference.delete`,
 the target `preference:<key>`) but no command, since nothing goes to a Cube,
 and takes no `Idempotency-Key`.
 
@@ -9127,6 +9153,12 @@ and where the stored run cannot be read the writes are refused.
 
 The run sends one room at a time, its commands one after another
 through the queue at low priority.
+All Cubes send on one frequency, so the runs of all Cubes take turns:
+the next room, of any Cube, begins once the last one sent is confirmed
+or has failed, or 60 seconds after its last command without either.
+Runs in line go by who asked first, and a run asks again for each room;
+one that waits for anything else (`budget`, `cube`, …) holds nobody up.
+A restore takes no turn.
 At a room's turn its commands are built again:
 a value the thermostat has by now is not sent,
 one that is no longer the plan's `old` is skipped.
@@ -9204,7 +9236,9 @@ after a restart too where it is stored:
 `aborted` or `interrupted`;
 `why` is `cube`, `budget`, `queue` (other commands held the queue),
 `reading` (a cut-off command waits for its device to be read), `silent`,
-`restart`, `update` or `store` (the run could not be stored, so nothing is sent),
+`restart`, `update`, `store` (the run could not be stored, so nothing is sent)
+or `turn` (a room of another Cube has its turn; a run that waits
+for its own last room to be confirmed stays `running`),
 and of an interrupted run `idle`, `stopped`, `away` or `starter`.
 The state of a room, a thermostat and a change is `waiting`, `sending`,
 `sent`, `confirmed`, `unconfirmed`, `partial`, `failed`, `skipped`
@@ -9481,6 +9515,12 @@ The window closes when the Cube answers a passed `a:` with `A:`;
 one the Cube does not answer leaves it open until it ends.
 While one `a:` is under way, however long its answer takes, another is refused.
 The window is kept in memory, so that a restart of the server closes it.
+The maintenance mode closes it too: switching the mode on closes every
+window, the change line `cube.reset_window.close` with who switched it on
+from the page, without a user for the command line or an app.
+While the mode is on no client's `a:` passes,
+and `POST` is `409` `reset_window_in_maintenance`
+for the requests the mode lets in.
 Opening and closing it are lines of the log with the user,
 and so is what became of a passed `a:`
 (a `change` with `action` `cube.reset_window.accepted` or `cube.reset_window.unanswered`,
@@ -10180,7 +10220,8 @@ The `state` rows of the RTs and WTs whose setpoint that user changed
 are among them (`set_by`, below).
 `command` keeps the events of one command,
 by its id (`GET /api/v1/commands/{id}`): its attempt, a discard and a retry,
-its outcome.
+its outcome, unless that is a proxy client's failure counted with others
+("GET /api/v1/cubes/{sn}/events").
 An event of a command names it in `command`,
 until `commands.keep_days` prunes the command.
 `setpoints=all` keeps the setpoint changes alone,
@@ -10427,7 +10468,7 @@ of the same Cube, or of the server for the server's own:
 | Kind | Settled by |
 |------|------------|
 | `disconnected`, also one the link held | the next `connected` |
-| `command` retried, failed or dropped | the same command key acknowledged for the same device, or a person's settle |
+| `command` retried, failed or dropped | the same command key acknowledged for the same device, or a person's settle; a LAN proxy client's (`asked` `proxy`) also by the next one of these clients for the same device and key, written or counting more, but not by the line that counts more of it (`like`), so that the newest and its count are the alert; the line for further devices (`rest`) by the next such line or a person's settle alone |
 | `hold` | its end: the duty cycle's reset, or the wait for free slots |
 | `backup`, `restore_done`, `update_result`, `log_rotated` failed | the next one of its kind below warn |
 | `settings_read` with a value the next start would refuse, a file that does not parse or is there but cannot be read, or a note on the file | the next `settings_read`, also one at `warn`, whose line holds all that its read found, so that the newest is the alert; or `server_started` (a start's own notes follow it, as a `settings_read` of their own) |
@@ -10451,7 +10492,7 @@ of the same Cube, or of the server for the server's own:
 | `device_returned`, a replaced device back with a new life | a `metadata` line that puts the same device into a room other than its `room` (`device_moved`, `device_added`) or takes it out of the list (`device_left`), a `device_forgotten` of the same device, or a person's settle ("Device lives") |
 
 Any other, such as `proxy_discarded`, `proxy_delete_refused`,
-`proxy_reset_refused`, `open_setup`
+`proxy_reset_refused`, `proxy_command_refused`, `open_setup`
 and `structure`, is settled by a person's settle, for everyone:
 its alert carries `"settle": true`,
 and `POST /api/v1/log/alerts/{id}/settle` (below) writes the `settled` line
@@ -10505,7 +10546,7 @@ and a new line comes once the condition has ended and formed again.
 An open alert that a person settles stays in the log past `log.keep_days`,
 until somebody settles it, except
 `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
-`proxy_reset_refused`, `command` and `unconfirmed`:
+`proxy_reset_refused`, `proxy_command_refused`, `command` and `unconfirmed`:
 whoever reaches the server or its proxy can cause any number of them,
 so that they leave the log by their age, settled or not.
 Within that time a failed sign-in stays open until someone who may settles it:
@@ -10764,6 +10805,8 @@ see POST /restore),
 `failed`, `skipped`, `unsent`, `unknown`, `duty_pct`, `free_slots`,
 `ceiling_pct`;
 `state` also `paused` at the server's stop and `resumed` after its start;
+at `debug` where it begins or ends to wait for its `turn`;
+of a restore's run `kind` and `steps` in place of `rooms`;
 `warn` where a run ends with a room failed, partial or unknown,
 which raises no alert) and `config_run_room`
 (a room of it: `id`, `room`, `state`, `why`, `duty_pct`, `free_slots`),
@@ -10950,7 +10993,7 @@ and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor
 (`user`, and `by`, the name of who reset it, with `remote`,
 or `via`: `cli`).
-A `login_failed` has in `user` the name its sign-in gave,
+A `login_failed` has in `user` the name its sign-in gave, cut to 200 bytes,
 which need be no user's:
 the name typed, or, through a provider, the user's name,
 else the account's e-mail or `<provider>:<subject>`,
@@ -10973,6 +11016,9 @@ no window is open, or `why`: `waiting`, another one is under way;
 `cube`, the Cube connected is not the listener's;
 `offline`, the Cube is not connected;
 `dropped`, it was not sent when its turn came),
+`proxy_command_refused` at `warn` (a client's command, its letter in `line`,
+that addresses radio address 000000 as a device, `why`: `zero_address`:
+not sent to the Cube, without a reply and without a row of the commands),
 `proxy_pairing` (`seconds`,
 with `asked` where a client asked for more,
 or `joined`) and `proxy_warning` at `warn` (`what`: `pairing_not_started`,
@@ -10995,6 +11041,27 @@ A count is written before the five minutes end
 where a line settles it or is settled by it (see "Alerts"),
 at the server's stop and at the Cube's removal.
 A count line is a line of its kind: it settles and is settled as one.
+The `failed` and `dropped` lines of the commands these clients pass on
+(`command`, source `queue`, below) are counted in the same way, for each Cube:
+two are equal where their `device` and their `key` are,
+whatever the client's address, the `error`, the `state` and the `step`.
+Such a line has `asked` `proxy` in its `summary`,
+with `remote`, the client's address without its port.
+The first is written at once, with its `command`;
+the count line has the first's `device`, `serial`, `key` and `state`, `asked`,
+`more` and `like`,
+`remote` where every line counted had the first's,
+and no `step`, `error` or `command`.
+Ten devices have lines of their own in five minutes, no device counting as one;
+the lines of the further ones are counted in one with `asked`, `rest` `true`,
+`more` and `like`, and no `device`.
+A command of the same `device` and `key` acknowledged writes their count
+before its own line and ends their counting,
+so that the next failure is written at once.
+Such a line, written or counting, settles the older ones like it (see "Alerts").
+A counted command has no line of its outcome in the log:
+its row says it (`GET /api/v1/commands/{id}`).
+The failed commands of users, of keys and of the server's own are written each.
 A line a proxy client passes on to the Cube is a command
 (`GET /api/v1/commands/{id}`) with no user, its `action` `proxy.radio`,
 `proxy.delete`, `proxy.metadata`, … and its `request` the client's `remote`

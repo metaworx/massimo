@@ -1258,6 +1258,38 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+    patch:
+      summary: Change part of one of the signed-in user's preferences
+      x-capability: preferences
+      x-mode: self
+      description: |
+        The body is a JSON merge patch (RFC 7396) laid over the stored
+        document in one transaction; for schemes it may give schemes as
+        an object by name, each replaced whole, added, or removed by null
+        (docs/api-v1.md, "Preferences"). The 64 KiB limit applies to the
+        body and, with the checks, to the merged document. An audit row,
+        no command.
+      parameters: [{$ref: "#/components/parameters/prefKey"}]
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {description: A merge patch}
+          application/json:
+            schema: {description: A merge patch}
+      responses:
+        "200":
+          description: The merged document and how it was stored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Preference"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/NoSignedInUser"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
     delete:
       summary: Remove one of the signed-in user's preferences
       x-capability: preferences
@@ -1321,6 +1353,35 @@ paths:
       responses:
         "200":
           description: How it was stored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Preference"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/NoSignedInUser"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    patch:
+      summary: Change part of the signed-in user's rules of what notifies them
+      x-capability: notifications
+      x-mode: self
+      description: |
+        A JSON merge patch (RFC 7396) laid over the rules, as for any key
+        (docs/api-v1.md, "Preferences"); a merged document the rules cannot
+        read is 400. Needs notifications, as the PUT does. An audit row
+        (preference.change), no command.
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {description: A merge patch of the rules}
+          application/json:
+            schema: {description: A merge patch of the rules}
+      responses:
+        "200":
+          description: The merged rules and how they were stored
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Preference"}
@@ -6844,8 +6905,9 @@ paths:
       description: |
         Opens, or starts anew, the window in which a client of the LAN
         proxy may send a:, the Cube's factory reset. It closes when the
-        Cube answers a passed a: with A:, when it ends, on DELETE and
-        with the server.
+        Cube answers a passed a: with A:, when it ends, on DELETE, with
+        the server and when the maintenance mode is switched on, which
+        lets no client's a: pass and opens no window.
       parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/idempotencyKey"}]
       requestBody:
         required: false
@@ -6864,6 +6926,11 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: reset_window_in_maintenance, the maintenance mode is on
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
     get:
@@ -7012,7 +7079,7 @@ paths:
                     error: {type: string, description: "What failed, in the server's English words"}
                     code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\"); absent for an event kept before the codes"}
                     params: {type: object, additionalProperties: true, description: "The error's params, by name"}
-                    summary: {type: object, description: "What a line holds in short: a connection's devices, rooms, firmware, duty_cycle_pct, free_memory_slots, cause and down_for_s; a hello's budget; a list's rooms and devices; a configuration's main values; on a proxy's line that counts repeated ones, more (how many) and like (the id of the line written that they are like); a linked setpoint change's partner, the other device's radio address"}
+                    summary: {type: object, description: "What a line holds in short: a connection's devices, rooms, firmware, duty_cycle_pct, free_memory_slots, cause and down_for_s; a hello's budget; a list's rooms and devices; a configuration's main values; on a proxy's line that counts repeated ones, more (how many) and like (the id of the line written that they are like); on a proxy client's failed command, and the line that counts more of them, asked (proxy) and remote, rest where they were for further devices; a linked setpoint change's partner, the other device's radio address"}
                     list_changes:
                       type: array
                       description: A metadata event's differences of the room and device list
@@ -7148,8 +7215,8 @@ paths:
         settle it, which a later sign-in of the name does not do. An open
         alert that a person settles stays in the log past log.keep_days,
         but a login_failed, a proxy_discarded, a proxy_delete_refused, a
-        proxy_reset_refused, a command and an unconfirmed, which leave it
-        by their age. A reset
+        proxy_reset_refused, a proxy_command_refused, a command and an
+        unconfirmed, which leave it by their age. A reset
         of a user's second factor (second_factor_reset) goes as a failed
         sign-in does in the audit's lines, but only a holder of audit has it
         and settles it, not the user, not users or guests, and not the
@@ -7342,7 +7409,8 @@ paths:
         the LAN
         proxy's, source proxy: proxy_connected, proxy_disconnected,
         proxy_refused, proxy_discarded, proxy_deleted, proxy_delete_refused,
-        proxy_pairing, proxy_warning, proxy_reset_refused. A state
+        proxy_pairing, proxy_warning, proxy_reset_refused,
+        proxy_command_refused. A state
         event after a device's first one has "changes": per changed value
         of state, {"from": …, "to": …} (null for a value the device did not
         have), and "reported" when the Cube gained or lost its state. A
@@ -11844,7 +11912,7 @@ components:
         id: {type: string}
         kind: {type: string, enum: [send, undo, restore]}
         state: {type: string, enum: [none, running, waiting, done, aborted, interrupted]}
-        why: {type: string, enum: [cube, budget, queue, reading, silent, restart, update, store, idle, stopped, away, starter]}
+        why: {type: string, enum: [cube, budget, queue, reading, silent, restart, update, store, turn, idle, stopped, away, starter]}
         by: {type: string}
         started: {type: string, format: date-time}
         ceiling_pct: {type: integer}

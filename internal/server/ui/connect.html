@@ -37,6 +37,24 @@
 <div id="browser-warning" role="alert" hidden>
   <p class="browser-title" data-i18n="browser.old">This browser is too old for Massimo</p>
   <p data-i18n="browser.hint">Parts of the page may not work. Update the browser; on Android, update the app "Android System WebView".</p>
+  <!-- this page's own: it draws nothing without Array.at, dialog:modal or
+       replaceChildren either, and Object.fromEntries has no line, nothing of
+       this page seen to fail without it -->
+  <ul id="browser-effects">
+    <li data-need="syntax String.matchAll ResizeObserver MutationObserver queueMicrotask replaceChildren Array.at dialog:modal" data-i18n="browser.effect.load" hidden>The page does not load.</li>
+    <li data-need="fetch AbortController" data-i18n="browser.effect.server" hidden>Nothing is read from the server: no sign-in, no rooms.</li>
+    <li data-need="crypto.getRandomValues" data-i18n="browser.effect.save" hidden>Changes cannot be saved, and the password sign-in does not work.</li>
+    <li data-need="WebAssembly wasm-unsafe-eval" data-i18n="browser.effect.password" hidden>The password sign-in does not work; an API key does.</li>
+    <li data-need="TextEncoder" data-i18n="browser.effect.names" hidden>The password sign-in does not work, an API key does; changing names does not work, and Week programmes and Room settings send nothing.</li>
+    <li data-need="EventSource" data-i18n="browser.effect.live" hidden>Changes made elsewhere show some seconds late, and the log does not go on by itself.</li>
+    <li data-need="customElements" data-i18n="browser.effect.week" hidden>The week programme cannot be edited.</li>
+    <li data-need="URLSearchParams" data-i18n="browser.effect.address" hidden>The log does not open, nor do addresses with a “?”, and after a reload on Week programmes or Room settings the page stays empty.</li>
+    <li data-need="dialog.showModal" data-i18n="browser.effect.dialogs" hidden>Some dialogs do not open, such as the one about unsaved changes, and Week programmes and Room settings send nothing.</li>
+    <li data-need="getAnimations" data-i18n="browser.effect.pile" hidden>The pile of messages does not open.</li>
+    <li data-need="Promise.allSettled" data-i18n="browser.effect.settled" hidden>Signing out of all servers in the app does not work, and the list of server backups is not read again after an action.</li>
+    <li data-need=":has()" data-i18n="browser.effect.layout" hidden>The layout is wrong in places: the header shows behind the sign-in, a chosen option is not marked.</li>
+    <li data-need="inset" data-i18n="browser.effect.place" hidden>Some dialogs and messages are misplaced, some out of view.</li>
+  </ul>
   <p><span data-i18n="browser.missing">Missing:</span> <span id="browser-missing"></span></p>
   <button type="button" id="browser-close" data-i18n="browser.close">Close</button>
 </div>
@@ -72,10 +90,13 @@
   <symbol id="icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></symbol>
   <symbol id="icon-id" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16.2a3.3 3.3 0 0 1 6.4 0"/><path d="M14.5 10h4M14.5 13.5h3"/></symbol>
   <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5.5M14 11v5.5"/></symbol>
-  <!-- the server's pages in a row's ⋯ (src/connect/serverhead.tsx; AP AppPages v1.4, Block 20): the log, Cube settings and Maintenance, as index.html's; the other three are above -->
+  <!-- the server's pages in a row's ⋯ (src/connect/serverhead.tsx; AP AppPages v1.4, Block 20): the log, Cube settings and Maintenance, as index.html's; Week programmes and Settings follow; the other three are above -->
   <symbol id="icon-log" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/><path d="M8.5 12h7M8.5 15h7M8.5 18h4.5"/></symbol>
   <symbol id="icon-cube3d" viewBox="0 0 24 24"><path d="M3.5 8.5h12v12h-12z"/><path d="M3.5 8.5l4.5-4.5h12l-4.5 4.5"/><path d="M15.5 20.5l4.5-4.5v-12"/></symbol>
   <symbol id="icon-tool" viewBox="0 0 24 24"><path d="M7 10h3v-3l-3.5 -3.5a6 6 0 0 1 8 8l6 6a2 2 0 0 1 -3 3l-6 -6a6 6 0 0 1 -8 -8l3.5 3.5"/></symbol>
+  <!-- Week programmes' and Settings' of the same ⋯ -->
+  <symbol id="icon-week" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M7.5 14h2M11 14h2M14.5 14h2M7.5 17h2M11 17h2"/></symbol>
+  <symbol id="icon-room" viewBox="0 0 24 24"><path d="M5 12l-2 0l9-9l9 9l-2 0"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/><path d="M11 15.6V11a1 1 0 0 1 2 0v4.6a2 2 0 1 1-2 0z"/></symbol>
   <!-- the list's page links' Servers (src/shared/pagelinks.tsx), as index.html's, and each server row's icon (src/connect/serverhead.tsx) -->
   <symbol id="icon-servers" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5"/><path d="M8 7.25h.01M8 16.75h.01"/></symbol>
   <!-- the scroll arrows of the open pile of the messages (ui/src/shared/toasts.tsx) -->

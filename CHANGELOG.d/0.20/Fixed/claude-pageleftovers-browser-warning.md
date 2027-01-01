@@ -1,0 +1,1 @@
+- The warning of a browser too old says what will not work in it.

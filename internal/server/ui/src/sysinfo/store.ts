@@ -28,7 +28,7 @@ import { burstReader } from "../shared/burst";
 import { live, liveMap } from "../shared/live";
 import { session, stillSession } from "../shared/session";
 import { isShown } from "../shared/pages";
-import { can, cubelessOf } from "../shared/me";
+import { can, cubelessOf, me } from "../shared/me";
 
 /** What the page shows, as the last loads that went through gave it. */
 export const data = live({
@@ -203,7 +203,8 @@ function startClock(v: SystemInfo): void {
  * are.
  */
 export async function loadSystemInfo(follow = true): Promise<void> {
-  if (cubelessOf()) return; // System info is not shown to a user the page reads no Cube route for, and nothing of it is read
+  // System info is not shown to a user the page reads no Cube route for, and nothing of it is read, nor before who is in is known
+  if (!me.value || cubelessOf()) return;
   const n = session();
   let v: SystemInfo;
   try {

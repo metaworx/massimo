@@ -1,4 +1,4 @@
-# Settings
+# Room settings
 
 The page with every room's settings side by side,
 and how to change several at once.
@@ -8,9 +8,13 @@ The week programmes have [a page of their own](web-programmes.md).
 
 The page is for those who may set up a Cube.
 A user who is limited to apartments does not have it,
-whatever the role allows: its address shows the home page instead
+whatever the role allows: neither ☰ nor a card offers it,
+and its address shows the home page instead
 ([Apartments and guests](web-apartments.md)).
-It has no entry in ☰ yet; open it by its address, `#roomsettings`
+Open it under **☰** → **Room settings**,
+or from a Cube card's **⋯** → **Room settings** on the home page,
+which shows that Cube's rooms alone.
+Its address is `#roomsettings`
 (`#roomsettings?cube=<serial number>` shows one Cube).
 
 There is a card for each setting:
@@ -40,7 +44,15 @@ A value is marked in words where it is **out of date**, **not reported**,
 **on its way**, **not confirmed** or **unknown**.
 
 The Cubes stand in the order of their cards on Home.
-**Cube** and **Only differences** narrow what is shown.
+**Cube** and **Only differences** narrow what is shown;
+the second leaves the settings with more than one value.
+Where the page loads one Cube at a time
+([One Cube at a time](web-rooms.md#one-cube-at-a-time)),
+**Cube** has no **All Cubes**:
+it shows the Cube seen last and chooses another,
+which is then that one.
+A change to one Cube at a time, with a Cube chosen here, shows that one.
+A badge's menu closes when the Cubes shown change.
 The **Week programmes** card leads to that page.
 
 ## Choosing and sending
@@ -51,6 +63,9 @@ and collects with the other choices, those of Week programmes included,
 at the foot.
 **Review…** shows what would be sent and what it costs of the radio budget,
 and starts the run.
+Where the page loads one Cube at a time,
+a card and the foot name the other Cubes that have choices,
+and **Reset** drops those too.
 
 A value's badge in a card's head offers:
 

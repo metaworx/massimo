@@ -181,6 +181,17 @@ Several clients may be connected at the same time.
 | `a:` | the factory reset: passed through only in an opened window, see "Factory reset" |
 | `n:`, `x:` | pairing through the server, see below |
 
+A command that addresses radio address 000000 as a device is not passed on,
+since no device has that address:
+an `s:` to it, or one that adds or removes it as a link partner,
+whatever device the line is for,
+and a `t:`, an `r:` or a `z:` that names it.
+Nothing of it reaches the Cube, it has no row of the commands,
+and the client gets no reply to it.
+The log says `proxy_command_refused`, with the client's address
+and without the device the line was for.
+A room's `s:` command, which carries 000000 in place of a device, passes.
+
 Passed-through lines go to the Cube exactly as sent, one queue entry per line,
 in order with the server's own commands.
 The queue adds no wakeup or error reset for them:
@@ -324,6 +335,19 @@ Expert mode shows each line's id;
 a line that came in while the log was open shows it once the log is loaded again.
 The stream and the server's own log get the same lines.
 
+A client's commands that fail are counted too, by the device they were for:
+the first is written at once,
+and those of the next five minutes as "3 more failed commands of proxy clients like #4711",
+whatever address they came from and whatever their error.
+Ten devices have lines of their own in those five minutes;
+one line counts the commands to the others.
+Among the open alerts are the newest such line of a device and its count:
+each settles the older ones.
+Every command keeps its own row, with its outcome and the client's address
+(`GET /api/v1/commands/{id}`).
+A command refused for radio address 000000 ("What a client gets") is none of them:
+it has no row, and its line, `proxy_command_refused`, is counted as the proxy's own are.
+
 ## Firewall
 
 On a host with ufw, the ports to open on the LAN interface: 62910/tcp (proxy),
@@ -430,6 +454,11 @@ is going.
 What waits for its turn is not sent once the window is closed or over,
 the client has left or the Cube at the address is another.
 A restart of the server closes it.
+The maintenance mode closes it too (docs/server.md, "Maintenance mode"):
+switching it on closes every Cube's window, with a line in the log,
+and while it is on no window is opened and no client's `a:` passes,
+with `-proxies keep` as without;
+an `a:` already on its way to the Cube cannot be taken back.
 The log says who opened the window and what became of the `a:`.
 
 The server's own factory reset, on Maintenance

@@ -2,7 +2,7 @@
 # Copyright (C) 2026 The Massimo Authors
 """The Cubes' backups, a box per Cube (AP GlobalMenu, Block 5), against
 the server run.sh starts, whose store holds the fake Cube. On Cube
-settings, in Backup and restore, the chosen Cube's box: the backup as
+settings, in Backup and restore, the Cube seen last's box: the backup as
 it is now downloads, one taken by hand shows in the list and downloads,
 its plan says that the Cube holds it already, it compares with the one
 before, and it is deleted again. On Maintenance, in Cube backups (AP
@@ -83,7 +83,7 @@ def test_backup_box_on_cube_settings(page, case):
     show_view(page, "cube")
     box = page.locator(BOX)
     box.scroll_into_view_if_needed()
-    assert box.get_attribute("data-serial") == SERIAL, "the chosen Cube's box"
+    assert box.get_attribute("data-serial") == SERIAL, "the Cube seen last's box"
     assert rows(page, len(kept())), "the list loaded"
     named_buttons(page, "the backup box")
     count = page.evaluate("(n) => tn('backup.badge.kept', n)", len(kept()))

@@ -71,7 +71,7 @@ make ui-test                                          # the whole suite
 PYTEST_ADDOPTS='-k cubes' make ui-test                # the tests whose names match
 PYTEST_ADDOPTS='-k "hidden and 390-de"' make ui-test  # one test in one case
 UI_TEST_CASES=390-en,390-de make ui-test              # some cases; a CI job runs one
-UI_TEST_CASES=390-en UI_TEST_HALF=2 make ui-test      # one case's second half, as a CI job
+UI_TEST_CASES=390-en UI_TEST_SHARD=2 make ui-test     # one case's second shard, as a CI job
 tools/ui-test/run.sh smoke test_log.py                # one file
 tools/ui-test/run.sh smoke 'test_log.py::test_log_changes[1100-en-chromium]' -x
 UI_TEST_WORKERS=1 make ui-test                        # in one process
@@ -179,18 +179,24 @@ which worker takes which file still depends on when each is free.
 Without a seed the order is pytest's, the files' and their tests' own.
 A value that is not a whole number, or a repeat of 0, stops the run.
 No plugin is needed: `conftest.py` parametrizes and sorts the tests itself.
-`UI_TEST_HALF=1` or `2` runs half of the tests, as CI's jobs do,
-two a case (AP SteadyTests, Block 22), the other half deselected:
+`UI_TEST_SHARD=1`, `2` or `3` runs a third of the tests, as CI's jobs do,
+three a case (AP SteadyTests, Block 22; `SHARDS` in `conftest.py`),
+the other shards deselected:
 the test files dealt out the longest first, by their lines,
-each to the half with fewer lines so far,
-and the tests of a file of `HALVES_BY_TEST` (`conftest.py`), the parts guard's,
-one by one, by the index of their region, even to the first.
-A half depends on the files alone, never on what a run selects,
+each to the shard with the fewest lines so far,
+the lowest where several have as many,
+and the tests of a file of `SHARDED_BY_TEST` (`conftest.py`), the parts guard's,
+one by one, by the index of their region modulo 3.
+A shard depends on the files alone, never on what a run selects,
 so a `-k`, a file named or the retry's `--last-failed`
-finds each test in the half it ran in,
+finds each test in the shard it ran in,
 and a new file goes to one of them.
-`test_halves.py` collects the suite whole and as each half, in all four cases,
-and fails where a test is in both halves or in neither;
+`test_shards.py` collects the suite whole and as each shard, in all four cases,
+and fails where a test is in more than one shard or in none;
+it also holds `.github/workflows/ci.yml`'s matrix (`shard: [ 1, 2, 3 ]`)
+and its job names' "/3" to `SHARDS`,
+and that a run stops where `UI_TEST_SHARD` is out of range or no number,
+or the old `UI_TEST_HALF`, which nothing reads any more, is set;
 it runs in 1100-en alone.
 Any other value stops the run.
 `UI_TEST_JUNIT=<file>`, from the caller's directory,
@@ -472,8 +478,8 @@ hence `failed_checks_forgotten`.
   and a reload opens the log and My profile again with the header in view;
   System settings in a viewer's address (`/me` stubbed) shows Rooms;
   at 1100 px the header is one line in its order, the brand, the time with ↻,
-  the connection, the Cube choice, 🏠 👤 📄 ⚙;
-  at 390 px 🏠 👤 ☰ with the Cube choice under them,
+  the connection, 🏠 👤 📄 ⚙;
+  at 390 px 🏠 👤 ☰,
   and ☰ opens the log and System settings and is highlighted on them.
 - `test_home.py`:
   Rooms on the second server, whose Cube sits at a closed port,
@@ -487,8 +493,8 @@ hence `failed_checks_forgotten`.
   the Cubes' list stubbed:
   every Cube's problem list, open, stays the same element and open through
   a poll and lists the device with a problem the poll brought;
-  the Cube choice, open, stays open with the focus on the chosen Cube
-  and shows the Cube's new name and the settings' cog the poll brought.
+  Cube settings' choice of the Cube, open, stays open with the focus on the Cube shown
+  and shows the Cube's new name the poll brought.
 - `test_room_updates.py`, the room tiles as parts (AP UiParts, Block 7),
   each case of the fresh look's probe a test,
   with a state event or a reload of the rooms between: More,
@@ -798,9 +804,10 @@ hence `failed_checks_forgotten`.
   the order of a document that ends before it commits is replayed with stand-ins.
   It runs in 1100-en alone (the mark `cases`).
 - `test_discover.py`:
-  the Cube choice's "Search for new Cubes…" shows "Searching…" until the server answers,
+  **Search for new Cubes…** on System settings → Cubes shows "Searching…"
+  until the server answers,
   then lists the Cube the fake Cube announces in discovery (KEQ0000000,
-  not configured) as not selectable with its DHCP flag,
+  not configured) with its DHCP flag,
   with its env lines under the header and its `cube_found` in the log;
   an injected `cube_found` event adds another one live;
   a refused search (a stubbed 503) shows the server's message.
@@ -809,8 +816,12 @@ hence `failed_checks_forgotten`.
   and the server asks it there (`-discover-target`)
   from a discovery socket on a free loopback port (`-discover-listen 127.0.0.1:0`),
   so no set needs UDP 23272, which another program may hold.
+- `test_cube_seen.py`, Cube settings' and the log's choice of the Cube
+  (AP HomePage, Block 8), two Cubes answered by the test: a save goes to the
+  Cube shown, also one under way as another is chosen, what is typed stays
+  with its Cube, and the log lists the Cubes by name.
 - `test_cubes.py`, System settings → Cubes:
-  a new name is saved and shown in the Cube choice,
+  a new name is saved and shown in the Cube's card,
   the settings file's name is offered as a differing line and "Take the file's
   value" brings it back;
   hiding the devices of the last room takes its tile away and showing them again
@@ -822,9 +833,9 @@ hence `failed_checks_forgotten`.
   so the focus stays in the pairing form being typed in
   (the test holds a request for the pairing until it has typed);
   Hide and Show again keep the name and the proxy address typed in the form;
-  the header's Cube choice, closed, opens at ArrowDown, Alt+ArrowDown,
-  Alt+ArrowUp and F4, the page not scrolling,
-  the focus on the chosen Cube and not on a Cube listed before it.
+  Cube settings' choice of the Cube, with a second Cube listed, closed
+  opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the page not
+  scrolling, the focus on the Cube shown.
 - `test_proxy_switch.py`, the proxy's two switches (AP Apartments v1.4,
   Block 8), stubbed,
   since the suite's server runs `-proxy off` and every proxy is fixed there:
@@ -991,7 +1002,7 @@ hence `failed_checks_forgotten`.
   it again from the item; Refresh turns ⋯ and its item until its answer, which
   the test holds; a second Cube that Remove takes away, or that goes while its
   menu is open, leaves the focus on the next Cube's ⋯, and on Cube settings on the
-  header's Cube choice;
+  title row's Cube choice;
   a Cube with several problems (Dropdowns v1.4, Block 15):
   at 390 px with a long name the pile does not fit beside the name, serial
   and radio budget and is on a line of its own under them, right-aligned,
@@ -1216,6 +1227,8 @@ hence `failed_checks_forgotten`.
   Switch off brings the kept session's page back,
   a signed-out page gets its sign-in card back by itself,
   and the connect page lists the server as in maintenance.
+  In the key's session the settings a browser holds for its guest or user
+  stay as they were, and a change there is neither kept nor sent.
 - `test_first_owner.py`, the first owner in the sign-in card (AP FirstOwner),
   `/api/v1/me` stubbed as an open server:
   the card opens at the page's start with the first owner's form,
@@ -1293,6 +1306,20 @@ hence `failed_checks_forgotten`.
   reach the operator's account and leave the browser,
   and the owner signing in next with its key gets neither;
   a scheme deleted in one browser stays deleted when another that had it loads.
+  Where the page came to know nobody (a failed read of who is in, a reload,
+  another tab, a Log out), the owner or the guest signing in next gets none
+  of the operator's theme, poll or colour scheme, on the page before the
+  settings are read, in the browser or on the server;
+  the operator's own return keeps them.
+  Two tabs of two users keep to their own on the page, in the browser and
+  on the server; a change held by the sign-in card goes with its own value,
+  also over a reload, and nothing another tab wrote with it;
+  a language and a mode chosen on the card after a Sign out stay;
+  what another tab of the same user stored, a setting or a scheme, is
+  neither sent nor deleted with a change the card holds.
+  After a failed read, a change takes its baseline from the user's own
+  values, not another tab's user's; a change a read left to a second card
+  goes once that card is dismissed with a session held.
   Since the four cases share the server,
   the page fixture removes the token's user's preferences before every page,
   marks every warning of the log seen,
@@ -1597,14 +1624,14 @@ It takes a fixed set of PNGs into `docs/screenshots/`,
 named `<page>-<width>-<theme>-<lang>.png` and listed in one place,
 `SETS` in the script: the Rooms page, a tile's device list,
 the configuration's tabs Temperatures, Devices, Week programme and Copy,
-the House panel, the log, the 👤 menu, the Cube choice open, My profile,
+the House panel, the log, the 👤 menu, Cube settings' choice open, My profile,
 My settings, Notifications, the Appearance editor, Cube settings,
 System settings, Maintenance,
 System info with the store and the settings in effect (fixed answers,
 as is its machine: the run's temporary directory, ports and host differ),
-the Cube choice with a found Cube, System settings → Cubes and ☰ open,
+System settings → Cubes and ☰ open,
 at 1100 px in light and dark (`data-theme`), in English; the Rooms page, ☰ open,
-the Cube choice open, My settings, Cube settings, System settings,
+Cube settings' choice open, My settings, Cube settings, System settings,
 Maintenance and System info also at 390 px,
 and the Rooms page in German as well.
 A shot is framed by its subject, set beside each page in `PAGES`:
@@ -1651,17 +1678,17 @@ It needs ImageMagick;
 It lives here, next to what takes the pictures,
 because the repository keeps its developer tools under `tools/`.
 
-CI runs the suite (with `UI_TEST_REQUIRED=1`) in two jobs per case,
-each with half of its tests (`UI_TEST_HALF`, above),
-"UI test (1100-en, 1/2)" to "UI test (390-de, 2/2)",
+CI runs the suite (with `UI_TEST_REQUIRED=1`) in three jobs per case,
+each with a third of its tests (`UI_TEST_SHARD`, above),
+"UI test (1100-en, 1/3)" to "UI test (390-de, 3/3)",
 and takes the set in a job of its own beside them, "UI test (screenshots)",
 on every push to `main` and every pull request that changes the UI's paths,
 in Microsoft's Playwright image,
 and uploads the PNGs as the artifact `ui-screenshots` (`GUIDELINES/project/CI.md`);
-when a half's step fails it also uploads `tools/ui-test/results/`,
+when a shard's step fails it also uploads `tools/ui-test/results/`,
 the failed tests' screenshots, the retry's screenshots, videos and traces,
 and the servers' logs,
-as the artifact `ui-test-results-<case>-<half>`.
+as the artifact `ui-test-results-<case>-<shard>`.
 It does not make the slideshow, which needs ImageMagick:
 `slideshow.sh` is run where the set is taken, and the GIF committed with it.
 

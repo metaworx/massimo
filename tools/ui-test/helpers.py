@@ -1462,6 +1462,12 @@ def start_pushed(page, seconds=5):
     return wait_until(page, "!prefsSync.timer && !!prefsSync.held.ui", seconds)
 
 
+def pushes_done(page):
+    """Waits until no push of the settings waits or is under way."""
+    assert wait_until(page, "!prefsSync.timer && !prefsSync.keys.size && !prefsSync.sending.ui.length && "
+                            "!prefsSync.sending.schemes.length", 5), "the pushes are done"
+
+
 # --- the stream held ------------------------------------------------------
 
 # The hold of the stream, in the page (PAGE_KIT's k.held): from now on the
@@ -2339,21 +2345,35 @@ def icon_after_last_line(page, sel):
     return after or below, m
 
 
-CUBE_ITEM = "#cube-menu .menu-items button[data-value='%s']"
+def look_at_cube(page, serial):
+    """A look at a Cube, as a tap on its card's name or on Home's row makes
+    it: the Cube the one seen last (seeCube, app.js), its card opened and
+    brought into view (showCard)."""
+    page.evaluate("(s) => { seeCube(s); MassimoParts.rooms.showCard(s); }", serial)
 
 
-def cube_item(page, value):
-    """An entry of the Cube choice by its value: a Cube's serial,
-    found:<serial>, or __discover; in the page whether open or not."""
-    return page.locator(CUBE_ITEM % value)
-
-
-def choose_cube(page, value):
-    """The Cube choice opened and an entry chosen, as a user does."""
-    menu = page.locator("#cube-menu")
+def pick_page_cube(page, serial):
+    """Cube settings' choice in the title row opened and a Cube chosen, as
+    a user does; there where the page has several Cubes."""
+    menu = page.locator("#cube-page .page-cube, .page-bar .page-cube")
     if menu.get_attribute("open") is None:
-        menu.locator("summary").click()
-    cube_item(page, value).click()
+        menu.locator(":scope > summary").click()
+    menu.locator(".menu-items button[data-value='%s']" % serial).click()
+
+
+def search_for_cubes(page):
+    """The search for new Cubes started by the button in System settings →
+    Cubes, as a user does; the page stays there."""
+    show_view(page, "system")
+    page.locator(SEARCH_BUTTON).click()
+
+
+SEARCH_BUTTON = "#cubes-list .search-cubes"
+
+
+def search_done(page):
+    """Waits until the search for Cubes can run again."""
+    assert wait_until(page, "!document.querySelector('%s').disabled" % SEARCH_BUTTON, 10), "the search done"
 
 
 def _dots_menu(at, own=False):
@@ -2758,10 +2778,10 @@ def stub_me(page, capabilities, **more):
 # The pages of the main area: how a user opens each, and the section it
 # shows.
 VIEW_BUTTON = {"tiles": "#view-tiles"}
-VIEW_MENU = {"log": "#menu-log", "cube": "#menu-cube", "system": "#menu-system", "maint": "#menu-maint", "info": "#menu-info",
+VIEW_MENU = {"log": "#menu-log", "programmes": "#menu-programmes", "roomsettings": "#menu-roomsettings", "cube": "#menu-cube", "system": "#menu-system", "maint": "#menu-maint", "info": "#menu-info",
              "me": "#menu-me"}  # in ☰
 VIEW_CARD = ("profile", "prefs", "notify")  # the personal page's cards, from its sections menu
-VIEW_SECTION = {"tiles": "#rooms", "log": "#logview", "me": "#me", "profile": "#profile", "prefs": "#prefs", "notify": "#notify",
+VIEW_SECTION = {"tiles": "#rooms", "log": "#logview", "programmes": "#programmes", "roomsettings": "#roomsettings", "me": "#me", "profile": "#profile", "prefs": "#prefs", "notify": "#notify",
                 "cube": "#cube-page", "system": "#system", "maint": "#maint-page", "info": "#info-page"}
 
 
@@ -3382,6 +3402,22 @@ LEAVING_DIALOG = "#leaving dialog.forms-dialog"
 _SIGN_IN_WAITS = ("rooms", "started", "scoped", None)
 
 
+def fresh(new_context):
+    """A browser context of its own with the token and nothing else."""
+    from conftest import TOKEN, URL  # conftest imports this file
+    ctx = new_context()  # not own_page: this helper has no guard or watch to give it
+    ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
+    page = ctx.new_page()
+    page.goto(URL)
+    wait_rooms(page)
+    return page
+
+
+def rule_row(page, kind):
+    """The row of a kind's rule on Notifications."""
+    return page.locator(f"#notify-rules .notify-row[data-kind={kind}]")
+
+
 def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
     """The sign-in card's sign-in, the one way a test signs in: the card
     open first (it is waited for), then the password way with user and
@@ -3610,23 +3646,49 @@ class GuestSet:
         return own_page(new_context, guard, watch, token=guest_session(self.name), ready="scoped", **args)
 
 
+# The apartments' choice in the header (header/Choice.tsx): an entry per apartment by "apt:" and its uid, and, for who reads Cubes, first
+# the entry that leads back to the Cubes' cards.
+APARTMENT_ITEM = "#apartment-menu .menu-items button[data-value='%s']"
+CUBES_ITEM = "#apartment-menu .menu-items button:not([data-value^='apt:'])"
+
+
 def apartment_item(page, uid):
-    """The Cube choice's entry of an apartment, by its uid; in the page
-    whether the choice is open or not (cube_item)."""
-    return cube_item(page, "apt:" + uid)
+    """The apartments' choice's entry of an apartment, by its uid; in the
+    page whether the choice is open or not."""
+    return page.locator(APARTMENT_ITEM % ("apt:" + uid))
+
+
+def _choose(page, item):
+    """The apartments' choice opened and an entry chosen, as a user does."""
+    menu = page.locator("#apartment-menu")
+    if menu.get_attribute("open") is None:
+        menu.locator(":scope > summary").click()
+    item.click()
 
 
 def choose_apartment(page, uid, seconds=10):
-    """An apartment chosen in the Cube choice, as a user does, once the
-    choice lists it (the page reads the apartments as the choice opens and
-    where it restores one: the test has it read at once), and the page
+    """An apartment chosen in the apartments' choice, as a user does, once
+    the choice lists it (the page reads the apartments as the choice opens
+    and where it restores one: the test has it read at once), and the page
     showing its rooms: state.apt is it and the rooms are its own
     (state.roomsOf)."""
     page.evaluate("MassimoParts.header.loadApartments()")
-    assert wait_until(page, "document.querySelector(%s) !== null" % json.dumps(CUBE_ITEM % ("apt:" + uid)), seconds), "the choice lists the apartment"
-    choose_cube(page, "apt:" + uid)
+    assert wait_until(page, "document.querySelector(%s) !== null" % json.dumps(APARTMENT_ITEM % ("apt:" + uid)), seconds), \
+        "the choice lists the apartment"
+    _choose(page, apartment_item(page, uid))
     assert wait_until(page, "state.apt && state.apt.uid === %s && state.roomsOf === 'apt:' + state.apt.uid && state.rooms.length > 0" % json.dumps(uid), seconds), \
         "the apartment's rooms are shown"
+
+
+def show_cubes(page, serial=None, seconds=10):
+    """The way back from an apartment to the Cubes' cards by the choice's
+    first entry, as a user does; with serial, that Cube then looked at
+    (look_at_cube)."""
+    _choose(page, page.locator(CUBES_ITEM).first)
+    assert wait_until(page, "!state.apt && state.roomsOf === state.serial", seconds), "the Cubes are shown"
+    if serial:
+        look_at_cube(page, serial)
+        assert wait_until(page, "state.serial === %s && state.roomsOf === %s" % (json.dumps(serial), json.dumps(serial)), seconds), "that Cube is seen"
 
 
 def apartment_tile(page, room_uid):
@@ -4218,7 +4280,7 @@ STATE_EVENTS_JS = """() => {
         state.events.dispatchEvent(new MessageEvent("state", { data: JSON.stringify({
           kind: "state", device: copy.rf_address, state: copy, time: new Date().toISOString() }) }));
       } else {
-        updateDevice(copy);
+        updateDevice(copy, state.serial);
       }
     }
   }"""
@@ -4552,6 +4614,12 @@ def assert_error_x(page, line, boxes=(), field=None, back=None):
         assert has_focus(page, field, 3), f"the focus stays in {field}: {page.evaluate('document.activeElement && document.activeElement.outerHTML.slice(0, 120)')}"
     if field or back:
         close_result(page, line, back or field)
+
+
+def css_colour(page, var):
+    """A colour variable of the page's style, as a computed colour."""
+    return page.evaluate("""(v) => { const p = document.createElement('i'); p.style.color = 'var(' + v + ')';
+      document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; }""", var)
 
 
 def assert_error_colour(page, line, dialog=None):
@@ -5284,10 +5352,10 @@ STALE_ROW = "#notify-rules .notify-row[data-kind=device_stale] input[type=checkb
 
 
 def notify_puts(page):
-    """The page's PUTs of …/me/preferences/notify from now on: (the token it carried, its body)."""
+    """The page's PATCHes of …/me/preferences/notify from now on: (the token it carried, its body)."""
     puts = []
     page.on("request", lambda r: puts.append((r.headers.get("authorization", ""), r.post_data_json))
-            if r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify") else None)
+            if r.method == "PATCH" and r.url.endswith("/api/v1/me/preferences/notify") else None)
     return puts
 
 
@@ -5841,10 +5909,10 @@ def maintenance_shown(page):
 def nothing_busy(page):
     """Nothing of the next user's page waits on a request of the user
     before: no control busy, turning or off for it (aria-busy, the class
-    busy), and the header's search for Cubes free to run."""
+    busy)."""
     left = page.evaluate("() => [...document.querySelectorAll('[aria-busy=true], button.busy')].map((e) => e.id || e.className)")
     assert not left, f"nothing of the next user's page busy: {left}"
-    search = page.evaluate("() => { const e = document.querySelector(\"#cube-menu button[data-value='__discover']\"); return e ? e.disabled : false; }")
+    search = page.evaluate("(s) => { const e = document.querySelector(s); return e ? e.disabled : false; }", SEARCH_BUTTON)
     assert not search, "the next user's search for Cubes can run"
 
 
@@ -6059,7 +6127,7 @@ class TwoCubes:
         return self.page.evaluate(f"state.cubes.find((c) => c.serial === '{TWO_FIRST}').name")
 
     def choose_second(self, held=True, fold=True):
-        """The second Cube chosen in the header, what the page holds of its
+        """The second Cube looked at (look_at_cube), what the page holds of its
         rooms (it follows every Cube) forgotten first, so that they are read
         as the test answers them now; held, they do not come. Its card
         opens; with fold, the first Cube's card is then closed, so that the
@@ -6067,7 +6135,7 @@ class TwoCubes:
         assert wait_until(self.page, f"!roomsRuns.has('{TWO_SECOND}') && !wanted.has('{TWO_SECOND}')", 20), "the second Cube not being read"
         self.holding_read = held
         self.page.evaluate(f"forgetCubeData('{TWO_SECOND}')")
-        choose_cube(self.page, TWO_SECOND)
+        look_at_cube(self.page, TWO_SECOND)
         if held:
             assert wait_held(self.page, self.reads), "the second Cube's rooms asked for"
         else:
@@ -6111,6 +6179,24 @@ def shown_order(page):
 def house_choices(page):
     """The choices the tab's selection of the pages of all rooms holds."""
     return page.evaluate("JSON.parse(sessionStorage.getItem('massimo.house.selection') || '{}').choices || []")
+
+
+def loads_one(page):
+    """The page told that it follows one Cube at a time (GET /healthz's cubes_loaded, answered by the test)."""
+    from conftest import api_call  # conftest imports this file
+
+    health = dict(api_call("GET", "healthz"), cubes_loaded="one")
+    safe_route(page, "**/healthz", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(health)))
+    page.evaluate("async () => { await checkVersion(); }")
+
+
+def unserved(page, serial):
+    """The Cubes' list answered without the Cube serial, and read: the server serves it no more."""
+    from conftest import api_call  # conftest imports this file
+
+    listed = [c for c in api_call("GET", "api/v1/cubes") if c["serial"] != serial]
+    safe_route(page, CUBES, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(listed)))
+    load_cubes(page)
 
 
 def with_wall(page, room, week=None, serial="KEQ0000100", walls=("0a0999",), virtual=False, change=None):

@@ -148,10 +148,9 @@ function showHelp(ev: Event, grew: () => void) {
 
 /** openView opens the log's view of the room or device, the focus on its title, as a link of the page would. */
 function openView({ cube, apt }: Named, query: string) {
-  // the view is of what is chosen: the tile's Cube or apartment, where the header has another by now
-  if (cube !== undefined) {
-    if (state.apt || state.serial !== cube) selectCube(cube);
-  } else if (state.apt?.uid !== apt) selectApartment(apt || "", "");
+  // the view is of the tile's apartment, or of its Cube, seen from now on
+  if (cube !== undefined) seeCube(cube);
+  else if (state.apt?.uid !== apt) selectApartment(apt || "", "");
   setAddress("#log?setpoints=all&" + query);
   showAddress();
   window.MassimoParts.log.focusHead(); // another region's title, through its part

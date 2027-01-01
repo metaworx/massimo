@@ -7081,14 +7081,9 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
     assert len(bridge_calls(page, "login.keep")) == 2, "Try again asks again"
     assert not page.evaluate("document.getElementById('login-dialog').open"), "and the page is signed in"
 
-    # Signed in: the Cube choice ends with Select server, and the main ☰
-    # has it after Personal settings, App settings and This server's
-    # settings, between two rules, Sign out last (AP MobileApp, Block 20).
-    page.locator("#cube-menu summary").click()
-    entry = page.locator("#cube-menu .menu-items button[data-value='__servers']")
-    entry.wait_for(state="visible")
-    entry.click()
-    assert connects(page, 4), "the Cube choice's Select server"
+    # Signed in: the main ☰ has Select server after Personal settings, App
+    # settings and This server's settings, between two rules, Sign out last
+    # (AP MobileApp, Block 20).
     page.locator("#nav-menu summary").click()
     servers = page.locator("#menu-servers")
     servers.wait_for(state="visible")
@@ -7098,7 +7093,7 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
         f"the app's two settings, then Select server, between two rules, Sign out last: {order}"
     assert servers.inner_text().strip() == SELECT_SERVER[case.lang], "named as the card's ☰ names it"
     servers.click()
-    assert connects(page, 5), "the main ☰'s Select server"
+    assert connects(page, 4), "the main ☰'s Select server"
 
 
 REBIND = {"status": {"can": True, "user": "", "rebind": True, "bound": False, "ask": "start", "plain": False}, "keepAs": "operator"}
@@ -9261,11 +9256,11 @@ def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, gua
     lists them, in its order, from the capabilities the app's check of the
     session kept (`capabilities` of the server): a viewer sees Log, System
     info and Personal settings, an operator also Maintenance (operators have
-    backup), an owner all six; a server whose session was not checked, and
+    backup), an owner all eight, Week programmes and Room settings with configure; a server whose session was not checked, and
     one with none held, show none (the next test). Each item opens the server at its page
     through the bridge's open, with the icon and the label of the server's
     ☰, and the ⋯ keeps its tooltip and its long press."""
-    viewer, operator, owner = ["read"], ["read", "backup"], ["read", "cubes", "pair", "roles", "backup", "users", "settings"]
+    viewer, operator, owner = ["read"], ["read", "backup"], ["read", "configure", "cubes", "pair", "roles", "backup", "users", "settings"]
     servers = [dict(server("s1", "Alpha", NODE1, lan=HOME_LAN, session="vera"), capabilities=viewer),
                dict(server("s2", "Bravo", NODE2, lan=CABIN_LAN, session="otto"), capabilities=operator),
                dict(server("s3", "Charlie", NODE3, remote=OFFICE_REMOTE, session="olga"), capabilities=owner),
@@ -9273,7 +9268,8 @@ def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, gua
     page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {s["lan"] or s["remote"]: {"node": s["node"]} for s in servers}})
     for name, where in (("Alpha", "lan"), ("Bravo", "lan"), ("Charlie", "remote"), ("Echo", "lan")):
         wait_state(page, name, STATE[case.lang][where])
-    entries = (("log", "#icon-log", "nav.logTitle"), ("cube", "#icon-cube3d", "nav.cubeTitle"), ("system", "#icon-cog", "nav.settingsTitle"),
+    entries = (("log", "#icon-log", "nav.logTitle"), ("programmes", "#icon-week", "programmes.title"),
+               ("roomsettings", "#icon-room", "roomsettings.title"), ("cube", "#icon-cube3d", "nav.cubeTitle"), ("system", "#icon-cog", "nav.settingsTitle"),
                ("maint", "#icon-tool", "nav.maintTitle"), ("info", "#icon-info", "nav.infoTitle"), ("me", "#icon-user", "nav.userTitle"))
 
     def pages(name):
@@ -9293,7 +9289,7 @@ def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, gua
         return [[v, icon, page_text(page, key)] for v, icon, key in entries if v in views]
     assert pages("Alpha") == (expect("log", "info", "me"), 1), "a viewer: Log, System info, Personal settings"
     assert pages("Bravo") == (expect("log", "maint", "info", "me"), 1), "an operator: Maintenance too, in the server's order"
-    assert pages("Charlie") == (expect("log", "cube", "system", "maint", "info", "me"), 1), "an owner: all six"
+    assert pages("Charlie") == (expect("log", "programmes", "roomsettings", "cube", "system", "maint", "info", "me"), 1), "an owner: all eight"
     assert pages("Echo") == ([], 0), "signed out: none, and no rule"
 
     # the ⋯'s own items stay above, in their order, and Block 9's tooltip stays on its summary

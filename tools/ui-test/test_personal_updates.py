@@ -222,6 +222,9 @@ def test_a_poll_being_typed_stays_when_the_settings_arrive(page, case):
     then applied again): the field is the element it was with what is
     typed and the focus, and nothing typed was saved; left, it saves what
     it holds."""
+    # the page's start sends its settings a second after it read none (loadPreferences),
+    # and takes the server's answer over a poll stored here meanwhile (takeStoredSettings)
+    assert wait_until(page, "!prefsSync.timer && !!prefsSync.held.ui", 5), "the page's start has pushed its settings"
     show_view(page, "prefs")
     field = page.locator("#poll-input")
     was = page.evaluate("state.settings.poll")
@@ -314,7 +317,7 @@ def test_the_scheme_editor_says_unsaved(page, case):
 
 def drop_scheme(page, name):
     """The user's scheme of name gone from the browser, the default chosen."""
-    page.evaluate("(n) => { themeState.custom = themeState.custom.filter((c) => c.name !== n); storeCustomSchemes(); chooseScheme('massimo'); }", name)
+    page.evaluate("(n) => { themeState.custom = themeState.custom.filter((c) => c.name !== n); storeCustomSchemes(n); chooseScheme('massimo'); }", name)
 
 
 def test_save_as_and_enter_save_only_a_change(page, case):
@@ -548,7 +551,7 @@ def test_a_read_that_finds_a_change_waiting_keeps_it(page, case):
         page.clock.run_for(100)  # the read's drawing, not the save
         assert page.locator(STALE_ROW).is_checked() != was, "the change kept through the read"
         assert puts == [], f"nothing sent before the second: {puts}"
-        with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify")):
+        with page.expect_request(lambda r: r.method == "PATCH" and r.url.endswith("/api/v1/me/preferences/notify")):
             page.clock.run_for(1000)
         assert len(puts) == 1 and puts[0][1]["device_stale"]["on"] is (not was), f"the change sent: {puts}"
     finally:

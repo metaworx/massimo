@@ -7,8 +7,8 @@
  * ☰, the page's one menu, and the header's page buttons (AP GlobalMenu,
  * AP UiParts Block 14): ↑ while the header is compacted, Rooms, and ☰
  * with every page but Rooms, at every width, each for the roles that may
- * open it (their needs-* classes, login.js applyCaps): the log; the
- * settings pages; Personal settings, named after who is in in its
+ * open it (their needs-* classes, login.js applyCaps): the log, Week
+ * programmes and Room settings; the settings pages; Personal settings, named after who is in in its
  * tooltip; a rule, then in the app App settings, This server's settings,
  * each where the app has its call, which hand over to the app's own page
  * as Select server does (AP MobileApp, D73-A), and Select server, none
@@ -39,6 +39,7 @@
  * data.
  */
 
+import { Fragment } from "preact";
 import { toAppSettings, toServerSettings, toServers } from "../shared/app";
 import { hid } from "../shared/cls";
 import { unsavedTone } from "../shared/forms";
@@ -49,7 +50,7 @@ import { askOwner } from "../shared/owner";
 import { Dropdown, MENU_BUTTONS, MenuItem, mainMenuButton } from "../shared/menu";
 import { page, showView } from "../shared/pages";
 import { Question, useAsk } from "../shared/question";
-import { MENU_PAGES } from "./pages";
+import { MENU_GROUPS, MENU_PAGES } from "./pages";
 import { toTop } from "./scroll";
 import { VersionRow } from "../shared/server";
 import { logSign } from "./store";
@@ -148,11 +149,13 @@ function Menu({ view }: { view: string }) {
         }>
         <VersionRow id="version-short" />
         <hr class="menu-sep" />
-        {entry(MENU_PAGES[0])}
-        <hr class="menu-sep" />
-        {MENU_PAGES.slice(1, 5).map(entry)}
-        <hr class="menu-sep" />
-        {entry(MENU_PAGES[5])}
+        {MENU_GROUPS.map((pages, i) => (
+          <Fragment key={pages[0]?.view}>
+            {/* no rule for a group none of whose pages the user may open: a user limited to apartments */}
+            {i > 0 && <hr class={"menu-sep" + hid(!pages.some((p) => p.may(me.value)))} />}
+            {pages.map(entry)}
+          </Fragment>
+        ))}
         <hr id="menu-app-sep" class={"menu-sep" + hid(!inApp && !last)} />
         <MenuItem id="menu-app-settings" cls={appSettings ? undefined : "hidden"} icon={<Icon symbol="icon-sliders" cls="ni" />}
           label={t("app.appSettings")} onClick={toAppSettings} />

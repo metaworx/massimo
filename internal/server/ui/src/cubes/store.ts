@@ -22,13 +22,13 @@ import { loadCubeRooms, loadPairing } from "./flow";
 
 /**
  * Where the Cubes' panels are drawn: System settings → Cubes, or Cube
- * settings, the chosen Cube's alone; a panel is in one place at a time,
+ * settings, one Cube's alone; a panel is in one place at a time,
  * as its ids are its serial's.
  */
 export const place = signal<"list" | "page">("list");
 
 /** What a Cube's panel keeps across its being drawn in another place: open, in System settings' list. */
-export const cubeUI = liveMap(() => ({ open: false }));
+export const cubeUI = liveMap(() => ({ open: false, hide: "", window: "60" }));
 
 /** The found Cubes' fold and its lines for the settings file, open or not (showFound opens the first). */
 export const folds = live({ found: false, lines: false });

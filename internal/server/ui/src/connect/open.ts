@@ -23,8 +23,8 @@ import type { Probe, Server } from "./types";
 // with opts {signIn: true} at its sign-in card without a prompt
 // (docs/app.md, contract version 5), and at hash, My profile's
 // `#profile?key=<id>`, with a key marked (contract version 4), or one of the
-// six pages of the server's ☰ (`#log`, `#cube`, `#system`, `#maintenance`,
-// `#info`, `#me`; AP AppPages v1.4, Block 20); one opening
+// pages of the server's ☰ (`#log`, `#programmes`, `#roomsettings`, `#cube`,
+// `#system`, `#maintenance`, `#info`, `#me`; AP AppPages v1.4, Block 20); one opening
 // at a time, so that a second tap while the prompt shows asks nothing; a
 // certificate that is not the one trusted asks first, and a server that
 // did not answer is probed again, and said not to answer until a probe

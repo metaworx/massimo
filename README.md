@@ -115,7 +115,7 @@ nor named in `packaging/site/site.py` as left unlisted.
 - [docs/use/screenshots.md](docs/use/screenshots.md):
   screenshots of the web UI
 - [docs/use/web-start.md](docs/use/web-start.md):
-  the web UI in brief, signing in and the first owner
+  the web UI in brief, the browser it needs, signing in and the first owner
 - [docs/use/web-basics.md](docs/use/web-basics.md):
   the web UI's menus, messages and header
 - [docs/use/web-rooms.md](docs/use/web-rooms.md):

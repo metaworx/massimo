@@ -121,7 +121,9 @@ var aptKinds = map[string]bool{
 	"device_revived": true, "device_forgotten": true,
 }
 
-// holdsRoom reports whether an apartment's stream shows the event: of a
+// holdsRoom reports whether an apartment's stream shows the event: no
+// line that counts further ones to a scoped caller (summary.more, as the
+// windows of its log, store.LogWindow); of a
 // kind of a room and its devices, resolved to one of the held rooms
 // (markRoom). A Cube's own stream shows every event. The Cube's own
 // events and the server's are none of them. A Cube offline or back (scopedCubeKinds) goes
@@ -152,6 +154,9 @@ func (sub *subscriber) holdsRoom(ev event) bool {
 			return sub.notices && ev.Kind == "notification" && ev.ofCube && len(sub.uids) > 0
 		}
 		return sub.notices && ev.Kind == "notification" && ev.inRoom != 0 && sub.rooms[ev.inRoom]
+	}
+	if sub.notices && ev.Summary["more"] != nil {
+		return false
 	}
 	return aptKinds[ev.Kind] && !ev.server && ev.inRoom != 0 && sub.rooms[ev.inRoom]
 }

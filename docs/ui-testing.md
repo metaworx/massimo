@@ -1,4 +1,4 @@
-# Testing the web UI (v1.76.1)
+# Testing the web UI (v1.77.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -226,6 +226,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `start_pushed`:
   whether the server holds the settings the page pushed.
   ("Whether the server holds the user's settings")
+- `pushes_done`:
+  waits until no push of the settings waits or is under way.
 
 **helpers.py, the stream held**
 
@@ -299,10 +301,14 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `icon_after_last_line`:
   whether the copy icon follows the text's last line.
   ("A copy checked")
-- `cube_item`:
-  an entry of the Cube choice by its value.
-- `choose_cube`:
-  the Cube choice opened and an entry chosen, as a user does.
+- `look_at_cube`:
+  a look at a Cube as a card's row makes it: the Cube seen last (`seeCube`),
+  its card opened and brought into view.
+- `pick_page_cube`:
+  Cube settings' choice in the title row opened and a Cube chosen.
+- `search_for_cubes`, `search_done`, `SEARCH_BUTTON`:
+  System settings → Cubes' button **Search for new Cubes…** pressed,
+  and the wait until the search is over.
 - `key_of`, `make_apartment`, `apartment_with_rooms`:
   an apartment key of the case's own (the cases of a file share one server),
   an apartment made by the API and removed once the pages are closed,
@@ -320,10 +326,14 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the password of a guest the test makes, and a session of such a user by it.
 - `LONG_AGO`, `LONG_OVER`:
   the start and the end of a stay long over, local times of an apartment.
-- `apartment_item`, `choose_apartment`, `apartment_tile`:
-  the Cube choice's entry of an apartment by its uid;
+- `APARTMENT_ITEM`, `CUBES_ITEM`:
+  the selectors of the apartments' choice's entries,
+  an apartment's by its value and the one that leads back to the Cubes.
+- `apartment_item`, `choose_apartment`, `show_cubes`, `apartment_tile`:
+  the apartments' choice's entry of an apartment by its uid;
   the apartment chosen, as a user does, once the choice lists it,
   with the page showing its rooms;
+  the way back to the Cubes' cards by the choice's first entry;
   a room's tile in the apartment's view by the room's uid (its `data-id` there).
 - `dots_button`:
   the button ⋯ of a row, or of what else has one such menu;
@@ -485,6 +495,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 **helpers.py, the sign-in**
 
+- `fresh`:
+  a browser context of its own with the token and nothing else.
+- `rule_row`:
+  the row of a kind's rule on Notifications.
 - `sign_in`:
   the card's sign-in by password or key, the one way a test signs in,
   with the wait the test needs after it.
@@ -767,7 +781,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 **helpers.py, the reported devices of the batteries**
 
 - `ROOMS_ANY`:
-  the page's read of the chosen Cube's rooms.
+  the page's read of a Cube's rooms.
   ("The helpers the test files shared")
 - `Device`:
   a reported thermostat of the rooms, its level and flag told by the test.
@@ -791,7 +805,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the selector of the device_stale rule's switch.
   ("The helpers the test files shared")
 - `notify_puts`:
-  the page's PUTs of the notify preference from now on.
+  the page's PATCHes of the notify preference from now on.
   ("The helpers the test files shared")
 - `flip_stale`:
   the device_stale rule's switch flipped without the click's waits.
@@ -1030,12 +1044,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the fixture of the repeat a test runs as.
 - `shuffled`:
   the items in a seed's order.
-- `file_halves`:
-  each test file and its half.
-- `half_of`:
-  the half a collected test belongs to.
-- `deselect_half`:
-  the tests of the other half deselected.
+- `file_shards`:
+  each test file and its shard.
+- `shard_of`:
+  the shard a collected test belongs to.
+- `deselect_shard`:
+  the tests of the other shards deselected.
 - `deselect_cases`:
   a test runs only in the cases its mark names.
 - `calls_pause_at`:
@@ -1158,6 +1172,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the shown error line of a dialog or a form has its ×, named Close,
   24 px to press, making nothing taller, and it took the focus from nobody;
   with `field` or `back` its × is then pressed and the focus is back there.
+  ("A result line's ×")
+- `css_colour`:
+  a colour variable of the page's style, as a computed colour,
+  for what a test reads with `getComputedStyle`.
   ("A result line's ×")
 - `assert_error_colour`:
   the shown error line is in the colour of an ordinary result line's error,
@@ -1292,6 +1310,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `server_ui`:
   the owner's ui preference on the server.
   ("The helpers the test files shared")
+- `server_pref`:
+  the owner's preference of a key on the server.
 - `wait_server`:
   waits until the server's ui preference satisfies a check.
   ("The helpers the test files shared")
@@ -1362,9 +1382,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   and the rooms' read as a URL.
 - `LOG_PROBE`, `CUBE_LOG`, `LOG_ALERTS`: what the log's tests look for:
   the page's probe, the Cube log's and the alerts' URLs.
-- `ICON_PLACE`, `CUBE_ITEM`, `KEY_WATCH`, `KEY_TRAIL`, `KEY_DONE`, `KEY_QUIET`:
+- `ICON_PLACE`, `KEY_WATCH`, `KEY_TRAIL`, `KEY_DONE`, `KEY_QUIET`:
   the scripts and selectors of the copy icon,
-  the Cube choice and the watched keys.
+  the watched keys.
 - `LOGIN_CARD`, `LOGIN_CARD_LOOK`, `LOGIN_BOX`:
   the page scripts that measure the sign-in card.
 - `VIEWER`, `VIEW_BUTTON`, `VIEW_MENU`, `VIEW_CARD`, `VIEW_SECTION`,
@@ -1461,8 +1481,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `HOST_NOISE`:
   the host's console lines the guard lets pass.
   ("The host's console lines")
-- `REPEAT`, `SHUFFLE`, `HALF`, `BAD_CASES`, `HALVES_BY_TEST`:
-  the run's stash keys and the files whose halves are fixed.
+- `REPEAT`, `SHUFFLE`, `SHARD`, `BAD_CASES`, `SHARDED_BY_TEST`:
+  the run's stash keys and the files whose tests go to the shards one by one.
+- `SHARDS`:
+  the number of shards CI runs each case in.
 - `API_SECONDS`, `RESET_SECONDS`, `SHOWN_SECONDS`: the waits of the API calls,
   the Cube's reset and the writes shown, before the scale.
 - `CUBE`:
@@ -1518,7 +1540,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `TwoCubes.name`:
   the first Cube's name.
 - `TwoCubes.choose_second`:
-  the second Cube chosen in the header, its card opened,
+  the second Cube looked at, its card opened,
   and with `fold` the first's closed.
 - `TwoCubes.fold_first`:
   the first Cube's card closed.
@@ -1552,6 +1574,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the answer of the next plan the page asks.
 - `said_n`:
   a plural text of the page's language.
+- `loads_one`:
+  the page told that it follows one Cube at a time.
+- `unserved`:
+  a Cube gone from the Cubes' list.
 
 **conftest.py, two Cubes with the same room numbers**
 
@@ -3574,7 +3600,7 @@ before the mark (AP TestSpeed, D9-A).
 ### What it checks
 
 The file's table, `REGIONS`, cuts the page into its regions:
-the header's Cube choice, its problems list and ☰ with the facts,
+the header's problems list and ☰ with the facts, Cube settings' choice of the Cube,
 the home notice, the room tiles, a tile's configuration, a card's summary,
 the devices without a room, the Cubes list, Cube settings, pairing,
 users, roles, capabilities, providers, integrations, apartments, backups, the log,
@@ -3659,7 +3685,7 @@ they are filled in place, or drawn again only by the user's own action,
 which the guard does not apply.
 The Cubes list and Cube settings left the list with their move to parts (AP UiParts,
 Block 5), the header's problems list with the header's (Block 6),
-with a view of the list open and one of the Cube choice open with the Cubes found,
+with a view of the list open,
 the room tiles and the House tile with theirs (Block 7).
 The devices without a room left it with the rooms too:
 their view answers `GET …/devices` with the server's answer and one device

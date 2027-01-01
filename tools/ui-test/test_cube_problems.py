@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""Every Cube's problems beside the Cube choice (header.js
+"""Every Cube's problems in the header (header.js
 renderCubeProblems): a Cube with a problem as the heading, its devices
 under it, the settings last for one who may change them; nothing where
 nothing is wrong."""
@@ -30,8 +30,8 @@ def test_header_problems(page, case):
     pill; its list has the Cube as the heading in green, the device under
     it as "Room › Device" with its badge. A held link: the Cube's sign
     with a triangle and its badge. A proxy that does not listen: the
-    settings last, the cog with a triangle. The Cube choice's own list
-    keeps each Cube's sign."""
+    settings last, the cog with a triangle. (Cube settings'
+    choice shows each Cube's problems too: test_cubes.py.)"""
     try:
         told(page, None, [], [])
         assert cube_problem_icons(page)[1:] == ["#icon-check"], f"nothing wrong: the green check after the sign ({cube_problem_icons(page)})"
@@ -65,9 +65,6 @@ def test_header_problems(page, case):
         within = ("(() => { const r = document.querySelector('#cube-problems .problems-list').getBoundingClientRect();"
                   " return r.left >= 0 && r.right <= document.documentElement.clientWidth; })()")
         assert wait_until(page, within, 3), f"the list within the page ({page.locator('#cube-problems .problems-list').bounding_box()})"
-        page.keyboard.press("Escape")
-        page.locator("#cube-choice").click()
-        assert page.locator("#cube-menu .menu-items .conn-sign").count() >= 1, "the choice's list keeps each Cube's sign"
         page.keyboard.press("Escape")
     finally:
         cubes_restored(page)

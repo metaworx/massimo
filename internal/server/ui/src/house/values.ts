@@ -4,7 +4,7 @@
 /**
  * @file internal/server/ui/src/house/values.ts
  *
- * The settings as the page Settings shows them (AP HouseSettings, Block 7):
+ * The settings as the page Room settings shows them (AP HouseSettings, Block 7):
  * what each setting is, the rooms of a Cube with their thermostats' values
  * as the server says them and as they will be once what is chosen is sent,
  * and what a choice or a Reset puts into the selection. A value is the

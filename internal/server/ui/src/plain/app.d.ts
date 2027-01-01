@@ -6,7 +6,7 @@
  *
  * The globals of the plain script ui/app.js that the parts call: the
  * page's state, the API and a refusal's text, the reload, the loads and
- * the poll, the Cube chosen, the ages of values and the times, a Cube's
+ * the poll, the Cube seen last, the ages of values and the times, a Cube's
  * link and clock, a device's path, detail and name, a temperature, the
  * app's bridge, the explanations shown.
  */
@@ -65,7 +65,7 @@ declare global {
     cubes: Cube[];
     /** The Cubes and proxies found on the network and not served. */
     found: FoundCube[];
-    /** The Cube chosen in the header. */
+    /** The Cube seen last. */
     serial: string | null;
     /** The apartment chosen in the header instead of a Cube, null while a Cube is: its uid, and its name as the picker's list gave it ("" until it has). state.serial stays the last Cube. */
     apt: { uid: string; name: string } | null;
@@ -86,9 +86,11 @@ declare global {
     newVersion: boolean;
     /** When the server last answered a request of the page (Date.now()), 0 before. */
     repliedAt: number;
-    /** The Cube's event stream is open: the server reports the Cube chosen last's changes as they come (also while an apartment is shown). */
+    /** The Cubes' event stream is open: the server reports the Cube seen last's changes as they come (also while an apartment is shown). */
     eventsOpen: boolean;
-    /** The apartment's event stream is open, beside the Cube's: the server reports the changes of the apartment's rooms. */
+    /** The one Cube the open stream follows, null for every Cube. */
+    eventsCube: string | null;
+    /** The apartment's event stream is open, beside the Cubes': the server reports the changes of the apartment's rooms. */
     aptEventsOpen: boolean;
     /** The server's page.cubes_loaded in effect, "one": one card open at a time, its Cube alone read and followed. */
     cubesLoaded: "all" | "one";
@@ -112,7 +114,7 @@ declare global {
   /** Keeps a setting for this device alone with the value in effect, or stops: the user's value applies again. */
   function setDeviceOnly(key: string, on: boolean): void;
   /** Applies the settings in effect to the page: expert mode, the appearance, the header, the poll's pace where it runs. */
-  function applySettings(): void;
+  function applySettings(repoll?: boolean): void;
   /** Starts the page's poll again at the poll setting's pace. */
   function startPolling(): void;
   /** Starts the page's poll again at the poll setting's pace where it runs; a poll that does not run stays stopped. */
@@ -159,18 +161,23 @@ declare global {
   function loadRooms(view?: string | null): Promise<boolean>;
   /** Keeps an event of a Cube that comes while its rooms are being read, to be applied again once the answer is kept. */
   function duringRead(serial: string | null, apply: () => void): void;
-  /** Loads every Cube's rooms again, the chosen one's as the promise, the others in turn after it. */
+  /** Loads every Cube's rooms again, that of the Cube seen last as the promise, the others in turn after it. */
   function loadAllRooms(): Promise<boolean>;
   /** Asks the server for the current state now, the rooms too with rooms. */
   function poll(rooms?: boolean): Promise<void>;
   /** What the page shows the rooms of: "apt:<uid>" where an apartment is chosen, else the Cube's serial. */
   function viewOf(): string;
-  /** Chooses the Cube the page shows, by its serial, and loads it. */
-  function selectCube(serial: string): void;
   /** Chooses the apartment the page shows, by its uid (name as the picker's list gave it), and loads its rooms. */
   function selectApartment(uid: string, name: string): void;
   /** Gives the apartment chosen the name the apartments' list has now, kept for a reload (app.js setApartmentName). */
   function setApartmentName(name: string): void;
+  /** Notes the Cube a person looks at, the Cube seen last: what Cube settings shows, and under "one" the Cube read and followed. */
+  function seeCube(serial: string): void;
+  function chooseCube(serial: string): void;
+  /** The Cube whose card is worked in is the one seen last, under "all", nothing read for it. */
+  function markSeen(serial: string): void;
+  /** Leaves the apartment shown for the Cubes' cards; the Cube seen last stays, and without an apartment nothing happens. */
+  function showCubes(): void;
   /** Whether an entry of GET /api/v1/cubes is a Cube the server serves. */
   function isConfigured(c: Cube | FoundCube): boolean;
   /** A number with its unit, short, in the page's language ("8 sec"). */
@@ -181,8 +188,8 @@ declare global {
   function timeOf(iso?: string): Date | null;
   /** How old a value received at ms is, in the page's language ("3 min"); since marks one already there when the server first heard from the Cube. */
   function fmtAge(ms: number, since: boolean): string;
-  /** When the server first heard from the chosen Cube, in milliseconds; NaN before. */
-  function observedSince(serial?: string): number;
+  /** When the server first heard from the Cube, in milliseconds; NaN before. */
+  function observedSince(serial: string): number;
   /** How long after observedSince a value counts as already there. */
   const SINCE_MS: number;
   /** How the server stands with a Cube: connected, held, stale, busy, rebooting or offline. */
@@ -195,8 +202,6 @@ declare global {
   function deviceName(d: Device): string;
   /** Whether a device is a radiator or a wall thermostat. */
   function isThermostat(d: Device): boolean;
-  /** The API path of the chosen Cube. */
-  function base(): string;
   /** The API path of a room of the Cube cube. */
   function roomPath(cube: string, id: number): string;
   /** The API path of a device of the Cube cube. */
@@ -215,7 +220,7 @@ declare global {
   function apiRaw(method: string, path: string, body?: unknown, contentType?: string): Promise<Response>;
   /**
    * The page's text of a refusal of the server that is no thrown error, one kept with a result (AP ErrorCodes): its code's text in the
-   * page's language where English has one, a room and a device by their names where serial is the chosen Cube's; else its English
+   * page's language where English has one, a room and a device by their names where serial is the Cube seen last's; else its English
    * error; else fallback. A thrown error of api() says it in its message already.
    */
   function refusalText(obj: { error?: string; code?: string; params?: Record<string, unknown> } | null | undefined, serial?: string, fallback?: string): string;

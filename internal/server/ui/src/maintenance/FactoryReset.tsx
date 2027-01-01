@@ -26,8 +26,8 @@ import { TypedConfirm } from "../shared/typedconfirm";
 /** FactoryReset is the row: the Cube chosen, the button, and the confirmation under it. */
 export function FactoryReset() {
   useLook();
-  // a Cube's own: not for a user limited to apartments, and not with one chosen
-  const may = can("factory.reset") && !cubelessOf() && !state.apt;
+  // a Cube's own: not for a user limited to apartments; the row chooses its Cube itself, whatever Home shows
+  const may = can("factory.reset") && !cubelessOf();
   const cubes = state.cubes;
   const [chosen, setChosen] = useState("");
   const [asked, setAsked] = useState("");

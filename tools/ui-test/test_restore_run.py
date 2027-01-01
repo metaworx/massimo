@@ -382,7 +382,7 @@ def test_a_refused_retry_or_abort_is_said(page, case, watch, what):
 
 
 def test_another_cube_shows_nothing_of_this_ones_restore(page, case, after_pages):
-    """The chosen Cube changed while its restore is shown: the other's box
+    """The Cube seen last changed while its restore is shown: the other's box
     has none of it, also where an answer for the first comes late."""
     answer, _ = stubbed("running", waiting="budget")
     held = []
@@ -403,7 +403,7 @@ def test_another_cube_shows_nothing_of_this_ones_restore(page, case, after_pages
         assert wait_held(page, held, n=2), "a read of the first Cube on its way"
         page.evaluate("loadCubes()")
         assert wait_until(page, f"state.cubes.some((c) => c.serial === '{SECOND}')", 5), "the second Cube listed"
-        page.evaluate(f"selectCube('{SECOND}')")
+        page.evaluate(f"seeCube('{SECOND}')")
         other = f"#cube-backup .backup-box[data-serial='{SECOND}']"
         page.locator(other).wait_for(timeout=scaled_ms(10))
         for r in held[1:]:
@@ -411,7 +411,7 @@ def test_another_cube_shows_nothing_of_this_ones_restore(page, case, after_pages
         frames(page)
         assert page.locator(f"#cube-backup .restore-run, #cube-backup .restore-closed").count() == 0, "nothing of the first Cube's restore"
         assert page.locator(other + " .restore-file").is_enabled()
-        page.evaluate(f"selectCube('{SERIAL}')")
+        page.evaluate(f"seeCube('{SERIAL}')")
     finally:
         page.unroute(RESTORE_URL)
     show_view(page, "tiles")

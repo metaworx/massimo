@@ -29,6 +29,7 @@ import { Component, type ComponentChildren, Fragment, type RefObject } from "pre
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { Fingerprint } from "../shared/fingerprint";
 import { tParts } from "../shared/lang";
+import { usePageHold } from "../shared/pagehold";
 import { mounter } from "../shared/region";
 import { SheetWait } from "../shared/sheetwait";
 import { TlsCommand } from "../shared/tlscommand";
@@ -234,6 +235,7 @@ function Box<T, A>({ sheet, id, label, described, cls, focus, held, children }: 
   children: ComponentChildren;
 }) {
   const shown = sheet.shown.value;
+  usePageHold(!!shown);
   // the sheet's data too: the next ask of the same dialog, from the queue, may set it shown again before a drawing saw it closed
   const data = sheet.data.value;
   const w = waiting.value;

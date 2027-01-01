@@ -57,7 +57,9 @@ declare global {
   /** Stores a scheme under its name, replacing one of that name, and returns its id. */
   function putCustomScheme(name: string, light: SchemeSet, dark: SchemeSet): string;
   /** Keeps the user's schemes in the browser and sends them to the server. */
-  function storeCustomSchemes(): void;
+  function storeCustomSchemes(name: string): void;
+  /** Called before the page's list of schemes changes. */
+  function beforeSchemeChange(): void;
   /** A scheme's document, as its file carries it. */
   function schemeDoc(s: { name: string; light: SchemeSet; dark: SchemeSet }): { name: string };
   /** An imported document checked: the scheme, or an error with the key of the reason. */

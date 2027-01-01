@@ -2,11 +2,15 @@ package server
 
 import (
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/proxy"
+	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
 
@@ -196,5 +200,154 @@ func TestScopedApartmentRoomsSayConnected(t *testing.T) {
 	testkit.Eventually(t, "the second Cube's room not connected", func() bool {
 		got := read()
 		return got["KEQ0000100"] == true && got["KEQ0000300"] == false
+	})
+}
+
+// A proxy client's refused command is the house's: no guest's log, alert
+// list or stream tells of it.
+func TestScopedReadersAndARefusedProxyCommand(t *testing.T) {
+	t.Parallel()
+	v := startViewRig(t)
+	guest, token := v.guest(t, "gast", "guest", 0)
+	v.stayNow(t, v.st.Now(), "casa", guest.Name)
+	stream := v.openApt(t, token, "", "")
+	v.rt.proxyEvent(proxy.Event{Kind: proxy.EventCommandRefused, Level: slog.LevelWarn, Remote: "192.0.2.7:5000"})
+	const kind = "proxy_command_refused"
+	testkit.Eventually(t, "the owner's log and alerts tell of it", func() bool {
+		_, log := callAPI(t, v.ts, "GET", "/api/v1/log?limit=200", "secret", "")
+		_, alerts := callAPI(t, v.ts, "GET", "/api/v1/log/alerts", "secret", "")
+		return strings.Contains(log, kind) && strings.Contains(alerts, kind)
+	})
+	for _, path := range []string{"/api/v1/log?level=debug&limit=200", "/api/v1/log/alerts"} {
+		if code, text := callAPI(t, v.ts, "GET", path, token, ""); code != 200 || strings.Contains(text, kind) || strings.Contains(text, "192.0.2.7") {
+			t.Errorf("the guest's %s: %d %s", path, code, text)
+		}
+	}
+	// a line the stream carries, after it
+	v.s.emitBy(v.rt, event{Kind: "drift", Device: v.roomDevice(t, v.rt, 1).RFAddress})
+	var (
+		seen []string
+		cur  testkit.Cursor
+	)
+	stream.Await(t, cur, "the line after it", func(e testkit.Event) bool {
+		b, _ := json.Marshal(e)
+		seen = append(seen, string(b))
+		return e.Kind == "drift"
+	})
+	if text := strings.Join(seen, "\n"); strings.Contains(text, kind) {
+		t.Errorf("the guest's stream tells of it: %s", text)
+	}
+}
+
+// A guest's PATCH of a preference writes its own document alone, merged
+// into it, with the limit of a PUT.
+func TestScopedPatchOfAPreference(t *testing.T) {
+	t.Parallel()
+	v := startViewRig(t)
+	if code, text := callAPI(t, v.ts, "PUT", "/api/v1/roles/guest", "secret", `{"capabilities":["read","preferences"]}`); code != 200 {
+		t.Fatalf("the guest role: %d %s", code, text)
+	}
+	// preferences are a signed-in user's, not an API key's: sessions
+	signedIn := func(name string) (store.User, string) {
+		u, _ := v.guest(t, name, "guest", 0)
+		_, secret, err := v.st.AddSession(t.Context(), u.ID, "test", time.Now().Add(time.Hour), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u, secret
+	}
+	gina, ginaKey := signedIn("gina")
+	hana, hanaKey := signedIn("hana")
+	v.stayNow(t, v.st.Now(), "casa", gina.Name)
+	v.stayNow(t, v.st.Now(), "casa", hana.Name)
+	const path = "/api/v1/me/preferences/ui.settings"
+	must := func(method, key, body string, want int) string {
+		t.Helper()
+		code, text := callAPI(t, v.ts, method, path, key, body)
+		if code != want {
+			t.Fatalf("%s %s: %d %s, want %d", method, body, code, text, want)
+		}
+		return compact(t, text)
+	}
+	must("PUT", hanaKey, `{"theme":"light"}`, 200)
+	must("PUT", ginaKey, `{"theme":"dark","lang":"de"}`, 200)
+	must("PATCH", ginaKey, `{"lang":"fr"}`, 200)
+	if got := must("GET", ginaKey, "", 200); !strings.Contains(got, `"lang":"fr"`) || !strings.Contains(got, `"theme":"dark"`) {
+		t.Errorf("gina's document: %s", got)
+	}
+	if got := must("GET", hanaKey, "", 200); got != `{"theme":"light"}` {
+		t.Errorf("hana's document after gina's PATCH: %s", got)
+	}
+	big := `{"big":"` + strings.Repeat("a", store.MaxPreferenceBytes-20) + `"}`
+	must("PUT", ginaKey, big+strings.Repeat(" ", 40), 413)
+	must("PATCH", ginaKey, big, 413) // with the stored fields, past the limit
+}
+
+// A line that counts further failed commands is no scoped reader's, in
+// its log, its alerts and its stream: the first line stands for it, and
+// is settled as the owner's is. The owner reads the counts.
+func TestScopedReadersAndACountOfFailedCommands(t *testing.T) {
+	t.Parallel()
+	v := startViewRig(t)
+	rooms := map[string]uint8{"casa": 1, "other": 2}
+	tokens, streams := map[string]string{}, map[string]aptStream{}
+	for apartment := range rooms {
+		u, token := v.guest(t, "of-"+apartment, "guest", 0)
+		v.stayNow(t, v.st.Now(), apartment, u.Name)
+		tokens[apartment] = token
+		streams[apartment] = openAptStream(t, v.ts, apartment, token, "", "")
+	}
+	o := v.s.newObserver(v.rt).(*stepObserver)
+	step := func(room uint8, state, level string) {
+		o.stepEvent(engine.Command{RoomID: room, Asked: &askedBy{by: setByProxy, remote: "192.0.2.7:5000"}}, 0, 0, state, level, map[string]any{})
+	}
+	step(1, store.StateFailed, "warn")
+	step(1, store.StateFailed, "warn")
+	for range 3 {
+		step(2, store.StateFailed, "warn")
+	}
+	v.rt.commandLines.close() // what is counted is written
+	// commands are how many lines of the kind command a text has, and how
+	// many of them count further ones.
+	commands := func(path, token string) (int, int) {
+		code, text := callAPI(t, v.ts, "GET", path, token, "")
+		if code != 200 {
+			t.Fatalf("%s: %d %s", path, code, text)
+		}
+		text = compact(t, text)
+		return strings.Count(text, `"kind":"command"`), strings.Count(text, `"more":`)
+	}
+	testkit.Eventually(t, "the owner reads the count lines", func() bool {
+		_, counts := commands("/api/v1/log?level=debug&limit=200", "secret")
+		open, _ := commands("/api/v1/log/alerts", "secret")
+		return counts == 2 && open > 0
+	})
+	for apartment, token := range tokens {
+		for _, path := range []string{"/api/v1/log?level=debug&limit=200", "/api/v1/log/alerts"} {
+			if lines, counts := commands(path, token); lines != 1 || counts != 0 {
+				t.Errorf("the guest of %s, %s: %d command lines, %d counts", apartment, path, lines, counts)
+			}
+		}
+		// a line the stream carries, after them
+		v.s.emitBy(v.rt, event{Kind: "drift", Device: v.roomDevice(t, v.rt, rooms[apartment]).RFAddress})
+		var (
+			carried int
+			cur     testkit.Cursor
+		)
+		streams[apartment].Await(t, cur, "the line after them", func(e testkit.Event) bool {
+			if e.Kind == "command" {
+				carried++
+			}
+			return e.Kind == "drift"
+		})
+		if carried != 1 {
+			t.Errorf("the guest of %s, its stream: %d command lines", apartment, carried)
+		}
+	}
+	step(1, "acknowledged", "info")
+	testkit.Eventually(t, "its first line settled, the other room's open", func() bool {
+		casa, _ := commands("/api/v1/log/alerts", tokens["casa"])
+		other, _ := commands("/api/v1/log/alerts", tokens["other"])
+		return casa == 0 && other == 1
 	})
 }

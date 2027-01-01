@@ -944,9 +944,10 @@ jobs:
           if-no-files-found: ignore
 
   # The web UI in Chromium against the fake Cube (tools/ui-test/README.md):
-  # the pytest suite, two jobs per case (UI_TEST_CASES), each with half
-  # of its tests (UI_TEST_HALF, conftest.py: every test in exactly one
-  # half, which test_halves.py holds; AP SteadyTests, Block 22), each on
+  # the pytest suite, three jobs per case (UI_TEST_CASES), each with a
+  # third of its tests (UI_TEST_SHARD, conftest.py: every test in exactly
+  # one shard, which test_shards.py holds, as it holds this matrix's
+  # shards to conftest.py's SHARDS; AP SteadyTests, Block 22), each on
   # a runner of its own, and the screenshot set in a job of its own
   # beside them, uploaded as the artifact ui-screenshots (AP TestSpeed,
   # D7-A). Nothing is
@@ -954,9 +955,9 @@ jobs:
   # shot cannot be taken, not when a picture changed. A failed test's
   # screenshot, and the video and the trace of its run once more (the
   # first pass records neither, D8-A), kept in tools/ui-test/results/,
-  # are uploaded as ui-test-results-<case>-<half>. The nine jobs keep the
-  # id screenshots, which All tests passed needs and reads as one, passed
-  # where all nine passed. They
+  # are uploaded as ui-test-results-<case>-<shard>. The thirteen jobs keep
+  # the id screenshots, which All tests passed needs and reads as one,
+  # passed where all thirteen passed. They
   # run in Microsoft's Playwright image, which holds the browsers and
   # their system libraries, so that nothing goes
   # through apt (which took up to 11 minutes on the runner). The image's
@@ -969,18 +970,22 @@ jobs:
   # own, their limits are about three times what they are estimated to
   # take: a case's half some 7 minutes of the 12 to 14 a whole case's job
   # took (2026-12-09), 20, and the set, its minute and the job's set-up,
-  # 15.
+  # 15. A case's half then took a median of 12 to 15 minutes, and up to
+  # 20 on a branch that adds tests, so each case runs in three shards, the
+  # limit staying 20 (owner, 2026-12-31).
   screenshots:
-    name: UI test (${{ matrix.case }}${{ matrix.half && format(', {0}/2', matrix.half) || '' }})
+    name: UI test (${{ matrix.case }}${{ matrix.shard && format(', {0}/3', matrix.shard) || '' }})
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.ui != 'false' && needs.changes.outputs.ui_done != 'true' }}
     strategy:
       fail-fast: false
       matrix:
         # The suite's four cases, as conftest.py names them, each in its
-        # two halves, and the screenshot set, which has none.
+        # three shards (conftest.py's SHARDS, which test_shards.py holds
+        # this list and the name's "/3" to), and the screenshot set,
+        # which has none.
         case: [ 1100-en, 1100-de, 390-en, 390-de ]
-        half: [ 1, 2 ]
+        shard: [ 1, 2, 3 ]
         include:
           - case: screenshots
     runs-on: ubuntu-latest
@@ -1011,7 +1016,7 @@ jobs:
       - name: Playwright
         run: pip install "playwright==1.64.1" -r tools/ui-test/requirements.txt
 
-      # run.sh runs the job's half of its case in four workers, one per
+      # run.sh runs the job's shard of its case in four workers, one per
       # CPU of the runner, each against a server set of its own, on a push
       # and a pull request; the log names the 20 slowest phases of the
       # tests (--durations=20).
@@ -1020,7 +1025,7 @@ jobs:
         run: tools/ui-test/run.sh
         env:
           UI_TEST_CASES: ${{ matrix.case }}
-          UI_TEST_HALF: ${{ matrix.half }}
+          UI_TEST_SHARD: ${{ matrix.shard }}
 
       - name: Screenshots
         if: ${{ matrix.case == 'screenshots' }}
@@ -1037,7 +1042,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() && matrix.case != 'screenshots' }}
         with:
-          name: ui-test-results-${{ matrix.case }}-${{ matrix.half }}
+          name: ui-test-results-${{ matrix.case }}-${{ matrix.shard }}
           path: tools/ui-test/results/
           if-no-files-found: ignore
 

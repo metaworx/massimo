@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/log/setpointsStore.ts
  *
  * What the log's view of setpoint changes is drawn from (AP
- * SetpointHistory v1.3, Block 6): the header's Cube's rows with a source,
+ * SetpointHistory v1.3, Block 6): one Cube's rows with a source, that of the Cube seen last,
  * of the room or device of the address, a page at a time, and the live
  * lines of the stream. Where an apartment is chosen, the rows of its rooms
  * (AP Apartments v1.6, Block 19 item 2), read from the server's log room by
@@ -19,6 +19,7 @@ import { minuteNow } from "../shared/clock";
 import { cubelessOf } from "../shared/me";
 import { setAddress } from "../shared/pages";
 import { type RoomRead, roomSize, roomsPage } from "../shared/roomlog";
+import { cubePath } from "../shared/path";
 import { session, stillSession } from "../shared/session";
 import { completeEntries, foldSetpoints, readSetpoints, rowKey, type SetpointEntry, type SetpointPages, type SetpointRow, setpointRow } from "../shared/setpoints";
 import { deviceKey } from "./address";
@@ -128,7 +129,7 @@ export const setpointEntries = computed((): SetpointEntry[] => {
 function viewReads(v: SetpointsView, limit = LOG_PAGE): { url: string; room?: string }[] {
   const q = "?setpoints=" + v.show + "&limit=" + limit;
   const enc = encodeURIComponent;
-  if (!state.apt) return [{ url: base() + "/log" + q + (v.room ? "&room=" + enc(v.room) : "") + (v.device ? "&device=" + enc(v.device) : "") }];
+  if (!state.apt) return [{ url: cubePath(of) + "/log" + q + (v.room ? "&room=" + enc(v.room) : "") + (v.device ? "&device=" + enc(v.device) : "") }];
   let device = "";
   if (v.device) {
     const shown = shownDevice(v.device);
@@ -243,7 +244,7 @@ export async function olderSetpoints(): Promise<void> {
   let pages: ViewPages | null = null;
   try {
     const newest = newestId(d.pages);
-    if (newest) await api("GET", (state.apt ? "api/v1/log" : base() + "/log") + "?limit=1&after=" + newest);
+    if (newest) await api("GET", (state.apt ? "api/v1/log" : cubePath(of) + "/log") + "?limit=1&after=" + newest);
     if (mine !== gen) return;
     pages = await read(v, d.pages, entriesOf(d.pages, d.live, v, new Date()).length + 1);
   } catch (e) {
@@ -325,7 +326,19 @@ export function leaveSetpoints(): void {
   forgetSetpoints();
 }
 
-/** setpointsCubeChanged ends the view where another Cube was chosen, and says so: its room or device is the one before's. An apartment's view stays. */
+/**
+ * chooseSetpointCube takes the view's Cube choice: the changes of that
+ * Cube, which is then the one seen (chooseCube); the room or device was the
+ * one before's, so the view is of the whole Cube.
+ */
+export function chooseSetpointCube(serial: string): void {
+  if (!logState.setpoints || state.apt || serial === state.serial) return;
+  logState.setpoints = { ...logState.setpoints, room: "", device: "" };
+  of = serial; // so that the change does not end the view
+  chooseCube(serial); // the view loaded anew, its address written (logCubeChanged)
+}
+
+/** setpointsCubeChanged ends the view where another Cube is seen, and says so: its room or device is the one before's. An apartment's view stays. */
 export function setpointsCubeChanged(): boolean {
   if (!logState.setpoints || !of || of === viewKey()) return false;
   leaveSetpoints();

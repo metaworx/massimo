@@ -115,7 +115,8 @@ func (rt *runtime) writerOf(ctx context.Context) cubeio.Writer {
 // write to the server's one ordered worker (s.steps), which writes them
 // in the order the queue reported them: a command's row exists for its
 // Started and Finished, and no radio command waits on the store's one
-// connection.
+// connection. A line at warn of a command that a client of the LAN
+// proxy passed on is written or counted (proxycount.go).
 type stepObserver struct {
 	s       *Server
 	rt      *runtime
@@ -175,6 +176,13 @@ func (o *stepObserver) stepEvent(cmd engine.Command, parent, step int64, state, 
 	}
 	if ev.room == 0 {
 		ev.room = cmd.LogRoom
+	}
+	if who, ok := cmd.Asked.(*askedBy); ok && who.by == setByProxy && level == "warn" {
+		markProxyCommand(&ev, who.remote)
+		// counted by the room the line is logged with, a device's too
+		ev.room = o.rt.eventRoom(ev)
+		o.rt.commandLines.add(ev)
+		return
 	}
 	o.rt.emit(ev)
 }

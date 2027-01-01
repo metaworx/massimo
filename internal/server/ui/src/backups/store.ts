@@ -32,7 +32,7 @@ import { cubePath } from "../shared/path";
 import { saveResponse } from "../shared/save";
 import { session, stillSession } from "../shared/session";
 import { fmtWhen } from "../shared/time";
-import { can, stillCube } from "../shared/me";
+import { can, cubelessOf, me, stillCube } from "../shared/me";
 
 /** A restore shown: its title, the stored backup or the file's body and type, and its plan. */
 export interface Plan {
@@ -143,7 +143,8 @@ export function unserved(): UnservedCube[] {
 
 /** loadUnserved reads the Cubes not served that keep backups; a read that fails leaves their folds as they were. */
 export async function loadUnserved(): Promise<void> {
-  if (!can("backup")) return;
+  // the list names Cubes by their serials: not before who is in is known, nor for a user the page reads no Cube route for
+  if (!me.value || cubelessOf() || !can("backup")) return;
   const n = session();
   let r: UnservedCube[] | null;
   try {
@@ -223,7 +224,7 @@ async function readDevices(serial: string): Promise<void> {
 
 /** readRestore reads a Cube's restore, none of a Cube that is not served; a read that fails leaves what was shown. */
 export async function readRestore(serial: string): Promise<void> {
-  // on a load onto the page the chosen Cube is read before the page knows its Cubes: only one known as not served is left out
+  // on a load onto the page the Cube seen last is read before the page knows its Cubes: only one known as not served is left out
   if (!serial || !can("read") || unserved().some((c) => c.serial === serial)) return;
   const n = session();
   const seq = ++readsOf(serial).asked;
@@ -463,12 +464,14 @@ export async function abortRestore(place: string, serial: string): Promise<boole
 export interface RestoreEvent {
   kind?: string;
   cube?: string;
+  /** The stream's name of the event's Cube. */
+  cube_serial?: string;
   summary?: Record<string, unknown>;
 }
 
-/** restoreEvent reads the restore of the event's Cube again, the stream's Cube where the event names none. */
+/** restoreEvent reads the restore of the event's Cube again. */
 export function restoreEvent(ev: RestoreEvent): void {
-  const serial = ev?.cube || state.serial;
+  const serial = ev?.cube || ev?.cube_serial;
   if (serial && known.has(serial)) void readRestore(serial);
 }
 

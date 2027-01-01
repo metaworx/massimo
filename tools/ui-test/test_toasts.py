@@ -538,11 +538,11 @@ def test_a_cube_offline_of_a_cube_no_longer_served_goes(page, watch):
 
 
 @pytest.mark.clock
-def test_a_notification_names_a_cube_the_page_does_not_show(page):
+def test_a_notification_names_its_cube_where_there_are_several(page):
     """Where the user has several Cubes, a notification whose text names no
-    Cube has the name of a Cube not shown after its title; one of the Cube
-    shown, one whose text names its Cube, and every one of a user with one
-    Cube keep their title."""
+    Cube has its Cube's name after its title, that of the Cube seen last
+    too, the header naming none (AP HomePage, Block 8); one whose text names
+    its Cube, and every one of a user with one Cube, keep their title."""
     shown = page.evaluate("state.serial")
     kinds = ("window_open", "frost", "battery_low", "battery_weak", "device_error", "device_stale")
     at = 0
@@ -558,13 +558,14 @@ def test_a_notification_names_a_cube_the_page_does_not_show(page):
         return page.evaluate("(k) => notifyText({ kind: k, cube: 'KEQ0000001', values: { minutes: 30 } }, t, fmtNum).title", kind)
 
     pause_clock(page)  # no poll reads the second Cube before the test does
+    name = page.evaluate("state.cubes[0].name || state.cubes[0].serial")
     another_cube(page, {})
     try:
         assert title("window_open", "KEQ0000001") == plain("window_open"), "one Cube: no name, not even of a Cube the list lacks"
         read_cubes(page)
         for kind in kinds:
             assert title(kind, "KEQ0000001") == plain(kind) + " · Annex", f"{kind}: the other Cube named"
-            assert title(kind, shown) == plain(kind), f"{kind}: the Cube shown is not"
+            assert title(kind, shown) == plain(kind) + " · " + name, f"{kind}: the Cube seen last named too"
         assert title("cube_offline", "KEQ0000001") == plain("cube_offline"), "its text names the Cube"
     finally:
         page.clock.resume()

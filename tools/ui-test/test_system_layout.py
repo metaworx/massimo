@@ -190,7 +190,6 @@ def test_header_and_page_bar_stay(page, case):
         topBottom: document.querySelector('.top').getBoundingClientRect().bottom,
         bar: document.querySelector('#system .page-bar').getBoundingClientRect().top,
         brand: getComputedStyle(document.querySelector('.top-line > .brand')).display,
-        cube: document.querySelector('.top-line .cube').getBoundingClientRect().top,
         nav: document.querySelector('.top-line > .nav').getBoundingClientRect().bottom,
     })""")
     assert abs(geo["top"]) <= 1, f"the header at the top ({geo})"

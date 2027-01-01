@@ -87,7 +87,7 @@ def next_user_takes_nothing(new_context, case, guard, watch, after_pages, how):
     else:
         expire(page)
     page.unroute("**/api/v1/me", routed)
-    puts = sent_requests(page, "PUT", UI)
+    puts = sent_requests(page, "PATCH", UI)
     enter(page, two)
     token = page.evaluate("state.token")
     assert shown_order(page) == LISTED, "the next user's cards stand in the server's order"
@@ -116,7 +116,7 @@ def test_a_move_sent_as_the_page_is_hidden_is_kept_over_a_limit(new_context, cas
     pause_clock(page)
     try:
         turn(page)
-        with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/ui")):
+        with page.expect_request(lambda r: r.method == "PATCH" and r.url.endswith("/api/v1/me/preferences/ui")):
             page.evaluate(HIDE_PAGE)
     finally:
         page.clock.resume()
@@ -180,11 +180,12 @@ def test_a_held_move_stays_where_the_language_arrives_while_it_is_being_sent(pag
     """The first read of who is in fails with a move of a card kept from
     before; the retry's read takes it, and the table of the language the
     server holds arrives only after the move's write has gone out, which is
-    still unanswered: the moved order is what is shown, what the browser
-    keeps and what the next save of another setting carries."""
+    still unanswered: the moved order is what is shown and what the browser
+    keeps, and the next save of another setting sends that setting alone and
+    leaves the server's order."""
     table, asked, held, sent = "**/ui/i18n/fr.json", [], [], []
     hold(page, table, "GET", asked, [])
-    hold(page, UI, "PUT", held, sent)
+    hold(page, UI, "PATCH", held, sent)
     stored = "localStorage.getItem('massimo.order')"
     moved = json.dumps(TURNED, separators=(",", ":"))
     try:
@@ -201,9 +202,9 @@ def test_a_held_move_stays_where_the_language_arrives_while_it_is_being_sent(pag
         held.pop(0).continue_()
         saved(page, None, lambda ui: ui.get("order") == TURNED)
         page.unroute(UI)
-        with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/ui")) as again:
+        with page.expect_request(lambda r: r.method == "PATCH" and r.url.endswith("/api/v1/me/preferences/ui")) as again:
             page.evaluate("setSetting('toastShown', 60)")
-        assert again.value.post_data_json["order"] == TURNED, "the next save carries it"
+        assert "order" not in again.value.post_data_json, "the next save sends what changed alone"
         ui = saved(page, None, lambda ui: ui.get("toastShown") == 60)
         assert ui["order"] == TURNED and shown_order(page) == TURNED
     finally:
@@ -214,15 +215,15 @@ def test_a_held_move_stays_where_the_language_arrives_while_it_is_being_sent(pag
 def test_a_save_that_fails_late_takes_no_move_back_from_a_limited_user(new_context, case, watch, guard, after_pages, cubes):
     """A setting's write, sent as the page was hidden, is held while a card is
     moved and that move's write goes through; the user is limited and the
-    first write then fails: the server keeps the moved order over the retry,
-    and the limit lifted shows it."""
+    first write then fails: the server holds the setting and keeps the moved
+    order, and the limit lifted shows it."""
     page = signed_in(new_context, guard, watch, user(case, after_pages))
     token = page.evaluate("state.token")
     saved(page, token, lambda ui: ui.get("poll") == 10)
     held = []
 
     def first(route):
-        if route.request.method == "PUT" and not held:
+        if route.request.method == "PATCH" and not held:
             held.append(route)
         else:
             route.continue_()
@@ -235,9 +236,9 @@ def test_a_save_that_fails_late_takes_no_move_back_from_a_limited_user(new_conte
         saved(page, token, lambda ui: ui.get("order") == TURNED)
         answered(page, held=held)
         routed = limit(page)
-        with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/ui")):
-            held[0].abort()
+        held[0].abort()
         answered(page)
+        saved(page, token, lambda ui: ui.get("toastShown") == 60, 20)
         assert server_ui(token).get("order") == TURNED, f"the move stays on the server: {server_ui(token)}"
         page.unroute("**/api/v1/me", routed)
         page.evaluate("loadMe(false)")
@@ -245,41 +246,6 @@ def test_a_save_that_fails_late_takes_no_move_back_from_a_limited_user(new_conte
         assert ok, f"the cards stand as moved: {got}"
     finally:
         unhold(page, UI, held[1:])
-
-
-def test_a_read_of_the_order_answered_late_sends_nothing_under_the_next_user(new_context, case, watch, guard, after_pages, cubes):
-    """A user limited whose page has to read the server's order before it can
-    save, the read held, signs out and another signs in: the late answer
-    brings no write with the first user's order under the second's sign-in."""
-    one, two = user(case, after_pages), user(case, after_pages)
-    server_holds_settings(True, token=guest_session(one), order=TURNED)
-    watch.expected.extend([("/api/v1/me/preferences", 500), ("/api/v1/me/preferences/ui", 401)])
-    page = own_page(new_context, guard, watch)
-    page.goto(URL)
-    failing = safe_route(page, "**/api/v1/me/preferences", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "down"}'))
-    enter(page, one)
-    frames(page)
-    page.unroute("**/api/v1/me/preferences", failing)
-    page.evaluate("(o) => localStorage.setItem('massimo.order', o)", json.dumps(TURNED, separators=(",", ":")))  # the order this browser keeps of the first user
-    routed = limit(page)
-    held, sent = [], []
-    hold(page, UI, "GET", held, sent)
-    try:
-        page.evaluate("setSetting('toastShown', 60)")
-        assert wait_held(page, held, 10), "the save reads the server's order first"
-        sign_out(page)
-        page.unroute("**/api/v1/me", routed)
-        puts = sent_requests(page, "PUT", UI)
-        enter(page, two)
-        token = page.evaluate("state.token")
-        held.pop(0).fulfill(status=200, content_type="application/json", body=json.dumps({"order": TURNED}))
-        page.evaluate("setSetting('toastShown', 25)")
-        ui = saved(page, token, lambda ui: ui.get("toastShown") == 25)
-        assert not ui.get("order"), f"nothing of the first user's order on the server: {ui}"
-        theirs = [r.post_data_json for r in puts if r.post_data_json.get("order")]
-        assert not theirs, f"no write carries it: {theirs}"
-    finally:
-        unhold(page, UI, held)
 
 
 SERVER_ORDER = ["KEQ0000901", "KEQ0000902"]
@@ -291,8 +257,8 @@ def test_a_limited_user_never_takes_up_the_stored_order_of_the_cards(new_context
     """A limited user whose browser and preferences both hold an order of
     Cube serials: neither is on the page or in its settings, the browser's is
     in no request, My settings offers no order, and both stored values are as
-    they were after a setting of another kind is saved (the page sends the
-    server's order back as it is, since a write replaces the preference)."""
+    they were after a setting of another kind is saved (a write sends what
+    changed alone, and no request names the order)."""
     token = guest_session(user(case, after_pages))
     server_holds_settings(True, token=token, order=SERVER_ORDER)
     kept = json.dumps(BROWSER_ORDER, separators=(",", ":"))
@@ -307,8 +273,8 @@ def test_a_limited_user_never_takes_up_the_stored_order_of_the_cards(new_context
     def nothing(when):
         assert OTHER_CUBE not in page.evaluate("JSON.stringify(state.settings)"), f"{when}: in the settings: {page.evaluate('state.settings.order')}"
         assert OTHER_CUBE not in page.content(), f"{when}: in the DOM"
-        told = [(m, u) for m, u, body in sent for serial in BROWSER_ORDER if serial in u + body]
-        assert not told, f"{when}: the browser's order is in a request: {told}"
+        told = [(m, u) for m, u, body in sent if any(x in u + body for x in BROWSER_ORDER) or ("/me/preferences" in u and '"order"' in body)]
+        assert not told, f"{when}: a request names the order: {told}"
 
     nothing("at the start")
     show_view(page, "prefs")
@@ -320,3 +286,37 @@ def test_a_limited_user_never_takes_up_the_stored_order_of_the_cards(new_context
     nothing("after another setting is saved")
     assert page.evaluate("localStorage.getItem('massimo.order')") == kept, "the browser's is left"
     assert ui.get("order") == SERVER_ORDER, "the server's is left"
+
+
+def test_a_limited_users_tabs_take_no_order_from_a_writes_answer_or_from_each_other(new_context, case, watch, guard, after_pages):
+    """Two tabs of a limited user whose preferences hold an order: after a
+    write, whose answer holds the whole preference, and after the other tab's
+    change, neither tab keeps a serial of it in the browser's store, its
+    settings or the page."""
+    token = guest_session(user(case, after_pages))
+    server_holds_settings(True, token=token, order=SERVER_ORDER)
+    page = own_page(new_context, guard, watch, token=token)
+    tab = page.context.new_page()
+    tab.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    for at in (page, tab):
+        limited_by_answer(at)
+        at.goto(URL)
+        assert wait_until(at, "state.me && state.me.scope && state.lastPoll", 15), "the limited user's start is over"
+        answered(at)
+
+    def nothing(when):
+        for name, at in (("first", page), ("other", tab)):
+            held = at.evaluate("JSON.stringify([Object.entries(localStorage), state.settings])") + at.content()
+            assert OTHER_CUBE not in held, f"{when}: the {name} tab holds a serial: {at.evaluate('[localStorage.getItem(\'massimo.order\'), state.settings.order]')}"
+
+    with page.expect_response(lambda r: r.request.method == "PATCH" and r.url.endswith("/api/v1/me/preferences/ui")) as answer:
+        page.evaluate("setSetting('toastShown', 60)")
+    assert answer.value.json()["value"].get("order") == SERVER_ORDER, "the write's answer holds the order"
+    answered(page)
+    assert wait_until(tab, "state.settings.toastShown === 60", 10), "the other tab follows"
+    nothing("after a write's answer")
+    tab.evaluate("setSetting('toastShown', 25)")
+    assert wait_until(page, "state.settings.toastShown === 25", 10), "the first tab follows"
+    answered(page)
+    nothing("after the other tab's change")
+    assert server_ui(token).get("order") == SERVER_ORDER, "the server's is left"
