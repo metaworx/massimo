@@ -4301,6 +4301,12 @@ def assert_error_x(page, line, boxes=(), field=None, back=None):
         close_result(page, line, back or field)
 
 
+def css_colour(page, var):
+    """A colour variable of the page's style, as a computed colour."""
+    return page.evaluate("""(v) => { const p = document.createElement('i'); p.style.color = 'var(' + v + ')';
+      document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; }""", var)
+
+
 def assert_error_colour(page, line, dialog=None):
     """The shown error line (a result line that failed: the class bad) is
     in the error colour, the colour of an ordinary result line's error,

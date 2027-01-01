@@ -596,6 +596,8 @@ type Server struct {
 	// yieldUntil is until when, in Unix nanoseconds, no settings run
 	// begins a room, so that an update gets its turn (config_run_resume.go).
 	yieldUntil atomic.Int64
+	// turn is the settings runs' turn on the air (config_run_turn.go).
+	turn runTurn
 	// updateMu holds one update request at a time (startUpdate).
 	updateMu sync.Mutex
 	// historyMu holds the last updates' row while it is read and written
