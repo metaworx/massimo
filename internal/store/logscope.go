@@ -452,7 +452,7 @@ func (s *Store) EventsInWindows(ctx context.Context, ids []int64, windows []LogW
 	}
 	term, args := windowTerm(windows)
 	marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	all := make([]any, 0, len(ids)+len(args))
+	all := make([]any, 0, len(ids))
 	for _, id := range ids {
 		all = append(all, id)
 	}

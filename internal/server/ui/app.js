@@ -1587,7 +1587,7 @@ function setCubeData(serial, rooms, unlisted) {
 // markStale has the Cube's data read again before it counts as current,
 // also where a read of it is on its way, whose answer may be from before.
 function markStale(serial) {
-  const d = state.data[serial];
+  const d = Object.prototype.hasOwnProperty.call(state.data, serial) && state.data[serial]; // no name of an object's own, as __proto__
   if (d) d.stale = true;
   const run = roomsRuns.get(serial);
   if (run) run.lost = true;
@@ -1845,8 +1845,9 @@ async function loadCubes() {
   // under "one", at the page's start: a house page's address names the Cube to read first, not the one seen last
   if (!state.lastPoll && loadsOne()) {
     const named = /^#(?:programmes|roomsettings)\?(.*)$/.exec(location.hash);
-    const cube = named && new URLSearchParams(named[1]).get("cube");
-    if (cube && state.cubes.some((c) => c.serial === cube)) seeCube(cube);
+    const asked = named && new URLSearchParams(named[1]).get("cube");
+    const cube = state.cubes.find((c) => c.serial === asked);
+    if (cube) seeCube(cube.serial); // the list's serial, never the address's text
   }
   cubesBack(state.cubes); // notify.js: a "Cube offline" goes once its Cube is back, or is no longer served
   MassimoParts.cubes.polled(); // the panels follow the list, a Cube gone forgets its forms

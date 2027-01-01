@@ -485,7 +485,8 @@ func (s *Server) oidcStartFlow(w http.ResponseWriter, r *http.Request, p store.A
 		return providerUnreached(p.Key, err)
 	}
 	now := time.Now()
-	what.provider, what.nonce, what.verifier = p.Key, randomID(), randomID()+randomID()
+	verifier := randomID() + randomID()
+	what.provider, what.nonce, what.verifier = p.Key, randomID(), verifier
 	what.redirect, what.expires = redirect, now.Add(oidcStartTTL)
 	started := &what
 	state, ok := s.oidc.start(started, now)
@@ -496,7 +497,7 @@ func (s *Server) oidcStartFlow(w http.ResponseWriter, r *http.Request, p store.A
 	if err != nil {
 		return providerUnreached(p.Key, err)
 	}
-	sum := sha256.Sum256([]byte(started.verifier))
+	sum := sha256.Sum256([]byte(verifier)) // PKCE's S256 of a random value (RFC 7636)
 	q := auth.Query()
 	for k, v := range map[string]string{
 		"response_type": "code", "client_id": p.ClientID, "redirect_uri": redirect + oidcCallback, "scope": p.Scopes,
