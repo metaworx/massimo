@@ -2807,7 +2807,7 @@
   "cap.preferences": "de instellingen op de server bewaren",
   "cap.notifications": "meldingen krijgen, via push en op de pagina",
   "cap.setpoint": "temperaturen en standen instellen",
-  "cap.lock": "thermostaten vergrendelen en ontgrendelen",
+  "cap.lock": "radiator- en wandthermostaten vergrendelen en ontgrendelen",
   "cap.configure": "temperaturen, apparaatinstellingen, weekprogramma's",
   "cap.rename": "kamers en apparaten hernoemen",
   "cap.structure": "apparaten verplaatsen en verwijderen, kamers verwijderen",

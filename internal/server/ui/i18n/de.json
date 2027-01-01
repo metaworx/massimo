@@ -2806,7 +2806,7 @@
   "cap.preferences": "die Einstellungen auf dem Server behalten",
   "cap.notifications": "benachrichtigt werden, per Push und auf der Seite",
   "cap.setpoint": "Temperaturen und Modi setzen",
-  "cap.lock": "Thermostate sperren und entsperren",
+  "cap.lock": "Heizkörper- und Wandthermostate sperren und entsperren",
   "cap.configure": "Temperaturen, Geräteeinstellungen, Wochenprogramme",
   "cap.rename": "Räume und Geräte umbenennen",
   "cap.structure": "Geräte verschieben und entfernen, Räume löschen",

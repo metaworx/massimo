@@ -2808,7 +2808,7 @@
   "cap.preferences": "garder les réglages sur le serveur",
   "cap.notifications": "être notifié, par push et sur la page",
   "cap.setpoint": "régler les températures et les modes",
-  "cap.lock": "verrouiller et déverrouiller les thermostats",
+  "cap.lock": "verrouiller et déverrouiller les thermostats de radiateur et muraux",
   "cap.configure": "températures, réglages des appareils, programmes hebdomadaires",
   "cap.rename": "renommer les pièces et les appareils",
   "cap.structure": "déplacer et retirer des appareils, supprimer des pièces",
