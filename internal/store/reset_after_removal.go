@@ -13,11 +13,19 @@ package store
 // rename and with a new key (newkey.go); a one-time code leaves it. A trigger
 // of the store ends it with every password written, whoever writes the file.
 // No backup brings or removes it.
+//
+// The same steps set back to be confirmed again every address, whoever's,
+// that was set or confirmed at or after the cut-off (D30-A), and hold the
+// cut-off (AddressesSetBackKey), so that a restore of an older backup sets
+// them back again.
 
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -50,6 +58,96 @@ func (c ResetChoice) cutOff(at time.Time) time.Time {
 		return c.Before.UTC()
 	}
 	return at.Add(-ResetCutOff)
+}
+
+// setBackFrom is the time from which a removal at sets addresses back: the
+// cut-off, and the usual one also where reset by mail is left off.
+func (c ResetChoice) setBackFrom(at time.Time) time.Time {
+	c.Off = false
+	return c.cutOff(at)
+}
+
+// AddressesSetBackKey is the setting that holds, of the removals of all
+// passwords, the time of each and from when it set addresses back ([]setBack).
+// No API takes it, and no restore brings or removes it (scopeTables); a store
+// that holds none takes the backup's.
+const AddressesSetBackKey = "auth.addresses_set_back"
+
+// setBack is one removal's entry of AddressesSetBackKey.
+type setBack struct {
+	At   time.Time `json:"at"`
+	From time.Time `json:"from"`
+}
+
+// settledSince is the condition on a user's columns that the address in effect
+// was set or confirmed at or after the time given twice (UserEmail.SettledAt).
+const settledSince = `(email_verified_at >= ? OR email_changed_at >= ?)`
+
+// setAddressesBack sets back in tx every verified address settled since from,
+// as "confirm your address again" does, and ends the mails that wait for it
+// but the security notices. It returns the users, the removed ones aside.
+func (s *Store) setAddressesBack(ctx context.Context, tx *sql.Tx, from time.Time) (int, error) {
+	failed := func(err error) (int, error) { return 0, fmt.Errorf("addresses to be confirmed again: %w", err) }
+	text := formatTime(from)
+	users, err := s.unconfirmAddresses(ctx, tx, settledSince, text, text)
+	if err != nil {
+		return failed(err)
+	}
+	n := 0
+	for _, u := range users {
+		if !u.removed {
+			n++
+		}
+		if err := s.endMailToUnconfirmed(ctx, tx, u, true); err != nil {
+			return failed(err)
+		}
+	}
+	return n, nil
+}
+
+// keepSetBack adds in tx the removal at, which set back from from, to
+// AddressesSetBackKey. An earlier entry that sets back no more than this one
+// is dropped: a backup that does not know it does not know this one either.
+func (s *Store) keepSetBack(ctx context.Context, tx *sql.Tx, at, from time.Time) error {
+	var held []setBack
+	if err := readSettingIn(ctx, tx, AddressesSetBackKey, &held); err != nil {
+		return err
+	}
+	held = slices.DeleteFunc(held, func(e setBack) bool { return !e.From.Before(from) })
+	return s.putSetting(ctx, tx, AddressesSetBackKey, append(held, setBack{At: at, From: from.UTC()}))
+}
+
+// setBackSince is from when the addresses of the backup attached as bk are to
+// be set back: the earliest of the removals this store holds that the backup
+// does not know, or of all where that tells none. ok is false where this store
+// holds none.
+func setBackSince(ctx context.Context, tx *sql.Tx) (from time.Time, ok bool, err error) {
+	var held []setBack
+	if err := readSettingIn(ctx, tx, AddressesSetBackKey, &held); err != nil || len(held) == 0 {
+		return from, false, err
+	}
+	// the last removal the backup knows; none, or one that does not read, is
+	// the zero time
+	var raw string
+	var known time.Time
+	err = tx.QueryRowContext(ctx, `SELECT value FROM bk.settings WHERE key = ? AND deleted_at IS NULL`, AuthInvalidatedKey).Scan(&raw)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return from, false, err
+	}
+	if err == nil && json.Unmarshal([]byte(raw), &known) != nil {
+		known = time.Time{}
+	}
+	unknown := slices.DeleteFunc(slices.Clone(held), func(e setBack) bool { return !e.At.After(known) })
+	if len(unknown) == 0 {
+		unknown = held
+	}
+	from = unknown[0].From
+	for _, e := range unknown[1:] {
+		if e.From.Before(from) {
+			from = e.From
+		}
+	}
+	return from, true, nil
 }
 
 // markResetByMail marks in tx every account but spared whose password the removal

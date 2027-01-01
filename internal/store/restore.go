@@ -220,7 +220,7 @@ const keptPushKey = `key = '` + VAPIDKey + `' AND NOT EXISTS (SELECT 1 FROM bk.s
 // or among the rows never restored. A table added later is placed here
 // (TestEveryTableInAScope), or a restore would leave it out.
 var scopeTables = []scopeTable{
-	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `', '` + MailRestoreKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `', '` + MaintenanceKey + `', '` + AuthInvalidatedKey + `', '` + KeysInvalidatedKey + `', '` + AddressesInvalidatedKey + `', '` + InvalidationUntoldKey + `', '` + SettledKey + `')`, keep: keptPushKey},
+	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `', '` + MailRestoreKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `', '` + MaintenanceKey + `', '` + AuthInvalidatedKey + `', '` + KeysInvalidatedKey + `', '` + AddressesInvalidatedKey + `', '` + AddressesSetBackKey + `', '` + InvalidationUntoldKey + `', '` + SettledKey + `')`, keep: keptPushKey},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
@@ -296,7 +296,7 @@ var scopeTables = []scopeTable{
 	// set back to be confirmed: no restore takes that away or replaces it; a
 	// store that holds none takes the backup's (adoptLatches,
 	// restore_invalidated.go)
-	{table: "settings", where: `key IN ('` + AuthInvalidatedKey + `', '` + KeysInvalidatedKey + `', '` + AddressesInvalidatedKey + `')`},
+	{table: "settings", where: `key IN ('` + AuthInvalidatedKey + `', '` + KeysInvalidatedKey + `', '` + AddressesInvalidatedKey + `', '` + AddressesSetBackKey + `')`},
 	// a step whose notices are not queued yet is this box's to tell: no
 	// restore brings one of another time or takes this one away
 	// (invalidate_untold.go)

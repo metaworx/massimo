@@ -188,6 +188,18 @@ func (r *restorer) withhold(ctx context.Context) error {
 			return fmt.Errorf("store: restore: the backup's addresses: %w", err)
 		}
 	}
+	// the addresses a removal of all passwords set back, which the backup
+	// holds as confirmed (D30-A); a restricted restore brings none
+	if r.passwordsLatched() && slices.Contains(r.order, "users") && !r.sel.Restricted {
+		from, ok, err := setBackSince(ctx, r.tx)
+		if err == nil && ok {
+			text := formatTime(from)
+			_, err = r.s.unconfirmAddresses(ctx, r.tx, settledSince+` AND `+r.fromBackup("users"), text, text)
+		}
+		if err != nil {
+			return fmt.Errorf("store: restore: the addresses of before a removal: %w", err)
+		}
+	}
 	if r.passwordsLatched() && slices.Contains(r.order, "users") {
 		if err := r.withholdPasswords(ctx); err != nil {
 			return err
@@ -258,6 +270,31 @@ func (r *restorer) adoptLatches(ctx context.Context) error {
 		if err := r.s.putSetting(ctx, r.tx, key, at); err != nil {
 			return fmt.Errorf("store: restore: %w", err)
 		}
+	}
+	return r.adoptSetBack(ctx)
+}
+
+// adoptSetBack is adoptLatches for the removals' entries of
+// AddressesSetBackKey, which go with their latch.
+func (r *restorer) adoptSetBack(ctx context.Context) error {
+	n, err := r.count(ctx, `SELECT count(*) FROM main.settings WHERE key = ? AND deleted_at IS NULL`, AddressesSetBackKey)
+	if err != nil || n > 0 {
+		return err
+	}
+	var raw string
+	err = r.tx.QueryRowContext(ctx, `SELECT value FROM bk.settings WHERE key = ? AND deleted_at IS NULL`, AddressesSetBackKey).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("store: restore: the backup's setting %s: %w", AddressesSetBackKey, err)
+	}
+	var held []setBack
+	if json.Unmarshal([]byte(raw), &held) != nil {
+		return nil
+	}
+	if err := r.s.putSetting(ctx, r.tx, AddressesSetBackKey, held); err != nil {
+		return fmt.Errorf("store: restore: %w", err)
 	}
 	return nil
 }

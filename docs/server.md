@@ -355,8 +355,19 @@ The two go with no other step, and not together:
     sudo -u _massimo massimo user remove-passwords -all -addresses-before 2026-01-02
     sudo -u _massimo massimo user end-keys -all -no-reset-by-mail
 
+The step also sets back to be confirmed again
+every address that was set or confirmed at or after the cut-off,
+whoever's it is, the caller's and that of an account without a password too
+("Confirm the addresses again" below says what that means for an address).
+With `-no-reset-by-mail` the usual cut-off of 30 days holds for this.
+Such an address gets no reset by mail,
+also not once the account has a password again,
+until the user has confirmed it from a signed-in session.
+It still receives the notice of the step.
+
 The command says, before it asks and after the step,
-the cut-off or that it is off, how many accounts without a password are admitted,
+the cut-off or that it is off, how many addresses are set back and since when,
+how many accounts without a password are admitted,
 and whether reset by mail is on at all.
 A cut-off holds also while the reset by mail is off,
 and counts once it is switched on.

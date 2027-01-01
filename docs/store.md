@@ -2679,6 +2679,11 @@ The trigger `users_password_ends_reset_mark` ends it with every password
 written into a row, also by a binary that knows nothing of the mark.
 A restore takes neither column from a backup:
 a user live before it keeps theirs, unless the restore gives it a password.
+The same steps set back, as "confirm the addresses again" does,
+every verified address settled at or after the cut-off,
+and add the step's time and that cut-off to `auth.addresses_set_back`,
+a setting that no API takes and no restore brings or removes
+(a store that holds none takes the backup's).
 It keeps `min_reader` 405; its down part drops the two columns.
 
 #### Two lines of releases
@@ -5258,6 +5263,12 @@ A restricted restore (below) brings no credential anyway.
   ("Confirm the addresses again"), before the restore decides what mail stays,
   and becomes the address before as at the step,
   and its count of unverified mails starts anew as there.
+
+- **Older than a removal of all passwords, for the addresses**
+  (users and sign-in; `auth.addresses_set_back`, D30-A):
+  of the backup's users, each verified address set or confirmed
+  at or after a cut-off of a removal the backup does not know of,
+  the earliest of them, comes back as one to be confirmed.
 
 **A store that holds no such time**, a new box's among them,
 takes the backup's where the backup has one,

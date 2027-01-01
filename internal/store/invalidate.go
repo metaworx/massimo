@@ -125,6 +125,11 @@ type Invalidation struct {
 	// ResetBefore is the cut-off those steps mark with, zero where they
 	// leave reset by mail off.
 	ResetBefore time.Time
+	// AddressesSetBack are the users, the removed ones aside, whose address,
+	// set or confirmed at or after SetBackFrom, those steps set back to be
+	// confirmed again (D30-A).
+	AddressesSetBack int
+	SetBackFrom      time.Time
 }
 
 // InvalidationPlan is what the step would end, and changes nothing.
@@ -298,6 +303,15 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, sp S
 			return failed(err)
 		}
 		if err := s.voidRemovedMail(ctx, tx); err != nil {
+			return failed(err)
+		}
+		// after the mails are voided, and before the marked accounts are
+		// judged
+		r.SetBackFrom = sp.Reset.setBackFrom(at)
+		if r.AddressesSetBack, err = s.setAddressesBack(ctx, tx, r.SetBackFrom); err != nil {
+			return failed(err)
+		}
+		if err := s.keepSetBack(ctx, tx, at, r.SetBackFrom); err != nil {
 			return failed(err)
 		}
 		if err := run(nil, `UPDATE users SET `+noPasswordSet+`
