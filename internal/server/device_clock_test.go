@@ -37,16 +37,17 @@ type clockRig struct {
 	now *testkit.Clock
 }
 
-// startClocks starts a clockRig with the server's clock at start.
+// startClocks starts a clockRig with the server's clock at start, and the
+// store's too (storeOn): the rows the server writes are dated by that
+// clock, and the real day, more than log.keep_days past it, would find
+// them too old and prune them as a restart's start begins. The options
+// are startDrift's, with a store and the room checks on their own clock.
 func startClocks(t *testing.T, start time.Time, opts ...startOpt) *clockRig {
 	t.Helper()
 	now := testkit.NewClock(start)
 	edit := func(o *Options) { o.clock = kitClock{now} }
-	if len(opts) == 0 {
-		return &clockRig{driftRig: startDrift(t, nil, edit), now: now}
-	}
 	clock := &checkClock{}
-	all := append([]startOpt{rooms(), stored(), withOptions(Options{PollInterval: 50 * time.Millisecond, driftClock: clock.now, driftEvery: -1}),
+	all := append([]startOpt{rooms(), stored(), storeOn(now), withOptions(Options{PollInterval: 50 * time.Millisecond, driftClock: clock.now, driftEvery: -1}),
 		editOptions(edit)}, opts...)
 	return &clockRig{driftRig: &driftRig{rig: startServer(t, all...), clock: clock}, now: now}
 }
