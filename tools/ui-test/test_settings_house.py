@@ -1092,6 +1092,7 @@ def test_on_a_phone_a_result_is_put_away_in_its_dialog(page, case):
     stub_config_plan(page, (one,), [])
     opened(page, "comfort_temp")
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
     page.locator(PAGE + " .house-job .house-dismiss").wait_for()
     other(menu(page, key_of("comfort_temp", one)), 19)
     page.locator(PAGE + " .house-job .house-show").click()
