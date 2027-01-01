@@ -1300,6 +1300,12 @@ func TestCommandsWithoutADeviceSettleByRoom(t *testing.T) {
 		room int // 0 for none, else the first or the second room
 	}
 	first := line{command("", "failed"), 1}
+	// numbered is a proxy client's line, which names its room's number.
+	numbered := func(state string, number, room int) line {
+		ev := command("", state)
+		ev.Summary["room"] = number
+		return line{ev, room}
+	}
 	for _, c := range []struct {
 		name  string
 		lines []line
@@ -1311,6 +1317,14 @@ func TestCommandsWithoutADeviceSettleByRoom(t *testing.T) {
 		{"no room is acknowledged", []line{first, {command("", "acknowledged"), 0}}, []int{0}},
 		{"neither device nor room", []line{{command("", "failed"), 0}, {command("", "acknowledged"), 0}}, nil},
 		{"a device that moved", []line{{command("0a0101", "failed"), 1}, {command("0a0101", "acknowledged"), 2}}, nil},
+		{"a person's command of its room", []line{numbered("failed", 1, 1), {command("", "acknowledged"), 1}}, nil},
+		{"a person's command of another room", []line{numbered("failed", 1, 1), {command("", "acknowledged"), 2}}, []int{0}},
+		{"a person's command of no room, the alert's room unlisted", []line{numbered("failed", 7, 0), {command("", "acknowledged"), 0}}, []int{0}},
+		{"a line from before the number", []line{first, numbered("acknowledged", 1, 1)}, nil},
+		{"the number where the row is gone", []line{numbered("failed", 1, 0), numbered("acknowledged", 1, 1)}, nil},
+		{"another number, neither room listed", []line{numbered("failed", 7, 0), numbered("acknowledged", 8, 0)}, []int{0}},
+		{"a new room of the number is acknowledged", []line{numbered("failed", 1, 1), numbered("acknowledged", 1, 2)}, []int{0}},
+		{"a new room of the number fails", []line{numbered("failed", 1, 1), numbered("failed", 1, 2)}, []int{0, 1}},
 	} {
 		for _, backfilled := range []bool{false, true} {
 			st := storekit.Open(t, "")

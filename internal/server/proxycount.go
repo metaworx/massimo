@@ -80,11 +80,12 @@ var proxyLineRules = countRules{
 
 // commandLineRules count the lines at warn of the commands that a proxy's
 // clients pass on, marked by markProxyCommand, by device, key and room.
-// The line that counts the further devices' has rest and no device.
+// The line that counts the further ones, of other devices and rooms, has
+// rest and neither.
 var commandLineRules = countRules{
 	equal: func(ev event) (string, event) {
 		summary := map[string]any{}
-		for _, k := range []string{"asked", "remote", "key", "state"} {
+		for _, k := range []string{"asked", "remote", "key", "state", "room"} {
 			if v, ok := ev.Summary[k]; ok {
 				summary[k] = v
 			}
