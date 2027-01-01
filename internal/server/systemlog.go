@@ -214,6 +214,7 @@ func (s *Server) logSignInWith(kind, name string, userID int64, remote, step, se
 	ev := event{Kind: kind, Source: "server", Time: time.Now(), userID: userID, audit: true, Summary: map[string]any{"user": cutBytes(name, maxLogValue), "remote": remote}}
 	if kind == "login_failed" {
 		ev.Level = "warn"
+		s.sayWhoseName(ev.Summary, name)
 	}
 	if step != "" {
 		ev.Summary["step"] = step
@@ -224,12 +225,33 @@ func (s *Server) logSignInWith(kind, name string, userID int64, remote, step, se
 	s.logServer(ev)
 }
 
-// logWrongCode writes a wrong code as a failed sign-in whose step says of
-// what: code for one of a second factor, after a right password (AP
-// SecondFactor, D72-A), setup_code for a one-time code.
-func (s *Server) logWrongCode(name, remote, step string) {
+// sayWhoseName adds to the summary of a failed sign-in whose name was
+// given: the user's uuid in user_uuid, null for a name that is no user's.
+// It is not the line's user, who is the one that did a thing: nobody knows
+// who typed the name. The name is looked up whoever's it is, so that the
+// time taken does not say which names there are. Where the store cannot
+// say, the field is left out, and the line goes by its name (lineUser).
+func (s *Server) sayWhoseName(summary map[string]any, name string) {
+	if s.opts.Store == nil {
+		return
+	}
+	u, known, err := s.opts.Store.User(context.Background(), name)
+	switch {
+	case err != nil:
+		s.log.Warn("api: the user of a failed sign-in not read", "error", err)
+	case known:
+		summary["user_uuid"] = u.UUID
+	default:
+		summary["user_uuid"] = nil
+	}
+}
+
+// logWrongCode writes a wrong code of the user u as a failed sign-in whose
+// step says of what: code for one of a second factor, after a right
+// password (AP SecondFactor, D72-A), setup_code for a one-time code.
+func (s *Server) logWrongCode(u store.User, remote, step string) {
 	s.logServer(event{Kind: "login_failed", Source: "server", Level: "warn", Time: time.Now(), audit: true,
-		Summary: map[string]any{"user": name, "remote": remote, "step": step}})
+		Summary: map[string]any{"user": u.Name, "user_uuid": u.UUID, "remote": remote, "step": step}})
 }
 
 // kindFactorReset is the kind of a reset of a user's second factor.

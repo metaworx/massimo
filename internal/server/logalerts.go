@@ -545,21 +545,36 @@ func (s *Server) namedLines(ctx context.Context, st *store.Store, since time.Tim
 // store keeps names: of a sign-in the one typed or a provider's.
 func signInName(line *event) string { return store.NormalName(summaryText(line, "user")) }
 
-// ownLine reports whether a line of namedKinds is p's own: of
-// its name, the rights of an own name being a regular user's alone,
-// never a call's through an integration (selfOf), and not before the
-// account was made, so that a name taken again inherits nothing of a
-// removed user's (AP FailedSignIns v1.0, D11-A).
+// lineUser is the uuid of the user whose name a failed sign-in gave, ""
+// for a name that was no user's (sayWhoseName), and whether the line says
+// so: one written before Massimo kept it does not, nor does a reset of a
+// second factor, and goes by its name (signInName). A login name may be
+// changed, and taken by another user, and the uuid may not.
+func lineUser(line *event) (uuid string, said bool) {
+	_, said = line.Summary["user_uuid"]
+	return summaryText(line, "user_uuid"), said
+}
+
+// ownLine reports whether a line of namedKinds is p's own: of the user
+// (lineUser), or else of its name and not before the account was made, so
+// that a name taken again inherits nothing of a removed user's (AP
+// FailedSignIns v1.0, D11-A). The rights of an own name are a regular
+// user's alone, never a call's through an integration (selfOf).
 func ownLine(p *principal, line *event) bool {
+	if uuid, said := lineUser(line); said {
+		return p.named() && uuid == p.user.UUID && selfOf(p, p.user.Name)
+	}
 	return selfOf(p, signInName(line)) && !line.Time.Before(p.user.CreatedAt)
 }
 
 // signInRights are what a principal may settle of the lines of
-// namedKinds, by the name they have (AP FailedSignIns v1.0, D1-C).
+// namedKinds, by the user whose name they have, or else by the name (AP
+// FailedSignIns v1.0, D1-C).
 type signInRights struct {
 	p      *principal
 	all    bool            // users: every name's
-	guests map[string]bool // guests: the names of the users it reaches
+	guests map[string]bool // guests: the uuids of the users it reaches
+	names  map[string]bool // and their names
 }
 
 // signInRightsOf is p's signInRights: with users every name's, which an
@@ -575,10 +590,10 @@ func (s *Server) signInRightsOf(ctx context.Context, st *store.Store, p *princip
 	if err != nil {
 		return rights, fail(http.StatusInternalServerError, "%v", err)
 	}
-	rights.guests = map[string]bool{}
+	rights.guests, rights.names = map[string]bool{}, map[string]bool{}
 	for _, u := range users {
 		if a.guestOf(u) {
-			rights.guests[u.Name] = true
+			rights.guests[u.UUID], rights.names[u.Name] = true, true
 		}
 	}
 	return rights, nil
@@ -586,13 +601,18 @@ func (s *Server) signInRightsOf(ctx context.Context, st *store.Store, p *princip
 
 // manages reports whether users or guests lets the principal settle the
 // alert of a line of namedKinds, and so see it without audit (D9-A).
-func (r signInRights) manages(line *event) bool { return r.all || r.guests[signInName(line)] }
+func (r signInRights) manages(line *event) bool {
+	if uuid, said := lineUser(line); said {
+		return r.all || r.guests[uuid]
+	}
+	return r.all || r.names[signInName(line)]
+}
 
 // may reports whether the principal may settle the alert of a line of
 // namedKinds: by users or guests, or as its own.
 func (r signInRights) may(line *event) bool { return r.manages(line) || ownLine(r.p, line) }
 
-// ownAlerts are the open alerts of namedKinds on p's own name (ownLine),
+// ownAlerts are the open alerts of namedKinds that are p's own (ownLine),
 // newest first, each p's to settle, whether p holds audit or not: for GET
 // /api/v1/me (AP FailedSignIns v1.0, D5-B), and for the settle of one
 // that is not among p's alerts. None for anyone but a regular user signed
