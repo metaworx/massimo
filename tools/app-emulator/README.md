@@ -641,7 +641,8 @@ Where a passing run's log still shows the app's "Destroy timeout of remove-task"
 
 A kill whose reason is "depends on provider … in dying proc …"
 ended the app with another app's process whose content provider it held.
-CI saw it on 2026-11-27 and 2026-11-28, in `ConnectPageTest` and `CodesTest`:
+CI saw it on 2026-11-27 and 2026-11-28, in `ConnectPageTest` and `CodesTest`,
+and on the 0.17 line on 2026-12-31, in `ConnectPageTest`:
 "depends on provider com.google.android.gms/.fonts.provider.FontsProvider
 in dying proc com.google.android.gms.persistent",
 Google Play services' font provider.

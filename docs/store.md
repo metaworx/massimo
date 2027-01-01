@@ -967,6 +967,8 @@ Notes on the tables:
   plus a key per user name so that password guessing from many addresses behind
   a reverse proxy locks the name rather than the proxy.
   The limits (ten in a minute, five minutes) stay.
+  A name's key takes at most 200 bytes of it, more than a user's name has,
+  since anyone who can reach the server writes one.
   Rows outside the window and the lockout are pruned on every write to the table,
   which keeps it bounded as `maxTracked` does today.
 - Identifiers: the rowid stays the internal key,

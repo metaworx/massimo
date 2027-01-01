@@ -4719,7 +4719,8 @@ Every route but the `GET`s and the stream ticket leaves a row:
 `restore.start`, `cube.add`, `settings.update`, `login`, `login.failed`,
 `logout`, `user.add`, `token.add`, `role.update`, `capability.disable`, …),
 `cube` the Cube of the route, `target` the device, room, user, role,
-token or Cube concerned,
+token or Cube concerned
+(for a password sign-in the name typed, a long one cut),
 `user` and `token_id` who asked (absent without authentication,
 for a failed login, and for `massimo user` on the box, whose `remote` is `cli`),
 `effective_user` and `real_user` the users of the row ("Who did it", below),
