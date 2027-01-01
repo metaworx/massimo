@@ -172,6 +172,7 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 	rt.queue = engine.NewQueue(gw, qopts)
 	rt.store = opts.Store
 	rt.proxyLines = newProxyCounter(rt.write, opts.proxyAfter)
+	rt.commandLines = newLineCounter(commandLineRules, rt.write, opts.proxyAfter)
 	rt.proxyLimits = proxy.NewLimits()
 	rt.bk.look = make(chan struct{}, 1)
 	if opts.Store != nil {
@@ -786,6 +787,7 @@ func (s *Server) removeCube(rt *runtime) {
 	s.stopProxies(rt)
 	s.stopRuntime(rt)
 	rt.proxyLines.close() // while the Cube's lines still have their place
+	rt.commandLines.close()
 	s.unregister(rt)
 }
 

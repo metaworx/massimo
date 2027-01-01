@@ -149,12 +149,12 @@ function renderRooms() {
 }
 
 // updateDevice applies a state event to the room or the unlisted list of
-// its Cube (the chosen one's where none is named), where that was read:
+// its Cube (that of the Cube seen last where none is named), where that was read:
 // a room's fields are signals (ui/src/shared/data.ts), so that its tile
 // follows in place, its configuration with it, with the focus in it or
 // not; the list is written whole, and its row follows, the form under it
 // as it is.
-function updateDevice(d, cube = state.serial) {
+function updateDevice(d, cube) {
   duringRead(cube, () => updateDevice(d, cube)); // app.js
   applyDevice(d, cube);
 }
@@ -187,7 +187,7 @@ function applyDevice(d, cube) {
 // device takes the event's level, its other values as the page has them,
 // so that its row's badge follows before the next device list. A device
 // without a state has no level.
-function updateBattery(ev, cube = state.serial) {
+function updateBattery(ev, cube) {
   duringRead(cube, () => updateBattery(ev, cube));
   const level = ev.summary && ev.summary.level;
   if (!ev.device || !level) return;
@@ -244,7 +244,7 @@ function typeName(type) {
 function showTileResult(at, text, ok, waiting) {
   if (MassimoParts.rooms.result(at.cube, at.id, text, ok, waiting)) return;
   if (cubeShown(at.cube)) {
-    showMessage(text, ok, waiting);
+    showMessage(named(at, text), ok, waiting);
     return;
   }
   if (waiting) return;
@@ -252,6 +252,13 @@ function showTileResult(at, text, ok, waiting) {
   if (ui) ui.result = null;
   const key = at.name ? "result.elsewhere" : "result.elsewhereCube";
   sayElsewhere(t(key, { cube: at.cubeName, room: at.name, text }), ok);
+}
+
+// named is what the page's message line says of a room or device of the
+// Cube of at: with the Cube's name where the page has several, since the
+// line stands above every card.
+function named(at, text) {
+  return state.cubes.length > 1 ? t("result.elsewhereCube", { cube: at.cubeName, text }) : text;
 }
 
 // --- outcomes for a Cube not shown ------------------------------------
@@ -291,7 +298,7 @@ function elsewhereOnLine() {
 // drawElsewhere writes the line only where its text differs. A success has
 // one clock: alone, that of its line (showResult), which stands while the
 // line is not seen or is under the pointer; beside what stays, this one. A
-// failed read alone is a state, as refresh says it for the chosen Cube.
+// failed read alone is a state, as refresh says it for the Cube seen last.
 function drawElsewhere() {
   const { failures, success, read } = elsewhere;
   if (!success || (!failures.length && !read)) stopSuccessClock();
@@ -653,7 +660,7 @@ async function deleteRoom(room) {
   const n = MassimoParts.session();
   const at = tileAt(room);
   const say = (text, ok) => {
-    if (cubeShown(at.cube)) showMessage(text, ok);
+    if (cubeShown(at.cube)) showMessage(named(at, text), ok);
     else sayElsewhere(t("result.elsewhereCube", { cube: at.cubeName, text }), ok);
   };
   try {

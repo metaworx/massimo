@@ -26,7 +26,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { Select, TextField } from "../shared/field";
 import { blocks } from "./blocks";
 import { loadOlderAlerts, logAlerts } from "./alerts";
-import { clearOff, cubeOptions, cubesHidden, cubesMore, deviceOptions, deviceValue, kindOptions, levelOptions, rangeOptions, userOptions, usersHidden } from "./choices";
+import { clearOff, cubeOptions, cubeValue, cubesHidden, cubesMore, deviceOptions, deviceValue, kindOptions, levelOptions, rangeOptions, userOptions, usersHidden } from "./choices";
 import { LOG_COUNT_RANGE, LOG_LEVEL_CHOICES, LOG_OPEN, LOG_RANGES } from "./kinds";
 import { Line } from "./Line";
 import type { LogLine } from "./lines";
@@ -154,7 +154,7 @@ function Head() {
       <h2 ref={titleRef} tabIndex={-1}>{t("log.title")}</h2>
       <TextField row={false} id="log-filter" type="search" aria={t("log.filterAria")} placeholder={t("log.filter")} value={logState.filter} set={filterTyped} inputRef={searchRef} />
       <Select row={false} id="log-cubes" aria={t("log.cubesAria")} selectCls={cubesHidden() ? "hidden" : cubesMore() ? "log-cubes-more" : undefined} options={cubeOptions()}
-        value={logState.cubes} onChange={chooseCubes} />
+        value={cubeValue()} onChange={chooseCubes} />
       <Select row={false} id="log-kind" aria={t("log.kindAria")} options={kindOptions()} value={logState.kind}
         onChange={(v) => {
           logState.kind = v;

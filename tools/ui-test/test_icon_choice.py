@@ -40,12 +40,12 @@ PROBLEMS = """(ago) => {
   const iso = (m) => new Date(since + m * 60000).toISOString();
   w.state.window_open = true;
   w.window = { open_since: iso(0), warn_at: iso(5), alert_at: iso(10) };
-  updateDevice(w);
+  updateDevice(w, state.serial);
   const th = r.devices.find(isThermostat);
   if (th) {
     const d = JSON.parse(JSON.stringify(th));
     d.state.link_error = true;
-    updateDevice(d);
+    updateDevice(d, state.serial);
   }
   return { id: r.id, contact: w.rf_address, window: w.window, thermostat: th ? th.rf_address : null };
 }"""

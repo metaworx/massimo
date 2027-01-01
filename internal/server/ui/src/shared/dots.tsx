@@ -43,7 +43,7 @@ export function keepFold(ev: TargetedMouseEvent<HTMLElement>): void {
  * keeps from folding). Without a child that is drawn there is no ⋯: a caller gives
  * each item that may be left out as false.
  */
-export function Dots({ label, title, cls, summaryCls, summaryRef, busy, onClick, children }: {
+export function Dots({ label, title, cls, summaryCls, summaryRef, busy, onClick, onOpen, children }: {
   label: string;
   title?: string;
   cls?: string;
@@ -51,12 +51,13 @@ export function Dots({ label, title, cls, summaryCls, summaryRef, busy, onClick,
   summaryRef?: Ref<HTMLElement>;
   busy?: boolean;
   onClick?: (ev: TargetedMouseEvent<HTMLDetailsElement>) => void;
+  onOpen?: () => void;
   children?: ComponentChildren;
 }) {
   if (!toChildArray(children).length) return null;
   return (
     <Dropdown cls={cls ? "dots " + cls : "dots"} summaryCls={summaryCls} summaryRef={summaryRef} label={label} title={title} icon busy={busy} arrows={MENU_BUTTONS}
-      focusBack onClick={onClick} summary="⋯">
+      focusBack onClick={onClick} onOpen={onOpen} summary="⋯">
       {children}
     </Dropdown>
   );

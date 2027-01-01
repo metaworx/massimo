@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/backups/index.tsx
  *
  * The Cubes' backups as parts (AP UiParts, Block 10): Cube settings'
- * card Backup and restore with the chosen Cube's box, and Maintenance's
+ * card Backup and restore with the Cube seen last's box, and Maintenance's
  * Cube backups with a fold per Cube, each drawn once into its place and
  * updated in place; what a Cube has is kept by its serial, so that both
  * show the same. The lists are read when their page is shown, after
@@ -15,7 +15,7 @@
  * readUnloaded). After the served Cubes' folds, Cube backups has one for
  * each Cube the server keeps backups of and does not serve (unserved),
  * whose list the page's showing reads, and their backups as theirs are.
- * The plain code calls MassimoParts.backups (app.js selectCube and its
+ * The plain code calls MassimoParts.backups (app.js seeCube and its
  * stream); the cards' heads count the backups kept, Cube backups' those
  * of the Cubes not served too.
  */
@@ -51,11 +51,11 @@ function Card() {
   return <CubeFolds />;
 }
 
-/** Page is Cube settings' card with its head's count, the chosen Cube's. */
+/** Page is Cube settings' card with its head's count, the Cube seen last's. */
 function Page() {
   useLook();
   const count = state.serial ? keptText(state.serial) : "";
-  // the card's head counts the chosen Cube's backups
+  // the card's head counts the Cube seen last's backups
   useLayoutEffect(() => {
     cardBadges("cube-backup", count ? [{ text: count, kind: "mode" }] : []);
   }, [count]);
@@ -73,7 +73,7 @@ function quiet(): void {
   }
 }
 
-/** showPage draws Cube settings' card and reads the chosen Cube's list again. */
+/** showPage draws Cube settings' card and reads the list of the Cube it shows again. */
 function showPage(): void {
   if (!can("backup")) return;
   mountPage();
@@ -82,7 +82,7 @@ function showPage(): void {
 
 /** The functions the plain code calls, MassimoParts.backups. */
 const backups = register("backups", {
-  /** cubeChanged follows the Cube choice on Cube settings (app.js selectCube). */
+  /** cubeChanged follows the Cube Cube settings shows (app.js seeCube). */
   cubeChanged(): void {
     if (isShown("cube")) showPage();
   },

@@ -51,12 +51,11 @@ class LocalServiceTest : LocalTest() {
 
         // "Switch off" in the notification: the mode off, the server and the service end
         Local.switchOff()
-        closed("the port closed after Switch off")
+        stopped("the port closed after Switch off")
         Wait.until("the service ended") { !Local.serviceUp() }
         Wait.until("the notification gone") { !Local.notified() }
         Wait.until("the Wi-Fi lock let go") { !Local.wifiLocked() }
         assertEquals("the mode kept after Switch off", "off", Local.keptMode())
-        Wait.until("the status says the core stopped") { !Local.status().getBoolean("running") }
         Local.closeShade()
     }
 
@@ -72,7 +71,7 @@ class LocalServiceTest : LocalTest() {
         setupDone()
         served()
         Local.switchOff()
-        closed("the port closed after the first Switch off")
+        stopped("the port closed after the first Switch off")
         Wait.until("the service ended") { !Local.serviceUp() }
         Wait.until("the notification gone") { !Local.notified() }
         Wait.until("the Wi-Fi lock let go") { !Local.wifiLocked() }

@@ -190,8 +190,8 @@ the page icons a navigation with the current page marked,
 every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
 At its right end the header has the server's sign with every Cube's problems,
-the Cube choice, the home button (a house) and ☰.
-☰ holds the pages the role may open: the log, Week programmes and Settings
+the home button (a house) and ☰.
+☰ holds the pages the role may open: the log, Week programmes and Room settings
 (every Cube's rooms, `#programmes` and `#roomsettings`), Cube settings, System settings,
 Maintenance, System info and Personal settings;
 its first row is the server's version.
@@ -199,18 +199,16 @@ The log lists the Cube's recent events from `GET …/log` and then the live ones
 one line each with the local time, kind, device and a short state text,
 with a filter box and a clear that only empties the view;
 the tiles keep their state meanwhile.
-The Cube choice shows the Cube's name when one is configured.
+A Cube's card and its choice of the log and Cube settings show its name when one is configured.
 My settings, on the personal page ☰'s Personal settings opens,
 has the poll interval (10 s by default;
 the header is refreshed on it,
 and the rooms as well while the event stream is down;
 **Refresh now**, in the list of the server's sign, runs the same refresh
 at once, rooms included,
-and shows how long ago the chosen Cube was read and the server last replied),
+and shows how long ago the server last replied),
 the Expert mode switch (off by default; on,
-a line under the header shows the Cube's name, those two times,
-the duty cycle, free slots, pending radiograms and queued commands,
-and the tiles show radio addresses and device types;
+the tiles show radio addresses and device types;
 the Cube's firmware, addresses and clock are in its facts),
 and whether the Cube clock is shown in the browser's time zone or the Cube's own;
 that page says who is signed in and signs out.
@@ -227,7 +225,7 @@ otherwise the server's sign turns amber
 and its list offers "Reload the page for the new version".
 The Cube clock is converted from the Cube's time zone rules (`config.tz_winter`
 and `tz_summer` of the cube detail); hovering it shows the same instant as UTC.
-The selected Cube and the settings are kept in the browser;
+The Cube seen last and the settings are kept in the browser;
 the settings of a signed-in user with the capability `preferences`
 follow the user too.
 Results of every action appear in the tile,
@@ -1159,6 +1157,7 @@ and a change of a Cube that has not said its serial:
 | `cube_refresh_failed` | 502 | `cube`, `reason` | the refresh's reconnect failed, for `reason`, with the link's state where it is down |
 | `cube_reboot_failed` | 502 | `cube`, `reason` | the R was not sent, for `reason` |
 | `reset_window_seconds_invalid` | 400 | `max` | `POST …/proxy/reset-window`: `seconds` outside 1 to `max` |
+| `reset_window_in_maintenance` | 409 | – | `POST …/proxy/reset-window` while the maintenance mode is on |
 | `cube_reset_running` | 409 | – | `POST …/factory-reset`: another `a:` is under way |
 | `cube_reset_wrong_cube` | 409 | `found`, `serial` | `POST …/factory-reset`: the Cube connected reports the serial `found`, not `serial`; nothing was sent |
 | `cube_reset_not_sent` | 502 | `reason` | the `a:` was not sent, for `reason` |
@@ -7359,6 +7358,12 @@ and where the stored run cannot be read the writes are refused.
 
 The run sends one room at a time, its commands one after another
 through the queue at low priority.
+All Cubes send on one frequency, so the runs of all Cubes take turns:
+the next room, of any Cube, begins once the last one sent is confirmed
+or has failed, or 60 seconds after its last command without either.
+Runs in line go by who asked first, and a run asks again for each room;
+one that waits for anything else (`budget`, `cube`, …) holds nobody up.
+A restore takes no turn.
 At a room's turn its commands are built again:
 a value the thermostat has by now is not sent,
 one that is no longer the plan's `old` is skipped.
@@ -7436,7 +7441,9 @@ after a restart too where it is stored:
 `aborted` or `interrupted`;
 `why` is `cube`, `budget`, `queue` (other commands held the queue),
 `reading` (a cut-off command waits for its device to be read), `silent`,
-`restart`, `update` or `store` (the run could not be stored, so nothing is sent),
+`restart`, `update`, `store` (the run could not be stored, so nothing is sent)
+or `turn` (a room of another Cube has its turn; a run that waits
+for its own last room to be confirmed stays `running`),
 and of an interrupted run `idle`, `stopped`, `away` or `starter`.
 The state of a room, a thermostat and a change is `waiting`, `sending`,
 `sent`, `confirmed`, `unconfirmed`, `partial`, `failed`, `skipped`
@@ -7706,6 +7713,12 @@ The window closes when the Cube answers a passed `a:` with `A:`;
 one the Cube does not answer leaves it open until it ends.
 While one `a:` is under way, however long its answer takes, another is refused.
 The window is kept in memory, so that a restart of the server closes it.
+The maintenance mode closes it too: switching the mode on closes every
+window, the change line `cube.reset_window.close` with who switched it on
+from the page, without a user for the command line or an app.
+While the mode is on no client's `a:` passes,
+and `POST` is `409` `reset_window_in_maintenance`
+for the requests the mode lets in.
 Opening and closing it are lines of the log with the user,
 and so is what became of a passed `a:`
 (a `change` with `action` `cube.reset_window.accepted` or `cube.reset_window.unanswered`,
@@ -8392,7 +8405,8 @@ The `state` rows of the RTs and WTs whose setpoint that user changed
 are among them (`set_by`, below).
 `command` keeps the events of one command,
 by its id (`GET /api/v1/commands/{id}`): its attempt, a discard and a retry,
-its outcome.
+its outcome, unless that is a proxy client's failure counted with others
+("GET /api/v1/cubes/{sn}/events").
 An event of a command names it in `command`,
 until `commands.keep_days` prunes the command.
 `setpoints=all` keeps the setpoint changes alone,
@@ -8616,7 +8630,7 @@ of the same Cube, or of the server for the server's own:
 | Kind | Settled by |
 |------|------------|
 | `disconnected`, also one the link held | the next `connected` |
-| `command` retried, failed or dropped | the same command key acknowledged for the same device, or a person's settle |
+| `command` retried, failed or dropped | the same command key acknowledged for the same device, or a person's settle; a LAN proxy client's (`asked` `proxy`) also by the next one of these clients for the same device and key, written or counting more, but not by the line that counts more of it (`like`), so that the newest and its count are the alert; the line for further devices (`rest`) by the next such line or a person's settle alone |
 | `hold` | its end: the duty cycle's reset, or the wait for free slots |
 | `backup`, `restore_done`, `update_result`, `log_rotated` failed | the next one of its kind below warn |
 | `settings_read` with a value the next start would refuse, a file that does not parse or is there but cannot be read, or a note on the file | the next `settings_read`, also one at `warn`, whose line holds all that its read found, so that the newest is the alert; or `server_started` (a start's own notes follow it, as a `settings_read` of their own) |
@@ -8638,7 +8652,7 @@ of the same Cube, or of the server for the server's own:
 | `wall_reset`, a wall thermostat back on another mode | a `disagree` of the same `room` whose `outcome` is `agree`, which the room checks write only after a `disagree` warning, or a person's settle: a room put right within 10 minutes, or a line without a `room`, by the settle alone |
 
 Any other, such as `proxy_discarded`, `proxy_delete_refused`,
-`proxy_reset_refused`, `open_setup`
+`proxy_reset_refused`, `proxy_command_refused`, `open_setup`
 and `structure`, is settled by a person's settle, for everyone:
 its alert carries `"settle": true`,
 and `POST /api/v1/log/alerts/{id}/settle` (below) writes the `settled` line
@@ -8653,7 +8667,7 @@ has no agreement that settles it.
 An open alert that a person settles stays in the log past `log.keep_days`,
 until somebody settles it, except
 `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
-`proxy_reset_refused`, `command` and `unconfirmed`:
+`proxy_reset_refused`, `proxy_command_refused`, `command` and `unconfirmed`:
 whoever reaches the server or its proxy can cause any number of them,
 so that they leave the log by their age, settled or not.
 Within that time a failed sign-in stays open until someone who may settles it:
@@ -8885,6 +8899,7 @@ see POST /restore),
 `failed`, `skipped`, `unsent`, `unknown`, `duty_pct`, `free_slots`,
 `ceiling_pct`;
 `state` also `paused` at the server's stop and `resumed` after its start;
+at `debug` where it begins or ends to wait for its `turn`;
 of a restore's run `kind` and `steps` in place of `rooms`;
 `warn` where a run ends with a room failed, partial or unknown,
 which raises no alert) and `config_run_room`
@@ -9071,7 +9086,7 @@ and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor
 (`user`, and `by`, the name of who reset it, with `remote`,
 or `via`: `cli`).
-A `login_failed` has in `user` the name its sign-in gave,
+A `login_failed` has in `user` the name its sign-in gave, cut to 200 bytes,
 which need be no user's:
 the name typed, or, through a provider, the user's name,
 else the account's e-mail or `<provider>:<subject>`,
@@ -9094,6 +9109,9 @@ no window is open, or `why`: `waiting`, another one is under way;
 `cube`, the Cube connected is not the listener's;
 `offline`, the Cube is not connected;
 `dropped`, it was not sent when its turn came),
+`proxy_command_refused` at `warn` (a client's command, its letter in `line`,
+that addresses radio address 000000 as a device, `why`: `zero_address`:
+not sent to the Cube, without a reply and without a row of the commands),
 `proxy_pairing` (`seconds`,
 with `asked` where a client asked for more,
 or `joined`) and `proxy_warning` at `warn` (`what`: `pairing_not_started`,
@@ -9116,6 +9134,27 @@ A count is written before the five minutes end
 where a line settles it or is settled by it (see "Alerts"),
 at the server's stop and at the Cube's removal.
 A count line is a line of its kind: it settles and is settled as one.
+The `failed` and `dropped` lines of the commands these clients pass on
+(`command`, source `queue`, below) are counted in the same way, for each Cube:
+two are equal where their `device` and their `key` are,
+whatever the client's address, the `error`, the `state` and the `step`.
+Such a line has `asked` `proxy` in its `summary`,
+with `remote`, the client's address without its port.
+The first is written at once, with its `command`;
+the count line has the first's `device`, `serial`, `key` and `state`, `asked`,
+`more` and `like`,
+`remote` where every line counted had the first's,
+and no `step`, `error` or `command`.
+Ten devices have lines of their own in five minutes, no device counting as one;
+the lines of the further ones are counted in one with `asked`, `rest` `true`,
+`more` and `like`, and no `device`.
+A command of the same `device` and `key` acknowledged writes their count
+before its own line and ends their counting,
+so that the next failure is written at once.
+Such a line, written or counting, settles the older ones like it (see "Alerts").
+A counted command has no line of its outcome in the log:
+its row says it (`GET /api/v1/commands/{id}`).
+The failed commands of users, of keys and of the server's own are written each.
 A line a proxy client passes on to the Cube is a command
 (`GET /api/v1/commands/{id}`) with no user, its `action` `proxy.radio`,
 `proxy.delete`, `proxy.metadata`, … and its `request` the client's `remote`

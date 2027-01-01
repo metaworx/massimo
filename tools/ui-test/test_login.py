@@ -90,10 +90,10 @@ def test_sign_in_and_out(new_context, case, watch, guard):
         assert wait_bubble_foot(page, page.evaluate("t('copy.done')")) == "foot", "Copied at the window's foot"
         assert page.locator("#login-menu").get_attribute("open") is None, "and ☰ closes"
     assert_login_card_centred(page, "the card after Sign out")
-    for sel in ("#cube-menu", ".top-line > .nav", ".pile", "main"):
+    for sel in (".top-line > .nav", ".pile", "main"):
         assert not page.locator(sel).first.is_visible(), f"{sel} is hidden while signed out"
     sign_in(page, "operator", OPERATOR_PASSWORD)
-    assert page.locator("#cube-menu").is_visible() and page.locator(".top-line > .nav").is_visible(), "signed in, the header is back"
+    assert page.locator(".top-line > .nav").is_visible(), "signed in, the header is back"
     assert page.evaluate("!!state.pollTimer"), "the poll runs again"
 
 

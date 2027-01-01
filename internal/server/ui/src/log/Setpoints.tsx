@@ -7,13 +7,14 @@
  * The log's view of setpoint changes (AP SetpointHistory v1.3, Block 6),
  * in the log's page in place of the log: the changes of one room's or one
  * device's setpoints, each as time, from → to, the mode where it changed
- * and the source; how far back, the week programme's switch, the way back
+ * and the source; with several Cubes the Cube, by name; how far back, the week programme's switch, the way back
  * to the whole log, and Older. The entries are shared/setpoints.ts'.
  */
 
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { Select, Switch } from "../shared/field";
 import { useLook } from "../shared/look";
+import { orderedCubes } from "../shared/order";
 import { setAddress } from "../shared/pages";
 import { devicePartner, deviceSeen, SetpointLine } from "../shared/setpointline";
 import { type SetpointEntry, type SetpointRow } from "../shared/setpoints";
@@ -23,7 +24,7 @@ import { rangeOptions } from "./choices";
 import { LOG_COUNT_RANGE, LOG_RANGES } from "./kinds";
 import { Line } from "./Line";
 import { errorLine } from "./lines";
-import { chooseSetpoints, leaveSetpoints, olderSetpoints, roomWithUid, setpointData, setpointEntries } from "./setpointsStore";
+import { chooseSetpointCube, chooseSetpoints, leaveSetpoints, olderSetpoints, roomWithUid, setpointData, setpointEntries } from "./setpointsStore";
 import { logState } from "./state";
 import { focusHead, loadLog, markFocus } from "./store";
 import { logDevice, logDeviceName, logNamePath } from "./text";
@@ -40,7 +41,7 @@ function Entry({ entry, named }: { entry: SetpointEntry; named: boolean }) {
     name={named ? logDeviceName(lineOf(entry.first)) : undefined} />;
 }
 
-/** shownDevice is the header Cube's device the view's address names, and the room that holds it; undefined where the page knows none. */
+/** shownDevice is the view's Cube's device the view's address names, and the room that holds it; undefined where the page knows none. */
 function shownDevice(key: string) {
   const is = (d: { serial?: string; rf_address: string }) => d.serial === key || d.rf_address === key;
   const room = roomsOfCube(state.serial).find((x) => x.devices.some(is));
@@ -97,6 +98,10 @@ export function Setpoints() {
     <>
       <header class="tile-head sp-head">
         <h2 ref={titleRef} tabIndex={-1}>{title(v.room, v.device)}</h2>
+        {state.cubes.length > 1 && (
+          <Select row={false} id="sp-cube" aria={t("log.cubesAria")} options={orderedCubes().map((c): [string, string] => [c.serial, c.name || c.serial])}
+            value={state.serial || ""} onChange={chooseSetpointCube} />
+        )}
         <Select row={false} id="sp-range" aria={t("log.rangeAria")} options={rangeOptions()} value={v.range}
           onChange={(range) => chooseSetpoints({ range: LOG_RANGES.includes(range) ? range : LOG_COUNT_RANGE }, logHash)} />
         <Switch row={false} id="sp-program" label={t("setpoints.program")} checked={v.show === "all"}

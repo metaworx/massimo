@@ -40,7 +40,7 @@ which opens it, its panel opened and the focus in it, from any page;
 and ☰ carries the mark, the worse of it and the log's,
 its **System settings** the disk; so do ☰ and its **Cube settings** for a Cube's
 settings unsaved (UnsavedMarks D24), which also have their panel's pill and the
-header's entry of the Cube.
+header's problem list.
 An item opens its card first where the card is folded.
 A switch saved at once (the password sign-in, a capability for every role,
 whether integrations may ask, an integration's **Enabled**) shows the position
@@ -64,8 +64,18 @@ settings forms and have none of it.
   the Cubes the server serves, kept in its store;
   above them, for a role with `cubes`,
   the button **Search for new Cubes…**, which searches the LAN
-  as the Cube choice's entry does and says what it found
-  in the same message (AP HomePage, D4-B);
+  (about two seconds; the server also looks every 30 minutes by itself),
+  turning meanwhile, and says what it found
+  in a message at the page's foot (AP HomePage, D4-B):
+  the number of Cubes found and not set up,
+  with **Show**, for a role that may add Cubes,
+  which opens the found list and stays until closed;
+  or that none was found;
+  a failed search as an error, with the server's reason.
+  Where the search went well and only the list cannot be read after it,
+  the message says what was found all the same,
+  then why the list cannot be loaded,
+  with **Show** only where the list as it stood holds one of the Cubes found.
   the card's head counts them, at every poll whether a panel is open or not:
   how many are served, those not connected as their signs show them
   (red "not connected" for a cross, amber "connection held" or "rebooting"
@@ -224,7 +234,7 @@ settings forms and have none of it.
   its settings and history stay in the store with its removed row,
   and it is listed as found while discovery hears it;
   the focus goes to the ⋯ of the Cube next in the list, else the one before,
-  and on Cube settings to the header's Cube choice.
+  and on Cube settings to the title row's Cube choice, else its sections menu.
   Under the panels, what discovery found and the server does not serve is one fold,
   **Found on the network, not set up**, closed at first:
   its head the found Cubes' sign and how many Cubes and Massimo proxies; open,

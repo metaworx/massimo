@@ -26,6 +26,18 @@ made by `make ui` from `ui/src/connect.tsx` and `ui/src/connect/`
 (typed modules, AP AppPages v2.1, Block 23),
 in the server's embed as every other file of the UI,
 served at `/ui/connect.html`.
+It needs an Android System WebView of Chromium 105 or later,
+the oldest the web UI is known to work in
+([ui-internals.md](ui-internals.md), "The plain scripts").
+The connect page of the 0.20 line was run in Chromium 105.0.5195 on a computer,
+not in a WebView on a phone:
+at 390 px, in German, with a fake bridge, with no server and with one:
+no warning, the list drew, ☰ opened and Escape closed it,
+and no page error, as in a current Chromium;
+no server was added and no sign-in was tried there.
+In an older WebView the connect page stays empty
+but for the logo and the warning of `browser-check.js`,
+which says that it does not load and names what is missing.
 The page's model `conn` keeps its data (the servers, their probes, the panels open, …)
 in signals underneath (AP AppPages v2.1, Block 24), written whole and never in place
 (a server's session too: the list is written with the item replaced by a copy);
@@ -833,9 +845,7 @@ Block 20, F7, D32-A).
 Under its own items and a rule the ⋯ of a server whose session is held and
 checked (its `capabilities`, in "A server" below) draws an item for each page of the
 server's ☰ that the session may open, in ☰'s order, with ☰'s icons and its
-names (but Settings, there "Settings of all rooms",
-as the ⋯ has a Settings of its own),
-as `.server-menu-page-<view>` (`log`, `programmes`, `roomsettings`,
+names, as `.server-menu-page-<view>` (`log`, `programmes`, `roomsettings`,
 `cube`, `system`, `maint`, `info`, `me`).
 A tap runs `open(id, url + hash)` as a tap on the row would with that place,
 the opening rule (the fingerprint first where the phone asks) unchanged, and
@@ -2521,7 +2531,7 @@ but its sessions make no key.
   the password stays the other way.
   "Select server", last in the form's ☰, calls `connect()`,
   as does "Cancel" left of each form's "Sign in" and of "Create the owner";
-  in the app the Cube choice ends with the same entry,
+  in the app the ☰ ends with the same entry,
   and while the server cannot be reached the header's pile offers
   **Back to the server list**, which calls `connect()` too
   (docs/use/web-basics.md, "Header").
@@ -3943,7 +3953,7 @@ bridge in `test_connect.py`, put into the page by Playwright's
 the page holds no code for tests.
 The same fake bridge checks the server's page's `token` and `setToken`,
 the sign-in form's login by fingerprint and its "Cancel",
-the Cube choice's "Select server", Sign out to the list,
+☰'s "Select server", Sign out to the list,
 and the self-signed notice left out there (`test_tls.py`).
 On a server's page, its `login.status()` answers the test's `key_id` and `server`,
 and its `setToken` revokes the test's `revokeAtSignIn` at the server with the

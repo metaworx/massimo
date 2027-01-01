@@ -1174,7 +1174,11 @@ func TestProxyBeforeWriteEndsWithEveryWrite(t *testing.T) {
 			p.opts.ReplyTimeout = 100 * time.Millisecond
 			return ctx
 		}, calls: "before done"},
-		"a cancelled context": {setup: func(_ *Proxy, _ *fakecube.Server, ctx context.Context) context.Context {
+		// The Cube is away as well: a write the queue ends before the wait
+		// sees the context's end (the wait takes one of two ready ends by
+		// chance) is then a failed one, and OnWrite is never called.
+		"a cancelled context": {setup: func(_ *Proxy, fc *fakecube.Server, ctx context.Context) context.Context {
+			fc.Pause()
 			ctx, cancel := context.WithCancel(ctx)
 			cancel()
 			return ctx

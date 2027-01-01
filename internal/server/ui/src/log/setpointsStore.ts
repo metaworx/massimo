@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/log/setpointsStore.ts
  *
  * What the log's view of setpoint changes is drawn from (AP
- * SetpointHistory v1.3, Block 6): the header's Cube's rows with a source,
+ * SetpointHistory v1.3, Block 6): one Cube's rows with a source, that of the Cube seen last,
  * of the room or device of the address, a page at a time, and the live
  * lines of the stream. Which view is on is logState.setpoints, which the
  * log's address holds (address.ts); the plain log's own lines and choices
@@ -15,6 +15,7 @@
 import { computed, signal } from "@preact/signals";
 import { minuteNow } from "../shared/clock";
 import { setAddress } from "../shared/pages";
+import { cubePath } from "../shared/path";
 import { session, stillSession } from "../shared/session";
 import { completeEntries, foldSetpoints, readSetpoints, rowKey, type SetpointEntry, type SetpointPages, type SetpointRow, setpointRow } from "../shared/setpoints";
 import { deviceKey } from "./address";
@@ -34,12 +35,12 @@ let gen = 0;
 /** A resync noted while a load or Older was on its way. */
 let resync = false;
 
-/** roomWithUid is the header Cube's room the view's address names, undefined where it names none or the rooms are not loaded. */
+/** roomWithUid is the view's Cube's room the view's address names, undefined where it names none or the rooms are not loaded. */
 export function roomWithUid(uid: string): PageRoom | undefined {
   return uid ? roomsOfCube(state.serial).find((r) => r.room_uid === uid) : undefined;
 }
 
-/** roomsNow are the uid of each device's room on the header's Cube, by radio address; empty until its rooms are loaded. */
+/** roomsNow are the uid of each device's room on the view's Cube, by radio address; empty until its rooms are loaded. */
 function roomsNow(): Map<string, string> {
   const rooms = new Map<string, string>();
   for (const r of roomsOfCube(state.serial)) for (const d of r.devices) rooms.set(d.rf_address, r.room_uid || String(r.id));
@@ -80,12 +81,12 @@ export const setpointEntries = computed((): SetpointEntry[] => {
   return out.sort((a, b) => b.first.time - a.first.time);
 });
 
-/** viewURL is where the view's pages come from: the header Cube's log under its filters. */
+/** viewURL is where the view's pages come from: its Cube's log under its filters. */
 function viewURL(v: SetpointsView): string {
   let q = "/log?setpoints=" + v.show + "&limit=" + LOG_PAGE;
   if (v.room) q += "&room=" + encodeURIComponent(v.room);
   if (v.device) q += "&device=" + encodeURIComponent(v.device);
-  return base() + q;
+  return cubePath(cube) + q;
 }
 
 /** read reads on from held until the view has want complete entries or the log ends; null where the answer came too late. */
@@ -142,7 +143,7 @@ export async function olderSetpoints(): Promise<void> {
   let pages: SetpointPages | null = null;
   try {
     const newest = newestId(d.pages);
-    if (newest) await api("GET", base() + "/log?limit=1&after=" + newest);
+    if (newest) await api("GET", cubePath(cube) + "/log?limit=1&after=" + newest);
     if (mine !== gen) return;
     pages = await read(v, d.pages, entriesOf(d.pages, d.live, v, new Date()).length + 1);
   } catch (e) {
@@ -199,7 +200,7 @@ export async function resyncSetpoints(): Promise<void> {
   settled();
 }
 
-/** liveSetpoint takes a live line of the stream, the header Cube's, while the view is on, with the room its device is in now. */
+/** liveSetpoint takes a live line of the stream, the view's Cube's, while the view is on, with the room its device is in now. */
 export function liveSetpoint(ev: LogEvent): void {
   if (!logState.setpoints) return;
   const row = setpointRow(ev);
@@ -222,7 +223,19 @@ export function leaveSetpoints(): void {
   forgetSetpoints();
 }
 
-/** setpointsCubeChanged ends the view where another Cube was chosen, and says so: its room or device is the one before's. */
+/**
+ * chooseSetpointCube takes the view's Cube choice: the changes of that
+ * Cube, which is then the one seen (chooseCube); the room or device was the
+ * one before's, so the view is of the whole Cube.
+ */
+export function chooseSetpointCube(serial: string): void {
+  if (!logState.setpoints || serial === state.serial) return;
+  logState.setpoints = { ...logState.setpoints, room: "", device: "" };
+  cube = serial; // so that the change does not end the view
+  chooseCube(serial); // the view loaded anew, its address written (logCubeChanged)
+}
+
+/** setpointsCubeChanged ends the view where another Cube is seen, and says so: its room or device is the one before's. */
 export function setpointsCubeChanged(): boolean {
   if (!logState.setpoints || !cube || cube === state.serial) return false;
   leaveSetpoints();
