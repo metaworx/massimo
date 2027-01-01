@@ -20,8 +20,9 @@
 # sees it; while it boots, the servers and the app's two APKs built; once
 # it has booted, its error dialogs, animations and autofill off and the
 # screen kept on; once its first setup has ended, as the system and
-# SystemUI see it, the PIN set, which a fingerprint needs, the lock screen
-# away before and after it;
+# SystemUI see it, the captive-portal check off and Wi-Fi off and on, then
+# the PIN set, which a fingerprint needs, the lock screen away before and
+# after it;
 # adb reverse for both servers' ports, the owner's key written to a file
 # on the emulator, the helper started; a guard that keeps the lock
 # screen away while Gradle runs (keyguard.log); the finger enrolled by
@@ -391,6 +392,19 @@ setup_ended() {
 	grep -q -F 'SimData{state=5,' <<<"$s"
 }
 
+# wifi_says pattern seconds waits until a line of the emulator's cmd wifi
+# status matches the pattern, and fails where none did in time; an adb
+# that hangs is given 10 s.
+wifi_says() {
+	local until=$((SECONDS + $2)) s
+	while :; do
+		s=$(timeout 10 "$adb" -s "$serial" shell cmd wifi status </dev/null 2>/dev/null | tr -d '\r' || true)
+		! grep -q -e "$1" <<<"$s" || return 0
+		[ "$SECONDS" -lt "$until" ] || return 1
+		sleep 1
+	done
+}
+
 # keyguard prints whether the emulator's lock screen shows, true or
 # false, "" while adb cannot say: true where the window manager's policy
 # (isKeyguardShowing) or the activities' (KeyguardController,
@@ -674,6 +688,35 @@ if [ -n "$no_sim" ]; then
 	echo "app-emulator: warning: the emulator's system has no SIM $((SECONDS - booted_at)) s after its boot (gsm.sim.state is '$(timeout 10 "$adb" -s "$serial" shell getprop gsm.sim.state </dev/null 2>/dev/null | tr -d '\r' || true)'), so its modem gave none, and SystemUI has no SIM events to come; the run goes on without them, the radio's log in $out/logcat.txt" >&2
 else
 	echo "app-emulator: its first setup ended $((ended_at - booted_at)) s after its boot, as the system and SystemUI see it, and the second look agreed $((SECONDS - ended_at)) s later"
+fi
+# no captive-portal check: the emulator's Wi-Fi at times never got its
+# internet validation, and Android then kept the mobile data as the
+# default network, where RouteTest.onePageAtHomeAndAway's Wi-Fi off and
+# on changes nothing (AP MobileApp, D214-C). At 0 (ignore) Android counts
+# a network as validated without a probe. Here, once the first setup has
+# ended, so that it does not overlap the setup's own Wi-Fi connection.
+# Put and read back three times at most; one that does not stick is a
+# warning, since that one test alone needs it.
+mode=""
+for try in 1 2 3; do
+	adbs shell settings put global captive_portal_mode 0 || true
+	mode=$(timeout 10 "$adb" -s "$serial" shell settings get global captive_portal_mode </dev/null 2>/dev/null | tr -d '\r' || true)
+	[ "$mode" != 0 ] || break
+	[ "$try" -eq 3 ] || sleep 3
+done
+# Android reads the setting as a network comes up, so Wi-Fi goes off and
+# on after it. svc wifi returns 0 whatever happened, so each step is
+# waited for in cmd wifi status, by its lines "Wifi is disabled" and
+# "Wifi is connected to <SSID>" (WifiShellCommand's texts on Android 14's
+# branch; not verified on the pinned image). A step not seen in time is a
+# warning: Wifi.settled fails with the networks' state.
+if [ "$mode" = 0 ]; then
+	adbs shell svc wifi disable || true
+	wifi_says '^Wifi is disabled' 30 || echo "app-emulator: warning: Wi-Fi was not seen off within 30 s, so it may stay not validated" >&2
+	adbs shell svc wifi enable || true
+	wifi_says '^Wifi is connected to ' 60 || echo "app-emulator: warning: Wi-Fi was not seen connected again within 60 s" >&2
+else
+	echo "app-emulator: warning: the captive-portal check stays on (captive_portal_mode is '$mode', not 0), so the Wi-Fi may stay not validated" >&2
 fi
 # the lock screen away before the PIN, and again after it
 unlocked || die "the emulator's lock screen stays 120 s, before its PIN is set; the device's log: $out/logcat.txt"
