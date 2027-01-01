@@ -49,6 +49,9 @@ android {
     // crash or a hung prompt ends that test alone.
     testOptions {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
+        // The JVM tests read the merged manifest (ManifestTest), whose path
+        // this hands them in com/android/tools/test_config.properties.
+        unitTests.isIncludeAndroidResources = true
     }
 
     // foss is the F-Droid build, play the Google Play build; they differ
