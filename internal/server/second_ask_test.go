@@ -185,7 +185,7 @@ func TestAskManagerMails(t *testing.T) {
 		if m.subject == asked {
 			login = "The account's login name: “ann”\r\n"
 		}
-		for _, l := range []string{login, "From the address: 127.0.0.1\r\n", "When: 2026-", "Massimo never asks you by mail"} {
+		for _, l := range []string{login, "From the address: 127.0.0.1\r\n", "When: " + serverTime(t, a.st, a.clock.Now()) + "\r\n", "Massimo never asks you by mail"} {
 			if !strings.Contains(m.body, l) {
 				t.Errorf("%q: no %q in %q", m.subject, l, m.body)
 			}

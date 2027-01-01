@@ -53,8 +53,9 @@ func (n *noticeRig) waiting(t *testing.T) bool {
 }
 
 // invalidated holds got to one notice of the step's text for each of to,
-// and to no other; none holds a link, an actor, an address or a secret.
-func invalidated(t *testing.T, got []noticed, step string, secrets []string, to ...string) {
+// and to no other; each says a time of the step, since the rig began; none
+// holds a link, an actor, an address or a secret.
+func (n *noticeRig) invalidated(t *testing.T, got []noticed, step string, secrets []string, to ...string) {
 	t.Helper()
 	en := mailTables(t)["en"]
 	intro := "mail.invalidated.intro"
@@ -67,10 +68,19 @@ func invalidated(t *testing.T, got []noticed, step string, secrets []string, to 
 			continue
 		}
 		have = append(have, m.to)
-		for _, want := range []string{en[intro], "The account's login name: ", "When: 2026-", en["mail.invalidated.self"]} {
+		for _, want := range []string{en[intro], "The account's login name: ", en["mail.invalidated.self"]} {
 			if !strings.Contains(m.body, want) {
 				t.Errorf("no %q in %q", want, m.body)
 			}
+		}
+		zone, _ := n.st.ServerZone(t.Context())
+		_, rest, ok := strings.Cut(m.body, "\r\nWhen: ")
+		line, _, _ := strings.Cut(rest, "\r\n")
+		if at, err := time.ParseInLocation("2006-01-02 15:04 MST", line, zone); !ok || err != nil {
+			t.Errorf("no time in %q: %v", m.body, err)
+		} else {
+			// the mail says whole minutes
+			testkit.Between(t, "the step's time in the mail", at, n.began.Truncate(time.Minute), time.Now(), 0)
 		}
 		for _, s := range append([]string{"http", "#mail=", "Done by", "From the address"}, secrets...) {
 			if strings.Contains(m.body, s) {
@@ -113,7 +123,7 @@ func TestMailInvalidatedRecipients(t *testing.T) {
 		}
 		n.s.tellInvalidated(t.Context())
 	})
-	invalidated(t, got, store.StepPasswords, secrets, "ann@example.org", "new@example.org")
+	n.invalidated(t, got, store.StepPasswords, secrets, "ann@example.org", "new@example.org")
 	if n.waiting(t) {
 		t.Error("the step still waits")
 	}
@@ -145,7 +155,7 @@ func TestMailInvalidatedLargerStep(t *testing.T) {
 			if len(got) != 1 {
 				t.Errorf("%v", got)
 			}
-			invalidated(t, got, c.want, nil, "ann@example.org")
+			n.invalidated(t, got, c.want, nil, "ann@example.org")
 		})
 	}
 }
@@ -163,7 +173,7 @@ func TestMailInvalidatedSwitches(t *testing.T) {
 		n.stepped(t, store.StepSessions)
 		n.s.tellInvalidated(t.Context())
 	})
-	invalidated(t, got, store.StepSessions, nil, "ann@example.org")
+	n.invalidated(t, got, store.StepSessions, nil, "ann@example.org")
 
 	n.put(t, `{"on":false}`)
 	sent := len(n.fake.Messages())
@@ -216,12 +226,12 @@ func TestMailInvalidatedButton(t *testing.T) {
 	got := n.told(t, func() {
 		n.ok(t, 200, "POST", endSessionsPath, n.olgaSession, `{}`, n.olgaProof(t))
 	})
-	invalidated(t, got, store.StepSessions, nil, "ann@example.org", "olga@example.org")
+	n.invalidated(t, got, store.StepSessions, nil, "ann@example.org", "olga@example.org")
 
 	got = n.told(t, func() {
 		n.ok(t, 200, "POST", removePasswordsPath, n.olgaSession, `{"password":"placeholder-pass-2"}`, n.olgaProof(t))
 	})
-	invalidated(t, got, store.StepPasswords, []string{"placeholder-pass-2"}, "ann@example.org", "olga@example.org")
+	n.invalidated(t, got, store.StepPasswords, []string{"placeholder-pass-2"}, "ann@example.org", "olga@example.org")
 	if n.waiting(t) {
 		t.Error("the step still waits")
 	}
@@ -258,7 +268,7 @@ func TestMailInvalidatedRetry(t *testing.T) {
 		n.clock.Add(time.Second)
 		n.s.tellInvalidated(t.Context())
 	})
-	invalidated(t, got, store.StepSessions, nil, "ann@example.org")
+	n.invalidated(t, got, store.StepSessions, nil, "ann@example.org")
 }
 
 // A record that does not read is cleared and warned of once, without its
