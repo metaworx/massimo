@@ -63,7 +63,8 @@ const (
 	whyStarter = "starter" // the user or the key may not send any more
 	whyUpdate  = "update"  // a software update has its turn
 	whyStore   = "store"   // the store did not take the run
-	whyTurn    = "turn"    // a room of another Cube has its turn
+	whyTurn    = "turn"    // another Cube has its turn
+	whyStuck   = "stuck"   // the Cube sends nothing on of what it takes
 )
 
 // runKindSend is the kind of a run of settings sent.
@@ -128,6 +129,9 @@ type runTimes struct {
 	// turn is how long after its last send a room that is not confirmed
 	// keeps the next one, of any Cube, from being sent.
 	turn time.Duration
+	// gap is how long after a radiogram of another Cube that took no turn
+	// the next turn begins.
+	gap time.Duration
 	// crash is a test's: called at each point between two writes of the
 	// run, "kept", "sending", "replied", "saved", where the test ends the
 	// run's goroutine as a killed process would, and at "settled", the end
@@ -162,6 +166,7 @@ func (t runTimes) withDefaults() runTimes {
 	def(&t.yieldMax, 15*time.Minute)
 	def(&t.confirm, 10*time.Minute)
 	def(&t.turn, time.Minute)
+	def(&t.gap, 5*time.Second)
 	return t
 }
 
@@ -276,6 +281,10 @@ type configRun struct {
 	lastRead   time.Time     // the last read of the budget by a reconnect
 	pausedTo   time.Time     // nothing is sent before, after an unanswered command
 	busy       bool          // a command is being sent
+	// suspect says that the Cube may send nothing on (mayBeStuck), freedAt
+	// when it was last read with nothing held and nothing sent.
+	suspect bool
+	freedAt time.Time
 
 	// restore is what a restore restores, nil for a run of settings.
 	restore *restoreData
@@ -790,10 +799,22 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			pause(abort)
 			continue
 		}
+		// The first room shows whether a Cube that holds many slots sends
+		// them on; one that does not gets no more.
+		if stuck, open := rt.runStuck(run, times.lag); next.cost > 0 && (stuck || open) {
+			run.setSending(false)
+			pick.wait(whyStuck)
+			waiting(whyStuck)
+			if s.rereadForRun(abort, rt, run, dutyWait) {
+				dutyWait = min(2*dutyWait, times.reread)
+			}
+			pause(abort)
+			continue
+		}
 		turned = nil
 		if u, ok := pick.(turnUnit); ok && next.cost > 0 {
 			began := time.Now()
-			mine, own := s.turn.take(run, u, began, times.turn)
+			mine, own := s.turn.take(turnAsk{owner: run, rt: rt, unit: u, ownFree: run.restore != nil, limit: times.turn, gap: times.gap}, began)
 			if !mine {
 				run.setSending(false)
 				pick.wait("")
@@ -1159,6 +1180,7 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if before := rt.runs.current(); before != nil {
 		run.sends = before.recentSends(now)
 	}
+	run.suspect = s.mayBeStuck(rt) != nil
 	if kept {
 		if err := s.storeRun(r.Context(), rt, run); err != nil {
 			return storeFail(err)
