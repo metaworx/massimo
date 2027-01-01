@@ -2767,6 +2767,9 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   a log alert until a person settles it,
   the form's toast and the command's second line (docs/api-v1.md,
   "Authentication").
+  The setting `page.cubes_loaded` (`auto`, the default, `all` or `one`)
+  says how many Cubes a page loads at once (docs/api-v1.md,
+  "GET and PUT /api/v1/settings"): it needs no migration and applies at once.
   The setting `auth.keep_open` (false by default) keeps such a server open on purpose:
   the web UI does not ask for the first owner (AP FirstOwner, D11),
   and nothing changes about who is let in: the local network,
@@ -5367,7 +5370,7 @@ every one leaving the box working without the next.
 Every stage updates docs/api-v1.md and the OpenAPI file for its routes
 (`TestOpenAPICoversRoutes` enforces it),
 README.md for its variables and commands, packaging/README.md for the paths,
-and docs/ui.md for its panels;
+and the pages under docs/use/ for its panels;
 `go test -race ./...` and `make ui-test` at 1100 and 390 px before the merge.
 
 ### (a) The store, Cubes and settings
@@ -5921,7 +5924,7 @@ From docs/server.md, the later questions:
 17. Taken: the browser's key derivation is a WebAssembly module in the no-build UI,
     `@serenity-kit/opaque` vendored as `ui/vendor/opaque.js`,
     with OPAQUE's argon2id in it,
-    the UI's "no dependencies" rule bent knowingly for it (docs/ui.md,
+    the UI's "no dependencies" rule bent knowingly for it (docs/ui-internals.md,
     "How the page is built"); PBKDF2 from WebCrypto fits neither OPAQUE library.
     Its export key is the wrapping key's source when end to end comes (docs/server.md,
     "The key scheme").

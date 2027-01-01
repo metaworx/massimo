@@ -1878,9 +1878,9 @@ func TestReachedAfterTheContextEnds(t *testing.T) {
 }
 
 // GET …/rooms/{id}/program names the Cube's clock (the recorded
-// greeting's, 2026-11-03 19:51, moved on since) and, by it, when the
-// programme's temperature next changes; no next_switch for a programme
-// that never changes it.
+// greeting's, 2026-11-03 19:51, moved on since) and, by it, the next
+// switch point: where the programme's temperature next changes that day,
+// else midnight, for a week of one temperature too.
 func TestRoomProgramNextSwitch(t *testing.T) {
 	t.Parallel()
 	r := startServer(t)
@@ -1892,12 +1892,9 @@ func TestRoomProgramNextSwitch(t *testing.T) {
 		return "{" + strings.Join(days, ",") + "}"
 	}
 	const path = confirmBase + "/rooms/6/program"
-	for _, c := range []struct {
-		points string
-		want   any
-	}{
+	for _, c := range []struct{ points, want string }{
 		{`[{"temp":17,"until":"22:00"},{"temp":21,"until":"24:00"}]`, "2026-11-03 22:00"},
-		{`[{"temp":17,"until":"06:00"},{"temp":17,"until":"24:00"}]`, nil},
+		{`[{"temp":17,"until":"06:00"},{"temp":17,"until":"24:00"}]`, "2026-11-04 00:00"},
 	} {
 		if code, out := do(t, r.ts, "PUT", path, week(c.points)); code != 200 {
 			t.Fatalf("programme %s: %d %v", c.points, code, out)

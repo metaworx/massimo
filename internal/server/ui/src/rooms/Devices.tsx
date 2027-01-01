@@ -21,6 +21,7 @@
  * v1.5, Block 19), with ⋯ the head's right-most item.
  */
 
+import { useLock as useSettingsLock } from "../shared/runlock";
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Device, DeviceDetail } from "../api";
@@ -43,7 +44,7 @@ import { useTipOn } from "../shared/tip";
 import { fmtSetpoint, type Preset, PresetMark, presetOf, TEMP_OFF } from "../shared/setpoint";
 import { deviceBadges, deviceItems, mismatchWords, problemsLabel, vwtItems } from "./facts";
 import { useLook } from "../shared/look";
-import { deviceCube, inApartment } from "./route";
+import { deviceCube, inApartment, lockCube, roomIdPart, roomView } from "./route";
 import { SetpointsItem } from "./SetpointList";
 import { openSettings, vwtFormKey } from "./store";
 import { fmtShortTime } from "../shared/time";
@@ -266,7 +267,7 @@ function VirtualSettings({ v, room, serial, detail, error, saved }: {
   const [result, setResult] = useState<Outcome | null>(null);
   const changed = method.changed || addr.changed;
   if (ready) form.track(changed, [method, addr]); // before, the form keeps what it said last
-  const id = (f: string) => "vwt-" + v.rf_address + "-" + f;
+  const id = (f: string) => "vwt-" + (room.cube ? roomIdPart(room) : serial) + "-" + v.rf_address + "-" + f;
   const runner = actionRunner({ set: setResult, bound: true }); // an answer after a sign-out says nothing
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -318,8 +319,10 @@ function roomNames(cube: string, id: number): string[] {
  * `#cube-choice` (ListRow's useHandover); a repairs box that closes with the focus
  * last in the row, its Close pressed, gives the focus to ⋯ (its useFocusReturn).
  */
-export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
+export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }: {
   d: Device;
+  /** The Cube of a row without a room (the devices without one). */
+  cube?: string;
   ui?: RoomUI;
   room?: PageRoom;
   items?: ComponentChildren;
@@ -328,11 +331,19 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   children?: ComponentChildren;
 }) {
   useLook();
-  const serial = room?.cubeSerial || state.drawn || ""; // the Cube the row is of, also while another one's load is on its way
+  const serial = room ? roomView(room) : cube || ""; // the view the row is of: its Cube, or in an apartment's view the apartment
   // New batteries' outcome, kept by the row while its item goes with the level
   const [battery, setBattery] = useState<Outcome | null>(null);
   const batteries = useNewBatteries(serial, d, setBattery);
   const lock = useLock(serial, d, ui);
+  const hold = useSettingsLock(room ? lockCube(room) : serial);
+  // ⋯, which the hold's box floats from, handed on to the caller too
+  const menu = useRef<HTMLElement | null>(null);
+  const menuButton = (el: HTMLElement | null) => {
+    menu.current = el;
+    if (typeof menuRef === "function") menuRef(el);
+    else if (menuRef) (menuRef as { current: HTMLElement | null }).current = el;
+  };
   const virtual = !!d.virtual;
   // a device of an apartment's view has the routes of its lock and setpoint alone: no detail, no battery, repair or life items (rooms/route.ts)
   // by the room where there is one: the page's rooms are of one view alone
@@ -392,7 +403,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
         <span class="device-badges head-end">
           <Problems entries={[deviceEntry(d, rowItems)]} label={problemsLabel(rowItems)} />
           {(d.mismatches || []).map((m, i) => (
-            <Badge key={"m" + i} kind="warn mismatch-badge" text={mismatchWords(m)} title={mismatchText(m)} />
+            <Badge key={"m" + i} kind="warn mismatch-badge" text={mismatchWords(m, serial)} title={mismatchText(m, serial)} />
           ))}
           {deviceBadges(d).map((b) => (
             <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.kind.includes("stale-badge") && seenLine ? seenLine : undefined}>
@@ -409,7 +420,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
           {from.length > 0 && <span class="device-seen">{t("vwt.from", { devices: from.join(", ") })}</span>}
         </div>
       )}
-      menuCls="device-menu" menuSummaryCls="device-menu-sum" menuRef={menuRef} busy={!!busy || batteries.busy || lock.busy}
+      menuCls="device-menu" menuSummaryCls="device-menu-sum" menuRef={menuButton} busy={!!busy || batteries.busy || lock.busy}
       label={t("device.menuLabel", { device: name })}
       items={(
         <>
@@ -418,7 +429,11 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
               busy={batteries.busy} onClick={batteries.send} />
           )}
           {isThermostat(d) && !virtual && can("lock") && (
-            <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} onClick={lock.send} />
+            <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} held={hold.locked}
+              onClick={() => {
+                if (!hold.locked) return lock.send();
+                if (menu.current) hold.press(menu.current);
+              }} />
           )}
           {/* an apartment's device is named by its radio address, the one name a scoped reader's lines have */}
           {isThermostat(d) && !virtual && <SetpointsItem cube={apt ? undefined : serial} apt={room?.apt} device={apt ? d.rf_address : d.serial || d.rf_address} name={name} />}
@@ -453,6 +468,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
       )}>
       {values ? <Values d={d} shown={d.reported ? d : { ...d, state: d.last_known }} offset={cfg?.temp_offset} /> : <div class="device-vals hidden" />}
       {!virtual && !apt && <ResultLine res={battery} cls="tile-result battery-result" role="status" />}
+      {hold.hint}
       {!virtual && !apt && <RepairBox scope={scope} />}
       {!virtual && !apt && <LifeBox scope={restoreScope} />}
       {!virtual && !apt && <LifeBox scope={replaceScope} />}

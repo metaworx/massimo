@@ -789,8 +789,8 @@ func TestReplaceHiddenWallThermostatInRoom(t *testing.T) {
 			}
 			if choice == store.ReplacedRoom0 {
 				md := r.rt.client.Snapshot().Metadata()
-				if listedIn(r, "0a0201") != 0 || md == nil || !r.rt.hidden()[0x0a0201] {
-					t.Fatalf("the predecessor stays hidden, parked in room 0: room %d, hidden %v", listedIn(r, "0a0201"), r.rt.hidden()[0x0a0201])
+				if listRoomOfRF(r, "0a0201") != 0 || md == nil || !r.rt.hidden()[0x0a0201] {
+					t.Fatalf("the predecessor stays hidden, parked in room 0: room %d, hidden %v", listRoomOfRF(r, "0a0201"), r.rt.hidden()[0x0a0201])
 				}
 			}
 		})

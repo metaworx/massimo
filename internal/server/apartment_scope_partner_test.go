@@ -17,8 +17,8 @@ import (
 
 // A scoped reader is told the partner of a linked change where it is a
 // device of the line's own room, and nothing else of its summary; on a row
-// of a move, read by the room the device left, neither it nor "linked": the
-// partner is of the room the device went to.
+// of a move, read by the room the device left, neither it nor "linked", nor
+// "window": the partner and the window are of the room the device went to.
 func TestScopedReaderAndALinkedChangesPartner(t *testing.T) {
 	t.Parallel()
 	in := nameRule{partner: func(cube, room int64, rf string) bool { return cube == 1 && room == 2 && rf == "0a0202" }}
@@ -37,6 +37,9 @@ func TestScopedReaderAndALinkedChangesPartner(t *testing.T) {
 		{"a partner of another room", in.row(line(setByLinked, 3, false)), setByLinked, nil},
 		{"a rule that knows no rooms", nameRule{}.row(line(setByLinked, 2, false)), setByLinked, nil},
 		{"a moved row", in.row(line(setByLinked, 2, true)), setByOther, nil},
+		{"a window on a moved row", in.row(line(setByWindow, 2, true)), setByOther, nil},
+		{"a window on a moved row, on the stream", in.told(line(setByWindow, 2, true)), setByOther, nil},
+		{"a window of the room", in.row(line(setByWindow, 2, false)), setByWindow, nil},
 		{"another source with a partner", in.row(line(setByProgram, 2, false)), setByProgram, nil},
 	} {
 		if r.told.SetBy != r.setBy || !reflect.DeepEqual(r.told.Summary, r.summary) {

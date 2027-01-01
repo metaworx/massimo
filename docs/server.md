@@ -530,7 +530,7 @@ where the home network's DNS answers the public name with the box's address:
 
 Without such a DNS entry a browser at home reaches the box by its own
 address while the public one cannot be reached:
-the page offers "Open at home address" (docs/ui.md),
+the page offers "Open at home address" (docs/use/web-basics.md),
 a new origin, which takes the page's session along after a question
 (docs/api-v1.md, "A session taken to the home address")
 or else asks for its own sign-in.
@@ -727,7 +727,7 @@ That works, with one condition:
 the verifier must be anchored outside the server,
 because a verifier that arrives from the server is replaced with the page.
 The page includes one module that is not the project's,
-the OPAQUE client in WebAssembly (`ui/vendor/opaque.js`, docs/ui.md),
+the OPAQUE client in WebAssembly (`ui/vendor/opaque.js`, docs/ui-internals.md),
 which comes from the server like the rest and which the anchors cover in the same way.
 Two anchors do it, and both are standard browser mechanics rather than a custom scheme:
 

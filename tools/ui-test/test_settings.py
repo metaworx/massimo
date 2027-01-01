@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import (safe_route, KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, choose_dots, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, open_fold, released,
+from helpers import (safe_route, KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, choose_dots, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, open_fold, released, saved_line, setting,
                      scroll_width, show_view, unhold, wait_held, wait_until)
 
 
@@ -251,7 +251,7 @@ def test_my_profile_lists_and_creates_own_keys(page, case):
     page.locator("#profile-tokens input[name=label]").fill(label)
     page.locator("#profile-tokens .create-key").click()
     assert wait_until(page, "!document.querySelector('#profile-tokens .user-key-box').classList.contains('hidden')", 5), "the new key is shown"
-    assert rows.count() == before + 1, "and listed"
+    assert wait_until(page, "document.querySelectorAll('#profile-tokens .user-tokens li').length === %d" % (before + 1), 5), "and listed"
     sel = "#profile-tokens .user-key"
     placed, m = icon_after_last_line(page, sel)
     assert placed, f"its copy icon right after its last line: {m}"
@@ -281,3 +281,31 @@ def test_no_system_settings_without_their_capabilities(page, case):
         page.unroute("**/api/v1/me")
         page.evaluate("loadMe()")
     assert wait_until(page, "!document.body.classList.contains('no-system')", 5), "the owner has it again"
+
+
+def test_cubes_loaded_at_once(page, case):
+    """☰ → Maintenance, Cubes loaded at once (AP HomePage v1.1, Block 6c): Automatic says what it is on this server; a
+    choice is stored, its line naming it, and the page follows it at once. Each case puts the setting back."""
+    api_call("PUT", "api/v1/settings", {"page.cubes_loaded": None})
+    try:
+        show_view(page, "maint")
+        sel = page.locator("#cubes-loaded")
+        auto = setting("page.cubes_loaded")["auto"]
+        want = page.evaluate("(a) => t('maint.cubesAuto', { value: t(a === 'one' ? 'maint.cubesOne' : 'maint.cubesAll') })", auto)
+        assert wait_until(page, "!document.getElementById('cubes-loaded').disabled", 5), "read"
+        assert sel.input_value() == "auto"
+        assert sel.locator("option[value=auto]").inner_text() == want
+        assert sel.get_attribute("aria-describedby") == "cubes-loaded-text"
+        assert page.evaluate("state.cubesLoaded") == auto
+        gap = "(row) => Math.round(row.getBoundingClientRect().bottom - row.querySelector('.field-hint').getBoundingClientRect().bottom)"
+        assert page.locator(".cubes-loaded-row").evaluate(gap) == page.locator(".announce-row").evaluate(gap), "the room below the hint of its neighbours"
+        for value, key in (("one", "maint.cubesOne"), ("all", "maint.cubesAll")):
+            sel.select_option(value)
+            said = saved_line(page, page.evaluate(f"t('{key}')"))
+            assert wait_until(page, "document.querySelector('#cubes-loaded-msg').textContent === %s" % json.dumps(said), 5), f"saved {value}"
+            assert setting("page.cubes_loaded")["value"] == value
+            assert wait_until(page, f"state.cubesLoaded === '{value}'", 5), "the page follows"
+        assert scroll_width(page) <= case.width, "no horizontal scroll in ☰ → Maintenance"
+    finally:
+        api_call("PUT", "api/v1/settings", {"page.cubes_loaded": None})
+        show_view(page, "tiles")

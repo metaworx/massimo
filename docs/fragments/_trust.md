@@ -25,5 +25,4 @@ the rolling repository of the nightly app has a key and a certificate of its own
 `app/android/signing/fdroid-rolling-cert.pem`, whose fingerprint that page shows
 where the site has the repository.
 Android takes an update of the app only from the signer of the app installed.
-To trust no build but your own, build it from the signed source:
-[From source](https://massimo.metaworx.ch/#from-source).
+To trust no build but your own, build it from the signed source.

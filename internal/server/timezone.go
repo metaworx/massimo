@@ -4,9 +4,10 @@
 package server
 
 // The server's time zone (AP Apartments v1.4, Block 4, D51-E; docs/store.md
-// section 5, docs/api-v1.md "Settings"): the setting server.time_zone
-// (store.TimeZoneKey), a zone's name Go loads or a fixed offset, which the
-// apartments' stays are read in where an apartment names no zone of its own.
+// section 5, docs/api-v1.md, "GET and PUT /api/v1/settings"): the setting
+// server.time_zone (store.TimeZoneKey), a zone's name Go loads or a fixed
+// offset, which the apartments' stays are read in where an apartment names
+// no zone of its own.
 // Go's zone database is embedded (time/tzdata), so that any host, Windows
 // included, loads any name, and a test needs no zoneinfo.
 //

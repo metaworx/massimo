@@ -22,8 +22,8 @@
 
 import { signal } from "@preact/signals";
 import type { Ref } from "preact";
-import { useId } from "preact/hooks";
 import { IconButton } from "./icon";
+import { useOwnId } from "./ownid";
 
 /** Counts the parts' changes of the set shown, so that the parts that read it are drawn again. */
 const changes = signal(0);
@@ -93,6 +93,6 @@ export function HelpText({ help, id }: { help: string; id: string }) {
  * label, behind a group's last button) and the text under it.
  */
 export function useHelp(help: string, label: string) {
-  const id = "help-" + help + "-" + useId();
+  const id = "help-" + help + "-" + useOwnId();
   return { button: <HelpButton help={help} id={id} label={label} />, text: <HelpText help={help} id={id} /> };
 }

@@ -498,8 +498,8 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       else if (s.no_reading) text = t("log.sum.structureNoReading", { action });
       else text = t("log.sum.structureHeld", { action, held: num(s.held), slots: num(s.free_slots), minutes: num(s.minutes) });
       const parts = [text];
-      if (s.flagged) parts.push(t("log.sum.structureFlagged", { devices: s.flagged.map(rfLabel).join(", ") }));
-      if (s.link_error) parts.push(t("log.sum.structureLink", { devices: s.link_error.map(rfLabel).join(", ") }));
+      if (s.flagged) parts.push(t("log.sum.structureFlagged", { devices: s.flagged.map((rf: string) => rfLabel(rf, serial)).join(", ") }));
+      if (s.link_error) parts.push(t("log.sum.structureLink", { devices: s.link_error.map((rf: string) => rfLabel(rf, serial)).join(", ") }));
       return parts.join("; ");
     }
     case "unconfirmed":
@@ -530,7 +530,7 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "clock_set":
       return t("log.sum.clockSet", { time: s.time ? fmtTimeOfDay(new Date(s.time)) : "–", devices: num(s.devices), estimate: num(s.estimate_pct) });
     case "mismatch": {
-      const text = mismatchText(s as Parameters<typeof mismatchText>[0]);
+      const text = mismatchText(s as Parameters<typeof mismatchText>[0], serial);
       return s.state === "cleared" ? t("log.sum.mismatchCleared", { text }) : text;
     }
     case "disagree":

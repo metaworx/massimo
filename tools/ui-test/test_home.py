@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""Rooms without a connected Cube: the notice above the rooms, against
+"""Home without a connected Cube: the notice inside its card, or above where
+none is configured, against
 run.sh's second server, whose Cube sits at a closed port, and with the
 Cube list stubbed for no Cube and for a Cube that dropped after its rooms
 loaded."""
@@ -21,10 +22,12 @@ LAST_DATA = {"en": "Its last data came at", "de": "Seine letzten Daten kamen um"
 OTHER_NETWORK = {"en": "lies outside the networks of this machine", "de": "liegt außerhalb der Netze dieses Rechners"}
 
 NOTICE_SHOWN = "!document.getElementById('home-notice').classList.contains('hidden')"
+# the notice inside the card of a Cube that is not connected
+CARD_NOTICE = "!!document.querySelector('.card-notice')"
 # the first room shown, and below the notice
 ROOMS_UNDER_NOTICE = """(() => {
   const room = document.querySelector('#rooms .room');
-  const notice = document.getElementById('home-notice');
+  const notice = document.querySelector('.card-notice');
   if (!room || !room.getClientRects().length) return false;
   return room.getBoundingClientRect().top > notice.getBoundingClientRect().top;
 })()"""
@@ -32,6 +35,10 @@ ROOMS_UNDER_NOTICE = """(() => {
 
 def notice_text(page, part):
     return page.locator("#home-notice .home-notice-" + part).inner_text()
+
+
+def card_text(page, part):
+    return page.locator(".card-notice .home-notice-" + part).inner_text()
 
 
 def test_a_cube_not_connected_says_why_rooms_are_empty(context, case, watch, guard):
@@ -47,16 +54,16 @@ def test_a_cube_not_connected_says_why_rooms_are_empty(context, case, watch, gua
     guard.page = page
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(DOWN_URL)
-    assert wait_until(page, NOTICE_SHOWN, 10), "the notice shows"
-    assert notice_text(page, "title") == NOT_CONNECTED[case.lang], "it names the Cube"
-    detail = notice_text(page, "detail")
+    assert wait_until(page, CARD_NOTICE, 10), "the notice shows"
+    assert card_text(page, "title") == NOT_CONNECTED[case.lang], "it names the Cube"
+    detail = card_text(page, "detail")
     assert "127.0.0.1:9" in detail and NO_DATA[case.lang] in detail, f"the address, and no data yet: {detail}"
     assert SERIAL[case.lang] in detail, f"the serial of the Cube named: {detail}"
-    assert notice_text(page, "check"), "what to check"
+    assert card_text(page, "check"), "what to check"
     assert page.locator("#rooms .room").count() == 0, "no rooms"
-    page.locator("#home-notice-cubes").click()
+    page.locator(".card-notice-cubes").click()
     page.locator("#system .cubes-settings").wait_for(state="visible")
-    assert page.locator("#home-notice").is_hidden(), "the notice belongs to Rooms"
+    assert page.locator(".card-notice").is_hidden(), "the notice belongs to Rooms"
 
 
 def test_no_cube_configured(page, case):
@@ -86,12 +93,12 @@ def test_a_cube_that_dropped_keeps_its_rooms_under_the_notice(page, case, reads)
     reads.change(CUBES, dropped)
     try:
         page.evaluate("loadCubes()")
-        assert wait_until(page, NOTICE_SHOWN, 5), "the notice shows"
+        assert wait_until(page, CARD_NOTICE, 5), "the notice shows"
         # its name, or its serial without one; the serial in the detail when named
         name = page.evaluate("state.cubes.find((c) => c.serial === 'KEQ0000100').name") or "KEQ0000100"
-        assert name in notice_text(page, "title"), "it names the Cube"
-        assert "KEQ0000100" in notice_text(page, "title") + notice_text(page, "detail"), "with its serial"
-        assert LAST_DATA[case.lang] in notice_text(page, "detail"), "with when its last data came"
+        assert name in card_text(page, "title"), "it names the Cube"
+        assert "KEQ0000100" in card_text(page, "title") + card_text(page, "detail"), "with its serial"
+        assert LAST_DATA[case.lang] in card_text(page, "detail"), "with when its last data came"
         # Measured in one evaluation: every load of the rooms renders them
         # anew, and a room a locator found may be gone by the time it
         # measures it (a bounding box of None).
@@ -99,7 +106,7 @@ def test_a_cube_that_dropped_keeps_its_rooms_under_the_notice(page, case, reads)
     finally:
         reads.clear(CUBES)
     page.evaluate("loadCubes()")
-    assert wait_until(page, "document.getElementById('home-notice').classList.contains('hidden')", 5), "gone once connected"
+    assert wait_until(page, "!document.querySelector('.card-notice')", 5), "gone once connected"
 
 
 def test_a_cube_in_another_network_says_how_to_reach_it(page, case, reads):
@@ -111,16 +118,16 @@ def test_a_cube_in_another_network_says_how_to_reach_it(page, case, reads):
     reads.cube("KEQ0000100", connected=False, other_network=True)
     try:
         page.evaluate("loadCubes()")
-        assert wait_until(page, NOTICE_SHOWN, 5), "the notice shows"
-        check = notice_text(page, "check")
+        assert wait_until(page, CARD_NOTICE, 5), "the notice shows"
+        check = card_text(page, "check")
         assert OTHER_NETWORK[case.lang] in check and "192.168.0.222" in check, f"why, and the fallback address: {check}"
-        line = page.locator("#home-notice .netconfig-line")
+        line = page.locator(".card-notice .netconfig-line")
         assert line.inner_text().startswith("massimo cube network -sn KEQ0000100 -broadcast -static"), "the cube network line"
-        page.evaluate("document.querySelector('#home-notice .netconfig-line').dataset.mark = '1'")
+        page.evaluate("document.querySelector('.card-notice .netconfig-line').dataset.mark = '1'")
         page.evaluate("loadCubes()")
         page.wait_for_timeout(300)
-        assert page.evaluate("document.querySelector('#home-notice .netconfig-line').dataset.mark") == "1", "kept across a poll"
+        assert page.evaluate("document.querySelector('.card-notice .netconfig-line').dataset.mark") == "1", "kept across a poll"
     finally:
         reads.clear(CUBES)
     page.evaluate("loadCubes()")
-    assert wait_until(page, "document.getElementById('home-notice').classList.contains('hidden')", 5), "gone once connected"
+    assert wait_until(page, "!document.querySelector('.card-notice')", 5), "gone once connected"

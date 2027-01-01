@@ -77,9 +77,14 @@ type runTimes struct {
 	// held is how long a command may wait in the queue before it is
 	// withdrawn.
 	held time.Duration
-	// reread is the shortest time between two reads of the Cube's budget by
-	// a reconnect, counted from the last send too, since the reply to a
-	// send can report the duty cycle before its air time.
+	// fresh is how soon the Cube's budget is read again by a reconnect
+	// where the ceiling holds the run, counted from the last send: the
+	// reply to a send can report the duty cycle before its air time, and
+	// the estimate errs high. Not less than lag, within which the read
+	// would count the sends once more. While the ceiling goes on holding
+	// the run, the time doubles up to reread.
+	fresh time.Duration
+	// reread is the longest time between two such reads.
 	reread time.Duration
 	// idle is how long a run may send nothing before it ends as
 	// interrupted.
@@ -135,6 +140,7 @@ func (t runTimes) withDefaults() runTimes {
 	}
 	def(&t.tick, time.Second)
 	def(&t.held, 30*time.Second)
+	def(&t.fresh, 2*time.Minute)
 	def(&t.reread, 10*time.Minute)
 	def(&t.idle, 2*time.Hour)
 	def(&t.finish, 5*time.Minute)
@@ -668,6 +674,8 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 	// slotWait is how long until the next read for the memory slots, which
 	// doubles while they stay too few.
 	slotWait := times.slots
+	// dutyWait is the same for the ceiling.
+	dutyWait := min(times.fresh, times.reread)
 	for !over {
 		if abort.Err() != nil || server.Err() != nil {
 			state, why = runInterrupted, whyStopped
@@ -752,13 +760,13 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			pick.wait(reason)
 			waiting(reason)
 			if reason == whyBudget {
-				every := times.reread
+				every := &dutyWait
 				if slotsOnly {
-					every = slotWait
+					every = &slotWait
 				}
 				pick.crowded(time.Now(), slotsOnly)
-				if s.rereadForRun(abort, rt, run, every) && slotsOnly {
-					slotWait = min(2*slotWait, times.reread)
+				if s.rereadForRun(abort, rt, run, *every) {
+					*every = min(2**every, times.reread)
 				}
 			}
 			pause(abort)
@@ -841,7 +849,7 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			run.pausedTo, run.muteAt = now.Add(times.pause), now
 		case sent.cost > 0:
 			run.lastSend, run.left, run.muteAt = now, 0, time.Time{}
-			slotWait = times.slots
+			slotWait, dutyWait = times.slots, min(times.fresh, times.reread)
 		}
 		run.mu.Unlock()
 		if sent.held != "" && s.holdsRuns() {

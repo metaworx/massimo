@@ -110,10 +110,16 @@ func TestTheFactorCodeOfAProofIsKeptNowhere(t *testing.T) {
 	}
 	sess := r.session(t, r.user(t, "anna"), false)
 	r.proofByCode(t, sess, "aaaaa-aaaaa", recovery[0]).want(t, "a mistyped one-time code", 403, "2fa_setup_code_wrong")
-	r.proofByCode(t, sess, code, recovery[0]).want(t, "both, the recovery code still good", 200, "")
+	// The server takes the fields' names in other letter case as well.
+	spelt := func(code string) factorAnswer {
+		t.Helper()
+		return factorCall(t, r, "POST", unlockPath, sess, `{"Code":"`+code+`","Factor_Code":"`+recovery[0]+`","proof":true}`, "")
+	}
+	spelt("aaaaa-aaaaa").want(t, "the same in other letter case", 403, "2fa_setup_code_wrong")
+	spelt(code).want(t, "both, the recovery code still good", 200, "")
 	testkit.Eventually(t, "the audit's rows", func() bool {
 		_, text := callAPI(t, r.ts, "GET", "/api/v1/audit?limit=100", "secret", "")
-		return strings.Count(text, "factor_code") >= 2
+		return strings.Count(strings.ToLower(text), "factor_code") >= 3
 	})
 	if err := r.st.FlushEvents(t.Context()); err != nil {
 		t.Fatal(err)

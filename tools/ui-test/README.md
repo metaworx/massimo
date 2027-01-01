@@ -71,7 +71,7 @@ make ui-test                                          # the whole suite
 PYTEST_ADDOPTS='-k cubes' make ui-test                # the tests whose names match
 PYTEST_ADDOPTS='-k "hidden and 390-de"' make ui-test  # one test in one case
 UI_TEST_CASES=390-en,390-de make ui-test              # some cases; a CI job runs one
-UI_TEST_CASES=390-en UI_TEST_HALF=2 make ui-test      # one case's second half, as a CI job
+UI_TEST_CASES=390-en UI_TEST_SHARD=2 make ui-test     # one case's second shard, as a CI job
 tools/ui-test/run.sh smoke test_log.py                # one file
 tools/ui-test/run.sh smoke 'test_log.py::test_log_changes[1100-en-chromium]' -x
 UI_TEST_WORKERS=1 make ui-test                        # in one process
@@ -179,18 +179,24 @@ which worker takes which file still depends on when each is free.
 Without a seed the order is pytest's, the files' and their tests' own.
 A value that is not a whole number, or a repeat of 0, stops the run.
 No plugin is needed: `conftest.py` parametrizes and sorts the tests itself.
-`UI_TEST_HALF=1` or `2` runs half of the tests, as CI's jobs do,
-two a case (AP SteadyTests, Block 22), the other half deselected:
+`UI_TEST_SHARD=1`, `2` or `3` runs a third of the tests, as CI's jobs do,
+three a case (AP SteadyTests, Block 22; `SHARDS` in `conftest.py`),
+the other shards deselected:
 the test files dealt out the longest first, by their lines,
-each to the half with fewer lines so far,
-and the tests of a file of `HALVES_BY_TEST` (`conftest.py`), the parts guard's,
-one by one, by the index of their region, even to the first.
-A half depends on the files alone, never on what a run selects,
+each to the shard with the fewest lines so far,
+the lowest where several have as many,
+and the tests of a file of `SHARDED_BY_TEST` (`conftest.py`), the parts guard's,
+one by one, by the index of their region modulo 3.
+A shard depends on the files alone, never on what a run selects,
 so a `-k`, a file named or the retry's `--last-failed`
-finds each test in the half it ran in,
+finds each test in the shard it ran in,
 and a new file goes to one of them.
-`test_halves.py` collects the suite whole and as each half, in all four cases,
-and fails where a test is in both halves or in neither;
+`test_shards.py` collects the suite whole and as each shard, in all four cases,
+and fails where a test is in more than one shard or in none;
+it also holds `.github/workflows/ci.yml`'s matrix (`shard: [ 1, 2, 3 ]`)
+and its job names' "/3" to `SHARDS`,
+and that a run stops where `UI_TEST_SHARD` is out of range or no number,
+or the old `UI_TEST_HALF`, which nothing reads any more, is set;
 it runs in 1100-en alone.
 Any other value stops the run.
 `UI_TEST_JUNIT=<file>`, from the caller's directory,
@@ -1624,6 +1630,9 @@ its answers' Date header among them,
 are replaced by fixed ones on the way to the page,
 the time zone is Europe/Zurich, the event stream is a stub that sends nothing,
 the first room's thermostat is made 30 hours old and stale,
+the log's rows stand in the order of the server's own times
+with the automatic backup left out,
+the page's own address is shown as `http://massimo.home.arpa:8099`,
 the version (in the log's line of the server's start too), the Software section,
 the fake Cube's address,
 System info's machine and a found Cube are fixed answers,
@@ -1635,6 +1644,9 @@ so a few shots of every run changed on the header's rounded buttons.
 Another machine's fonts give other pixels.
 Nothing is compared: a shot that cannot be taken fails the run,
 a changed picture does not.
+`tools/doccheck/links.py`, in CI's Guidelines job, holds every picture
+a document names to a committed file,
+and the committed PNGs to the names in `SETS`.
 
 `slideshow.sh` makes `docs/screenshots/slideshow.gif` from the main set (1100 px, light,
 English) in its order, which it takes from `screenshots.py --list`:
@@ -1645,17 +1657,17 @@ It needs ImageMagick;
 It lives here, next to what takes the pictures,
 because the repository keeps its developer tools under `tools/`.
 
-CI runs the suite (with `UI_TEST_REQUIRED=1`) in two jobs per case,
-each with half of its tests (`UI_TEST_HALF`, above),
-"UI test (1100-en, 1/2)" to "UI test (390-de, 2/2)",
+CI runs the suite (with `UI_TEST_REQUIRED=1`) in three jobs per case,
+each with a third of its tests (`UI_TEST_SHARD`, above),
+"UI test (1100-en, 1/3)" to "UI test (390-de, 3/3)",
 and takes the set in a job of its own beside them, "UI test (screenshots)",
 on every push to `main` and every pull request that changes the UI's paths,
 in Microsoft's Playwright image,
 and uploads the PNGs as the artifact `ui-screenshots` (`GUIDELINES/project/CI.md`);
-when a half's step fails it also uploads `tools/ui-test/results/`,
+when a shard's step fails it also uploads `tools/ui-test/results/`,
 the failed tests' screenshots, the retry's screenshots, videos and traces,
 and the servers' logs,
-as the artifact `ui-test-results-<case>-<half>`.
+as the artifact `ui-test-results-<case>-<shard>`.
 It does not make the slideshow, which needs ImageMagick:
 `slideshow.sh` is run where the set is taken, and the GIF committed with it.
 

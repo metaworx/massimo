@@ -521,7 +521,7 @@ function LookSign({ look }: { look?: FormLook }) {
  * editor's Save as, inline with the name it saves under). buttonRef holds
  * the button where a question floats from it.
  */
-export function SaveButton({ label, look, busy, off, type, onClick, buttonRef }: {
+export function SaveButton({ label, look, busy, off, type, onClick, buttonRef, locked }: {
   label: string;
   look?: FormLook;
   busy?: boolean;
@@ -529,12 +529,17 @@ export function SaveButton({ label, look, busy, off, type, onClick, buttonRef }:
   type?: "submit" | "button";
   onClick?: () => void;
   buttonRef?: Ref<HTMLButtonElement>;
+  locked?: (button: HTMLElement) => void;
 }) {
   const clean = look === "clean" || look === "saved";
   const turning = !!busy || look === "saving";
   const title = look && LOOK_TITLE[look];
   return (
-    <button ref={buttonRef} type={type || "submit"} {...busyProps(clean ? "" : "primary", turning, off || clean)} title={title ? t(title) : undefined} onClick={onClick}>
+    <button ref={buttonRef} type={type || "submit"} {...busyProps(clean ? "" : "primary", turning, off || clean)} title={title ? t(title) : undefined}
+      aria-disabled={locked ? "true" : undefined} onClick={locked ? (ev) => {
+        ev.preventDefault(); // nothing is submitted: the caller says why
+        locked(ev.currentTarget);
+      } : onClick}>
       <LookSign look={look} />
       {label}
     </button>
@@ -559,15 +564,19 @@ export function SaveButton({ label, look, busy, off, type, onClick, buttonRef }:
  * sent (useAsk's sending); extra's buttons are the caller's to keep off.
  * submitRef holds the submit button, for a question that floats from it;
  * cancelOff keeps Cancel off, as off does the submit button, while the form
- * holds what is kept (the connect page's Connection).
+ * holds what is kept (the connect page's Connection). Where locked is
+ * given, the submit button, while not off, is aria-disabled in place of
+ * submitting, and a press calls it with the button (a Cube's settings
+ * held by its run, ui/src/shared/runlock.tsx).
  */
-export function FormFooter({ submit, busy, off, held, cancel, cancelOff, cancelLabel, reset, look, extra, after, submitRef }: {
+export function FormFooter({ submit, busy, off, held, cancel, cancelOff, cancelLabel, reset, look, extra, after, submitRef, locked }: {
   submit?: string;
   busy?: boolean;
   off?: boolean;
   cancelOff?: boolean;
   held?: boolean;
   submitRef?: Ref<HTMLButtonElement>;
+  locked?: (button: HTMLElement) => void;
   cancel?: () => void;
   cancelLabel?: string;
   reset?: () => void;
@@ -583,7 +592,7 @@ export function FormFooter({ submit, busy, off, held, cancel, cancelOff, cancelL
       <span class="actions-right">
         {reset && <button type="button" class="form-reset" disabled={clean || turning || held} onClick={reset}>{t("action.reset")}</button>}
         {cancel && <button type="button" class="form-cancel" disabled={held || cancelOff} onClick={cancel}>{cancelLabel || t("action.cancel")}</button>}
-        {submit && <SaveButton label={submit} look={look} busy={busy} off={off || held} buttonRef={submitRef} />}
+        {submit && <SaveButton label={submit} look={look} busy={busy} off={off || held} buttonRef={submitRef} locked={locked} />}
         {after}
       </span>
     </div>

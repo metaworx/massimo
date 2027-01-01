@@ -113,10 +113,9 @@ function cubeName(serial) {
   return (cube && cube.name) || serial;
 }
 
-// cubeShown says whether the view, a Cube's serial or "apt:<uid>", is the
-// one chosen and drawn.
+// cubeShown says whether the view's card is shown and open, its tiles on the page.
 function cubeShown(view) {
-  return view === viewOf() && view === state.drawn;
+  return MassimoParts.rooms.cardOpen(view);
 }
 
 // roomUI is what the room's tile keeps, made the first time it is asked
@@ -136,15 +135,12 @@ function roomUI(room) {
   return state.ui[key];
 }
 
-// closeOtherTiles closes what is open on the tiles of other views than view
-// (a Cube's serial, or "apt:<uid>", whose room keys are uids and never begin
-// with it), as its rooms are about to be drawn (drawCube of app.js); a value
-// waiting with its timer, a write running and a wait for the thermostats are
-// kept, under their room.
-function closeOtherTiles(view) {
-  for (const [key, ui] of Object.entries(state.ui)) {
-    if (key.startsWith(view + ":")) continue;
-    Object.assign(ui, { open: false, vacation: false, confirm: false, config: false, hold: false, result: null });
+// closeTiles closes what is open on the tiles of the view's rooms, as an apartment is left (leaveApartment of app.js); a value waiting with
+// its timer, a write running and a wait for the thermostats are kept, under their room.
+function closeTiles(view) {
+  for (const room of roomsOfCube(view)) {
+    const ui = state.ui[roomKey(room)];
+    if (ui) Object.assign(ui, { open: false, vacation: false, confirm: false, config: false, hold: false, result: null });
   }
 }
 
@@ -164,22 +160,19 @@ function fmtUntil(text) {
   return new Intl.DateTimeFormat(i18n.lang, opts).format(new Date(y, mo - 1, d, hh, mm));
 }
 
-// renderRooms draws the rooms as the page has them now: every tile and
-// every row of the devices without a room follows in place
-// (MassimoParts.rooms.render), a tile's configuration with it; the House
-// tile and the devices without a room are shown where they have
-// something.
+// renderRooms draws the cards as the page has them now: every tile
+// and every row of the devices without a room follows in place
+// (MassimoParts.rooms.render), a tile's configuration with it.
 function renderRooms() {
-  const rooms = roomsOfCube(state.drawn);
-  for (const r of rooms) settleAwaiting(r, false);
+  for (const view of shownViews()) { // app.js
+    for (const r of roomsOfCube(view)) settleAwaiting(r, false);
+  }
   MassimoParts.rooms.render();
-  $("house").classList.toggle("hidden", !rooms.some(roomThermostat));
-  $("unlisted").classList.toggle("hidden", !unlistedOfCube(state.drawn).length);
 }
 
 
 // updateDevice applies a state event to the room or the unlisted list of
-// its view (a Cube's serial, or "apt:<uid>"; the drawn one where none is
+// its view (a Cube's serial, or "apt:<uid>"; the one shown where none is
 // named), where that was read; part, in an apartment's view, is the keyed
 // part of the event's Cube, which the room it is of is found by too (the
 // Cubes' radio addresses and room numbers are theirs alone), and which the
@@ -187,7 +180,7 @@ function renderRooms() {
 // (ui/src/shared/data.ts), so that its tile follows in place, its
 // configuration with it, with the focus in it or not; the list is written
 // whole, and its row follows, the form under it as it is.
-function updateDevice(d, view = state.drawn, part) {
+function updateDevice(d, view = viewOf(), part) {
   duringRead(view, () => updateDevice(d, view, part)); // app.js
   applyDevice(d, view, part);
 }
@@ -224,7 +217,7 @@ function applyDevice(d, view, part) {
 // device takes the event's level, its other values as the page has them,
 // so that its row's badge follows before the next device list. A device
 // without a state has no level.
-function updateBattery(ev, view = state.drawn, part) {
+function updateBattery(ev, view = viewOf(), part) {
   duringRead(view, () => updateBattery(ev, view, part));
   const level = ev.summary && ev.summary.level;
   if (!ev.device || !level || (view && view.startsWith("apt:") && !part)) return;
@@ -274,10 +267,10 @@ function typeName(type) {
 // showTileResult says how an action went on the room's tile (at, tileAt;
 // roomUI's result, MassimoParts.rooms.result), or on the page's message
 // line when the tile is gone; waiting marks what is under way, "waiting",
-// which is no result yet. For a view other than the one chosen and drawn
-// no tile is written: the outcome is said with the Cube (an apartment's
-// room: the apartment) and the room (sayElsewhere; a device in no room has
-// no room's name), and the tile no longer says that the write is waiting;
+// which is no result yet. For a view whose card is not shown or closed no
+// tile is written: the outcome is said with the Cube (an apartment's room:
+// the apartment) and the room (sayElsewhere; a device in no room has no
+// room's name), and the tile no longer says that the write is waiting;
 // what is under way is not said there.
 function showTileResult(at, text, ok, waiting) {
   if (lostView(at.view)) return; // app.js: it would name what the user has lost
@@ -713,8 +706,12 @@ async function deleteRoom(room) {
 // question before a deletion among them (ui/src/shared/popup.ts), does not
 // come here.
 function closePanels() {
-  if (MassimoParts.rooms.houseOpen()) MassimoParts.rooms.closeHouse();
-  for (const room of roomsOfCube(state.drawn)) {
+  // on another page an Escape closes nothing of Cubes: what was left there stays
+  if (!MassimoParts.pages.isShown("tiles")) return;
+  if (MassimoParts.rooms.houseOpen()) MassimoParts.rooms.closeHouse(undefined, true);
+  // under "one" a closed card is out of sight and keeps what is open on it
+  const views = shownViews().filter((s) => !loadsOne() || MassimoParts.rooms.cardOpen(s)); // app.js
+  for (const room of views.flatMap(roomsOfCube)) {
     const ui = state.ui[roomKey(room)];
     if (ui && ui.vacation) ui.vacation = false;
   }

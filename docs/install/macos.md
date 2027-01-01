@@ -44,7 +44,8 @@ the settings `/etc/massimo/env` (the commented template,
 and the first start is then the owner's, as on [Linux](linux.md):
 `sudo -u _massimo /usr/local/bin/massimo user add <name> -role owner`,
 then `sudo launchctl bootstrap system /Library/LaunchDaemons/ch.metaworx.massimo.plist`;
-with `-settings .env` on both lines, a copy of your `.env`),
+with `-settings .env` on both lines of a first install,
+a copy of your `.env`, and the service starts at once),
 the state `/var/lib/massimo`,
 the log `/var/log/massimo/serve.log` (JSON, rotated by `serve`,
 readable by the group `admin`),
@@ -221,10 +222,12 @@ On a Mac with Homebrew the tap `metaworx/massimo` carries a formula per update c
 and `massimo` for `stable` once those are released,
 built from the release's source on the Mac, so that nothing needs notarization:
 
+<!-- BEGIN GENERATED PARTIAL docs/fragments/_brew-install.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 ```sh
 brew install metaworx/massimo/massimo-alpha
 brew services start massimo-alpha
 ```
+<!-- END GENERATED PARTIAL docs/fragments/_brew-install.md -->
 
 The rolling channels have a tap of their own, `metaworx/massimo-rolling`,
 with `massimo-devel` and `massimo-nightly`
@@ -245,8 +248,9 @@ which serve writes and rotates itself (`-log`, `-log-process-format none`;
 and its service runs `massimo serve -listen :8099` as you while you are logged in;
 `sudo brew services start massimo-alpha` installs a LaunchDaemon that runs as
 root at boot instead.
-Nothing needs to go into the settings file for a start:
-brew never starts the service by itself,
+Nothing needs to go into the settings file for a start.
+<!-- BEGIN GENERATED PARTIAL docs/fragments/_brew-owner.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
+`brew` never starts the service by itself,
 and until it has an owner every device on the local network may use it,
 so create the owner in the web UI at once,
 or before the start with
@@ -254,6 +258,7 @@ or before the start with
 the Cubes are added there too.
 `brew upgrade` does not restart a running service;
 `brew services restart massimo-alpha` does.
+<!-- END GENERATED PARTIAL docs/fragments/_brew-owner.md -->
 A formula follows every more stable channel too, as `massimo update` does:
 a release moves its own formula and every less stable one whose version is older,
 each built as its own flavour,

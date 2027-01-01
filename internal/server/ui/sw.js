@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 // The Massimo web UI's service worker, served as sw.js beside the page so
-// that its scope is the page's (docs/ui.md, "Notifications"). It shows a
+// that its scope is the page's (docs/use/web-account.md, "Notifications"). It shows a
 // notification the server pushed (docs/api-v1.md, "Notifications") in the
 // user's language, or hands it to the page where the page is in front,
 // and opens the page when it is tapped. The texts are the page's

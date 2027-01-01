@@ -19,7 +19,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { useIcons } from "./look";
 
 /**
- * APARTMENT_ICON is the symbol an apartment is shown by (the Cube choice, its entry and the House tile): the window, which reads as a flat;
+ * APARTMENT_ICON is the symbol an apartment is shown by (the Cube choice, its entry and its card): the window, which reads as a flat;
  * not the house, which the Rooms button has beside the choice.
  */
 export const APARTMENT_ICON = "icon-window";

@@ -706,6 +706,8 @@ async function forgetSession(synced, another = false) {
   MassimoParts.signedOut(); // the session's number first, then every region's forgetting; who is in is null already (state.me is the parts' signal)
   const language = synced ? forgetUserSettings() : null; // applied at once, its language's table awaited below
   prefsSync.held = { ui: null, schemes: null }; // the settings and schemes that held were the user's who left
+  prefsSync.theirOrder = null;
+  prefsSync.orderWaits = false;
   store(HELD_KEY, null); // and what a page left with the card open kept of them
   store("massimo.aptName", null); // the apartment's name goes with the user; its choice (the uid) stays, as the Cube's does
   store("massimo.scopedApt", null); // a user bounded by a stay keeps nothing for the next (app.js SCOPED_APT)
@@ -715,7 +717,8 @@ async function forgetSession(synced, another = false) {
   forgetNotSent();
   state.homeAddress = ""; // header.js loadHomeAddress: read anew at the next sign-in
   dropHandover(); // header.js: the handover token of the session that ended
-  MassimoParts.rooms.closeHouse();
+  MassimoParts.rooms.dropHouses(); // every view's, the one left among them
+  MassimoParts.rooms.forgetRow();
   clearToasts(); // components.js: nothing a message says of the user who left stays, one that would stay until closed neither
   closeEvents();
   clearCubeData(); // app.js: nothing of this session behind the sign-in; the poll stops
@@ -870,6 +873,7 @@ function askLogin(on) {
       if (!dlg.open) dismiss();
     };
     document.body.classList.add("signed-out");
+    MassimoParts.house.signInAsked(); // a modal dialog would hold the card inert (ui/src/house/)
     endLoading(); // the card is the next state, shown in this turn
     // Not modal: the page behind is empty, and a modal dialog makes the
     // rest of the document inert, where a password manager draws its
@@ -1112,11 +1116,12 @@ function afterLogin(read = true) {
       MassimoParts.notify.renew(); // ui/src/notify/
       startPolling(); // app.js: stopped where another user's sign-in forgot the session
       loadHomeAddress().then(keepHandover); // header.js
+      closeEvents(); // app.js: a stream left open is the session's before; the load opens this one's
       refresh().then((fresh) => {
         if (!fresh) return; // answered after the session ended: the next sign-in starts the data again
         if (!cubeless()) store("massimo.serial", state.serial); // as the page's start does, which another user's sign-in may have cut short
         if (said && $("message").classList.contains("hidden")) showMessage(said, false);
-        return connectEvents();
+        return followStream();
       });
     });
 }
@@ -1175,7 +1180,12 @@ async function signOut(toAccept) {
       prefsSync.keys.add(key); // a sign-in during the save before: not sent under it, and said so (forgetSession)
       continue;
     }
-    await apiRequest("PUT", "api/v1/me/preferences/" + key, preferenceBody(key)).catch(() => {});
+    const body = preferenceBody(key);
+    if (!body) {
+      prefsSync.keys.add(key); // the server's order not read: not sent, and said so (forgetSession)
+      continue;
+    }
+    await apiRequest("PUT", "api/v1/me/preferences/" + key, body).catch(() => {});
   }
   await MassimoParts.notify.sendNow(); // ui/src/notify/: a notification rule changed in the last second, the same way (D205)
   if (me && me.mode === "users" && me.token && me.token.kind === "session") {
@@ -1195,7 +1205,7 @@ async function signOut(toAccept) {
   await loadMeAndPreferences();
   settleApartment(); // app.js
   startPolling();
-  refresh().then((fresh) => fresh && connectEvents());
+  refresh().then((fresh) => fresh && followStream());
 }
 
 // --- the user's settings on the server ---------------------------------
@@ -1219,7 +1229,38 @@ function canSync() {
 // (UiCleanup.D127-A).
 // who is whose the waiting ones are, as whoIs names the user who scheduled
 // them (dropOthers).
-const prefsSync = { timer: null, keys: new Set(), who: "", held: { ui: null, schemes: null }, failed: { ui: null, schemes: null } };
+// theirOrder is the order of the cards the server holds, {v}, null where it was not read: a limited user's page sends it back as it is,
+// since a save of ui replaces the whole document, and holds it nowhere else (app.js orderHidden).
+const prefsSync = { timer: null, keys: new Set(), who: "", held: { ui: null, schemes: null }, theirOrder: null, orderWaits: false, failed: { ui: null, schemes: null } };
+
+// dropHeldOrder takes the order out of the settings that hold, as who is in is limited (app.js followOrder).
+function dropHeldOrder() {
+  if (prefsSync.held.ui) prefsSync.held.ui.order = [];
+}
+
+// restoreOrder takes the server's order, which a limited user's page kept from the browser, once the user is limited no longer
+// (app.js cubeModeFollows); not over a change of the order that still waits to be sent (orderWaits).
+function restoreOrder() {
+  if (prefsSync.orderWaits) return;
+  const order = prefsSync.theirOrder && canSync() ? validSetting("order", prefsSync.theirOrder.v) : undefined; // app.js
+  if (order === undefined) return;
+  storeUserSetting("order", order);
+  if (prefsSync.held.ui) prefsSync.held.ui.order = order;
+  state.settings.order = readSetting("order");
+}
+
+// knowOrder reads the server's order where a limited user's save of ui needs it and no read gave it.
+async function knowOrder() {
+  if (!cubeless() || prefsSync.theirOrder) return;
+  const n = MassimoParts.session();
+  let ui = null;
+  try {
+    ui = await api("GET", "api/v1/me/preferences/ui");
+  } catch (e) {
+    if (e.status !== 404) throw e;
+  }
+  if (MassimoParts.stillSession(n)) prefsSync.theirOrder = { v: ui ? ui.order : undefined }; // else the user before's
+}
 
 // PREFS_DELAY is how long a change waits for the next before it goes to
 // the server, so that a poll interval typed digit by digit is one write.
@@ -1267,7 +1308,7 @@ function takeBackSettings(sent, held) {
   const now = storedSettings(); // app.js
   let back = false;
   for (const k of SETTING_KEYS) {
-    if (sent[k] !== held[k] && now[k] === sent[k]) {
+    if (!sameSetting(sent[k], held[k]) && sameSetting(now[k], sent[k])) {
       storeUserSetting(k, held[k]);
       back = true;
     }
@@ -1294,6 +1335,7 @@ function takeScheduled() {
   prefsSync.timer = null;
   const keys = [...prefsSync.keys];
   prefsSync.keys.clear();
+  if (keys.includes("ui")) prefsSync.orderWaits = false; // taken to be sent, or held for the sign-in
   return keys;
 }
 
@@ -1337,6 +1379,7 @@ function sendWaiting() {
 function takeScheduledKey(key) {
   dropOthers(whoIs(state.me));
   if (!userRead() || !prefsSync.keys.delete(key)) return false;
+  if (key === "ui") prefsSync.orderWaits = false;
   if (!prefsSync.keys.size) takeScheduled();
   return true;
 }
@@ -1382,9 +1425,15 @@ function without(mark, names) {
 
 // preferenceBody is what a preference sends: ui is the user's values as
 // the browser keeps them, without this device's, schemes the user's
-// schemes.
+// schemes. For a limited user ui has the server's order of the cards as it is, never the browser's; null where that is not known.
 function preferenceBody(key) {
-  return key === "ui" ? storedSettings() : schemesDocument(); // app.js, theme.js
+  if (key !== "ui") return schemesDocument(); // theme.js
+  const ui = storedSettings(); // app.js
+  if (!cubeless()) return ui;
+  if (!prefsSync.theirOrder) return null;
+  delete ui.order;
+  if (prefsSync.theirOrder.v !== undefined) ui.order = prefsSync.theirOrder.v;
+  return ui;
 }
 
 // pushPreferences sends the preferences scheduled, the settings and then
@@ -1403,17 +1452,23 @@ async function pushPreferences() {
     while (prefsReads.size) await Promise.all([...prefsReads].map((read) => read.done));
     if (!takeScheduledKey(key)) continue;
     const n = MassimoParts.session();
-    const body = preferenceBody(key);
+    let body = preferenceBody(key);
     try {
+      if (!body) {
+        await knowOrder();
+        if (!MassimoParts.stillSession(n)) return; // not sent under another's sign-in
+        body = preferenceBody(key);
+      }
       await api("PUT", "api/v1/me/preferences/" + key, body);
       if (MassimoParts.stillSession(n)) {
-        prefsSync.held[key] = body;
+        if (key === "ui") prefsSync.theirOrder = { v: body.order }; // what the server holds now, whoever is in by then
+        prefsSync.held[key] = key === "ui" && cubeless() ? { ...body, order: [] } : body;
         if (prefsSync.failed[key]) prefsSync.failed[key]();
         prefsSync.failed[key] = null;
       }
     } catch (e) {
       if (!MassimoParts.stillSession(n)) return;
-      if (e.status === 401) await takeBack(key, body); // said not sent (app.js notSent), and not sent later
+      if (e.status === 401) await takeBack(key, body || storedSettings()); // said not sent (app.js notSent), and not sent later
       prefsSync.failed[key] = showMessage(t("prefs.saveFailed", { error: e.message }), false);
     }
   }
@@ -1434,9 +1489,25 @@ function flushPreferences() {
   if (!userRead() || !prefsSync.timer || (keyProofBound() && !keyProofHide())) return; // app.js
   const n = MassimoParts.session();
   const who = prefsSync.who;
+  const waited = prefsSync.orderWaits;
   for (const key of takeScheduled()) {
-    apiRequest("PUT", "api/v1/me/preferences/" + key, preferenceBody(key), { keepalive: true }).catch(() => {
-      if (MassimoParts.stillSession(n) && whoIs(state.me) === who) sendAgain(key);
+    const body = preferenceBody(key);
+    if (!body) {
+      sendAgain(key); // the server's order not read, and a save now would take it away: the push that follows reads it
+      continue;
+    }
+    const was = prefsSync.theirOrder;
+    const sent = key === "ui" ? { v: body.order } : null;
+    if (sent) prefsSync.theirOrder = sent; // at once: the page may be limited before the answer
+    apiRequest("PUT", "api/v1/me/preferences/" + key, body, { keepalive: true }).catch(() => {
+      if (!MassimoParts.stillSession(n) || whoIs(state.me) !== who) return;
+      if (sent) {
+        if (prefsSync.theirOrder === sent) { // not over a later save's
+          prefsSync.theirOrder = was;
+          prefsSync.orderWaits = waited;
+        }
+      }
+      sendAgain(key);
     });
   }
 }
@@ -1512,6 +1583,8 @@ async function takePreferences(read, { kept, who, sync, rules }) {
   // what is not judged here: the names changed while the read was out, and those the sign-in card holds
   const over = { ui: new Set([...read.ui, ...read.card.ui]), schemes: new Set([...read.schemes, ...read.card.schemes]) };
   const mark = without(read.mark, over);
+  prefsSync.theirOrder = { v: prefs.ui ? prefs.ui.order : undefined };
+  if (cubeless() && mark && mark.ui) delete mark.ui.order; // neither judged nor named
   read.mark = null; // judged here
   if (kept) store(HELD_KEY, null);
   // the browser's values of those names, before anything of the answer is taken
@@ -1539,7 +1612,7 @@ async function takePreferences(read, { kept, who, sync, rules }) {
     const settings = judgeHeld(mark && mark.ui, (k) => {
       const v = ui ? validSetting(k, ui[k]) : undefined; // app.js
       return { known: v !== undefined, value: v };
-    }, (a, b) => a === b, now);
+    }, sameSetting, now);
     takeSettings(changeValues(settings.back, "from"));
     if (ui) {
       for (const k of SETTING_KEYS) {
@@ -1553,6 +1626,7 @@ async function takePreferences(read, { kept, who, sync, rules }) {
       schedulePreferences("ui");
     }
     for (const [k, c] of Object.entries(settings.send)) madeAt.ui[k] = c.at;
+    if (settings.send.order) prefsSync.orderWaits = true;
     for (const t of settings.told) told.push({ what: "setting", name: t.name, value: t.change.to, why: t.why });
     takeSettings(ownSettings); // over the server's, prefsSync.held staying the server's but for what the card holds
     takeSchemeChanges(ownSchemes);
@@ -1651,6 +1725,7 @@ const madeAt = { ui: {}, schemes: {} };
 // each read of the settings under way.
 function noteMade(key, name) {
   madeAt[key][name] = Date.now();
+  if (key === "ui" && name === "order") prefsSync.orderWaits = true; // restoreOrder leaves it
   for (const read of prefsReads) read[key].add(name);
 }
 
@@ -1663,7 +1738,7 @@ function settingChanges() {
   const changes = {};
   if (!held) return changes;
   const now = storedSettings(); // app.js
-  for (const k of SETTING_KEYS) if (now[k] !== held[k]) changes[k] = { from: held[k], to: now[k], at: madeAt.ui[k] || Date.now() };
+  for (const k of SETTING_KEYS) if (!sameSetting(now[k], held[k])) changes[k] = { from: held[k], to: now[k], at: madeAt.ui[k] || Date.now() };
   return changes;
 }
 
