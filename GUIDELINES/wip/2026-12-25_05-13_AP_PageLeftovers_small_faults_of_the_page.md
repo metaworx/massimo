@@ -1,4 +1,4 @@
-# AP PageLeftovers v1.9: small faults of the page
+# AP PageLeftovers v1.10: small faults of the page
 
 ## TL;DR
 
@@ -26,7 +26,7 @@ each with the test that shows it.
   work; Chromium 105 stated as the oldest supported,
   which a run confirmed
 - the apps' connect page below Chromium 105 stays blank under the warning
-  (D16, asked, open)
+  (D16-A, no fallback)
 - Block 12 on `maint/0.20` → `main`
 
 ### Blocks
@@ -199,14 +199,18 @@ In this plan `ui/` is `internal/server/ui/`.
   The condition is met (2026-12-31):
   Chromium 105.0.5195 showed no warning and worked as the control
   (Analysis, "The oldest browser").
-- **D16 (open).** The apps' connect page below Chromium 105,
+- **D16-A.** The apps' connect page below Chromium 105,
   which draws nothing there but the logo and the warning
-  (asked of the owner on 2026-12-31 as "PageLeftovers.D16";
-  no answer yet; Block 12 does not wait for it).
-  - **A** (recommended): no fallback, the warning says that the page
-    does not load: D15-A already takes no fallback for these versions,
+  (the owner, 2026-12-31, asked as
+  "Which do you take for PageLeftovers.D16,
+  the app's connect page below Chromium 105?":
+  "A: no fallback").
+  A taken by the owner, 2026-12-31.
+  - A (taken): no fallback, the warning says that the page does not load:
+    D15-A already takes no fallback for these versions,
     and the warning is true.
-  - **B**: a fallback for the selector `dialog:modal` on the connect page only:
+  - B (not taken): a fallback for the selector `dialog:modal`
+    on the connect page only:
     the list of servers would draw in an older WebView;
     it is code and a test for versions that are not supported,
     and nothing of it was run.
@@ -1368,7 +1372,9 @@ against a fake Cube or the UI kit's fake bridge, headless on Linux:
   or the check's own needs establish them;
   for Firefox 115 the owner's IceCat observation is cited.
 - What stays: no fallback is built;
-  below the minimum the page warns and stays as it is.
+  below the minimum the page warns and stays as it is,
+  and the apps' connect page below Chromium 105 stays blank under the warning
+  (D16-A).
 - Tests, `tools/ui-test/test_browser_check.py`:
   each need's text shows where that need is simulated missing,
   in the four cases (English and German);
@@ -1430,9 +1436,12 @@ Revision v1.7, made:
 Revision v1.8, made, in one commit with other plan files:
 `chore(aps): +DocLeftovers v1.2, +PageLeftovers v1.8, +ANALYSIS LeftOpen,
 +ANALYSIS PrefsSync`.
-This revision:
+Revision v1.9, made:
 `chore(aps): +PageLeftovers v1.9` -
 "The runs of Chromium 105, Block 12 as built, and D16 asked."
+This revision:
+`chore(aps): +PageLeftovers v1.10` -
+"D16-A: no fallback on the connect page."
 
 One per block:
 
@@ -1453,6 +1462,8 @@ One per block:
 
 ## Change History
 
+- v1.10 (2026-12-31): the owner's decision D16-A:
+  no fallback on the apps' connect page below Chromium 105.
 - v1.9 (2026-12-31): the runs of Chromium 105 that D15-A asked for,
   what Block 12 built otherwise on the apps' connect page,
   and D16, asked and open.
