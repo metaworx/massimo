@@ -1,4 +1,4 @@
-# NOTE ReaderDocs v1.5: decisions D35 to D40
+# NOTE ReaderDocs v1.6: decisions D35 to D40
 
 ## Decisions
 
@@ -24,7 +24,7 @@ The owner's, 2027-01-01.
   Not taken: B, the converter keeps raw anchors;
   C, it is left as it is.
 
-D33-A and D34-A are recorded in v1.6 of the plan, on `feat/apartments`.
+D33-A and D34-A are recorded in v1.6 of the plan.
 
 ## Deviations
 
