@@ -17,7 +17,7 @@ import type { Outcome } from "../shared/action";
 import { ResultLine, StateLine } from "../shared/badge";
 import { Select } from "../shared/field";
 import { useLook } from "../shared/look";
-import { can } from "../shared/me";
+import { can, cubelessOf } from "../shared/me";
 import { cubePath } from "../shared/path";
 import { useBusy } from "../shared/question";
 import { session, stillSession } from "../shared/session";
@@ -26,7 +26,8 @@ import { TypedConfirm } from "../shared/typedconfirm";
 /** FactoryReset is the row: the Cube chosen, the button, and the confirmation under it. */
 export function FactoryReset() {
   useLook();
-  const may = can("factory.reset");
+  // a Cube's own: not for a user limited to apartments; the row chooses its Cube itself, whatever Home shows
+  const may = can("factory.reset") && !cubelessOf();
   const cubes = state.cubes;
   const [chosen, setChosen] = useState("");
   const [asked, setAsked] = useState("");

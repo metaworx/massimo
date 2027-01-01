@@ -36,7 +36,7 @@ const rebootVar = "MASSIMO_REBOOT"
 
 // noRebootHelper is the reason a server under systemd or launchd gives
 // while the helper is not installed.
-const noRebootHelper = "no reboot helper installed: sudo massimo install -reboot-helper"
+const noRebootHelper = "no reboot helper installed: sudo massimo service install -reboot-helper"
 
 // How long serve waits for the helper to take its request, and how often
 // it looks; variables for the tests.

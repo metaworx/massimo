@@ -248,7 +248,7 @@ def test_my_profile_saves_the_password_shown_with_a_fresh_key(new_context, case,
     page.locator("#me-new").wait_for(state="visible")
     page.evaluate(STUB_REGISTER)
     puts = []
-    safe_route(page, "**/api/v1/users/operator", lambda route: (puts.append(1), route.fulfill(
+    safe_route(page, "**/api/v1/me/profile", lambda route: (puts.append(1), route.fulfill(
         status=200, content_type="application/json", body="{}"))[1] if route.request.method == "PUT" else route.continue_())
     page.locator("#me-current").fill(OPERATOR_PASSWORD)
     page.locator("#me-new").fill("not-set-me-new")

@@ -42,9 +42,10 @@ type vwtState struct {
 	info map[uint8]view.RoomInfo // by room, through roomInfo
 	// roomIDs is each room's row in the store (rooms.id), by room number,
 	// for the log's room_id of a room's own lines and of its devices'
-	// (AP SetpointHistory v1.2, Block 2); goneRooms is the row of each
-	// room the Cube's list has lost, for the lines of its deletion, which
-	// may come after. Written under mu, by syncRooms and refreshRooms.
+	// (AP Apartments v1.1, Block 1; AP SetpointHistory v1.2, Block 2);
+	// goneRooms is the row of each room the Cube's list has lost, for the
+	// lines of its deletion, which may come after. Written under mu, by
+	// syncRooms and refreshRooms.
 	roomIDs, goneRooms map[uint8]int64
 	// goneUIDs is goneRooms for a Cube without rows, whose uids are in
 	// info alone: the uid of each room the Cube's list has lost, for the
@@ -81,26 +82,80 @@ func (rt *runtime) roomInfo() map[uint8]view.RoomInfo {
 // Every room of the metadata is kept, a hidden one too, so that hiding a
 // room keeps its uid and settings; the views leave hidden rooms out.
 func (s *Server) syncRooms(ctx context.Context, rt *runtime) {
-	rt.vwt.sync.Lock()
-	defer rt.vwt.sync.Unlock()
-	s.syncRoomsLocked(ctx, rt)
+	_ = s.trySyncRooms(ctx, rt) // logged; the next metadata syncs again
 }
 
-// syncRoomsLocked is syncRooms with rt.vwt.sync held.
-func (s *Server) syncRoomsLocked(ctx context.Context, rt *runtime) {
+// trySyncRooms is syncRooms for a caller that must not go on where the
+// store's rows are not those of the Cube's list: it returns why not.
+func (s *Server) trySyncRooms(ctx context.Context, rt *runtime) error {
+	rt.vwt.sync.Lock()
+	defer rt.vwt.sync.Unlock()
+	return s.syncRoomsLocked(ctx, rt)
+}
+
+// roomsInStep brings the store's room rows in step with the Cube's list
+// before the server makes a room: a free number may be a deleted room's,
+// whose row (its uid, apartments and labels) the new room must not take
+// over. An error means that no room is to be made. The Cube's row is
+// looked up first where its connection did not learn it, since the rooms
+// would else pass unsynced.
+func (s *Server) roomsInStep(ctx context.Context, rt *runtime) error {
+	if err := s.learnStoreID(ctx, rt); err != nil {
+		return err
+	}
+	return s.trySyncRooms(ctx, rt)
+}
+
+// syncRoomsLocked is trySyncRooms with rt.vwt.sync held.
+func (s *Server) syncRoomsLocked(ctx context.Context, rt *runtime) (failed error) {
 	md := rt.client.Snapshot().Metadata()
 	if md == nil {
-		return
+		return nil
 	}
+	return s.keepRooms(ctx, rt, roomNumbers(md))
+}
+
+// keepRooms is syncRoomsLocked for a list of room numbers, with
+// rt.vwt.sync held.
+func (s *Server) keepRooms(ctx context.Context, rt *runtime, ids []uint8) error {
+	err := s.keepRoomsUnsaid(ctx, rt, ids)
+	if err != nil {
+		s.log.Error("rooms not kept in step with the cube", "cube", rt.cubeSerial(), "error", errors.Unwrap(err))
+	}
+	return err
+}
+
+// roomsInStepUnsaid is roomsInStep for a caller that says an error itself,
+// once for a wait, not at each try.
+func (s *Server) roomsInStepUnsaid(ctx context.Context, rt *runtime) error {
+	if err := s.learnStoreID(ctx, rt); err != nil {
+		return err
+	}
+	rt.vwt.sync.Lock()
+	defer rt.vwt.sync.Unlock()
+	md := rt.client.Snapshot().Metadata()
+	if md == nil {
+		return nil
+	}
+	return s.keepRoomsUnsaid(ctx, rt, roomNumbers(md))
+}
+
+// roomNumbers are the numbers of the rooms of a room and device list.
+func roomNumbers(md *cube.Metadata) []uint8 {
 	var ids []uint8
 	for _, r := range md.Rooms {
 		ids = append(ids, r.ID)
 	}
+	return ids
+}
+
+// keepRoomsUnsaid is keepRooms without its line in the log.
+func (s *Server) keepRoomsUnsaid(ctx context.Context, rt *runtime, ids []uint8) (failed error) {
 	info := map[uint8]view.RoomInfo{}
 	if st, id := rt.store, rt.storeID.Load(); st != nil && id != 0 {
 		rows, err := st.SyncRooms(ctx, id, ids)
 		if err != nil {
-			s.log.Error("rooms not kept in step with the cube", "cube", rt.cubeSerial(), "error", err)
+			failed = fmt.Errorf("rooms not kept in step with the cube: %w", err)
 		} else {
 			roomIDs := map[uint8]int64{}
 			for _, r := range rows {
@@ -128,7 +183,7 @@ func (s *Server) syncRoomsLocked(ctx context.Context, rt *runtime) {
 			}
 			rt.vwt.roomIDs = roomIDs
 			rt.vwt.mu.Unlock()
-			return
+			return nil
 		}
 	}
 	rt.vwt.mu.Lock()
@@ -152,6 +207,15 @@ func (s *Server) syncRoomsLocked(ctx context.Context, rt *runtime) {
 		delete(rt.vwt.goneUIDs, n)
 	}
 	rt.vwt.info = info // the rows known stay, for the log
+	return failed
+}
+
+// roomRow is the row the server knows for a room number, listed or not;
+// 0 for none. roomRowID is the log's answer.
+func (rt *runtime) roomRow(room uint8) int64 {
+	rt.vwt.mu.Lock()
+	defer rt.vwt.mu.Unlock()
+	return rt.vwt.roomIDs[room]
 }
 
 // roomListed reports whether the Cube's list holds a room; true without a
@@ -209,11 +273,19 @@ func kindOf(r *http.Request) (view.Kind, error) {
 	return k, nil
 }
 
+// listedRooms are the rooms the Cube's view lists, before they are
+// decorated: those the Cube holds and does not hide, with their uids. It
+// is the one answer to "is this room listed", for the rooms of a Cube and
+// of an apartment (roomsOf, and the scope of me: listedRoomUIDs).
+func (s *Server) listedRooms(rt *runtime, kind view.Kind) []view.Room {
+	return view.RoomsOf(rt.client.Snapshot(), rt.hidden(), s.staleness(), kind, rt.roomInfo())
+}
+
 // roomsOf is the room list of a Cube as the API shows it in a view.
 func (s *Server) roomsOf(rt *runtime, kind view.Kind) []view.Room {
-	rooms := view.RoomsOf(rt.client.Snapshot(), rt.hidden(), s.staleness(), kind, rt.roomInfo())
+	rooms := s.listedRooms(rt, kind)
 	for i := range rooms {
-		rt.withConfirmations(s.withClock(rt, rt.withBattery(s.withWindow(rooms[i].Devices))))
+		rt.withConfirmations(s.withClock(rt, rt.withBattery(s.withWindow(rt.withUIDs(rooms[i].Devices)))))
 		rooms[i].Confirmation = rt.roomConfirmation(rooms[i].ID)
 		rt.setRoomMismatches(&rooms[i]) // congruence.go
 		rt.setRoomOrder(&rooms[i])
@@ -243,7 +315,7 @@ func (rt *runtime) setRoomOrder(r *view.Room) {
 
 // devicesOf is the device list of a Cube as the API shows it in a view.
 func (s *Server) devicesOf(rt *runtime, kind view.Kind) []view.Device {
-	return rt.withConfirmations(rt.withMismatches(s.withClock(rt, rt.withBattery(s.withWindow(view.DevicesOf(rt.client.Snapshot(), rt.hidden(), s.staleness(), kind, rt.roomInfo()))))))
+	return rt.withConfirmations(rt.withMismatches(s.withClock(rt, rt.withBattery(s.withWindow(rt.withUIDs(view.DevicesOf(rt.client.Snapshot(), rt.hidden(), s.staleness(), kind, rt.roomInfo())))))))
 }
 
 // roomAlias is a virtual wall thermostat named by its room, room-<id>.

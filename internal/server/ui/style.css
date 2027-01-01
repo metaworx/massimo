@@ -117,7 +117,7 @@ body:not(.expert) .expert-only { display: none !important; }
    at the left; the pile (every Cube's problems, led by the server's sign;
    ui/src/header/Pile.tsx) and the pages ⌂ ☰ at the right. Where it is
    short it folds, step by step, as ui/src/header/fold.ts measures it
-   (data-fold): "logo" the M in the logo's place, "pile" the pile on the
+   (data-fold): "logo" the M in the logo's place, "apartment" the choice of apartments the house alone, "pile" the pile on the
    next row, at the left; "measure" the items at their whole widths,
    for the measure alone. The measure is clipped to the row's width: at
    its whole width the row is wider than a phone's page, which would
@@ -133,8 +133,14 @@ body:not(.expert) .expert-only { display: none !important; }
 }
 .top-line > .brand { flex: 0 1 auto; margin-right: auto; }
 .top-line .pile, .top-line > .nav { flex: none; }
+.top-line > .apartment { flex: 0 1 auto; min-width: 0; }
+/* the choice of apartments one of the pages' group, as far from ↑ ⌂ ☰ as they
+   are from each other (4 px, .nav's gap): the row's 16 px less 12;
+   fold.ts measures the distance as it is; nothing is drawn without apartments */
+.top-line > .apartment { margin-right: -12px; }
+.top-line > .apartment:empty { display: none; }
 .top-line[data-fold="measure"] { overflow-x: clip; }
-.top-line[data-fold="measure"] > .brand { flex: none; }
+.top-line[data-fold="measure"] > .brand, .top-line[data-fold="measure"] > .apartment { flex: none; }
 .top-line[data-fold~="logo"] .brand-name { min-width: calc(var(--brand-h) * var(--brand-mark-ratio, 1.09)); }
 .top-line[data-fold~="logo"] .brand-name .brand-logo { display: none; }
 .top-line[data-fold~="logo"] .brand-name .brand-mark { display: block; }
@@ -146,6 +152,8 @@ body:not(.expert) .expert-only { display: none !important; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.top-line[data-fold~="apartment"] .apartment-choice > :not(.picker-icon) { display: none; }
+.top-line[data-fold~="apartment"] .menu.apartment-menu > summary { width: 40px; padding: 0; justify-content: center; }
 .top-line[data-fold~="pile"] { flex-wrap: wrap; }
 .top-line[data-fold~="pile"] .pile { order: 1; flex: 0 0 100%; }
 .pile { display: inline-flex; min-width: 0; }
@@ -383,6 +391,24 @@ button.copy-icon .ni { width: 16px; height: 16px; }
 .brand-name svg { height: var(--brand-h); overflow: visible; }
 .brand-name .brand-mark { display: none; }
 .brand-big { --brand-h: 3rem; --brand-cover: var(--card); display: grid; justify-content: center; margin: 2px 0 14px; font-size: 2.6rem; }
+.apartment-menu { position: relative; min-width: 0; }
+.menu.apartment-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  max-width: min(100%, 320px);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--fg);
+  font-size: 1rem;
+  line-height: 1.2;
+}
+.menu.apartment-menu > summary:hover, .menu.apartment-menu[open] > summary { border-color: var(--accent); }
+.apartment-menu .caret { width: 16px; height: 16px; flex: none; margin-left: auto; color: var(--muted); }
+.apartment-menu .menu-items { left: 0; right: auto; width: max-content; min-width: 100%; max-width: min(440px, calc(100vw - 32px)); }
 .picker-icon { display: inline-flex; flex: none; }
 .picker-icon:empty { display: none; }
 .picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -963,7 +989,9 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .cube-top-line:empty { display: none; }
 .cube-panel:not([open]) > .cube-top-line { display: none; }
 .cube-panel[open] > summary > .panel-badges { display: none; } /* the source is on the top line then */
-.cube-cols > .cube-form { grid-area: settings; display: grid; gap: 4px; align-content: start; min-width: 0; }
+/* the settings' cell: the Cube's proxy switch, saved at once, then the form with Save, which Enter on the switch must not submit */
+.cube-cols > .cube-settings { grid-area: settings; min-width: 0; }
+.cube-form { display: grid; gap: 4px; align-content: start; min-width: 0; }
 /* Cube settings (cubes.js renderCubePage): under the page's row the
    panel of the Cube seen last, open, its head its first row, without the fold's
    chevron */
@@ -1121,9 +1149,14 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
    text's flow */
 .second-form p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .second-form .second-error:not(.bad) { margin: 0; }
+/* who invited the guest, and the apartments, a long name wrapping */
+.second-invited ul { margin: 0 0 10px; padding-left: 20px; overflow-wrap: anywhere; }
 /* the error of a step's form, in the card, the dialogs and My profile (shared/second.tsx, profile/Factor.tsx, shared/factor.tsx): the error colour, as the lines of the sign-in card have it (AP UiCleanup v1.2, Block 6) */
 .second-error.bad { color: var(--bad); }
 .second-other { margin: 0 0 10px; }
+.second-providers, .second-failed .login-provider-buttons { margin: 0 0 10px; }
+.second-providers button, .second-failed .login-provider-buttons button { width: 100%; }
+.second-why-failed { margin: 0 0 10px; overflow-wrap: anywhere; }
 .second-other button { padding: 4px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }
 .second-setup .second-reset { margin: 0 0 10px; }
 /* a one-time code shown once (shared/setupcode.tsx): large, taken whole
@@ -1186,6 +1219,9 @@ dialog.unlock-ask, dialog.handover-ask { width: min(92vw, 440px); }
 /* A Cube proxy that does not listen (noticeEl): under the proxy address,
    and in System Info's line of the listener. */
 .cube-proxy-state .notice { margin: -6px 0 12px; overflow-wrap: anywhere; }
+/* the proxy's switches (ui/src/cubes/ProxySwitch.tsx): the switch, its line, its notice and its result in one block */
+.proxy-switch { margin: 0 0 12px; }
+.proxy-switch .notice { margin: 6px 0; overflow-wrap: anywhere; }
 /* Why a Cube is not connected, where the server knows (ui/src/cubes/Panel.tsx
    LinkState): above its facts. */
 .cube-link-state .notice { margin: 4px 0 12px; overflow-wrap: anywhere; }
@@ -1341,7 +1377,7 @@ dialog.unlock-ask, dialog.handover-ask { width: min(92vw, 440px); }
 .seg input { margin: 0; }
 .checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .checks label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.checks label:first-child { font-weight: 600; }
+.checks label.check-all { font-weight: 600; }
 .step.small { width: 32px; height: 32px; font-size: 1.2rem; border-radius: 50%; opacity: 1; }
 input[type="number"] { width: 5.5em; }
 input[type="datetime-local"] { max-width: 100%; }
@@ -1447,6 +1483,10 @@ button.subtle { color: var(--muted); }
 .menu-items button:hover > .ni { color: var(--accent); }
 /* a Cube's cube stays grey: a blue cube is a Cube found and not served */
 .menu-items button:hover > .ni.cube-icon { color: var(--muted); }
+/* an item that cannot be used now is greyed as the other greyed controls are (aria-disabled, so that its click still shows the tip that says why): faint, a default cursor, no hover accent */
+.menu-items button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.menu-items button[aria-disabled="true"]:hover { background: none; }
+.menu-items button[aria-disabled="true"]:hover > .ni { color: var(--muted); }
 /* A tip (shared/tip.tsx): its text in a small box under its button,
    from the button's left edge, on the menus' layer and with their edge
    and shadow, kept in the window by the floating box it is
@@ -1545,6 +1585,13 @@ button.subtle { color: var(--muted); }
 .home-notice p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .home-notice .home-notice-title { font-weight: 600; }
 .home-notice button { margin-top: 4px; }
+.stay-choice-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.stays-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.stay-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
+.stay-row:first-child { border-top: 0; }
+.stay-apartment { font-weight: 600; overflow-wrap: anywhere; }
+.stay-when, .stay-zone { grid-column: 1 / -1; }
+.stay-past .stay-apartment { font-weight: 400; }
 
 /* The setpoint row (Tile.tsx): a grid of IS, SET and the chevrons, IS
    at the tile's left edge under the room's name, the chevrons at its
@@ -2067,6 +2114,9 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 .cube-card-head.head-row > details.dots { top: 10px; right: 14px; } /* within the head's padding, on the line of its title */
 .cube-card-head > h3.card-title { float: left; margin: 0 var(--hr-gap) 0 calc(-1 * var(--head-hang)); max-width: calc(100% + var(--head-hang) - var(--hr-keep) - var(--hr-gap)); flex: none; font-size: 1.1rem; }
 .card-fold { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
+/* the apartment's card has a heading alone, no button to fold it */
+.card-heading { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; font-weight: 600; }
+.card-heading .cube-icon { flex: none; }
 .card-fold .fold-i { flex: none; width: 16px; height: 16px; transition: transform 0.15s; }
 .card-fold[aria-expanded="true"] .fold-i { transform: rotate(90deg); }
 /* The disk of unsaved changes on the cube's lower right corner: laid over, so that the head is the same with and without it, cut out of the
@@ -2834,13 +2884,14 @@ massimo-week-program { display: contents; }
 .no-backup .needs-backup, .no-backup-server .needs-backup-server, .no-backup-retry .needs-backup-retry,
 .no-restore .needs-restore, .no-repair .needs-repair, .no-users-admin .needs-users-admin, .no-roles .needs-roles,
 .no-capabilities .needs-capabilities, .no-cubes .needs-cubes, .no-cubes-reboot .needs-cubes-reboot, .no-factory-reset .needs-factory-reset,
-.no-settings .needs-settings, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
-.no-system .needs-system, .no-maint .needs-maint,
+.no-settings .needs-settings, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-apartments .needs-apartments, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
+.no-system .needs-system, .no-maint .needs-maint, .no-stays .needs-stays, .cubeless .needs-cube-route,
 .no-cubes.no-pair .needs-cubes-or-pair, .no-restart.no-settings.no-reboot.no-factory-reset .needs-maintenance { display: none !important; }
 /* the room's or device's ⋯ alone: More and the problems pill are menus too.
    For such a role (a viewer, a guest) it is shown where it holds "Setpoint
-   changes"; a guest has Boost there too */
-.no-lock.no-structure.no-repair .room .menu.dots:not(:has(.menu-setpoints)) { display: none; }
+   changes"; a guest has Boost there too. An apartment's room says itself
+   whether its ⋯ holds an item (apt-menu, ui/src/rooms/Tile.tsx) */
+.no-lock.no-structure.no-repair .room .menu.dots:not(:has(.menu-setpoints)):not(.apt-menu) { display: none; }
 
 /* the sign-in dialog, the first-owner form, System settings → Users and Roles */
 #login-error.bad, #login-key-error.bad, #login-providers-error.bad, #login-code-error.bad, #login-keep-failed-text.bad, #keep-open-msg.bad, #new-box-msg.bad { color: var(--bad); }
@@ -2924,6 +2975,33 @@ massimo-week-program { display: contents; }
 /* System settings → Sign-in providers; the sign-in card's provider buttons */
 .provider-form { display: flex; flex-direction: column; gap: 6px; }
 .providers-callback .mono { overflow-wrap: anywhere; }
+/* System settings → Apartments (ui/src/apartments/) */
+.apartments-settings h4 { font-size: 0.95rem; margin: 12px 0 6px; }
+.apartment-rooms, .apartment-stays { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.apartment-room, .apartment-stay { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.apartment-room-name, .apartment-stay-user { font-weight: 600; }
+.apartment-room-add { margin-top: 8px; }
+.stay-user-name { font-size: 0.9rem; margin: 10px 0 4px; }
+.apartment-stay-form { margin-top: 10px; }
+.stay-when { display: flex; flex-wrap: wrap; gap: 6px; }
+.stay-when input { flex: 0 1 auto; min-width: 0; }
+/* the room picker of a role without read: greyed, its reason in a tip (aria-disabled keeps the click) */
+.apartment-room-add-grey button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.apartment-lost { margin: 0 0 8px; }
+/* the invitation form and card (ui/src/admin/Invite.tsx): the title, an apartment's switch with its dates under it,
+   a link with its copy and mail under its name; long names and links wrap */
+.user-invite, .invite-card { display: flex; flex-direction: column; gap: 6px; }
+.invite-title { margin: 0; font-weight: 600; }
+.user-invite h4 { margin: 8px 0 0; }
+.invite-apartment { display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.invite-dates { display: flex; flex-direction: column; gap: 6px; padding-left: 12px; }
+.invite-dates p { margin: 0; }
+.invite-card p { margin: 0; overflow-wrap: anywhere; }
+.invite-qr { align-self: center; }
+.invite-link { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.invite-link .copy-pair { max-width: 100%; }
+.invite-url { overflow-wrap: anywhere; min-width: 0; }
+.invite-link-name { font-weight: 600; }
 /* System settings → Integrations (integrations.js) */
 .integrations-settings .caption { margin: 12px 0 6px; }
 .integration-caps { border: none; padding: 0; margin: 8px 0 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
@@ -3170,6 +3248,17 @@ massimo-week-program { display: contents; }
 /* the comparison of the sign-in sheet (ui/src/connect/signin.tsx): its one field is as wide as the sheet */
 #signin-shown { display: block; width: 100%; box-sizing: border-box; }
 .warn-text { color: var(--warn); }
+
+/* A name's translations (the name field, AP Apartments v1.4, Block 6): the globe button under the name and, open, a row per language, the code before its field, the delete button after it */
+.name-translations { margin: -2px 0 8px; }
+.name-globe { display: inline-flex; align-items: center; gap: 6px; }
+.name-rows { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--line); }
+.name-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 8px; margin-bottom: 4px; position: relative; }
+.name-row .field { margin: 0; min-width: 0; flex-wrap: wrap; }
+.name-row .field > label { min-width: 2em; font-family: var(--mono, monospace); }
+.name-row .field > input { flex: 1 1 6em; min-width: 0; width: auto; margin-left: 0; }
+.name-row .name-remove { white-space: nowrap; }
+.name-row .field-limit { flex-basis: 100%; }
 .fp-row { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; }
 .fp-row .tls-fp, .server-info .kv .tls-fp { word-break: normal; }
 /* A fingerprint with its copy icon (ui/src/connect/trust.ts fingerprintCopy; Info's, a
@@ -3593,6 +3682,18 @@ dialog .sheet-wait .toast-strip { transition: none; border-radius: 12px; box-sha
 .repair-actions { justify-content: flex-start; }
 .repair-result.ok { color: var(--ok); }
 .repair-result.bad, .repair-refused, .repair-name-note.bad { color: var(--bad); }
+
+/* the device's lives (ui/src/shared/lives.tsx): the box of Replaces… and Restore settings is
+   the repairs' box, with its choice of what happens to the device it replaces as two radio
+   buttons under a legend, and the questions a newly paired device is asked */
+.life-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.life-choice legend { padding: 0; font-weight: 600; margin-bottom: 4px; }
+.life-choice label { display: flex; gap: 6px; align-items: flex-start; }
+.life-choice input { margin-top: 3px; }
+.life-takes { margin: 0; }
+.life-prompts { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; min-width: 0; }
+.life-prompts p { margin: 0; overflow-wrap: anywhere; }
+.device-life-retry { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
 
 /* A device that has not shown a write by its deadline, in its form of the
    configuration's devices tab (config.js renderDeviceForm). */

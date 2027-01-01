@@ -10,10 +10,10 @@
  * server does not answer.
  */
 
-import { hasCA, hostOf } from "./addresses";
+import { hasCA, hostOf, plainHTTP } from "./addresses";
 import { sayUnreachable } from "./fragment";
 import { shownName } from "./list";
-import { loadServers, probeServer } from "./probe";
+import { loadServers, probeServer, probeState } from "./probe";
 import { conn, say, serverById } from "./state";
 import { askTrust } from "./trust";
 import type { Probe, Server } from "./types";
@@ -31,22 +31,51 @@ import type { Probe, Server } from "./types";
 // finds it, or that another server answers there (sayDown; D164-C), which
 // opens nothing. A kept login the server refused, or that the phone no
 // longer opens, is gone from the list afterwards.
-export async function openServer(id: string, opts?: { signIn?: boolean } | null, hash?: string): Promise<void> {
+//
+// An invitation's hash (`#invite=…&user=…`, or `#user=…`) is opened at an
+// https:// address alone, the server's other one where a plain one answered
+// first and that one answers too, but at own, the loopback address of the
+// phone's own server where s has it (loopbackOf), plain as it is. opts {ca}
+// is the link's CA key, which the app compares with the one it holds. Where
+// it is not opened at once, the user is told. It resolves whether the server
+// was opened.
+export async function openServer(id: string, opts?: { signIn?: boolean; ca?: string } | null, hash?: string, own?: string): Promise<boolean> {
   const s = serverById(id);
   const p: Probe = conn.probes[id] || {};
-  if (!s || p.state === "probing") return;
+  const invited = !!hash && /^#(invite|user)=/.test(hash);
+  if (s && invited && (p.state === "probing" || conn.opening)) say(t("connect.invite.busy"), { kind: "error" });
+  if (!s || p.state === "probing") return false;
   if (p.state === "lan" || p.state === "remote") {
-    if (conn.opening) return;
-    const url = p.url! + (hash || "");
+    if (conn.opening) return false;
+    let at = p.url!;
+    // the code never goes over plain HTTP on a network: where a plain address answered, as at home, the https:// one if it
+    // answers too; the phone's own loopback is on none, and before any other address
+    if (invited && own) at = own;
+    else if (invited && plainHTTP(at)) {
+      conn.opening = true;
+      try {
+        at = await secureAddress(s);
+      } finally {
+        conn.opening = false;
+      }
+      if (!at) {
+        say(t("connect.invite.plain", { name: shownName(s) }), { kind: "error" });
+        return false;
+      }
+    }
+    const url = at + (hash || "");
     conn.opening = true;
     let unreached = false;
+    let opened = false;
     try {
       if (opts) await conn.bridge!.open(s.id, url, opts);
       else await conn.bridge!.open(s.id, url);
+      opened = true;
     } catch (e: any) {
       // the app's check of a server with a CA did not reach the address (contract version 11)
       unreached = e.code === "unreached";
-      if (!unreached) say(t("connect.openFailed", { name: shownName(s), error: e.message }), { kind: "error" });
+      if (invited && e.code === "ca_other") say(t("connect.invite.caOther", { name: shownName(s) }), { kind: "error" });
+      else if (!unreached) say(t("connect.openFailed", { name: shownName(s), error: e.message }), { kind: "error" });
       if (s.login) {
         await loadServers();
       }
@@ -58,7 +87,7 @@ export async function openServer(id: string, opts?: { signIn?: boolean } | null,
       probeServer(serverById(id));
       await sayUnreachable(id);
     }
-    return;
+    return opened;
   }
   if (p.state === "cert") {
     // a server with a CA, confirmed or learned, gets no certificate question (AP ServerTrust, D39-D): another CA, or a
@@ -66,28 +95,38 @@ export async function openServer(id: string, opts?: { signIn?: boolean } | null,
     // certificates as information, and the bridge refuses a trust for it too.
     if (hasCA(s)) {
       say(caNotGoneOn(s, p.url), { kind: "error", server: s.id });
-      return;
+      return false;
     }
     const old = p.ca ? s.ca_fingerprint || s.fp : s.fp;
-    if (!(await askTrust({ url: p.url, old, fresh: p.ca || p.fingerprint, ca: !!p.ca, from: p.from }))) return;
+    if (!(await askTrust({ url: p.url, old, fresh: p.ca || p.fingerprint, ca: !!p.ca, from: p.from }))) return false;
     try {
       await conn.bridge!.trust(s.id, p.fingerprint!);
     } catch (e: any) {
       if (e.code !== "ca_kept") {
         say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
-        return;
+        return false;
       }
       // the app holds a CA of the server that this list did not show yet: the same error, nothing else
       await loadServers();
       say(caNotGoneOn(serverById(id) || s, p.url), { kind: "error", server: s.id });
-      return;
+      return false;
     }
     await loadServers();
   }
   await probeServer(serverById(id));
   const q: Probe = conn.probes[id] || {};
-  if (q.state === "lan" || q.state === "remote" || (q.state === "cert" && p.state !== "cert")) return openServer(id, opts, hash);
+  if (q.state === "lan" || q.state === "remote" || (q.state === "cert" && p.state !== "cert")) return openServer(id, opts, hash, own);
   sayDown(s, q);
+  return false;
+}
+
+// secureAddress is the https:// address of s that answers as s, "" where
+// none does.
+async function secureAddress(s: Server): Promise<string> {
+  const urls = [s.lan, s.remote].filter((u) => u && !plainHTTP(u));
+  if (!urls.length) return "";
+  const q = probeState(s, (await conn.bridge!.probe(urls, s.fp || "", s.id).catch(() => [])) || [], urls);
+  return (q.state === "lan" || q.state === "remote") && !plainHTTP(q.url) ? q.url! : "";
 }
 
 // caNotGoneOn is the error of an address of a server with a CA that shows a certificate the app does not go on with

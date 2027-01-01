@@ -21,14 +21,17 @@
  * radio command.
  */
 
+import { signal } from "@preact/signals";
 import type { Budget, Device, DeviceResult, ProgramWithTag, RoomConfig } from "../api";
 import type { Outcome } from "../shared/action";
 import { focusForm, hasChanges, useForm, type Form, type FormName } from "../shared/forms";
 import { liveMap } from "../shared/live";
 import { byteLength, NAME_BYTES } from "../shared/name";
+import type { Labels } from "../shared/names";
 import { session, stillSession } from "../shared/session";
 import { removeFromCube } from "./send";
-import { cfgFormKey, openRoom } from "./store";
+import { roomKey, roomRoute, roomScope, roomView, inApartment } from "./route";
+import { cfgFormKey, openRoom, roomOf } from "./store";
 import { can } from "../shared/me";
 
 /** The common fields of a room's configuration on the Temperatures tab, as GET and PUT /rooms/{id}/config have them, in the order they are sent. */
@@ -103,9 +106,17 @@ const configs = liveMap<ConfigState>(() => ({
   seq: 0,
 }));
 
-/** configOf is what the room's configuration keeps, by its Cube and its id. */
+/** configOf is what the room's configuration keeps, by its key (roomKey), in an apartment's view under its Cube too (roomScope). */
 export function configOf(room: PageRoom): ConfigState {
-  return configs.of(roomKey(room));
+  return configs.of(inApartment(room) ? roomScope(room) + ":" + roomKey(room) : roomKey(room));
+}
+
+/** The tabs an apartment's view leaves out: the apartment has routes for the configuration's temperatures and the week programme alone (docs/api-v1.md, "The apartment's view"). */
+const APARTMENT_OFF = ["room", "devices", "copy"];
+
+/** tabHidden says whether a room's configuration has no such tab at all: the room of an apartment's view has the Temperatures and the Week programme. */
+export function tabHidden(room: PageRoom, tab: string): boolean {
+  return inApartment(room) && APARTMENT_OFF.includes(tab);
 }
 
 /** The configuration's tabs in their order, each with the names of its settings forms (cfgFormKey), those under one included; Copy, a command, has none. */
@@ -120,7 +131,8 @@ const TAB_FORMS: Record<string, string[]> = { room: ["room"], temps: ["temps"], 
  */
 export function tabOff(room: PageRoom, tab: string): boolean {
   if (tab === "room" || roomThermostat(room) || (tab === "devices" && room.devices.length > 0)) return false;
-  return !TAB_FORMS[tab].some((form) => hasChanges(cfgFormKey(room.cubeSerial, room.id, form)));
+  const serial = roomScope(room);
+  return !TAB_FORMS[tab].some((form) => hasChanges(cfgFormKey(serial, room.id, form)));
 }
 
 /**
@@ -130,7 +142,7 @@ export function tabOff(room: PageRoom, tab: string): boolean {
  * rename). The Room tab is a rename, which the role may not do.
  */
 export function shownTab(room: PageRoom, tab: string): string {
-  const open = (k: string) => k in TAB_FORMS && (k !== "room" || can("rename")) && !tabOff(room, k);
+  const open = (k: string) => k in TAB_FORMS && !tabHidden(room, k) && (k !== "room" || can("rename")) && !tabOff(room, k);
   return open(tab) ? tab : Object.keys(TAB_FORMS).find(open) || "";
 }
 
@@ -158,8 +170,8 @@ export async function openConfig(room: PageRoom, el: HTMLElement | null, tab?: s
   try {
     let programError = "";
     const [cfg, prog] = await Promise.all([
-      api<RoomConfig>("GET", roomPath(room.cubeSerial, room.id) + "/config"),
-      api<ProgramWithTag>("GET", roomPath(room.cubeSerial, room.id) + "/program").catch((e: Error & { code?: string }) => {
+      api<RoomConfig>("GET", roomRoute(room) + "/config"),
+      api<ProgramWithTag>("GET", roomRoute(room) + "/program").catch((e: Error & { code?: string }) => {
         // a room with no thermostat has no programme: every day 17 °C as before; any other failure, a 404 of an unplaced thermostat too, is no programme at all
         if (e.code !== "room_no_thermostat") programError = e.message;
         return null;
@@ -190,26 +202,28 @@ export function closeConfig(room: PageRoom): void {
  * programme's tab, and the focus put into the form of key (focusForm)
  * once it is drawn.
  */
-export function openForm(serial: string, id: number, tab: string, key: string): void {
-  openRoom(serial, id, (room) => {
+export function openForm(view: string, key: string, tab: string, form: string): void {
+  openRoom(view, key, (room) => {
     if (roomUI(room).config) {
       const cs = configOf(room);
       cs.tab = tab;
       if (tab === "program") void loadProgram(room, cs);
     } else void openConfig(room, null, tab);
-    focusForm(key);
+    focusForm(form);
   });
 }
 
 /**
  * useConfigForm is a form of the room's configuration (useForm) by its
  * key, cfgFormKey of form, on tab, named name in a problem list's item,
- * whose click opens it from anywhere (openForm).
+ * whose click opens it from anywhere (openForm), in the view the room was
+ * drawn in, taken when it is drawn: the Cube, or the apartment, is chosen
+ * again where another is shown by then.
  */
 export function useConfigForm(room: PageRoom, form: string, tab: string, name: FormName): Form {
-  const serial = room.cubeSerial;
-  const key = cfgFormKey(serial, room.id, form);
-  return useForm({ key, name, open: () => openForm(serial, room.id, tab, key) });
+  const view = roomView(room);
+  const key = cfgFormKey(roomScope(room), room.id, form);
+  return useForm({ key, name, open: () => openForm(view, roomKey(room), tab, key) });
 }
 
 /** cancelOf is a form's Cancel: its changes reset, the configuration closed. */
@@ -294,6 +308,8 @@ export function sourceName(cfg: RoomConfig | null, src: string | undefined): str
 interface Answer {
   ok?: boolean;
   discarded?: boolean;
+  /** A move answered "new" that went through without starting its life (device_life_not_started) */
+  life_error?: { code?: string; error?: string; params?: Record<string, unknown> };
   confirmation?: string;
   etag?: string;
   devices?: DeviceResult[];
@@ -314,6 +330,22 @@ function deviceResults(label: string, res: Answer | null, cube: string): string 
 }
 
 /**
+ * sendLabels writes the changed rows of a name field's translations after
+ * the name (shared/names.tsx), saying how it went in the result line, under
+ * what the write before it said where after is true; it resolves to
+ * whether all are written, also where none changed.
+ */
+export async function sendLabels(cs: ConfigState, labels: Labels, after = false): Promise<boolean> {
+  const r = await labels.save();
+  if (!r) return true;
+  if (r.text) {
+    const was = after ? cs.result : null;
+    say(cs, [was?.text, r.text].filter(Boolean).join("\n"), r.ok && was?.ok !== false);
+  }
+  return r.ok;
+}
+
+/**
  * sendRoomName renames the room (PUT /rooms/{id}) and loads the rooms
  * again; it resolves to whether the name was taken, also where it is the
  * room's already.
@@ -328,7 +360,7 @@ export async function sendRoomName(room: PageRoom, cs: ConfigState, typed: strin
     say(cs, t("cfg.nameTooLong", { n: NAME_BYTES }), false);
     return false;
   }
-  if (name === room.name) {
+  if (name === (room.stored_name ?? room.name)) {
     say(cs, t("cfg.nameUnchanged"), true);
     return true;
   }
@@ -365,7 +397,7 @@ export async function sendRoomConfig(room: PageRoom, cs: ConfigState, body: Reco
   const n = session();
   let ok = false;
   try {
-    const res = await api<Answer | null>("PUT", roomPath(room.cubeSerial, room.id) + "/config", body);
+    const res = await api<Answer | null>("PUT", roomRoute(room) + "/config", body);
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     ok = !!(res && res.ok);
     say(cs, deviceResults(label, res, room.cubeSerial), ok);
@@ -381,7 +413,7 @@ export async function sendRoomConfig(room: PageRoom, cs: ConfigState, body: Reco
 
 /** What a device's Send writes: meta, the name and the room (room_name for a new one, in place of room_id), through PUT /devices/{rf}; cfg, the offset and the display, through its config. */
 export interface DeviceChanges {
-  meta: { name?: string; room_id?: number; room_name?: string; copy?: boolean };
+  meta: { name?: string; room_id?: number; room_name?: string; copy?: boolean; life?: "new" };
   cfg: { temp_offset?: number; display_actual?: boolean };
 }
 
@@ -427,6 +459,19 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
         : t(meta.room_id !== undefined ? "cfg.devMoved" : "cfg.devRenamed", { name: label });
       lines.push(res && res.budget ? t("cfg.dutySuffix", { text: done, duty: res.budget.duty_cycle_pct ?? "" }) : done);
       if (res && res.confirmation === "pending") lines.push(t("result.structurePending"));
+      if (res?.life_error) {
+        // the move went through, its new life was not started: its text says why, and the form offers it again, without a second move
+        lines.push(refusalText(res.life_error, room.cubeSerial));
+        // only where the store did not take it can a second try do what the first did not: the other reasons (it stayed, its life ended or waits for an answer) are settled by what is there
+        if ((res.life_error.params as { reason?: string } | undefined)?.reason === "store") {
+          // the life it has now, which a new life or an end of it makes another: the offer goes with it
+          const life = (await deviceDetail(room.cubeSerial, d).catch(() => undefined))?.life?.uuid || "";
+          // a sign-out meanwhile takes the offer with it: it is not carried into the next session
+          if (stillSession(n)) lifeRetry.value = { ...lifeRetry.value, [lifeKey(room.cubeSerial, d)]: { session: n, life } };
+          lines.push(t("life.retryHint", { device: label, room: roomOfCube(room.cubeSerial, meta.room_id ?? 0)?.name || String(meta.room_id) }));
+        }
+        ok = false;
+      }
     }
   } catch (e) {
     lines.push(errorText(label, e as Error));
@@ -438,11 +483,98 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
     // a failed reload is no failed save: sent again, a new room's name would make a second room
     await loadRooms(room.cubeSerial).catch(() => {});
     if (!stillSession(n)) return false;
-    const again = roomOfCube(room.cubeSerial, room.id);
-    if (again?.cubeSerial === room.cubeSerial && roomUI(again).config) cs.tab = "devices";
+    const again = roomOf(roomView(room), roomKey(room));
+    if (again && roomUI(again).config) cs.tab = "devices";
   }
   loadCubes().catch(() => {});
   return ok;
+}
+
+/** lifeKey is the key of a device's wish for a new life, by its Cube, the one its room is on whichever is chosen by then, and its radio address. */
+function lifeKey(cube: string, d: Device): string {
+  return cube + "|" + d.rf_address;
+}
+
+/**
+ * lifeRetry holds the devices whose move answered "new" went through
+ * without starting the new life (life_error), by lifeKey, with the
+ * session it was in and the uuid of the life that moved: the Devices tab
+ * then offers to start it (AP Apartments v1.4, Block 3, S2), once, until
+ * it has been started, the device has another life or none (a new life
+ * started by another, a replacement, a removal: lifeChanged), or the user
+ * has signed out.
+ */
+export const lifeRetry = signal<Record<string, { session: number; life: string }>>({});
+
+/** lifeAsked says whether a device's tab offers to start its new life: not once its life, as the page knows it, is another than the one that moved. */
+export function lifeAsked(cube: string, d: Device): boolean {
+  const e = lifeRetry.value[lifeKey(cube, d)];
+  if (e === undefined || !stillSession(e.session)) return false;
+  const known = state.details[devicePath(cube, d)];
+  return !known || (!!known.life && (!e.life || known.life.uuid === e.life));
+}
+
+/** lifeForgotten takes the offer to start the new life of d away. */
+function lifeForgotten(cube: string, d: Device): void {
+  const left = { ...lifeRetry.value };
+  delete left[lifeKey(cube, d)];
+  lifeRetry.value = left;
+}
+
+/**
+ * lifeChanged reads the device's life, where the tab offers its new life,
+ * and takes the offer away once the device has no life, or another than
+ * the one that moved: a new life started elsewhere, a replacement, a
+ * removal and a re-pairing.
+ */
+export async function lifeChanged(cube: string, d: Device): Promise<void> {
+  const e = lifeRetry.value[lifeKey(cube, d)];
+  if (e === undefined || !stillSession(e.session)) return;
+  const n = session();
+  let life: string | undefined;
+  try {
+    life = (await deviceDetail(cube, d)).life?.uuid;
+  } catch {
+    return; // not read: what is offered stays
+  }
+  if (!stillSession(n)) return;
+  if (!life || (e.life && life !== e.life)) lifeForgotten(cube, d);
+}
+
+/**
+ * startNewLife starts the new life of a device that moved: POST
+ * …/devices/{rf}/life {"new": true}, which ends its life in the room the
+ * failed move left and starts the next in the room it went into, where the
+ * server still remembers that move (D49-A); the offer goes once it is
+ * taken, and the rooms load again. It resolves to whether it was taken.
+ */
+export async function startNewLife(room: PageRoom, cs: ConfigState, d: Device): Promise<boolean> {
+  const label = deviceName(d);
+  say(cs, t("result.waiting", { label }), true, { state: true });
+  const n = session();
+  try {
+    await api("POST", devicePath(room.cubeSerial, d) + "/life", { new: true });
+  } catch (e) {
+    if (!stillSession(n)) return false;
+    const answered = (e as { status?: number; code?: string }).code === "device_life_answered";
+    if ((e as { status?: number }).status === 409) {
+      // refused as answered: the life changed since, a second try would be refused again, so the offer goes
+      lifeForgotten(room.cubeSerial, d);
+    }
+    forgetDetails();
+    // the server no longer knows the move that failed (it restarted, or the device moved since): the way out is said in its own words
+    say(cs, answered ? t("life.retryGone", { device: label }) : errorText(label, e as Error), false);
+    return false;
+  }
+  if (!stillSession(n)) return false;
+  forgetDetails();
+  lifeForgotten(room.cubeSerial, d);
+  await loadRooms(roomView(room));
+  if (!stillSession(n)) return false;
+  say(cs, t("life.started", { device: label }), true);
+  const again = roomOf(roomView(room), roomKey(room));
+  if (again && roomUI(again).config) cs.tab = "devices";
+  return true;
 }
 
 /**
@@ -457,8 +589,8 @@ export async function removeDevice(room: PageRoom, cs: ConfigState, d: Device): 
   const at = tileAt(room);
   const res = await removeFromCube(room.cubeSerial, d);
   if (!res || !stillSession(n)) return false; // an answer after a sign-out says nothing
-  const again = roomOfCube(room.cubeSerial, room.id);
-  if (again?.cubeSerial !== room.cubeSerial || !roomUI(again).config) {
+  const again = roomOf(roomView(room), roomKey(room));
+  if (!again || !roomUI(again).config) {
     showTileResult(at, res.text, res.ok);
     return res.ok;
   }
@@ -504,7 +636,7 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
   let ok = false;
   try {
     const tag = edited.etag;
-    const res = await api<Answer | null>("PUT", roomPath(room.cubeSerial, room.id) + "/program", body, tag ? { "If-Match": '"' + tag + '"' } : undefined);
+    const res = await api<Answer | null>("PUT", roomRoute(room) + "/program", body, tag ? { "If-Match": '"' + tag + '"' } : undefined);
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     ok = !(res && res.discarded);
     if (ok) for (const d of Object.keys(body)) p.orig[d] = W.copyPoints(body[d]);
@@ -536,7 +668,7 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
 export async function reloadProgram(room: PageRoom, cs: ConfigState): Promise<void> {
   const n = session();
   try {
-    const prog = await api<ProgramWithTag>("GET", roomPath(room.cubeSerial, room.id) + "/program");
+    const prog = await api<ProgramWithTag>("GET", roomRoute(room) + "/program");
     if (!stillSession(n)) return; // an answer after a sign-out: nothing of it for the next user
     cs.program = programmeOf(prog, true);
     cs.programError = "";
@@ -557,7 +689,7 @@ async function loadProgram(room: PageRoom, cs: ConfigState): Promise<void> {
   const n = session();
   const seq = cs.seq;
   try {
-    const prog = await api<ProgramWithTag>("GET", roomPath(room.cubeSerial, room.id) + "/program");
+    const prog = await api<ProgramWithTag>("GET", roomRoute(room) + "/program");
     if (!stillSession(n) || seq !== cs.seq) return; // after a sign-out, or a later opening's
     const next = programmeOf(prog);
     if (cs.program) MassimoWeekProgram.selectDay(next.model, cs.program.model.day);
@@ -578,7 +710,7 @@ async function loadDiffering(room: PageRoom, cs: ConfigState): Promise<void> {
   const n = session();
   const seq = cs.seq;
   try {
-    const prog = await api<ProgramWithTag>("GET", roomPath(room.cubeSerial, room.id) + "/program");
+    const prog = await api<ProgramWithTag>("GET", roomRoute(room) + "/program");
     if (!stillSession(n) || seq !== cs.seq || !cs.program) return; // after a sign-out, or a later opening's
     cs.program = { ...cs.program, replace: undefined, differing: prog.differing_days || [] };
   } catch {
@@ -605,11 +737,11 @@ export async function matchProgram(room: PageRoom, cs: ConfigState, shown: Progr
   const at = tileAt(room);
   const said = (text: string, ok: boolean, how?: { reload?: boolean; state?: boolean }) => {
     say(cs, text, ok, how);
-    if (!cubeShown(at.cube)) showTileResult(at, text, ok);
+    if (!cubeShown(at.view)) showTileResult(at, text, ok);
   };
   try {
     const tag = shown.etag;
-    const res = await api<Answer | null>("PUT", roomPath(room.cubeSerial, room.id) + "/program", body, tag ? { "If-Match": '"' + tag + '"' } : undefined);
+    const res = await api<Answer | null>("PUT", roomRoute(room) + "/program", body, tag ? { "If-Match": '"' + tag + '"' } : undefined);
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     const ok = !(res && res.discarded);
     said(resultText(label, res), ok);

@@ -78,7 +78,7 @@ func TestWrittenKindsAreListed(t *testing.T) {
 // one, which name it where its serial is known.
 var cubeKinds = []string{
 	"connected", "disconnected", "hello", "metadata", "config", "state", "pairing_started", "paired", "pairing_ended",
-	"device_forgotten", "restore_step", "restore_done", "restore_started", "config_run", "config_run_room", "disagree", "drift",
+	"device_forgotten", "device_revived", "device_replaces", "device_returned", "restore_step", "restore_done", "restore_started", "config_run", "config_run_room", "disagree", "drift",
 	"address_changed", "backup", "backup_deleted", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset",
 	"error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch",
 	"proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused",

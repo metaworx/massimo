@@ -78,7 +78,7 @@ const (
 var capabilities = []string{
 	"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
 	"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "factory.reset", "settings", "update", "restart", "reboot", "audit",
-	"auth", "integrations", "backup.server", "backup.retry",
+	"auth", "integrations", "apartments", "backup.server", "backup.retry",
 }
 
 // integrationCeiling is the fixed role integration's set (migration 0021,
@@ -219,6 +219,11 @@ type principal struct {
 	// legacyToken is the one token a server without a store had when it
 	// let the principal in, "" for none (stillAdmitted).
 	legacyToken string
+	// scope is what the user the principal acts as may reach, nil for no
+	// limit (scope.go; AP Apartments v1.4, Block 9). It is read at the
+	// principal's now by principalFor and actingFor, and never kept from a
+	// request before; "scoped" is that it is not nil.
+	scope *store.Scope
 	// integration is the registered integration whose key it is, and
 	// actsFor the integration's user the call acts for (onbehalf.go),
 	// with instance, the installation id the call came from, which its
@@ -1165,7 +1170,8 @@ func newLimiter(opts Options, log *slog.Logger) failureLimiter {
 }
 
 // ticketStore holds the stream tickets: random, single-use, bound to one
-// Cube and to the principal that asked, valid for TicketLifetime.
+// stream, a Cube's ("cube:<key>") or an apartment's ("apt:<uuid>"), and to
+// the principal that asked, valid for TicketLifetime.
 type ticketStore struct {
 	now func() time.Time
 
@@ -1174,7 +1180,7 @@ type ticketStore struct {
 }
 
 type ticket struct {
-	cube    string // lower-case key of the Cube
+	target  string // "cube:" and the lower-case key of the Cube, "apt:" and the apartment's uuid, or allCubesTicket
 	expires time.Time
 	p       *principal
 }
@@ -1186,9 +1192,9 @@ func newTicketStore(now func() time.Time) *ticketStore {
 	return &ticketStore{now: now, tickets: map[string]ticket{}}
 }
 
-// issue creates a ticket for the event stream of the Cube with the
-// given key, on behalf of p.
-func (s *ticketStore) issue(cubeKey string, p *principal) (string, time.Time, error) {
+// issue creates a ticket for the event stream of the target (cubeTarget,
+// aptTarget, allCubesTicket), on behalf of p.
+func (s *ticketStore) issue(target string, p *principal) (string, time.Time, error) {
 	var b [24]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", time.Time{}, err
@@ -1206,25 +1212,25 @@ func (s *ticketStore) issue(cubeKey string, p *principal) (string, time.Time, er
 		return "", time.Time{}, errTooManyTickets
 	}
 	exp := now.Add(TicketLifetime)
-	s.tickets[id] = ticket{cube: cubeKey, expires: exp, p: p}
+	s.tickets[id] = ticket{target: target, expires: exp, p: p}
 	return id, exp, nil
 }
 
 // peek is redeem's answer without using the ticket up, for the check
 // before authorize (streamToken).
-func (s *ticketStore) peek(id, cubeKey string) (*principal, bool) {
+func (s *ticketStore) peek(id, target string) (*principal, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tickets[id]
-	if !ok || !t.expires.After(s.now()) || t.cube != cubeKey {
+	if !ok || !t.expires.After(s.now()) || t.target != target || target == "" {
 		return nil, false
 	}
 	return t.p, true
 }
 
 // redeem uses up a ticket and returns its principal when it was valid
-// for the Cube, or for the stream of all Cubes (allCubesTicket).
-func (s *ticketStore) redeem(id, cubeKey string) (*principal, bool) {
+// for the target: a ticket of one target never opens the other's stream.
+func (s *ticketStore) redeem(id, target string) (*principal, bool) {
 	if id == "" {
 		return nil, false
 	}
@@ -1235,7 +1241,7 @@ func (s *ticketStore) redeem(id, cubeKey string) (*principal, bool) {
 		return nil, false
 	}
 	delete(s.tickets, id)
-	if !t.expires.After(s.now()) || t.cube != cubeKey {
+	if !t.expires.After(s.now()) || t.target != target || target == "" {
 		return nil, false
 	}
 	return t.p, true
@@ -1322,7 +1328,7 @@ func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
+	now := s.now()
 	if !ok {
 		return nil, s.unknownToken(ctx, hash, now)
 	}
@@ -1414,6 +1420,17 @@ func (s *Server) principalFor(ctx context.Context, tok store.Token, now time.Tim
 		}
 		p.caps = withinIntegration(p.caps, integ)
 	}
+	// The scope of the user, and what D4-A takes of its capabilities, before
+	// limit: a limited session is told it lacks only what its scope leaves
+	// it. An error refuses; it is never unscoped. An integration's own user
+	// is read like any other (a call acting for a linked user takes that
+	// user's, actingFor).
+	if err := s.applyScope(ctx, p, u, now); err != nil {
+		if errors.Is(err, store.ErrNoUser) {
+			return nil, errBadToken
+		}
+		return nil, err
+	}
 	if err := s.limit(ctx, p); err != nil {
 		return nil, err
 	}
@@ -1471,7 +1488,7 @@ func (s *Server) admittedNow(ctx context.Context, p *principal) (*principal, boo
 	if err != nil || !ok {
 		return nil, false
 	}
-	now := time.Now()
+	now := s.now()
 	np, err := s.principalFor(ctx, tok, now)
 	// A refusal of the caller's own is no error of ours, and no line.
 	var refused *forbiddenError
@@ -1529,8 +1546,10 @@ func (s *Server) touch(ctx context.Context, tok store.Token, secret, ip string, 
 func (s *Server) allowed(p *principal, capability string, r *http.Request) bool {
 	if capability == capOwner {
 		// A limited session is no owner's: the role's name alone gives
-		// nothing (AP SecondFactor v1.12, Block 13).
-		return p.mode != modeUsers || p.user.Role == store.RoleOwner && p.user.IntegrationID == 0 && p.integration == nil && !p.limited
+		// nothing (AP SecondFactor v1.12, Block 13); nor is a scoped one's:
+		// an owner is never scoped, so one that is (a restore made it) fails
+		// closed (AP Apartments v1.4, Block 9).
+		return p.mode != modeUsers || p.user.Role == store.RoleOwner && p.user.IntegrationID == 0 && p.integration == nil && !p.limited && p.scope == nil
 	}
 	if capability == capAny || p.has(capability) {
 		return true
@@ -1538,19 +1557,37 @@ func (s *Server) allowed(p *principal, capability string, r *http.Request) bool 
 	if capability == "users" && (p.has("guests") || p.has("passwords") || p.has("integrations") || selfOf(p, r.PathValue("name"))) {
 		return true
 	}
+	if capability == "guests" && p.has("apartments") && isStayRoute(r) {
+		// The stay routes are a scoped maker's too, which holds guests, and
+		// stay an unscoped holder of apartments's (stay_maker.go).
+		return true
+	}
 	if capability == "rename" && r.Pattern == "PUT /api/v1/cubes/{sn}/devices/{rf}" && p.has("structure") {
 		// A move: the handler asks for structure with room_id and rename with name.
 		return true
 	}
+	if capability == "pair" && r.Pattern == "POST /api/v1/cubes/{sn}/devices/{rf}/life" && p.has("structure") {
+		// A predecessor: the handler asks for structure with replaces and
+		// pair with revive or new (devicelife_api.go).
+		return true
+	}
 	return false
+}
+
+// isStayRoute says that r is one of the three stay routes (apartments_api.go),
+// which a scoped maker holds with guests and an unscoped holder of
+// apartments (allowed) as before.
+func isStayRoute(r *http.Request) bool {
+	return strings.Contains(r.Pattern, "/apartments/{id}/users/{name}/stays")
 }
 
 // authorize checks a request to an /api route registered with a
 // capability. It writes the error response and returns false when the
 // request may not proceed, else the principal. The event stream also
 // opens with ?ticket=<ticket> from issueTicket and, deprecated,
-// ?token=<token>, because browsers open it without headers.
-func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability string) (*principal, bool) {
+// ?token=<token>, because browsers open it without headers. route is the
+// route's scope mode (route_modes.go).
+func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability string, route routeMode) (*principal, bool) {
 	ctx := r.Context()
 	mode := s.authMode(ctx)
 	if mode == modeOpen || mode == modeLegacy && s.legacyToken() == "" {
@@ -1622,7 +1659,11 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 	if p == nil && !guess && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events") {
 		q := r.URL.Query()
 		ticket, tok := q.Get("ticket"), q.Get("token")
-		if tp, ok := s.tickets.redeem(ticket, ticketKey(r)); ok {
+		target := ""
+		if ticket != "" {
+			target = s.streamTarget(ctx, r)
+		}
+		if tp, ok := s.tickets.redeem(ticket, target); ok {
 			// The ticket's caller is asked again before the stream sends
 			// anything, as at each keep-alive: one no longer let in since
 			// the ticket was issued (its key revoked, its user disabled,
@@ -1642,6 +1683,9 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 				cp := *tp
 				cp.token, cp.caps, cp.off = np.token, np.caps, np.off
 				cp.limited, cp.withheld, cp.marked = np.limited, np.withheld, np.marked
+				// and with the scope of now: the stream opens with the one of
+				// its redeem, which its keep-alives compare (apartmentEvents)
+				cp.scope = np.scope
 				p = &cp
 			}
 		} else {
@@ -1699,6 +1743,15 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		return p, false // the audit names who was refused
 	}
 	p = q
+	// A scoped principal's answers are not kept, and its route's mode is
+	// applied before the capability, so that the answer is the same whatever
+	// the principal holds (AP Apartments v1.5, Block 10, part 10e).
+	if p.scoped() {
+		w.Header().Set("Cache-Control", "no-store")
+		if !s.modesOff.Load() && s.refuseByMode(w, r, p, route) {
+			return p, false // the audit names who was refused
+		}
+	}
 	if !s.allowed(p, capability, r) {
 		if capability == capOwner {
 			if p.limited && p.user.Role == store.RoleOwner {
@@ -1708,21 +1761,32 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 			writeRefusal(w, refuse(http.StatusForbidden, codeCapabilityOwnerOnly))
 			return p, false
 		}
-		if p.integration != nil {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": capabilityRequired(capability), "code": codeForbidden.name})
-			return p, false
-		}
 		var instead []string // the others that admit to the route (allowed)
 		switch {
 		case capability == "users":
 			instead = []string{"guests", "passwords", "integrations"}
 		case capability == "rename" && r.Pattern == "PUT /api/v1/cubes/{sn}/devices/{rf}":
 			instead = []string{"structure"}
+		case capability == "guests" && isStayRoute(r) && !p.scoped():
+			// the stay routes were apartments' before a maker held them
+			capability, instead = "apartments", []string{"guests"}
 		}
-		writeRefusal(w, refuseCapability(p, capability, refuse(http.StatusForbidden, codeCapabilityRequired, capability), instead...))
+		refuseMissing(w, p, capability, instead...)
 		return p, false // the audit names who was refused
 	}
 	return p, true
+}
+
+// refuseMissing answers a request whose principal lacks the capability, as
+// authorize does: through an integration 403 with the plain text of its
+// own, else capability_required (capability_needs_2fa where the second
+// factor would give it, or one of instead).
+func refuseMissing(w http.ResponseWriter, p *principal, capability string, instead ...string) {
+	if p.integration != nil {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": capabilityRequired(capability), "code": codeForbidden.name})
+		return
+	}
+	writeRefusal(w, refuseCapability(p, capability, refuse(http.StatusForbidden, codeCapabilityRequired, capability), instead...))
 }
 
 // lockedOut answers a sign-in from an address or for a name that is
@@ -1748,6 +1812,34 @@ func (s *Server) lockedOut(w http.ResponseWriter, ctx context.Context, addrKey, 
 	return nil
 }
 
+// cubeTarget is the ticket target of a Cube's event stream.
+func cubeTarget(sn string) string { return "cube:" + strings.ToLower(sn) }
+
+// aptTarget is the ticket target of an apartment's event stream.
+func aptTarget(uuid string) string { return "apt:" + uuid }
+
+// streamTarget is the ticket target of the event stream the request opens,
+// by its route: the stream of all Cubes, the Cube's of {sn}, or the
+// apartment's of {id}, a key or a uid, which is bound by its uuid. "" for
+// an apartment the store does not know, which no ticket is for.
+func (s *Server) streamTarget(ctx context.Context, r *http.Request) string {
+	if r.Pattern == "GET /api/v1/events" {
+		return allCubesTicket
+	}
+	if sn := r.PathValue("sn"); sn != "" {
+		return cubeTarget(sn)
+	}
+	ref := r.PathValue("id")
+	if ref == "" || s.opts.Store == nil {
+		return ""
+	}
+	a, ok, err := s.opts.Store.Apartment(ctx, ref)
+	if err != nil || !ok {
+		return ""
+	}
+	return aptTarget(a.UUID)
+}
+
 // issueTicket handles POST /cubes/{sn}/events/ticket: a single-use
 // ticket that opens that Cube's event stream within TicketLifetime, so
 // that the token never has to go into a URL.
@@ -1755,13 +1847,22 @@ func (s *Server) issueTicket(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.cube(r); err != nil {
 		return err
 	}
-	return s.writeTicket(w, r, ticketKey(r))
+	return s.writeTicket(w, cubeTarget(r.PathValue("sn")), principalOf(r))
 }
 
-// writeTicket issues a ticket bound to key (ticketKey, allCubesTicket) and
-// answers with it.
-func (s *Server) writeTicket(w http.ResponseWriter, r *http.Request, key string) error {
-	id, exp, err := s.tickets.issue(key, principalOf(r))
+// issueApartmentTicket handles POST /apartments/{id}/events/ticket: the
+// ticket of an apartment's event stream, bound to the apartment's uuid.
+func (s *Server) issueApartmentTicket(w http.ResponseWriter, r *http.Request) error {
+	a, _ := r.Context().Value(apartmentKey).(*store.Apartment)
+	if a == nil {
+		return fail(http.StatusInternalServerError, "the apartment was not resolved")
+	}
+	return s.writeTicket(w, aptTarget(a.UUID), principalOf(r))
+}
+
+// writeTicket issues a ticket for the target and answers it.
+func (s *Server) writeTicket(w http.ResponseWriter, target string, p *principal) error {
+	id, exp, err := s.tickets.issue(target, p)
 	if errors.Is(err, errTooManyTickets) {
 		return refuseSaying(http.StatusServiceUnavailable, err.Error(), codeStreamTicketsTooMany)
 	}
@@ -1779,5 +1880,5 @@ func (s *Server) writeTicket(w http.ResponseWriter, r *http.Request, key string)
 // changes (settingOwnerOnly) and the findings an owner settles of their own
 // (AP SecondFactor v1.20, Block 32).
 func isOwner(p *principal) bool {
-	return !p.named() || p.user.Role == store.RoleOwner && !p.throughIntegration() && !p.limited
+	return !p.named() || p.user.Role == store.RoleOwner && !p.throughIntegration() && !p.limited && p.scope == nil
 }

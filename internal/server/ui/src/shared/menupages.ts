@@ -19,7 +19,7 @@
  */
 
 import type { Me } from "../api";
-import { can, settingsPageOf, systemOf } from "./me";
+import { can, cubelessOf, settingsPageOf, systemOf } from "./me";
 
 /** A page of ☰. */
 export interface MenuPage {
@@ -40,12 +40,12 @@ export interface MenuPage {
 /** The pages of ☰, in its order: the log with Week programmes and Room settings (the rooms of every Cube), the settings pages, Personal settings. */
 export const MENU_ENTRIES: MenuPage[] = [
   { view: "log", hash: "#log", id: "menu-log", icon: "icon-log", key: "nav.logTitle", needs: "", forms: [], may: () => true, group: "rooms" },
-  { view: "programmes", hash: "#programmes", id: "menu-programmes", icon: "icon-week", key: "programmes.title", needs: "needs-configure", forms: [], may: (m) => can("configure", m), group: "rooms" },
-  { view: "roomsettings", hash: "#roomsettings", id: "menu-roomsettings", icon: "icon-room", key: "roomsettings.title", needs: "needs-configure", forms: [], may: (m) => can("configure", m), group: "rooms" },
-  { view: "cube", hash: "#cube", id: "menu-cube", icon: "icon-cube3d", key: "nav.cubeTitle", needs: "needs-cubes-or-pair", forms: ["cube"], may: (m) => can("cubes", m) || can("pair", m), group: "settings" },
-  { view: "system", hash: "#system", id: "menu-system", icon: "icon-cog", key: "nav.settingsTitle", needs: "needs-system", forms: ["users", "roles", "providers", "integrations"], may: (m) => settingsPageOf(m), group: "settings" },
+  { view: "programmes", hash: "#programmes", id: "menu-programmes", icon: "icon-week", key: "programmes.title", needs: "needs-configure needs-cube-route", forms: [], may: (m) => can("configure", m) && !cubelessOf(m), group: "rooms" },
+  { view: "roomsettings", hash: "#roomsettings", id: "menu-roomsettings", icon: "icon-room", key: "roomsettings.title", needs: "needs-configure needs-cube-route", forms: [], may: (m) => can("configure", m) && !cubelessOf(m), group: "rooms" },
+  { view: "cube", hash: "#cube", id: "menu-cube", icon: "icon-cube3d", key: "nav.cubeTitle", needs: "needs-cubes-or-pair needs-cube-route", forms: ["cube"], may: (m) => (can("cubes", m) || can("pair", m)) && !cubelessOf(m), group: "settings" },
+  { view: "system", hash: "#system", id: "menu-system", icon: "icon-cog", key: "nav.settingsTitle", needs: "needs-system", forms: ["users", "roles", "providers", "integrations", "apartments"], may: (m) => settingsPageOf(m), group: "settings" },
   { view: "maint", hash: "#maintenance", id: "menu-maint", icon: "icon-tool", key: "nav.maintTitle", needs: "needs-maint", forms: ["serverbackups"], may: (m) => systemOf(m), group: "settings" },
-  { view: "info", hash: "#info", id: "menu-info", icon: "icon-info", key: "nav.infoTitle", needs: "needs-read", forms: [], may: (m) => can("read", m), group: "settings" },
+  { view: "info", hash: "#info", id: "menu-info", icon: "icon-info", key: "nav.infoTitle", needs: "needs-read needs-cube-route", forms: [], may: (m) => can("read", m) && !cubelessOf(m), group: "settings" },
   { view: "me", hash: "#me", id: "menu-me", icon: "icon-user", key: "nav.userTitle", needs: "", forms: ["profile", "scheme"], may: () => true, group: "own" },
 ];
 

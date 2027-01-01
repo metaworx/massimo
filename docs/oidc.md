@@ -85,6 +85,22 @@ in this order:
    becomes a new user with the role chosen (`viewer` by default),
    which may hold no administrative capability.
    It is off by default.
+   The user's name is made of the provider's user name or of the e-mail.
+   Where System settings → Users, **Login names of new users**, asks an
+   e-mail address, the name is the verified e-mail itself,
+   and no user is made while that name is taken or where it is no address.
+   Its domain is not looked up, also where the setting asks one that takes
+   mail: the provider has verified the mailbox.
+
+A user who signs in for the first time with a one-time code,
+a guest's invitation among them,
+can also link an account at a provider on the step that asks a password:
+no password is set, and the account signs in from then on
+(docs/api-v1.md, "A provider at the password step").
+The account must be in an allowed group and be nobody else's.
+It replaces the user's other account at that provider, if there is one,
+which the page shows before the link.
+It needs nothing more at the provider than a sign-in does.
 
 Anyone else comes back to the sign-in card,
 which says, under the providers' buttons, why:

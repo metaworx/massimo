@@ -132,6 +132,33 @@ export interface Command {
   audit?: AuditEntry;
 }
 
+/** A command as a scoped principal sees it: its own, of a room of its scope */
+export interface ScopedCommand {
+  /** @format uuid */
+  id?: string;
+  /** As the audit names it */
+  action?: string;
+  state?: CommandState;
+  /** The HTTP status answered; absent while running */
+  status?: number;
+  /** Left out while the command has none (queued or sent) */
+  result?: {
+    ok?: boolean;
+    /** pending, where the write is read back */
+    confirmation?: string;
+    /** Whether the Cube discarded it */
+    discarded?: boolean;
+    /** The error's code, where it failed */
+    code?: string;
+  };
+  /** @format date-time */
+  created_at?: string;
+  /** @format date-time */
+  updated_at?: string;
+  /** @format date-time */
+  finished_at?: string;
+}
+
 export interface CommandStep {
   /** @format uuid */
   id?: string;
@@ -197,8 +224,15 @@ export interface AuditEntry {
 
 export interface UserCreate {
   /**
-   * The login name: 1 to 64 of letters, digits, '.', '_', '-' and '@', case
-   * does not matter
+   * The login name: 1 to 254 of letters a to z, digits, '.', '_', '-', '@', '+'
+   * and the apostrophe, starting with a letter or a digit, case does not matter
+   * (400 user_name_bad). Where the setting auth.user_names is email or
+   * email_mx, an e-mail address: ASCII, one @, a domain with a dot, an
+   * international domain in its punycode form (400 user_name_not_email); with
+   * email_mx the server looks up that domain, which the caller gives, in DNS:
+   * an MX, else an A or AAAA record (400 user_name_no_mail_domain for a null MX
+   * or neither; 503 user_name_lookup_unanswered with Retry-After where DNS does
+   * not answer within 3 s or too many lookups are asked)
    */
   name: string;
   display_name?: string;
@@ -233,6 +267,12 @@ export interface UserCreate {
    * password
    */
   one_time_code?: boolean;
+  /**
+   * With one_time_code: how long the code is good for, in seconds; 604800 (7
+   * days) when null or absent. The code ends with the account where that is
+   * sooner. Without one_time_code, 400
+   */
+  life?: number | null;
 }
 
 export interface UserChange {
@@ -270,6 +310,19 @@ export interface UserChange {
    */
   proof?: string;
   /**
+   * false clears the bound its maker's scope puts on the user, with the copy of
+   * that scope (user_bounds), in one write: an unscoped holder of users that
+   * outranks the user only, asked for the password; true is 400
+   * user_flags_clear_only, as it is in a POST
+   */
+  bound_by_maker?: boolean;
+  /**
+   * false clears the sticky scoped flag (D56-A): the same holder, the same ask;
+   * true is 400 user_flags_clear_only. Where it ends the user's scope, the
+   * users it made hold the copy of its last scope
+   */
+  scoped?: boolean;
+  /**
    * With the user's own new password or record: end the user's other sessions
    * and API keys once it is stored, the calling token kept. 400 on any other
    * request
@@ -279,11 +332,25 @@ export interface UserChange {
 
 export interface Role {
   key: string;
-  /** The display name; empty shows the key's translated default */
+  /**
+   * The display name as the caller reads it: its label in the caller's
+   * language, else its label for no language, else the name it holds
+   * (stored_name), else for a built-in role the text of its key in the caller's
+   * language, English where that has none; empty for a created role that has
+   * none, which shows its key
+   */
   name?: string;
+  /** The name the role holds itself, which PUT writes; absent for none */
+  stored_name?: string;
   /** One of the six default roles, which keep their keys */
   builtin: boolean;
   disabled: boolean;
+  /**
+   * The guest flag: a user of the role is always scoped, and the role holds
+   * only the capabilities of guest_capabilities in the roles list (no
+   * configure); the built-in guest has it
+   */
+  guest: boolean;
   /** The role's set, sorted; every capability for owner */
   capabilities?: string[];
   /** Users with this role */
@@ -301,6 +368,24 @@ export interface Role {
   updated_at: string;
 }
 
+export interface Labels {
+  /**
+   * The labels by language, only those set; default is the label for no
+   * language
+   */
+  labels: Record<string, string>;
+}
+
+export interface LabelWrite {
+  /** Trimmed, 1 to 64 bytes, no control characters */
+  label: string;
+}
+
+export interface Label {
+  language: "default" | "de" | "en" | "fr" | "it" | "nl" | "pl";
+  label: string;
+}
+
 export interface RoleCreate {
   /**
    * 1 to 32 of letters, digits, '_' and '-', starting with a letter; lower case
@@ -308,12 +393,16 @@ export interface RoleCreate {
   key: string;
   name?: string;
   capabilities?: string[];
+  /** Make it a guest role; false where left out */
+  guest?: boolean;
 }
 
 export interface RoleChange {
   name?: string;
   /** Replaces the set */
   capabilities?: string[];
+  /** The guest flag; absent leaves it as it is */
+  guest?: boolean;
 }
 
 export interface CapabilitySecondFactor {
@@ -439,7 +528,7 @@ export interface SecondCodeStep {
 
 /**
  * A sign-in by a one-time code in place of a password, waiting for a new
- * password or new_code.
+ * password, new_code or an account at a provider.
  */
 export interface SecondPasswordStep {
   /** A password is to be chosen */
@@ -447,10 +536,151 @@ export interface SecondPasswordStep {
   /** The pending step, for POST /api/v1/login/second alone; no token */
   pending: string;
   /**
-   * Five minutes after the code
+   * Five minutes after the code; eleven after the first start at a provider
    * @format date-time
    */
   expires_at: string;
+  /**
+   * The providers switched on, as GET /api/v1/login/providers lists them; may
+   * be empty
+   */
+  providers: LoginProvider[];
+  /**
+   * The user's login name; in the answer to resume and in step of
+   * SecondStepAccount alone
+   */
+  user?: string;
+  invitation?: SignInInvitation;
+}
+
+/**
+ * The account a provider's sign-in came back with, held under the step until
+ * confirm with link.
+ */
+export interface SecondStepAccount {
+  account: {
+    /** The provider's key */
+    provider: string;
+    provider_name: string;
+    /** As the provider says it; may be empty */
+    email: string;
+    /** As the provider says it; may be empty */
+    name: string;
+    /** The user name at the provider; may be empty */
+    username: string;
+    /** The user id at the provider */
+    subject: string;
+    /** The user's identities at the provider the link replaces */
+    replaces: Identity[];
+  };
+  step: SecondPasswordStep;
+}
+
+/**
+ * Who invited the user that signs in, and where to. Only where its role carries
+ * the guest flag and its maker still exists, and only the holder of the right
+ * code is answered it.
+ */
+export interface SignInInvitation {
+  /** The maker's display name, else its login name */
+  by: string;
+  /**
+   * The apartments of the user's current and coming stays, each once; may be
+   * empty
+   */
+  apartments: {
+    key: string;
+    /** As GET /api/v1/me/stays names it */
+    name: string;
+  }[];
+}
+
+export interface InvitationCreate {
+  /** The login name, as in POST /api/v1/users */
+  name: string;
+  /** For a new user alone */
+  display_name?: string;
+  /**
+   * A role with the guest flag that the caller may give; guest when absent. For
+   * a new user alone
+   */
+  role?: string;
+  /**
+   * How long the one-time code is good for, in seconds; 604800 (7 days) when
+   * null or absent. The code ends with the account where that is sooner
+   */
+  life?: number | null;
+  /**
+   * The account's end, as in POST /api/v1/users; for a new user alone
+   * @format date-time
+   */
+  expires_at?: string | null;
+  /**
+   * The stays to add, at least one and at most 50. One equal to a stay the user
+   * has already is that stay.
+   */
+  apartments: ({
+    /** The apartment's key or uid */
+    key: string;
+    /** As in StayWrite */
+    starts_local?: string | null;
+    /** As in StayWrite */
+    ends_local?: string | null;
+  })[];
+}
+
+/**
+ * The links of an invitation. link and link_bare are absent where the server
+ * has no CA of its own or no https address, direct and direct_bare where it has
+ * no address.
+ */
+export interface InvitationLinks {
+  /** The app link with invite=<code> and user=<name>; absent without a code */
+  link?: string;
+  /**
+   * The app link with invite= empty (the code comes another way) and
+   * user=<name>; with user alone, and no invite, for a user that signs in
+   * already (state existing)
+   */
+  link_bare?: string;
+  /**
+   * The server's first address with #invite=<code>&user=<name>; absent without
+   * a code
+   */
+  direct?: string;
+  /**
+   * The server's first address with #invite=&user=<name>, or #user=<name> for a
+   * user that signs in already (state existing)
+   */
+  direct_bare?: string;
+  /**
+   * That address has a certificate only the server's own CA signs, so a browser
+   * warns; absent without direct_bare
+   */
+  direct_own_ca?: boolean;
+  /**
+   * link as a QR code, else direct, else the bare one of either, as a data: URL
+   * of a PNG
+   */
+  qr?: string;
+}
+
+export interface InvitationMade extends InvitationLinks {
+  /**
+   * made: a new user; renewed: a user that never signed in, with a new code;
+   * existing: a user that signs in already, given the stays alone
+   */
+  state: "made" | "renewed" | "existing";
+  user: User;
+  /** The stays of the request, in its order */
+  stays: Stay[];
+  /** The one-time code, shown once; absent for existing */
+  setup_code?: string;
+  /**
+   * The code's end; absent for existing
+   * @format date-time
+   */
+  setup_code_expires_at?: string;
 }
 
 /** The answer to a registration request of a pending step; nothing is kept. */
@@ -495,7 +725,7 @@ export interface SecondSetupStep {
 
 /**
  * The pending step and one answer: code, skip, or after a code in place of the
- * password new_code, request, record or password.
+ * password new_code, request, record, password, provider, resume or confirm.
  */
 export interface LoginSecond {
   pending: string;
@@ -523,6 +753,16 @@ export interface LoginSecond {
    * password sign-in is off
    */
   password?: string;
+  /** At that step: the key of a provider to sign in at, with redirect */
+  provider?: string;
+  /** With provider: the page's address, as in OIDCStart */
+  redirect?: string;
+  /** At that step: answer it again, with the user's name */
+  resume?: boolean;
+  /** At that step: the code of #invite-back=…; answers the account held */
+  confirm?: string;
+  /** With confirm: link that account and end the step */
+  link?: boolean;
   /**
    * With the first code of a setup step: end the user's other sessions and API
    * keys
@@ -646,6 +886,142 @@ export interface ProviderWrite {
   groups_claim?: string;
   allowed_groups?: string[];
   enabled?: boolean;
+}
+
+export interface ApartmentWrite {
+  /**
+   * Needed in POST: 1 to 32 of lower-case letters, digits, _ and -, starting
+   * with a letter
+   */
+  key?: string;
+  name?: string;
+  /**
+   * The apartment's own zone: a name Go loads (Europe/Zurich) or a fixed offset
+   * (+01:00); "" or null for none, the server's setting applies (D51-E)
+   */
+  time_zone?: string | null;
+}
+
+export interface ApartmentRoom {
+  room_uid: string;
+  /**
+   * The room's name on its Cube; empty where lost, and where the Cube is not
+   * connected now. A holder of apartments without read has no other way to the
+   * name
+   */
+  name: string;
+  /** The Cube's serial; absent where lost */
+  cube?: string;
+  /** The Cube's room number; absent where lost */
+  room_id?: number;
+  /**
+   * No live room has the uid now: the room or its Cube was removed, or a
+   * restore left it out. Taking it out of the apartment is what is left
+   */
+  lost: boolean;
+  /** @format date-time */
+  created_at: string;
+}
+
+export interface Apartment {
+  uid: string;
+  key: string;
+  /**
+   * The name as the caller reads it: its label in the caller's language, else
+   * the default label, else the stored name (docs/api-v1.md, Labels)
+   */
+  name: string;
+  /**
+   * The name the apartment holds itself, which PUT writes; a form edits this
+   * one, not name
+   */
+  stored_name: string;
+  /** Those lost last */
+  rooms: ApartmentRoom[];
+  /**
+   * How many of rooms are lost; the page says so on the apartment's card until
+   * the owner acts
+   */
+  rooms_lost: number;
+  /** Stays of users still there that hold now */
+  current_stays: number;
+  coming_stays: number;
+  /** @format date-time */
+  created_at: string;
+  /** @format date-time */
+  updated_at: string;
+  /**
+   * The zone a stay's local dates are read in: the apartment's own, else the
+   * server's setting server.time_zone (else the system's, where the setting is
+   * missing); a name or a fixed offset
+   */
+  time_zone: string;
+  /**
+   * Whose zone time_zone is: the apartment's own field, the server's setting,
+   * or the system's own where the setting is missing
+   */
+  time_zone_source: "apartment" | "server" | "system";
+  /**
+   * Present where the zone in use has another offset from UTC than the stored
+   * time-zone rules of the apartment's Cube (the Cube of its rooms with the
+   * lowest serial, a lost room counting) at some instant of the coming 366
+   * days; absent where they agree and where no rules are stored. The rules are
+   * only a check
+   */
+  time_zone_mismatch?: {
+    /** The Cube's serial */
+    cube: string;
+    /** The rules' names, as CET/CEST */
+    rules: string;
+  };
+}
+
+export interface ApartmentDetail extends Apartment {
+  /** By their start, past ones too */
+  stays: Stay[];
+}
+
+export interface Stay {
+  /** The stay's uuid */
+  id: string;
+  /** The apartment's key */
+  apartment: string;
+  apartment_uid: string;
+  /** The user's name; absent where the user is gone */
+  user?: string;
+  user_uid: string;
+  /**
+   * The user is gone (removed, or a restore left it out): the stay counts for
+   * nobody
+   */
+  user_lost: boolean;
+  /**
+   * Local date-time in the apartment's zone, YYYY-MM-DDTHH:MM; absent for no
+   * start
+   */
+  starts_local?: string;
+  /** Local date-time in the apartment's zone; absent for no end */
+  ends_local?: string;
+  /**
+   * starts_local <= now < ends_local, by the apartment's zone now, is current;
+   * an end only runs from created_at
+   */
+  state: "current" | "coming" | "past";
+  /** @format date-time */
+  created_at: string;
+}
+
+export interface StayWrite {
+  /**
+   * YYYY-MM-DDTHH:MM in the apartment's zone, with no zone or offset; null, ""
+   * or absent for none
+   */
+  starts_local?: string | null;
+  /**
+   * YYYY-MM-DDTHH:MM in the apartment's zone, with no zone or offset; null, ""
+   * or absent for none
+   */
+  ends_local?: string | null;
 }
 
 export interface Identity {
@@ -837,6 +1213,11 @@ export interface User {
   display?: string;
   /** The role's key */
   role: string;
+  /**
+   * The role carries the guest flag: the user is always scoped, and a holder of
+   * guests reaches it
+   */
+  guest_role: boolean;
   disabled: boolean;
   /** False for a user with keys only */
   has_password: boolean;
@@ -884,6 +1265,24 @@ export interface User {
   updated_at: string;
   /** @format date-time */
   last_login_at?: string;
+  /**
+   * The user was made by a scoped user, whose scope bounds its own (P4); an
+   * unscoped holder of users clears it with PUT
+   */
+  bound_by_maker: boolean;
+  /**
+   * In the users routes' answers: true where the setting auth.user_names would
+   * refuse the name were it made now, by its form alone (nothing is looked up),
+   * so that a holder of users who may not read the settings sees it; absent
+   * where it would not, and for an integration's user and the bootstrap owner.
+   * The user signs in as before
+   */
+  name_refused?: boolean;
+  /**
+   * The user has held a stay and stays scoped where none remains (D56-A); an
+   * unscoped holder of users clears it with PUT
+   */
+  scoped: boolean;
   /**
    * In the users routes' answers: what the caller may do with the user, change
    * it beyond its own name and password (manage) or set its password
@@ -1218,6 +1617,12 @@ export interface Me {
    */
   kept_open?: boolean;
   /**
+   * The languages the page offers a label in (the setting labels.languages), in
+   * the fixed order; absent for none, and for a caller that holds none of
+   * rename, apartments and roles
+   */
+  label_languages?: ("de" | "en" | "fr" | "it" | "nl" | "pl")[];
+  /**
    * With setup, a store that holds no configured Cube, room or integration: the
    * server may start from a backup (POST /api/v1/setup/backup)
    */
@@ -1275,6 +1680,58 @@ export interface Me {
    */
   last_factor_reset?: FactorResetNotice;
   /**
+   * What a scoped caller reaches: null where it is not scoped, never an empty
+   * list; for a scoped one, the apartments its stays hold now, as the
+   * apartment's own routes answer for them, empty where none does. A call
+   * through an integration shows the call's scope. Null outside users mode
+   */
+  scope?: {
+    apartments: {
+      uid: string;
+      key: string;
+      /** The apartment's name in the caller's language */
+      name: string;
+      /**
+       * The zone its stays' dates are read in: the apartment's own, else the
+       * server's
+       */
+      time_zone: string;
+      /**
+       * The uids of the rooms of the scope that the apartment's view lists; a
+       * room lost, hidden or of a Cube that is not read is left out
+       */
+      rooms: string[];
+    }[];
+  } | null;
+  /**
+   * The next instant the scope may change by the clock, a stay's start or end
+   * (a maker's too, which may leave the scope as it is); an instant only, no
+   * apartment; null for none and where not scoped
+   * @format date-time
+   */
+  scope_until?: string | null;
+  /**
+   * The user holds a stay of any date, one in a removed apartment included;
+   * always false through an integration
+   */
+  has_stays?: boolean;
+  /**
+   * The server's time zone (the setting server.time_zone, else the system's); a
+   * stay's dates are local times of its apartment's zone, which scope and
+   * /me/stays name. Absent outside users mode
+   */
+  time_zone?: string;
+  /**
+   * For a holder of guests: the guest roles it may give a user, a disabled one
+   * left out, none as an empty list; absent for others, and from a sign-in's
+   * answer
+   */
+  guest_roles?: {
+    key: string;
+    /** The display name in the caller's language, else the key */
+    name: string;
+  }[];
+  /**
    * The registered integration whose key it is; null for any other key, and on
    * an open server, which does not look at the key (mode open)
    */
@@ -1299,6 +1756,38 @@ export interface Me {
     linked?: boolean;
     system_generated?: boolean;
   };
+}
+
+/** A stay of the caller (GET /api/v1/me/stays) */
+export interface MeStay {
+  id: string;
+  /** Null where the apartment was removed */
+  apartment: {
+    key: string;
+    /** In the caller's language */
+    name: string;
+  } | null;
+  /** The zone starts_local and ends_local are local times of */
+  time_zone: string;
+  /**
+   * YYYY-MM-DDTHH:MM; null only for a stay with neither end (one with an end
+   * alone starts at its creation)
+   */
+  starts_local: string | null;
+  /** YYYY-MM-DDTHH:MM; null for an open end */
+  ends_local: string | null;
+  /**
+   * Null only for a stay with neither end; one with an end alone starts at its
+   * creation
+   * @format date-time
+   */
+  starts_at: string | null;
+  /**
+   * Null for an open end
+   * @format date-time
+   */
+  ends_at: string | null;
+  state: "current" | "coming" | "past";
 }
 
 /** One command of a restore plan */
@@ -1345,8 +1834,13 @@ export interface RestoreStepResult {
 }
 
 export interface RepairPlan {
-  action?: "reset" | "master" | "relink" | "unlink_relink" | "config" | "move" | "list";
-  /** SHA-256 over the action and the lines; the run takes it */
+  action?: "reset" | "master" | "relink" | "unlink_relink" | "config" | "move" | "list" | "life_restore" | "replace";
+  /**
+   * SHA-256 over the action, the lines and, for a replacement, what it binds
+   * beside them (the device, its life, the predecessor, its state, the choice,
+   * the end the store step writes and the name, room and master the list
+   * leaves); the run takes it
+   */
   plan: string;
   steps: {
     what?: string;
@@ -1450,6 +1944,21 @@ export interface RepairResult {
    * shows
    */
   still_flagged?: string[];
+  /**
+   * Where the repair stopped: whether the Cube took a line of the run; false
+   * where it confirmed none, though a write that timed out may still have
+   * changed it
+   */
+  cube_changed?: boolean;
+  /**
+   * Where a replacement stopped: the predecessor's state on the Cube then;
+   * unlinked out of its room's links, still listed in its room; unpaired no
+   * longer paired, still in the room and device list; parked in room 0 under
+   * its parked name, paired. For remove, an earlier run's unlink leaves no
+   * trace in the Cube's lines, so a retry after one that stopped there says
+   * unchanged
+   */
+  predecessor_left?: "unchanged" | "unlinked" | "unpaired" | "parked" | "removed";
 }
 
 /**
@@ -1862,7 +2371,7 @@ export interface SystemInfo {
   /** The port the API listens on. */
   api_port?: number;
   /** The Cubes' proxy listeners, listening or not. */
-  cube_proxies: {
+  cube_proxies: ({
     /**
      * The Cube's serial; absent until the Cube of a plain MASSIMO_CUBE_ADDRESS
      * reports it.
@@ -1875,6 +2384,12 @@ export interface SystemInfo {
     discovery_serial?: string;
     addr: string;
     listening: boolean;
+    /**
+     * The switch that keeps the listener stopped: server (the setting
+     * proxy.enabled) or cube (the Cube's proxy_enabled); absent where it runs
+     * or tries to listen.
+     */
+    stopped_by?: "server" | "cube";
     /** The last try's error; absent while it listens. */
     error?: string;
     /**
@@ -1896,7 +2411,7 @@ export interface SystemInfo {
     next_try?: string;
     /** The tries so far; absent while it listens. */
     tries?: number;
-  }[];
+  })[];
   /** The trusted proxy the request came through; absent otherwise. */
   proxy?: {
     /** Absent where no header says. */
@@ -2033,7 +2548,7 @@ export interface UpdateInfo {
   suite?: string;
   /**
    * The package manager that owns the binary (apt, brew); absent on a box
-   * massimo install set up
+   * massimo service install set up
    */
   manager?: string;
   /**
@@ -2531,6 +3046,22 @@ export interface Cube {
   proxy_serial?: string;
   /** The proxy shows clients the rooms' virtual wall thermostats */
   proxy_virtual: boolean;
+  /**
+   * The Cube's own proxy switch: its listener runs only where this and the
+   * setting proxy.enabled are on
+   */
+  proxy_enabled: boolean;
+  /**
+   * Which switch keeps the Cube's listener stopped: server (the setting
+   * proxy.enabled, also where both are off) or cube; absent where it runs,
+   * where the Cube has none, and where -proxy decides
+   */
+  proxy_stopped?: "server" | "cube";
+  /**
+   * -proxy where serve's command line fixes the listeners: the switches are
+   * stored and stop nothing
+   */
+  proxy_fixed_by?: string;
   /** The addresses the Cube's proxy listens on now */
   proxy_listening?: string[];
   /**
@@ -2722,6 +3253,11 @@ export interface CubeChange {
    * real wall thermostats; off by default
    */
   proxy_virtual?: boolean;
+  /**
+   * The Cube's proxy switch, on by default: false stops its listener and frees
+   * the port, true starts it again at its address and discovery serial
+   */
+  proxy_enabled?: boolean;
   /** Radio addresses of devices to hide, besides those in room 255 */
   hidden?: string[];
 }
@@ -2741,7 +3277,8 @@ export interface Setting {
   /**
    * What decides this run's value instead of the setting: -announce,
    * MASSIMO_ANNOUNCE or 'the app' that carries the server (announce), -poll,
-   * -refresh, -discover-interval or -stale-after (the intervals)
+   * -refresh, -discover-interval or -stale-after (the intervals); -proxy
+   * (proxy.enabled)
    */
   fixed_by?: string;
 }
@@ -2779,7 +3316,16 @@ export interface TimeZoneRule {
 
 export interface Room {
   id: number;
+  /**
+   * The name as the caller reads it: its label in the caller's language, else
+   * the default label, else the stored name (docs/api-v1.md, Labels)
+   */
   name: string;
+  /**
+   * The name the Cube holds, which a rename writes; a form edits this one, not
+   * name. Absent where the server resolved no label
+   */
+  stored_name?: string;
   /**
    * The room's uid, kept for the room's life and never given to another room;
    * absent before the server has read the room
@@ -2967,7 +3513,8 @@ export interface LogAlert {
    * True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a
    * kind that no later event and no end settles, or a command, an unconfirmed
    * write or a wall_reset, beside its counterpart; of a failed sign-in only
-   * where the caller may settle it; absent otherwise
+   * where the caller may settle it; absent otherwise, and always on the house's
+   * alerts and device flags a scoped reader is listed
    */
   settle?: boolean;
   /**
@@ -3016,10 +3563,45 @@ export interface State {
   consistent?: boolean;
 }
 
+/**
+ * A room of the apartment's view (GET …/apartments/{id}/rooms): the Cube's
+ * own view of the room, with the keyed part of its Cube and whether the
+ * connection to that Cube is lost
+ */
+export interface ApartmentViewRoom extends Room {
+  /**
+   * False while the connection to the room's Cube is lost, its states then the
+   * last ones read; a reconnect on purpose does not show
+   */
+  connected: boolean;
+  /**
+   * The keyed part of the room's Cube, 12 hexadecimal digits (HMAC-SHA-256 of
+   * the Cube's serial under the server's current tenant.id, cut to 48 bits;
+   * bits 66 to 113 of the uid of a device life made under that tenant.id): it
+   * names the Cube without its serial or its name
+   */
+  cube: string;
+}
+
 export interface Device {
   rf_address: string;
   type: DeviceType;
+  /**
+   * The name as the caller reads it: its label in the caller's language, else
+   * the default label, else the stored name (docs/api-v1.md, Labels)
+   */
   name: string;
+  /**
+   * The name the Cube holds, which a rename writes; a form edits this one, not
+   * name. Absent where the server resolved no label
+   */
+  stored_name?: string;
+  /**
+   * The uuid of the device's live life, the name the apartment's device routes
+   * take (…/apartments/{id}/devices/{device_uid}); absent for a virtual wall
+   * thermostat and where the server has none
+   */
+  uid?: string;
   room_id: number;
   serial?: string;
   /** Paired but not assigned to a room */
@@ -3598,6 +4180,7 @@ export interface DeviceDetail extends Device {
   firmware?: number;
   thermostat?: ThermostatConfig;
   wall_thermostat?: WallThermostatConfig;
+  life?: DeviceLife;
   /** A virtual wall thermostat's alone */
   settings?: {
     /**
@@ -3608,6 +4191,118 @@ export interface DeviceDetail extends Device {
     /** The address the owner gave it; absent for its room number */
     rf_address?: string;
   };
+}
+
+/**
+ * What a replacing device is offered of its predecessor; applied, the parts a
+ * replacement's run applies (none for POST …/life)
+ */
+export interface LifeOffer {
+  uuid: string;
+  name: string;
+  type: string;
+  /**
+   * The predecessor's labels, by language (default for none); the run copies
+   * them onto the successor's life
+   */
+  labels: ({
+    language: "default" | "de" | "en" | "fr" | "it" | "nl" | "pl";
+    label: string;
+  })[];
+  room: {
+    cube?: string;
+    room_id?: number;
+    room_uid?: string;
+  } | null;
+  applied: ("name" | "labels" | "room")[];
+}
+
+/**
+ * A device's life the store keeps (docs/api-v1.md, "Device lives"); absent
+ * without a store
+ */
+export interface DeviceLife {
+  uuid: string;
+  /** Its number on the Cube, 0 for the first */
+  life: number;
+  started_at: string;
+  /** A re-pairing waiting for an answer (POST …/life); present when true */
+  provisional?: boolean;
+  /** The ended life a provisional one may continue */
+  revivable?: {
+    uuid?: string;
+    life?: number;
+    /** The last name the Cube held for it */
+    name?: string;
+    ended_at?: string;
+  };
+  /** The uuid of the life of another device it replaces */
+  replaces?: string;
+  /**
+   * Whether a restore of the device's settings has a source: it replaces
+   * another device or was revived
+   */
+  restorable: boolean;
+}
+
+/** One life of a device in GET …/lives (docs/api-v1.md, "Device lives") */
+export interface DeviceLifeEntry {
+  uuid: string;
+  /** Its number on its Cube, 0 for the first */
+  life: number;
+  /** The serial of the Cube the life was on */
+  cube: string;
+  started_at: string;
+  /** Absent for a live life */
+  ended_at?: string;
+  /**
+   * The room the life is in, or ended in; null for none or a room that is gone
+   */
+  room: {
+    cube?: string;
+    room_id?: number;
+    room_uid?: string;
+  } | null;
+  /** A re-pairing waiting for an answer; present when true */
+  provisional?: boolean;
+  /** The uuid of the life a re-pairing's provisional row was merged into */
+  merged_into?: string;
+  /** The uuid of the life of another device it replaces */
+  replaces?: string;
+  /** The uuid of the life that replaced it */
+  replaced_by?: string;
+  /** How the replacement ended the life */
+  replaced_as?: "ended" | "hidden" | "room0" | "remove";
+}
+
+/**
+ * A life the device may replace, in GET …/predecessors (docs/api-v1.md,
+ * "Device lives")
+ */
+export interface DevicePredecessor {
+  uuid: string;
+  /**
+   * The serial of the Cube the life is of: the device's own or another the
+   * server keeps
+   */
+  cube: string;
+  /** The last name the Cube held for it */
+  name: string;
+  type: string;
+  /**
+   * The predecessor's state: active, hidden_in_room (on this Cube's hidden list
+   * and still in a visible room of it) and unpaired are replaced by GET/POST
+   * …/life/replace with a choice, hidden and ended by it without one (POST
+   * …/life with replaces links them alone)
+   */
+  state: "active" | "hidden_in_room" | "unpaired" | "hidden" | "ended";
+  room: {
+    cube?: string;
+    room_id?: number;
+    room_uid?: string;
+  } | null;
+  /** Only for an ended life */
+  ended_at?: string;
 }
 
 export interface Setpoint {
@@ -3861,8 +4556,8 @@ export interface ServerRestoreRequest {
   identity_key?: string;
   /**
    * settings, users, integrations, cubes (every Cube of the backup),
-   * cube:<serial>, history, or all; each item may list several, separated by
-   * commas
+   * cube:<serial>, apartments, history, or all; each item may list several,
+   * separated by commas
    */
   scopes?: string[];
   /**

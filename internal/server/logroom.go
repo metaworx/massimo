@@ -130,7 +130,7 @@ func (s *Server) endRuns() {
 	}
 }
 
-// refreshRooms reads each Cube's rooms from the store again, after a
+// refreshRooms reads each Cube's rooms and devices from the store again, after a
 // restore that the server goes on from without a restart: the rows it
 // knows may be gone, or others. The restore is done whether or not its
 // client still waits, so the read does not end with the request.
@@ -149,8 +149,10 @@ func (s *Server) refreshRooms(ctx context.Context) {
 			rt.vwt.mu.Lock()
 			rt.vwt.roomIDs, rt.vwt.goneRooms = nil, nil // none carried over: a row's id may be another room's now
 			rt.vwt.mu.Unlock()
-			s.syncRoomsLocked(ctx, rt)
+			_ = s.syncRoomsLocked(ctx, rt) // logged there
 			rt.vwt.sync.Unlock()
+			rt.forgetDevices() // none carried over, as above
+			s.syncDevices(ctx, rt)
 		}
 	}
 }

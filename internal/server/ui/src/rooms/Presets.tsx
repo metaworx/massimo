@@ -33,6 +33,7 @@ import { Float } from "../shared/float";
 import { Icon } from "../shared/icon";
 import { MenuItem } from "../shared/menu";
 import { session, stillSession } from "../shared/session";
+import { roomIdPart, roomRoute } from "./route";
 import { fmtSetpoint } from "../shared/setpoint";
 
 export type PresetName = "eco" | "comfort";
@@ -47,9 +48,6 @@ export type PresetName = "eco" | "comfort";
 export type Switch = { next: string; now: string; read: number; failed?: boolean };
 
 const UNREAD: Switch = { next: "", now: "", read: 0 };
-
-/** RoomOf is what names a room a programme is read of: its Cube and its number. */
-export type RoomOf = Pick<PageRoom, "cubeSerial" | "id">;
 
 /** NONE is what useNextSwitches knows while closed or before its first answers. */
 const NONE: { of: string; at: Record<string, Switch> } = { of: "", at: {} };
@@ -70,28 +68,29 @@ export function come(time: string, s: Switch): boolean {
 /**
  * useNextSwitches is, of each of the rooms by its roomKey, the next switch
  * point of its week programme, midnight counted as one (GET
- * …/rooms/{id}/program, of the room's own Cube, the tile's, whichever is
- * chosen), while open: read as it opens, or as the rooms change, then every
- * minute, and sooner where what is said of one changes before: as its switch
- * point or one of ends, the holidays' ends ("" passed over), comes, and a
- * second after its switch point. A room has none before the first answers;
- * next and now "" where the server does not know them and where its read
- * fails. Where the rooms asked for are others, all read before, those answers
- * stand until the new ones. The second value reads them now and gives what
- * they say.
+ * …/rooms/{id}/program, of the room's own Cube or apartment, the tile's,
+ * whichever is chosen), while open: read as it opens, or as the rooms
+ * change, then every minute, and sooner where what is said of one changes
+ * before: as its switch point or one of ends, the holidays' ends ("" passed
+ * over), comes, and a second after its switch point. A room has none before
+ * the first answers; next and now "" where the server does not know them and
+ * where its read fails. Where the rooms asked for are others, all read
+ * before, those answers stand until the new ones. The second value reads
+ * them now and gives what they say.
  */
-export function useNextSwitches(rooms: RoomOf[], open: boolean, ends: string[] = []): [Record<string, Switch>, () => Promise<Record<string, Switch>>] {
+export function useNextSwitches(rooms: PageRoom[], open: boolean, ends: string[] = []): [Record<string, Switch>, () => Promise<Record<string, Switch>>] {
   const until = ends.filter(Boolean).join("|"); // the ends, for the timer below
   const keys = rooms.map(roomKey);
-  const of = open ? keys.join(",") : "";
+  const paths = rooms.map(roomRoute); // a room of two apartments has one key and two paths
+  const of = open ? paths.join(",") : "";
   const [seen, setSeen] = useState(NONE);
   const current = useRef(of);
   current.current = of;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: of stands for the rooms and their Cubes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: of stands for the rooms and their paths.
   const read = useCallback(() => {
     const n = session();
     const reads = rooms.map((r) =>
-      api<ProgramWithTag>("GET", roomPath(r.cubeSerial, r.id) + "/program").then(
+      api<ProgramWithTag>("GET", roomRoute(r) + "/program").then(
         (p): Switch => ({ next: p.next_switch || "", now: p.cube_now || "", read: Date.now() }),
         (): Switch => ({ ...UNREAD, read: Date.now(), failed: true }),
       ),
@@ -119,13 +118,13 @@ export function useNextSwitches(rooms: RoomOf[], open: boolean, ends: string[] =
     const timer = setTimeout(read, Math.min(...due.filter((ms) => ms > 0)));
     return () => clearTimeout(timer);
   }, [of, seen, read, until]);
-  const stands = !!of && keys.every((key) => key in seen.at); // a key names its Cube: no other Cube's answer stands
+  const answered = new Set(seen.of.split(",")); // the paths say whose answers: no other Cube's or apartment's stands
+  const stands = !!of && paths.every((path) => answered.has(path)) && keys.every((key) => key in seen.at);
   return [stands ? seen.at : NONE.at, read];
 }
 
 /** useNextSwitch is useNextSwitches of one room: UNREAD before the first answer. */
-export function useNextSwitch(cube: string, roomId: number, open: boolean, end: string): [Switch, () => Promise<Switch>] {
-  const room = { cubeSerial: cube, id: roomId };
+export function useNextSwitch(room: PageRoom, open: boolean, end: string): [Switch, () => Promise<Switch>] {
   const key = roomKey(room);
   const [seen, read] = useNextSwitches([room], open, [end]);
   return [seen[key] || UNREAD, () => read().then((at) => at[key])];
@@ -200,7 +199,7 @@ export function Preset({ room, which, temp, seen, reread, holiday, off, open, to
   tile: () => HTMLElement | null;
 }) {
   const button = useRef<HTMLButtonElement>(null);
-  const id = "preset-" + room.cubeSerial + "-" + room.id + "-" + which;
+  const id = "preset-" + roomIdPart(room) + "-" + which;
   const name = t("room." + which);
   const latest = useRef({ off, holiday });
   latest.current = { off, holiday };

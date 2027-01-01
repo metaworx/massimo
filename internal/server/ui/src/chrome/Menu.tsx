@@ -151,7 +151,8 @@ function Menu({ view }: { view: string }) {
         <hr class="menu-sep" />
         {MENU_GROUPS.map((pages, i) => (
           <Fragment key={pages[0]?.view}>
-            {i > 0 && <hr class="menu-sep" />}
+            {/* no rule for a group none of whose pages the user may open: a user limited to apartments */}
+            {i > 0 && <hr class={"menu-sep" + hid(!pages.some((p) => p.may(me.value)))} />}
             {pages.map(entry)}
           </Fragment>
         ))}

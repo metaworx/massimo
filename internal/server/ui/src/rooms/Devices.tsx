@@ -34,14 +34,17 @@ import { hasChanges, useForm } from "../shared/forms";
 import { Icon } from "../shared/icon";
 import { ListRow } from "../shared/listrow";
 import { can } from "../shared/me";
+import { candidatesOf, LifeBox, lifeOpen, lifeScope, readCandidates, toggleLife } from "../shared/lives";
 import { MenuItem } from "../shared/menu";
 import { Problems } from "../shared/problems";
 import { useBusy } from "../shared/question";
 import { RepairBox, repairOpen, repairScope, toggleRepair } from "../shared/repair";
 import { session, stillSession } from "../shared/session";
+import { useTipOn } from "../shared/tip";
 import { fmtSetpoint, type Preset, PresetMark, presetOf, TEMP_OFF } from "../shared/setpoint";
 import { deviceBadges, deviceItems, mismatchWords, problemsLabel, vwtItems } from "./facts";
 import { useLook } from "../shared/look";
+import { deviceCube, inApartment, lockCube, roomIdPart, roomView } from "./route";
 import { SetpointsItem } from "./SetpointList";
 import { openSettings, vwtFormKey } from "./store";
 import { fmtShortTime } from "../shared/time";
@@ -264,7 +267,7 @@ function VirtualSettings({ v, room, serial, detail, error, saved }: {
   const [result, setResult] = useState<Outcome | null>(null);
   const changed = method.changed || addr.changed;
   if (ready) form.track(changed, [method, addr]); // before, the form keeps what it said last
-  const id = (f: string) => "vwt-" + serial + "-" + v.rf_address + "-" + f;
+  const id = (f: string) => "vwt-" + (room.cube ? roomIdPart(room) : serial) + "-" + v.rf_address + "-" + f;
   const runner = actionRunner({ set: setResult, bound: true }); // an answer after a sign-out says nothing
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -302,7 +305,10 @@ function roomNames(cube: string, id: number): string[] {
  * names the sources of a virtual wall thermostat by the room's devices.
  * Its menu ⋯ (AP Dropdowns v1.3, Block 13) holds, each where the role holds
  * what it needs (can) and the device offers it: New batteries, Lock or Unlock,
- * Repair…, marked current while its box is open, and then items, what the
+ * Repair…, marked current while its box is open, Replaces… (structure) and
+ * Restore settings (configure), whose boxes (shared/lives.tsx) open under the
+ * row, each greyed, with the reason in a tip, where it needs what the Cube or
+ * the device lacks (AP Apartments v1.4, Block 3), and then items, what the
  * caller adds (MenuItems, drawn in the markup); menuRef is ⋯'s button, which a
  * caller's question floats from and gives the focus back to, busy turns ⋯ while
  * what the caller sent from it runs. Without an item there is no ⋯, as for the
@@ -325,12 +331,12 @@ export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }:
   children?: ComponentChildren;
 }) {
   useLook();
-  const serial = room?.cubeSerial || cube || ""; // the Cube the row is of
+  const serial = room ? roomView(room) : cube || ""; // the view the row is of: its Cube, or in an apartment's view the apartment
   // New batteries' outcome, kept by the row while its item goes with the level
   const [battery, setBattery] = useState<Outcome | null>(null);
   const batteries = useNewBatteries(serial, d, setBattery);
   const lock = useLock(serial, d, ui);
-  const hold = useSettingsLock(serial);
+  const hold = useSettingsLock(room ? lockCube(room) : serial);
   // ⋯, which the hold's box floats from, handed on to the caller too
   const menu = useRef<HTMLElement | null>(null);
   const menuButton = (el: HTMLElement | null) => {
@@ -339,9 +345,12 @@ export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }:
     else if (menuRef) (menuRef as { current: HTMLElement | null }).current = el;
   };
   const virtual = !!d.virtual;
+  // a device of an apartment's view has the routes of its lock and setpoint alone: no detail, no battery, repair or life items (rooms/route.ts)
+  // by the room where there is one: the page's rooms are of one view alone
+  const apt = room ? inApartment(room) : !!deviceCube(d);
   // An out-of-date device shows the values of its last report.
   const values = isThermostat(d) && !!(d.reported || (d.out_of_date && d.last_known));
-  const { detail, error, again } = useDetail(serial, d, values || virtual);
+  const { detail, error, again } = useDetail(serial, d, (values || virtual) && !apt);
   // the virtual thermostat's row is an expert's, but while its settings have changes not saved
   const expert = virtual && !(room && hasChanges(vwtFormKey(serial, room.id)));
   const type = virtual ? t("vwt.type") : typeName(d.type);
@@ -357,11 +366,38 @@ export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }:
   const row = useRef<HTMLDivElement>(null);
   const repairing = repairOpen(scope);
   const name = deviceName(d);
+  // Replaces…, Restore settings and the life history: their boxes' scopes, and the reason one is greyed
+  const replaceScope = lifeScope(serial, d.rf_address, "replace");
+  const restoreScope = lifeScope(serial, d.rf_address, "restore");
+  const historyScope = lifeScope(serial, d.rf_address, "history");
+  const replacing = lifeOpen(replaceScope);
+  const restoring = lifeOpen(restoreScope);
+  const historic = lifeOpen(historyScope);
+  // the life the store keeps of it: none for a device the Cube's list does not name (one without a room, as a device paired
+  // and not put anywhere), where all three items are greyed; what the server offers it to replace (its Cube, its type family)
+  // is read as the menu opens (lifeItemsRead), with the detail, and not before
+  const lived = detail || state.details[devicePath(serial, d)];
+  const life = lived?.life;
+  const noLife = !virtual && lived && !life ? t("life.noLife", { device: name }) : "";
+  const candidates = virtual ? undefined : candidatesOf(serial, d);
+  const noReplace = useTipOn(noLife || (!virtual && candidates?.length === 0 ? t("life.replaceNone") : ""));
+  const noRestore = useTipOn(!isThermostat(d) ? t("life.restoreNone") : noLife || (life?.provisional ? t("life.restoreProvisional") : life?.restorable === false ? t("life.restoreNoSource") : ""));
+  const noHistory = useTipOn(noLife);
+  // what greys the life items, the device's detail and the lives it may replace, is read as the menu opens: nothing for a row whose menu stays shut
+  const lifeItemsRead = (open: boolean) => {
+    if (!open || virtual || apt) return;
+    const n = session();
+    deviceDetail(serial, d).then((x) => {
+      if (!stillSession(n)) return;
+      void again({});
+      if (x.life && can("structure")) void readCandidates(serial, d);
+    }, () => {});
+  };
   return (
     <ListRow cls={virtual ? "device virtual" + (expert ? " expert-only" : "") : "device"} rootRef={row} rootProps={{ "data-rf": d.rf_address }}
       fallback={() => [row.current?.closest(".tile")?.querySelector<HTMLElement>(".tile-head details.dots > summary"),
         document.querySelector<HTMLElement>('.cube-card[data-cube="' + serial + '"] .card-fold')]}
-      focusBack={repairing} headCls="device-head head-row" icon={virtual ? "icon-room" : deviceIcon(d)} iconCls="device-type-icon" iconLabel={type}
+      focusBack={repairing || replacing || restoring || historic} onMenu={lifeItemsRead} headCls="device-head head-row" icon={virtual ? "icon-room" : deviceIcon(d)} iconCls="device-type-icon" iconLabel={type}
       whoCls="device-who"
       title={<span class="device-name">{d.name || t("device.unnamed") + " · " + (d.serial || d.rf_address)}</span>}
       badges={(
@@ -389,7 +425,7 @@ export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }:
       label={t("device.menuLabel", { device: name })}
       items={(
         <>
-          {newBatteriesOffered(d) && can("configure") && (
+          {!apt && newBatteriesOffered(d) && can("configure") && (
             <MenuItem cls="device-batteries" label={t("device.newBatteries")} title={t("device.newBatteriesTitle")} aria={t("device.newBatteriesLabel", { device: name })}
               busy={batteries.busy} onClick={batteries.send} />
           )}
@@ -400,21 +436,44 @@ export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }:
                 if (menu.current) hold.press(menu.current);
               }} />
           )}
-          {isThermostat(d) && !virtual && <SetpointsItem cube={serial} device={d.serial || d.rf_address} name={name} />}
-          {!virtual && can("repair") && (
+          {/* an apartment's device is named by its radio address, the one name a scoped reader's lines have */}
+          {isThermostat(d) && !virtual && <SetpointsItem cube={apt ? undefined : serial} apt={room?.apt} device={apt ? d.rf_address : d.serial || d.rf_address} name={name} />}
+          {!apt && !virtual && can("repair") && (
             // The device's repairs: its configuration for a thermostat, its
             // room by radio or in the list, under the name its room's
             // devices leave free.
             <MenuItem cls="repair-open" label={t("repair.open")} aria={t("repair.openLabel", { what: name })} current={repairing}
               onClick={() => toggleRepair(scope, "device", devicePath(serial, d), { skip: isThermostat(d) ? [] : ["config"], names: (id: number) => roomNames(serial, id) })} />
           )}
+          {!apt && !virtual && can("structure") && (
+            <MenuItem cls="life-replace-open" label={t("life.replaceOpen")} aria={t("life.replaceOpenLabel", { device: name })} current={replacing}
+              greyed={noReplace.box ? noReplace.greyed : undefined}
+              onClick={() => toggleLife(replaceScope, "replace", serial, d)} />
+          )}
+          {!apt && !virtual && can("configure") && (
+            <MenuItem cls="life-restore-open" label={t("life.restoreOpen")} aria={t("life.restoreOpenLabel", { device: name })} current={restoring}
+              greyed={noRestore.box ? noRestore.greyed : undefined}
+              onClick={() => toggleLife(restoreScope, "restore", serial, d)} />
+          )}
+          {!apt && !virtual && (
+            // The device's lives, across the Cubes: every role reads them.
+            <MenuItem cls="life-history-open" label={t("life.historyOpen")} aria={t("life.historyOpenLabel", { device: name })} current={historic}
+              greyed={noHistory.box ? noHistory.greyed : undefined}
+              onClick={() => toggleLife(historyScope, "history", serial, d)} />
+          )}
+          {!apt && !virtual && noReplace.box}
+          {!apt && !virtual && noRestore.box}
+          {!apt && !virtual && noHistory.box}
           {items}
         </>
       )}>
       {values ? <Values d={d} shown={d.reported ? d : { ...d, state: d.last_known }} offset={cfg?.temp_offset} /> : <div class="device-vals hidden" />}
-      {!virtual && <ResultLine res={battery} cls="tile-result battery-result" role="status" />}
+      {!virtual && !apt && <ResultLine res={battery} cls="tile-result battery-result" role="status" />}
       {hold.hint}
-      {!virtual && <RepairBox scope={scope} />}
+      {!virtual && !apt && <RepairBox scope={scope} />}
+      {!virtual && !apt && <LifeBox scope={restoreScope} />}
+      {!virtual && !apt && <LifeBox scope={replaceScope} />}
+      {!virtual && !apt && <LifeBox scope={historyScope} />}
       {virtual && room && <VirtualSettings v={d} room={room} serial={serial} detail={detail} error={error} saved={again} />}
       {children}
     </ListRow>
@@ -431,7 +490,7 @@ export function DeviceList({ room, ui }: { room: PageRoom; ui: RoomUI }) {
     <>
       {room.devices.length === 0 && <p class="muted">{t("room.noDevices")}</p>}
       {room.devices.map((d) => <DeviceRow key={d.rf_address} d={d} ui={ui} room={room} />)}
-      {room.vwt && <DeviceRow key={"vwt:" + room.id} d={room.vwt} ui={ui} room={room} />}
+      {room.vwt && !room.cube && <DeviceRow key={"vwt:" + room.id} d={room.vwt} ui={ui} room={room} />}
     </>
   );
 }

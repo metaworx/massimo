@@ -32,7 +32,7 @@ func TestTokenMakerMigration(t *testing.T) {
 		exec(`UPDATE tokens SET made_by = (SELECT id FROM tokens WHERE label = 'maker') WHERE label = 'heir'`)
 		exec(`INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin) SELECT ?, id, 'api', ?, ?, ?, '' FROM users WHERE name = 'anna'`,
 			newUUID(), HashToken("placeholder-old-binary"), "written as 100 writes it", at)
-	}, 26)
+	}, nil, 26)
 
 	s, err := Open(dir, Options{Logger: quiet(), Now: clock})
 	if err != nil {

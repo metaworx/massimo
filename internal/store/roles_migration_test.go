@@ -103,5 +103,5 @@ func TestGuestWithoutConfigureMigration(t *testing.T) {
 			}
 		})
 	}
-	open(t, additiveMigration(t, 301, 302, "0302_guest_without_configure", nil, 202))
+	open(t, additiveMigration(t, 301, 302, "0302_guest_without_configure", nil, nil, 202))
 }

@@ -27,7 +27,7 @@
  * follows the server while it is away.
  */
 
-import type { RebootInfo, Refusal, RestartInfo, Setting } from "../api";
+import type { Me, RebootInfo, Refusal, RestartInfo, Setting } from "../api";
 import { type ServerEvent, settingsChanged } from "../model/event";
 import type { Outcome } from "../shared/action";
 import { burstReader } from "../shared/burst";
@@ -37,7 +37,7 @@ import type { RowLine } from "../shared/question";
 import { stepOf } from "../shared/steps";
 import { session, stillSession } from "../shared/session";
 import { isShown } from "../shared/pages";
-import { can } from "../shared/me";
+import { can, me } from "../shared/me";
 import { cubePath } from "../shared/path";
 import { followStart, RESTART_POLL_MS, RESTART_WAIT_MS, serverBack, startedAt } from "../shared/restart";
 
@@ -98,6 +98,10 @@ type Said = Outcome & { read?: boolean };
 /** The settings of the cards, Maintenance's and Limits', for a holder of settings, as GET /api/v1/settings answered them. */
 export const settings = live({
   announce: null as Setting | null,
+  /** The server's time zone (server.time_zone; AP Apartments v1.4, Block 4, D51-E). */
+  zone: null as Setting | null,
+  /** The languages a name is offered in (labels.languages; AP Apartments v1.4, Block 6, D20-A), a comma-separated list. */
+  languages: null as Setting | null,
   /** The setting page.cubes_loaded, null before it is read, and how its last change went. */
   cubesLoaded: null as Setting | null,
   cubesSaid: null as Said | null,
@@ -106,6 +110,10 @@ export const settings = live({
   limits: {} as Record<string, Setting | null>,
   /** How the announcement's last change went (useSetRow), or why the settings could not be read. */
   announceSaid: null as Said | null,
+  /** How the time zone's last change went (useSetRow), or why the settings could not be read. */
+  zoneSaid: null as Said | null,
+  /** How the label languages' last change went (useSetRow), or why the settings could not be read. */
+  languagesSaid: null as Said | null,
   /** How each interval's last change went (useSetRow), or why the settings could not be read, by its setting. */
   intervalSaid: {} as Record<string, Said | null>,
   /** How each limit's last change went (useSetRow), or why the settings could not be read, by its setting. */
@@ -388,6 +396,9 @@ export async function loadSettings(mine: () => boolean = () => true): Promise<vo
     const all = (await api<Record<string, Setting>>("GET", "api/v1/settings")) || {};
     if (!stillSession(n) || !mine()) return;
     settings.announce = all.announce || null;
+    settings.zone = all["server.time_zone"] || null;
+    settings.languages = all["labels.languages"] || null;
+    shareLanguages();
     settings.cubesLoaded = all[CUBES_LOADED] || null;
     if (settings.cubesSaid?.read) settings.cubesSaid = null;
     const iv: Record<string, Setting | null> = {};
@@ -398,6 +409,8 @@ export async function loadSettings(mine: () => boolean = () => true): Promise<vo
     settings.limits = lim;
     settleAsk();
     if (settings.announceSaid?.read) settings.announceSaid = null;
+    if (settings.zoneSaid?.read) settings.zoneSaid = null;
+    if (settings.languagesSaid?.read) settings.languagesSaid = null;
     readSaid("intervalSaid", INTERVALS.map((x) => x.key), null);
     readSaid("limitSaid", LIMITS.map((x) => x.key), null);
   } catch (e) {
@@ -405,6 +418,10 @@ export async function loadSettings(mine: () => boolean = () => true): Promise<vo
     const said: Said = { text: t("maint.cannotAsk", { error: (e as Error).message }), ok: false, read: true };
     const was = settings.announceSaid;
     if (!was || was.ok || was.read) settings.announceSaid = said; // a change that failed keeps its own line
+    const zoneWas = settings.zoneSaid;
+    if (!zoneWas || zoneWas.ok || zoneWas.read) settings.zoneSaid = said;
+    const langsWas = settings.languagesSaid;
+    if (!langsWas || langsWas.ok || langsWas.read) settings.languagesSaid = said;
     const loaded = settings.cubesSaid;
     if (!loaded || loaded.ok || loaded.read) settings.cubesSaid = said;
     readSaid("intervalSaid", INTERVALS.map((x) => x.key), said);
@@ -430,6 +447,18 @@ export const announceLine: RowLine = {
   get: () => settings.announceSaid,
   set: (res) => {
     settings.announceSaid = res;
+  },
+};
+export const zoneLine: RowLine = {
+  get: () => settings.zoneSaid,
+  set: (res) => {
+    settings.zoneSaid = res;
+  },
+};
+export const languagesLine: RowLine = {
+  get: () => settings.languagesSaid,
+  set: (res) => {
+    settings.languagesSaid = res;
   },
 };
 export const intervalLine = (iv: Interval): RowLine => lineOf("intervalSaid", iv.key);
@@ -475,6 +504,47 @@ async function putAnnounce(value: string): Promise<void> {
   try {
     const all = (await api<Record<string, Setting>>("PUT", "api/v1/settings", { announce: value === "auto" ? null : value })) || {};
     if (stillSession(n)) settings.announce = all.announce || settings.announce;
+  } catch (e) {
+    if (stillSession(n)) throw e;
+  }
+}
+
+/** setZone stores the server's time zone, "" the system's, sent as null; it fails with the error, the row saying how it went (useSetRow). */
+export function setZone(value: string): Promise<void> {
+  return own(owns.settings, () => putZone(value));
+}
+
+/** putZone is setZone's request; an answer after a sign-out changes nothing, and its error is dropped. */
+async function putZone(value: string): Promise<void> {
+  const n = session();
+  try {
+    const all = (await api<Record<string, Setting>>("PUT", "api/v1/settings", { "server.time_zone": value === "" ? null : value })) || {};
+    if (stillSession(n)) settings.zone = all["server.time_zone"] || settings.zone;
+  } catch (e) {
+    if (stillSession(n)) throw e;
+  }
+}
+
+/** shareLanguages gives the list the settings hold to who is in (me.label_languages), where the name fields read it, so that a change shows in them without a new sign-in. */
+function shareLanguages(): void {
+  const v = settings.languages?.value ?? "";
+  const list = v === "" ? undefined : (v.split(",") as NonNullable<Me["label_languages"]>);
+  if (me.value && (me.value.label_languages ?? []).join(",") !== v) me.value = { ...me.value, label_languages: list };
+}
+
+/** setLanguages stores the label languages, a comma-separated list, "" for none, sent as a list; it fails with the error, the row saying how it went (useSetRow). */
+export function setLanguages(value: string): Promise<void> {
+  return own(owns.settings, () => putLanguages(value));
+}
+
+/** putLanguages is setLanguages's request; the page's own list, which the name fields read, follows it; an answer after a sign-out changes nothing, and its error is dropped. */
+async function putLanguages(value: string): Promise<void> {
+  const n = session();
+  try {
+    const all = (await api<Record<string, Setting>>("PUT", "api/v1/settings", { "labels.languages": value === "" ? [] : value.split(",") })) || {};
+    if (!stillSession(n)) return;
+    settings.languages = all["labels.languages"] || settings.languages;
+    shareLanguages();
   } catch (e) {
     if (stillSession(n)) throw e;
   }
@@ -853,7 +923,7 @@ function followReboot(at: number): void {
 }
 
 /** SHOWN_SETTINGS are the settings the cards show: a change event that sets one reads them again. */
-const SHOWN_SETTINGS = ["announce", CUBES_LOADED, ...INTERVALS.map((iv) => iv.key), ...LIMITS.map((l) => l.key)];
+const SHOWN_SETTINGS = ["announce", CUBES_LOADED, "labels.languages", "server.time_zone", ...INTERVALS.map((iv) => iv.key), ...LIMITS.map((l) => l.key)];
 
 /** ROOM_SETTINGS are the limits the rooms' devices take their times or stale flags by: a change event that sets one reads the rooms again (D5-A). */
 const ROOM_SETTINGS = LIMITS.filter((l) => l.rooms).map((l) => l.key);
@@ -948,5 +1018,5 @@ export function forgetMaintenance(): void {
   rebootAsk.asking = false;
   for (const a of Object.values(asks)) Object.assign(a, { asking: false, choice: "" });
   Object.assign(refreshNow, { running: false, said: {} });
-  Object.assign(settings, { announce: null, cubesLoaded: null, cubesSaid: null, intervals: {}, limits: {}, announceSaid: null, intervalSaid: {}, limitSaid: {} });
+  Object.assign(settings, { announce: null, cubesLoaded: null, cubesSaid: null, zone: null, languages: null, intervals: {}, limits: {}, announceSaid: null, zoneSaid: null, languagesSaid: null, intervalSaid: {}, limitSaid: {} });
 }

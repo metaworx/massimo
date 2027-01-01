@@ -45,8 +45,9 @@ func (rt *runtime) sinceAlive(alive, now time.Time) time.Duration {
 }
 
 // starterGone reports whether the user the run acts for, or the API key
-// that started it, may not send its values any more: gone, disabled, or
-// without configure (lock for key locks). A run of an open server or of
+// that started it, may not send its values any more: gone, disabled,
+// without configure (lock for key locks), or limited to apartments since,
+// which a run of the whole Cube would write outside of (AP Apartments). A run of an open server or of
 // no user passes. The error is a store that could not be read, which says
 // nothing about the starter.
 func (s *Server) starterGone(ctx context.Context, run *configRun) (bool, error) {
@@ -63,7 +64,7 @@ func (s *Server) starterGone(ctx context.Context, run *configRun) (bool, error) 
 		case err != nil:
 			return false, err
 		}
-		return p.has("configure") && (!run.locks || p.has("lock")), nil
+		return !p.scoped() && p.has("configure") && (!run.locks || p.has("lock")), nil
 	}
 	if _, ok, err := st.LiveUser(ctx, run.userID); err != nil || !ok {
 		return !ok, err
@@ -128,7 +129,7 @@ func (s *Server) actsForGone(ctx context.Context, run *configRun) (bool, error) 
 		}
 		return true, nil
 	}
-	return !q.has("configure") || run.locks && !q.has("lock"), nil
+	return q.scoped() || !q.has("configure") || run.locks && !q.has("lock"), nil
 }
 
 // holdsRuns reports whether no settings run is to begin a room now: an

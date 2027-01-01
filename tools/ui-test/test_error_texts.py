@@ -22,7 +22,11 @@ the generic update_helper_unstartable.
 The Software page's errors of GET /api/v1/update (AP ErrorCauses,
 Block 2), the release check's and the package source's, a package
 manager's reason, a start's and its backup's, are said by their codes,
-an error from outside the server by its cause with the English text."""
+an error from outside the server by its cause with the English text.
+
+A code's token, a param the code's text names, is said by its own text,
+err.<code>.<token>, where the page has one (AP Apartments v1.2, S1 and
+T10), each of a list so; one it has none for, as given."""
 import json
 from pathlib import Path
 
@@ -99,11 +103,11 @@ def test_unknown_code_says_the_english_error(page, case, watch):
 
 
 REBOOT = "**/api/v1/reboot"
-MISSING = "no reboot helper installed: sudo massimo install -reboot-helper"
+MISSING = "no reboot helper installed: sudo massimo service install -reboot-helper"
 KEPT = {
-    "en": ("No reboot from here: no reboot helper is installed: on the box, run sudo massimo install -reboot-helper. "
+    "en": ("No reboot from here: no reboot helper is installed: on the box, run sudo massimo service install -reboot-helper. "
            "The last reboot failed: the reboot failed: exit status 1"),
-    "de": ("Von hier aus ist kein Neustart des Computers möglich: kein Neustart-Helfer installiert: auf der Box sudo massimo install "
+    "de": ("Von hier aus ist kein Neustart des Computers möglich: kein Neustart-Helfer installiert: auf der Box sudo massimo service install "
            "-reboot-helper ausführen. Der letzte Neustart ist fehlgeschlagen: der Neustart ist fehlgeschlagen: exit status 1"),
 }
 KEPT_BEFORE = {
@@ -262,9 +266,9 @@ NO_SERVICE = "only a server the system runs as a service reboots its computer: s
 REBOOT_REFUSED = {
     "en": "No reboot from here: only a server the system runs as a service reboots its computer, "
           "under systemd or launchd or as the Windows service; "
-          "massimo install sets it up as one (sudo on Linux and macOS, an administrator prompt on Windows).",
+          "massimo service install sets it up as one (sudo on Linux and macOS, an administrator prompt on Windows).",
     "de": "Von hier aus ist kein Neustart des Computers möglich: nur ein Server, den das System als Dienst ausführt, "
-          "startet seinen Computer neu, unter systemd oder launchd oder als Windows-Dienst; massimo install richtet ihn als solchen "
+          "startet seinen Computer neu, unter systemd oder launchd oder als Windows-Dienst; massimo service install richtet ihn als solchen "
           "ein (unter Linux und macOS mit sudo, unter Windows in einer Eingabeaufforderung als Administrator).",
 }
 # The reboot row's own refusal, which the reason does not say again.
@@ -467,3 +471,36 @@ def test_software_errors_by_cause(page, case):
     finally:
         page.unroute(UPDATE)
         show_view(page, "tiles")
+
+
+# A code's tokens, each answer with its text in English and German.
+TOKENS = [
+    ({"error": "device 0a0204 moved, but its new life was not started: stayed", "code": "device_life_not_started",
+      "params": {"device": "0a0204", "reason": "stayed"}},
+     {"en": "0a0204 moved, but its new life was not started: it stayed in its room",
+      "de": "0a0204 ist umgezogen, aber sein neues Leben wurde nicht begonnen: es blieb in seinem Raum"}),
+    ({"error": "the predecessor 0123 is still in the cube's list: give predecessor as one of [room0 remove]",
+      "code": "replaces_choice_needed",
+      "params": {"uuid": "0123", "choices": ["room0", "remove"]}},
+     {"en": "the predecessor 0123 is still in the cube's list; choose one of: out of its room (room 0), off the cube",
+      "de": "der Vorgänger 0123 steht noch in der Liste des Cubes; wähle eine Möglichkeit: aus dem Raum nehmen (Raum 0), vom Cube entfernen"}),
+    ({"error": "the predecessor 0123 is hidden: there is nothing to choose for it, leave predecessor out",
+      "code": "replaces_choice_unused",
+      "params": {"uuid": "0123", "state": "hidden"}},
+     {"en": "the predecessor 0123 is hidden: there is nothing to choose for it",
+      "de": "der Vorgänger 0123 ist ausgeblendet: für ihn gibt es nichts zu wählen"}),
+    ({"error": "device 0a0204 moved, but its new life was not started: later", "code": "device_life_not_started",
+      "params": {"device": "0a0204", "reason": "later"}},
+     {"en": "0a0204 moved, but its new life was not started: later",
+      "de": "0a0204 ist umgezogen, aber sein neues Leben wurde nicht begonnen: later"}),
+]
+
+
+def test_token_said_by_its_text(page, case):
+    """device_life_not_started's reason stayed, replaces_choice_needed's
+    choices and replaces_choice_unused's state are said by their texts,
+    err.<code>.<token>, in the page's language, German at de; a token
+    without a text, as the server gave it."""
+    for answer, said in TOKENS:
+        text = page.evaluate("(a) => refusalText(a, '', '')", answer)
+        assert text == said[case.lang], f"{answer['code']} {answer['params']}: {text!r}"

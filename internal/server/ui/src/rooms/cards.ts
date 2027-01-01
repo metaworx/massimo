@@ -13,6 +13,7 @@
  */
 
 import { signal } from "@preact/signals";
+import { cubelessOf } from "../shared/me";
 import { isShown } from "../shared/pages";
 
 /** KEY is where the browser keeps the cards the user opened or closed. */
@@ -51,8 +52,23 @@ function setOne(open: boolean): void {
   store(ONE, open ? "open" : "closed");
 }
 
-/** cardOpen says whether the Cube's card is open. */
-export function cardOpen(serial: string): boolean {
+/**
+ * cardOpen says whether the card of a view is shown and open: an apartment's,
+ * "apt:<uid>", exactly while that apartment is the view shown, in place of the
+ * Cubes' cards, of which none is then; else the Cube's (keptOpen).
+ */
+export function cardOpen(view: string): boolean {
+  if (state.apt) return view === "apt:" + state.apt.uid;
+  return !!view && !view.startsWith("apt:") && keptOpen(view);
+}
+
+/**
+ * keptOpen says whether the Cube's card is open where it is on the page, which
+ * an apartment shown meanwhile leaves as it is; false for a user limited to
+ * apartments, for whom nothing of it is read or kept.
+ */
+export function keptOpen(serial: string): boolean {
+  if (cubelessOf()) return false;
   if (state.cubesLoaded === "one") {
     if (serial !== state.serial) return false;
     if (one.value !== undefined) return one.value;
@@ -72,9 +88,10 @@ export function cardOpen(serial: string): boolean {
 
 /** setCardOpen opens or closes the Cube's card, and keeps that. */
 export function setCardOpen(serial: string, open: boolean): void {
+  if (cubelessOf()) return;
   if (state.cubesLoaded === "one") {
     if (open) {
-      const was = cardOpen(serial);
+      const was = keptOpen(serial);
       setOne(true);
       if (!was) followCube(serial);
     } else if (serial === state.serial) setOne(false);
@@ -89,6 +106,12 @@ export function setCardOpen(serial: string, open: boolean): void {
   if (open) seeCube(serial); // the Cube a person looks at
 }
 
+/** forgetCard forgets how the Cube's card started, as the Cube is no longer the user's; what the browser keeps stays. */
+export function forgetCard(serial: string): void {
+  started.delete(serial);
+  startedOne = undefined;
+}
+
 /**
  * loads takes a changed page.cubes_loaded (app.js takeCubesLoaded): under
  * "one" the open card stays open, that of the Cube seen last before
@@ -100,10 +123,11 @@ export function setCardOpen(serial: string, open: boolean): void {
  * loaded: with no card open, what the browser keeps for the one card stands.
  */
 export function loads(value: "all" | "one", late?: boolean): void {
-  const open = state.cubes.filter((c) => cardOpen(c.serial)).map((c) => c.serial);
+  const open = state.cubes.filter((c) => keptOpen(c.serial)).map((c) => c.serial);
   state.cubesLoaded = value;
-  if (!state.cubes.length) return;
-  const stays = state.serial && (open.includes(state.serial) || !isShown("tiles"));
+  if (cubelessOf() || !state.cubes.length) return;
+  // an apartment shown stays: choosing another Cube would leave it
+  const stays = state.serial && (open.includes(state.serial) || !isShown("tiles") || state.apt);
   const kept = stays ? state.serial : open[0];
   if (value === "one") {
     const isOpen = !!kept && open.includes(kept);

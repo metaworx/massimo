@@ -37,14 +37,16 @@ import { RADIATOR_ONLY } from "../shared/runselection";
 import type { Draft } from "../shared/field";
 import { ResultLine, StateLine } from "../shared/badge";
 import { Choices } from "../shared/choices";
-import { FormFooter, TextField, numberNorm, useDraft } from "../shared/field";
+import { FormFooter, numberNorm, useDraft } from "../shared/field";
 import { IconButton } from "../shared/icon";
 import { Island } from "../shared/island";
 import { NAME_BYTES } from "../shared/name";
+import { NameField, useLabels } from "../shared/names";
 import { busyProps } from "../shared/question";
 import { Tabs } from "../shared/tabs";
 import { ConfigDevices, NumberRows, type NumberRow } from "./ConfigDevices";
 import { unsetReason } from "./facts";
+import { roomRoute, lockCube, roomIdPart } from "./route";
 import {
   cancelOf,
   changedFields,
@@ -56,10 +58,12 @@ import {
   sending,
   sendProgram,
   sendRoomConfig,
+  sendLabels,
   sendRoomName,
   shownTab,
   sourceName,
   stored,
+  tabHidden,
   tabOff,
   TEMP_FIELDS,
   VALVE_FIELDS,
@@ -80,22 +84,27 @@ const trim = (v: string) => v.trim();
 function RoomTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   useLook();
   const form = useConfigForm(room, "room", "room", { key: "cfg.form.room", args: { room: room.name } });
-  const name = useDraft(room.name, trim, form.place<string>("name"));
-  const changed = name.value.trim() !== room.name;
-  form.track(changed, [name]);
+  // the name the Cube holds, not the label the page shows (AP Apartments v1.4, Block 5)
+  const stored = room.stored_name ?? room.name;
+  const name = useDraft(stored, trim, form.place<string>("name"));
+  const labels = useLabels(form, { path: roomRoute(room), cap: "rename", reload: loadRooms });
+  const renamed = name.value.trim() !== stored;
+  const changed = renamed || labels.changed;
+  form.track(changed, [name, labels.taker]);
   const s = sending(cs, "room");
-  const lock = useLock(room.cubeSerial);
-  const held = lock.restore ? lock.press : undefined; // a settings run leaves names free
+  const lock = useLock(lockCube(room));
+  // a restore holds the Cube's name, its translations are the store's alone; a settings run leaves both free
+  const held = lock.restore && renamed ? lock.press : undefined;
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (cs.sending || !changed) return;
-    form.save(() => configWrite(cs, "room", () => sendRoomName(room, cs, name.value)));
+    if (cs.sending || !changed || labels.invalid || held) return;
+    // the name first, then the changed translations
+    form.save(() => configWrite(cs, "room", async () => (!renamed || (await sendRoomName(room, cs, name.value))) && (await sendLabels(cs, labels, renamed))));
   };
   return (
     <form {...form.props} class="cfg-form" onSubmit={submit}>
-      <TextField label={t("cfg.roomName")} id={"cfg-" + room.cubeSerial + "-" + room.id + "-name"} name="name" help="roomName" maxLength={NAME_BYTES} required draft={name} />
-      <p class="muted small">{t("cfg.nameHint", { n: NAME_BYTES })}</p>
-      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other} locked={held} />
+      <NameField labels={labels} label={t("cfg.roomName")} id={"cfg-" + roomIdPart(room) + "-name"} name="name" help="roomName" maxLength={NAME_BYTES} required hint={t("cfg.nameHint", { n: NAME_BYTES })} draft={name} />
+      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || labels.invalid} locked={held} />
       {lock.hint}
     </form>
   );
@@ -136,7 +145,7 @@ function TempsTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   form.track(changed, Object.values(drafts));
   const s = sending(cs, "temps");
   const src = cs.cfg?.source;
-  const lock = useLock(room.cubeSerial);
+  const lock = useLock(lockCube(room));
   const unset = !!unsetReason(room); // the tab kept for its changes alone (tabOff)
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -204,7 +213,7 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
     },
   }]);
   const s = sending(cs, "program");
-  const lock = useLock(room.cubeSerial);
+  const lock = useLock(lockCube(room));
   const unset = !!unsetReason(room); // the tab kept for its changes alone (tabOff)
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -293,7 +302,7 @@ function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   const chosenRooms = others.filter((r) => cs.copyRooms.map(Number).includes(r.id));
   const what = cs.copyWhat;
   const changes = copyChanges(cs, chosenRooms, what);
-  const lock = useLock(room.cubeSerial);
+  const lock = useLock(lockCube(room));
   // the Cube's run of settings, going or over, whose progress or result, Retry and Undo open from here
   const run = runOf(room.cubeSerial);
   const held = !!run?.id && run.kind !== "restore";
@@ -362,7 +371,7 @@ function Body({ room }: { room: PageRoom }) {
     <>
       {tab ? (
         <Tabs cls="config-tabs" listCls="config-tablist" label={t("cfg.sections")} current={tab} why={why}
-          tabs={TABS.map((tb) => ({ ...tb, label: t("cfg.tab." + tb.key), off: tabOff(room, tb.key) }))} onPick={(key) => {
+          tabs={TABS.filter((tb) => !tabHidden(room, tb.key)).map((tb) => ({ ...tb, label: t("cfg.tab." + tb.key), off: tabOff(room, tb.key) }))} onPick={(key) => {
             cs.tab = key;
             cs.result = null;
           }}>

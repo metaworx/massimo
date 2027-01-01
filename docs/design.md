@@ -175,13 +175,42 @@ targets in private networks are blocked.
 
 ## 6. Multiple Cubes, users, groups, sharing, public server
 
-Entities: Tenant (every row carries `tenant_id` from day one), User, Membership,
-Site, Gateway, Room, Device, Group, Share (time-limited grant), ApiKey,
-AuditLog.
-Roles: owner/admin, operator, guest (within limits during the share), viewer,
-integration.
-Holiday-guest share: grant from check-in to check-out with limits,
-invitation by e-mail, automatic actions at start and end.
+Entities: Tenant (every row carries `tenant_id` from day one), User, Site,
+Gateway, Room, Device, Apartment, Stay, Role, ApiKey, AuditLog.
+Roles: owner, manager, operator, guest, viewer, integration,
+and roles the owner makes.
+
+The Group, Membership and Share this design foresaw are built as these
+(AP Apartments; docs/store.md section 6, "The scope of a user",
+and docs/api-v1.md, "A scoped user", "Apartments" and "Invitations"):
+
+- **Group: the apartment.**
+  A name and a short key, with rooms from any Cube.
+- **Membership and Share: the stay.**
+  A user in an apartment from a start to an end, in the apartment's local time;
+  either may be left open.
+- **Guest role.**
+  A role with the guest flag (the built-in `guest` has it) is always limited
+  to the apartments of its user's stays,
+  and can hold only the capabilities a guest may have.
+- **Scope.**
+  A user of a guest role, a user that ever held a stay
+  and a user made by a scoped user are scoped:
+  they reach their rooms through their apartments' routes alone,
+  and every Cube route answers as if it did not exist.
+  A user made by a scoped user is bounded by its maker's scope as well;
+  a scoped maker manages only the users it made.
+- **Log and stream.**
+  A scoped user reads the lines of its rooms written during its own stays,
+  naming only itself and the users it made,
+  and its apartment's event stream ends with its stay.
+- **Invitation.**
+  The maker creates a guest with a one-time code and its stays,
+  and sends the link or QR code itself: the server sends no mail.
+  A stay's start and end change what the guest may reach and read;
+  nothing is switched in the heating then.
+
+The LAN proxy has no sign-in, so a scope does not bind it (docs/proxy.md).
 
 Public server: the Cube's LAN protocol has no authentication,
 so port 62910 is never exposed;

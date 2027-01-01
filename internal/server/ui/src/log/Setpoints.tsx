@@ -24,7 +24,7 @@ import { rangeOptions } from "./choices";
 import { LOG_COUNT_RANGE, LOG_RANGES } from "./kinds";
 import { Line } from "./Line";
 import { errorLine } from "./lines";
-import { chooseSetpointCube, chooseSetpoints, leaveSetpoints, olderSetpoints, roomWithUid, setpointData, setpointEntries } from "./setpointsStore";
+import { chooseSetpointCube, chooseSetpoints, leaveSetpoints, olderSetpoints, roomWithUid, setpointData, setpointEntries, shownDevice, viewRooms } from "./setpointsStore";
 import { logState } from "./state";
 import { focusHead, loadLog, markFocus } from "./store";
 import { logDevice, logDeviceName, logNamePath } from "./text";
@@ -34,19 +34,23 @@ function lineOf(r: SetpointRow) {
   return { ...errorLine(""), kind: "state", device: r.rf, serial: r.serial, state: { name: r.name, type: r.type } };
 }
 
+/** named is an entry's device by its room and name: an apartment's from its rooms, a Cube's as the log names it. */
+function entryDevice(r: SetpointRow): string {
+  if (!state.apt) return logDeviceName(lineOf(r));
+  const shown = shownDevice(r.rf);
+  const name = shown?.d.name || r.name || r.serial || r.rf;
+  return shown?.room ? logNamePath(roomName(shown.room.id, shown.room.name), name) : name;
+}
+
 /** Entry is one change; named says that the view is of no room or device, so that each entry names its own. */
 function Entry({ entry, named }: { entry: SetpointEntry; named: boolean }) {
   useLook();
-  return <SetpointLine entry={entry} device={deviceSeen(entry.first, logDevice(entry.first.rf))} partner={devicePartner(logDevice(entry.first.partner))}
-    name={named ? logDeviceName(lineOf(entry.first)) : undefined} />;
-}
-
-/** shownDevice is the view's Cube's device the view's address names, and the room that holds it; undefined where the page knows none. */
-function shownDevice(key: string) {
-  const is = (d: { serial?: string; rf_address: string }) => d.serial === key || d.rf_address === key;
-  const room = roomsOfCube(state.serial).find((x) => x.devices.some(is));
-  const d = room ? room.devices.find(is) : unlistedOfCube(state.serial).find(is);
-  return d && { d, room };
+  const r = entry.first;
+  // an apartment's partner is a device of the change's own room, whose radio address another Cube's device may have too
+  const own = state.apt ? shownDevice(r.rf) : undefined;
+  const seen = deviceSeen(r, state.apt ? own?.d : logDevice(r.rf));
+  const partner = state.apt ? own?.room?.devices.find((d) => d.rf_address === r.partner) : logDevice(r.partner);
+  return <SetpointLine entry={entry} device={seen} partner={devicePartner(partner)} name={named ? entryDevice(r) : undefined} />;
 }
 
 /** title names the view's room or device, where the page knows it. */
@@ -61,11 +65,11 @@ function title(room: string, device: string): string {
   return name ? t("setpoints.titleOf", { name }) : t("setpoints.title");
 }
 
-/** nothing says why the view is empty: its room or device is not this Cube's, or it has no change. */
+/** nothing says why the view is empty: its room or device is not this Cube's or apartment's, or it has no change. */
 function nothing(room: string, device: string): string {
-  if (cubeLoaded(state.serial || "")) {
-    if (room && !roomWithUid(room)) return t("setpoints.noRoom");
-    if (device && !shownDevice(device)) return t("setpoints.noDevice");
+  if (viewRooms()) {
+    if (room && !roomWithUid(room)) return t(state.apt ? "setpoints.noRoomApartment" : "setpoints.noRoom");
+    if (device && !shownDevice(device)) return t(state.apt ? "setpoints.noDeviceApartment" : "setpoints.noDevice");
   }
   return t("setpoints.none");
 }
@@ -98,7 +102,7 @@ export function Setpoints() {
     <>
       <header class="tile-head sp-head">
         <h2 ref={titleRef} tabIndex={-1}>{title(v.room, v.device)}</h2>
-        {state.cubes.length > 1 && (
+        {!state.apt && state.cubes.length > 1 && ( // an apartment's view is of no Cube
           <Select row={false} id="sp-cube" aria={t("log.cubesAria")} options={orderedCubes().map((c): [string, string] => [c.serial, c.name || c.serial])}
             value={state.serial || ""} onChange={chooseSetpointCube} />
         )}

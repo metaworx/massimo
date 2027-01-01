@@ -35,6 +35,8 @@
 //	DELETE /api/v1/cubes/{sn}/restore                abort it
 //	GET  /api/v1/cubes/{sn}/events                   server-sent events: connection and state changes
 //	POST /api/v1/cubes/{sn}/events/ticket            a single-use ticket that opens the event stream
+//	GET  /api/v1/apartments/{id}/events              the apartment's rooms' events of every Cube, merged
+//	POST /api/v1/apartments/{id}/events/ticket       a single-use ticket that opens the apartment's stream
 //	GET  /api/v1/events, POST /api/v1/events/ticket  one stream of all Cubes, and its ticket
 //	POST /api/v1/cubes/{sn}/pairing                  start pairing (inclusion mode), {"seconds":60}
 //	GET  /api/v1/cubes/{sn}/pairing                  pairing state and the devices that joined
@@ -54,7 +56,7 @@
 //	POST /api/v1/reboot                              reboot it after a delay, through its root helper
 //	DELETE /api/v1/reboot                            take back a reboot that waits
 //	GET  /api/v1/store                               the store's file, schema and rows, as store info shows (serverinfo_api.go)
-//	GET  /api/v1/config                              the settings in effect, as massimo config shows, secrets as set
+//	GET  /api/v1/config                              the settings in effect, as massimo server settings shows, secrets as set
 //	POST /api/v1/login                               a session for a name and a password (login_api.go)
 //	POST /api/v1/login/start, /login/finish          a session by OPAQUE, no password sent (opaque_api.go)
 //	POST /api/v1/login/second                        the second factor's code after a password (second_api.go)
@@ -68,6 +70,7 @@
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
 //	DELETE /api/v1/me/password-mark                  the session forgets its password entered: its next change asks (asks.go)
 //	GET  /api/v1/me                                  who the caller is and what the caller may do
+//	GET  /api/v1/me/stays                            the caller's own stays, of any date
 //	POST /api/v1/maintenance/on  an owner switches the maintenance mode on (maintenance.go)
 //	POST /api/v1/maintenance/enter, /maintenance/off  the maintenance mode's two doors (maintenance.go)
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
@@ -157,6 +160,10 @@ type CubeConfig struct {
 	// the API; the listeners themselves are Options.Proxy.
 	ProxyAddress string
 	ProxySerial  string
+	// ProxyOff is the Cube's own proxy switch turned off (the store's
+	// cubes.proxy_enabled; proxy_switch.go); the zero value, on, is that of
+	// a Cube with no row.
+	ProxyOff bool
 	// SeedFromFile adds the Cube to the store, as seeded from the
 	// settings file, once it reports its serial: the plain
 	// MASSIMO_CUBE_ADDRESS without a serial.
@@ -292,7 +299,11 @@ type Options struct {
 	// proxy, and a Cube one serves, names the server it runs on; by
 	// multicast, or to the unicast addresses given (Options.DiscoveryTargets').
 	// announce.Browse is one; nil looks for none.
-	BrowseServers    func(ctx context.Context, wait time.Duration, unicast ...net.IP) ([]announce.Found, error)
+	BrowseServers func(ctx context.Context, wait time.Duration, unicast ...net.IP) ([]announce.Found, error)
+	// MailResolver looks up whether a domain takes mail, where the
+	// setting auth.user_names asks it; nil asks the box's DNS. The tests
+	// give a fake one.
+	MailResolver     store.MailResolver
 	DiscoveryAddr    string
 	DiscoveryTargets []string
 	// LookupMAC gives the MAC of an address that answered discovery
@@ -358,6 +369,12 @@ type Options struct {
 	cubeClock     func() time.Time
 	noClockCheck  bool
 	clockReadBack time.Duration
+	// systemZone, where set, names the system's zone for the setting
+	// server.time_zone to start from, in the tests alone (timezone.go).
+	systemZone func() string
+	// systemOffset, where set, is the system's current offset from UTC in
+	// seconds, which the setting takes where no name of its zone is found.
+	systemOffset func() int
 	// keyOnlyChecked, for the tests, is called with the user's name once
 	// Key only's rule has passed on the user as the request read it and
 	// before anything is written (users_api.go): what it changes is what
@@ -484,6 +501,13 @@ type Options struct {
 	// builds. Nothing outside the package sets it: no flag, setting or
 	// variable reaches it, and every server serve builds asks.
 	asksOff bool
+	// proxyAlertEvery is how often the shared-LAN alert's condition is
+	// read again (proxy_alert.go), in the tests alone; 0 is a minute.
+	proxyAlertEvery time.Duration
+	// scopeRead replaces the store's read of a user's scope (scope.go), for
+	// the tests: one that fails shows that a scope that cannot be read
+	// refuses, and one that notes its time, that it is read at the call's.
+	scopeRead func(context.Context, store.User, time.Time) (*store.Scope, error)
 	// askClock is the clock of the password's marks and of the proofs the
 	// asks redeem (asks.go), and of the second factor's pending steps and
 	// codes (second_api.go), for the tests; nil is the real one.
@@ -500,7 +524,8 @@ type Options struct {
 	passwordChecked func(name string)
 	signInChecked   func(name string)
 	// writeJudged, for the tests, is called between what a change of a user,
-	// a role, an integration or a key was judged on and its write. nil in
+	// a role, an integration or a key was judged on and its write, a clear of a
+	// user's flags among them. nil in
 	// production.
 	writeJudged func()
 	// run are the settings run's waits and limits, for the tests; the zero
@@ -528,6 +553,7 @@ type ProxyListener struct {
 
 // Server is the HTTP API over a set of Cubes.
 type Server struct {
+	mail    mailGate // the lookups of a new name's domain (usernames.go)
 	opts    Options
 	log     *slog.Logger
 	stopWhy atomic.Value // string: why the server will stop (noteStop)
@@ -549,7 +575,16 @@ type Server struct {
 	cubes     map[string]*runtime // by serial, lower case
 	order     []string
 	mux       *http.ServeMux
-	handler   http.Handler // the mux, behind the HSTS header with TLS
+	// routeTable is what register recorded of each /api route: its method,
+	// pattern, capability and scope mode (route_modes.go), which the tests
+	// read in place of the source.
+	routeTable []routeInfo
+	// modesOff turns the scope modes off for one server, in the tests alone
+	// (route_modes.go): the twin tests compare a twin with the original a
+	// scoped caller would find 404. No non-test file sets it
+	// (TestModesOffIsTestOnly).
+	modesOff atomic.Bool
+	handler  http.Handler // the mux, behind the HSTS header with TLS
 
 	limiter     failureLimiter
 	authLockout time.Duration // the lockout in effect, for the log
@@ -676,6 +711,13 @@ type Server struct {
 	discWake       chan struct{} // wakeDiscovery
 	proxyMu        sync.Mutex
 	proxies        []*proxyRun
+	// proxyPlans are the listeners each Cube is meant to have, running or
+	// stopped by a switch, under proxyMu; proxySwitchMu serialises what
+	// starts and stops them; proxyDisabled is the setting proxy.enabled
+	// turned off (proxy_switch.go).
+	proxyPlans    []proxyPlan
+	proxySwitchMu sync.Mutex
+	proxyDisabled atomic.Bool
 	// proxiesShut says, under proxyMu, that the maintenance mode holds
 	// the proxy listeners closed (maintenance_follow.go).
 	proxiesShut bool
@@ -766,6 +808,21 @@ type runtime struct {
 	// vwt is the rooms' uids and settings, and each room's virtual wall
 	// thermostat as its last event had it (vwt.go).
 	vwt vwtState
+	// devices is each device's life and room, by radio address, from the
+	// store (SyncDevices), for the log's room_id and device_id; the pump
+	// and the answers to a device's life write it, under devicesMu
+	// (devices.go). livesMu makes a write of the store's device lives and
+	// the cache's reload one step, the pump's sync and the routes' answers
+	// one after the other (devicelife_api.go), taken before devicesMu.
+	livesMu sync.Mutex
+	// failedMoves is, by the id of a device life, the move answered "new"
+	// that went through and did not start its new life for the reason
+	// store (finishLifeOnMove): the room the life left and the room it
+	// went into. In memory only, under livesMu: a restart forgets it
+	// (AP Apartments v1.4, Block 3, S2, D49-A).
+	failedMoves map[int64]failedMove
+	devicesMu   sync.Mutex
+	devices     map[string]store.Device
 	// programs holds the week programmes written and not yet confirmed
 	// by the devices' configurations (etag.go).
 	programs pendingPrograms
@@ -861,8 +918,8 @@ func (rt *runtime) lockStructure(ctx context.Context) (func(), error) {
 }
 
 // lockConfig takes the Cube's lock of the configuration writes, the week
-// programmes, the copies of a room's settings and the re-sent
-// configurations among them, so that
+// programmes, the copies of a room's settings, the re-sent
+// configurations and a predecessor's restored settings among them, so that
 // one at a time is merged into the devices' configurations, sent and
 // recorded as on its way (writtenConfig): two merged into the same
 // configuration would each put the other's change back, since a 0x11 or
@@ -936,6 +993,10 @@ type event struct {
 	// them now; absent for the Cube, the server's own jobs and a server
 	// without users (the bootstrap token is a key of the first owner).
 	By *eventUser `json:"by,omitempty"`
+	// UserLost marks a line whose user a restore removed while the line
+	// waited to be written: it was started by a user who is not named
+	// (store.insertEvents; AP Apartments v1.5, D68-B).
+	UserLost bool `json:"user_lost,omitempty"`
 	// EffectiveUser is the user whose rights it was started with, and
 	// RealUser who started it: the same user but for a call through an
 	// integration for its user linked to a Massimo user, which the
@@ -970,6 +1031,15 @@ type event struct {
 	// integration's user of a call through it (log.real_user_id).
 	userID     int64
 	realUserID int64
+	// moved marks a row read by another room than its own: one written during
+	// a device's move, which a scoped reader reads by the room the device left
+	// (S3), so that what it says of the room the device went to is left out
+	// (nameRule.row).
+	moved bool
+	// cubeRow and roomRow are the rows (cubes.id, rooms.id) of the Cube and
+	// the room the line is of, 0 where it has none or nothing set them: a
+	// scoped reader's linked line is held against them (partnerInRoom).
+	cubeRow, roomRow int64
 	// audit marks an event only a user with audit sees (the log's
 	// visibility audit).
 	audit bool
@@ -998,6 +1068,14 @@ type event struct {
 	// real wall thermostat in a room: the stream's view (?devices=) says
 	// which of them a subscriber gets (vwt.go).
 	virtual, wallRoom, realWall bool
+	// inRoom is the room the event resolves to (markRoom), which an
+	// apartment's stream shows it by; 0 for none, the Cube's own events.
+	inRoom uint8
+	// ofCube is a Cube-level notification (a Cube offline or back) of the
+	// Cube whose runtime marked it, which an apartment's stream shows to
+	// that Cube's subscriber where it holds a room (AP Apartments v1.5,
+	// Block 11, D63-B).
+	ofCube bool
 	// ref is filled with the line's id once it has one, like is the line
 	// this one counts more of (proxycount.go).
 	ref, like *store.LogRef
@@ -1058,8 +1136,19 @@ const logSize = 500
 func (rt *runtime) remember(ev event) {
 	if id := rt.storeID.Load(); id != 0 && rt.store != nil {
 		se := storedEvent(id, ev)
+		// The room as the log has it (eventRoom), and a device's life, from
+		// the cache the pump keeps (devices.go), whose room holds where it
+		// says one.
 		room := rt.eventRoom(ev)
 		se.RoomID = rt.roomRowID(room, rt.ofDeletion(ev, room))
+		if ev.Device != "" {
+			if d, ok := rt.deviceOf(ev.Device); ok {
+				se.DeviceID = d.ID
+				if d.RoomID != 0 {
+					se.RoomID = d.RoomID
+				}
+			}
+		}
 		rt.store.AddEvent(se)
 		return
 	}
@@ -1287,11 +1376,12 @@ func (s *Server) Run(ctx context.Context) error {
 	// connected is removed by nothing but the API, so the pump finds the
 	// listeners of a runtime it removes among s.proxies and stops them,
 	// where a listener started after the removal would fail its lookup.
+	s.loadProxySwitch(ctx)
 	// Before a listener starts: one started while the mode is on would
 	// let a client in.
 	seen := s.startMaintenance(ctx)
 	for _, pl := range s.opts.Proxy {
-		if pl.Discovery {
+		if pl.Discovery && (s.opts.ProxyFixed || !s.proxyDisabled.Load()) {
 			s.ensureResponder()
 			break
 		}
@@ -1299,6 +1389,7 @@ func (s *Server) Run(ctx context.Context) error {
 	for _, pl := range s.opts.Proxy {
 		s.startProxy(pl)
 	}
+	s.proxyAlert(ctx, proxyAlertStart) // the shared-LAN alert, if not told before (proxy_alert.go)
 	for _, rt := range s.runtimes() {
 		s.startRuntime(rt)
 	}
@@ -1321,6 +1412,8 @@ func (s *Server) Run(ctx context.Context) error {
 		go func() { defer s.wg.Done(); s.maintenanceLoop(ctx, seen) }()
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.updateLoop(ctx) }()
+		s.wg.Add(1)
+		go func() { defer s.wg.Done(); s.proxyAlertLoop(ctx) }()
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.serverBackupLoop(ctx) }()
 		if !s.opts.Store.ReadOnly() {
@@ -1487,8 +1580,8 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 					}
 					s.seedLearned(ctx, rt)
 				}
-				s.learnStoreID(ctx, rt)
-				s.loadRun(rt)                      // a run a start before this one left live
+				_ = s.learnStoreID(ctx, rt)        // tried again at the next connection, and before a room is made (roomsInStep)
+				_, _ = s.loadRun(rt)               // a run a start before this one left live
 				s.seedErrorWatch(ctx, rt, s.now()) // where the greeting's states could not
 			}
 			switch e.Kind {
@@ -1507,7 +1600,8 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				s.wakeDiscovery() // it may have taken another address (discovery.go)
 			}
 			if e.Kind == cubelan.EventConnected || e.Kind == cubelan.EventMetadata {
-				s.syncRooms(ctx, rt) // the rooms' uids (vwt.go)
+				s.syncRooms(ctx, rt)   // the rooms' uids (vwt.go)
+				s.syncDevices(ctx, rt) // the devices' lives (devices.go)
 			}
 			if e.Device != 0 && rt.hidden()[e.Device] {
 				rt.unwatchedDevice(e.Device)
@@ -1551,6 +1645,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				}
 				if _, ok := rt.client.Snapshot().State(e.Device); ok {
 					dv := view.DeviceOf(rt.client.Snapshot(), e.Device, s.staleness())
+					rt.setUID(&dv)
 					dv.SetWindow(s.windowLimits())
 					if r, ok := batteryReport(dv); ok && e.Kind == cubelan.EventState {
 						batteryChanges = rt.battery.Report(ev.Device, ev.Time, r)
@@ -1646,6 +1741,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			if e.Kind == cubelan.EventConnected {
 				s.slotsGreeting(ctx, rt) // the greeting's free slots (slots.go)
 				s.clockGreeting(ctx, rt) // the greeting's clock (cube_clock.go)
+				s.noteCubeZone(ctx, rt)  // the greeting's time-zone rules (timezone.go)
 				s.rebuildClocks(ctx, rt) // the devices' clocks, once (device_clock.go)
 				greeting = false
 			}
@@ -1916,14 +2012,28 @@ func (s *Server) routes() {
 		writeJSON(w, http.StatusOK, h)
 	})
 	mux.HandleFunc("GET /ca.crt", s.getCACertificate)
-	// api registers a route with the capability it needs (auth.go): the
-	// wrapper authenticates, checks the capability, and maps the handler's
-	// error to a status.
-	api := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
+	// register is what api and apiApt register a route with, with the
+	// capability it needs (auth.go): the wrapper authenticates, checks the
+	// capability, resolves an apartment's route (apt), and maps the
+	// handler's error to a status.
+	var table []routeInfo
+	register := func(pattern, capability string, mode routeMode, apt aptResolver, h func(http.ResponseWriter, *http.Request) error) {
 		if capability != capNone && capability != capAny && capability != capOwner && !validCapability(capability) {
 			panic(fmt.Sprintf("route %s: unknown capability %q", pattern, capability))
 		}
+		// public is derived, never a registrar's: the routes with no
+		// principal are the ones of capability none, and no other is
+		// (AP Apartments v1.5, Block 10, part 10e).
+		if (capability == capNone) != (mode == routePublic) {
+			panic(fmt.Sprintf("route %s: mode %s with capability %q", pattern, mode, capability))
+		}
+		if (apt != nil) != (mode == routeApartment) {
+			panic(fmt.Sprintf("route %s: mode %s with a resolver %v", pattern, mode, apt != nil))
+		}
+		method, path, _ := strings.Cut(pattern, " ")
+		table = append(table, routeInfo{Method: method, Path: path, Pattern: pattern, Capability: capability, Mode: mode})
 		action, audited := actions[pattern]
+		twin := profileTwin(pattern)
 		if strings.HasPrefix(pattern, "GET ") {
 			audited = false
 		}
@@ -1937,10 +2047,45 @@ func (s *Server) routes() {
 				w = sw
 			}
 			r = r.WithContext(context.WithValue(r.Context(), arrivedKey{}, s.proofNow()))
-			p, ok := s.admit(w, r, pattern, capability)
+			p, ok := s.admit(w, r, pattern, capability, mode)
 			if sw != nil && p == nil {
 				s.refusals.note(r, pattern, action, s.clientIP(r), sw.status)
 				return
+			}
+			// A twin of the own account's routes (profile_twins.go) takes
+			// the name of the principal's user, before the audit row, which
+			// names the user, and before the handler; one that is no user's,
+			// or comes through an integration, is refused as selfOf refuses.
+			if ok && twin {
+				ok = profileName(w, r, p)
+			}
+			// An apartment's route is resolved to the Cube route it stands
+			// for before the audit row and the command row, which name the
+			// room or the device and its Cube (apartment_view.go).
+			var res *aptResolved
+			var resErr error
+			// resolve is that resolution for p, false where the request was
+			// answered; it runs again where the principal is asked again, from
+			// the apartment the path named, which bind wrote over
+			ref := r.PathValue("id")
+			resolve := func(p *principal) bool {
+				// a scoped principal lacks apartments (D4-A): the resolver
+				// decides, by its scope (apartmentScoped); any other needs it
+				if !p.scoped() && !s.allowed(p, "apartments", r) {
+					s.refuseApartments(w, p)
+					return false
+				}
+				r.SetPathValue("id", ref)
+				if res, resErr = apt(r, p); res != nil {
+					res.bind(r)
+					if res.apt != nil {
+						r = r.WithContext(context.WithValue(r.Context(), apartmentKey, res.apt))
+					}
+				}
+				return true
+			}
+			if apt != nil && ok {
+				ok = resolve(p)
 			}
 			var au *auditInfo
 			if sw != nil {
@@ -1964,7 +2109,7 @@ func (s *Server) routes() {
 				if au == nil && !streamedBodies[pattern] {
 					s.readAhead(r)
 				}
-				again, ok := s.admit(w, r, pattern, capability)
+				again, ok := s.admit(w, r, pattern, capability, mode)
 				if again != nil && au != nil {
 					au.p = again // the audit names who was refused
 				}
@@ -1972,6 +2117,11 @@ func (s *Server) routes() {
 					return
 				}
 				p = again
+				// an apartment's route by the scope of now: a room taken
+				// from it meanwhile is absent
+				if apt != nil && !resolve(p) {
+					return
+				}
 			}
 			// a sign-in's body may come long after its admission too: the
 			// mode may have been switched on meanwhile
@@ -1984,11 +2134,18 @@ func (s *Server) routes() {
 			if capability != capNone {
 				s.noteProxied(r, p)
 			}
+			if res != nil && res.target != "" {
+				auditTarget(r, res.target)
+			}
 			if au != nil && !noCommand[action] && s.beginCommand(w, r, au) {
 				return
 			}
-			r = withPrincipal(r, p)
-			if err := h(w, r); err != nil {
+			r = s.withLabels(withPrincipal(r, p), p)
+			handler := h
+			if resErr != nil {
+				handler = func(http.ResponseWriter, *http.Request) error { return resErr }
+			}
+			if err := handler(w, r); err != nil {
 				var he *httpError
 				if errors.As(err, &he) {
 					if he.retryAfter > 0 {
@@ -2007,6 +2164,37 @@ func (s *Server) routes() {
 			}
 		})
 	}
+	// api registers an unscoped route, or a public one where the capability
+	// is none; the others have registrars of their own, one per mode
+	// (routeMode, route_modes.go).
+	api := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
+		mode := routeUnscoped
+		if capability == capNone {
+			mode = routePublic
+		}
+		register(pattern, capability, mode, nil, h)
+	}
+	// apiSelf registers a route of the caller's own account, or one that
+	// tells every user the same of the server, as the app link does: a
+	// scoped principal reaches it as anyone does, its capability still asked.
+	apiSelf := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
+		register(pattern, capability, routeSelf, nil, h)
+	}
+	// apiMaker registers a route of the users a scoped maker made.
+	apiMaker := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
+		register(pattern, capability, routeMaker, nil, h)
+	}
+	// apiFiltered registers a route whose handler narrows its answer by
+	// the scope.
+	apiFiltered := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
+		register(pattern, capability, routeFiltered, nil, h)
+	}
+	// apiApt registers a route of an apartment: api with the capability
+	// apartments beside the one given and a resolver (apartment_view.go)
+	// that turns the route into the Cube route it stands for.
+	apiApt := func(pattern, capability string, resolve aptResolver, h func(http.ResponseWriter, *http.Request) error) {
+		register(pattern, capability, routeApartment, resolve, h)
+	}
 	api("GET /api/v1/cubes", "read", s.listCubes)
 	api("GET /api/v1/key-statements", "none", s.keyStatements)
 	api("POST /api/v1/server-proof", "none", s.serverProof)
@@ -2019,66 +2207,94 @@ func (s *Server) routes() {
 	api("POST /api/v1/login/oidc/finish", "none", s.oidcFinish)
 	api("GET /api/v1/login/oidc/callback", "none", s.oidcCallback)
 	api("POST /api/v1/login/oidc/{key}", "none", s.oidcStartLogin)
-	api("POST /api/v1/login/key", "any", s.loginKey)
+	apiSelf("POST /api/v1/login/key", "any", s.loginKey)
 	api("POST /api/v1/login/handover", "none", s.loginHandover)
 	api("POST /api/v1/login/handover/check", "none", s.checkHandover)
 	api("POST /api/v1/login/handover/discard", "none", s.discardHandover)
-	api("POST /api/v1/me/handover", "read", s.postMyHandover)
-	api("POST /api/v1/logout", "any", s.logout)
-	api("DELETE /api/v1/me/token", "any", s.deleteMyToken)
-	api("DELETE /api/v1/me/password-mark", "any", s.forgetPasswordMark)
+	apiSelf("POST /api/v1/me/handover", "read", s.postMyHandover)
+	apiSelf("POST /api/v1/logout", "any", s.logout)
+	apiSelf("DELETE /api/v1/me/token", "any", s.deleteMyToken)
+	apiSelf("DELETE /api/v1/me/password-mark", "any", s.forgetPasswordMark)
 	api("POST /api/v1/tokens/revoke", "none", s.revokeByCode)
-	api("GET /api/v1/me", "any", s.me)
+	apiSelf("GET /api/v1/me", "any", s.me)
+	apiSelf("GET /api/v1/me/stays", "any", s.meStays)
+	apiSelf("POST /api/v1/me/second-factor", "any", s.unlockSession)
 	api("POST /api/v1/maintenance/enter", "none", s.maintenanceEnter)
 	api("POST /api/v1/maintenance/on", "owner", s.maintenanceOn)
 	api("POST /api/v1/maintenance/off", "any", s.maintenanceOff)
-	api("POST /api/v1/me/second-factor", "any", s.unlockSession)
 	api("GET /api/v1/audit", "audit", s.getAudit)
-	api("GET /api/v1/commands/{id}", "read", s.getCommand)
-	api("GET /api/v1/me/preferences", "any", s.getPreferences)
-	api("GET /api/v1/me/preferences/{key}", "any", s.getPreference)
-	api("PUT /api/v1/me/preferences/{key}", "preferences", s.putPreference)
-	api("PATCH /api/v1/me/preferences/{key}", "preferences", s.patchPreference)
-	api("DELETE /api/v1/me/preferences/{key}", "preferences", s.deletePreference)
+	apiFiltered("GET /api/v1/commands/{id}", "read", s.getCommand)
+	apiSelf("GET /api/v1/me/preferences", "any", s.getPreferences)
+	apiSelf("GET /api/v1/me/preferences/{key}", "any", s.getPreference)
+	apiSelf("PUT /api/v1/me/preferences/{key}", "preferences", s.putPreference)
+	apiSelf("PATCH /api/v1/me/preferences/{key}", "preferences", s.patchPreference)
+	apiSelf("DELETE /api/v1/me/preferences/{key}", "preferences", s.deletePreference)
 	// The rules of what notifies, the key notify (notify.PrefKey), are
 	// part of being notified (AP IntegrationLeftovers, D14-A): routes of
 	// their own, more specific than {key}, with its handlers; reading them
 	// stays any signed-in user's.
-	api("GET /api/v1/me/preferences/notify", "any", notifyPreference(s.getPreference))
-	api("PUT /api/v1/me/preferences/notify", "notifications", notifyPreference(s.putPreference))
-	api("PATCH /api/v1/me/preferences/notify", "notifications", notifyPreference(s.patchPreference))
-	api("DELETE /api/v1/me/preferences/notify", "notifications", notifyPreference(s.deletePreference))
-	api("GET /api/v1/push/vapid", "read", s.getVAPID)
-	api("GET /api/v1/me/push", "notifications", s.listPush)
-	api("POST /api/v1/me/push", "notifications", s.addPush)
-	api("GET /api/v1/me/push/renewals", "notifications", s.listPushRenewals)
-	api("DELETE /api/v1/me/push/{id}", "any", s.deletePush)
-	api("GET /api/v1/users", "users", s.listUsers)
-	api("POST /api/v1/users", "users", s.postUser)
-	api("GET /api/v1/users/{name}", "users", s.getUser)
-	api("PUT /api/v1/users/{name}", "users", s.putUser)
-	api("DELETE /api/v1/users/{name}", "users", s.deleteUser)
-	api("GET /api/v1/users/{name}/tokens", "users", s.listTokens)
-	api("POST /api/v1/users/{name}/tokens", "users", s.postToken)
-	api("PUT /api/v1/users/{name}/tokens/{id}", "users", s.putToken)
-	api("POST /api/v1/users/{name}/tokens/{id}/rekey", "users", s.rekeyToken)
-	api("DELETE /api/v1/users/{name}/tokens/{id}", "users", s.deleteToken)
-	api("POST /api/v1/users/{name}/register", "users", s.registerOpaque)
-	api("GET /api/v1/users/{name}/second-factor", "users", s.getSecondFactor)
-	api("POST /api/v1/users/{name}/second-factor", "users", s.startSecondFactor)
-	api("PUT /api/v1/users/{name}/second-factor", "users", s.confirmSecondFactor)
-	api("DELETE /api/v1/users/{name}/second-factor", "users", s.deleteSecondFactor)
-	api("POST /api/v1/users/{name}/second-factor/recovery", "users", s.renewRecovery)
-	api("POST /api/v1/users/{name}/second-factor/code", "users", s.postFactorCode)
-	api("PUT /api/v1/users/{name}/second-factor/provider", "users", s.putProviderFactor)
-	api("GET /api/v1/users/{name}/identities", "users", s.listIdentities)
-	api("POST /api/v1/users/{name}/identities", "users", s.postIdentity)
-	api("PUT /api/v1/users/{name}/identities/{id}", "users", s.putIdentity)
-	api("DELETE /api/v1/users/{name}/identities/{id}", "users", s.deleteIdentity)
-	api("POST /api/v1/users/{name}/identities/link/{key}", "users", s.oidcStartLink)
-	api("GET /api/v1/users/{name}/identities/link/pending/{code}", "users", s.getPendingLink)
-	api("POST /api/v1/users/{name}/identities/link/pending/{code}", "users", s.confirmPendingLink)
-	api("DELETE /api/v1/users/{name}/identities/link/pending/{code}", "users", s.cancelPendingLink)
+	apiSelf("GET /api/v1/me/preferences/notify", "any", notifyPreference(s.getPreference))
+	apiSelf("PUT /api/v1/me/preferences/notify", "notifications", notifyPreference(s.putPreference))
+	apiSelf("PATCH /api/v1/me/preferences/notify", "notifications", notifyPreference(s.patchPreference))
+	apiSelf("DELETE /api/v1/me/preferences/notify", "notifications", notifyPreference(s.deletePreference))
+	apiSelf("GET /api/v1/push/vapid", "read", s.getVAPID)
+	apiSelf("GET /api/v1/me/push", "notifications", s.listPush)
+	apiSelf("POST /api/v1/me/push", "notifications", s.addPush)
+	apiSelf("GET /api/v1/me/push/renewals", "notifications", s.listPushRenewals)
+	apiSelf("DELETE /api/v1/me/push/{id}", "any", s.deletePush)
+	apiMaker("GET /api/v1/users", "users", s.listUsers)
+	apiMaker("POST /api/v1/users", "users", s.postUser)
+	apiMaker("POST /api/v1/invitations", "guests", s.postInvitation)
+	apiMaker("GET /api/v1/users/{name}", "users", s.getUser)
+	apiMaker("PUT /api/v1/users/{name}", "users", s.putUser)
+	apiMaker("DELETE /api/v1/users/{name}", "users", s.deleteUser)
+	apiMaker("GET /api/v1/users/{name}/tokens", "users", s.listTokens)
+	apiMaker("POST /api/v1/users/{name}/tokens", "users", s.postToken)
+	apiMaker("PUT /api/v1/users/{name}/tokens/{id}", "users", s.putToken)
+	apiMaker("POST /api/v1/users/{name}/tokens/{id}/rekey", "users", s.rekeyToken)
+	apiMaker("DELETE /api/v1/users/{name}/tokens/{id}", "users", s.deleteToken)
+	apiMaker("POST /api/v1/users/{name}/register", "users", s.registerOpaque)
+	apiMaker("GET /api/v1/users/{name}/second-factor", "users", s.getSecondFactor)
+	apiMaker("POST /api/v1/users/{name}/second-factor", "users", s.startSecondFactor)
+	apiMaker("PUT /api/v1/users/{name}/second-factor", "users", s.confirmSecondFactor)
+	apiMaker("DELETE /api/v1/users/{name}/second-factor", "users", s.deleteSecondFactor)
+	apiMaker("POST /api/v1/users/{name}/second-factor/recovery", "users", s.renewRecovery)
+	apiMaker("POST /api/v1/users/{name}/second-factor/code", "users", s.postFactorCode)
+	apiMaker("PUT /api/v1/users/{name}/second-factor/provider", "users", s.putProviderFactor)
+	apiMaker("GET /api/v1/users/{name}/identities", "users", s.listIdentities)
+	apiMaker("POST /api/v1/users/{name}/identities", "users", s.postIdentity)
+	apiMaker("PUT /api/v1/users/{name}/identities/{id}", "users", s.putIdentity)
+	apiMaker("DELETE /api/v1/users/{name}/identities/{id}", "users", s.deleteIdentity)
+	apiMaker("POST /api/v1/users/{name}/identities/link/{key}", "users", s.oidcStartLink)
+	apiMaker("GET /api/v1/users/{name}/identities/link/pending/{code}", "users", s.getPendingLink)
+	apiMaker("POST /api/v1/users/{name}/identities/link/pending/{code}", "users", s.confirmPendingLink)
+	apiMaker("DELETE /api/v1/users/{name}/identities/link/pending/{code}", "users", s.cancelPendingLink)
+	// The twins of the routes above for the caller's own account (AP Apartments
+	// v1.5, Block 10, part 10b; profile_twins.go): the capability is any, since a
+	// guest holds none of users, and register sets the name from the principal.
+	apiSelf("GET /api/v1/me/profile", "any", s.getUser)
+	apiSelf("PUT /api/v1/me/profile", "any", s.putUser)
+	apiSelf("GET /api/v1/me/profile/tokens", "any", s.listTokens)
+	apiSelf("POST /api/v1/me/profile/tokens", "any", s.postToken)
+	apiSelf("PUT /api/v1/me/profile/tokens/{id}", "any", s.putToken)
+	apiSelf("POST /api/v1/me/profile/tokens/{id}/rekey", "any", s.rekeyToken)
+	apiSelf("DELETE /api/v1/me/profile/tokens/{id}", "any", s.deleteToken)
+	apiSelf("POST /api/v1/me/profile/register", "any", s.registerOpaque)
+	apiSelf("GET /api/v1/me/profile/second-factor", "any", s.getSecondFactor)
+	apiSelf("POST /api/v1/me/profile/second-factor", "any", s.startSecondFactor)
+	apiSelf("PUT /api/v1/me/profile/second-factor", "any", s.confirmSecondFactor)
+	apiSelf("DELETE /api/v1/me/profile/second-factor", "any", s.deleteSecondFactor)
+	apiSelf("POST /api/v1/me/profile/second-factor/recovery", "any", s.renewRecovery)
+	apiSelf("POST /api/v1/me/profile/second-factor/code", "any", s.postFactorCode)
+	apiSelf("PUT /api/v1/me/profile/second-factor/provider", "any", s.putProviderFactor)
+	apiSelf("GET /api/v1/me/profile/identities", "any", s.listIdentities)
+	apiSelf("POST /api/v1/me/profile/identities", "any", s.postIdentity)
+	apiSelf("PUT /api/v1/me/profile/identities/{id}", "any", s.putIdentity)
+	apiSelf("DELETE /api/v1/me/profile/identities/{id}", "any", s.deleteIdentity)
+	apiSelf("POST /api/v1/me/profile/identities/link/{key}", "any", s.oidcStartLink)
+	apiSelf("GET /api/v1/me/profile/identities/link/pending/{code}", "any", s.getPendingLink)
+	apiSelf("POST /api/v1/me/profile/identities/link/pending/{code}", "any", s.confirmPendingLink)
+	apiSelf("DELETE /api/v1/me/profile/identities/link/pending/{code}", "any", s.cancelPendingLink)
 	api("POST /api/v1/integrations/requests", "none", s.postIntegrationRequest)
 	api("GET /api/v1/integrations/requests/{id}", "none", s.getIntegrationRequest)
 	api("GET /api/v1/integrations", "integrations", s.getIntegrations)
@@ -2094,10 +2310,37 @@ func (s *Server) routes() {
 	api("POST /api/v1/providers", "auth", s.postProvider)
 	api("PUT /api/v1/providers/{key}", "auth", s.putProvider)
 	api("DELETE /api/v1/providers/{key}", "auth", s.deleteProvider)
+	api("GET /api/v1/apartments", "apartments", s.listApartments)
+	api("POST /api/v1/apartments", "apartments", s.postApartment)
+	api("GET /api/v1/apartments/{id}", "apartments", s.getApartment)
+	api("PUT /api/v1/apartments/{id}", "apartments", s.putApartment)
+	api("DELETE /api/v1/apartments/{id}", "apartments", s.deleteApartment)
+	// The apartment's view (apartment_view.go): each of these stands for
+	// the Cube route of its room or device, and needs apartments beside
+	// that route's capability.
+	apiApt("GET /api/v1/apartments/{id}/rooms", "read", s.resolveApartment, s.getApartmentRooms)
+	apiApt("GET /api/v1/apartments/{id}/rooms/{room_uid}/config", "read", s.resolveRoom, s.getRoomConfig)
+	apiApt("PUT /api/v1/apartments/{id}/rooms/{room_uid}/config", "configure", s.resolveRoom, s.setRoomConfig)
+	apiApt("GET /api/v1/apartments/{id}/rooms/{room_uid}/program", "read", s.resolveRoom, s.getRoomProgram)
+	apiApt("PUT /api/v1/apartments/{id}/rooms/{room_uid}/program", "configure", s.resolveRoom, s.setRoomProgram)
+	apiApt("PUT /api/v1/apartments/{id}/rooms/{room_uid}/setpoint", "setpoint", s.resolveRoom, s.setRoomSetpoint)
+	apiApt("PUT /api/v1/apartments/{id}/devices/{device_uid}/setpoint", "setpoint", s.resolveDevice, s.setDeviceSetpoint)
+	apiApt("PUT /api/v1/apartments/{id}/devices/{device_uid}/lock", "lock", s.resolveDevice, s.setDeviceLock)
+	api("PUT /api/v1/apartments/{id}/rooms/{room_uid}", "apartments", s.putApartmentRoom)
+	api("DELETE /api/v1/apartments/{id}/rooms/{room_uid}", "apartments", s.deleteApartmentRoom)
+	api("GET /api/v1/apartments/{id}/labels", "apartments", s.getLabels(s.apartmentLabelTarget))
+	api("PUT /api/v1/apartments/{id}/labels/{lang}", "apartments", s.putLabel(s.apartmentLabelTarget))
+	api("DELETE /api/v1/apartments/{id}/labels/{lang}", "apartments", s.deleteLabel(s.apartmentLabelTarget))
+	apiMaker("POST /api/v1/apartments/{id}/users/{name}/stays", "guests", s.postStay)
+	apiMaker("PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}", "guests", s.putStay)
+	apiMaker("DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}", "guests", s.deleteStay)
 	api("GET /api/v1/roles", "roles", s.listRoles)
 	api("POST /api/v1/roles", "roles", s.postRole)
 	api("PUT /api/v1/roles/{key}", "roles", s.putRole)
 	api("DELETE /api/v1/roles/{key}", "roles", s.deleteRole)
+	api("GET /api/v1/roles/{key}/labels", "roles", s.getLabels(s.roleLabelTarget))
+	api("PUT /api/v1/roles/{key}/labels/{lang}", "roles", s.putLabel(s.roleLabelTarget))
+	api("DELETE /api/v1/roles/{key}/labels/{lang}", "roles", s.deleteLabel(s.roleLabelTarget))
 	api("PUT /api/v1/roles/{key}/disabled", "roles.disable", s.putRoleDisabled)
 	api("GET /api/v1/capabilities", "capabilities", s.listCapabilities)
 	api("PUT /api/v1/capabilities/{key}", "capabilities", s.putCapability)
@@ -2115,6 +2358,13 @@ func (s *Server) routes() {
 	api("GET /api/v1/cubes/{sn}/rooms", "read", s.getRooms)
 	api("GET /api/v1/cubes/{sn}/devices", "read", s.getDevices)
 	api("GET /api/v1/cubes/{sn}/devices/{rf}", "read", s.getDevice)
+	api("GET /api/v1/cubes/{sn}/devices/{rf}/lives", "read", s.deviceLives)
+	api("GET /api/v1/cubes/{sn}/devices/{rf}/predecessors", "structure", s.devicePredecessors)
+	api("POST /api/v1/cubes/{sn}/devices/{rf}/life", "pair", s.answerLife)
+	api("GET /api/v1/cubes/{sn}/devices/{rf}/life/restore", "configure", s.repair(repairLifeRestore, s.buildLifeRestore, false))
+	api("POST /api/v1/cubes/{sn}/devices/{rf}/life/restore", "configure", s.repair(repairLifeRestore, s.buildLifeRestore, true))
+	api("GET /api/v1/cubes/{sn}/devices/{rf}/life/replace", "structure", s.repair("replace", s.buildReplace, false))
+	api("POST /api/v1/cubes/{sn}/devices/{rf}/life/replace", "structure", s.repair("replace", s.buildReplace, true))
 	api("PUT /api/v1/cubes/{sn}/devices/{rf}/setpoint", "setpoint", s.setDeviceSetpoint)
 	api("PUT /api/v1/cubes/{sn}/rooms/{id}/setpoint", "setpoint", s.setRoomSetpoint)
 	api("DELETE /api/v1/cubes/{sn}/rooms/{id}", "structure", s.deleteRoom)
@@ -2133,12 +2383,14 @@ func (s *Server) routes() {
 	api("DELETE /api/v1/cubes/{sn}/restore", "restore", s.abortRestore)
 	api("GET /api/v1/cubes/{sn}/events", "read", s.events)
 	api("POST /api/v1/cubes/{sn}/events/ticket", "read", s.issueTicket)
+	apiApt("GET /api/v1/apartments/{id}/events", "read", s.resolveApartment, s.apartmentEvents)
+	apiApt("POST /api/v1/apartments/{id}/events/ticket", "read", s.resolveApartment, s.issueApartmentTicket)
 	api("GET /api/v1/events", "read", s.allEvents)
 	api("POST /api/v1/events/ticket", "read", s.issueAllTicket)
 	api("GET /api/v1/cubes/{sn}/log", "read", s.getLog)
-	api("GET /api/v1/log", "read", s.getAllLog)
-	api("GET /api/v1/log/alerts", "read", s.getLogAlerts)
-	api("POST /api/v1/log/alerts/{id}/settle", "read", s.settleLogAlert)
+	apiFiltered("GET /api/v1/log", "read", s.getAllLog)
+	apiFiltered("GET /api/v1/log/alerts", "read", s.getLogAlerts)
+	apiFiltered("POST /api/v1/log/alerts/{id}/settle", "read", s.settleLogAlert)
 	api("POST /api/v1/cubes/{sn}/factory-reset", "factory.reset", s.factoryReset)
 	api("POST /api/v1/cubes/{sn}/proxy/reset-window", "factory.reset", s.openResetWindow)
 	api("GET /api/v1/cubes/{sn}/proxy/reset-window", "read", s.getResetWindow)
@@ -2147,7 +2399,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/cubes/{sn}/pairing", "read", s.getPairing)
 	api("DELETE /api/v1/cubes/{sn}/pairing", "pair", s.stopPairing)
 	api("GET /api/v1/system", "read", s.getSystem)
-	api("GET /api/v1/app-link", "read", s.getAppLink)
+	apiSelf("GET /api/v1/app-link", "read", s.getAppLink)
 	api("GET /api/v1/update", "read", s.getUpdate)
 	api("POST /api/v1/update", "update", s.startUpdate)
 	api("PUT /api/v1/update/answer", "update", s.putUpdateAnswer)
@@ -2166,6 +2418,7 @@ func (s *Server) routes() {
 	s.newBoxRoutes(api)
 	s.uiRoutes(mux)
 	s.mux = mux
+	s.routeTable = table
 	// A write that another site's page sent is refused before it is
 	// routed (docs/api-v1.md, "Authentication"): a browser sends a POST
 	// with a plain-text body without asking the server first, and a
@@ -2402,6 +2655,14 @@ type cubeView struct {
 	// wall thermostats.
 	ProxyVirtual bool     `json:"proxy_virtual"`
 	Hidden       []string `json:"hidden"`
+	// ProxyEnabled is the Cube's own proxy switch (PUT proxy_enabled):
+	// its listener runs only where this and the setting proxy.enabled are
+	// both on. ProxyStopped says why a listener the Cube has is stopped:
+	// "server" (the setting), "cube" (this switch); ProxyFixedBy names
+	// what fixes the listeners instead of the switches ("-proxy").
+	ProxyEnabled bool   `json:"proxy_enabled"`
+	ProxyStopped string `json:"proxy_stopped,omitempty"`
+	ProxyFixedBy string `json:"proxy_fixed_by,omitempty"`
 	// ProxyListening lists the addresses the Cube's proxy listens on now.
 	ProxyListening []string `json:"proxy_listening,omitempty"`
 	// ProxyFailing lists the Cube's proxy listeners that do not listen,
@@ -2481,6 +2742,9 @@ type deviceDetail struct {
 	Firmware   uint8                  `json:"firmware,omitempty"`
 	Thermostat *cube.ThermostatConfig `json:"thermostat,omitempty"`
 	Wall       *cube.WallConfig       `json:"wall_thermostat,omitempty"`
+	// Life is the device's life the store keeps (devicelife_api.go);
+	// absent without a store, or before the store knows the device.
+	Life *lifeView `json:"life,omitempty"`
 }
 
 // summary is a served Cube's view; counts are the store's backup counts
@@ -2490,7 +2754,7 @@ func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
 	b := rt.client.Budget()
 	cfg := rt.config()
 	v := cubeView{Serial: rt.cubeSerial(), Name: cfg.Name, Address: rt.client.Address(), Configured: true, Source: cfg.Source, ConfiguredAddress: cfg.Addr, FollowDiscovery: cfg.Addr == "" || cfg.FollowDiscovery,
-		ProxyAddress: s.proxyAddress(rt), ProxySerial: cfg.ProxySerial, ProxyVirtual: rt.proxyVirtual.Load(), Hidden: hiddenStrings(cfg.Hidden), Budget: b, Pending: view.Pending(snap, b), Queued: rt.queue.Len()}
+		ProxyAddress: s.proxyAddress(rt), ProxySerial: cfg.ProxySerial, ProxyVirtual: rt.proxyVirtual.Load(), ProxyEnabled: !cfg.ProxyOff, Hidden: hiddenStrings(cfg.Hidden), Budget: b, Pending: view.Pending(snap, b), Queued: rt.queue.Len()}
 	v.FileDiffers = s.fileDiffers(rt.cubeSerial())
 	if rt.storeID.Load() != 0 {
 		v.Backups = counts[store.NormalSerial(rt.cubeSerial())]
@@ -2499,6 +2763,7 @@ func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
 	v.Link = &link
 	v.ProxyListening = s.proxyListening(rt)
 	v.ProxyFailing = s.proxyFailing(rt)
+	v.ProxyStopped, v.ProxyFixedBy = s.proxyStoppedBy(rt), s.proxyFixedBy()
 	v.OtherNetwork = otherNetwork(s.hostNetworks(), v.Address)
 	if f, ok := s.foundInfo(rt.cubeSerial()); ok {
 		v.MAC, v.LastSeen, v.FoundAddress = f.MAC, &f.LastSeen, f.Address
@@ -2570,6 +2835,7 @@ func (s *Server) getCube(w http.ResponseWriter, r *http.Request) error {
 	}
 	v := s.summary(rt, s.backupCounts(r.Context()))
 	v.RoomList = s.roomsOf(rt, kind)
+	labelsOf(r.Context()).labelRooms(rt, v.RoomList)
 	writeJSON(w, http.StatusOK, v)
 	return nil
 }
@@ -2583,7 +2849,9 @@ func (s *Server) getRooms(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.roomsOf(rt, kind))
+	rooms := s.roomsOf(rt, kind)
+	labelsOf(r.Context()).labelRooms(rt, rooms)
+	writeJSON(w, http.StatusOK, rooms)
 	return nil
 }
 
@@ -2596,7 +2864,9 @@ func (s *Server) getDevices(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.devicesOf(rt, kind))
+	devs := s.devicesOf(rt, kind)
+	labelsOf(r.Context()).labelDevices(rt, devs)
+	writeJSON(w, http.StatusOK, devs)
 	return nil
 }
 
@@ -2606,7 +2876,9 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if room, ok := virtualOf(rt, r.PathValue("rf")); ok {
-		writeJSON(w, http.StatusOK, s.virtualDetail(rt, room))
+		vd := s.virtualDetail(rt, room)
+		labelsOf(r.Context()).labelDevice(rt, &vd.Device)
+		writeJSON(w, http.StatusOK, vd)
 		return nil
 	} else if roomAlias.MatchString(r.PathValue("rf")) {
 		return noAliasRoom(r.PathValue("rf"))
@@ -2622,8 +2894,11 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) error {
 		return refuse(http.StatusNotFound, codeDeviceUnknown, rf.String())
 	}
 	d := deviceDetail{Device: view.DeviceOf(snap, rf, s.staleness())}
+	d.Life = s.lifeView(r.Context(), rt, rf)
 	d.SetWindow(s.windowLimits())
+	labelsOf(r.Context()).labelDevice(rt, &d.Device)
 	rt.setBattery(&d.Device)
+	rt.setUID(&d.Device)
 	s.setClock(rt, &d.Device)
 	rt.setConfirmation(&d.Device)
 	rt.setMismatches(&d.Device)
@@ -2892,6 +3167,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	}
 	ch := make(chan event, 64)
 	p := principalOf(r)
+	// Names are resolved as each event is written, for this caller's
+	// language (labels.go); a nil set resolves nothing.
+	ls := s.streamLabels(r, p)
 	sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), withheld: p.withheld, kind: kind, gone: make(chan struct{})}
 	// The last id the client read: the browser's own retry sends the
 	// header, a client that opens a new stream (the web UI, with a fresh
@@ -2931,9 +3209,10 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	// header switches that off, and Caddy streams on its own.
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
+	ls.reset()
 	if resumed {
 		for _, ev := range replay {
-			writeEvent(w, ev, rt.streamID(ev.seq))
+			writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
 		}
 	} else {
 		if last != "" {
@@ -2949,7 +3228,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 			if i == len(devs)-1 {
 				id = head
 			}
-			writeEvent(w, event{Kind: "state", Device: d.RFAddress, State: d, Time: time.Now()}, id)
+			writeEvent(w, ls.labelEvent(rt, event{Kind: "state", Device: d.RFAddress, State: d, Time: time.Now()}), id)
 		}
 	}
 	fl.Flush()
@@ -2961,8 +3240,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	// open server (auth.go), nor a key's list of addresses narrowed past
 	// the stream's (AP KeyLife v1.3, D44-A).
 	keepAlive := func() bool {
-		q, ok := s.admittedNow(r.Context(), p)
-		if ok && (s.keyFromRefused(r.Context(), q.token, s.fromOf(r)) != nil || s.streamShut(r, q)) {
+		q, ok := s.streamAdmitted(r, p)
+		if ok && s.streamShut(r, q) {
 			ok = false
 		}
 		if !ok {
@@ -2974,6 +3253,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 		// back what it no longer reads, as at the subscriptions
 		// (admitPush), and a session marked since gets it.
 		audit, holds := q.has("audit"), heldNeeds(q)
+		ls.refreshLanguage(q.userID())
+		ls.reset()
 		rt.subsMu.Lock()
 		sub.audit, sub.holds, sub.withheld = audit, holds, q.withheld
 		rt.subsMu.Unlock()
@@ -2991,7 +3272,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 		case <-stopped:
 			return nil
 		case ev := <-ch:
-			writeEvent(w, ev, rt.streamID(ev.seq))
+			writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
 			fl.Flush()
 		case <-sub.gone:
 			// Fell behind: the events still queued go out, then the
@@ -2999,7 +3280,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 			for {
 				select {
 				case ev := <-ch:
-					writeEvent(w, ev, rt.streamID(ev.seq))
+					writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
 					continue
 				default:
 				}

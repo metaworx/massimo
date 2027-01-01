@@ -25,10 +25,19 @@ const maxRoleName = 64
 
 // roleView is a role as the API shows it.
 type roleView struct {
-	Key          string   `json:"key"`
-	Name         string   `json:"name,omitempty"`
-	Builtin      bool     `json:"builtin"`
-	Disabled     bool     `json:"disabled"`
+	Key string `json:"key"`
+	// Name is the role's name as the caller reads it: its label (labels.go),
+	// else the stored name, else for a built-in role the text of its key in
+	// the caller's language; empty for a custom role that has none.
+	Name string `json:"name,omitempty"`
+	// StoredName is the name the role holds itself, which PUT …/roles/{key}
+	// writes and its form edits; empty for none.
+	StoredName string `json:"stored_name,omitempty"`
+	Builtin    bool   `json:"builtin"`
+	Disabled   bool   `json:"disabled"`
+	// Guest is the guest flag (D42-A): a guest role holds only the
+	// capabilities of GuestCapabilities (D59-A, D60-B).
+	Guest        bool     `json:"guest"`
 	Capabilities []string `json:"capabilities"`
 	Users        int      `json:"users"`
 	// SecondFactor says that the role needs a second factor: it holds a
@@ -56,7 +65,7 @@ func (s *Server) viewRoles(ctx context.Context, st *store.Store, roles ...store.
 		if err != nil {
 			return nil, userFail(err)
 		}
-		out = append(out, roleView{Key: r.Key, Name: r.Name, Builtin: r.Builtin, Disabled: r.Disabled, Capabilities: caps, Users: r.Users,
+		out = append(out, roleView{Key: r.Key, Name: labelsOf(ctx).role(r.Key, r.Name, r.Builtin), StoredName: r.Name, Builtin: r.Builtin, Disabled: r.Disabled, Guest: r.Guest, Capabilities: caps, Users: r.Users,
 			SecondFactor: needs, WithoutSecondFactor: without[r.Key], CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
 	}
 	return out, nil
@@ -103,6 +112,26 @@ type roleRequest struct {
 	Key          string    `json:"key,omitempty"` // POST only
 	Name         *string   `json:"name"`
 	Capabilities *[]string `json:"capabilities"`
+	// Guest is the guest flag (AP Apartments v1.6, Block 13): absent
+	// leaves it as it is, and makes a new role without it.
+	Guest *bool `json:"guest"`
+}
+
+// guestRefusal refuses a guest role that holds a capability outside the guest
+// set, naming the first: judged on the row the request leaves, before anything
+// is asked, so that no password or proof is spent on a request that fails
+// (D59-A, D60-B); the store checks again in the write. A fixed role is the
+// store's to refuse.
+func guestRefusal(ro store.Role) error {
+	if !ro.Guest || store.Fixed(ro.Key) {
+		return nil
+	}
+	for _, c := range ro.Capabilities {
+		if c = strings.TrimSpace(c); c != "" && !store.GuestMay(c) {
+			return userFail(&store.GuestCapabilityError{Capability: c})
+		}
+	}
+	return nil
 }
 
 func decodeRole(r *http.Request) (roleRequest, error) {
@@ -149,7 +178,7 @@ func (s *Server) listRoles(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"roles": out, "capabilities": caps})
+	writeJSON(w, http.StatusOK, map[string]any{"roles": out, "capabilities": caps, "guest_capabilities": store.GuestCapabilities()})
 	return nil
 }
 
@@ -170,9 +199,15 @@ func (s *Server) postRole(w http.ResponseWriter, r *http.Request) error {
 	if req.Capabilities != nil {
 		ro.Capabilities = *req.Capabilities
 	}
+	if req.Guest != nil {
+		ro.Guest = *req.Guest
+	}
 	auditTarget(r, "role:"+strings.ToLower(strings.TrimSpace(ro.Key)))
 	// Only what the caller has is given (D108-C).
 	if err := mayAdd(principalOf(r), addedCaps(nil, ro.Capabilities)); err != nil {
+		return err
+	}
+	if err := guestRefusal(store.Role{Key: strings.ToLower(strings.TrimSpace(ro.Key)), Guest: ro.Guest, Capabilities: ro.Capabilities}); err != nil {
 		return err
 	}
 	// A role is rights to give (AP KeyLife v1.3, Block 10).
@@ -188,7 +223,9 @@ func (s *Server) postRole(w http.ResponseWriter, r *http.Request) error {
 	return s.writeRole(w, r, st, http.StatusCreated, created)
 }
 
-// putRole handles PUT /api/v1/roles/{key}: the name and the set.
+// putRole handles PUT /api/v1/roles/{key}: the name, the set and the guest
+// flag, the flag and the set of one request judged together on the row it
+// leaves.
 func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -201,35 +238,57 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 	if req.Key != "" {
 		return fail(http.StatusBadRequest, "the key is the path's")
 	}
+	// leaves is was with what the request changes of the set and the flag.
+	leaves := func(was store.Role) store.Role {
+		if req.Capabilities != nil {
+			was.Capabilities = *req.Capabilities
+		}
+		if req.Guest != nil {
+			was.Guest = *req.Guest
+		}
+		return was
+	}
+	// The flag taken off widens its users to what the role allows: it asks as
+	// enabling the role does, and takes its capabilities (AP Apartments v1.6,
+	// Block 13). Turned on it only narrows.
+	unflags := func(was store.Role) bool { return was.Guest && !leaves(was).Guest }
 	// A capability added widens every user of the role (AP KeyLife v1.3,
 	// Block 10), and is one the caller has (D108-C); a name, or
 	// capabilities taken away, is not asked. A role not found, or one that
 	// cannot be changed, is the update's to refuse. Judged on the row read,
-	// and again on the row written, so that a capability taken away
-	// meanwhile is not given back unasked.
+	// and again on the row written, so that a capability taken away, or a
+	// flag set, meanwhile is not given back unasked.
 	adds := func(was store.Role) bool {
-		return req.Capabilities != nil && slices.ContainsFunc(*req.Capabilities, func(c string) bool { return !slices.Contains(was.Capabilities, c) })
+		return unflags(was) || req.Capabilities != nil && slices.ContainsFunc(*req.Capabilities, func(c string) bool { return !slices.Contains(was.Capabilities, c) })
 	}
 	mayGive := func(was store.Role) error {
-		if req.Capabilities == nil || store.Fixed(was.Key) {
+		switch {
+		case store.Fixed(was.Key):
+			return nil
+		case unflags(was):
+			return mayEnableRole(principalOf(r))(leaves(was))
+		case req.Capabilities == nil:
 			return nil
 		}
 		return mayAdd(principalOf(r), addedCaps(was.Capabilities, *req.Capabilities))
 	}
 	var was store.Role
 	found := false
-	if req.Capabilities != nil {
+	if req.Capabilities != nil || req.Guest != nil {
 		if was, found, err = st.Role(r.Context(), r.PathValue("key")); err != nil {
 			return userFail(err)
 		}
 		if found {
+			if err := guestRefusal(leaves(was)); err != nil {
+				return err
+			}
 			if err := mayGive(was); err != nil {
 				return err
 			}
 		}
 	}
 	own, err := s.confirmAffected(r, needChange{world: func(w *needWorld) {
-		if ro, ok := w.roles[was.Key]; ok && found && !store.Fixed(ro.Key) {
+		if ro, ok := w.roles[was.Key]; ok && found && req.Capabilities != nil && !store.Fixed(ro.Key) {
 			ro.Capabilities = *req.Capabilities
 			w.roles[ro.Key] = ro
 		}
@@ -238,6 +297,8 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	passed := false
+	// the flag of the row the write reads, what the audit's change is from
+	wasGuest := false
 	if found && adds(was) {
 		if err := s.asks(r, askGive); err != nil {
 			return err
@@ -260,9 +321,10 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 			if req.Name != nil {
 				ro.Name = strings.TrimSpace(*req.Name)
 			}
-			if req.Capabilities != nil {
-				ro.Capabilities = *req.Capabilities
-			}
+			// the store refuses a flag and a set that do not fit, on the row
+			// the change leaves
+			wasGuest = ro.Guest
+			*ro = leaves(*ro)
 			return nil
 		}, byOf(r), own)
 	}
@@ -279,6 +341,9 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.tookOwnCode(r, own)
 	s.log.Info("role changed", "role", changed.Key, "remote", s.clientIP(r))
+	if wasGuest != changed.Guest {
+		auditChange(r, "guest", wasGuest, changed.Guest)
+	}
 	auditSubject(r, map[string]any{"id": changed.ID, "key": changed.Key, "name": changed.Name})
 	s.streamNudge.nudge()
 	return s.writeRoleWith(w, r, st, http.StatusOK, changed, own)

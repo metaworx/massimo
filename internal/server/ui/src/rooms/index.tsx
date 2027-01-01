@@ -6,7 +6,8 @@
  *
  * The rooms as parts (AP UiParts, Block 7; AP HomePage v1.1, Block 6): in
  * #rooms a card per Cube (Card.tsx), each with its rooms' tiles, its
- * commands for the whole Cube and its devices without a room, built once
+ * commands for the whole Cube and its devices without a room, or in their
+ * place the card of the apartment chosen (AP Apartments v1.6), built once
  * and updated in place, in the user's order, with Home's row (Row.tsx;
  * Block 7). The plain code calls MassimoParts.rooms (rooms.js
  * renderRooms, showTileResult, roomUI and closePanels, app.js loadRooms
@@ -14,7 +15,7 @@
  * stay plain and set the tile's live state, which the tile follows. A
  * room's forms are forgotten once a load no longer gives the room, or the
  * virtual thermostat whose settings they hold, and the settings asked to
- * be opened from elsewhere are opened once their Cube's rooms have loaded.
+ * be opened from elsewhere are opened once their view's rooms have loaded.
  */
 
 
@@ -23,24 +24,33 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { forgetForms } from "../shared/forms";
 import { moved, orderedCubes } from "../shared/order";
 import { mounter, register } from "../shared/region";
-import { Card } from "./Card";
+import { ApartmentCard, Card } from "./Card";
 import { askCard, Row } from "./Row";
-import { cardOpen, loads, setCardOpen } from "./cards";
-import { closeHouse, houseOpen } from "./House";
+import { cardOpen, forgetCard, loads, setCardOpen } from "./cards";
+import { openForm } from "./configuration";
+import { closeHouse, closeHouseUnsent, dropHouse, dropHouses, houseOpen } from "./House";
 import { keepInView } from "../shared/card";
 import { useLook } from "../shared/look";
+import { cubelessOf } from "../shared/me";
 import { isShown } from "../shared/pages";
-import { cfgFormKey, newUI, takeOpening, vwtFormKey } from "./store";
+import { roomDom, route } from "./route";
+import { cfgFormKey, dropOpening, houseOf, newUI, roomOf, takeOpening, vwtFormKey } from "./store";
+import { forgetRunner } from "./Unlisted";
 
 /**
  * Cards is a card per Cube the server serves, loaded or not (pageCubes), in
- * the user's order (shared/order.ts), and the line that tells a screen
- * reader where a card was moved. A card that changes place is moved, not
- * drawn anew, so that what is typed, ticked and open on it stays; the focus
- * it held, which a browser without moveBefore drops as it moves, is given back.
+ * the user's order (shared/order.ts), none for a user limited to apartments,
+ * the card of the apartment chosen, and, where the Cubes' cards are shown, the
+ * line that tells a screen reader where a card was moved. While an apartment
+ * shows, the Cubes' cards stay drawn and hidden (away), so that what is typed
+ * and open on them is there again (shownViews of app.js says which views are
+ * shown). A card that changes place is moved, not drawn anew, so that what is
+ * typed, ticked and open on it stays; the focus it held, which a browser
+ * without moveBefore drops as it moves, is given back.
  */
 function Cards() {
   useLook();
+  const apartment = state.apt ? "apt:" + state.apt.uid : "";
   const cubes = orderedCubes();
   const order = cubes.map((c) => c.serial).join(" ");
   const drawn = useRef(order);
@@ -51,8 +61,9 @@ function Cards() {
   });
   return (
     <>
-      {cubes.map((c) => <Card key={c.serial} c={c} />)}
-      <p class="visually-hidden order-moved" role="status">{cubes.length > 1 ? moved.value : ""}</p>
+      {cubes.map((c) => <Card key={c.serial} c={c} away={!!apartment} />)}
+      {apartment && <ApartmentCard key={apartment} view={apartment} />}
+      {!apartment && !cubelessOf() && <p class="visually-hidden order-moved" role="status">{cubes.length > 1 ? moved.value : ""}</p>}
     </>
   );
 }
@@ -116,8 +127,8 @@ const rooms = register("rooms", {
     forgetGone(serial);
     takeOpening();
   },
-  /** forget drops what the row and the cards hold of whoever was signed in (login.js forgetSession): the last move in words and the card asked for. */
-  forget(): void {
+  /** forgetRow drops what the row and the cards hold of whoever was signed in (login.js forgetSession): the last move in words and the card asked for. */
+  forgetRow(): void {
     moved.value = "";
     askCard("");
   },
@@ -127,10 +138,17 @@ const rooms = register("rooms", {
   loads,
   /**
    * showCard opens a Cube's card and brings it into view (an entry of
-   * Home's row, which gives its head the focus),
-   * its entry in the row filled from then on (Row.tsx).
+   * Home's row, which gives its head the focus), its entry in the row filled
+   * from then on (Row.tsx), an apartment shown left first (showCubes); or
+   * shows the apartment's from its top.
    */
   showCard(serial: string, focus?: boolean): void {
+    if (serial.startsWith("apt:")) {
+      // the apartment's card is the page: at its top
+      requestAnimationFrame(() => isShown("tiles") && window.scrollTo(0, 0));
+      return;
+    }
+    showCubes();
     const opens = !cardOpen(serial);
     const seen = state.serial === serial;
     setCardOpen(serial, true);
@@ -152,19 +170,48 @@ const rooms = register("rooms", {
    * line has no × and no time; false where the room has no tile, or its
    * Cube's card is closed, which the page's message line then says.
    */
-  result(cube: string, id: number, text: string, ok?: boolean, waiting?: boolean): boolean {
-    if (!cardOpen(cube)) return false;
-    const room = roomOfCube(cube, id);
-    if (!room || !document.querySelector('.room[data-cube="' + cube + '"][data-id="' + id + '"]')) return false;
+  result(at: TileAt, text: string, ok?: boolean, waiting?: boolean): boolean {
+    if (!cardOpen(at.view)) return false;
+    const room = roomOf(at.view, at.key);
+    if (!room || !document.querySelector('.cube-card[data-view="' + at.view + '"] .room[data-id="' + roomDom(room) + '"]')) return false;
     roomUI(room).result = text ? { text, ok: !!ok, state: waiting } : null;
     return true;
   },
   /** ui makes what a room's tile keeps, live (roomUI). */
   ui: newUI,
+  /** route is where a room's and a device's requests go, a Cube's paths or the apartment's (route.ts), and the key a room is kept by. */
+  route,
+  /**
+   * openMove opens the move form of the device rf in room of the Cube
+   * serial: the room's configuration on its Devices tab, the focus in the
+   * device's form, which stays open while the data it follows changes (the
+   * log's alert for a replaced device that is back, log/Line.tsx).
+   */
+  openMove(serial: string, room: number, rf: string): void {
+    openForm(serial, serial + ":" + room, "devices", cfgFormKey(serial, room, "device:" + rf));
+  },
   /** houseOpen says whether a card's panel is open (header.js somethingOpen, rooms.js closePanels). */
   houseOpen,
   /** closeHouse closes the cards' panels (rooms.js closePanels for Escape, login.js forgetSession). */
   closeHouse,
+  /** dropHouses closes and forgets every view's panel, at a sign-out and a session's end (login.js). */
+  dropHouses,
+  /** leavePanels closes the panels of views whose cards leave the page, but one whose Send is under way (app.js). */
+  leavePanels: closeHouseUnsent,
+  /** forgetForms forgets the forms of a view's rooms, drawn or not. */
+  forgetForms(view: string): void {
+    forgetForms(roomFormKey(view));
+    loaded.delete(view);
+  },
+  /** forget forgets what is held of a view, which is not the caller's any more (app.js forgetViews). */
+  forget(view: string): void {
+    rooms.forgetForms(view);
+    dropOpening(view);
+    dropHouse(view);
+    houseOf(view).ticks = {};
+    forgetCard(view);
+    forgetRunner(view);
+  },
 });
 
 /** MassimoParts.rooms, as index.ts declares it. */

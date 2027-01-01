@@ -321,6 +321,79 @@ class ServerStoreTest {
         }
     }
 
+    // the invitation's fragment as the connect page writes it, and nothing else of a fragment (AP Apartments v1.6, Block 16)
+    @Test
+    fun openTakesAnInvitationsFragmentAndNoOther() {
+        val s = Server("a", "Home", "node-a", "http://192.168.1.20:8099/", "https://home.example.net/", "", Server.ASK_START, false)
+        for (fragment in listOf(
+            "invite=abcde-fgh23&user=anna",
+            "invite=&user=anna",
+            "user=anna",
+            "invite=abcde-fgh23&user=a.b%2Bc%40example.invalid'x",
+            "invite=&user=${"a".repeat(254)}",
+        )) {
+            assertEquals(fragment, "https://home.example.net/", s.opening("https://home.example.net/#$fragment"))
+        }
+        for (bad in listOf(
+            "invite=abcde-fgh23",
+            "invite=abcde-fgh23&user=",
+            "invite=ABCDE-FGH23&user=anna",
+            "invite=abcde&user=anna",
+            "user=anna&invite=abcde-fgh23",
+            "invite=abcde-fgh23&user=anna&x=1",
+            "invite=abcde-fgh23&user=anna#log",
+            "invite=&user=a+b",
+            "invite=&user=a%20b",
+            "invite=&user=Anna",
+            "invite=&user=${"a".repeat(255)}",
+            "oidc=1",
+            "user=",
+            "user=anna&x=1",
+            "&user=anna",
+        )) {
+            assertNull(bad, s.opening("https://home.example.net/#$bad"))
+        }
+        assertNull("the server's address alone", s.opening("https://other.example.net/#invite=&user=anna"))
+        assertNull("never over plain HTTP", s.opening("http://192.168.1.20:8099/#invite=abcde-fgh23&user=anna"))
+        assertNull(s.opening("http://192.168.1.20:8099/#invite=&user=anna"))
+        assertNull(s.opening("http://192.168.1.20:8099/#user=anna"))
+    }
+
+    // an invitation goes over plain HTTP to the phone's own server alone, at the address the add-on gives
+    @Test
+    fun openTakesAnInvitationAtThePhonesOwnLoopback() {
+        val invitation = "#invite=abcde-fgh23&user=anna"
+        fun at(url: String) = Server("a", "This phone", "node-a", url, "", "", Server.ASK_START, false).opening(url + invitation)
+        assertEquals("http://127.0.0.1:8099/", at("http://127.0.0.1:8099/"))
+        for (bad in listOf(
+            "http://127.0.0.1:8100/",
+            "http://127.0.0.1/",
+            "http://localhost:8099/",
+            "http://127.0.0.2:8099/",
+            "http://0.0.0.0:8099/",
+            "http://[::1]:8099/",
+            "http://192.168.1.20:8099/",
+            "http://home.example.net:8099/",
+        )) {
+            assertNull(bad, at(bad))
+        }
+    }
+
+    // a link's CA key against the one the app holds, confirmed or learned, the page knowing no learned one
+    @Test
+    fun aLinkOfAnotherCaKeyThanTheOneHeld() {
+        val s = Server("a", "Home", "node-a", "", "https://home.example.net/", "", Server.ASK_START, false)
+        val key = java.util.Base64.getEncoder().encodeToString(ByteArray(64) { it.toByte() })
+        val other = java.util.Base64.getEncoder().encodeToString(ByteArray(64) { 1 })
+        val fingerprint = CaTrust.fingerprintOf(key)
+        for (held in listOf(s.copy(ca = key), s.copy(learnedCa = key), s.copy(ca = key, learnedCa = other))) {
+            assertFalse(held.otherCa(fingerprint))
+            assertTrue(held.otherCa(CaTrust.fingerprintOf(other)))
+            assertFalse("a link that names none", held.otherCa(""))
+        }
+        assertFalse("none held", s.otherCa(fingerprint))
+    }
+
     @Test
     fun theSessionHeldIsKeptInTheFileAloneAndDroppedWithTheNode() {
         // D102-A: {user, id, created_at}, no secret, never to the page; save keeps it, a new node drops it

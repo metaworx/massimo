@@ -39,23 +39,32 @@ declare global {
     at: TileAt | null;
     room: PageRoom | null;
   }
-  /** Where a write of a room's tile says how it went: its Cube and its room, with both names as at the tap. */
+  /** Where a write of a room's tile says how it went: its view and its room, with both names as at the tap. */
   interface TileAt {
+    /** A Cube's serial, or "apt:<uid>". */
+    view: string;
+    /** The Cube's serial, "" for a room of an apartment's view. */
     cube: string;
+    /** The room's key (roomKey), "" for a device in no room. */
+    key: string;
     id: number;
     name: string;
     cubeName: string;
   }
-  /** What a room is kept by: its Cube and its number. */
-  function roomKey(room: Pick<PageRoom, "cubeSerial" | "id">): string;
+  /** What a room's state is kept by: its Cube and its number, in an apartment's view its uid. */
+  function roomKey(room: PageRoom): string;
   /** The room's place for a write's outcome (showTileResult), taken at the tap. */
   function tileAt(room: PageRoom): TileAt;
   /** The Cube's name, its serial number where it has none. */
   function cubeName(serial: string): string;
-  /** Whether the Cube's card is open, its tiles on the page. */
-  function cubeShown(serial: string): boolean;
+  /** Whether the view's card (a Cube's serial, or "apt:<uid>") is shown and open, its tiles on the page. */
+  function cubeShown(view: string): boolean;
   /** Adds an outcome for a Cube not shown to the page's message line, a line that names the Cube. */
   function sayElsewhere(line: string, ok?: boolean): void;
+  /** What an outcome names a view by: the Cube's name, or the apartment's. */
+  function viewName(view: string): string;
+  /** Closes what is open on the tiles of the view's rooms, as an apartment is left. */
+  function closeTiles(view: string): void;
   /** A temperature step of the tile's chevrons and of a temperature's stepper, 0.5 °C. */
   const STEP: number;
   /** The lowest temperature a thermostat takes, 4.5 °C. */
@@ -88,7 +97,7 @@ declare global {
   function resultText(label: string, res: unknown): string;
   /** The result line of a write that failed, with the devices without a state where the server names them. */
   function errorText(label: string, e: Error): string;
-  /** Says how an action went on the room's tile, or on the page's message line where the tile is gone or the Cube is not the one shown; state marks what is under way, no result. */
+  /** Says how an action went on the room's tile, or on the page's message line where the tile is gone or the view is not the one shown; state marks what is under way, no result. */
   function showTileResult(at: TileAt, text: string, ok?: boolean, state?: boolean): void;
   /** Steps the stepper's value waiting to be sent by delta, and sends it two seconds after the last step. */
   function stepSetpoint(room: PageRoom, delta: number): void;
@@ -107,7 +116,7 @@ declare global {
   /** Wakes the room's devices on demand, which then listen for about a minute; el is the tile, whose menus it closes. */
   function wakeRoom(room: PageRoom, el: HTMLElement | null): Promise<void>;
   /** Locks or unlocks one device from its row, as a write of its room's tile, else with btn turning. */
-  function lockDevice(cube: string, d: Device, locked: boolean, btn: HTMLElement | null): Promise<unknown>;
+  function lockDevice(view: string, d: Device, locked: boolean, btn: HTMLElement | null): Promise<unknown>;
   /** Deletes a room that has no devices, and loads the rooms again. */
   function deleteRoom(room: PageRoom): Promise<void>;
 }

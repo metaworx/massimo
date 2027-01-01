@@ -507,7 +507,7 @@ func checkPayload(zr *zip.Reader) (filesList, error) {
 }
 
 // checkKeyFiles checks what the manifest says of the key file against
-// the payload's files, so that what store inspect prints from the
+// the payload's files, so that what server backups inspect prints from the
 // manifest alone is what the payload holds: a payload of the layout
 // before identity.key holds no identity.key; one of the layout since
 // holds identity.key exactly where the manifest says so, and neither

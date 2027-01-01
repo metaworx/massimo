@@ -33,7 +33,7 @@ func TestTokenManagesMigration(t *testing.T) {
 			newUUID(), HashToken("placeholder-old-binary"), "written as 108 writes it", at, "192.0.2.0/24")
 		exec(`INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin, allowed_from, manages_users) SELECT ?, id, 'api', ?, ?, ?, '', ?, 1 FROM users WHERE name = 'anna'`,
 			newUUID(), HashToken("placeholder-switched"), "switched", at, "192.0.2.0/24")
-	}, 26)
+	}, nil, 26)
 	s, err := Open(dir, Options{Logger: quiet(), Now: clock})
 	if err != nil {
 		t.Fatal(err)

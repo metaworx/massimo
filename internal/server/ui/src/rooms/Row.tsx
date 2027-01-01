@@ -18,7 +18,11 @@
  * Where that card has no room for its entry in the row, the list's button
  * is filled instead; on a phone, where the row never has entries, the list
  * alone marks it. Marking scrolls nothing and changes no size. With one
- * Cube the row is the title alone, not kept at the top.
+ * Cube, with an apartment shown and for a user limited to apartments, the row
+ * is the title alone, not kept at the top. The title is "Apartments" where an
+ * apartment is shown and for a user limited to apartments, else "Cubes"; before
+ * who is in is known there is none, so that a limited user reads "Cubes" at no
+ * moment (AP Apartments v1.6).
  */
 
 import { signal } from "@preact/signals";
@@ -27,6 +31,7 @@ import { CubeIcon } from "../model/cube";
 import { Icon } from "../shared/icon";
 import { useLang } from "../shared/lang";
 import { useLook } from "../shared/look";
+import { cubelessOf, me } from "../shared/me";
 import { Dropdown, MENU_BUTTONS, MenuItem } from "../shared/menu";
 import { orderedCubes } from "../shared/order";
 import { isShown, page } from "../shared/pages";
@@ -53,8 +58,15 @@ export function Row() {
   useLang();
   const ref = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
-  const cubes = orderedCubes();
+  // an apartment shown, or a limited user: the title alone, the Cubes' cards not shown
+  const apart = !!state.apt || cubelessOf();
+  const word = me.value ? t(apart ? "apartments.title" : "home.title") : "";
+  const cubes = apart ? [] : orderedCubes();
   const several = cubes.length > 1;
+  // an apartment chosen drops the card asked for
+  useEffect(() => {
+    if (apart) asked.value = "";
+  }, [apart]);
   const shown = page.value === "tiles";
   const [inView, setInView] = useState("");
   const [elsewhere, setElsewhere] = useState(false);
@@ -63,8 +75,8 @@ export function Row() {
   const mark = useRef(() => {});
   mark.current = () => {
     const bar = ref.current;
-    if (!bar || !isShown("tiles")) return;
-    const cards = [...document.querySelectorAll<HTMLElement>("#rooms .cube-card")];
+    if (!bar || !several || !isShown("tiles")) return;
+    const cards = [...document.querySelectorAll<HTMLElement>("#rooms .cube-card:not(.hidden)")];
     if (!cards.length) return;
     const under = bar.getBoundingClientRect().bottom;
     const line = under + 24;
@@ -148,7 +160,7 @@ export function Row() {
   const nameOf = (c: (typeof cubes)[number]) => c.name || c.serial;
   return (
     <div ref={ref} class={"page-bar cube-bar" + (several ? "" : " alone")}>
-      <h2 id="rooms-title" class="home-title" tabindex={-1}>{t("home.title")}</h2>
+      {word && <h2 id="rooms-title" class="home-title" tabindex={-1}>{word}</h2>}
       {several && (
         <nav ref={nav} class="cube-entries" aria-label={t("home.title")}>
           <span class="bar-strut" />

@@ -32,11 +32,21 @@ function notifyText(n, t, num) {
     by: v.by || "",
   };
   const kind = String((n && n.kind) || "");
-  const title = t("notify." + kind + ".title", params);
+  // a Cube offline or back that names no Cube, a scoped user's (AP Apartments
+  // v1.5, Block 11, D63-B), says "the heating" (notify.<kind>.scoped.*)
+  const scoped = (kind === "cube_offline" || kind === "cube_online") && !n.cube;
+  const base = "notify." + kind + (scoped ? ".scoped" : "");
+  const title = t(base + ".title", params);
   return {
-    title: title === "notify." + kind + ".title" ? "Massimo" : title,
-    body: notifyBody(kind, v, t, params),
+    title: title === base + ".title" ? "Massimo" : title,
+    body: scoped ? notifyScopedBody(kind, base, t, params) : notifyBody(kind, v, t, params),
   };
+}
+
+// notifyScopedBody is the body of a Cube offline or back that names no Cube.
+function notifyScopedBody(kind, base, t, params) {
+  const body = t(base + ".body", params);
+  return body === base + ".body" ? kind : body;
 }
 
 // notifyBody is a notification's body. A device_error's names its flags

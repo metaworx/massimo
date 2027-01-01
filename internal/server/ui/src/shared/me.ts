@@ -27,6 +27,7 @@
 
 import { computed, signal } from "@preact/signals";
 import type { Me, Token, User } from "../api";
+import { stillSession } from "./session";
 
 /** Who the page is signed in as (GET /api/v1/me), null before it is read and after a sign-out. */
 export const me = signal<Me | null>(null);
@@ -97,6 +98,43 @@ export function can(c: string, m: Me | null = me.value): boolean {
   return (m.capabilities || []).includes(c);
 }
 
+/** The apartments of a scoped user's scope (GET /api/v1/me, scope.apartments), each with its uid, key, name, zone and rooms. */
+export type ScopeApartment = NonNullable<Me["scope"]>["apartments"][number];
+
+/**
+ * scopeOf is the apartments of who is in where a stay or a maker bounds them
+ * (AP Apartments v1.4, Block 9): the list me.scope gives, empty where no stay
+ * holds now, and null where the user is not scoped, which is the owner's and
+ * any unscoped user's. A scoped user is told its own apartments here, never by
+ * GET /api/v1/apartments, which only a holder of apartments may read.
+ */
+export function scopeOf(m: Me | null = me.value): ScopeApartment[] | null {
+  return m && m.mode === "users" && m.scope ? m.scope.apartments : null;
+}
+
+/**
+ * cubelessOf says whether the page reads no Cube route for who is in (AP
+ * Apartments v1.5, Block 10, part 10a): where a stay or a maker bounds the user
+ * (me.scope is not null), the page asks for nothing under /api/v1/cubes, nor
+ * for /api/v1/system, opens no Cube's event stream and shows no System info;
+ * the apartment's view, its stream and /api/v1/log are what it has. The rule's
+ * one home on the parts' side: app.js' cubeless() is its plain twin, and each
+ * read of a Cube route asks one of them first.
+ */
+export function cubelessOf(m: Me | null = me.value): boolean {
+  return scopeOf(m) !== null;
+}
+
+/**
+ * stillCube is what a read of a Cube route asks before it keeps its answer:
+ * the session is the one it was asked in (n, taken before the await), and
+ * who is in still reads the Cubes, which a read of who is in may have ended
+ * meanwhile without a new session.
+ */
+export function stillCube(n: number): boolean {
+  return stillSession(n) && !cubelessOf();
+}
+
 /** canManageUsersOf reports whether who is in may use the users' routes: with users, guests, passwords or integrations, the last for an integration's users (canManageUsers of login.js; AP AccessEnds, D46-A). */
 export function canManageUsersOf(m: Me | null = me.value): boolean {
   return can("users", m) || can("guests", m) || can("passwords", m) || can("integrations", m);
@@ -110,7 +148,7 @@ export function canManageUsersOf(m: Me | null = me.value): boolean {
  * backup.retry) and the Cubes' (backup) (hasSystem of login.js).
  */
 export function systemOf(m: Me | null = me.value): boolean {
-  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "update", "restart", "reboot", "settings", "backup.server", "backup.retry", "factory.reset"]
+  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "apartments", "update", "restart", "reboot", "settings", "backup.server", "backup.retry", "factory.reset"]
     .some((c) => can(c, m)) || canManageUsersOf(m);
 }
 
@@ -128,7 +166,7 @@ export function ownerOf(m: Me | null = me.value): boolean {
 
 /** settingsPageOf reports whether who is in may open System settings: a capability of one of its cards, not of Maintenance's alone (backup, update, restart, reboot; hasSettingsPage of login.js). */
 export function settingsPageOf(m: Me | null = me.value): boolean {
-  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations"].some((c) => can(c, m)) || canManageUsersOf(m);
+  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations", "apartments"].some((c) => can(c, m)) || canManageUsersOf(m);
 }
 
 /** isMe reports whether a user is the one signed in (isSelf of login.js). */

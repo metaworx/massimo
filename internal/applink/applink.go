@@ -5,7 +5,7 @@
 // (AP ServerTrust, "The link and its code"): the app's page with the
 // server's node id, the fingerprint of its CA's key, its addresses and
 // its name in the fragment, which a browser does not send to the page's
-// host. The server's API and `massimo link` make it; the app reads it
+// host. The server's API and `massimo server link` make it; the app reads it
 // (Link.kt).
 package applink
 

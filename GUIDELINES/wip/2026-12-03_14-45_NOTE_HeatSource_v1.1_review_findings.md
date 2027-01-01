@@ -1,6 +1,6 @@
 # NOTE HeatSource v1.1: review findings
 
-Second-agent review of [`AP HeatSource v1.1`](GUIDELINES/wip/2026-12-03_12-10_AP_HeatSource_external_heating_unit.md), before its Block 1, against the code, the plan's Change History and the [`Apartments NOTE`](GUIDELINES/wip/2026-12-03_14-30_NOTE_Apartments_v1.1_units_in_the_scoped_set.md). Nothing was changed: no code, no plan, no commits, no host contact.
+Second-agent review of [`AP HeatSource v1.1`](GUIDELINES/wip/2026-12-03_12-10_AP_HeatSource_external_heating_unit.md), before its Block 1, against the code, the plan's Change History and the "NOTE Apartments v1.1: units in the scoped set". Nothing was changed: no code, no plan, no commits, no host contact.
 
 ## The two former blockers are resolved
 
@@ -56,7 +56,7 @@ Second-agent review of [`AP HeatSource v1.1`](GUIDELINES/wip/2026-12-03_12-10_AP
 
 ## Form
 
-The TL;DR is within budget and its `### Blocks` match the Implementation Plan 1–10; every block has a `Verification`; the proposed commit message and Change History are present (AGENTS.md §5.1–5.2). The [`Apartments NOTE`](GUIDELINES/wip/2026-12-03_14-30_NOTE_Apartments_v1.1_units_in_the_scoped_set.md) is well-formed per §5.4 (name, title, one decision, fold-in note), and its guest default (`units.read`, not `units.control`) agrees with H8.
+The TL;DR is within budget and its `### Blocks` match the Implementation Plan 1–10; every block has a `Verification`; the proposed commit message and Change History are present (AGENTS.md §5.1–5.2). The "NOTE Apartments v1.1: units in the scoped set" is well-formed per §5.4 (name, title, one decision, fold-in note), and its guest default (`units.read`, not `units.control`) agrees with H8.
 
 ## Verdict
 

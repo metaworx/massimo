@@ -53,7 +53,9 @@ func anyMarked(marked map[string]bool, caps []string) bool {
 
 // needsFactor reports whether the users of the role need a second factor:
 // what the role holds now, includes counted, has a marked capability. The
-// owner holds every one; a disabled role none, and a capability disabled
+// owner holds every one; a scoped user's is asked of its role's whole set
+// all the same, its scope being able to end (fails closed; AP Apartments
+// v1.4, Block 9); a disabled role none, and a capability disabled
 // for every role needs nothing. The role integration's users sign in by no
 // password and get no session, so they need none.
 func (s *Server) needsFactor(ctx context.Context, role string) (bool, error) {

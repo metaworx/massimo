@@ -68,9 +68,16 @@ function onFloat(details: HTMLDetailsElement): { sync: () => void; off: () => vo
   details.addEventListener("toggle", () => {
     if (details.open) requestAnimationFrame(() => floated?.place(true));
   });
+  // whether the click is on an item that closes the menu is read on its way down, before the item's own handler, which may take the item
+  // out of the list (a row whose Put form opens leaves the menu its other items) and with it the way up to the item
+  let closes = false;
   details.addEventListener("click", (ev) => {
     const b = (ev.target as Element).closest(".menu-items button");
-    if (b && !b.hasAttribute("data-keep-open")) details.open = false;
+    closes = !!b && !b.hasAttribute("data-keep-open");
+  }, true);
+  details.addEventListener("click", () => {
+    if (closes) details.open = false;
+    closes = false;
   });
   return {
     sync,
@@ -191,13 +198,18 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
  * whose result shows in the list itself. id, title and aria are the
  * button's id, tooltip and name for a screen reader where the page names
  * them (☰'s entries), describedBy the id of an element that describes it (the
- * line that says why it is off; held is aria-disabled, its click the caller's to say why), labelId the label's id, and after what follows the
+ * line that says why it is off), labelId the label's id, and after what follows the
  * label on its line, a mark at the item's end; data are its data-
- * attributes (the card a sections menu's item brings into view). buttonRef
- * holds the button, and box is the floating box it opens (float.tsx), by
- * its id and whether it is open, for an item with a box of its own.
+ * attributes (the card a sections menu's item brings into view). greyed
+ * (useTipOn, tip.tsx) makes it an item that cannot be used now, shown and
+ * not hidden: aria-disabled, its reason as its description, and its click
+ * showing the reason in a tip while the menu stays open. held is
+ * aria-disabled too, its click the caller's to say why; an item has one of
+ * the two at a time. buttonRef holds
+ * the button, and box is the floating box it opens (float.tsx), by its id
+ * and whether it is open, for an item with a box of its own.
  */
-export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, sub, subCls, cls, title, aria, describedBy, value, current, disabled, held, busy, keepOpen, buttonRef, box, onClick }: {
+export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, sub, subCls, cls, title, aria, describedBy, value, current, disabled, held, busy, keepOpen, greyed, buttonRef, box, onClick }: {
   id?: string;
   data?: Record<string, string>;
   icon?: ComponentChildren;
@@ -218,6 +230,7 @@ export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, 
   held?: boolean;
   busy?: boolean;
   keepOpen?: boolean;
+  greyed?: Greyed;
   buttonRef?: Ref<HTMLButtonElement>;
   box?: { id: string; open: boolean };
   onClick?: () => void;
@@ -232,10 +245,10 @@ export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, 
   const attrs: Record<string, string> = {};
   for (const [k, v] of Object.entries(data || {})) attrs["data-" + k] = v;
   return (
-    <button ref={buttonRef} type="button" id={id} {...attrs} class={b.class || undefined} title={title || undefined} aria-label={aria || undefined} aria-describedby={describedBy} data-value={value} disabled={b.disabled}
-      aria-busy={b["aria-busy"]} aria-current={current === "page" ? "page" : current ? "true" : undefined} data-keep-open={keepOpen ? "" : undefined}
-      aria-disabled={held ? "true" : undefined} aria-haspopup={box ? "dialog" : undefined} aria-expanded={box ? (box.open ? "true" : "false") : undefined} aria-controls={box?.id}
-      onClick={onClick}>
+    <button ref={buttonRef} type="button" id={id} {...attrs} class={b.class || undefined} title={title || undefined} aria-label={aria || undefined} aria-describedby={greyed ? greyed["aria-describedby"] : describedBy} data-value={value} disabled={b.disabled}
+      aria-busy={b["aria-busy"]} aria-current={current === "page" ? "page" : current ? "true" : undefined} data-keep-open={keepOpen || greyed ? "" : undefined}
+      aria-disabled={greyed || held ? "true" : undefined} aria-haspopup={box ? "dialog" : undefined} aria-expanded={box ? (box.open ? "true" : "false") : undefined}
+      aria-controls={box?.id} onClick={greyed ? greyed.onClick : onClick}>
       {icon || (blank && <span class="menu-icon-none" />)}
       {sub !== undefined ? <span class="menu-item-text">{name}<span class={subCls ? "menu-item-sub " + subCls : "menu-item-sub"}>{sub}</span></span> : name}
       {after}
@@ -265,7 +278,7 @@ export type PickEntry =
  * chosen one; a choice puts the focus back on the summary. id, cls,
  * summaryId and summaryCls are the Dropdown's.
  */
-export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick, shown }: {
+export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick, onOpen, shown }: {
   id?: string;
   cls?: string;
   summaryId?: string;
@@ -273,12 +286,14 @@ export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick,
   entries: PickEntry[];
   value: string;
   onPick: (value: string) => void;
+  /** Told each time the list opens, as Dropdown's onOpen is. */
+  onOpen?: () => void;
   shown: { icon?: ComponentChildren; label: string; title?: string; aria?: string };
 }) {
   const blank = entries.some((e) => "value" in e && !!e.icon);
   return (
     <Dropdown id={id} cls={cls} summaryId={summaryId} summaryCls={summaryCls} label={shown.aria || shown.label} title={shown.title || shown.label}
-      icon arrows={MENU_BUTTONS} focusCurrent focusBack summary={
+      icon arrows={MENU_BUTTONS} focusCurrent focusBack onOpen={onOpen} summary={
         <>
           <span class="picker-icon">{shown.icon}</span>
           <span class="picker-label">{shown.label}</span>

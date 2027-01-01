@@ -122,3 +122,23 @@ func TestMaintenanceCommands(t *testing.T) {
 		t.Errorf("audit rows %v", actions)
 	}
 }
+
+// The maintenance key is for no user that reaches its apartments alone:
+// its session could not switch the mode off. Nothing is switched on then.
+func TestMaintenanceRefusesAScopedUser(t *testing.T) {
+	clearCubeEnv(t)
+	dir := t.TempDir()
+	t.Setenv(env.DataVar, dir)
+	for _, args := range [][]string{{"add", "anna", "-role", "owner", "-no-password"}, {"add", "gina", "-role", "guest", "-no-password"}} {
+		if _, err := runUserWith(t, "", args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := runMaintenanceWith(t, "on", "-user", "gina")
+	if err == nil || !strings.Contains(err.Error(), "could not switch the mode off") || strings.Contains(out, "maintenance key") {
+		t.Errorf("on -user gina: %q %v", out, err)
+	}
+	if m, err := storekit.Open(t, dir).Maintenance(context.Background()); err != nil || m.On {
+		t.Errorf("after the refusal: %+v %v", m, err)
+	}
+}

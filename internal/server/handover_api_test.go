@@ -46,6 +46,24 @@ type handoverServer struct {
 func newHandoverServer(t *testing.T, edits ...func(*Options)) *handoverServer {
 	t.Helper()
 	opts := askingOptions(t, t.TempDir(), "secret")
+	atHomeOf(t, &opts)
+	for _, edit := range edits {
+		edit(&opts)
+	}
+	h := &handoverServer{rig: startServer(t, quiet(), withLog(slog.LevelDebug), withOptions(opts)), st: opts.Store}
+	var err error
+	h.anna, err = h.st.AddUser(t.Context(), store.User{Name: "anna", Role: store.RoleOperator}, "placeholder-pass-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.session = passwordSignIn(t, h.ts, "anna", "placeholder-pass-1")
+	return h
+}
+
+// atHomeOf has a server announce homeName, with a trusted proxy and the
+// box's own addresses, homePeer's network around one of them.
+func atHomeOf(t *testing.T, opts *Options) {
+	t.Helper()
 	lan, err := applink.ParseHosts(homeName)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +74,6 @@ func newHandoverServer(t *testing.T, edits ...func(*Options)) *handoverServer {
 		t.Fatal(err)
 	}
 	opts.TrustedProxies = trusted
-	// the box's own addresses, homePeer's network around one of them
 	opts.hostNets = func() []*net.IPNet {
 		var out []*net.IPNet
 		for _, own := range []string{"127.0.0.1/8", "10.0.0.1/24", "fd00::1/64", "fe80::2/64"} {
@@ -68,16 +85,6 @@ func newHandoverServer(t *testing.T, edits ...func(*Options)) *handoverServer {
 		}
 		return out
 	}
-	for _, edit := range edits {
-		edit(&opts)
-	}
-	h := &handoverServer{rig: startServer(t, quiet(), withLog(slog.LevelDebug), withOptions(opts)), st: opts.Store}
-	h.anna, err = h.st.AddUser(t.Context(), store.User{Name: "anna", Role: store.RoleOperator}, "placeholder-pass-1", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.session = passwordSignIn(t, h.ts, "anna", "placeholder-pass-1")
-	return h
 }
 
 // token asks for the handover token of a session.
@@ -116,8 +123,14 @@ func (h *handoverServer) exchange(token, peer, url string, edit func(*http.Reque
 	return rec
 }
 
-// taken is the session an exchange answered.
+// taken is the session an exchange answered for anna.
 func taken(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	return takenBy(t, rec, "anna")
+}
+
+// takenBy is the session an exchange answered for the user name.
+func takenBy(t *testing.T, rec *httptest.ResponseRecorder, name string) string {
 	t.Helper()
 	var out struct {
 		Token string `json:"token"`
@@ -125,7 +138,7 @@ func taken(t *testing.T, rec *httptest.ResponseRecorder) string {
 			Name string `json:"name"`
 		} `json:"user"`
 	}
-	if json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != 200 || out.Token == "" || out.User.Name != "anna" {
+	if json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != 200 || out.Token == "" || out.User.Name != name {
 		t.Fatalf("exchange: %d %s", rec.Code, rec.Body.String())
 	}
 	return out.Token

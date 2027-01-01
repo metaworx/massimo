@@ -345,7 +345,7 @@ func (s *Server) loginHandover(w http.ResponseWriter, r *http.Request) error {
 	s.logSignIn("login", got.User.Name, got.User.ID, ip)
 	// The session is made and the old one ended: the answer goes out whatever
 	// the request's context says by now.
-	answer, err := s.sessionAnswer(r.WithContext(context.WithoutCancel(ctx)), got.User, got.To, got.Secret)
+	answer, err := s.sessionAnswer(r.WithContext(context.WithoutCancel(ctx)), got.User, got.To, got.Secret, nil, false)
 	if err != nil {
 		return err
 	}

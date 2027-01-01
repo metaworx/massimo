@@ -300,6 +300,25 @@ func (rt *runtime) afterReset(release func()) {
 	}()
 }
 
+// endCubeContents ends what the store knows a Cube to hold, its rooms and
+// its devices' lives, as a list without them would: on the Cube's A: to an
+// a:, whatever the server reads of it next, so that no apartment holds a
+// room made after. A list that still names them makes new ones of them.
+// The caller holds the locks of holdForReset.
+func (s *Server) endCubeContents(rt *runtime) {
+	ctx := context.Background()
+	if err := s.learnStoreID(ctx, rt); err != nil {
+		s.log.Error("rooms and devices not ended after a factory reset", "cube", rt.cubeSerial(), "error", err)
+		return
+	}
+	rt.vwt.sync.Lock()
+	err := s.keepRooms(ctx, rt, nil) // logged
+	rt.vwt.sync.Unlock()
+	if err == nil {
+		s.keepDevices(ctx, rt, nil)
+	}
+}
+
 // resetOutcome is what became of an a:: sent, and answered with A:.
 func resetOutcome(res engine.Result) (sent, accepted bool) {
 	sent = res.Sent > 0 && !cubelan.Unsent(res.Err)
@@ -345,11 +364,12 @@ func (s *Server) proxyReset(rt *runtime) func(remote string) (*proxy.Reset, stri
 					release()
 					return
 				}
-				rt.afterReset(release)
 				action := actionResetUnanswered
 				if accepted {
 					action = actionResetAccepted
+					s.endCubeContents(rt)
 				}
+				rt.afterReset(release)
 				s.emitBy(rt, event{Kind: "change", Source: "config", Time: time.Now(), userID: by, realUserID: real,
 					Summary: map[string]any{"action": action, "target": "cube:" + rt.cubeSerial(), "remote": remote}})
 			},

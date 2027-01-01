@@ -151,7 +151,7 @@ func maintenanceUser(u *userCmd, name string) (store.User, error) {
 			if !usable(x) {
 				return store.User{}, fmt.Errorf("maintenance on: user %s is disabled, past its end or an integration's", x.Name)
 			}
-			return x, nil
+			return x, unscoped(u, x, now)
 		}
 		return store.User{}, fmt.Errorf("maintenance on: no user %q", name)
 	}
@@ -169,7 +169,23 @@ func maintenanceUser(u *userCmd, name string) (store.User, error) {
 	if regular && first.ID == 0 {
 		return store.User{}, errors.New("maintenance on: no enabled owner; name the user with -user")
 	}
-	return first, nil
+	if first.ID == 0 {
+		return first, nil
+	}
+	return first, unscoped(u, first, now)
+}
+
+// unscoped refuses a user that reaches its apartments alone for the
+// maintenance key: its session could not switch the mode off.
+func unscoped(u *userCmd, x store.User, now time.Time) error {
+	scope, err := u.st.ScopeOf(u.ctx, x, now)
+	if err != nil {
+		return fmt.Errorf("maintenance on: %w", err)
+	}
+	if scope != nil {
+		return fmt.Errorf("maintenance on: user %s reaches only the rooms of its stays, so its session could not switch the mode off; name another user with -user", x.Name)
+	}
+	return nil
 }
 
 func maintenanceOff(u *userCmd, args []string) error {

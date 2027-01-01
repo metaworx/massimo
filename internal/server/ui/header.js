@@ -8,7 +8,8 @@
 // regions, the version in ☰ (and in the sign-in card) and the
 // certificate's text, and the server's state, which follows
 // its version and its updates. The parts draw the pile (the server's
-// sign, every Cube's problems, Refresh now) and the certificate's line,
+// sign, every Cube's problems, Refresh now), the choice of apartments and
+// the certificate's line,
 // built once and updated in place, so that what is open in the header
 // stays open and follows the data (docs/use/web-basics.md, "Header").
 "use strict";
@@ -65,19 +66,21 @@ function linkWord(c) {
 // --- version ----------------------------------------------------------
 
 // somethingOpen reports whether a reload would interrupt the user: a
-// panel, a dialog, a device list, a stepper value not yet sent, or a
+// panel, a dialog, a device list, a stepper value not yet sent, an
+// invitation's card with its code, or a
 // settings form with changes not saved, for which the browser would ask.
 function somethingOpen() {
   if (MassimoParts.leaving.changes()) return true; // ui/src/leaving/
   if (["me", "system", "maint", "cube", "programmes", "roomsettings"].some((v) => MassimoParts.pages.isShown(v))) return true;
   if (MassimoParts.rooms.houseOpen()) return true;
   if ($("login-dialog").open) return true;
+  if (MassimoParts.users.codeShown()) return true; // ui/src/admin/: an invitation's card
   for (const ui of Object.values(state.ui)) {
     if (ui.pending !== null || ui.vacation || ui.confirm || ui.config) return true;
   }
   // a device list counts where it can be seen: one left open in a closed card does not
-  for (const cube of state.cubes.map((c) => c.serial).filter((s) => MassimoParts.rooms.cardOpen(s))) {
-    if (roomsOfCube(cube).some((room) => (state.ui[roomKey(room)] || {}).open)) return true;
+  for (const view of shownViews().filter((s) => MassimoParts.rooms.cardOpen(s))) { // app.js
+    if (roomsOfCube(view).some((room) => (state.ui[roomKey(room)] || {}).open)) return true;
   }
   return false;
 }
@@ -285,6 +288,7 @@ function homeLink() {
 // channel, whether one is out, and the automatic update's question: at the
 // first poll and every half hour after (ui/src/software/).
 function updateDue() {
+  if (!state.me) return; // who is in is not read yet (the start asks the version first): takeMe asks again (login.js)
   if (!hasCap("settings") && !hasCap("update")) return; // login.js
   if (state.updateAt && Date.now() - state.updateAt < 30 * 60000) return;
   state.updateAt = Date.now();

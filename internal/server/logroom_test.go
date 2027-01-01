@@ -10,6 +10,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -311,6 +313,71 @@ func TestLogRoomAfterARestore(t *testing.T) {
 	two = roomRow(t, r.st, cubeID, 2)
 	r.rt.emit(event{Kind: "disagree", Source: "cube", Level: "info", Time: time.Now(), room: 2, Summary: map[string]any{"outcome": "after"}})
 	waitRoomRow(t, r.st, cubeID, "disagree", "a line after the restore", two, summaryIs("outcome", "after"))
+}
+
+// After such a restore a device's line has the life and the room the
+// restored store has for it: also where the server knew other rows, and
+// where the device's life began after the backup.
+func TestLogDeviceAfterARestore(t *testing.T) {
+	t.Parallel()
+	for _, newLife := range []bool{false, true} {
+		t.Run(fmt.Sprint("a life begun after the backup ", newLife), func(t *testing.T) {
+			t.Parallel()
+			r, keyFile := startSB(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
+			testkit.Eventually(t, "the device's life", func() bool { d, ok := r.rt.deviceOf("0a0109"); return ok && d.RoomID != 0 })
+			cubeID := r.rt.storeID.Load()
+			code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", "")
+			if code != 201 {
+				t.Fatalf("a backup: %d %s", code, text)
+			}
+			var made struct {
+				Backup struct {
+					UUID string `json:"uuid"`
+				} `json:"backup"`
+			}
+			json.Unmarshal([]byte(text), &made)
+			var failed store.Device // the life a move that failed waits for, which the restore leaves
+			if newLife {
+				if code, text = callAPI(t, r.ts, "PUT", confirmBase+"/devices/0a0109", "secret", `{"room_id":1,"life":"new"}`); code != 200 {
+					t.Fatalf("a new life: %d %s", code, text)
+				}
+			} else {
+				r.rt.devicesMu.Lock()
+				d := r.rt.devices["0a0109"]
+				failed = d
+				d.ID, d.RoomID = d.ID+1000, d.RoomID+1000
+				r.rt.devices["0a0109"] = d
+				r.rt.devicesMu.Unlock()
+				r.rt.livesMu.Lock()
+				r.rt.failedMoves = map[int64]failedMove{failed.ID: {uuid: failed.UUID}}
+				r.rt.livesMu.Unlock()
+			}
+			body, _ := json.Marshal(map[string]any{"key_file": string(keyFile), "scopes": []string{"cubes"}})
+			code, text = callAPI(t, r.ts, "POST", "/api/v1/server-backups/"+made.Backup.UUID+"/restore", "secret", string(body))
+			if code != 200 || !strings.Contains(text, `"started": false`) {
+				t.Fatalf("restore: %d %s", code, text)
+			}
+			rows, err := r.st.Devices(t.Context(), cubeID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(rows, func(d store.Device) bool { return d.RFAddress == "0a0109" })
+			if i < 0 || rows[i].RoomID == 0 {
+				t.Fatalf("the restored life: %+v", rows)
+			}
+			if failed.ID != 0 {
+				r.rt.livesMu.Lock()
+				_, kept := r.rt.failedMoves[failed.ID]
+				r.rt.livesMu.Unlock()
+				if !kept || rows[i].UUID != failed.UUID {
+					t.Errorf("the failed move waits for its retry: %v; the life %s, was %s", kept, rows[i].UUID, failed.UUID)
+				}
+			}
+			r.rt.emit(event{Kind: "disagree", Source: "cube", Level: "info", Time: time.Now(), Device: "0a0109", Summary: map[string]any{"outcome": "after"}})
+			waitRoomRow(t, r.st, cubeID, "disagree", "a device's line after the restore", rows[i].RoomID,
+				func(e store.Event, _ map[string]any) bool { return e.DeviceID == rows[i].ID })
+		})
+	}
 }
 
 // A room setpoint's change and command lines and its not confirmed line

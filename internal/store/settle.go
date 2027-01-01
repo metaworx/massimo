@@ -156,12 +156,12 @@ func readOpenGroups(ctx context.Context, db rowsQueryer, cube int64, want func(o
 // ids: of each group the first limit ids by log_open, of those the first
 // limit, and their rows. Of one group it is one walk, which costs half as
 // much to prepare: the writer reads one at a time.
-func openRowsQuery(cube int64, groups []openGroup, term string, args []any, order string, limit int) (string, []any) {
+func openRowsQuery(columns string, cube int64, groups []openGroup, term string, args []any, order string, limit int) (string, []any) {
 	page := ` ORDER BY id ` + order + ` LIMIT ?`
 	walk := fromOpen + cubeTerm(cube) + ` AND kind = ? AND visibility = ? AND level = ? AND ` + openTerm + term + page
 	if len(groups) == 1 {
 		g := groups[0]
-		return `SELECT ` + eventColumns + walk, append(append(cubeArgs(cube, g.kind, g.visibility, g.level), args...), limit)
+		return `SELECT ` + columns + walk, append(append(cubeArgs(cube, g.kind, g.visibility, g.level), args...), limit)
 	}
 	var walks []string
 	var all []any
@@ -169,7 +169,7 @@ func openRowsQuery(cube int64, groups []openGroup, term string, args []any, orde
 		walks = append(walks, `SELECT id FROM (SELECT id`+walk+`)`)
 		all = append(append(append(all, cubeArgs(cube, g.kind, g.visibility, g.level)...), args...), limit)
 	}
-	return `SELECT ` + eventColumns + ` FROM log WHERE id IN (SELECT id FROM (` + strings.Join(walks, ` UNION ALL `) + `)` + page + `) ORDER BY id ` + order, append(all, limit)
+	return `SELECT ` + columns + ` FROM log WHERE id IN (SELECT id FROM (` + strings.Join(walks, ` UNION ALL `) + `)` + page + `) ORDER BY id ` + order, append(all, limit)
 }
 
 // settleState is the store's settling: its Settler and what it knows of
@@ -396,7 +396,7 @@ func settleQuery(g openGroup, below int64, device *string) (string, []any) {
 	if device != nil {
 		term, args = term+" AND device = ?", append(args, *device)
 	}
-	return openRowsQuery(g.cube, []openGroup{g}, term, args, "DESC", settlePage)
+	return openRowsQuery(settleColumns, g.cube, []openGroup{g}, term, args, "DESC", settlePage)
 }
 
 func setSettled(ctx context.Context, tx *sql.Tx, id, by int64) error {
@@ -456,7 +456,7 @@ func (s *Store) settleEnded(ctx context.Context, now time.Time, between func() b
 // endedQuery is a page of the open rows of a Cube's groups, of the timed
 // kinds, above an id, oldest first.
 func endedQuery(cube, after int64, groups []openGroup) (string, []any) {
-	return openRowsQuery(cube, groups, " AND id > ?", []any{after}, "ASC", settlePage)
+	return openRowsQuery(settleColumns, cube, groups, " AND id > ?", []any{after}, "ASC", settlePage)
 }
 
 // settleEndedPage reads the next page of a Cube's open rows of the timed
@@ -623,7 +623,7 @@ func (s *Store) backfillNext(ctx context.Context, by *Settler, open *map[openGro
 // id order: those of the kinds that may settle a row, and the open ones,
 // which are what they settle.
 func backfillQuery(after, upTo int64, kinds []string) (string, []any) {
-	return `SELECT ` + eventColumns + ` FROM log WHERE id > ? AND id <= ? AND (+kind IN (` + marks(len(kinds)) + `) OR ` + openTerm + `) ORDER BY id LIMIT ?`,
+	return `SELECT ` + settleColumns + ` FROM log WHERE id > ? AND id <= ? AND (+kind IN (` + marks(len(kinds)) + `) OR ` + openTerm + `) ORDER BY id LIMIT ?`,
 		append(append([]any{after, upTo}, texts(kinds)...), backfillPage)
 }
 

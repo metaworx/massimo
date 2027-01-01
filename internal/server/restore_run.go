@@ -413,6 +413,14 @@ func (s *Server) finishMoves(after context.Context, rt *runtime, run *configRun,
 	// read says that the Cube is to be read again first: a run taken up
 	// after a restart has not seen it yet.
 	read := run.resumed
+	// An abort ends a pause between two tries of the store.
+	run.mu.Lock()
+	for _, x := range run.units {
+		if u, ok := x.(*stepUnit); ok {
+			u.storeNext = time.Time{}
+		}
+	}
+	run.mu.Unlock()
 	for run.owes() {
 		if server.Err() != nil {
 			return false

@@ -45,6 +45,9 @@ var AuditedActions = []string{
 	"serverbackup.restore", "serverbackup.newbox_restore", "serverbackup.push",
 	"serverbackup.key_add", "serverbackup.key_confirm", "serverbackup.key_update",
 	"serverbackup.target_add", "serverbackup.target_update",
+	// who reaches which rooms, and from when to when (a stay's times
+	// follow the apartment's time zone, which its update changes)
+	"apartment.update", "apartment.room_add", "apartment.stay_add", "apartment.stay_update",
 }
 
 // AddedSince lists what was added or changed at or after since: users, API

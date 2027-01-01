@@ -103,7 +103,7 @@ A question shows what it is, **Cancel** white on each:
 
 | Kind | Mark | The answer that goes on | Asked where |
 |---|---|---|---|
-| normal | none | the accent colour | nothing is lost: setting a Cube's clocks, moving a device to another room, a repair that only resets or adds |
+| normal | none | the accent colour | nothing is lost: setting a Cube's clocks, moving a device to another room, a repair that only resets or adds, a replacement of a device whose life has ended already |
 | warning | amber triangle | amber | the action removes, ends, restarts or overwrites something, or goes against advice: every other question, a Cube restore's commands among them |
 | error | red cross | the accent colour | a failure; nothing asks one yet |
 
@@ -531,6 +531,8 @@ the M as tall as the page buttons; at the right, the pile,
 a pill that starts with the server's sign and shows every Cube's problems;
 then the house, **Home**, and **☰**, the menu of every other page.
 They all end on one line, the logo's baseline and the buttons' lower edge.
+Where there are apartments to choose,
+their menu stands before the house.
 The header chooses no Cube: each card is its Cube's,
 and a page that shows one Cube chooses it itself (see "The Cube seen last").
 Where the row is short, it folds step by step, as far as it must:
@@ -559,6 +561,19 @@ and the lines under them go until the page is back at its top.
 The compacted header has **↑**, back to the top, first of the page buttons:
 ↑ ⌂ ☰.
 
+- **Apartments**:
+  a menu in the header, before ⌂,
+  that chooses an apartment and no Cube
+  ([Apartments and guests](web-apartments.md)).
+  It is not there without an apartment to choose.
+  For who sees the Cubes and may see the apartments,
+  its first entry is **Cubes**, the way back to the Cubes' cards,
+  then the apartments.
+  Closed it shows the house and the apartment's name,
+  or **Apartments** while the Cubes' cards show;
+  where the row is short, the house alone.
+  A user who is limited to apartments has its apartments alone there,
+  and no menu where the one apartment shown is all there is to choose.
 - **The pile**:
   a pill that starts with the server's sign (below),
   then a green check where nothing is wrong on any Cube; where something is,
@@ -626,11 +641,14 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   the Cube tells it when the server connects, to the minute,
   and the page moves it on from then;
   a clock that was off by 90 s or more says by how much ("3 min ahead").
-- **⌂** shows the home page, **Cubes**, the header's one page button.
+- **⌂** shows the home page, **Cubes**, the header's one page button;
+  where an apartment is shown, and for a user limited to apartments,
+  it is titled **Apartments**.
 - **☰** holds every other page, at every width,
   each for the roles that may open it and with the icon of its page: **Log**;
   [**Week programmes**](web-programmes.md) and [**Room settings**](web-roomsettings.md),
-  every Cube's rooms side by side, for a role with `configure`; after a rule,
+  every Cube's rooms side by side, for a role with `configure`
+(neither is there for a user limited to apartments); after a rule,
   **Cube settings**, for a role with `cubes` or with `pair`,
   **System settings**, for a role with one of its capabilities, **Maintenance**,
   for those and a role with `backup`, `settings`, `update`,
@@ -778,7 +796,7 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   (for a role with `cubes`),
   and in the app **Select server** is in ☰.
 - With a certificate of the server's own, signed by the box's CA
-  (`massimo serve -tls self-signed`) or by itself,
+  (`massimo server run -tls self-signed`) or by itself,
   the browser warned once, and a line under the header,
   and in the sign-in dialog, asks to compare the SHA-256 fingerprint in
   the browser's certificate details with the one `massimo tls show` prints on the box,
@@ -814,6 +832,8 @@ and under `one` it is the Cube read and followed.
 Where none is stored, or the stored one is no longer served,
 the first Cube the server lists stands for it, unstored.
 No write, message or title goes by it: each names its own Cube.
+A user who is limited to apartments has none:
+the page reads and writes no Cube for it.
 
 ## The app is older than the server needs
 

@@ -17,8 +17,8 @@ import json
 import urllib.error
 
 from conftest import api_call, keys_only_page
-from helpers import (FACTOR_PASSWORD, TOAST, close_fold, frames, has_focus, open_fold, own_page, page_text, remove_user, safe_route, sent_requests, settled, show_view,
-                     sign_in, toast_says, wait_toast, wait_until)
+from helpers import (FACTOR_PASSWORD, TOAST, close_fold, frames, has_focus, open_fold, own_page, page_text, password_user, remove_user, safe_route, sent_requests,
+                     settled, show_view, sign_in, toast_says, wait_toast, wait_until)
 
 OTHER = "amber-window-kettle"
 
@@ -66,8 +66,7 @@ def test_the_badge_and_a_change_taken_or_refused(new_context, case, watch, guard
     holds. A change with a wrong current password keeps the section open
     with the line, and shows no message."""
     name = f"date-{case.width}-{case.lang}"
-    remove_user(name)
-    api_call("POST", "api/v1/users", {"name": name, "role": "operator", "password": FACTOR_PASSWORD})
+    password_user(name)
     try:
         first = changed_at(name)
         at = datetime.datetime.fromisoformat(first.replace("Z", "+00:00"))
@@ -142,7 +141,7 @@ def test_end_others_is_on_and_sent_or_left_off(new_context, case, watch, guard, 
         assert switch.is_checked(), "on at the first opening"
         hint = page.locator("#me-password-form .muted.small")
         assert hint.inner_text() == page_text(page, "me.endOthersHint") and "API" in hint.inner_text(), "the line names the keys"
-        sent = sent_requests(page, "PUT", f"**/api/v1/users/{name}")
+        sent = sent_requests(page, "PUT", "**/api/v1/me/profile")
         submit(page, FACTOR_PASSWORD, OTHER)
         assert toast_says(page, "me.passwordChanged"), "the change taken is said"
         came, got = settled(page, lambda: len(sent), lambda n: n >= 1)
@@ -209,7 +208,7 @@ def test_a_failed_ending_stays_as_an_error_message(new_context, case, watch, gua
             body = got.json()
             body["end_failed"] = True
             route.fulfill(response=got, body=json.dumps(body))
-        safe_route(page, f"**/api/v1/users/{name}", answer)
+        safe_route(page, "**/api/v1/me/profile", answer)
         submit(page, FACTOR_PASSWORD, OTHER)
         said = wait_toast(page, page_text(page, "me.passwordEndFailed"), bad=True)
         assert said.kind == "error", f"the message is an error, not {said.kind}"
@@ -234,7 +233,7 @@ def test_set_a_password_has_the_switch_too(new_context, case, watch, guard, afte
                 return route.continue_()
             sent.append(route.request.post_data_json)
             route.fulfill(status=200, content_type="application/json", body="{}")
-        safe_route(page, f"**/api/v1/users/{name}", put)
+        safe_route(page, "**/api/v1/me/profile", put)
         page.locator("#me-new").fill(OTHER)
         page.locator("#me-again").fill(OTHER)
         page.locator("#me-password-form button[type=submit]").click()

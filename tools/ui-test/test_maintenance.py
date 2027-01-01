@@ -11,10 +11,10 @@ import contextlib
 
 import pytest
 
-from conftest import URL, api_call, clear_preferences, server_holds_settings
-from helpers import (OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, axe_results, maintenance, own_page, remove_user,
-                     Refusal, safe_route, scaled_ms, sent_requests, settled, show_view, sign_in,
-                     start_pushed, wait_rooms, wait_until)
+from conftest import (URL, api_call, clear_preferences, server_holds_settings)
+from helpers import (show_cubes, OPERATOR_PASSWORD, answer_ask, apartment_with_rooms, assert_login_card_centred, axe_results, choose_apartment, hold, key_of,
+                     maintenance, own_page, remove_role, remove_user, safe_route, scaled_ms, sent_requests, settled, show_view, sign_in, unhold, wait_held,
+                     wait_rooms, wait_until, Refusal, start_pushed)
 
 KEPT = "localStorage.getItem('massimo.token')"
 MAINT = "sessionStorage.getItem('massimo.maintenance')"
@@ -213,6 +213,269 @@ def test_the_connect_page_says_in_maintenance(new_context, case, watch, guard):
     assert page.locator(".server-menu-signin, .server-menu-open").count() == 0, "no sign-in offered"
 
 
+def test_an_apartment_gets_the_card_and_asks_for_no_stream_again(new_context, case, watch, guard, after_pages):
+    """A page showing an apartment gets the card when the mode goes on, and
+    its apartment's stream is not asked for again behind the card."""
+    _, uid, _ = apartment_with_rooms(case, after_pages, "mm")
+    # a user of the test's own: the run's owner is left as it is
+    name, key = "mm" + key_of(case), "mm-" + key_of(case)
+    remove = lambda: (remove_user(name), remove_role(key))
+    remove()
+    api_call("POST", "api/v1/roles", {"key": key, "capabilities": ["read", "apartments"]})
+    api_call("POST", "api/v1/users", {"name": name, "role": key, "password": "lamp-by-the-gate"})
+    after_pages(remove)
+    page = signed_out(new_context, guard, watch)
+    sign_in(page, name, "lamp-by-the-gate")
+    choose_apartment(page, uid)
+    assert wait_until(page, "state.aptEventsOpen", 10), "the apartment's stream is open"
+    tickets = sent_requests(page, "POST", "**/api/v1/apartments/*/events/ticket")
+    with mode_on():
+        card_shown(page)
+        assert wait_until(page, "!state.aptEvents && !state.events", 10), "the streams are closed"
+        asked = len(tickets)
+        # several retries' time, were there a loop
+        again, count = settled(page, lambda: len(tickets), lambda n: n > asked, 5)
+        assert not again, f"no ticket asked for behind the card: {count - asked} more"
+
+
+def test_an_invitations_link_gets_the_card(new_context, case, watch, guard):
+    """An invitation's link opened while the mode is on shows the
+    maintenance card, and its code is sent nowhere."""
+    page = signed_out(new_context, guard, watch)
+    seen = sent_requests(page, "POST", "**/api/v1/login/code")
+    with mode_on():
+        page.goto(URL + "#invite=ABCD-EFGH-JKLM&user=anna")
+        page.reload()
+        card_shown(page)
+        assert page.locator("#login-form").count() == 0, "no sign-in card beside it"
+        assert not seen, "the code is not sent"
+
+
+def test_no_cube_ticket_is_asked_for_behind_the_card(new_context, case, watch, guard):
+    """A connect of the Cube's stream that comes while the card stands (a
+    read under way that ends then) asks for no ticket."""
+    page = signed_out(new_context, guard, watch)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    wait_rooms(page)
+    with mode_on():
+        card_shown(page)
+        tickets = sent_requests(page, "POST", "**/api/v1/events/ticket")
+        page.evaluate("async () => { await connectCubeEvents(); }")
+        assert not tickets, "no ticket asked for behind the card"
+
+
+INVITE = "#invite=ABCD-EFGH-JKLM&user=anna"
+
+
+def filled(page):
+    """Waits for the invitation's card, name and code filled in, the code
+    nowhere but in its field."""
+    page.locator("#login-code-user").wait_for(timeout=scaled_ms(CARD_SECONDS))
+    assert wait_until(page, "document.getElementById('login-code-user').value === 'anna' && document.getElementById('login-one-time').value === 'ABCD-EFGH-JKLM'", 10), "as the link opened it"
+    assert "invite" not in page.url, "the address stays stripped"
+    assert "ABCD" not in page.evaluate("JSON.stringify([localStorage, sessionStorage, history.state])"), "the code is kept nowhere"
+    assert page.evaluate("location.hash") == "", "the address holds no fragment"
+    assert wait_until(page, "document.getElementById('login-version').textContent.trim() !== ''", 10), "the version at the card's foot"
+
+
+@contextlib.contextmanager
+def who_is_in_held(page, meanwhile=lambda: None):
+    """Holds GET /api/v1/me from here; at the block's end, the mode off by
+    then, the page has loaded anew and asks, and draws nothing of its frame
+    before the answer; meanwhile is called while it waits."""
+    held, sent = [], []
+    hold(page, "**/api/v1/me", "GET", held, sent)
+    try:
+        yield
+        assert wait_held(page, held, CARD_SECONDS), "the new load asks who is in"
+        assert page.evaluate("document.body.classList.contains('loading')"), "still loading"
+        assert page.locator("header").first.is_hidden() and page.locator("main").is_hidden(), "nothing of the page's frame"
+        meanwhile()
+        held.pop(0).continue_()
+    finally:
+        unhold(page, "**/api/v1/me", held)
+
+
+def test_an_invitations_link_is_as_opened_after_the_mode(new_context, case, watch, guard):
+    """A link opened while the mode is on: once it has ended, the card is as
+    the link opened it, without the link again."""
+    page = own_page(new_context, guard, watch, token=False)
+    seen = sent_requests(page, "POST", "**/api/v1/login/code")
+    with mode_on():
+        page.goto(URL + INVITE)
+        card_shown(page)
+        held = who_is_in_held(page)
+        held.__enter__()
+    held.__exit__(None, None, None)
+    filled(page)
+    assert not seen, "the code is not sent"
+
+
+def test_an_invitations_card_comes_back_as_it_was(new_context, case, watch, guard):
+    """The mode goes on under the invitation's card, met by its Sign in:
+    once it has ended, the card is filled as before."""
+    page = own_page(new_context, guard, watch, token=False)
+    page.goto(URL + INVITE)
+    filled(page)
+    with mode_on():
+        page.locator("#login-code-form [type=submit]").click()
+        card_shown(page)
+        held = who_is_in_held(page)
+        held.__enter__()
+    held.__exit__(None, None, None)
+    filled(page)
+
+
+def test_a_way_back_from_a_provider_goes_on_after_the_mode(new_context, case, watch, guard):
+    """A step kept for a way to a provider, the way back met by the mode:
+    once it has ended, the step is read again."""
+    page = signed_out(new_context, guard, watch)
+    page.evaluate("sessionStorage.setItem('massimo-invite-step', 'a-step-of-the-test')")
+    seen = sent_requests(page, "POST", "**/api/v1/**")
+    with mode_on():
+        page.reload()
+        card_shown(page)
+        held = who_is_in_held(page)
+        held.__enter__()
+    held.__exit__(None, None, None)
+    resumed = lambda: [r for r in seen if '"resume":true' in (r.post_data or "")]
+    assert wait_until(page, "!!document.getElementById('login-code-form')", CARD_SECONDS), "the sign-in card"
+    again, n = settled(page, lambda: len(resumed()), lambda n: n > 0, 10)
+    assert again, "the step is read again"
+    assert page.evaluate("location.hash") == "", "the address holds no fragment"
+    assert wait_until(page, "document.getElementById('login-version').textContent.trim() !== ''", 10), "the version at the card's foot"
+
+
+def test_a_signed_in_pages_question_is_asked_again_on_a_fresh_page(new_context, case, watch, guard, after_pages):
+    """A page signed in, asking whether to sign out for a link, is loaded
+    anew at the mode's end: the question stands again, and a role changed
+    meanwhile shows."""
+    name, key = "mq" + key_of(case), "mq-" + key_of(case)
+    remove = lambda: (remove_user(name), remove_role(key))
+    remove()
+    api_call("POST", "api/v1/roles", {"key": key, "capabilities": ["read"]})
+    api_call("POST", "api/v1/users", {"name": name, "role": key, "password": "lamp-by-the-gate"})
+    after_pages(remove)
+    page = signed_out(new_context, guard, watch)
+    sign_in(page, name, "lamp-by-the-gate")
+    wait_rooms(page)
+    page.evaluate("(h) => { location.hash = h; }", INVITE)
+    question = page.locator("#invitation-ask .confirm-box")
+    question.wait_for()
+    # the API is shut while the mode is on: the role changes before the new load is answered who is in
+    widen = lambda: api_call("PUT", "api/v1/roles/" + key, {"capabilities": ["read", "setpoint"]})
+    with mode_on():
+        page.evaluate("() => { loadRooms().catch(() => {}); }")
+        card_shown(page)
+        held = who_is_in_held(page, widen)
+        held.__enter__()
+    held.__exit__(None, None, None)
+    assert wait_until(page, "typeof state !== 'undefined' && !!state.me && (state.me.capabilities || []).includes('setpoint')", CARD_SECONDS), "who is in, read anew"
+    question.wait_for()
+    assert page.evaluate("location.hash") == "", "the address holds no fragment"
+
+
+def test_a_confirm_code_not_sent_yet_goes_with_the_new_load(new_context, case, watch, guard):
+    """A way back from a provider with an account to confirm, met by the
+    mode before its code went out: the new load sends it with the step."""
+    page = own_page(new_context, guard, watch, token=False)
+    page.goto(URL)
+    page.locator("#login-form").wait_for(timeout=scaled_ms(CARD_SECONDS))
+    page.evaluate("sessionStorage.setItem('massimo-invite-step', 'a-step-of-the-test')")
+    seen = sent_requests(page, "POST", "**/api/v1/**")
+    sent = lambda: [r for r in seen if '"confirm":"a-code-of-the-test"' in (r.post_data or "")]
+    with mode_on():
+        page.goto("about:blank")
+        page.goto(URL + "#invite-back=a-code-of-the-test")
+        card_shown(page)
+        assert not sent(), "not sent behind the card"
+    again, n = settled(page, lambda: len(sent()), lambda n: n > 0, CARD_SECONDS)
+    assert again, "the confirm code is sent by the new load"
+    assert page.evaluate("location.hash") == "", "the address holds no fragment"
+
+
+def test_a_reload_refused_leaves_no_code_in_the_address(new_context, case, watch, guard):
+    """Where the person refuses the reload at the mode's end, the browser
+    asking about unsaved changes, the invitation goes out of the address
+    again and stays held in memory."""
+    page = own_page(new_context, guard, watch, token=False)
+    page.goto(URL + INVITE)
+    filled(page)
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+    with mode_on():
+        page.locator("#login-code-form [type=submit]").click()
+        card_shown(page)
+        page.locator("#maintenance-key").click()  # a person's act: the browser asks then
+        page.evaluate("() => { window.addEventListener('beforeunload', (e) => e.preventDefault()); }")
+    ok, seen = settled(page, lambda: (list(asked), page.evaluate("location.hash")), lambda got: got == (["beforeunload"], ""), CARD_SECONDS)
+    assert ok, f"asked, and the address stripped again: {seen}"
+    assert page.evaluate("!!(invited || carried.invited)"), "held in memory"
+    assert "ABCD" not in page.evaluate("JSON.stringify([location.href, localStorage, sessionStorage, history.state])")
+
+
+def test_a_reload_answered_late_still_has_the_invitation(new_context, case, watch, guard):
+    """A new document that comes later than the address is stripped again
+    still opens with the link's invitation."""
+    page = own_page(new_context, guard, watch, token=False)
+    page.goto(URL + INVITE)
+    filled(page)
+    held, sent = [], []
+    # the address is watched by its events: a page whose next document is on
+    # its way answers no look into it
+    try:
+        with page.expect_event("framenavigated", lambda f: "#" not in f.url, timeout=scaled_ms(CARD_SECONDS)):
+            with mode_on():
+                page.locator("#login-code-form [type=submit]").click()
+                card_shown(page)
+                hold(page, URL, "GET", held, sent)
+        assert len(held) == 1, "stripped while the reload's document is on its way"
+        held.pop(0).continue_()
+    finally:
+        unhold(page, URL, held)
+    filled(page)
+
+
+@pytest.mark.parametrize("reload", ["late", "refused"])
+def test_a_step_at_a_reload_that_is_late_or_refused(new_context, case, watch, guard, reload):
+    """A way back with an account to confirm, met by the mode: a new document
+    that comes late still finds the step's id, and a page whose reload is
+    refused leaves none in the tab's storage."""
+    page = own_page(new_context, guard, watch, token=False)
+    page.goto(URL)
+    page.locator("#login-form").wait_for(timeout=scaled_ms(CARD_SECONDS))
+    page.evaluate("sessionStorage.setItem('massimo-invite-step', 'a-step-of-the-test')")
+    seen = sent_requests(page, "POST", "**/api/v1/**")
+    sent = lambda: [r for r in seen if '"confirm":"a-code-of-the-test"' in (r.post_data or "")]
+    kept = "sessionStorage.getItem('massimo-invite-step')"
+    held, asked = [], []
+    try:
+        with mode_on():
+            page.goto("about:blank")
+            page.goto(URL + "#invite-back=a-code-of-the-test")
+            card_shown(page)
+            if reload == "late":
+                hold(page, URL, "GET", held, [])
+                # listens from here (the page loaded already strips no more); left once the mode is off, the new document held
+                stripped = page.expect_event("framenavigated", lambda f: "#" not in f.url, timeout=scaled_ms(CARD_SECONDS))
+                stripped.__enter__()
+            else:
+                page.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+                page.locator("#maintenance-key").click()  # a person's act: the browser asks then
+                page.evaluate("() => { window.addEventListener('beforeunload', (e) => e.preventDefault()); }")
+        if reload == "late":
+            stripped.__exit__(None, None, None)
+            assert len(held) == 1 and not sent(), "the new document is on its way"
+            held.pop(0).continue_()
+            ok, n = settled(page, lambda: len(sent()), lambda n: n > 0, CARD_SECONDS)
+            assert ok, "the confirm code is sent with the step"
+        else:
+            ok, got = settled(page, lambda: (list(asked), page.evaluate("location.hash"), page.evaluate(kept)), lambda got: got == (["beforeunload"], "", None), CARD_SECONDS)
+            assert ok, f"asked, and nothing left: {got}"
+    finally:
+        unhold(page, URL, held)
+
+
 # What the browser keeps of its guest's or user's settings.
 BROWSERS = """Object.fromEntries(['poll', 'theme', 'order', 'schemes', 'settings.owner', 'held', 'device']
   .map((k) => [k, localStorage.getItem('massimo.' + k)]))"""
@@ -307,3 +570,14 @@ def test_a_maintenance_tab_and_a_users_tab_keep_to_their_own(new_context, case, 
               const takes = ownStorage(); localStorage.setItem('massimo.token', kept); return takes; }"""), "whatever token is stored"
     finally:
         clear_preferences()
+
+
+def test_the_factory_reset_stays_with_an_apartment_chosen(page, case, after_pages):
+    """Maintenance's factory reset names its Cube by a choice of its own: it
+    is offered while Home shows an apartment too."""
+    _, uid, _ = apartment_with_rooms(case, after_pages)
+    choose_apartment(page, uid)
+    show_view(page, "maint")
+    page.locator("#sys-maint .factory-reset").wait_for(state="attached")
+    show_view(page, "tiles")
+    show_cubes(page)

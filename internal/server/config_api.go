@@ -25,6 +25,7 @@ import (
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/roomorder"
+	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/view"
 )
 
@@ -38,6 +39,12 @@ func (s *Server) configRoutes(api func(pattern, capability string, h func(http.R
 	api("PUT /api/v1/cubes/{sn}/rooms/{id}", "rename", s.renameRoom)
 	api("PUT /api/v1/cubes/{sn}/devices/{rf}", "rename", s.updateDevice)
 	api("DELETE /api/v1/cubes/{sn}/devices/{rf}", "structure", s.removeDevice)
+	api("GET /api/v1/cubes/{sn}/rooms/{id}/labels", "rename", s.getLabels(s.roomLabelTarget))
+	api("PUT /api/v1/cubes/{sn}/rooms/{id}/labels/{lang}", "rename", s.putLabel(s.roomLabelTarget))
+	api("DELETE /api/v1/cubes/{sn}/rooms/{id}/labels/{lang}", "rename", s.deleteLabel(s.roomLabelTarget))
+	api("GET /api/v1/cubes/{sn}/devices/{rf}/labels", "rename", s.getLabels(s.deviceLabelTarget))
+	api("PUT /api/v1/cubes/{sn}/devices/{rf}/labels/{lang}", "rename", s.putLabel(s.deviceLabelTarget))
+	api("DELETE /api/v1/cubes/{sn}/devices/{rf}/labels/{lang}", "rename", s.deleteLabel(s.deviceLabelTarget))
 	api("GET /api/v1/cubes/{sn}/config", "read", s.getConfigOverview)
 	api("POST /api/v1/cubes/{sn}/config/plan", "configure", s.planConfigRun)
 	api("POST /api/v1/cubes/{sn}/config/run", "configure", s.startConfigRun)
@@ -275,12 +282,19 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 		RoomID   *int    `json:"room_id"`
 		RoomName *string `json:"room_name"`
 		Copy     *bool   `json:"copy"`
+		Life     *string `json:"life"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.Name == nil && req.RoomID == nil && req.RoomName == nil) {
 		return fail(http.StatusBadRequest, "body must have \"name\" and/or \"room_id\" or \"room_name\"")
 	}
 	if req.RoomID != nil && req.RoomName != nil {
 		return fail(http.StatusBadRequest, "body must have \"room_id\" or \"room_name\", not both")
+	}
+	// A move keeps the device's life unless the body says "new" (AP
+	// Apartments v1.1, Block 2; devicelife_api.go).
+	newLife, err := lifeOnMove(req.Life, req.RoomID, req.RoomName != nil)
+	if err != nil {
+		return err
 	}
 	// The route admits rename and structure; the body says which one is
 	// needed: a name is rename, a move changes the house and is structure.
@@ -324,8 +338,15 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 			idx = i
 		}
 	}
+	var fromRoom uint8 // the room the device is in on the Cube before the request
+	if idx >= 0 {
+		fromRoom = md.Devices[idx].RoomID
+	}
 	roomID, made := req.RoomID, uint8(0)
 	if req.RoomName != nil {
+		if err := s.roomsInStep(ctx, rt); err != nil { // no deleted room's row for the new room
+			return err
+		}
 		// md from here on lists the new room, which the move or add writes.
 		if md, made, err = withNewRoom(rt.client.Snapshot(), md, *req.RoomName); err != nil {
 			return err
@@ -340,6 +361,12 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 	// registration takes too.
 	if withCopy && roomID != nil && (idx < 0 || int(md.Devices[idx].RoomID) != *roomID) {
 		if err := s.checkUnlocked(ctx, rt); err != nil {
+			return err
+		}
+	}
+	var life store.Device
+	if newLife {
+		if life, err = s.prepareLifeOnMove(ctx, rt, md, idx, rf, *roomID); err != nil {
 			return err
 		}
 	}
@@ -371,9 +398,21 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 	unlock()
 	locked = false
 	answer := map[string]any{"ok": true}
+	if roomID != nil && (at.room != 0 || *roomID == 0 && fromRoom != 0) && rt.store != nil && rt.storeID.Load() != 0 {
+		// a move of the device (not a stay in its room): what the server
+		// remembered of an earlier move whose new life was not started is
+		// no longer so (S2, D49-A)
+		if cur, ok, err := rt.store.DeviceByRF(ctx, rt.storeID.Load(), rf.String()); err == nil && ok {
+			rt.forgetMove(cur.ID)
+		}
+	}
 	if made != 0 {
 		s.log.Info("room made", "cube", rt.cubeSerial(), "room", made, "remote", s.clientIP(r))
 		answer["room_id"] = made
+		s.syncRooms(ctx, rt) // the new room's row, for a new life in it
+	}
+	if newLife {
+		s.finishLifeOnMove(ctx, rt, rf, life, fromRoom, at.room, answer)
 	}
 	if copies {
 		copied, err := s.copySettings(ctx, rt, rf, c.Type, at.room, rt.copyState(at), lockErr)

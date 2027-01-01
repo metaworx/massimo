@@ -39,7 +39,7 @@ func TestTokenBindMigration(t *testing.T) {
 			newUUID(), HashToken("placeholder-old-binary"), "written as 109 writes it", at)
 		exec(`INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin, bind_key, refused_from, refused_at) SELECT ?, id, 'api', ?, ?, ?, '', ?, ?, ? FROM users WHERE name = 'anna'`,
 			newUUID(), HashToken("placeholder-bound"), "bound", at, bindPlaceholder, "192.0.2.9", at)
-	}, 26, 108)
+	}, nil, 26, 108)
 	s, err := Open(dir, Options{Logger: quiet(), Now: clock})
 	if err != nil {
 		t.Fatal(err)

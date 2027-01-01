@@ -48,25 +48,30 @@ WALK = ("system", "maint", "info", "me", "cube", "tiles") * 2
 # since AP ServerLimits D17-A Rooms shown from another page
 # polls, the Cubes, the log's alerts and the Cube's rooms and devices
 # (ROOMS_SHOWN; its version read, /healthz, is not under /api/v1/), and
-# starts the poll anew; since AP HouseSettings' Block 8 a Cube's backups
-# are read with its restore, the one that runs or ran last.
+# starts the poll anew; since AP Apartments' Block 4 System settings
+# reads the apartments, and for the Apartments card's room picker the
+# Cubes and each added Cube's rooms, at each showing; since its Block 8
+# the Cubes card's proxy switch reads the settings once more, for
+# proxy.enabled and its fixed_by, at each showing of System settings.
+# AP HouseSettings' Block 8 has a Cube's backups read with its restore,
+# the one that runs or ran last.
 SERVER_BACKUPS = {"server-backups": 1, "server-backup-keys": 1, "server-backup-targets": 1}
 ROOMS_SHOWN = {"cubes": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/rooms": 1, "log/alerts": 1}
 READS = (
-    ("system", {"integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 2, "users": 2}),
+    ("system", {"apartments": 1, "cubes": 1, "cubes/KEQ0000100/rooms": 1, "integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 3,
+                "users": 2}),
     ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/restore": 1, "log/alerts": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS,
                "server-backup-targets/kinds": 1}),
     ("info", {"config": 1, "store": 1, "system": 1}),
-    ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "users/owner": 1, "users/owner/identities": 1, "users/owner/tokens": 1}),
-    ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/restore": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/pairing": 1,
-              "cubes/KEQ0000100/proxy/reset-window": 1}),
+    ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "me/profile": 1, "me/profile/identities": 1, "me/profile/tokens": 1}),
+    ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/restore": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/pairing": 1, "cubes/KEQ0000100/proxy/reset-window": 1}),
     ("tiles", ROOMS_SHOWN),
-    ("system", {"integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 2, "users": 2}),
+    ("system", {"apartments": 1, "cubes": 1, "cubes/KEQ0000100/rooms": 1, "integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 3,
+                "users": 2}),
     ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/restore": 1, "log/alerts": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS}),
     ("info", {"config": 1, "store": 1, "system": 1}),
-    ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "users/owner": 1, "users/owner/identities": 1, "users/owner/tokens": 1}),
-    ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/restore": 1, "cubes/KEQ0000100/pairing": 1,
-              "cubes/KEQ0000100/proxy/reset-window": 1}),
+    ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "me/profile": 1, "me/profile/identities": 1, "me/profile/tokens": 1}),
+    ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/restore": 1, "cubes/KEQ0000100/pairing": 1, "cubes/KEQ0000100/proxy/reset-window": 1}),
     ("tiles", ROOMS_SHOWN),
 )
 
@@ -675,7 +680,7 @@ def test_no_read_of_my_profile_while_signing_out(new_context, case, watch, guard
         wait_rooms(page)
         assert wait_until(page, "i18n.lang === 'fr' && !I18N.de", 5), "the page in French, German not loaded"
         users = []
-        page.on("request", lambda r: users.append(r.url) if "/api/v1/users/" in r.url else None)
+        page.on("request", lambda r: users.append(r.url) if "/api/v1/users/" in r.url or "/api/v1/me/profile" in r.url else None)
         held, sent = [], []
         hold(page, "**/ui/i18n/de.json", "GET", held, sent)
         try:

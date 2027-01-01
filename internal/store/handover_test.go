@@ -28,7 +28,7 @@ func TestSessionHandoverMigration(t *testing.T) {
 		if _, err := db.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at) VALUES ('t', (SELECT id FROM users WHERE name = 'anna'), 'session', 'h', 'browser', ?)`, at); err != nil {
 			t.Fatal(err)
 		}
-	}, 202)
+	}, nil, 202)
 	s := open(t, dir)
 	tok, ok, err := s.TokenByHash(t.Context(), "h")
 	if err != nil || !ok {

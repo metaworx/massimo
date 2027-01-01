@@ -29,6 +29,9 @@ import org.junit.Rule
 abstract class EmulatorTest {
     private var scenario: ActivityScenario<MainActivity>? = null
 
+    // the intent the scenario was launched with
+    private var launched: Intent? = null
+
     /** sc is the activity the test drives. */
     protected val sc: ActivityScenario<MainActivity> get() = scenario ?: throw AssertionError("the activity was not launched")
 
@@ -46,7 +49,7 @@ abstract class EmulatorTest {
         more = { name -> Rig.chunks("$name: the page at ${page.url()}", page.text("body").take(PAGE_TEXT)) },
         after = {
             try {
-                scenario?.close()
+                closeScenario()
             } finally {
                 Rig.removeTasks()
             }
@@ -59,8 +62,16 @@ abstract class EmulatorTest {
         Rig.quiet()
         Fingers.check()
         scenario = ActivityScenario.launch(MainActivity::class.java)
+        sc.onActivity { launched = it.intent }
         page = Page(sc)
         list()
+    }
+
+    // closeScenario closes the activity. The scenario follows the activity by the intent it was launched with, and a new
+    // one (onNewIntent) leaves it waiting 45 s for an end it does not see, so the launch's is put back first.
+    private fun closeScenario() {
+        launched?.let { intent -> runCatching { scenario?.onActivity { it.intent = intent } } }
+        scenario?.close()
     }
 
     /**
@@ -70,9 +81,10 @@ abstract class EmulatorTest {
      * [intent], as that intent starts it.
      */
     protected fun relaunch(intent: Intent? = null) {
-        scenario?.close()
+        closeScenario()
         Rig.removeTasks()
         scenario = if (intent == null) ActivityScenario.launch(MainActivity::class.java) else ActivityScenario.launch(intent)
+        if (intent == null) sc.onActivity { launched = it.intent } else launched = intent
         page = Page(sc)
     }
 
@@ -246,6 +258,29 @@ abstract class EmulatorTest {
         if (keep) Prompt.pass(Prompt.keep(name))
         signedIn(t)
     }
+
+    /**
+     * addByPassword adds the server at [url] under [A] by [user] and the suite's password, the OPAQUE client the page's
+     * own, without the sheet, and gives what `signInFinish` answers, or `{code}` where it refuses. The session is the
+     * app's then, as any it holds.
+     */
+    protected fun addByPassword(url: String, user: String = Rig.user): Any? = page.run(
+        """
+        const password = ${q(Rig.password)};
+        const opaque = await opaqueModule();
+        const start = opaque.client.startLogin({ password });
+        const s = await massimo.signInStart(${q(url)}, ${q(user)}, start.startLoginRequest, "", "");
+        const done = opaque.client.finishLogin({ clientLoginState: start.clientLoginState, loginResponse: s.ke2,
+          password, keyStretching: keyStretching(s.ksf) });
+        if (!done) throw new Error("KE2 did not open");
+        try {
+          return await massimo.signInFinish(s.handle, done.finishLoginRequest, ${q(A)}, []);
+        } catch (e) {
+          return { code: e.code, message: e.message };
+        }
+        """.trimIndent(),
+        "the sign-in at $url",
+    )
 
     /** toList goes back to the list from a server's page, by ☰'s Select server. */
     protected fun toList() {

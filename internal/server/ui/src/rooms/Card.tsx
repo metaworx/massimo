@@ -20,7 +20,8 @@
  * (HouseSummary), a tile per room and the devices
  * without a room. The open part is drawn from the first opening on and
  * stays, so that what is typed, ticked and open on its tiles is kept.
- * Everything a card does goes to its own Cube.
+ * Everything a card does goes to its own Cube. ApartmentCard, the card of an
+ * apartment chosen, is built from the same parts for its view.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -31,7 +32,7 @@ import { Age, CubeOfAge } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { Dots } from "../shared/dots";
 import { useHandover } from "../shared/handover";
-import { Icon } from "../shared/icon";
+import { APARTMENT_ICON, Icon } from "../shared/icon";
 import { useLook } from "../shared/look";
 import { can } from "../shared/me";
 import { MENU_ENTRIES } from "../shared/menupages";
@@ -42,8 +43,9 @@ import { KindIcons, problemKinds } from "../shared/problems";
 import { fmtSetpoint } from "../shared/setpoint";
 import { useTipOn } from "../shared/tip";
 import { CardNotice, lastRead } from "./CardNotice";
-import { cardOpen, setCardOpen } from "./cards";
+import { keptOpen, setCardOpen } from "./cards";
 import { Flame, heatOf } from "./heat";
+import { roomConnected } from "./route";
 import { HousePanel, HouseSummary, MODES, openHouse } from "./House";
 import { Tile } from "./Tile";
 import { Unlisted } from "./Unlisted";
@@ -217,12 +219,12 @@ function Unread({ cube }: { cube: string }) {
   return missing && late ? <p class="card-unread muted">{t("card.notRead")}</p> : null;
 }
 
-/** Card is one Cube's card, the Cube as the Cubes' list last gave it. */
-export function Card({ c }: { c: Cube }) {
+/** Card is one Cube's card, the Cube as the Cubes' list last gave it; hidden while an apartment is shown (away), and as it was after. */
+export function Card({ c, away }: { c: Cube; away: boolean }) {
   useLook();
   const cube = c.serial;
   const name = c.name || c.serial;
-  const open = cardOpen(cube);
+  const open = keptOpen(cube); // an apartment shown meanwhile leaves it as it is
   // under "one" (page.cubes_loaded) a closed card shows what the Cubes' list says alone, and nothing of the rooms is
   // shown that was read before the Cube was last followed
   const reads = state.cubesLoaded !== "one" || open;
@@ -248,7 +250,8 @@ export function Card({ c }: { c: Cube }) {
   });
   return (
     <CubeOfAge.Provider value={cube}>
-      <section ref={section} class={"tile cube-card" + (open ? " open" : "") + (c.connected ? "" : " offline") + (reads ? "" : " bare")} data-cube={cube}>
+      <section ref={section} class={"tile cube-card" + (open ? " open" : "") + (c.connected ? "" : " offline") + (reads ? "" : " bare") + hid(away)} data-cube={cube}
+        data-view={cube}>
         <header ref={head} class="tile-head cube-card-head head-row">
           <h3 class="card-title">
             <button ref={fold} type="button" class="card-fold" aria-expanded={open} aria-controls={body} onClick={() => {
@@ -298,5 +301,45 @@ export function Card({ c }: { c: Cube }) {
         <HousePanel cube={cube} />
       </section>
     </CubeOfAge.Provider>
+  );
+}
+
+/**
+ * ApartmentCard is the card of the apartment chosen (view, "apt:<uid>"), which
+ * stands in place of the Cubes' cards (AP Apartments v1.6): the apartment's
+ * name, the mode in effect with the commands for the whole apartment, the
+ * summary and a tile per room. It is always open, and has nothing of a Cube:
+ * no sign, no ⋯, no notice, note, figures or devices without a room. Its
+ * modes are greyed only where the page knows that no room's Cube is
+ * connected (roomConnected).
+ */
+export function ApartmentCard({ view }: { view: string }) {
+  useLook();
+  const name = viewName(view);
+  const rooms = roomsOfCube(view);
+  return (
+    <section class="tile cube-card apt-card open" data-view={view}>
+      <header class="tile-head cube-card-head head-row">
+        <h3 class="card-title">
+          <span class="card-heading">
+            <Icon symbol={APARTMENT_ICON} cls="ni cube-icon" />
+            <span class="card-name">{name}</span>
+          </span>
+        </h3>
+        <div class="head-end needs-read">
+          <Mode cube={view} connected={rooms.some((r) => roomConnected(r) !== false)} />
+        </div>
+      </header>
+      <Unread cube={view} />
+      <div class="cube-body">
+        <div class="card-open">
+          <div class="card-current">
+            <HouseSummary cube={view} />
+            <div class="tiles card-rooms">{rooms.map((r) => <Tile key={roomKey(r)} room={r} />)}</div>
+          </div>
+        </div>
+      </div>
+      <HousePanel cube={view} />
+    </section>
   );
 }

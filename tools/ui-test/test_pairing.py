@@ -23,8 +23,8 @@ import urllib.request
 import pytest
 
 from conftest import CONTROL, api_open, reset_cube, writes_shown
-from helpers import (ROOMS, boxes, choose_dots, cleanup, config_tab, dots_button, first_thermostat_room, frames, has_focus, head_problem_icons, in_tile, named_buttons, question_box,
-                     reads_of, scaled_ms, scroll_width, sent_requests, settled, show_view, stub_me, unlisted_row, wait_rooms, wait_until)
+from helpers import (ROOMS, answered, boxes, choose_dots, cleanup, config_tab, dots_button, first_thermostat_room, frames, has_focus, head_problem_icons, in_tile, named_buttons, question_box,
+                     reads_of, safe_route, scaled_ms, scroll_width, sent_requests, settled, show_view, stub_me, unlisted_row, wait_rooms, wait_until)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/").rstrip("/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -161,18 +161,37 @@ def check_name_mark(page, case, form, long, submit=False):
     assert (api("GET", CUBE + "/devices/" + DEV)[1] or {}).get("room_id") == 0, "the device put into no room"
 
 
-def test_pair_put_into_a_room_and_remove(page, case, clean):
+def allow_read_of_the_removed(watch):
+    """A row reads its device's detail again whenever its entry changes
+    (useDetail of src/rooms/Devices.tsx), so a read between the server's
+    removal and the page dropping the row is answered 404: the page takes it."""
+    watch.expected.append((CUBE + "/devices/TEQ0000001", 404))
+
+
+def test_pair_put_into_a_room_and_remove(page, case, pairing_clean, watch):
     room = first_room(page)
     before = serve_log()
     show_view(page, "system")
     panel = page.locator(PANEL)
     panel.locator(":scope > summary .cube-head-who").click()
     pairing = panel.locator(".cube-pairing")
+    # The countdown lasts the run's 5 s and "Pairing ended" its reading time,
+    # both of which a slow host spends elsewhere: what each said is kept.
+    page.evaluate("""(p) => {
+      const panel = document.querySelector(p);
+      window.__pairSaid = [];
+      new MutationObserver(() => {
+        for (const sel of [".pairing-countdown", ".pairing-msg"]) {
+          const text = panel.querySelector(sel)?.textContent;
+          if (text && !window.__pairSaid.includes(text)) window.__pairSaid.push(text);
+        }
+      }).observe(panel, { subtree: true, childList: true, characterData: true });
+    }""", PANEL)
     choose_dots(panel, ".pair-open", own=True)
     pairing.locator("input[name=seconds]").fill("5")
     pairing.locator(".pairing-form button[type=submit]").click()
-    countdown = "(document.querySelector(\"%s .pairing-countdown\") || {}).textContent || ''" % PANEL
-    assert wait_until(page, "(%s).includes(%s)" % (countdown, json.dumps(LEFT[case.lang])), 5), "the countdown"
+    counted = "window.__pairSaid.some((s) => s.includes(%s))" % json.dumps(LEFT[case.lang])
+    assert wait_until(page, counted, 5), "the countdown"
     row = pairing.locator(".pair-device[data-rf='%s']" % DEV)
     row.wait_for(timeout=scaled_ms(10))
     assert "TEQ0000001" in row.inner_text(), "the device's serial"
@@ -215,8 +234,8 @@ def test_pair_put_into_a_room_and_remove(page, case, clean):
     }""", copied)
     assert "state" in copied and copied.get("state_from") == "room" and not copied.get("config_skipped"), f"the copy's answer: {copied}{reconnected(len(before))}"
     assert said[0] in outcome and said[1] in outcome, f"the outcome names the state and the days: {outcome!r}, want {said}{reconnected(len(before))}"
-    assert wait_until(page, "(document.querySelector(\"%s .pairing-msg\") || {}).textContent === %s" % (PANEL, json.dumps(ENDED[case.lang])), 15), \
-        "the end of pairing said"
+    assert wait_until(page, "window.__pairSaid.includes(%s)" % json.dumps(ENDED[case.lang]), 15), \
+        f"the end of pairing said: {page.evaluate('window.__pairSaid')}"
     assert pairing.locator(".pairing-running").is_hidden(), "the run is over"
     dots_button(panel, own=True).click()
     assert panel.locator(".pair-open").is_enabled(), "Pair a device again, in ⋯"
@@ -231,6 +250,8 @@ def test_pair_put_into_a_room_and_remove(page, case, clean):
     tile.locator(".config-tabs [data-tab=devices]").click()
     dev = tile.locator(".cfg-device", has_text="Pair test")
     choose_dots(dev, ".remove-device")
+    answered(page)  # what the menu read of the device as it opened: 404 once the device is gone
+    allow_read_of_the_removed(watch)
     dev.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone" + reconnected(len(before))
     assert page.evaluate("state.rooms.find((r) => r.id === %d).devices.length" % room["id"]) == room["n"], \
@@ -242,7 +263,7 @@ def test_pair_put_into_a_room_and_remove(page, case, clean):
     tile.locator(".config-tabs .close").click()
 
 
-def test_put_into_a_room_from_devices_without_a_room(page, case, clean):
+def test_put_into_a_room_from_devices_without_a_room(page, case, pairing_clean):
     pair_by_api(page)
     page.reload()
     wait_rooms(page)
@@ -310,16 +331,73 @@ def takes_the_rooms_setpoint(page, room, before):
     assert wait_until(page, shows, 30), f"the room's state back at {back}: {page.evaluate(SHOWS % (room, json.dumps(other)))}"
 
 
-def test_remove_from_devices_without_a_room(page, case, clean):
+def test_remove_from_devices_without_a_room(page, case, pairing_clean, watch):
     pair_by_api(page)
     page.reload()
     wait_rooms(page)
     row = page.locator(".unlisted .device[data-rf='%s']" % DEV)
     choose_dots(row, ".remove-device")
+    answered(page)  # what the menu read of the device as it opened: 404 once the device is gone
+    allow_read_of_the_removed(watch)
     row.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone"
     assert api("GET", CUBE + "/devices/" + DEV)[0] == 404, "the server forgot it"
     assert page.locator(".unlisted").is_hidden(), "no devices without a room left"
+
+
+def test_the_card_asks_of_a_joined_device_once_the_cube_lists_it(page, case, pairing_clean):
+    """The server says `paired` before it has read the device's
+    configuration, and answers a read of the device 404 until then: the
+    card reads it, and asks its questions, once the Cube's device list
+    names it; the form is there meanwhile. The list is held back here, and
+    the device answered 404 as long."""
+    held, lists, asked = [True], [], []
+    life = {"state": "provisional", "uuid": "00000000-0000-8000-8000-0000000000aa", "life": 2, "provisional": True,
+            "revivable": {"life": 1, "name": "Radiator Büro", "ended_at": "2026-12-01T10:00:00Z"}}
+
+    def listing(route):
+        res = route.fetch()
+        body = res.json()
+        if held[0]:
+            lists.append(1)
+            body = [d for d in body if d["rf_address"] != DEV]
+        route.fulfill(response=res, json=body)
+
+    def device(route):
+        if route.request.method != "GET":
+            route.fallback()
+            return
+        asked.append(held[0])
+        if held[0]:
+            route.fulfill(status=404, content_type="application/json", body="{}")
+            return
+        res = route.fetch()
+        route.fulfill(response=res, json=dict(res.json(), life=life))
+
+    devices, one = "**%s/devices?devices=real" % CUBE, "**%s/devices/TEQ0000001" % CUBE
+    routed_list = safe_route(page, devices, listing)
+    routed_device = safe_route(page, one, device)
+    try:
+        show_view(page, "system")
+        panel = page.locator(PANEL)
+        panel.locator(":scope > summary .cube-head-who").click()
+        pairing = panel.locator(".cube-pairing")
+        choose_dots(panel, ".pair-open", own=True)
+        pairing.locator("input[name=seconds]").fill("5")
+        pairing.locator(".pairing-form button[type=submit]").click()
+        row = pairing.locator(".pair-device[data-rf='%s']" % DEV)
+        row.wait_for(timeout=scaled_ms(10))
+        seen = len(lists)
+        settled(page, lambda: len(lists), lambda n: n >= seen + 3, 15)
+        assert asked == [], f"the device not asked for before the Cube lists it: {asked}"
+        assert row.locator(".life-before").count() == 0, "no question yet"
+        assert row.locator("form select[name=room]").is_enabled() and row.locator("form button[type=submit]").is_enabled(), "the form is usable"
+        held[0] = False
+        row.locator(".life-before").wait_for(timeout=scaled_ms(10))
+        assert asked == [False], f"asked once, after: {asked}"
+    finally:
+        page.unroute(devices, routed_list)
+        page.unroute(one, routed_device)
 
 
 def test_pairing_without_the_capability_cubes(page, case):
@@ -350,7 +428,8 @@ def test_pairing_without_the_capability_cubes(page, case):
 def new_room_field(form):
     """"New room…" chosen in form's room select, which keeps the focus:
     the name field it shows is the next control."""
-    select = form.locator("select:has(option[value=new])")
+    # a move's form has a second select with "new", the device's life
+    select = form.locator("select:has(option[value=new]):not([name=life])")
     select.focus()
     select.select_option("new")
     field = form.locator("input[name=room_name]")
@@ -457,6 +536,27 @@ def test_move_into_a_new_room(page, case, rooms_as_recorded):
     assert not any("#icon-disk" in i for i in icons), f"no disk in the room it left: {icons}"
 
 
+def test_move_into_a_new_room_with_a_new_life(page, case, rooms_as_recorded):
+    """A move into a new room offers the device's new life too: the question
+    says both, and that the history stays with the room it leaves."""
+    room = first_thermostat_room(page)
+    written = sent_requests(page, "PUT", "**/devices/**")
+    config_tab(page.locator(in_tile(room)), "devices")
+    form = page.locator(in_tile(room, ".config-body .cfg-device")).first
+    new_room_field(form).fill(NEW_ROOM)
+    form.locator("select[name=life]").select_option("new")
+    form.locator("button[type=submit]").click()
+    question = question_box(page)
+    question.wait_for(state="visible")
+    asked = page.evaluate("(a) => t('cfg.moveNewConfirmNew', a)", {"device": "\x01", "room": NEW_ROOM})
+    for part in asked.split("\x01"):
+        assert part.strip() in question.inner_text(), f"the question of a new room and a new life: {question.inner_text()}"
+    question.locator(".confirm-no").click()
+    question.wait_for(state="hidden")
+    assert written == [], "nothing sent"
+    form.locator(".form-reset").click()
+
+
 def colour_of(page, var):
     """The colour a CSS variable holds, as getComputedStyle gives it."""
     return page.evaluate("""(v) => {
@@ -469,7 +569,7 @@ def colour_of(page, var):
     }""", var)
 
 
-def test_pairing_time_at_most_255(page, case, clean):
+def test_pairing_time_at_most_255(page, case, pairing_clean):
     """The pairing time is 1 to 255 seconds, 255 the longest a Cube keeps
     the mode: a time out of range outlines the field in red and shows the
     range in amber before it as it is typed, without the browser's bubble;

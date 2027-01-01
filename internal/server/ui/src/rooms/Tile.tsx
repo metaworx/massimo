@@ -46,6 +46,7 @@ import { come, Preset, type PresetName, useNextSwitch } from "./Presets";
 import { useLook } from "../shared/look";
 import { apiUntil, roomActual, roomActualDevice } from "../model/room";
 import { cubePath } from "../shared/path";
+import { inApartment, roomConnected, roomDom, roomScope } from "./route";
 import { fmtSetpoint, PresetMark, presetOf } from "../shared/setpoint";
 import { Tip, useTipOn, type Greyed } from "../shared/tip";
 import { SetpointsItem } from "./SetpointList";
@@ -152,6 +153,8 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
   const thermostats = room.devices.filter(isThermostat).length;
   const off = !!ui.sending;
   const master = (room.mismatches || []).some((m) => m.finding === "master");
+  // an apartment's view has no route for Delete, Wake up and Repair…: they are not offered (rooms/route.ts)
+  const apt = inApartment(room);
   const remove = useAsk<HTMLElement>({
     get asking() {
       return ui.confirm;
@@ -162,7 +165,8 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
   });
   return (
     <>
-      <Dots cls={(thermostats === 0 && room.devices.length > 0 && !master) ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")}
+      {/* an apartment's room has Boost, Lock, Unlock and Setpoint changes, all for its thermostats: its ⋯ is there where it has one */}
+      <Dots cls={apt ? "apt-menu" + hid(!thermostats) : thermostats === 0 && room.devices.length > 0 && !master ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")}
         summaryRef={remove.ref} busy={MENU_WRITES.has(ui.sending || "") || remove.sending.busy}>
         <MenuItem cls={"menu-boost needs-setpoint" + hid(!thermostats)} label={t("room.boost")} busy={ui.sending === "boost"} disabled={off} onClick={() => {
           // A boost opens the valves by the thermostats' boost settings for
@@ -175,19 +179,24 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
           onClick={() => lockRoom(room, true, tile())} />
         <MenuItem cls={"menu-unlock needs-lock" + hid(!thermostats)} label={t("room.unlock")} busy={ui.sending === "unlock"} disabled={off}
           onClick={() => lockRoom(room, false, tile())} />
-        {thermostats > 0 && room.room_uid && <SetpointsItem cube={room.cubeSerial} room={room.room_uid} name={room.name} />}
-        <MenuItem cls={"menu-delete needs-structure" + hid(room.devices.length > 0)} label={t("room.delete")} onClick={() => {
-          closeMenu(tile());
-          remove.ask();
-        }} />
-        <MenuItem cls={"menu-wakeup needs-repair" + hid(room.devices.length === 0)} label={t("room.wakeup")} busy={ui.sending === "wakeup"} disabled={off}
-          onClick={() => wakeRoom(room, tile())} />
-        <MenuItem cls="menu-repair needs-repair" label={t("repair.open")} onClick={() => {
-          closeMenu(tile());
-          toggleRepair(repairScope(room.cubeSerial, "room", room.id), "room", cubePath(room.cubeSerial) + "/rooms/" + room.id);
-        }} />
+        {/* an apartment's room is read from the apartment's log, a Cube's from the Cube's */}
+        {thermostats > 0 && room.room_uid && <SetpointsItem cube={apt ? undefined : room.cubeSerial} apt={room.apt} room={room.room_uid} name={room.name} />}
+        {!apt && (
+          <>
+            <MenuItem cls={"menu-delete needs-structure" + hid(room.devices.length > 0)} label={t("room.delete")} onClick={() => {
+              closeMenu(tile());
+              remove.ask();
+            }} />
+            <MenuItem cls={"menu-wakeup needs-repair" + hid(room.devices.length === 0)} label={t("room.wakeup")} busy={ui.sending === "wakeup"} disabled={off}
+              onClick={() => wakeRoom(room, tile())} />
+            <MenuItem cls="menu-repair needs-repair" label={t("repair.open")} onClick={() => {
+              closeMenu(tile());
+              toggleRepair(repairScope(roomScope(room), "room", room.id), "room", cubePath(room.cubeSerial) + "/rooms/" + room.id);
+            }} />
+          </>
+        )}
       </Dots>
-      {remove.asking && (
+      {!apt && remove.asking && (
         <Question ask={remove} kind="warning" text={t("room.deleteConfirm")} yes={t("action.delete")} onYes={async () => {
           await deleteRoom(room);
           remove.done();
@@ -219,7 +228,7 @@ function More({ room, ui, mode, modes, tile, greyed }: { room: PageRoom; ui: Roo
   const [open, setOpen] = useState(false);
   const [box, setBox] = useState<PresetName | null>(null); // the entry whose box is open
   const end = holidayEnd(room);
-  const [seen, reread] = useNextSwitch(room.cubeSerial, room.id, open, end);
+  const [seen, reread] = useNextSwitch(room, open, end);
   const keepable = end && !come(end, seen) ? end : ""; // the holiday's end, while the holiday counts
   const mixed = modes.length > 1;
   const s = roomState(room);
@@ -327,10 +336,10 @@ export function Tile({ room }: { room: PageRoom }) {
   // under the room's h4, the titles and captions of what the tile opens are a level lower
   return (
     <HeadingDepth.Provider value={1}>
-      <article ref={ref} class="tile room" data-cube={room.cubeSerial} data-id={String(room.id)}>
+      <article ref={ref} class="tile room" data-cube={room.cubeSerial || undefined} data-id={roomDom(room)}>
         <header class="tile-head">
           <button type="button" class="room-name-btn" onClick={() => toggleDevices(room, tile())}><h4 class="room-name">{room.name}</h4></button>
-          <Flame heat={heatOf(room, !!state.cubes.find((c) => c.serial === room.cubeSerial)?.connected)} />
+          <Flame heat={heatOf(room, roomConnected(room) === true)} />
           <span class="room-problems"><Problems entries={entries} label={problemsLabel(entries.flatMap((e) => e.items || []))} /></span>
           <RoomMenu room={room} ui={ui} tile={tile} />
         </header>
@@ -384,7 +393,7 @@ export function Tile({ room }: { room: PageRoom }) {
         </div>
         {tip.box}
         <Vacation room={room} ui={ui} />
-        <RepairBox scope={repairScope(room.cubeSerial, "room", room.id)} />
+        {!inApartment(room) && <RepairBox scope={repairScope(roomScope(room), "room", room.id)} />}
         <ResultLine res={res} cls="tile-result" />
         <div class={"devices" + hid(!ui.open)}>{ui.open && <DeviceList room={room} ui={ui} />}</div>
         <Config room={room} ui={ui} />

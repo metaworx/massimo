@@ -48,7 +48,7 @@ func TestRestoreKeepsAConfigRun(t *testing.T) {
 // and the down part takes only the runs.
 func TestConfigRunsMigrationAdditive(t *testing.T) {
 	t.Parallel()
-	dir := additiveMigration(t, 300, 301, "0301_config_runs", nil, 202)
+	dir := additiveMigration(t, 300, 301, "0301_config_runs", nil, nil, 202)
 	open(t, dir)
 }
 
@@ -56,7 +56,7 @@ func TestConfigRunsMigrationAdditive(t *testing.T) {
 // down part takes only the restores.
 func TestConfigRunStepsMigrationAdditive(t *testing.T) {
 	t.Parallel()
-	dir := additiveMigration(t, 303, 304, "0304_config_run_steps", nil)
+	dir := additiveMigration(t, 303, 304, "0304_config_run_steps", nil, nil)
 	open(t, dir)
 }
 

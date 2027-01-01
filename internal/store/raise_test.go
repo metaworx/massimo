@@ -228,8 +228,9 @@ func sameFile(t *testing.T, want, got string, ignore map[string]map[string]strin
 }
 
 // guestWithoutConfigure takes configure from the role guest of the store
-// in dir, as 0302 does: its down part gives nothing back, so a store taken
-// down again is compared with one without it.
+// in dir, as 0302 does, and 0405 for a set an owner changed: neither down
+// part gives it back, so a store taken down again is compared with one
+// without it.
 func guestWithoutConfigure(t *testing.T, dir string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))

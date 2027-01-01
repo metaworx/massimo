@@ -1,0 +1,11 @@
+<!-- System settings → Apartments, a section card: the apartments with their rooms and the users' stays in them, with the capability apartments (AP Apartments, Block 4); a part (ui/src/apartments/) drawn into its body; its menu ⋯ holds Add an apartment (ui/src/chrome/). -->
+<section id="sys-apartments" class="tile section-card apartments-settings needs-apartments" aria-labelledby="sys-apartments-h">
+  <header class="tile-head section-head">
+    <h3 id="sys-apartments-h"><button type="button" class="section-fold" aria-expanded="true" aria-controls="sys-apartments-body"><svg class="fold-i" aria-hidden="true"><use href="#icon-chevron"/></svg><span class="section-title" data-i18n="apartments.title">Apartments</span></button></h3>
+    <span class="section-badges"></span>
+    <span class="section-pill part-slot" data-forms="apartments" data-title="apartments.title"></span>
+    <span data-help="apartments" data-help-label="apartments.title"></span>
+    <span class="section-menu"></span>
+  </header>
+  <div id="sys-apartments-body" class="section-body" aria-live="polite"></div>
+</section>

@@ -17,7 +17,7 @@ its test gate and its lint command.
 ## The suites
 
 No suite but the plans on hardware reaches a real Cube:
-the fake Cube (`massimo fakecube`) stands in for one, with placeholders,
+the fake Cube (`massimo dev fakecube`) stands in for one, with placeholders,
 and a run on the machine sets `MASSIMO_ENV_FILE=/dev/null`:
 the checkout's `.env` points at real hardware,
 as the contract says ("Secrets and identities").
@@ -31,7 +31,7 @@ CI's jobs run the same targets (`GUIDELINES/project/CI.md`, section 2).
 | Fuzz | `make fuzz` (`FUZZTIME`, 10 s a target) | the fuzz targets of the packages that parse untrusted bytes, one after the other; in CI on a push to `main` | the `Makefile`'s `fuzz` |
 | Web UI | `make ui-test`; a file or a test with `PYTEST_ADDOPTS`, some cases with `UI_TEST_CASES`, a third of the tests with `UI_TEST_SHARD`, 1 to 3 (CI: three jobs a case) | the pytest suite of `tools/ui-test/`, Playwright with Chromium, in four cases (1100 and 390 px, English and German), each worker against a server set of its own over a fake Cube | [tools/ui-test/README.md](../tools/ui-test/README.md); its kit [docs/ui-testing.md](ui-testing.md), sections 1 and 2 |
 | UI soak | [ui-soak.yml](../.github/workflows/ui-soak.yml): daily at 00:20 UTC, by hand `gh workflow run ui-soak.yml --ref main` (`-f repeat=<n>`, `-f seed=<n>`); on a machine `UI_TEST_REPEAT=3 UI_TEST_SHUFFLE=<seed> make ui-test` | the UI suite, each test three times, in the order of a seed, the four cases a job each; red where a test failed once, and gating nothing: a report of the tests to fix | `GUIDELINES/project/CI.md`, section 2; [tools/ui-test/README.md](../tools/ui-test/README.md) |
-| LAN | `make lan-test`, with Docker and Compose v2 | discovery, `serve`'s mDNS announcement and `massimo discover` on a LAN of hosts in Docker, against avahi | [tools/lan-test/README.md](../tools/lan-test/README.md) |
+| LAN | `make lan-test`, with Docker and Compose v2 | discovery, `serve`'s mDNS announcement, `massimo discover` and the proxy's switch (`proxy.enabled`: the proxy leaves discovery, comes back on the same address) on a LAN of hosts in Docker, against avahi | [tools/lan-test/README.md](../tools/lan-test/README.md) |
 | Android app | `./gradlew :app:testFossDebugUnitTest` in `app/android`, with JDK 17 and Go (Gradle bundles the web UI) | the app's unit tests on the JVM (`app/android/app/src/test/`): its stores, its probe and its requests against a local HTTP server, its rules | [app/README.md](../app/README.md), "Building and testing" |
 | Android emulator | `make app-emulator-test`, with KVM, the pinned Android SDK and JDK 17; CI runs it in three legs of test classes (`tools/app-emulator/legs.txt`, artifacts `app-emulator-results-<leg>`), and a new test class is placed in one of them | the app's instrumented tests on an emulator, against two servers built from the tree with the fake Cube, the fingerprint simulated | [tools/app-emulator/README.md](../tools/app-emulator/README.md) |
 | Android phone | `tools/app-phone/rig.sh`, by hand, with `sqlite3` and `adb`; its script's tests are `go test ./tools/app-phone/` | the rig for the app on a real phone: servers built from the tree, each with a store of its own, the fake Cube, the audit, a server frozen or stopped on a step, the adb watcher | [tools/app-phone/README.md](../tools/app-phone/README.md) |
@@ -151,6 +151,7 @@ and says in its pull request why none could be extended ("The authors' rule").
 | a request to a test server with a token, a body and headers of its own, the answer's headers read | `callWith(t, ts, method, path, token, body, headers)` of `commands_test.go` | "The requests of a server test", below |
 | a request with a token and a body, the answer's status and text; a GET decoded into a value | `callAPI(t, ts, method, path, token, body)` of `capabilities_test.go`; `getJSON(t, ts, token, path, v)` of `server_test.go` | "The requests of a server test", below |
 | a request as another client: from an address of its own, or through a forwarding header | `sendFrom`, `sendFromWith` of `keepopen_test.go`; `serveFrom` of `openlocal_test.go`; `lanCall` of `newbox_test.go` | "The requests of a server test", below |
+| a push subscription made through an integration for one of its users, the 201 checked | `subscribeThrough(t, s, key, subject, svc, path, what)` of `push_integration_test.go` (the row back, as `subscribed`); `ownUserOf(t, st, i, subject)` of `linked_removal_test.go` for the integration's own user of that identity | "The requests of a server test", below |
 | an event stream of the server opened, or the ticket that opens one | `openStream`, `openStreamWith`, `openTicketStream`, `openCubeStream` (another Cube's serial) of `stream_admit_test.go`; `ticketFor` of `auth_test.go` | "The requests of a server test", below; "The watcher" |
 | the next line or event after an action: the fake Cube's lines, the server's log, a stream | `testkit.Watch`: `Mark`, then `Await`, `AwaitN` or `AwaitAll`; `r.lines`, `withLog(level)` with `r.log`, `testkit.StreamWatch` | "The watcher" |
 | the log's next line as its API gives it, or the log's rows as the store holds them | `logMark`, `logAfter`, `logAfterN`, `logLines` (`logcursor_test.go`); `storekit.Events(t, st, q)` | "The log's cursor" |
@@ -454,6 +455,7 @@ The test sets the window, or holds what it checks while it checks it.
 | Go | `testkit.DayBetween(t, what, day, before, after)` | a date the product took from its clock, such as a greeting's or a printed one: the day of a moment from `before` to `after`, never compared with `time.Now()` at the check, which midnight may have passed | "The kit" |
 | Go | `r.tickets`, the clock of the stream tickets that `startServer` holds standing; `r.lateTicket(ticket, what)` of `internal/server`'s rig | a ticket redeemed late that is to be refused for what the test did meanwhile, a revoked key, a new secret, another installation accepted: never for its minute run out | "The kit" |
 | Go | `r.keepAliveByTest()` and `r.keepAlive(what, stays, ends)` of `internal/server`'s rig, the server's `streamNudge` | an event stream's end, or that it goes on, at the question its keep-alive asks: asked once by the test after its change, not keep-alives counted every 30 ms | "The kit" |
+| Go | `r.toldOn(userID, from, streams...)` of `internal/server`'s rig | what a user's streams were told, and nothing more, once all the test delivered is written: it sends one last notification and waits for it, a keep-alive overtaking a queued event | "The kit" |
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
 | Go (Windows) | `testkit.HoldAsRename(t, path)` | a read in the moment another process renames the file over, which a test that races the two hits only now and then | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
@@ -551,6 +553,7 @@ where six digits of a code are found by chance.
 | UI | `serve -poll 0`; `POST …/cubes/<serial>/refresh` | the server sends its fake Cube nothing between a test's steps; a test that needs a read asks for it | "The server sets"; "A test that needs a read asks for it" |
 | UI | `known_cube`, which resets the fake Cube (`Reset`, through its control's `POST /reset`), and `writes_shown` | each test file from the recorded Cube, with no write on its way | "A test file starts from the recorded Cube" |
 | UI | `server_as_found`, `server_left`, `LEFT_FOR_GOOD` | each test file leaves the server as it found it, or fails naming what it left | "A test file leaves the server as it found it" |
+| UI | `pairing_clean`, `pairing_settled()` | a test that pairs: the fake Cube's pairing stopped and its paired device removed, before and after | "The kit" |
 | UI | `ended_sessions` | the sessions a test's sign-ins made, ended after it | "A test's sessions ended" |
 | UI | `clear_preferences`, `alerts_after` | before every page: the token's user's preferences gone, the log's warnings seen and left out of the page's alerts | "The warnings seen" |
 | UI | `failed_sign_ins_settled` | after every test: the failed sign-ins the server holds open settled, so that no later page shows their notice | "A test's failed sign-ins settled" |
@@ -912,6 +915,9 @@ the end of each of `ends`, ended by the server, not cut, with no keep-alive.
 Each answer is waited for from the call,
 so the test gives every stream it holds open, as one or the other,
 and none is still answering an earlier call.
+A keep-alive does not say that the events queued before it are written:
+a stream that has both takes either first.
+A test that reads what a user was told uses `r.toldOn`.
 
 ```go
 r.keepAliveByTest()
@@ -1164,6 +1170,20 @@ or count a held one lost once more,
 and a command's late answer fails its `Send`.
 A loss that such a test waits for comes after two polls unanswered for a second each,
 well within the kit's wait of 5 s; both take the scale.
+
+**A line the fake loses** (`fc.LoseIf`) is recorded as received,
+but neither carried out nor answered,
+so that the client's `ReplyTimeout` ends the command it belongs to
+and the connection stays, as a radio line lost on its way leaves it.
+A test that loses one,
+such as the replacement's runs that stop (`losing`,
+in `devicelife_replace_retry_test.go`),
+gives the client a timeout of its own, 3 s, scaled:
+it waits that out once, for the line lost,
+but every other answer on that connection is to come within it too,
+and on a loaded runner under `-race` a second is tight for them.
+It checks nothing of the timeout's length,
+so the scale costs it the one wait alone.
 
 A test that waits longer than it needs to shows in CI:
 the jobs Vet and test, Race and armv6 (ARM runner)
@@ -2002,7 +2022,7 @@ then names the listener of the port's earlier use.
   A fake that is never paused is unchanged,
   but for a `SingleClient` fake on a listener that is not TCP's,
   which refuses a second client by a close;
-  `massimo fakecube` has no pause, and listens on TCP.
+  `massimo dev fakecube` has no pause, and listens on TCP.
   For the moment of a `Resume`, another listener can take the port,
   as in the race of a port freed and taken again; `Resume` then fails.
 - **An address where no Cube is** is a paused fake

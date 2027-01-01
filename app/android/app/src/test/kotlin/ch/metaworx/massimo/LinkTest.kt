@@ -4,6 +4,9 @@
 package ch.metaworx.massimo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.Closeable
@@ -242,5 +245,109 @@ class LinkTest {
         assertEquals(Link.Read.Of(server), Link.follow("$base#$data", web))
         assertEquals(Link.Read.None, Link.follow("http://example.org/a", web))
         assertEquals(emptyList<String>(), web.asked)
+    }
+
+    private val code = "abcde-fgh23"
+
+    @Test
+    fun anInvitationsCodeAndName() {
+        val of = of("$base#$data&invite=$code&user=anna") as Link.Read.Of
+        assertEquals("the server as without the two, v still 1", server.copy(invite = code, user = "anna"), of.server)
+        assertEquals("the page's button, the same data", of, Link.read("massimo:add?$data&invite=$code&user=anna"))
+        assertEquals("a bare one: the code another way", server.copy(invite = "", user = "anna"), (of("$base#$data&invite=&user=anna") as Link.Read.Of).server)
+        // a guest who signs in already: the name alone, no code key, which is not an empty one
+        val signs = (of("$base#$data&user=anna") as Link.Read.Of).server
+        assertEquals(server.copy(invite = null, user = "anna"), signs)
+        assertNull(signs.invite)
+        assertEquals("", (of("$base#$data&invite=&user=anna") as Link.Read.Of).server.invite)
+        // the name as the server writes it, a + percent-encoded
+        val long = "a.b+c@example.invalid'x"
+        assertEquals(long, (of("$base#$data&invite=&user=a.b%2Bc%40example.invalid%27x") as Link.Read.Of).server.user)
+        assertEquals("a".repeat(254), (of("$base#$data&user=${"a".repeat(254)}") as Link.Read.Of).server.user)
+        val first = (of("$base#$data&invite=$code&user=anna&invite=zzzzz-zzzzz&user=eve") as Link.Read.Of).server
+        assertEquals("the first of each", listOf(code, "anna"), listOf(first.invite, first.user))
+        assertEquals("a link that is none has neither", listOf(null, ""), (of("$base#$data") as Link.Read.Of).server.let { listOf(it.invite, it.user) })
+    }
+
+    @Test
+    fun aMalformedInvitationRefusesTheLink() {
+        for (extra in listOf(
+            "invite=ABCDE-FGH23&user=anna",
+            "invite=abcdefgh23&user=anna",
+            "invite=abcde-fgh231&user=anna",
+            "invite=abcde-fgh18&user=anna",
+            "invite=abcde-fgh23%20&user=anna",
+            "invite=$code",
+            "invite=$code&user=",
+            "invite=$code&user=Anna",
+            "invite=$code&user=.anna",
+            "invite=$code&user=a%20b",
+            "invite=$code&user=%3Cimg%3E",
+            "invite=$code&user=${"a".repeat(255)}",
+            "invite=$code&user=%zz",
+            "user=",
+            "invite=",
+        )) {
+            assertEquals(extra, Link.Read.Bad, of("$base#$data&$extra"))
+        }
+    }
+
+    @Test
+    fun theCodeIsInNoText() {
+        val read = of("$base#$data&invite=$code&user=anna") as Link.Read.Of
+        for (text in listOf(read.toString(), read.server.toString(), "$read", listOf(read).toString())) {
+            assertFalse(text, text.contains(code))
+        }
+        assertTrue(read.server.toString().contains("invite=set"))
+    }
+
+    @Test
+    fun aFollowedAddressAsksNothingWithTheCode() {
+        val web = Web(mapOf("https://example.org/a" to Link.Reply(302, "$base#$data&invite=$code&user=anna")))
+        assertEquals(code, (Link.follow("https://example.org/a", web) as Link.Read.Of).server.invite)
+        assertEquals(listOf("https://example.org/a"), web.asked)
+    }
+
+    // the page's button for an invitation: all the data in the fragment, which Android writes into no log
+    @Test
+    fun anInvitationsIntentKeepsItsDataInTheFragment() {
+        val want = Link.Read.Of(server.copy(invite = code, user = "anna"))
+        assertEquals(want, of("massimo://add#$data&invite=$code&user=anna"))
+        assertEquals(want, of("massimo:add#$data&invite=$code&user=anna"))
+        assertTrue(Link.holdsCode("massimo://add#$data&invite=$code&user=anna"))
+    }
+
+    @Test
+    fun anInvitationsLinkIsToldByItsForm() {
+        for (text in listOf("$base#$data&invite=$code&user=anna", "$base#invite=&user=anna&v=1", "massimo:add?invite=$code")) {
+            assertTrue(text, Link.holdsCode(text))
+        }
+        for (text in listOf("$base#$data", "massimo:add?$data", "$base#$data&name=invite=", "$base#$data&reinvite=1")) {
+            assertFalse(text, Link.holdsCode(text))
+        }
+    }
+
+    // what the saved-state filter asks of each page of the WebView's history, its url and its original url
+    @Test
+    fun aPageStillAtAnInvitation() {
+        assertTrue(Link.atInvitation("https://home.example.net/#invite=$code&user=anna"))
+        assertTrue(Link.atInvitation("https://home.example.net/#invite=&user=anna"))
+        for (url in listOf(null, "", "https://home.example.net/", "https://home.example.net/#log", "https://home.example.net/?invite=1")) {
+            assertFalse("$url", Link.atInvitation(url))
+        }
+    }
+
+    @Test
+    fun whatTheConnectPageGetsOfALink() {
+        val plain = Link.toJson(of("$base#$data"))!!
+        assertEquals(listOf("addresses", "ca", "name", "node"), plain.keys().asSequence().sorted().toList())
+        val invited = Link.toJson(of("$base#$data&invite=&user=anna"))!!
+        assertEquals(listOf("", "anna"), listOf(invited.getString("invite"), invited.getString("user")))
+        assertEquals(code, Link.toJson(of("$base#$data&invite=$code&user=anna"))!!.getString("invite"))
+        val signs = Link.toJson(of("$base#$data&user=anna"))!!
+        assertEquals("anna", signs.getString("user"))
+        assertFalse("no code key, not an empty one", signs.has("invite"))
+        assertEquals("bad", Link.toJson(of("$base#$data&invite=nonsense&user=anna"))!!.getString("error"))
+        assertNull(Link.toJson(Link.Read.None))
     }
 }

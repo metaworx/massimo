@@ -69,7 +69,10 @@ export async function showInProfile(id: string, keyId: number, btn: HTMLElement)
   const s = serverById(id);
   const q = conn.probes[id] || {};
   if (!s) return;
-  if (q.state === "lan" || q.state === "remote" || q.state === "cert") return openServer(id, null, "#profile?key=" + keyId);
+  if (q.state === "lan" || q.state === "remote" || q.state === "cert") {
+    await openServer(id, null, "#profile?key=" + keyId);
+    return;
+  }
   sayDown(s, q);
 }
 

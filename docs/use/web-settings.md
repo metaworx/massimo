@@ -27,10 +27,11 @@ A card folds with the button in its heading,
 which also says what it holds at a glance (**up to date**, **1 served**,
 **2 users**, **all on**, **3 kept**), also while it is folded;
 the browser keeps which cards are folded.
-A settings form of Users, Roles, Sign-in providers and Integrations (a user's,
-a role's, an identity's, a provider's,
-an integration's name and its maximum) keeps what is typed in it until it is
-saved or reset: through a change saved in another panel, the list read again,
+A settings form of Users, Roles, Sign-in providers, Integrations and Apartments
+(a user's, a role's, an identity's, a provider's,
+an integration's name and its maximum, an apartment's key and name, a stay's dates)
+keeps what is typed in it until it is saved or reset:
+through a change saved in another panel, the list read again,
 the panel closed and opened again and another page shown;
 its **Save** says its state, with **Reset** beside it,
 as Cube settings' does (AP UnsavedMarks).
@@ -81,6 +82,24 @@ settings forms and have none of it.
   (red "not connected" for a cross, amber "connection held" or "rebooting"
   for a triangle), the proxies that do not listen,
   the Cubes found at another address and those found and not served.
+  At the top of the card, for a holder of `settings` and of `cubes` or `pair`,
+  which the card itself needs (hidden otherwise),
+  the proxy's switch for the server, **Proxy of all Cubes**,
+  the setting `proxy.enabled` saved at once,
+  with a line under it that says the proxy has no sign-in;
+  turning it off asks first, under the switch, that the clients
+  connected through the proxy, such as Home Assistant's `maxcube`
+  and the original software, are cut off and that it can be turned on again;
+  turning it on asks nothing,
+  and choosing it on again while the question is open takes the question back
+  and sends nothing;
+  a refused change says why in the switch's line,
+  and the switch is back as stored.
+  Where `-proxy` fixes the proxy (`fixed_by`) the switch is disabled
+  and its line says that the flag wins over the switch and whether a proxy runs
+  (`in_effect`).
+  It is read, with its `fixed_by`, each time System settings is shown
+  and again where a change event sets `proxy.enabled` or the stream resyncs.
   Each is in a panel whose head shows the cube, the Cube's name,
   the serial and the address without the port, the duty cycle,
   the free slots and the radiograms pending,
@@ -147,6 +166,18 @@ settings forms and have none of it.
   the server tries it again until it listens, at most 30 s apart,
   so an address the host takes on later needs no restart (docs/proxy.md);
   the panel's head and the card's badge count such listeners.
+  Above the form, in the same cell and outside the form's element,
+  for a holder of `cubes`, the Cube's own proxy switch,
+  **Proxy for this Cube** (`proxy_enabled`), saved at once,
+  so that Enter on it does not submit **Save** of the form's changes;
+  turning it off asks first, under the switch, naming the Cube,
+  that the clients connected through its proxy, such as Home Assistant's
+  `maxcube` and the original software, are cut off,
+  and that it can be turned on again; turning it on asks nothing.
+  A notice under it says when the listener is stopped,
+  by this Cube's switch or by the server's (`proxy_stopped`).
+  Where `-proxy` fixes the proxy (`proxy_fixed_by`) the switch is disabled
+  and its line says that the flag wins and whether a listener runs.
   **Hidden devices** lists the devices hidden besides those of room 255,
   each with its name, serial number and radio address and **Show again**;
   **Hide** takes a radio address,
@@ -257,14 +288,14 @@ settings forms and have none of it.
   a Cube a proxy of another server serves names that server too.
   Under them, **Lines for the settings file**, a fold of its own
   with one copy icon for all of them, serve the Cubes too
-  (`/etc/massimo/env` for a server installed with `massimo install`,
+  (`/etc/massimo/env` for a server installed with `massimo service install`,
   otherwise `.env`):
   the server serves a Cube once its `MASSIMO_CUBE_<SERIAL>_ADDRESS`,
   or only a `_NAME`, is there and the server has been restarted;
   with a name alone it takes the address from discovery and follows it.
   With several Cubes each also needs a `_PROXY` address (docs/admin/configuration.md,
   "Every variable").
-  A Cube served for this run only (`serve -addr` or `-sn`) cannot be changed here.
+  A Cube served for this run only (`server run -addr` or `-sn`) cannot be changed here.
 
   A Cube's panel has two groups under its head: its facts,
   and its settings with **Hidden devices** and **Save**;
@@ -469,14 +500,50 @@ settings forms and have none of it.
   **Remove**, which asks first,
   and **Assign** to the user, at a provider,
   by an e-mail or by the user ID there.
+  **Invite a guest…** (AP Apartments v1.6, Block 15), the second item of the
+  card's ⋯, is offered to whoever `POST /api/v1/invitations` takes: a signed-in
+  session, not limited for want of a second factor, of a holder of `guests` who
+  is bounded by a stay or a maker, or holds `apartments` too.
+  Its form takes the name (checked against the rule alone, since a guest may be
+  invited again), display name, role (the roles of `me.guest_roles`; where there
+  is none it says so), the account's end, how long the code is good for
+  (1 day, 7 days, 30 days, and until the account ends where an end within
+  30 days is set) and a row per apartment with a switch and the dates, at 15:00
+  and 11:00, a group named after the apartment;
+  a scoped maker is offered its own current apartments, the only one chosen.
+  The zone is named where it is not the browser's.
+  A refusal is said under the name, the field or the apartment it is about:
+  an account end half typed, a departure not after the arrival or already past
+  are refused by the page before anything is sent.
+  The card that follows says whether the guest was made, given a new code (the
+  old one no longer works) or signs in as always with no code, warns where the
+  user is disabled or ended, a stay is over, the address is private or has the
+  server's own certificate, and shows the links for app and browser with their
+  QR code, each with its copy icon and **Send by mail**.
+  **Link without the code** shows the links with the name alone, the code beside
+  them with its own Copy, and no QR code; without any link it shows name and
+  code. The card says until when the code is good.
+  The code is in the page only while the card shows it: a new version of the
+  server does not reload the page while a card is open, and a password reset or
+  another code closes the card.
+  A guest's panel has a badge **Code until** with the code's end, and in its ⋯
+  **New one-time code…** (whoever may set its password, signed in with a session;
+  it asks first, since the password is removed and the sessions end, and shows
+  the same card), in place of **Prepare 2FA…** for a guest with neither a
+  password nor an account at a provider,
+  and, while its invitation was never used (no sign-in yet, a good code),
+  **Revoke** in place of **Remove**, which asks first; a guest's question says
+  how to end the access alone, to a holder of `apartments`.
   **Add a user…**, for a holder of `users` or `guests`,
   an item of the menu **⋯** in the card's head
   (AP Dropdowns v1.4, Block 18; no ⋯ for a holder of `passwords` or `integrations` alone),
   opens the card and the form for one, the focus in its first field;
   its name is checked 2 seconds after the last keystroke and when the field is left:
-  the letters a to z, digits and `. _ - @`, starting with a letter or a digit,
-  at most 64 characters, capitals taken as lower case, and not a name in use;
+  the letters a to z, digits and `. _ - @ + '`, starting with a letter or a digit,
+  at most 254 characters, capitals taken as lower case, and not a name in use;
   spaces alone are no name.
+  What the setting **Login names of new users** asks besides is the server's
+  to say, at Create: the refusal goes under the name.
   **Signs in with** (AP Dropdowns v1.4, Block 17, the part `CreatePassword`
   Reset password… shares) offers, signed in with a session, a **One-time code**,
   chosen at first, a **Password** and **Key only** (no password: the user acts
@@ -681,6 +748,60 @@ settings forms and have none of it.
   The log's lines, a command's detail and its audit row name who
   started them the same way ("…, by Home › Anna, as anna"), and the
   log's user filter lists the users so.
+- **Apartments** (with `apartments`, which the owner holds by default and any role
+  given it does, no role seeded with it, and no integration;
+  docs/api-v1.md, "Apartments"; AP Apartments v1.4, Block 4),
+  between Integrations and Roles, the capability's alone: its card is hidden
+  from anyone without it, and nothing is read for them.
+  The card's head counts the apartments, and its menu **⋯** holds **Add an apartment…**,
+  which opens the card and a form with the focus in its **Key** (1 to 32 lower-case
+  letters, digits, `_` and `-`, starting with a letter, sent in lower case)
+  and **Name**, **Create** and **Cancel**; a key taken is said in the page's language.
+  Each apartment is a panel: its head shows its name, its key and badges for
+  its rooms, for lost rooms (a warning), and for the stays now and coming, and a
+  menu **⋯** at its right end holding **Remove**, which asks first,
+  a warning under ⋯ that names what goes (the rooms leave it, its users' stays keep
+  their dates and are listed as "removed apartment"), and opens a closed panel to do so.
+  In the body, read top down:
+  a notice where a room is lost (its room or its Cube was removed, or a restore left
+  it out), which stays until **Take out** has removed the lost room;
+  the settings form, **Key**, **Name** and **Time zone**
+  (optional: empty takes the server's zone,
+  whose name shows as the field's placeholder and in its hint;
+  a text field with the zone names the browser knows as its list,
+  `Intl.supportedValuesOf`, and any text accepted,
+  a name such as `Europe/Zurich` or an offset such as `+01:00`;
+  the server says whether it loads, `apartment_zone_bad`;
+  the form that adds an apartment has it too)
+  with **Reset** and **Save**,
+  kept by the apartment's uid like any settings form, so that the unsaved dialog lists it;
+  under it a **warning** (a notice) where the apartment's answer carries
+  `time_zone_mismatch`: the zone in use does not match the rules of the Cube
+  (its name where the Cubes are read, else its serial) and its rule names,
+  such as CET/CEST;
+  **Rooms**, a row each (its name and, for a lost room, a **lost** badge, with ⋯
+  at the end of that line, then its Cube, or for a lost room what is left to do;
+  ⋯ holds **Take out**), and **Add a room…**, a picker over the rooms of every
+  Cube the server reads now, each Cube a group under its name, the rooms
+  the apartment holds left out, a room chosen put in at once;
+  and **Stays**, each user's, a row each (the user, the state **now**, **coming** or
+  **over**, ⋯ at the end of the line, then its local dates as the server keeps them,
+  `2026-12-24 15:00`, no zone arithmetic in the page),
+  and the form that adds one: **User** (the login name), **Arrives** and **Leaves**,
+  each a date and a time, the times starting at 15:00 and 11:00 so that a changeover
+  day has two guests, a date left empty meaning none, and the apartment's zone under them
+  (`time_zone` of its answer; the date and the time typed are sent as one local text,
+  `starts_local` and `ends_local`, `2026-12-24T15:00`,
+  which the server reads in that zone;
+  AP Apartments v1.4, Block 4, D51-E).
+  A stay's ⋯ holds, top down, **Change dates…** (which fills the form) and
+  **End now** for a current one, **Change dates…** and **Remove** for a coming one,
+  **Remove from the list** (a purge) for one that is over; each asks first
+  but **Change dates…**, a warning under ⋯.
+  The stays work (AP Apartments v1.5, Block 12 lifted the guard of Block 4,
+  which greyed every stay part): the form's fields, **Add stay** and each ⋯
+  item are live, and a stay written ends the guest's open stream at once.
+  Everything else works against the server's real routes.
 - **Roles** (with `roles`):
   every role in a panel with its display name and its **Capabilities**,
   a fold (a `Foldable`, AP Dropdowns v1.3, Block 9) closed at first,
@@ -698,6 +819,15 @@ settings forms and have none of it.
   `restart` on and off with why where `update` or `reboot` is on,
   since each includes it (docs/api-v1.md, "Authentication"),
   in a new role's form too; what is held alone is not saved,
+  and beside the switches the switch **Guest role** (AP Apartments v1.6,
+  Block 13), in the new role's form too, with a note that a guest role is
+  always limited to its apartments, sees nothing until it is in one and holds
+  only the guest capabilities (those outside them show off and cannot be
+  changed, and saving takes them out of the set);
+  turning it on for a role with users asks first from **Save**, naming how
+  many then see only their own apartments, and turning it off asks for the
+  password
+  (the server's ask),
   **Save**, off while nothing differs from the role, **Reset**,
   and **Add a role…**, an item of the menu **⋯** in the card's head
   (AP Dropdowns v1.4, Block 18); the owner cannot be changed.

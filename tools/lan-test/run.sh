@@ -42,7 +42,11 @@
 #      session the holder closed, the Cube refuses the holder, whose link
 #      is stale;
 #  13. that a reboot through the holder's API frees the Cube, which
-#      answers it, and the holder connects again.
+#      answers it, and the holder connects again;
+# then brings the box up again, its proxy not fixed by -proxy, and checks
+#  14. that the setting proxy.enabled off takes the box's address out of
+#      the Cube's proxies in a search and out of the client's discover,
+#      and on brings it back on the same address.
 # The hosts are taken down whatever happened, their logs printed first
 # when a check failed, and the work directory that they mount,
 # massimo-lan-test.XXXXXX under TMPDIR with the binary and the
@@ -50,14 +54,14 @@
 # CleanRuns, D4-A). Needs Docker with Compose v2; exit 1 on a failed
 # check, 2 without Docker.
 set -euo pipefail
-readonly VERSION=1.7.0
+readonly VERSION=1.8.0
 readonly SERIAL=KEQ0000100
 readonly CUBE_MAC=00:1a:22:00:00:01
 readonly BUILD=v0.0.0-lan-test
 
 case "${1:-}" in
 	-h | --help)
-		sed -n '4,47p' "$0" | sed 's/^# \{0,1\}//'
+		sed -n '4,55p' "$0" | sed 's/^# \{0,1\}//'
 		exit 0
 		;;
 	--version)
@@ -344,3 +348,65 @@ python3 -I -c 'import json, sys; a = json.loads(sys.argv[1]); sys.exit(0 if a ==
 within 120 link_is "connected true" || fail "the holder does not connect again after the reboot: $(holder_link)"
 holder_log | has 'msg="cube rebooting"' || fail "the holder does not log the reboot"
 ok "a reboot through the holder's API frees the Cube, which answered it, and the holder connects again"
+
+# 14. The proxy's switch (docs/proxy.md): the box's proxy is not fixed
+# (no -proxy) and answers discovery. It comes back up on the Cube's own
+# address, the Cube having moved in check 10, and with the setting
+# proxy.enabled off its address leaves the Cube's proxies in a search
+# and the client's discover; on again, it is back on the same address.
+compose exec -T cube sh -c "ip addr flush dev eth0 && ip addr add $cube_ip/${subnet#*/} brd + dev eth0"
+compose up --detach box >/dev/null 2>&1 || compose up --detach box
+box_ip="$(ip_of box)"
+# box_api asks the box's own API, through its loopback.
+box_api() { compose exec -T box curl -sfk "$@"; }
+box_set() { box_api -X PUT -H 'Content-Type: application/json' -d "$1" https://127.0.0.1:8099/api/v1/settings >/dev/null; }
+# box_listening prints the addresses the box's proxy of the Cube listens on, and why it does not.
+box_listening() {
+	box_api https://127.0.0.1:8099/api/v1/cubes 2>/dev/null | python3 -I -c '
+import json, sys
+for c in json.load(sys.stdin) or []:
+    if c.get("serial") == sys.argv[1]:
+        print(",".join(sorted(c.get("proxy_listening") or [])) or "-", c.get("proxy_stopped") or "-")
+' "$SERIAL" 2>/dev/null
+}
+# proxies_of prints the proxies of the Cube's line in the last search.
+proxies_of() { awk -v s="$SERIAL" '$1 == s { print $5 }' <<<"$answers"; }
+# client_proxy says whether the client's discover lists an answer of the Cube's serial from the box: exit 0 where it does, 1 where it
+# lists none, 2 where discover fails or prints no JSON.
+client_proxy() {
+	local out
+	out="$(compose exec -T client /m/massimo discover -json -wait 2s 2>/dev/null)" || return 2
+	python3 -I -c '
+import json, sys
+try:
+    text = sys.argv[3]
+    d = json.loads(text[text.index("{"):])
+except ValueError:
+    sys.exit(2)
+sys.exit(0 if any(c.get("ip") == sys.argv[1] and c.get("serial") == sys.argv[2] and c.get("proxy") for c in d.get("cubes") or []) else 1)
+' "$box_ip" "$SERIAL" "$out"
+}
+# client_proxy_gone says that discover ran and lists no answer from the box (exit 1 of client_proxy alone, not an error's 2).
+client_proxy_gone() {
+	local rc=0
+	client_proxy || rc=$?
+	[ "$rc" -eq 1 ]
+}
+proxy_listed() { search && cube_listed && [[ ",$(proxies_of)," == *",$box_ip,"* ]]; }
+proxy_unlisted() { search && cube_listed && [[ ",$(proxies_of)," != *",$box_ip,"* ]]; }
+# box_proxy_known says that the box lists the Cube with its proxy state: listening, or stopped by a switch (not "- -").
+box_proxy_known() { [ -n "$(box_listening)" ] && [ "$(box_listening)" != "- -" ]; }
+within 60 box_proxy_known || fail "the box does not list $SERIAL with its proxy again: $(box_listening)"
+within 30 proxy_listed || fail "a search does not list the box's $box_ip among the proxies of $SERIAL: ${answers:-nothing}"
+within 30 client_proxy || fail "the client's discover does not list the box's answer for $SERIAL"
+listening_was="$(box_listening)"
+box_set '{"proxy.enabled": false}' || fail "the box does not take the setting proxy.enabled off"
+within 30 proxy_unlisted || fail "with the proxy switched off, a search still lists the box's $box_ip among the proxies of $SERIAL: ${answers:-nothing}"
+within 30 client_proxy_gone || fail "with the proxy switched off, the client's discover still lists the box's answer for $SERIAL"
+case "$(box_listening)" in "- server") ;; *) fail "with the proxy switched off, the Cube says $(box_listening), want nothing listening and proxy_stopped server" ;; esac
+ok "with the setting proxy.enabled off, the box's $box_ip leaves the proxies of $SERIAL in a search and the client's discover"
+box_set '{"proxy.enabled": true}' || fail "the box does not take the setting proxy.enabled on"
+within 30 proxy_listed || fail "with the proxy switched on again, a search does not list the box's $box_ip: ${answers:-nothing}"
+within 30 client_proxy || fail "with the proxy switched on again, the client's discover does not list the box's answer"
+[ "$(box_listening)" = "$listening_was" ] || fail "the proxy came back on $(box_listening), not on $listening_was"
+ok "switched on again, the proxy is back on the same address (${listening_was% *}), in a search and in the client's discover"

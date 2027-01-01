@@ -24,22 +24,25 @@ import { forgetPairing, loadCubeRooms, loadPairing, pairingEvent, pairingJoined 
 import { msg, searchCube, speaksOf } from "./send";
 import { Found } from "./Found";
 import { Panel } from "./Panel";
-import { cubeUI, devices, folds, loadDevices, panelLoads, place } from "./store";
+import { ServerProxySwitch } from "./ProxySwitch";
+import { cubeUI, devices, folds, forgetProxy, loadDevices, loadProxySetting, panelLoads, place } from "./store";
 import { isShown, onView } from "../shared/pages";
 import { useLook } from "../shared/look";
 import { effect } from "@preact/signals";
 import { type BadgeSpec, cardBadges } from "../shared/card";
 import { discoverCubes, discovery } from "../shared/discover";
-import { can } from "../shared/me";
+import { can, cubelessOf } from "../shared/me";
 import { busyProps } from "../shared/question";
 import { lang } from "../shared/lang";
+import { type ServerEvent, settingsChanged } from "../model/event";
 
-/** List is System settings → Cubes: a panel per served Cube, then the fold of those found; empty while Cube settings holds the panel. */
+/** List is System settings → Cubes: the server's proxy switch, a panel per served Cube, then the fold of those found; empty while Cube settings holds the panel. */
 function List() {
   useLook();
   if (place.value !== "list") return null;
   return (
     <>
+      <ServerProxySwitch />
       {can("cubes") && can("discover") && (
         <p class="cubes-search">
           <button type="button" {...busyProps("search-cubes", discovery.running)} onClick={() => void discoverCubes()}>
@@ -141,9 +144,11 @@ const cubes = register("cubes", {
   pairingEvent,
   /** pairingJoined takes a paired event of a Cube (app.js connectEvents): the device is listed at once. */
   pairingJoined,
-  /** cubeChanged takes back what the message line says of the Cube left (app.js seeCube), not what it says of the Cube now shown. */
+  /** forgetPairing forgets what the page keeps by a Cube's serial, as a user limited to apartments reads none (app.js cubeModeFollows). */
+  forgetPairing: signedOut,
+  /** cubeChanged takes back what the message line says of the Cube left (app.js seeCube), not what it says of the Cube now shown; nothing for a user limited to apartments. */
   cubeChanged(): void {
-    if (isShown("cube") && !speaksOf(state.serial || "")) msg("");
+    if (!cubelessOf() && isShown("cube") && !speaksOf(state.serial || "")) msg("");
   },
 });
 
@@ -154,8 +159,10 @@ const cubes = register("cubes", {
  */
 export function signedOut(): void {
   forgetPairing();
+  forgetProxy();
   devices.value = {}; // the devices a panel read, the user's who was
   cubeUI.clear(); // the address typed to hide, the reset window
+  served = new Map();
 }
 
 /**
@@ -183,6 +190,16 @@ effect(() => {
   cardBadges("sys-cubes", badges);
 });
 
+/**
+ * serverEvent reads the server's proxy switch again while System settings
+ * is shown, where a change event says proxy.enabled was set, here or
+ * elsewhere, and at a resync of the stream (MassimoParts.serverEvent).
+ */
+export function serverEvent(ev: ServerEvent): void {
+  if (!isShown("system")) return;
+  if (ev.kind === "resync" || settingsChanged(ev).includes("proxy.enabled")) loadProxySetting();
+}
+
 /** MassimoParts.cubes, as index.ts declares it. */
 export type CubesPart = typeof cubes;
 
@@ -201,6 +218,7 @@ onView("cube", () => {
 onView("system", () => {
   msg("");
   cubes.render();
+  loadProxySetting();
   for (const c of state.cubes) {
     if (!cubeUI.of(c.serial).open) continue;
     loadDevices(c.serial);

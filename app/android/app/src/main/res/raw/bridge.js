@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 // The Massimo app's bridge, window.massimo (docs/app.md, contract
-// version 13). The Android shell injects this script at the document's
+// version 14). The Android shell injects this script at the document's
 // start into the connect page and into the page of the server it opened,
 // and calls it with the page's kind, "connect" or "server", and whether the app
 // can have the server on the phone, the add-on "Massimo Server" (the connect
@@ -76,7 +76,7 @@
     });
   }
 
-  const api = { version: 13 };
+  const api = { version: 14 };
   if (kind === "connect") {
     api.servers = () => call("servers");
     api.save = (server) => call("save", server);
@@ -112,7 +112,8 @@
     // whether anything on the page is open that Back closes: the app's back callback is on while it is, and sends the event
     // back (version 10)
     api.backOpen = (open) => call("backOpen", open === true);
-    // the link that adds a server: a text read as one, an https address followed to one, and an intent's (version 12)
+    // the link that adds a server: a text read as one, an https address followed to one, and an intent's (version 12; an
+    // invitation's invite and user with it, version 14)
     api.readLink = (text) => call("readLink", String(text));
     api.followLink = (text) => call("followLink", String(text));
     api.takeLink = () => call("takeLink");

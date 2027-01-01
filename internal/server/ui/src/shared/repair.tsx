@@ -21,17 +21,17 @@
 import { signal } from "@preact/signals";
 import { useRef } from "preact/hooks";
 import type { RepairPlan, RepairResult, WakeupResult } from "../api";
-import { type Outcome, outcomeOf } from "./action";
+import type { Outcome } from "./action";
 import { ResultLine } from "./badge";
 import { Caption } from "./caption";
 import { TextField } from "./field";
-import { Fold } from "./fold";
 import { GroupTitle } from "./grouptitle";
 import { useLang } from "./lang";
 import { live } from "./live";
 import { defaultDeviceName, NAME_BYTES, nameFits } from "./name";
+import { PlanPreview, repairOutcome } from "./preview";
+import { busyProps, type Kind } from "./question";
 import { useLock } from "./runlock";
-import { busyProps, type Kind, Question, useAsk } from "./question";
 import { session, stillSession } from "./session";
 import { can } from "./me";
 import { useOwnId } from "./ownid";
@@ -249,31 +249,6 @@ function whyText(box: Box, text: string, p: RepairPlan): string {
   return refusalText({ error: text, code: p.code, params: p.params }, box.scope.split("|")[0]);
 }
 
-/** repairCost says what a preview costs: its radiograms, their duty cycle and memory slots, or that it costs no radio time. */
-function repairCost(p: RepairPlan): string {
-  if (p.radiograms > 0) {
-    return t("repair.costRadio", { radiograms: p.radiograms, duty: fmtNum(p.duty_cost_pct, 1), slots: p.slots, held: p.held_slots, wakeups: p.wakeups });
-  }
-  if (p.metadata) return t("repair.costMetadata");
-  return t("repair.costResets", { n: p.resets });
-}
-
-/** repairOutcome says how a run went: the lines the Cube accepted, that the devices take it at their next wakeup, the flags still set. */
-function repairOutcome(res: RepairResult): string {
-  let lines = 0;
-  let accepted = 0;
-  for (const st of res.steps || []) {
-    lines += st.lines || 0;
-    accepted += st.accepted || 0;
-  }
-  const parts = [t("repair.done", { accepted, lines })];
-  if (res.confirmation === "pending") parts.push(t("result.structurePending"));
-  if (res.still_flagged) {
-    parts.push(res.still_flagged.length ? t("repair.stillFlagged", { devices: res.still_flagged.join(", ") }) : t("repair.cleared"));
-  }
-  return parts.join(" ");
-}
-
 /** runRepair sends a repair with its preview's plan, says how it went, and reads every preview of the box again. */
 async function runRepair(box: Box, r: Repair, item: Item): Promise<void> {
   const plan = item.preview?.plan || "";
@@ -395,69 +370,28 @@ function nameOf(cube: string, rf: string): string {
 }
 
 /**
- * Preview is a preview: its cost, the device it copies from where it
- * copies from one, the devices that have not confirmed their last change,
- * its notes, the lines in expert mode, a refusal for now, and Run…, which
- * asks before it sends, naming the cost (Question, whose Cancel puts the
- * focus back on Run…). "unlink all and re-link" warns first, with what it
- * costs, that it has not yet run on hardware, and what a run that stops
- * halfway leaves; Continue then asks once more, by its own words, in the
- * same box.
+ * Preview is a repair's preview, drawn by the shared PlanPreview (AP
+ * Apartments v1.4, Block 3, D32-A): its cost, the device it copies from
+ * where it copies from one, the devices that have not confirmed their last
+ * change, its notes, the lines in expert mode, a refusal for now, and
+ * Run…, which asks before it sends. "unlink all and re-link" warns first,
+ * with what it costs, that it has not yet run on hardware, and what a run
+ * that stops halfway leaves; Continue then asks once more, by its own
+ * words, in the same box.
  */
 function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: RepairPlan }) {
-  useLang(); // its texts follow the page's language
-  const ask = useAsk<HTMLButtonElement>({
-    get asking() {
-      return item.ask !== "";
-    },
-    set asking(v: boolean) {
-      item.ask = v ? (r.warn ? "warn" : "confirm") : "";
-    },
-  });
   const cube = box.scope.split("|")[0];
   const lock = useLock(cube);
-  const held = r.key === "config" && lock.locked; // it writes settings
-  const lines: string[] = [];
-  for (const st of p.steps) {
-    if (st.room) lines.push("z:…,G," + String(st.room).padStart(2, "0"));
-    lines.push(...(st.lines || []));
-  }
-  const run = async () => {
-    ask.done(false);
-    await runRepair(box, r, item);
-  };
-  const warns = item.ask === "warn";
-  const again = item.ask === "again";
   return (
-    <>
-      <p class="small repair-cost">{repairCost(p)}</p>
-      {p.details?.source !== undefined && <p class="small repair-source">{t("repair.source", { device: nameOf(cube, String(p.details.source)) })}</p>}
-      {((p.details?.unconfirmed || []) as string[]).map((rf) => <p key={rf} class="small repair-unconfirmed">{t("repair.unconfirmed", { device: nameOf(cube, rf) })}</p>)}
-      {p.notes.map((n, i) => <p key={i} class="muted small repair-note">{n}</p>)}
-      {lines.length > 0 && (
-        <Fold cls="repair-lines expert-only" open={item.lines} onToggle={(o) => {
-          item.lines = o;
-        }} summary={t("repair.lines", { n: lines.length })}>
-          <pre class="mono small">{lines.join("\n")}</pre>
-        </Fold>
-      )}
-      {p.refused ? <ResultLine cls="repair-refused" res={outcomeOf(p, { text: t("repair.refusedNow", { reason: whyText(box, p.refused, p) }), ok: false })} /> : (
-        <div class="actions repair-actions">
-          <button ref={ask.ref} type="button" {...busyProps("repair-run", item.state === "running")} aria-disabled={held ? "true" : undefined}
-            onClick={(ev) => (held ? lock.press(ev.currentTarget) : ask.ask())}>{t("repair.run")}</button>
-          {lock.hint}
-          {ask.asking && !held && (
-            <Question ask={ask} kind={r.confirm} step={item.ask} cls={warns ? "repair-warning" : undefined}
-              text={warns ? t("repair.unlinkRelinkWarning", { cost: repairCost(p) })
-                : again ? t("repair.unlinkRelinkConfirm") : t("repair.confirm", { what: t("repair." + r.key), cost: repairCost(p) })}
-              yes={warns ? t("repair.continue") : again ? t("repair.unlinkRelinkNow") : t("repair.runNow")}
-              onYes={warns ? async () => {
-                item.ask = "again";
-              } : run} />
-          )}
-        </div>
-      )}
-    </>
+    <PlanPreview p={p} st={item} what={t("repair." + r.key)} kind={r.confirm} warn={r.warn} refused={p.refused ? whyText(box, p.refused, p) : ""}
+      lock={r.key === "config" ? lock : undefined} // it writes settings
+      busy={item.state === "running"} run={() => runRepair(box, r, item)}
+      info={(
+        <>
+          {p.details?.source !== undefined && <p class="small repair-source">{t("repair.source", { device: nameOf(cube, String(p.details.source)) })}</p>}
+          {((p.details?.unconfirmed || []) as string[]).map((rf) => <p key={rf} class="small repair-unconfirmed">{t("repair.unconfirmed", { device: nameOf(cube, rf) })}</p>)}
+        </>
+      )} />
   );
 }
 

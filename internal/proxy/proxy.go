@@ -273,7 +273,9 @@ func (p *Proxy) ServeTCP(ctx context.Context, ln net.Listener) error {
 	wctx, stop := context.WithCancel(ctx)
 	defer stop()
 	go p.watchLost(wctx)
+	closed := make(chan struct{})
 	go func() {
+		defer close(closed)
 		<-ctx.Done()
 		ln.Close()
 		p.mu.Lock()
@@ -286,6 +288,7 @@ func (p *Proxy) ServeTCP(ctx context.Context, ln net.Listener) error {
 		conn, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
+				<-closed // the clients held are closed when ServeTCP returns
 				return ctx.Err()
 			}
 			return err

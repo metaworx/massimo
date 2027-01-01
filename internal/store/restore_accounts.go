@@ -271,7 +271,9 @@ type restoreRole struct {
 }
 
 // roleFor is this store's role of the key, a role that is missing added
-// without capabilities and listed. It never changes a role this store
+// without capabilities and listed. A guest-flagged one comes with the empty
+// set, so none holds what a guest role may not (D59-A, D60-B; there is
+// nothing to strip). It never changes a role this store
 // holds: a missing one with the uuid of such a role, which write would
 // take for that role, refuses the restore (ErrRestoreAccountsRole).
 func (r *restorer) roleFor(ctx context.Context, key string, list *AccountsOnly, ids *[]string) (restoreRole, error) {
@@ -285,8 +287,8 @@ func (r *restorer) roleFor(ctx context.Context, key string, list *AccountsOnly, 
 		return restoreRole{}, fmt.Errorf("store: restore: role %s: %w", key, err)
 	}
 	var uuid, name, created string
-	var disabled bool
-	if err := r.tx.QueryRowContext(ctx, `SELECT uuid, name, disabled, created_at FROM bk.roles WHERE key = ? AND deleted_at IS NULL`, key).Scan(&uuid, &name, &disabled, &created); err != nil {
+	var disabled, guest bool
+	if err := r.tx.QueryRowContext(ctx, `SELECT uuid, name, disabled, created_at, guest FROM bk.roles WHERE key = ? AND deleted_at IS NULL`, key).Scan(&uuid, &name, &disabled, &created, &guest); err != nil {
 		return restoreRole{}, fmt.Errorf("store: restore: the backup's role %s: %w", key, err)
 	}
 	// one removed here under the same key keeps its row, and its uuid
@@ -307,8 +309,8 @@ func (r *restorer) roleFor(ctx context.Context, key string, list *AccountsOnly, 
 		}
 	}
 	now := r.s.nowText()
-	id, err := r.write(ctx, "roles", uuid, []string{"key", "name", "builtin", "disabled", "created_at", "updated_at", "updated_by", "origin"},
-		[]any{key, name, 0, disabled, created, now, nil, r.s.nodeID})
+	id, err := r.write(ctx, "roles", uuid, []string{"key", "name", "builtin", "disabled", "guest", "created_at", "updated_at", "updated_by", "origin"},
+		[]any{key, name, 0, disabled, guest, created, now, nil, r.s.nodeID})
 	if err != nil {
 		return restoreRole{}, err
 	}
@@ -329,11 +331,17 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		accountRow
 		created string
 		expires sql.NullString
+		// the scope's flags travel with the account (migration 0405): an
+		// account that was scoped is not unscoped by a restricted restore
+		bound, scoped bool
+		// whether its role is a guest role in the backup: where this box's
+		// role is none, the account is flagged scoped (D56-A)
+		guest bool
 		// begun is users.factor_begun of the account: it comes without its
 		// password, which counts as removed (passwordRemoved).
 		begun bool
 	}
-	rows, err := r.tx.QueryContext(ctx, `SELECT u.uuid, u.name, u.display_name, u.disabled, u.expires_at, u.created_at, r.key, r.name,
+	rows, err := r.tx.QueryContext(ctx, `SELECT u.uuid, u.name, u.display_name, u.disabled, u.expires_at, u.created_at, r.key, r.name, u.bound_by_maker, u.scoped, r.guest,
 			u.factor_begun = 1 OR u.password_hash <> '' OR u.opaque_record IS NOT NULL OR EXISTS (SELECT 1 FROM main.users m
 				WHERE m.uuid = u.uuid AND (m.factor_begun = 1 OR m.password_hash <> '' OR m.opaque_record IS NOT NULL))
 		FROM bk.users u JOIN bk.roles r ON r.id = u.role_id WHERE u.integration_id IS NULL AND u.deleted_at IS NULL ORDER BY u.name`)
@@ -343,7 +351,7 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 	var all []account
 	for rows.Next() {
 		var a account
-		if err := rows.Scan(&a.uuid, &a.Name, &a.DisplayName, &a.Disabled, &a.expires, &a.created, &a.Role, &a.RoleName, &a.begun); err != nil {
+		if err := rows.Scan(&a.uuid, &a.Name, &a.DisplayName, &a.Disabled, &a.expires, &a.created, &a.Role, &a.RoleName, &a.bound, &a.scoped, &a.guest, &a.begun); err != nil {
 			rows.Close()
 			return fmt.Errorf("store: restore: %w", err)
 		}
@@ -354,6 +362,7 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		return fmt.Errorf("store: restore: %w", err)
 	}
 	n := 0
+	var kept int
 	for _, a := range all {
 		here, err := r.liveRow(ctx, "users", "uuid = ? OR name = ?", a.uuid, a.Name)
 		if err != nil {
@@ -367,11 +376,21 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 			return err
 		}
 		a.RoleName, a.NewRole, a.ExpiresAt = role.name, role.fresh, a.expires.String
+		if a.guest && !a.scoped && a.Role != RoleOwner {
+			var still bool
+			if err := r.tx.QueryRowContext(ctx, `SELECT guest FROM main.roles WHERE id = ?`, role.id).Scan(&still); err != nil {
+				return fmt.Errorf("store: restore: role %s: %w", a.Role, err)
+			}
+			if !still {
+				a.scoped = true
+				kept++
+			}
+		}
 		cols, vals := noCredentials()
 		vals[slices.Index(cols, "factor_begun")] = a.begun
 		now := r.s.nowText()
-		cols = append(cols, "name", "display_name", "role_id", "integration_id", "disabled", "expires_at", "created_at", "updated_at", "updated_by", "origin")
-		vals = append(vals, a.Name, a.DisplayName, role.id, nil, a.Disabled, a.expires, a.created, now, nil, r.s.nodeID)
+		cols = append(cols, "name", "display_name", "role_id", "integration_id", "disabled", "expires_at", "created_at", "updated_at", "updated_by", "origin", "bound_by_maker", "scoped")
+		vals = append(vals, a.Name, a.DisplayName, role.id, nil, a.Disabled, a.expires, a.created, now, nil, r.s.nodeID, a.bound, a.scoped)
 		if _, err := r.write(ctx, "users", a.uuid, cols, vals); err != nil {
 			return err
 		}
@@ -380,6 +399,7 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		n++
 	}
 	r.added(ScopeUsers, "users", n)
+	r.keptGuests(kept)
 	return nil
 }
 

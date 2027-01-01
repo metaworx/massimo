@@ -64,6 +64,9 @@ var credentialRoutes = map[string]bool{
 	"POST /api/v1/users/{name}/tokens":            true,
 	"POST /api/v1/users/{name}/tokens/{id}/rekey": true,
 	"POST /api/v1/integrations/{uuid}/approve":    true, // makes its key
+	// the own account's twins of the users' routes (profile_twins.go)
+	"POST /api/v1/me/profile/tokens":            true,
+	"POST /api/v1/me/profile/tokens/{id}/rekey": true,
 	// a new mode, with a new key, is the command's on the box
 	"POST /api/v1/maintenance/on": true,
 
@@ -74,12 +77,15 @@ var credentialRoutes = map[string]bool{
 	"DELETE /api/v1/me/token":                    false,
 	"GET /api/v1/users/{name}/tokens":            false,
 	"DELETE /api/v1/users/{name}/tokens/{id}":    false,
+	"GET /api/v1/me/profile/tokens":              false,
+	"DELETE /api/v1/me/profile/tokens/{id}":      false,
 	"GET /api/v1/key-statements":                 false,
 	"GET /api/v1/server-backup-keys":             false,
 	"DELETE /api/v1/server-backup-keys/{uuid}":   false,
 	"POST /api/v1/server-backups/{id}/check-key": false,
 	// the life of a key that is there; no new secret
 	"PUT /api/v1/users/{name}/tokens/{id}": false,
+	"PUT /api/v1/me/profile/tokens/{id}":   false,
 	// keys that backups are encrypted for, none that lets anyone in
 	"POST /api/v1/server-backup-keys":                false,
 	"POST /api/v1/server-backup-keys/{uuid}/confirm": false,
@@ -196,7 +202,7 @@ func (s *Server) streamToken(r *http.Request) (store.Token, bool) {
 		return store.Token{}, false
 	}
 	q := r.URL.Query()
-	if p, ok := s.tickets.peek(q.Get("ticket"), ticketKey(r)); ok {
+	if p, ok := s.tickets.peek(q.Get("ticket"), s.streamTarget(r.Context(), r)); ok {
 		return p.token, p.named()
 	}
 	secret := q.Get("token")
@@ -230,13 +236,13 @@ func onTheBox(r *http.Request) bool {
 
 // admit is authorize behind the maintenance mode, for the api wrapper and
 // for a handler that asks again after a long body.
-func (s *Server) admit(w http.ResponseWriter, r *http.Request, pattern, capability string) (*principal, bool) {
+func (s *Server) admit(w http.ResponseWriter, r *http.Request, pattern, capability string, route routeMode) (*principal, bool) {
 	shut, via := s.maintenanceShut(r, pattern)
 	if shut {
 		writeRefusal(w, refuse(http.StatusServiceUnavailable, codeMaintenance))
 		return nil, false
 	}
-	p, ok := s.authorize(w, r, capability)
+	p, ok := s.authorize(w, r, capability, route)
 	// a route without authentication takes no credential: the pass above
 	// is all there is
 	if ok && via != 0 && capability != capNone && p.token.ID != via {
@@ -317,7 +323,7 @@ func (s *Server) maintenanceEnter(w http.ResponseWriter, r *http.Request) error 
 		logFailed(ctx, s.log, slog.LevelWarn, "api: session not touched", err)
 	}
 	s.logSignInWith("login", u.Name, u.ID, ip, "", "")
-	answer, err := s.sessionAnswer(r, u, tok, secret)
+	answer, err := s.sessionAnswer(r, u, tok, secret, nil, false)
 	if err != nil {
 		return err
 	}

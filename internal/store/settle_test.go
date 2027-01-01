@@ -292,9 +292,9 @@ func TestSettledPastARowItCannotRead(t *testing.T) {
 	n := x.next()
 	x.write(say(x.a, "backup", failed, settledDoc{}), say(x.a, "command", failed, settledDoc{Key: "k"}))
 	refused := say(x.a, "backup", worked, settledDoc{})
-	refused.CommandID = 999
+	refused.Visibility = "nobody" // the schema's CHECK refuses it; its Cube stays the open row's
 	if err := x.writeEvents(t.Context(), []Event{refused, say(x.a, "command", worked, settledDoc{Key: "k", OK: true})}); err == nil {
-		t.Fatal("a row that names no command was taken")
+		t.Fatal("a row of no visibility was taken")
 	}
 	x.want("a refused row beside one that settles", map[int64]int64{n: 0, n + 1: n + 2})
 	bad := func(kind string, level int) Event {
@@ -711,7 +711,9 @@ func TestSettlingPlans(t *testing.T) {
 			"the daily pass":             {" AND id>?", func() (string, []any) { return endedQuery(cube, 0, groups) }},
 		} {
 			query, args := c.build()
-			plan := queryPlan(t, x.Store, query, args...)
+			// the look-up of a merged device's life is by its row
+			// alone, beside each row read
+			plan := strings.ReplaceAll(queryPlan(t, x.Store, query, args...), "; CORRELATED SCALAR SUBQUERY 1; SEARCH p USING INTEGER PRIMARY KEY (rowid=?)", "")
 			walk := "SEARCH log USING INDEX log_open (cube_id=? AND kind=? AND visibility=? AND level=?" + c.bound + ")"
 			if plan == walk {
 				continue // of one group

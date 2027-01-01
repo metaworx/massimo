@@ -5,9 +5,9 @@
  * @file internal/server/ui/src/profile/send.ts
  *
  * What My profile reads and sends, line for line as profile.js,
- * linked.js and login.js did: the signed-in user (GET …/users/{name})
+ * linked.js and login.js did: the signed-in user (GET …/me/profile)
  * with the enabled sign-in providers, the display name and the own
- * password (PUT …/users/{name}, the password registered by OPAQUE in the
+ * password (PUT …/me/profile, the password registered by OPAQUE in the
  * browser after the current one is proved), a link of the own account
  * at a provider started, shown and stored or dropped (…/identities/link);
  * the own second factor read, turned on and off and its recovery codes
@@ -23,7 +23,7 @@
 
 import { effect, signal, type Signal } from "@preact/signals";
 import type { PendingLink, RecoveryCodes, SecondFactor, SecondFactorOn, SecondFactorSecret, User, UserEnded } from "../api";
-import { type Run, userPath } from "../shared/account";
+import { type Run, accountPath } from "../shared/account";
 import { actionRunner, type Outcome, taken } from "../shared/action";
 import { closedOf, closeResult } from "../shared/result";
 import { canManageUsersOf, me, profileOf } from "../shared/me";
@@ -134,7 +134,7 @@ async function readProfile(): Promise<void> {
   const name = me.peek()?.user?.name || "";
   if (!name) return; // nobody in any more
   const n = session();
-  const u = await api<User>("GET", userPath(name));
+  const u = await api<User>("GET", accountPath(name));
   if (!stillSession(n)) return;
   if (!providersUI.login.length) await takeLoginProviders();
   if (!stillSession(n)) return;
@@ -152,7 +152,7 @@ async function readProfile(): Promise<void> {
 
 /** pendingPath is the path of a link come back, before it is stored. */
 function pendingPath(name: string, code: string): string {
-  return userPath(name, "/identities/link/pending/" + encodeURIComponent(code));
+  return accountPath(name, "/identities/link/pending/" + encodeURIComponent(code));
 }
 
 /** readConfirm reads a link come back (GET …/link/pending/{code}) and shows it; one gone or expired says so. */
@@ -172,7 +172,7 @@ export function saveName(name: string, display: string): Promise<boolean> {
   const store = (u: User) => {
     if (profile.user?.name === u.name) profile.user = u;
   };
-  return run(name, () => taken(api<User>("PUT", userPath(name), { display_name: display }), store), t("users.saved", { name })).then((ok) => {
+  return run(name, () => taken(api<User>("PUT", accountPath(name), { display_name: display }), store), t("users.saved", { name })).then((ok) => {
     if (ok) loadMe();
     return ok;
   });
@@ -195,7 +195,7 @@ export function changePassword(u: User, current: string, password: string, endOt
     const body: Record<string, unknown> = first ? {} : await currentPassword(u, current);
     Object.assign(body, await registerPassword(u.name, password));
     if (endOthers) body.end_others = true;
-    const got = await api<UserEnded | null>("PUT", userPath(u.name), body);
+    const got = await api<UserEnded | null>("PUT", accountPath(u.name), body);
     endFailed = !!got?.end_failed;
   };
   const said = () => t(endFailed ? "me.passwordEndFailed" : first ? "me.passwordSet" : "me.passwordChanged");
@@ -212,7 +212,7 @@ export function changePassword(u: User, current: string, password: string, endOt
 /** startLink starts the link of the own account at a provider: a sign-in there, which comes back to My profile (oidcReturn, login.js). */
 export async function startLink(name: string, key: string): Promise<void> {
   try {
-    const started = await api<{ url: string }>("POST", userPath(name, "/identities/link/" + encodeURIComponent(key)), { redirect: pageBase() });
+    const started = await api<{ url: string }>("POST", accountPath(name, "/identities/link/" + encodeURIComponent(key)), { redirect: pageBase() });
     location.assign(started.url);
   } catch (e) {
     profileMsg(t("profile.linkFailed", { error: (e as Error).message }), false);
@@ -242,7 +242,7 @@ export async function cancelLink(name: string, c: { code: string; p: PendingLink
 
 /** factorPath is the path of a user's second factor. */
 function factorPath(name: string, rest = ""): string {
-  return userPath(name, "/second-factor" + rest);
+  return accountPath(name, "/second-factor" + rest);
 }
 
 /** readFactor reads whether the own second factor is on, and what is left of it. */

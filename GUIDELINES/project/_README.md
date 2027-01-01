@@ -1,6 +1,6 @@
 > **Fragment** — inlined by `tools/sync-docs.sh`; not a standalone document.
 
-# {{project_name}} (v1.1.2)
+# {{project_name}} (v1.1.3)
 
 <!-- TEMPLATE: installed as {{guidelines_root}}/project/_README.md. This is the
      opening of the generated {{guidelines_root}}/README.md, and the only
@@ -28,9 +28,9 @@ make cross-check  # every target built, none kept
 ```
 
 Go 1.26 is the toolchain (`go.mod` says the minimum, CI pins 1.26).
-Everything runs against the fake Cube: `./massimo fakecube -listen
+Everything runs against the fake Cube: `./massimo dev fakecube -listen
 127.0.0.1:62910 -greeting internal/protocol/cube/testdata/cube-fw0113-greeting.txt`
-in one terminal, `MASSIMO_ENV_FILE=/dev/null ./massimo serve -addr
+in one terminal, `MASSIMO_ENV_FILE=/dev/null ./massimo server run -addr
 127.0.0.1:62910 -proxy off` in another, the web UI at
 <http://127.0.0.1:8099/>. The UI smoke test needs Python with Playwright
 once (`tools/ui-test/README.md`), then `make ui-test`.

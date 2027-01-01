@@ -16,7 +16,7 @@ Nothing is saved before that:
   a second factor's code is asked for in the same sheet.
 - **With the server's link.**
   The server's page shows it under **System info** → **Add to the Android app**,
-  and `massimo link` prints it on the box.
+  and `massimo server link` prints it on the box.
   Open it on the phone, or paste it as the address:
   it names the key of the server's authority,
   and the app adds a server only where it shows that key.

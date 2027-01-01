@@ -321,20 +321,6 @@ class Bridge(
         return if (followed is Link.Read.Plain) Link.Read.Empty else followed
     }
 
-    // linkJson is what the connect page gets of a link: the server it names,
-    // {error} for one it cannot add from, null for a text that is none
-    private fun linkJson(read: Link.Read): JSONObject? = when (read) {
-        is Link.Read.Of -> JSONObject()
-            .put("node", read.server.node)
-            .put("ca", read.server.ca)
-            .put("name", read.server.name)
-            .put("addresses", JSONArray(read.server.addresses))
-        Link.Read.Newer -> JSONObject().put("error", "newer")
-        Link.Read.Bad -> JSONObject().put("error", "bad")
-        Link.Read.Empty -> JSONObject().put("error", "empty")
-        Link.Read.Plain, Link.Read.None -> null
-    }
-
     /** event sends an event to the connect page (docs/app.md, "The events"). */
     fun event(detail: JSONObject) {
         val c = connect ?: return
@@ -413,10 +399,10 @@ class Bridge(
             }
             // the link that adds a server (contract version 12; AP ServerTrust, "The link and its code"): a text read by its
             // form, an address without the data followed, and the link of an intent; null for none
-            "readLink" -> answer.ok(linkJson(Link.read(string(args, 0))))
+            "readLink" -> answer.ok(Link.toJson(Link.read(string(args, 0))))
             "followLink" -> {
                 val text = string(args, 0)
-                background(answer) { linkJson(links(text)) }
+                background(answer) { Link.toJson(links(text)) }
             }
             // whether the signed answer at the link's address carries the CA key whose fingerprint the link names (contract version 12;
             // AP ServerTrust, the link's `ca`): {match}, null for an address that is not asked (plain, or written as a number); a
@@ -491,7 +477,7 @@ class Bridge(
             }
             "takeLink" -> {
                 val link = offered.getAndSet(null)
-                if (link == null) answer.ok(null) else background(answer) { linkJson(taken(link)) }
+                if (link == null) answer.ok(null) else background(answer) { Link.toJson(taken(link)) }
             }
             "servers" -> background(answer) {
                 servers.list().forEach { s -> logins.get(s.id)?.let { bindGone(s, it) } } // D153-C
@@ -985,6 +971,9 @@ class Bridge(
         val base = s.opening(url) ?: throw BridgeException(R.string.err_open_url)
         Origins.of(base) ?: throw BridgeException(R.string.err_open_url)
         val opts = args.optJSONObject(2)
+        // an invitation's code goes to no server whose CA key, confirmed or learned, is not the link's (contract version 14);
+        // the page gives the link's as `ca`, and a learned one it does not know
+        if (s.otherCa(opts?.optString("ca").orEmpty())) throw BridgeException(R.string.err_open_url, code = "ca_other")
         if (Addresses.phoneServer(base)) {
             // the server on this phone: opened only where the add-on says it runs, for another app may listen at its port
             io.execute {

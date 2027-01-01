@@ -428,7 +428,7 @@ var errJudgeAgain = errors.New("server: the row has changed since it was judged"
 // judging a change of it rests on: what the caller may manage (mayManage)
 // and whether the change gives access.
 func judgedAlike(a, b store.User) bool {
-	return a.ID == b.ID && a.Role == b.Role && a.IntegrationID == b.IntegrationID &&
+	return a.ID == b.ID && a.Role == b.Role && a.GuestRole == b.GuestRole && a.IntegrationID == b.IntegrationID &&
 		a.Disabled == b.Disabled && a.ExpiresAt.Equal(b.ExpiresAt)
 }
 
@@ -446,10 +446,15 @@ type askRoute struct {
 // askRoutes is every write route registered with users, passwords,
 // guests, roles, roles.disable, capabilities, auth, integrations,
 // settings, backup.server or owner, and every write route of the users
-// and their identities, in the order of docs/api-v1.md's table.
+// and their identities, in the order of docs/api-v1.md's table. The stay
+// routes are under guests since a scoped maker gives stays (AP Apartments
+// v1.4, Block 9e); a stay given asks, a change only where the stay grows
+// (an earlier start, a later end, an end or a start removed), an end
+// never (D58-A).
 var askRoutes = []askRoute{
 	{"POST /api/v1/users", "with a password, a record or a one-time code (S); without any, a session", "a key used directly, a user without a password"},
-	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed", "the display name; disabling; a narrower role; an earlier end; a password removed"},
+	{"POST /api/v1/invitations", "always, from a session alone", "–"},
+	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared", "the display name; disabling; a narrower role; an earlier end; a password removed"},
 	{"DELETE /api/v1/users/{name}", "–", "always"},
 	{"POST /api/v1/users/{name}/register", "–", "always: it stores nothing"},
 	{"POST /api/v1/users/{name}/second-factor", "always", "–"},
@@ -468,12 +473,32 @@ var askRoutes = []askRoute{
 	{"POST /api/v1/users/{name}/identities/link/{key}", "–", "always: the confirmation asks"},
 	{"POST /api/v1/users/{name}/identities/link/pending/{code}", "always", "–"},
 	{"DELETE /api/v1/users/{name}/identities/link/pending/{code}", "–", "always"},
+	{"PUT /api/v1/me/profile", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared", "the display name; disabling; a narrower role; an earlier end; a password removed"},
+	{"POST /api/v1/me/profile/register", "–", "always: it stores nothing"},
+	{"POST /api/v1/me/profile/second-factor", "always", "–"},
+	{"PUT /api/v1/me/profile/second-factor", "the password no longer the one its secret was asked with", "else: its secret was asked for"},
+	{"DELETE /api/v1/me/profile/second-factor", "always, from a session alone", "–"},
+	{"POST /api/v1/me/profile/second-factor/recovery", "always, from a session alone", "–"},
+	{"POST /api/v1/me/profile/second-factor/code", "always, from a session alone", "–"},
+	{"PUT /api/v1/me/profile/second-factor/provider", "always, from a session alone", "–"},
+	{"POST /api/v1/me/profile/tokens", "a session; idle_exempt true; manages_users true", "a key used directly otherwise"},
+	{"PUT /api/v1/me/profile/tokens/{id}", "always", "–"},
+	{"POST /api/v1/me/profile/tokens/{id}/rekey", "always", "–"},
+	{"DELETE /api/v1/me/profile/tokens/{id}", "–", "always"},
+	{"POST /api/v1/me/profile/identities", "always", "–"},
+	{"PUT /api/v1/me/profile/identities/{id}", "always", "–"},
+	{"DELETE /api/v1/me/profile/identities/{id}", "–", "always"},
+	{"POST /api/v1/me/profile/identities/link/{key}", "–", "always: the confirmation asks"},
+	{"POST /api/v1/me/profile/identities/link/pending/{code}", "always", "–"},
+	{"DELETE /api/v1/me/profile/identities/link/pending/{code}", "–", "always"},
 	{"POST /api/v1/providers", "always", "–"},
 	{"PUT /api/v1/providers/{key}", "unless its one field is enabled false", "disabling"},
 	{"DELETE /api/v1/providers/{key}", "–", "always"},
 	{"POST /api/v1/roles", "always", "–"},
-	{"PUT /api/v1/roles/{key}", "a capability added", "the name; capabilities removed"},
+	{"PUT /api/v1/roles/{key}", "a capability added; the guest flag taken away", "the name; capabilities removed; the guest flag set"},
 	{"DELETE /api/v1/roles/{key}", "–", "always"},
+	{"PUT /api/v1/roles/{key}/labels/{lang}", "–", "always"},
+	{"DELETE /api/v1/roles/{key}/labels/{lang}", "–", "always"},
 	{"PUT /api/v1/roles/{key}/disabled", "false", "true"},
 	{"PUT /api/v1/capabilities/{key}", "enabling", "disabling"},
 	{"PUT /api/v1/capabilities/{key}/second-factor", "always", "–"},
@@ -511,4 +536,7 @@ var askRoutes = []askRoute{
 	{"POST /api/v1/setup/backup/fetch", "–", "always: the open server alone"},
 	{"POST /api/v1/setup/backup/plan", "–", "always: the open server alone"},
 	{"POST /api/v1/setup/backup/restore", "–", "always: the open server alone"},
+	{"POST /api/v1/apartments/{id}/users/{name}/stays", "always", "–"},
+	{"PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}", "an earlier start, a later end, an end or a start removed", "a stay that shrinks or does not change"},
+	{"DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}", "–", "always"},
 }

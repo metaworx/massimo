@@ -33,6 +33,11 @@ type Server struct {
 	// DiscardIf, when set, makes the S reply to each s: or r: line it
 	// reports report the command as discarded.
 	DiscardIf func(cube.Message) bool
+	// LoseIf, when set, makes the fake lose each line it matches, as a
+	// line the network lost on its way: it is in Received, but neither
+	// carried out nor answered, so that the client's reply timeout ends
+	// its command and the connection stays.
+	LoseIf func(cube.Message) bool
 	// MuteIf, when set, leaves each line it picks unanswered, on a
 	// connection that stays; the fake takes the line all the same. Set
 	// it before the first connection.
@@ -893,6 +898,9 @@ func (s *Server) serve(conn net.Conn) {
 	for m := range lines {
 		if !s.audibleOr(gone) {
 			return // the client left during the silence
+		}
+		if s.LoseIf != nil && s.LoseIf(m) {
+			continue
 		}
 		var reply string
 		switch m.Type {

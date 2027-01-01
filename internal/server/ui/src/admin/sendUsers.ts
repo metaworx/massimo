@@ -21,16 +21,16 @@
  * capabilities'.
  */
 
-import type { User } from "../api";
-import { type Run, userPath } from "../shared/account";
+import type { InvitationCreate, InvitationLinks, InvitationMade, User } from "../api";
+import { type Run, accountPath, userPath } from "../shared/account";
 import { actionRunner, taken } from "../shared/action";
 import { type Confirmed, dialogs } from "../shared/affected";
 import { forgetForms } from "../shared/forms";
 import { session, stillSession } from "../shared/session";
 import { wordNameError } from "../shared/username";
-import { enabled, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, resetSettle, roles, said, userFormKey, userUI, users } from "./store";
+import { enabled, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, resetSettle, roles, said, userFormKey, userNames, userUI, users } from "./store";
 import { reveal } from "../shared/password";
-import { can, canManageUsersOf, isMe, me } from "../shared/me";
+import { can, canManageUsersOf, isMe, limitedOf, me, own, scopeOf } from "../shared/me";
 import { takeRoles } from "./sendRoles";
 
 /** usersAdmin says what the signed-in user may do with users where the server's may says nothing, and so whether it adds one: everything, guests only, or nothing but its own user, which with passwords or integrations alone adds none. */
@@ -38,11 +38,54 @@ export function usersAdmin(): "all" | "guests" | "self" {
   return can("users") ? "all" : can("guests") ? "guests" : "self";
 }
 
+/**
+ * mayInvite says whether who is in may invite a guest (POST
+ * /api/v1/invitations; AP Apartments v1.6, Block 15): a signed-in session,
+ * not limited for want of a second factor, of a holder of guests who is
+ * bounded by a stay or a maker, or holds apartments too.
+ */
+export function mayInvite(): boolean {
+  return me.value?.mode === "users" && own.value?.kind === "session" && !limitedOf() && can("guests") && (scopeOf() !== null || can("apartments"));
+}
+
+/**
+ * invite sends an invitation (POST), the password asked by the page's own
+ * ask, and reads the users again; a refusal is thrown to the card, which
+ * says it at its field. The answer holds the code, which is kept nowhere
+ * but in the card that shows it.
+ */
+export async function invite(body: InvitationCreate): Promise<InvitationMade> {
+  const n = session();
+  const got = await api<InvitationMade>("POST", "api/v1/invitations", body);
+  loadUsers()
+    .then(() => {
+      if (stillSession(n)) reads.value++;
+    })
+    .catch(() => {}); // the list says at its next read that it failed
+  return got;
+}
+
+/** A guest's new one-time code, as POST …/second-factor/code answers it. */
+export type GuestCode = InvitationLinks & { setup_code: string; setup_code_expires_at: string };
+
+/**
+ * newGuestCode gives a guest a new one-time code in place of its password
+ * (D39-A), which goes, and its sessions end; got is told the answer, which
+ * holds the links and the QR code besides.
+ */
+export function newGuestCode(u: User, got: (code: GuestCode) => void): Promise<boolean> {
+  return run(u.name, async () => {
+    const n = session();
+    const code = await api<GuestCode>("POST", accountPath(u.name, "/second-factor/code"), { replaces_password: true });
+    if (stillSession(n)) got(code);
+  }, t("users.codeMade", { name: u.name }));
+}
+
 /** mayManage says whether a user is the signed-in user's to change beyond its own name and password: the server's may, else the capabilities. */
 export function mayManage(u: User): boolean {
   if (u.may) return u.may.manage;
   const a = usersAdmin();
-  return a === "all" || (a === "guests" && u.role === "guest");
+  return a === "all" || (a === "guests" && u.guest_role);
 }
 
 /** mayPassword says whether a user's password is the signed-in user's to set. */
@@ -55,7 +98,8 @@ export function mayPassword(u: User): boolean {
  * listed user u the server's word (may.roles, in the roles' order: for an
  * integration's user those within its integration's maximum and
  * integration, AP AccessEnds, D3); else with users every role (those
- * read, else the default keys), with guests only guest, owner only for
+ * read, else the default keys), with guests only the guest roles the
+ * server offers (guest_roles of me, by their names), owner only for
  * an owner (the server's rank rule), and for a new user (no u) no
  * integration, which the server gives no new user. current, the stored
  * role, and chosen, a role chosen and not saved, are kept in the list,
@@ -66,14 +110,14 @@ export function roleOptions(current?: string, u?: User, chosen?: string): [strin
   let keys: string[];
   if (u?.may) keys = [...(u.may.roles || [])];
   else {
-    if (usersAdmin() === "guests") keys = ["guest"];
+    if (usersAdmin() === "guests") keys = (me.value?.guest_roles || []).map((r) => r.key);
     else if (read) keys = read.map((r) => r.key);
     else keys = [...DEFAULT_ROLES];
     if (me.value?.role?.key !== "owner") keys = keys.filter((k) => k !== "owner");
     if (!u) keys = keys.filter((k) => k !== "integration");
   }
   for (const k of [current, chosen]) if (k && !keys.includes(k)) keys.push(k);
-  return keys.map((k) => [k, roleLabel(k, (read || []).find((x) => x.key === k)?.name)]);
+  return keys.map((k) => [k, roleLabel(k, (read || []).find((x) => x.key === k)?.name || me.value?.guest_roles?.find((x) => x.key === k)?.name)]);
 }
 
 /** loadRolesForUsers has the roles read for the role choice where the page holds none, taking the read under way (takeRoles); none where they may not be read. */
@@ -157,7 +201,7 @@ export function saveUser(u: User, body: Record<string, unknown>, password: strin
       if (current !== null) Object.assign(body, await currentPassword(u, current));
       Object.assign(body, await registerPassword(u.name, password));
     }
-    return taken(confirmed((q) => api<User>("PUT", userPath(u.name) + q, body)), storeUser);
+    return taken(confirmed((q) => api<User>("PUT", accountPath(u.name) + q, body)), storeUser);
   };
   return run(u.name, send, t("users.saved", { name: u.name })).then((ok) => {
     if (ok && password && isMe(u.name)) loadMe();
@@ -212,7 +256,7 @@ export function resetSecondFactor(u: User, removeKeys: boolean): Promise<boolean
   let left = false;
   const n = session();
   return run(u.name, async () => {
-    const got = await api<Given & { revoke_failed?: boolean }>("DELETE", userPath(u.name, "/second-factor" + (removeKeys ? "?revoke_keys=1" : "")));
+    const got = await api<Given & { revoke_failed?: boolean }>("DELETE", accountPath(u.name, "/second-factor" + (removeKeys ? "?revoke_keys=1" : "")));
     left = !!got?.revoke_failed;
     await showCode(u.name, got);
     // the factor is gone, and the sign-in asks the password and the code
@@ -228,7 +272,7 @@ export function resetSecondFactor(u: User, removeKeys: boolean): Promise<boolean
 export function makeCode(u: User, replacesPassword: boolean): Promise<boolean> {
   const n = session();
   return run(u.name, async () => {
-    const got = await api<Given>("POST", userPath(u.name, "/second-factor/code"), { replaces_password: replacesPassword });
+    const got = await api<Given>("POST", accountPath(u.name, "/second-factor/code"), { replaces_password: replacesPassword });
     await showCode(u.name, got);
     if (stillSession(n)) codeGiven(u.name, got, replacesPassword ? { has_password: false, password_changed_at: undefined } : {});
   }, t("users.codeMade", { name: u.name }));
@@ -272,6 +316,7 @@ export async function loadPasswordLogin(): Promise<void> {
   passwordReveal.value = !eye || eye.value !== "false";
   const settle = all["auth.reset_settle_by_other"];
   resetSettle.value = !settle || settle.value !== "false";
+  userNames.value = all["auth.user_names"]?.value || "any";
   const idle = all["auth.key_idle_days"];
   keyIdleDays.value = idle ? Number(idle.value) || 0 : 0;
 }
@@ -349,6 +394,20 @@ export async function setResetSettle(on: boolean): Promise<void> {
     if (!stillSession(n)) return;
     resetSettle.value = on;
     usersMsg(t(on ? "users.resetSettleOn" : "users.resetSettleOff"), true);
+  } catch (e) {
+    if (stillSession(n)) usersMsg(t("users.failed", { name: "", error: (e as Error).message }), false);
+  }
+}
+
+/** setUserNames writes which form a new login name must have (auth.user_names; AP Apartments v1.6, Block 14), saved at once, then reads the users again, whose marks follow it; refused, the choice stays as stored. */
+export async function setUserNames(value: string): Promise<void> {
+  const n = session();
+  try {
+    await api("PUT", "api/v1/settings", { "auth.user_names": value });
+    if (!stillSession(n)) return;
+    userNames.value = value;
+    usersMsg(t("users.userNamesSaved"), true);
+    await loadUsers();
   } catch (e) {
     if (stillSession(n)) usersMsg(t("users.failed", { name: "", error: (e as Error).message }), false);
   }

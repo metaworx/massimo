@@ -77,20 +77,20 @@ func TestCommandsTellTheSettingsNotes(t *testing.T) {
 		warnings.WriteString("warning: " + file + ": " + n + "\n")
 		listed.WriteString("  " + n + "\n")
 	}
-	stdout, stderr := run("config")
+	stdout, stderr := run("server", "settings")
 	version, rest, _ := strings.Cut(stderr, "\n")
 	if !strings.HasPrefix(version, "massimo ") || rest != warnings.String() {
-		t.Fatalf("config: stderr\n%s\nwant the version line, then\n%s", stderr, warnings.String())
+		t.Fatalf("server settings: stderr\n%s\nwant the version line, then\n%s", stderr, warnings.String())
 	}
 	// stdout stays data only: the notes listed, never the warnings.
 	if strings.Contains(stdout, "warning:") {
-		t.Fatalf("config: a warning on stdout:\n%s", stdout)
+		t.Fatalf("server settings: a warning on stdout:\n%s", stdout)
 	}
 	if !strings.Contains(stdout, "\nthe settings file, lines set aside:\n"+listed.String()) {
-		t.Fatalf("config: the notes not listed after the settings:\n%s", stdout)
+		t.Fatalf("server settings: the notes not listed after the settings:\n%s", stdout)
 	}
 	if i, j := strings.Index(stdout, "\nvariables:\n"), strings.Index(stdout, "lines set aside"); i < 0 || j < i {
-		t.Fatalf("config: the notes before the settings:\n%s", stdout)
+		t.Fatalf("server settings: the notes before the settings:\n%s", stdout)
 	}
 	for _, args := range [][]string{{"version"}, {"help"}} {
 		stdout, stderr := run(args...)

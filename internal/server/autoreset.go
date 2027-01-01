@@ -171,7 +171,9 @@ func (s *Server) autoResetDone(ctx context.Context, rt *runtime, rf cube.RFAddre
 		ev := event{Kind: "error_reset", Source: "device", Device: rf.String(), Serial: snap.Serial(rf), Level: "info", Time: at,
 			Summary: map[string]any{"room": room, "automatic": true}}
 		if _, ok := snap.State(rf); ok {
-			ev.State = view.DeviceOf(snap, rf, s.staleness())
+			dv := view.DeviceOf(snap, rf, s.staleness())
+			rt.setUID(&dv)
+			ev.State = dv
 		}
 		rt.emit(ev)
 	case ctx.Err() != nil || errors.Is(res.Err, engine.ErrSuperseded):

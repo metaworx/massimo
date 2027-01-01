@@ -20,7 +20,7 @@
 // needs-<capability> in the markup, what it alone allows.
 const CAPABILITIES = ["read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup",
   "restore", "repair", "guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "factory.reset", "settings", "update",
-  "restart", "reboot", "audit", "auth", "integrations", "backup.server", "backup.retry"];
+  "restart", "reboot", "audit", "auth", "integrations", "apartments", "backup.server", "backup.retry"];
 
 // DEFAULT_ROLES are the keys of the six default roles, for a role choice
 // that cannot read the roles.
@@ -52,7 +52,7 @@ function canManageUsers() {
 // restart, the computer's reboot, the Maintenance card's and the Limits
 // card's settings (AP ServerLimits, D6-A) and the server's backups.
 function hasSystem() {
-  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "update", "restart", "reboot", "settings", "backup.server",
+  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "apartments", "update", "restart", "reboot", "settings", "backup.server",
     "backup.retry", "factory.reset"].some(hasCap) || canManageUsers();
 }
 
@@ -60,7 +60,7 @@ function hasSystem() {
 // settings: one of its cards' capabilities, without those only
 // Maintenance's cards use (backup, update, restart, reboot, settings).
 function hasSettingsPage() {
-  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations"].some(hasCap) || canManageUsers();
+  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations", "apartments"].some(hasCap) || canManageUsers();
 }
 
 // isSelf reports whether a user is the signed-in one.
@@ -254,10 +254,15 @@ document.addEventListener("DOMContentLoaded", () => $("boot-retry").addEventList
 function takeMe(me) {
   if (me && typeof me === "object" && me !== state.me && readWith.get(me) !== (state.token || "")) return false;
   meToken = state.token || "";
+  if (me && me !== state.me) refusedView = null; // app.js: read anew, not the one kept through a failed read
   state.me = me;
   if (state.me && state.me.mode === "none") sawOpen = true;
   applyCaps();
   takeOwner(); // before anything of theirs is sent or read
+  followScope(); // app.js: the timer for the instant the scope may change, and the user's stays
+  if (me && pageStarted && invited) takeInvitation(); // an invitation that waited for who is in
+  if (me) providerBack = null; // a way back from a provider is for a sign-in, and someone is in (boot.js)
+  if (me) updateDue(); // header.js: for who may install updates, once who is in is known (AP Apartments v1.5, Block 10, part 10a)
   sendWaiting(); // a save may have waited for who is in (userRead)
   return true;
 }
@@ -312,6 +317,7 @@ function markOwner() {
   if (owner && owner !== who) {
     store(OWNER_KEY, NOBODY);
     const mine = { ...prefsSync.held.ui, ...Object.fromEntries(marked("ui")) };
+    if (orderHidden()) delete mine.order; // app.js: the browser's goes, none takes its place
     for (const k of SETTING_KEYS) store("massimo." + k, k in mine ? SETTING_STORE[k](mine[k]) : null);
     store("massimo.schemes", themeState.custom.length ? JSON.stringify(themeState.custom) : null);
   }
@@ -341,6 +347,8 @@ function applyCaps() {
   for (const c of CAPABILITIES) body.classList.toggle("no-" + capClass(c), !hasCap(c));
   body.classList.toggle("no-users-admin", !canManageUsers());
   body.classList.toggle("no-sync", !canSync());
+  body.classList.toggle("cubeless", cubeless()); // what needs a Cube's route is hidden (needs-cube-route, style.css)
+  body.classList.toggle("no-stays", !(state.me && state.me.has_stays)); // My stays is for a user that holds stays
   body.classList.toggle("no-system", !hasSettingsPage());
   body.classList.toggle("no-maint", !hasSystem());
   const pages = MassimoParts.pages;
@@ -478,6 +486,119 @@ async function renderLoginProviders() {
 async function startProvider(key) {
   const started = await apiRequest("POST", "api/v1/login/oidc/" + encodeURIComponent(key), { redirect: pageBase() }, { auth: false });
   return started.url;
+}
+
+// takeProviderBack hands the way back from a provider (boot.js providerBack)
+// to the sign-in's card, once; null for none.
+function takeProviderBack() {
+  const back = providerBack;
+  providerBack = null;
+  // a confirm code is sent as the card takes it: such a way back is not carried on
+  if (back) carried.back = back.confirm ? null : back;
+  return back;
+}
+
+// --- an invitation in the address ---------------------------------------
+
+// pageStarted is true once the page's start is over (app.js init), from when a
+// link opened on the page is acted on at once.
+let pageStarted = false;
+
+// takeInvited hands the invitation held to the sign-in's card, which then holds
+// it in its fields alone; null for none.
+function takeInvited() {
+  const inv = invited;
+  invited = null;
+  // a link is a newer word than a way back from a provider (boot.js)
+  if (inv) carried = { invited: inv };
+  return inv;
+}
+
+// carried is what the sign-in's card took of an invitation and of a way back
+// from a provider and has signed nobody in with yet, in memory alone.
+let carried = {};
+
+// forgetStep forgets the pending step, in the tab's storage (boot.js) and as
+// a way back the card took: the step is signed in, left or gone.
+function forgetStep() {
+  takeStep(); // boot.js
+  if (carried.back) carried.back = null;
+}
+
+// keepForReload puts an invitation or a way back from a provider that the
+// page holds in memory alone back where the next load reads it, right before
+// the page loads anew at the end of the maintenance mode: the link's fragment
+// into the address, in the history entry it came in, which the load reads and
+// strips at once (boot.js readInvite); of a way back the step's id where this
+// tab keeps it across a load (keepStep), with the address's word, unless its
+// confirm code has been sent already. Nothing held: the address is left.
+// Answers what takes both back, for a page that lives on (app.js), null for
+// nothing done; what is held in memory stays.
+function keepForReload() {
+  const inv = invited || carried.invited;
+  const back = providerBack || carried.back;
+  let fragment = "";
+  if (inv) {
+    fragment = new URLSearchParams(inv.code === null ? { user: inv.user } : { invite: inv.code, user: inv.user }).toString();
+  } else if (back && back.pending && keepStep(back.pending)) {
+    if (back.confirm) fragment = "invite-back=" + back.confirm;
+    else if (back.error) fragment = "invite-back-error=" + back.error;
+  }
+  const was = location.href;
+  if (fragment) history.replaceState(history.state, "", location.pathname + location.search + "#" + fragment);
+  const stored = !inv && back && back.pending;
+  // a new page that comes late reads the id after it was taken back below: kept once more as this one goes, while it is still held
+  if (stored) {
+    window.addEventListener("pagehide", () => {
+      const held = providerBack || carried.back;
+      if (held && held.pending === back.pending) keepStep(back.pending);
+    }, { once: true });
+  }
+  if (!fragment && !stored) return null;
+  return () => {
+    if (fragment) history.replaceState(history.state, "", was);
+    if (stored) takeStep();
+  };
+}
+
+// invitationArrived acts on a link opened on a page that runs already (boot.js
+// readInvite): an open card takes it, a page whose start is not over leaves it
+// to the start (takeInvitation).
+function invitationArrived() {
+  if (loginPromise) MassimoParts.signIn.invite(); // ui/src/signin/store.ts
+  else if (pageStarted) takeInvitation();
+}
+
+// accepting is true while the sign-out for an accepted invitation runs: its
+// dialog for unsaved settings may hold it, and a read of who is in meanwhile
+// asks nothing.
+let accepting = false;
+
+// takeInvitation acts on an invitation the card has not taken, once who is in
+// is known: a user signed in is asked whether to sign out and accept it, and No
+// forgets it; a server without users, or one that asks nobody to sign in, has
+// no account it could be for, so it is forgotten. Where who is in is not known,
+// it waits for the read that says it (takeMe), or for the card the next refusal
+// opens (askLogin). Called at the end of the page's start, by a link opened
+// later, and by a read of who is in after the start.
+function takeInvitation() {
+  pageStarted = true;
+  if (!invited || loginPromise || accepting) return;
+  const me = state.me;
+  if (!me) return;
+  // no users, or the invited user signed in already: nothing to sign out for
+  if (me.mode !== "users" || !me.user || me.user.name === invited.user) {
+    invited = null;
+    MassimoParts.closeInvitation(); // an earlier link's question
+    return;
+  }
+  // after what runs now: a change of page closes a question
+  setTimeout(() => {
+    if (!invited || loginPromise || accepting) return;
+    MassimoParts.askInvitation(me.user.display_name || me.user.name, () => logout(true), () => {
+      invited = null;
+    });
+  });
 }
 
 // --- the sign-in dialog -----------------------------------------------
@@ -641,6 +762,7 @@ async function settleSignIn(was, held, known) {
 async function forgetSession(synced, another = false) {
   state.me = null;
   const unsent = takeScheduled(); // before anything is forgotten: nothing sends them from here on
+  followScope(); // app.js: no timer for the user who left
   const rule = MassimoParts.notify.takeSave(); // a notification rule's too, which signedOut would drop without a word
   if (rule && !unsent.length) prefsSync.who = MassimoParts.notify.rulesWhose(); // whose line it is (dropOthers)
   MassimoParts.signedOut(); // the session's number first, then every region's forgetting; who is in is null already (state.me is the parts' signal)
@@ -649,14 +771,17 @@ async function forgetSession(synced, another = false) {
   taken = "";
   prefsSync.held = { ui: null, schemes: null }; // the settings and schemes that held were the user's who left
   if (!state.maint) store(HELD_KEY, null); // and what a page left with the card open kept of them
+  store("massimo.aptName", null); // the apartment's name goes with the user; its choice (the uid) stays, as the Cube's does
+  store("massimo.scopedApt", null); // a user bounded by a stay keeps nothing for the next (app.js SCOPED_APT)
+  store("massimo.scopedAptName", null);
   heldNow = null; // and what a sign-in on this page held of them
   forgetChanges();
   forgetLines(); // what the lines said is of the user who left, a success's time too, which runs only while its line is seen
   forgetNotSent();
   state.homeAddress = ""; // header.js loadHomeAddress: read anew at the next sign-in
   dropHandover(); // header.js: the handover token of the session that ended
-  MassimoParts.rooms.closeHouse();
-  MassimoParts.rooms.forget();
+  MassimoParts.rooms.dropHouses(); // every view's, the one left among them
+  MassimoParts.rooms.forgetRow();
   clearToasts(); // components.js: nothing a message says of the user who left stays, one that would stay until closed neither
   closeEvents();
   clearCubeData(); // app.js: nothing of this session behind the sign-in; the poll stops
@@ -760,6 +885,8 @@ function askLogin(on) {
     // the API key's form where a server without a store was seen, whose
     // only way in is MASSIMO_API_TOKEN (AP FirstOwner, D42)
     const way = owner ? "owner" : sawOpen ? "key" : "password";
+    // an invitation is for a server with users: the card's one-time code takes it (open), another card drops it
+    if (owner || sawOpen) invited = null;
     // a provider's refusal under the providers' buttons
     let said = "";
     if (!owner && oidcError) {
@@ -772,6 +899,7 @@ function askLogin(on) {
     const done = (ok) => {
       if (ask.closed) return; // closed already: a late answer closes nothing of a later opening
       ask.closed = true;
+      carried = {};
       dlg.onclose = null;
       if (dlg.open) dlg.close();
       MassimoParts.signIn.closed(ok); // ui/src/signin/: on a success the card's secrets go once the reads after it settle
@@ -793,11 +921,14 @@ function askLogin(on) {
     const ask = { was, held, done, owner, still, dismiss, closed: false };
     made = ask;
     MassimoParts.signIn.open(way, said, ask); // the fields emptied, the way chosen, the lines cleared, the switch off
+    MassimoParts.closeInvitation(); // its question was of the session that has ended: the card just opened took the invitation
     if (!owner) renderLoginProviders();
     if (!owner && oidcStep) {
       MassimoParts.signIn.providerStep(oidcStep);
       oidcStep = null;
     }
+    const back = owner ? null : takeProviderBack();
+    if (back) MassimoParts.signIn.providerBack(back);
     MassimoParts.signIn.readApp(); // the app's login by fingerprint, as login.status() answers, not awaited (ui/src/shared/app.ts)
     // the close event comes a frame after the close: heard with the dialog open, it is the card's before, closed
     // and opened anew meanwhile, and dismisses nothing (lateClose, ui/src/shared/dialog.tsx)
@@ -857,6 +988,7 @@ async function finishSignIn(ask, me) {
   if (ask.closed) return false;
   if (who && !ask.owner) takeMe(who);
   signInMe = who;
+  takeStep(); // boot.js: signed in, no way back is waited for
   ask.done(true);
   if (!startWaits) {
     afterLogin(!who && !ask.owner);
@@ -981,7 +1113,7 @@ async function upgradePassword(session, password) {
   try {
     const body = await registerPassword(name, password, session.token);
     body.proof = session.upgrade;
-    await apiRequest("PUT", "api/v1/users/" + encodeURIComponent(name), body, { token: session.token });
+    await apiRequest("PUT", MassimoParts.accountPath(name, "", true), body, { token: session.token });
     session.user.auth_version = 2;
   } catch (e) {
     // still of version 1
@@ -996,7 +1128,7 @@ async function upgradePassword(session, password) {
 async function registerPassword(name, password, token) {
   const opaque = await opaqueModule();
   const reg = opaque.client.startRegistration({ password });
-  const path = "api/v1/users/" + encodeURIComponent(name) + "/register";
+  const path = MassimoParts.accountPath(name, "/register", !!token);
   const request = { request: reg.registrationRequest };
   const answer = token ? await apiRequest("POST", path, request, { token }) : await api("POST", path, request);
   const done = opaque.client.finishRegistration({
@@ -1043,6 +1175,7 @@ function afterLogin(read = true) {
     .then(loadPreferences)
     .finally(() => MassimoParts.signIn.settled()) // the first reads after the sign-in settled: the card's secrets go (ui/src/signin/)
     .then(() => {
+      settleApartment(); // app.js: the apartment chosen last, for a holder of apartments and read, as the page's start settles it
       MassimoParts.notify.renew(); // ui/src/notify/
       startPolling(); // app.js: stopped where another user's sign-in forgot the session
       loadHomeAddress().then(keepHandover); // header.js
@@ -1078,10 +1211,29 @@ function notSentSaid() {
 // (appConnect) the app's list shows once the session is ended and
 // forgotten, in place of this server's sign-in card (AP MobileApp, Block
 // 20), the bridge told first that the page holds no token; where the app
-// does not take the page there, the card shows, as in a browser.
-async function logout() {
+// does not take the page there, the card shows, as in a browser. With
+// toAccept, for an invitation the user accepts, the card shows here in the
+// app too, to take it; where the user stays, the invitation is forgotten.
+async function logout(toAccept = false) {
+  if (!toAccept) invited = null; // a sign-out of the user's own leaves no invitation for the card it opens
+  providerBack = null;
+  carried = {};
+  takeStep(); // boot.js
+  accepting = toAccept;
+  try {
+    await signOut(toAccept);
+  } finally {
+    accepting = false;
+  }
+}
+
+// signOut is logout's way out.
+async function signOut(toAccept) {
   // a settings form with changes not saved: the page's dialog lists them and asks first (ui/src/leaving/)
-  if (!(await MassimoParts.leaving.signOut())) return;
+  if (!(await MassimoParts.leaving.signOut())) {
+    if (toAccept) invited = null;
+    return;
+  }
   const me = state.me;
   const synced = canSync();
   const token = state.token;
@@ -1109,12 +1261,13 @@ async function logout() {
   }
   const told = setToken(null);
   await forgetSession(synced);
-  const back = appConnect();
+  const back = toAccept ? null : appConnect();
   if (back) {
     await told; // the app holds no session of the page's before its list shows
     if (await back().then(() => true, () => false)) return;
   }
   await loadMeAndPreferences();
+  settleApartment(); // app.js
   startPolling();
   refresh().then((fresh) => fresh && followStream());
 }
@@ -1209,7 +1362,8 @@ function takeBackSettings(sent, held) {
   const now = storedSettings(); // app.js
   let back = false;
   for (const k of SETTING_KEYS) {
-    if (!sameSetting(sent[k], held[k]) && sameSetting(now[k], sent[k])) {
+    // none held: the order of the cards, taken out as the user was limited (forgetOrder)
+    if (held[k] !== undefined && !sameSetting(sent[k], held[k]) && sameSetting(now[k], sent[k])) {
       storeUserSetting(k, held[k]);
       back = true;
     }
@@ -1362,15 +1516,35 @@ function preferenceBody(key) {
   return key === "ui" ? storedSettings() : schemesDocument(); // app.js, theme.js
 }
 
+// forgetOrder takes the order of the cards, a list of Cube serials, out of
+// everything of the settings the page holds or keeps to send, as who is in
+// is limited to apartments (app.js followOrder): the settings that hold,
+// what is marked, waiting and under way, what a read under way and the
+// sign-in hold to judge, and what HELD_KEY keeps of this user's. A move not
+// sent yet is lost.
+function forgetOrder() {
+  if (prefsSync.held.ui) delete prefsSync.held.ui.order;
+  for (const marks of [prefsSync.changed.ui, ...prefsSync.sending.ui]) marks.delete("order");
+  for (const mark of [heldNow, ...[...prefsReads].map((read) => read.mark)]) if (mark && mark.ui) delete mark.ui.order;
+  const kept = heldMark();
+  if (kept && kept.who === whoIs(state.me) && kept.ui && kept.ui.order) {
+    delete kept.ui.order;
+    store(HELD_KEY, JSON.stringify(kept));
+  }
+  MassimoParts.signIn.forgetKeptOrder(whoIs(state.me)); // ui/src/signin/: what the notice keeps of it
+}
+
 // preferencePatch is what a push sends of a preference, a merge patch
 // (docs/api-v1.md, "Preferences"): what is marked, and all the browser
-// keeps of one the server has none of; null where that is nothing.
+// keeps of one the server has none of; null where that is nothing. The
+// order of the cards is never in it for a user limited to apartments.
 function preferencePatch(key) {
   let whole = [];
   if (prefsSync.handOver.has(key)) {
     whole = key === "ui" ? Object.entries(storedSettings()) : schemesDocument().schemes.map((s) => [s.name, s]);
   }
   const entries = new Map([...whole, ...marked(key)]);
+  if (key === "ui" && orderHidden()) entries.delete("order"); // app.js
   if (!entries.size) return null;
   const byName = Object.fromEntries(entries);
   return key === "ui" ? byName : { format: "massimo-schemes/1", schemes: byName };
@@ -1446,7 +1620,9 @@ function takeStoredSettings(value) {
   const held = { ...now };
   const marks = marked("ui");
   let changed = false;
+  if (orderHidden()) delete held.order; // app.js
   for (const k of SETTING_KEYS) {
+    if (k === "order" && orderHidden()) continue; // not taken into the browser or the page
     const v = validSetting(k, value[k]);
     if (v !== undefined) held[k] = v;
     const next = marks.has(k) ? marks.get(k) : v;
@@ -1492,7 +1668,7 @@ async function pushPreferences() {
     if (!prefsSync.read) return;
     if (prefsSync.sending[key].length || !takeScheduledKey(key)) continue;
     const n = MassimoParts.session();
-    const body = preferenceBody(key);
+    let body = preferenceBody(key);
     try {
       if (await sendPreference(key, api)) {
         if (prefsSync.failed[key]) prefsSync.failed[key]();
@@ -1597,7 +1773,12 @@ async function loadPreferences() {
   const n = MassimoParts.session();
   const older = [...prefsReads].filter((r) => r.n === n);
   const own = joinMarks(joinMarks(kept, heldNow && heldNow.who === who ? heldNow : null), pending);
-  const mark = joinMarks(older.reduce((m, r) => joinMarks(m, r.mark), null), own);
+  let mark = joinMarks(older.reduce((m, r) => joinMarks(m, r.mark), null), own);
+  // the order of the cards is neither judged nor named for a user limited to apartments, nor kept
+  if (orderHidden() && mark && mark.ui && "order" in mark.ui) {
+    mark = without(mark, { ui: new Set(["order"]), schemes: new Set() });
+    if (!mark) store(HELD_KEY, null);
+  }
   heldNow = null;
   // the marks of the pushes that wait as the read begins: the judgment covers them, pending being what of them differs
   const queued = Object.fromEntries(["ui", "schemes"].map((key) => [key, prefsSync.keys.has(key) ? [...prefsSync.changed[key].keys()] : []]));
@@ -1638,7 +1819,8 @@ async function takePreferences(read, { kept, who, sync, rules, queued }) {
   }
   // what is not judged here: the names changed while the read was out, and those the sign-in card holds
   const over = { ui: new Set([...read.ui, ...read.card.ui]), schemes: new Set([...read.schemes, ...read.card.schemes]) };
-  const mark = without(read.mark, over);
+  // limited while the read was out: the order is not judged either
+  const mark = without(read.mark, orderHidden() ? { ui: new Set([...over.ui, "order"]), schemes: over.schemes } : over);
   read.mark = null; // judged here
   if (kept) store(HELD_KEY, null);
   markOwner(); // the browser's values are this user's before they are read
@@ -1949,8 +2131,12 @@ function initLogin() {
     flushPreferences();
     keepHeld();
   });
-  window.addEventListener("pageshow", () => {
+  window.addEventListener("pageshow", (ev) => {
     leavingPage = false;
+    // Back from a provider, the page restored from the back-forward cache: the
+    // step's id is taken as at a load (boot.js), and the step read again
+    const id = ev.persisted ? takeStep() : null;
+    if (id) MassimoParts.signIn.providerReturned(id); // ui/src/signin/store.ts
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "hidden") return;

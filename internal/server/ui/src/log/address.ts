@@ -13,6 +13,7 @@
 
 import { LOG_COUNT_RANGE, LOG_KINDS, LOG_LEVEL_CHOICES, LOG_RANGES, LOG_SOURCES } from "./kinds";
 import { logState } from "./state";
+import { USER_NAME } from "../shared/username";
 
 /**
  * logHash is the log's address: its page, then All Cubes, the range, the
@@ -86,5 +87,5 @@ export function readLogHash(hash: string): void {
   const level = q.get("level") || "";
   logState.level = LOG_LEVEL_CHOICES.includes(level) ? level : "info";
   const user = (q.get("user") || "").trim().toLowerCase();
-  logState.user = /^[a-z0-9._-]{1,64}$/.test(user) ? user : "";
+  logState.user = USER_NAME.test(user) ? user : "";
 }

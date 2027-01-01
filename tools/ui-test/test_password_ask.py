@@ -248,7 +248,7 @@ def test_a_user_with_keys_alone_is_told_who_can_help(new_context, case, watch, g
         form.locator("button[type=submit]").click()
         assert wait_until(page, ASK_OPEN, 5), "asked in the dialog"
         ask = page.locator("dialog.password-ask")
-        assert ask.locator(".password-ask-text").inner_text() == page.evaluate("(user) => t('passwordAsk.noneText', { user })", name), \
+        assert ask.locator(".password-ask-text").inner_text() == page.evaluate("(user) => t('passwordAsk.noneText', { user, arg: user })", name), \
             f"who can give it a password: {ask.locator('.password-ask-text').inner_text()!r}"
         assert ask.locator("input").count() == 0 and ask.locator("button[type=submit]").count() == 0, "nothing to enter"
         close = ask.locator(".form-cancel")
@@ -385,8 +385,15 @@ def test_the_box_leads_with_one_line(page, case):
 
     got = box_open(page, {"user": user, "way": "none"}, ".password-ask-text")
     led(got, lead, "none's body")
-    assert got["text"] == page_text(page, "passwordAsk.noneText", user=user), f"who can give a password: {got}"
+    assert got["text"] == page_text(page, "passwordAsk.noneText", user=user, arg=user), f"who can give a password: {got}"
     box_closed(page, ".form-cancel", "none's body")
+
+    # a name with an apostrophe is quoted where the text gives it to a command line
+    quoted = "o'brien"
+    got = box_open(page, {"user": quoted, "way": "none"}, ".password-ask-text")
+    assert got["text"] == page_text(page, "passwordAsk.noneText", user=quoted, arg=f'"{quoted}"'), f"the name quoted: {got}"
+    assert f'"{quoted}"' in got["text"], f"the name quoted: {got}"
+    box_closed(page, ".form-cancel", "none's body with an apostrophe")
 
     got = box_open(page, {"user": user, "way": "first"}, "#password-ask-new")
     assert got["leads"] == 0 and got["texts"] == 1, f"the first password's body: no lead: {got}"

@@ -30,12 +30,14 @@ import { PasswordInput } from "./password";
 import { busyProps } from "./question";
 
 /** SignInForm is the form; lead stands before the name, children between the password and the line, cancel left of Sign in, after under the buttons. */
-export function SignInForm({ hidden, busy, off, said, reset, userRef, passRef, onSubmit, lead, cancel, after, children }: {
+export function SignInForm({ hidden, busy, off, said, reset, name, userRef, passRef, onSubmit, lead, cancel, after, children }: {
   hidden: boolean;
   busy: boolean;
   off: boolean;
   said: Outcome | null;
   reset: unknown;
+  /** What the name's field holds as it is made, none for an empty one. */
+  name?: string;
   userRef: RefObject<HTMLInputElement | null>;
   passRef: RefObject<HTMLInputElement | null>;
   onSubmit: (user: string, password: string) => void;
@@ -53,7 +55,7 @@ export function SignInForm({ hidden, busy, off, said, reset, userRef, passRef, o
   return (
     <form id="login-form" method="post" class={hid(hidden).trim() || undefined} onSubmit={submit}>
       {lead}
-      <label><span>{t("login.user")}</span> <input ref={userRef} type="text" id="login-user" name="username" autocomplete="username" autocapitalize="none" spellcheck={false} /></label>
+      <label><span>{t("login.user")}</span> <input ref={userRef} type="text" id="login-user" name="username" autocomplete="username" autocapitalize="none" spellcheck={false} defaultValue={name} /></label>
       <div class="login-field">
         <label for="login-password">{t("login.password")}</label>
         <PasswordInput id="login-password" name="password" autocomplete="current-password" inputRef={passRef} reset={reset} />

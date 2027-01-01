@@ -34,8 +34,8 @@ Object.defineProperty(state, "me", { enumerable: true, configurable: true, get: 
 // seen last, each Cube's daylight-saving rules, and the server's state: the
 // loads of app.js and the stream write them (loadCubes, seeCube,
 // addFound, loadTimeZone, serverReached, checkVersion).
-adopt(state, ["cubes", "cubesLoaded", "found", "serial", "tz", "serverDown", "cannotSign", "newVersion"]);
-// What was read of each Cube (app.js, "the Cubes' data"): the map, written
+adopt(state, ["cubes", "cubesLoaded", "found", "serial", "apt", "tz", "serverDown", "cannotSign", "newVersion"]);
+// What was read of each view, a Cube or an apartment (app.js, "the Cubes' data"): the map, written
 // whole as a Cube is added or forgotten, and whose rooms the page shows.
 // A Cube's record has a signal for its rooms, its devices in no room and
 // whether it was read, so that a Cube's load draws again what reads that

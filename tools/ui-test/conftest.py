@@ -544,7 +544,38 @@ def api_call(method, path, body=None, token=None, seconds=API_SECONDS, password=
     return _api_request(method, path, body, headers, seconds)
 
 
-# The fake Cube's control of the worker's set (massimo fakecube -control),
+def _status(method, path, body=None):
+    """The status of a request of api_call, an error's included, within a minute, scaled."""
+    try:
+        api_call(method, path, body, seconds=60)
+        return 200
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def pairing_settled():
+    """No pairing running on the fake Cube and its pairing device, the
+    one that joins two seconds after n: (run.sh, -pair), not on the
+    server. A removal and a read of the Cube wait for the Cube; what the
+    server read of the device, its room among it, goes with the Cube read
+    again (serve -poll 0)."""
+    cube = "api/v1/cubes/KEQ0000100"
+    device = cube + "/devices/0abcde"
+    _status("DELETE", cube + "/pairing")
+    if _status("GET", device) == 200:
+        assert _status("DELETE", device) == 200, "the paired device removed"
+        assert _status("POST", cube + "/refresh", {}) == 200, "the Cube read again"
+
+
+@pytest.fixture
+def pairing_clean():
+    """The fake Cube's paired device and a pairing running are gone before and after."""
+    pairing_settled()
+    yield
+    pairing_settled()
+
+
+# The fake Cube's control of the worker's set (massimo dev fakecube -control),
 # which run.sh hands over in UI_TEST_CONTROL_URL; "" for a server started
 # by hand, whose fake Cube is not reset.
 CONTROL = os.environ.get("UI_TEST_CONTROL_URL", "")
@@ -671,7 +702,7 @@ def server_as_found():
     leave changed, by kind, each entry by its key with what the check
     compares of it: the users, but an integration's that is disabled,
     with their sessions and keys and their identities; the roles; the
-    providers; the integrations and the requests waiting, but those
+    providers; the apartments; the integrations and the requests waiting, but those
     disabled; the settings' stored values; the Cubes configured; the
     token's user's push subscriptions; and whether the set's Cube pairs.
     What LEFT_FOR_GOOD names is left out."""
@@ -690,12 +721,13 @@ def server_as_found():
         if not mine:
             for i in api_call("GET", f"api/v1/users/{_quoted(name)}/identities") or []:
                 found["identity"][f"{name} #{i['id']}"] = f"{i.get('provider')} {i.get('email') or i.get('subject') or ''}".strip()
-    found["role"] = {r["key"]: f"capabilities {', '.join(r.get('capabilities') or [])}, disabled {r.get('disabled')}, name {r.get('name', '')}"
+    found["role"] = {r["key"]: f"capabilities {', '.join(r.get('capabilities') or [])}, disabled {r.get('disabled')}, name {r.get('stored_name', '')}"
                      for r in (api_call("GET", "api/v1/roles") or {}).get("roles", [])}
     found["provider"] = {p["key"]: json.dumps({k: v for k, v in p.items() if k not in ("created_at", "updated_at")}, sort_keys=True)
                          for p in api_call("GET", "api/v1/providers") or []}
     found["integration"] = {i["uuid"]: f"{i.get('state')} {i.get('name')}, max {', '.join(i.get('max_caps') or [])}"
                             for i in integrations if i["uuid"] not in disabled}
+    found["apartment"] = {a["key"]: f"{a.get('stored_name', a.get('name'))}, {len(a.get('rooms') or [])} rooms" for a in api_call("GET", "api/v1/apartments") or []}
     found["setting"] = {k: json.dumps(v.get("value")) for k, v in (api_call("GET", "api/v1/settings") or {}).items()}
     found["Cube"] = {c["serial"]: f"{c.get('name')} at {c.get('address')}" for c in api_call("GET", "api/v1/cubes") or [] if c.get("configured")}
     push = api_call("GET", "api/v1/me/push") or []

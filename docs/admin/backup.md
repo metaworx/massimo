@@ -10,7 +10,7 @@ the users' passwords and the sealed secrets of the store,
 and the box's CA key derives from it.
 The server's backups hold it only with `-key-in-backups` (or
 `MASSIMO_KEY_IN_BACKUPS=on` in the settings file;
-`massimo install -key-in-backups` sets it),
+`massimo service install -key-in-backups` sets it),
 a switch that takes the same values as `MASSIMO_REBOOT` does.
 [Restart, reboot and reload](server.md#restart-reboot-and-reload) lists them.
 With it they hold the key of the server's own certificate too
@@ -19,7 +19,7 @@ without it a restore issues a new certificate.
 One backup holds it without the switch: the one taken before a restore that
 changes the key, which stays on the box.
 Without the switch a backup restores users and sign-in only where the key file is named
-again (`massimo store restore -identity-key <file>`), and the server warns,
+again (`massimo server restore -identity-key <file>`), and the server warns,
 as a log line and an alert that a holder of `backup.server` settles,
 until a copy is kept elsewhere or the option is on (`docs/store.md`,
 "The key file").
@@ -27,7 +27,7 @@ until a copy is kept elsewhere or the option is on (`docs/store.md`,
 ## Moving to a new box
 
 A new box takes over from an old one by a server backup of the old box
-(`massimo store backup`, or Maintenance → Server backups) and its key.
+(`massimo server backup`, or Maintenance → Server backups) and its key.
 Install Massimo on the new box and open its page before anyone is made there
 and before a Cube is added:
 the sign-in card that asks for the first owner offers **Start from a backup…**
@@ -48,7 +48,7 @@ and its settings file and certificate files likewise where the new box may write
 This is open only while the new box has no user,
 to anyone on the local network who has the backup and its key,
 as making the first owner is (docs/api-v1.md, "A new box from a backup").
-On the box itself, `massimo store restore <file> -scope all -key key.txt` does the same,
+On the box itself, `massimo server restore <file> -scope all -key key.txt` does the same,
 through the running service, or on the store with the service stopped:
 a new box, without a regular user or a key, takes no backup of itself first,
 and the command says so.
@@ -82,5 +82,5 @@ What else to do: [docs/server.md](../server.md), "A stolen key".
 
 - [docs/store.md](../store.md#server-backups), "Server backups":
   what a backup holds and how it is made and restored.
-- [The command line](cli.md#the-servers-store-massimo-store):
-  the `massimo store` commands.
+- [The command line](cli.md#the-server-massimo-server):
+  the `massimo server` commands.

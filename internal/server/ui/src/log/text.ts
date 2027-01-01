@@ -398,6 +398,12 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return t(s.occasion === "new_key" ? "log.sum.keyFileNewKey" : "log.sum.keyFile", { occasion: logWord("log.keyFileOccasion.", s.occasion) });
     case "key_file_ok":
       return t("log.sum.keyFileOk", { how: logWord("log.keyFileHow.", s.how) });
+    case "time_zone":
+      return t("log.sum.timeZone", { zone: s.zone || "–", occasion: logWord("log.timeZoneOccasion.", s.occasion) });
+    case "time_zone_ok":
+      return t("log.sum.timeZoneOk", { zone: s.zone || "–" });
+    case "proxy_apartments":
+      return t("log.sum.proxyApartments", { occasion: logWord("log.proxyApartmentsOccasion.", s.occasion), listeners: num(s.listeners), apartments: num(s.apartments) });
     case "settled":
       // an alert settled by a person (AP OpenAlerts, D10-B): the line and its kind; who, as every line by someone says it
       return t("log.sum.settled", { line: num(s.line), kind: s.kind ? logKind(s.kind) : "–" });
@@ -412,6 +418,16 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     }
     case "wall_reset":
       return t("log.sum.wallReset", { mode: logWord("log.mode.", s.mode), was: logWord("log.mode.", s.was_mode), silent: num(s.silent_min) });
+    case "device_revived":
+      return t("log.sum.deviceRevived", { life: num(s.life) });
+    case "device_replaces":
+      return t("log.sum.deviceReplaces", { serial: s.replaces_serial || "–", how: logWord("log.predecessor.", s.predecessor) });
+    case "device_returned": {
+      // a replaced device seen again with a new life: how it was replaced, and the room its successor took, which a move out of settles
+      const how = logWord("log.returnedAs.", s.replaced_as);
+      if (s.room === null || s.room === undefined) return t("log.sum.deviceReturnedNoRoom", { how });
+      return t("log.sum.deviceReturned", { how, room: logRoomName(Number(s.room), serial) });
+    }
     case "battery":
       // the level's words, "Batteries low, replace now", the level before
       // in a short word, "(before: weak)"; new batteries marked say so,
@@ -754,17 +770,20 @@ export function logWord(prefix: string, v: unknown): string {
 /**
  * logText is a line's whole text: its own, its error in the language
  * shown by its code (refusalText), while the Cube was not connected, and
- * who started it.
+ * who started it, a removed user where a restore removed that one.
  */
 export function logText(line: LogLine): string {
   const own = logOwnText(line);
   let text = own;
-  if (line.error) {
+  // a failure is worded by its code and params where the line has no error
+  // text, as a scoped reader's has none (AP Apartments v1.5, Block 12)
+  if (line.error || line.code) {
     const error = refusalText({ error: line.error, code: line.code, params: line.params || undefined }, line.cubeSerial || state.serial || "", line.error);
-    text = own && own !== line.error ? own + ": " + error : error;
+    if (error) text = own && own !== line.error ? own + ": " + error : error;
   }
   if (line.missed && text) text = t("log.whileDisconnected", { text });
   if (line.by || line.who) text = t("log.by", { text, name: (line.who || line.by?.display_name || line.by?.name) as string });
+  else if (line.userLost) text = t("log.byLost", { text });
   return text;
 }
 

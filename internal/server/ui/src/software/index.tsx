@@ -20,6 +20,7 @@ import { mounter, register } from "../shared/region";
 import { Ask } from "./Ask";
 import { Software } from "./Software";
 import { forgetSoftware, loadChannel, loadUpdate } from "./store";
+import { can, cubelessOf } from "../shared/me";
 import { onView } from "../shared/pages";
 
 export { serverEvent } from "./store";
@@ -45,5 +46,7 @@ export const signedOut = forgetSoftware;
 
 // Maintenance shown: the versions read, then the channel's setting
 onView("maint", () => {
+  // a user the page reads no Cube route for asks for the versions only where it may install or choose a channel, as the header's check does (AP Apartments v1.5, Block 10, part 10a)
+  if (cubelessOf() && !can("settings") && !can("update")) return;
   loadUpdate(false).then(() => loadChannel());
 });

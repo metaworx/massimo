@@ -13,9 +13,9 @@ import pytest
 
 from conftest import api_call
 from helpers import TwoCubes, TWO_FIRST as FIRST, TWO_SECOND as SECOND, TWO_OTHER as OTHER, EMPTY_ROOM as EMPTY, NO_READ as QUIET, cube_card as card
-from helpers import (press_house, connect_second, StubLog, look_at_cube, choose_dots, expert, frames, has_focus,
-                     held_poll, log_event, pause_clock, question_box, safe_route, settled, show_view, wait_held,
-                     wait_until, plan_of, run_of, stream_event)
+from helpers import (config_tab, press_house, connect_second, StubLog, choose_apartment, choose_dots, expert, frames, has_focus, held_poll, hold, log_event,
+                     offer_languages, pause_clock, plan_of, question_box, apartment_with_rooms, run_of, safe_route, stream_event, stub_me, settled,
+                     show_view, unhold, wait_held, wait_until, look_at_cube)
 
 # The virtual thermostat's method as its row shows it.
 METHOD = "(document.querySelector('.room .device.virtual select[name=temp_method]') || {})"
@@ -694,6 +694,7 @@ def test_a_device_without_a_room_refused_is_said(page, case, cubes, watch, actio
     """Remove, and Put into a room, refused after the second Cube is
     chosen: said with the first Cube's name, not under the second's list."""
     watch.expected.append(("/devices/KEQ0000999", 409))
+    watch.expected.append(("/devices/KEQ0000999", 404))  # the row's menu reads the detail of a device the stub alone lists
     name = cubes.name()
     loose(page, cubes)
     cubes.holding = True
@@ -717,6 +718,7 @@ def test_a_device_without_a_room_refused_is_said(page, case, cubes, watch, actio
 
 def test_a_removal_is_not_refused_by_another_cubes_failed_read(page, case, cubes, watch):
     watch.expected.append(("devices=all", 503))
+    watch.expected.append(("/devices/KEQ0000999", 404))  # the row's menu reads the detail of a device the stub alone lists
     name = cubes.name()
     loose(page, cubes)
     cubes.holding = True
@@ -735,6 +737,7 @@ def test_a_removal_is_not_refused_by_another_cubes_failed_read(page, case, cubes
 
 def test_the_line_under_the_devices_without_a_room_goes_with_its_cube(page, case, cubes, watch):
     watch.expected.append(("/devices/KEQ0000999", 409))
+    watch.expected.append(("/devices/KEQ0000999", 404))  # the row's menu reads the detail of a device the stub alone lists
     cubes.second_loose = [{"rf_address": "0a0ff2", "serial": "KEQ0000998", "type": "radiator_thermostat", "room_id": 0, "name": "Other", "unlisted": True}]
     loose(page, cubes)
     cubes.holding = True
@@ -1056,6 +1059,49 @@ def test_a_deletions_question_closes_though_the_read_after_it_fails(page, case, 
     assert question_box(page).count() == 0, "the question is closed"
     deleted = page.evaluate("t('room.deleted', {name: 'Empty'})")
     assert message_is(page, f"(t) => t.includes({json.dumps(name + ': ' + deleted)})"), page.locator("#message").text_content()
+
+
+def test_a_rooms_translated_name_goes_to_its_cube(page, case, cubes, after_pages):
+    """A translation of a room's name, typed on the first Cube's tile and
+    sent after the second Cube was chosen, its rooms not read yet, is
+    written to the first Cube's room."""
+    after_pages(offer_languages(page, "de", "en"))
+    room = cubes.rooms()[0]
+    open_tab(page, room, "room")
+    form = tile(page, room, ".config-body form")
+    form.locator(".name-globe").click()
+    de = form.locator("input[name=label-de]")
+    assert wait_until(page, "!!document.querySelector(\"#rooms input[name=label-de]:enabled\")", 5), "the labels read"
+    de.fill("Küche")
+    leave_field(page)
+    cubes.choose_second(fold=False)  # a card folded hides the form and its Send
+    form.locator("button[type=submit]").click()
+    cubes.wrote(1)
+    assert cubes.writes == [("PUT", f"cubes/{FIRST}/rooms/{room['id']}/labels/de")], cubes.writes
+
+
+def test_a_new_lifes_retry_is_offered_under_the_cube_it_was_moved_on(page, case, cubes):
+    """A move answered that the new life was not started, the answer coming
+    once the second Cube is shown: the offer to start it is the first
+    Cube's device's."""
+    source, other = cubes.rooms()[:2]
+    open_tab(page, source, "devices")
+    form = tile(page, source, ".config-body form.cfg-device").first
+    form.locator("[name=room_id]").select_option(str(other["id"]))
+    form.locator("[name=life]").select_option("new")
+    cubes.holding = True
+    form.locator("button[type=submit]").click()
+    question_box(page).locator(".confirm-yes").click()
+    cubes.wrote(1)
+    cubes.choose_second(held=False)
+    cubes.holding = False
+    with page.expect_response(lambda r: f"cubes/{FIRST}/devices/" in r.url and r.request.method == "GET"):  # the life the offer goes with
+        cubes.json(cubes.held.pop(0), {"ok": True, "life_error": {"error": "the new life was not started", "params": {"reason": "store"}}})
+    frames(page)
+    look_at_cube(page, FIRST)
+    assert wait_until(page, f"state.roomsOf === '{FIRST}'", 5), "the first Cube again"
+    config_tab(tile(page, source), "devices")  # open as it was left, or opened: its cog would close an open one
+    tile(page, source, ".device-life-retry").wait_for()
 
 
 # The House panel's next switch point, holidays and Send, by each room's own
@@ -1784,3 +1830,105 @@ def test_the_other_cubes_are_read_in_turn(page, case, cubes, after_pages):
     for route in reads[third]:
         cubes.json(route, [])
     cubes.release_reads()
+
+
+# --- a user limited meanwhile holds no Cube's rooms (AP Apartments v1.6) ----
+
+
+def limited(page):
+    """The page's user limited to no apartment, as a read of who is in says."""
+    stub_me(page, ["read"], scope={"apartments": []})
+    assert wait_until(page, "cubeless() && !!document.querySelector('#stay-none')", 15), "limited"
+
+
+def holds_nothing(page, cubes):
+    held = page.evaluate("[Object.keys(state.data), document.querySelectorAll('.cube-card[data-cube]').length, Object.keys(state.ui),"
+                         " Object.keys(state.tz), !!state.events]")
+    assert held == [[], 0, [], [], False], f"held of the Cubes: {held}"
+    said = page.evaluate("document.body.innerText")
+    assert not [r["name"] for r in cubes.second + cubes.first if r["id"] != EMPTY and r["name"] in said], "no room's name stays"
+
+
+def test_a_user_limited_meanwhile_holds_nothing_of_any_cube(page, case, cubes):
+    """Two Cubes held, a room's configuration open on the one shown: a user
+    limited meanwhile keeps neither Cube's rooms, nothing of their tiles and
+    no stream of them, and reads no Cube route."""
+    room = cubes.rooms()[0]
+    tile(page, room, ".tile-cog").click()
+    tile(page, room, ".config-tabs").wait_for()
+    assert page.evaluate(f"roomsOfCube('{FIRST}').length > 0 && roomsOfCube('{SECOND}').length > 0"), "both held"
+    limited(page)
+    holds_nothing(page, cubes)
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/api/v1/cubes" in r.url else None)
+    page.evaluate(f"async () => {{ await loadRooms('{SECOND}'); await poll(true); }}")
+    frames(page)
+    assert asked == [], f"no Cube route: {asked}"
+
+
+def test_a_read_on_its_way_as_a_user_is_limited_is_dropped(page, case, cubes):
+    """A Cube not shown is being read as the user is limited: the answer
+    keeps nothing."""
+    read_second(page, cubes)
+    limited(page)
+    with page.expect_response(f"**/api/v1/cubes/{SECOND}/rooms?devices=all"):
+        cubes.release_reads()
+    assert wait_until(page, QUIET, 5)
+    frames(page)
+    holds_nothing(page, cubes)
+
+
+def test_a_cube_list_on_its_way_as_a_user_is_limited_is_dropped(page, case, cubes):
+    """A poll's read of the Cubes' list answered once the user is limited:
+    no Cube is listed, chosen or named."""
+    assert wait_until(page, QUIET, 20), "no read under way"
+    held, sent = [], []
+    url = "**/api/v1/cubes"
+    hold(page, url, "GET", held, sent)
+    try:
+        page.evaluate("() => { loadCubes(); }")
+        assert wait_held(page, held), "the list asked for"
+        limited(page)
+        answers = [route.fetch() for route in held]
+        with page.expect_response(url):
+            for answer in answers:
+                held.pop(0).fulfill(response=answer)
+        frames(page)
+        listed = page.evaluate("[state.cubes, state.serial]")
+        assert listed == [[], None], f"nothing of the list is kept: {listed}"
+        holds_nothing(page, cubes)
+    finally:
+        unhold(page, url, held)
+
+
+def test_a_restore_and_a_detail_on_their_way_as_a_user_is_limited_are_dropped(page, case, cubes):
+    """A Cube's restore with a device in no room, and a device's
+    configuration, answered once the user is limited: no devices are asked
+    for and nothing of the detail is kept."""
+    assert wait_until(page, QUIET, 20), "no read under way"
+    device = cubes.rooms()[0]["devices"][0]
+    restore, detail, sent = [], [], []
+    restores = "**/api/v1/cubes/%s/restore" % FIRST
+    details = "**/api/v1/cubes/%s/devices/%s" % (FIRST, device["serial"])
+    hold(page, restores, "GET", restore, sent)
+    hold(page, details, "GET", detail, sent)
+    try:
+        page.evaluate("([sn, d]) => { deviceDetail(sn, d); }", [FIRST, device])
+        show_view(page, "cube")
+        assert wait_held(page, restore) and wait_held(page, detail), "both asked for"
+        limited(page)
+        asked = []
+        page.on("request", lambda r: asked.append(r.url) if "/api/v1/cubes" in r.url else None)
+        step = {"kind": "move", "what": "move", "state": "failed", "no_room": True, "device": device["rf_address"]}
+        with page.expect_response(restores):
+            while restore:
+                restore.pop(0).fulfill(status=200, content_type="application/json",
+                                       body=json.dumps({"id": "r1", "state": "done", "steps": [step]}))
+        with page.expect_response(details):
+            detail.pop(0).fulfill(status=200, content_type="application/json", body="{}")
+        frames(page)
+        assert asked == [], f"no Cube route: {asked}"
+        assert page.evaluate("Object.keys(state.details)") == [], "no detail is kept"
+    finally:
+        unhold(page, restores, restore)
+        unhold(page, details, detail)

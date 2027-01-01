@@ -26,7 +26,7 @@ import { CubeBackup, CubeFolds, keptText } from "./Backups";
 import { type RestoreEvent, boxUI, forgetBackups, loadUnserved, of, refreshBackups, restoreEvent, resynced, unserved } from "./store";
 import { cardBadges } from "../shared/card";
 import { isShown, onView } from "../shared/pages";
-import { can } from "../shared/me";
+import { can, cubelessOf } from "../shared/me";
 import { useLook } from "../shared/look";
 
 /** foldSerials are the Cubes of Cube backups' folds: the served ones, then those not served with backups. */
@@ -92,6 +92,8 @@ const backups = register("backups", {
   },
   /** resynced takes a resync of the stream, which lost what a restore said meanwhile (app.js connectEvents). */
   resynced,
+  /** forget forgets every Cube's lists and restore runs, as a user limited to apartments may see none (app.js cubeModeFollows). */
+  forget: forgetBackups,
 });
 
 /** serverEvent follows the other events of a restore, one started by another user and its waiting among them (index.ts). */
@@ -107,7 +109,7 @@ export const signedOut = forgetBackups;
 
 onView("maint", () => {
   quiet();
-  if (!can("backup")) return;
+  if (!can("backup") || cubelessOf()) return; // the card is hidden for a user the page reads no Cube route for
   mountCard();
   for (const s of foldSerials()) refreshBackups(s);
   // a Cube not served that comes with it reads its list once its fold is drawn (Box)

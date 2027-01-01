@@ -36,6 +36,7 @@ func lockedRoutes() [][3]string {
 		{"PUT", "/devices/000001/lock", `{"locked":true}`},
 		{"PUT", "/devices/0a0204", `{"room_id":1}`},
 		{"POST", "/devices/0a0204/repair/config?plan=x", ``},
+		{"POST", "/devices/0a0204/life/restore?plan=x", ``},
 	}
 }
 

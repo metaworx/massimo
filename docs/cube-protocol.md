@@ -912,6 +912,31 @@ The moves of 2026-11-27 and 28, Massimo's and the original software's (above),
 failed on the device, which held another room than its C line named;
 pairing it again cleared that.
 
+A replacement that keeps its predecessor paired in room 0
+(`…/devices/{rf}/life/replace` with `predecessor=room0`,
+AP Apartments v1.2, Block 2a, 2026-12-08) is *not confirmed on hardware*:
+the predecessor's unlink half (`z:1e,G,<A>`, the `r:`s of A's flagged members,
+0x23 A, the 0x21s on both sides),
+then the new device's move into the same room A, as above
+(its unlink half where it was in another room,
+then `z:1e,G,<A>`, `z:1e,D,<rf>`, the 0x20s on both sides, 0x22 A),
+then one `m:` with the predecessor in room 0 under its parked name
+and the new device in A,
+and the masters of the rooms that `m:` changes in that same `m:`,
+by Massimo's rule above:
+a master that is still a radiator or wall thermostat of its room stays,
+else the room's wall thermostat, else its first radiator thermostat,
+else 000000, never a window sensor or an eco button.
+The rule is applied over each room as the one write leaves it,
+after the new device is placed:
+a wall thermostat that replaces the room's wall thermostat master becomes the master,
+and a new device already in the predecessor's room, which moves nowhere,
+leaves the room without the predecessor as its master.
+The room the new device leaves is settled too.
+Whether the new device's link half right after the predecessor's unlink half
+reaches the members that have not taken the 0x21s yet,
+and how the members take a master's change, is *unverified*.
+
 The Cube takes a link radiogram with the room flag (0x20, 0x21) as one delivery
 per member of the room's group, about one memory slot each (2026-11-15, Cube
 firmware 1.1.3, one of the owner's rooms with three radiator thermostats; the
@@ -1180,7 +1205,7 @@ So the room byte follows a 0x22, and a 0x23 of the room it names;
 a 0x23 of any other room changes nothing and flags the device.
 What a 0x23 does that names room 0 was not tried.
 Massimo's moves follow it since AP FakeGroup (Block 4, above),
-and `massimo fakecube` does the same (docs/admin/cli.md).
+and `massimo dev fakecube` does the same (docs/admin/cli.md).
 
 The C line is the Cube's record of the device's room,
 and the device can hold another,

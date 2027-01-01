@@ -14,8 +14,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
-from conftest import api_call
-from helpers import (CHANGES, TWO_SECOND, AlertsStub, StubLog, answered, expert, frames, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
+from conftest import api_call, CUBE
+from helpers import (sign_out, sign_in, CHANGES, TWO_SECOND, AlertsStub, StubLog, answered, expert, frames, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
                      undo, wait_held, wait_log_live, wait_until)
 
 OLDER = {"en": "Older events", "de": "Ältere Ereignisse"}
@@ -193,6 +193,57 @@ def test_log_room_check_lines(page, case, reads):
     drift = page.locator("#log-lines .log-line.kind-drift").first
     assert drift.locator(".log-kind").inner_text().strip() == says["kinds"][1]
     assert drift.locator(".log-text").inner_text() == says["drift"], drift.locator(".log-text").inner_text()
+    show_view(page, "tiles")
+
+
+def test_log_words_a_scoped_readers_lines_by_code_and_summary(page, case, reads):
+    """The lines of a room as a guest reads them (AP Apartments v1.5, Block
+    12) have no error text and no full summary: a failed command is worded by
+    its code, a command's step by its state, and an unconfirmed write by what
+    the server leaves of its summary (the write, the room, how it ended, each
+    device by its radio address)."""
+    show_view(page, "log")
+    isolate_log(page, reads)
+    wait_log_live(page)
+    page.evaluate("""() => {
+      const r = state.rooms[0];
+      const d = r.devices.filter((x) => !x.virtual)[0];
+      const now = () => new Date().toISOString();
+      const send = (kind, ev) => state.events.dispatchEvent(new MessageEvent(kind, { data: JSON.stringify(Object.assign({ kind, time: now() }, ev)) }));
+      send("command", { source: "queue", level: "warn", command: 1, device: d.rf_address, code: "command_discarded", summary: { state: "dropped" } });
+      send("command", { source: "queue", level: "info", command: 2, device: d.rf_address, summary: { state: "acknowledged" } });
+      send("unconfirmed", { source: "device", level: "warn", summary: { write: "setpoint", room: r.id, outcome: "not_confirmed", minutes: 5,
+        devices: [{ rf_address: d.rf_address, shows: { setpoint: 18 } }] } });
+    }""")
+    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.kind-unconfirmed').length > 0", 5), "the unconfirmed line"
+    want = page.evaluate("""() => [t("err.command_discarded"), t("log.sum.command", { state: t("log.cmdState.acknowledged") })]""")
+    cmds = page.locator("#log-lines .log-line.kind-command")
+    assert cmds.count() == 2, "the two command lines"
+    texts = [cmds.nth(i).locator(".log-text").inner_text() for i in range(2)]  # newest first
+    assert texts[1].endswith(want[0]) and texts[0] == want[1], f"the commands' text: {texts}, want {want}"
+    unconfirmed = page.locator("#log-lines .log-line.kind-unconfirmed").first.locator(".log-text").inner_text()
+    assert "5" in unconfirmed and unconfirmed.strip() not in ("", "–"), f"the unconfirmed write's text: {unconfirmed!r}"
+    show_view(page, "tiles")
+
+
+def test_log_says_a_removed_user_started_a_line(page, case, reads):
+    """A line whose user a restore removed before it was written (user_lost)
+    ends in the words for a removed user; a line without a user says
+    nothing of one (AP Apartments v1.5, D68-B)."""
+    show_view(page, "log")
+    isolate_log(page, reads)
+    wait_log_live(page)
+    page.evaluate("""() => {
+      const send = (ev) => state.events.dispatchEvent(new MessageEvent("change", { data: JSON.stringify(Object.assign({ kind: "change", source: "config",
+        time: new Date().toISOString(), summary: { action: "settings.update" } }, ev)) }));
+      send({});
+      send({ user_lost: true });
+    }""")
+    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.kind-change').length === 2", 5), "the two lines"
+    lines = page.locator("#log-lines .log-line.kind-change .log-text")
+    lost, plain = lines.nth(0).inner_text(), lines.nth(1).inner_text()  # newest first
+    said = {"en": ", by a removed user", "de": ", durch einen entfernten Benutzer"}[case.lang]
+    assert lost == plain + said, f"the line of a removed user: {lost!r}, the line without a user: {plain!r}"
     show_view(page, "tiles")
 
 
@@ -2029,3 +2080,15 @@ def test_a_line_of_every_cubes_log_names_devices_by_its_own_cube(page, cubes):
     finally:
         page.unroute(every_cubes_log)
         show_view(page, "tiles")
+
+
+def test_a_sign_out_forgets_the_cubes_the_choices_named(page, case, watch):
+    """The log keeps which Cubes, by serial and name, its choices were filled
+    for: a sign-out forgets them with the lines."""
+    watch.expected.append(("/api/v1/me", 401))
+    show_view(page, "log")
+    assert wait_until(page, f"MassimoParts.log.state.cubesSeen.includes({CUBE!r})", 10), "filled for the set's Cube"
+    sign_out(page)
+    assert wait_until(page, "state.me === null", 10), "signed out"
+    assert page.evaluate("MassimoParts.log.state.cubesSeen") == "", "nothing of the Cubes is kept"
+    sign_in(page, key=True)

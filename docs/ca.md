@@ -33,7 +33,7 @@ Inside that limit, a browser with the CA installed takes any certificate
 the CA's key signed.
 The key derives from the box's key file, `identity.key`.
 **Whoever gets hold of that file, or of a backup that holds it
-(`serve -key-in-backups`, and any backup made before the key file
+(`server run -key-in-backups`, and any backup made before the key file
 left the backups), can pose, to that browser,
 as any host inside the limit: your router and the other devices
 of your home network among them.**
@@ -91,7 +91,7 @@ sudo -u _massimo massimo tls ca > ca.crt
 
 That is for Linux.
 The other `massimo tls` commands on this page are run the same way.
-On macOS after `massimo install`, name the program in full,
+On macOS after `massimo service install`, name the program in full,
 `/usr/local/bin/massimo`, which sudo's `PATH` there lacks.
 Under Homebrew there is no such user:
 name its settings and data,

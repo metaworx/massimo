@@ -11,7 +11,10 @@
  * list is read from the log at each opening, a page at a time, until those
  * entries are complete or the log ends (shared/setpoints.ts); it does not
  * follow the stream while open. Escape closes the box alone, and a click or
- * the focus that leaves it closes it too.
+ * the focus that leaves it closes it too. A tile of an apartment's view names
+ * its apartment (apt) in place of a Cube: the list is read from the
+ * apartment's log, and More … opens that apartment's view, whichever view is
+ * chosen by then (AP Apartments v1.6, Block 19).
  */
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -22,6 +25,7 @@ import { useLook } from "../shared/look";
 import { MenuItem } from "../shared/menu";
 import { setAddress, showAddress } from "../shared/pages";
 import { cubePath } from "../shared/path";
+import { apartmentPages, apartmentsLeft } from "../shared/roomlog";
 import { completeEntries, FOLD_WINDOW_MS, foldSetpoints, readSetpoints, type SetpointEntry, type SetpointEvent, type SetpointPages } from "../shared/setpoints";
 import { devicePartner, deviceSeen, SetpointLine } from "../shared/setpointline";
 
@@ -35,36 +39,57 @@ function complete(p: SetpointPages): SetpointEntry[] {
   return completeEntries(foldSetpoints(p.rows, () => ""), p.rows[0]?.time, p.ended);
 }
 
-/**
- * readList reads the list's entries, the newest change first: query names
- * the room or device of the Cube cube; stale says that nobody waits any more (null then).
- */
-async function readList(cube: string, query: string, stale: () => boolean): Promise<SetpointEntry[] | null> {
+/** Named is what a list is of: a room by its uid, else a device by its S/N or radio address; cube is its Cube, apt in its place the apartment of its tile. */
+interface Named {
+  cube?: string;
+  apt?: string;
+  room?: string;
+  device?: string;
+}
+
+/** queryOf is the filter the address of the log's view names the room or device by. */
+const queryOf = ({ room, device }: Named) => (room ? "room=" + encodeURIComponent(room) : "device=" + encodeURIComponent(device || ""));
+
+/** readList reads the list's entries, the newest change first; stale says that nobody waits any more (null then). */
+async function readList({ cube, room, device }: Named, uids: string[], stale: () => boolean): Promise<SetpointEntry[] | null> {
   const since = Date.now() - HOUR;
-  const url = cubePath(cube) + "/log?setpoints=all&limit=" + PAGE + "&" + query;
-  const pages = await readSetpoints({ rows: [], before: undefined, ended: false },
-    async (before) => (await api<SetpointEvent[]>("GET", url + (before ? "&before=" + before : ""))) || [], PAGE,
-    // three, and every row of the last hour: an entry that began in it is complete once a row older by the fold window is read
-    (p) => complete(p).length >= LAST && (p.rows[0]?.time ?? since) < since - FOLD_WINDOW_MS, stale);
+  // three, and every row of the last hour: an entry that began in it is complete once a row older by the fold window is read
+  const enough = (p: SetpointPages) => complete(p).length >= LAST && (p.rows[0]?.time ?? since) < since - FOLD_WINDOW_MS;
+  const none: SetpointPages = { rows: [], before: undefined, ended: false };
+  let pages: SetpointPages | null;
+  if (cube === undefined) {
+    const apartment = apartmentPages(uids, device || "");
+    pages = await readSetpoints(none, apartment.page, PAGE, enough, stale, apartment.ended);
+  } else {
+    const url = cubePath(cube) + "/log?setpoints=all&limit=" + PAGE + "&" + queryOf({ room, device });
+    pages = await readSetpoints(none, async (before) => (await api<SetpointEvent[]>("GET", url + (before ? "&before=" + before : ""))) || [], PAGE, enough, stale);
+  }
   if (!pages) return null;
   return complete(pages).filter((e, i) => i < LAST || e.first.time >= since).sort((a, b) => b.first.time - a.first.time);
 }
 
-/** found is the Cube cube's device of the radio address, as the page knows it while it shows that Cube's rooms. */
-function found(cube: string, rf: string) {
+/**
+ * found is the device of the radio address as the page knows it: the Cube
+ * cube's, else, without one, the apartment apt's in the room with the uid
+ * room, whose radio addresses another Cube may have too.
+ */
+function found(cube: string | undefined, apt: string | undefined, room: string | undefined, rf: string) {
+  if (cube === undefined) return roomsOfCube("apt:" + apt).find((r) => r.room_uid === room)?.devices.find((d) => d.rf_address === rf);
   return roomsOfCube(cube).flatMap((r) => r.devices).find((d) => d.rf_address === rf) || unlistedOfCube(cube).find((d) => d.rf_address === rf);
 }
 
 /** List is the box's content, drawn anew at each opening: it reads as it is drawn, and again at Try again. */
-function List({ cube, query, grew }: { cube: string; query: string; grew: () => void }) {
+function List({ cube, apt, room, device, grew }: Named & { grew: () => void }) {
   useLook();
+  // the rooms an apartment's list reads, fixed as the box opens: the tile's, else every room of its apartment as drawn then
+  const [uids] = useState(() => (room ? [room] : roomsOfCube("apt:" + apt).flatMap((r) => r.room_uid || [])));
   const [read, setRead] = useState<{ entries?: SetpointEntry[]; error?: string }>({});
   const [tries, setTries] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: tries is not read, but listed so that Try again reads again; grew only counts.
   useLayoutEffect(() => {
     let gone = false; // the box closed, at a sign-out too: no further page is read
     setRead({});
-    readList(cube, query, () => gone).then((entries) => {
+    readList({ cube, room, device }, uids, () => gone).then((entries) => {
       if (!entries || gone) return;
       setRead({ entries });
       grew();
@@ -76,7 +101,7 @@ function List({ cube, query, grew }: { cube: string; query: string; grew: () => 
     return () => {
       gone = true;
     };
-  }, [cube, query, tries]);
+  }, [cube, room, device, tries]);
   const { entries, error } = read;
   return (
     <div class="sp-list" aria-live="polite" aria-busy={entries || error !== undefined ? "false" : "true"} onClick={(ev) => showHelp(ev, grew)}>
@@ -92,8 +117,8 @@ function List({ cube, query, grew }: { cube: string; query: string; grew: () => 
         </>
       )}
       {entries && !entries.length && <p class="sp-none muted">{t("setpoints.none")}</p>}
-      {entries?.map((e) => <SetpointLine key={e.key} entry={e} device={deviceSeen(e.first, found(cube, e.first.rf))}
-        partner={devicePartner(found(cube, e.first.partner))} menu />)}
+      {entries?.map((e) => <SetpointLine key={e.key} entry={e} device={deviceSeen(e.first, found(cube, apt, e.first.room, e.first.rf))}
+        partner={devicePartner(found(cube, apt, e.first.room, e.first.partner))} menu />)}
     </div>
   );
 }
@@ -122,8 +147,10 @@ function showHelp(ev: Event, grew: () => void) {
 }
 
 /** openView opens the log's view of the room or device, the focus on its title, as a link of the page would. */
-function openView(cube: string, query: string) {
-  seeCube(cube); // the view is of the Cube seen
+function openView({ cube, apt }: Named, query: string) {
+  // the view is of the tile's apartment, or of its Cube, seen from now on
+  if (cube !== undefined) seeCube(cube);
+  else if (state.apt?.uid !== apt) selectApartment(apt || "", "");
   setAddress("#log?setpoints=all&" + query);
   showAddress();
   window.MassimoParts.log.focusHead(); // another region's title, through its part
@@ -132,12 +159,19 @@ function openView(cube: string, query: string) {
 /**
  * SetpointsItem is the menu's item "Setpoint changes" with its box: of the
  * room with the uid room, else of the device with the S/N or radio address
- * device; name is what the box is named after.
+ * device, on the Cube cube or, without one, in the apartment apt; name is
+ * what the box is named after.
  */
-export function SetpointsItem({ cube, room, device, name }: { cube: string; room?: string; device?: string; name: string }) {
+export function SetpointsItem({ cube, apt, room, device, name }: Named & { name: string }) {
   const [open, setOpen] = useState(false);
   const [reads, setReads] = useState(0); // raised as the box's content has grown
   const button = useRef<HTMLButtonElement>(null);
+  // an apartment's box goes with its apartment, as the log's view does: a guest's tiles may stay drawn after its last stay
+  const left = apartmentsLeft.value;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: left is not read, but listed so that an apartment gone closes the box.
+  useLayoutEffect(() => {
+    if (cube === undefined && !state.apt) setOpen(false);
+  }, [left, cube]);
   // Enter held on the item would press More … as its key repeats, the box just opened
   useLayoutEffect(() => {
     const menu = button.current?.closest("details");
@@ -147,16 +181,16 @@ export function SetpointsItem({ cube, room, device, name }: { cube: string; room
     menu?.addEventListener("keydown", once);
     return () => menu?.removeEventListener("keydown", once);
   }, []);
-  const query = room ? "room=" + encodeURIComponent(room) : "device=" + encodeURIComponent(device || "");
-  const id = "setpoints-" + cube + "-" + (room || device);
+  const query = queryOf({ room, device });
+  const id = "setpoints-" + (cube ?? apt) + "-" + (room || device);
   return (
     <>
       <MenuItem cls="menu-setpoints" buttonRef={button} box={{ id, open }} label={t("setpoints.title")} keepOpen
         after={<Icon symbol="icon-chevron-down" cls="ni preset-caret" />} onClick={() => setOpen(!open)} />
       <div onKeyDown={boxArrows}>
         <Float button={button} id={id} cls="sp-box" align="left" open={open} onClose={() => setOpen(false)} focus=".sp-more" leave scrolls grown={reads}
-          label={t("setpoints.titleOf", { name })} foot={<MenuItem cls="sp-more" label={t("setpoints.more")} onClick={() => openView(cube, query)} />}>
-          <List cube={cube} query={query} grew={() => setReads((n) => n + 1)} />
+          label={t("setpoints.titleOf", { name })} foot={<MenuItem cls="sp-more" label={t("setpoints.more")} onClick={() => openView({ cube, apt }, query)} />}>
+          <List cube={cube} apt={apt} room={room} device={device} grew={() => setReads((n) => n + 1)} />
         </Float>
       </div>
     </>

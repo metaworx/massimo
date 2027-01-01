@@ -44,12 +44,17 @@ function said(cube: string) {
     runner = actionRunner({
       where: () => {
         const el = section();
-        return !el || el.classList.contains("hidden") ? $("message") : el.querySelector<HTMLElement>(".unlisted-msg");
+        return !el || el.classList.contains("hidden") || el.closest(".cube-card.hidden") ? $("message") : el.querySelector<HTMLElement>(".unlisted-msg");
       },
     });
     runners.set(cube, runner);
   }
   return runner;
+}
+
+/** forgetRunner forgets the Cube's runner, as the Cube is no longer the user's. */
+export function forgetRunner(cube: string): void {
+  runners.delete(cube);
 }
 
 /**

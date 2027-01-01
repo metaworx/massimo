@@ -261,8 +261,14 @@ func TestKeyFileSettleNeedsBackupServer(t *testing.T) {
 	t.Parallel()
 	r := keyFileRig(t, true)
 	user := userToken(t, r.st, "guest", store.RoleGuest)
-	if code, _ := callAPI(t, r.ts, "POST", "/api/v1/server-backups/key-file/settle", user, ""); code != 403 {
-		t.Errorf("a guest settled it: %d", code)
+	// a guest is scoped: the route is no route of its own (404, as a path none
+	// serves), and a viewer, unscoped, lacks backup.server (403)
+	if code, _ := callAPI(t, r.ts, "POST", "/api/v1/server-backups/key-file/settle", user, ""); code != 404 {
+		t.Errorf("a guest settled it: %d, want the mux's 404 of a scoped principal", code)
+	}
+	viewer := userToken(t, r.st, "viewer", store.RoleViewer)
+	if code, _ := callAPI(t, r.ts, "POST", "/api/v1/server-backups/key-file/settle", viewer, ""); code != 403 {
+		t.Errorf("a viewer settled it: %d", code)
 	}
 	if w, _ := r.st.KeyWarning(t.Context()); !w.Open {
 		t.Error("the warning was settled by a guest")

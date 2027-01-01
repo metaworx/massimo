@@ -18,7 +18,7 @@ import pytest
 
 from conftest import URL, api_call, case_ended, raw_call
 from helpers import (assert_error_colour, close_result, fill_pair, open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, has_focus, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route,
-                     scaled_ms, sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
+                     scaled_ms, sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked, VIEWER,
                      choose_dots, click_aside, dots_button, open_fold, open_system_panel, scroll_width,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
                      stub_integrations, own_page, request_taken, remove_role, answered, card_dots)
@@ -1637,7 +1637,16 @@ def test_the_new_users_role_follows_who_is_in(page, case):
         assert wait_until(page, "[...document.querySelectorAll('#user-new select[name=role] option')].map((o) => o.value).join() === 'guest'", 5), \
             "the guest's role alone offered"
         assert role.input_value() == "guest", "and chosen"
+        # no guest role to give: said, with no Create
+        me = dict(VIEWER, capabilities=["read", "guests"], guest_roles=[])
+        safe_route(page, "**/api/v1/me", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
+        page.evaluate("loadMe()")
+        none = page.locator("#user-new .user-new-none")
+        none.wait_for()
+        assert none.inner_text() == page.evaluate("() => t('users.noGuestRole')"), "said"
+        assert page.locator("#user-new button[type=submit]").count() == 0, "no Create"
     finally:
         page.locator("#user-new .form-cancel").click()
+        page.unroute("**/api/v1/me")
         page.evaluate("loadMe()")
     show_view(page, "tiles")

@@ -616,9 +616,9 @@ func hide(r *rig, rfs ...cube.RFAddress) {
 	r.rt.cfg.Hidden = rfs
 }
 
-// setHidden gives a hidden device a setpoint and waits until the pump has
+// setHiddenState gives a hidden device a setpoint and waits until the pump has
 // passed it over.
-func setHidden(t *testing.T, r *rig, rf cube.RFAddress, temp float64) {
+func setHiddenState(t *testing.T, r *rig, rf cube.RFAddress, temp float64) {
 	t.Helper()
 	if err := r.fc.SetState(rf, fakecube.State{Setpoint: &temp}); err != nil {
 		t.Fatal(err)
@@ -633,11 +633,11 @@ func TestSetByAHiddenDevice(t *testing.T) {
 	r := byRig(t, sbDevices)
 	stateOf(t, r, "", nobodyRT, "manual", 17)
 	hide(r, nobodyRT)
-	setHidden(t, r, nobodyRT, 23)
+	setHiddenState(t, r, nobodyRT, 23)
 	hide(r)
 	isUnsent(t, stateOf(t, r, "", nobodyRT, "", 18), setByUnseen)
 	hide(r, nobodyRT)
-	setHidden(t, r, nobodyRT, 23)
+	setHiddenState(t, r, nobodyRT, 23)
 	regreeted(t, r.fc, r.rt)
 	hide(r)
 	ev := stateOf(t, r, "", nobodyRT, "", 24)

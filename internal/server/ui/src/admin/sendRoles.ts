@@ -30,14 +30,14 @@ import { roleFormKey, roleUI, roles, said } from "./store";
 import { can } from "../shared/me";
 
 /** rolePath is a role's path in the API, rest after it. */
-function rolePath(key: string, rest = ""): string {
+export function rolePath(key: string, rest = ""): string {
   return "api/v1/roles/" + encodeURIComponent(key) + rest;
 }
 
 /** readRoles reads the roles and the capabilities; a role the list no longer gives forgets its form. */
 async function readRoles(): Promise<void> {
   const n = session();
-  const res = (await api<{ roles?: Role[]; capabilities?: Capability[] }>("GET", "api/v1/roles")) || {};
+  const res = (await api<{ roles?: Role[]; capabilities?: Capability[]; guest_capabilities?: string[] }>("GET", "api/v1/roles")) || {};
   if (!stillSession(n)) return; // signed out meanwhile: nothing of it is the next user's
   const list = res.roles || [];
   const now = new Set(list.map((r) => r.key));
@@ -48,6 +48,7 @@ async function readRoles(): Promise<void> {
   }
   roles.list = list;
   roles.caps = res.capabilities || [];
+  roles.guestCaps = res.guest_capabilities || [];
   roles.loaded = true;
 }
 
@@ -134,7 +135,7 @@ export function removeRole(r: Role): Promise<boolean> {
 }
 
 /** createRole adds a role (POST): its key, its set and, where given, its name. */
-export function createRole(body: { key: string; capabilities: string[]; name?: string }): Promise<boolean> {
+export function createRole(body: { key: string; capabilities: string[]; name?: string; guest?: boolean }): Promise<boolean> {
   return run(body.key, () => api("POST", "api/v1/roles", body), t("roles.created", { role: body.key }));
 }
 

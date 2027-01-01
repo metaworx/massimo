@@ -19,7 +19,7 @@ func TestLogSetpointsMigration(t *testing.T) {
 		if _, err := db.ExecContext(ctx, `INSERT INTO log (uuid, time, kind, data, set_by) VALUES ('l', '2026-12-25T10:00:00.000Z', 'state', '{}', 'user')`); err != nil {
 			t.Fatal(err)
 		}
-	}, 202)
+	}, nil, 202)
 	s := open(t, dir)
 	page, err := s.Events(t.Context(), EventQuery{Setpoints: true})
 	if err != nil || len(page) != 1 || page[0].SetBy != "user" || page[0].RoomID != 0 {
@@ -152,7 +152,7 @@ func setpointRows(t *testing.T, s *Store, cube int64) int64 {
 
 // setpointShapes are the pages of a room and of the setpoint changes, of
 // Cube a (n rows) and b, and the index each walk of them reads.
-func setpointShapes(a, b, room int64, n int, since, before time.Time) ([]pageShape, map[string]string) {
+func setpointShapes(a, b, room, command int64, n int, since, before time.Time) ([]pageShape, map[string]string) {
 	shapes := []pageShape{
 		{"a room", EventQuery{CubeID: a, RoomID: room}},
 		{"a room's setpoints", EventQuery{CubeID: a, RoomID: room, Setpoints: true}},
@@ -169,10 +169,35 @@ func setpointShapes(a, b, room int64, n int, since, before time.Time) ([]pageSha
 		{"a room's setpoints forward", EventQuery{CubeID: a, Forward: true, AfterID: int64(n / 2), RoomID: room, Setpoints: true}},
 		{"setpoints of a kind", EventQuery{CubeID: a, Kind: "state", Setpoints: true}},
 	}
+	// A scoped reader's windows with a room, the setpoint filter and a
+	// command (AP Apartments v1.6, Block 19 item 2).
+	win := []LogWindow{{RoomID: room, CubeID: a, From: since, To: before}}
+	in := func(q EventQuery) EventQuery {
+		q.CubeIDs, q.Windows = []int64{a}, win
+		return q
+	}
+	shapes = append(shapes,
+		pageShape{"windows, a room", in(EventQuery{RoomID: room})},
+		pageShape{"windows, a room forward", in(EventQuery{RoomID: room, Forward: true})},
+		pageShape{"windows, a room of a kind", in(EventQuery{RoomID: room, Kind: "state"})},
+		pageShape{"windows, a room's setpoints", in(EventQuery{RoomID: room, Setpoints: true})},
+		pageShape{"windows, a room's setpoints forward", in(EventQuery{RoomID: room, Setpoints: true, Forward: true})},
+		pageShape{"windows, setpoints", in(EventQuery{Setpoints: true})},
+		pageShape{"windows, setpoints, no program", in(EventQuery{Setpoints: true, NoProgram: true})},
+		pageShape{"windows, a room's setpoints, no program", in(EventQuery{RoomID: room, Setpoints: true, NoProgram: true})},
+		pageShape{"windows, a command", in(EventQuery{CommandID: command})},
+		pageShape{"windows, a room, a command", in(EventQuery{RoomID: room, CommandID: command})},
+		pageShape{"windows, setpoints, a command", in(EventQuery{Setpoints: true, CommandID: command})},
+	)
 	return shapes, map[string]string{
 		"a room's setpoints": "log_set_room", "a room's setpoints, before": "log_set_room", "a room's setpoints, no program": "log_set_room",
 		"setpoints": "log_set", "setpoints, no program": "log_set", "a device's setpoints": "log_cube_serial",
 		"setpoints forward": "log_set", "setpoints since and before": "log_set", "setpoints of several Cubes, with the server's": "log_set",
 		"a room's setpoints forward": "log_set_room",
+		"windows, a room":            "log_room_time", "windows, a room forward": "log_room_time", "windows, a room of a kind": "log_room_time",
+		"windows, a room's setpoints": "log_set_room", "windows, a room's setpoints forward": "log_set_room",
+		"windows, setpoints":             "log_set",
+		"windows, setpoints, no program": "log_set", "windows, a room's setpoints, no program": "log_set_room",
+		"windows, a command": "log_command", "windows, a room, a command": "log_command", "windows, setpoints, a command": "log_command",
 	}
 }

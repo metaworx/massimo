@@ -78,6 +78,7 @@ import math
 import os
 import re
 import secrets
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -121,8 +122,8 @@ HEX_LABEL = {"en": "Lines, hex", "de": "Linien, Hex"}
 HEX_BAD = {"en": "Lines: “nope” is not a colour. Write it as #rrggbb or #rgb, the # may be left out; Escape puts the colour back.",
            "de": "Linien: „nope“ ist keine Farbe. Als #rrggbb oder #rgb schreiben, das # darf fehlen; Escape stellt die Farbe wieder her."}
 PANEL_TEXTS = {"en": ["Address", "Hidden devices", "Save"], "de": ["Adresse", "Ausgeblendete Geräte", "Speichern"]}
-NAME_BAD = {"en": "Only the letters a to z, digits and . _ - @, without spaces, starting with a letter or a digit; at most 64 characters.",
-            "de": "Nur die Buchstaben a bis z, Ziffern und . _ - @, ohne Leerzeichen, am Anfang ein Buchstabe oder eine Ziffer; höchstens 64 Zeichen."}
+NAME_BAD = {"en": "Only the letters a to z, digits and . _ - @ + ', without spaces, starting with a letter or a digit; at most 254 characters.",
+            "de": "Nur die Buchstaben a bis z, Ziffern und . _ - @ + ', ohne Leerzeichen, am Anfang ein Buchstabe oder eine Ziffer; höchstens 254 Zeichen."}
 NAME_TAKEN = {"en": "There is already a user named {name}.", "de": "Es gibt schon einen Benutzer {name}."}
 KEY_COPY = {"en": "Copy the key", "de": "Den Schlüssel kopieren"}
 NOT_A_SCHEME = {"en": "Not a Massimo colour scheme: unknown format", "de": "Kein Massimo-Farbschema: unbekanntes Format"}
@@ -1516,16 +1517,17 @@ def held_stream(page):
 # --- what the page reads and what its stream brings -------------------
 
 # The one place where a test reads or writes the rooms and the devices of
-# the Cube chosen: once the page's scripts are in, state.rooms and
-# state.unlisted are that Cube's (state.serial), and state.roomsOf its
-# serial once its rooms are read, null before. The page itself keeps them
-# per Cube (app.js roomsOfCube).
+# the view shown: once the page's scripts are in, state.rooms and
+# state.unlisted are those of viewOf() (the Cube chosen, state.serial, or
+# the apartment chosen, "apt:<uid>"), and state.roomsOf is that view once
+# its rooms are read, null before. The page itself keeps them per view
+# (app.js roomsOfCube).
 STATE_ACCESS = """document.addEventListener("DOMContentLoaded", () => {
   if (typeof state === "undefined" || typeof roomsOfCube !== "function") return;
   Object.defineProperties(state, {
-    rooms: { configurable: true, get: () => roomsOfCube(state.serial), set: (v) => { cubeData(state.serial).rooms = v; } },
-    unlisted: { configurable: true, get: () => unlistedOfCube(state.serial), set: (v) => { cubeData(state.serial).unlisted = v; } },
-    roomsOf: { configurable: true, get: () => (cubeLoaded(state.serial) ? state.serial : null) },
+    rooms: { configurable: true, get: () => roomsOfCube(viewOf()), set: (v) => { cubeData(viewOf()).rooms = v; } },
+    unlisted: { configurable: true, get: () => unlistedOfCube(viewOf()), set: (v) => { cubeData(viewOf()).unlisted = v; } },
+    roomsOf: { configurable: true, get: () => (cubeLoaded(viewOf()) ? viewOf() : null) },
   });
 });"""
 
@@ -2391,6 +2393,18 @@ def dots_button(at, own=False):
     return _dots_menu(at, own).locator(":scope > summary")
 
 
+def confirm_settled(question):
+    """Answers a form's question Yes and waits until the question is gone,
+    which is when the form has finished with what it sent: the page shows
+    the result line at once, but reads the rooms again before it takes the
+    sent values as the form's own (forms.ts save, take), and a choice made
+    in between is dropped (AP Apartments v1.4, Block 3: the move form's
+    room, whose life choice then vanishes). A test that touches the form
+    again waits for this, not for the result line."""
+    question.locator(".confirm-yes").click()
+    question.wait_for(state="hidden")
+
+
 def choose_dots(at, item, own=False):
     """The menu ⋯ of at opened and the item of the selector item chosen, as a
     user does; with own, the menu of at itself (_dots_menu)."""
@@ -2747,15 +2761,15 @@ VIEWER = {"mode": "users", "user": {"name": "viewer1", "role": "viewer", "has_pa
           "role": {"key": "viewer"}, "capabilities": ["read", "preferences", "notifications"], "token": {"kind": "session"}}
 
 
-def stub_me(page, capabilities):
+def stub_me(page, capabilities, **more):
     """The page signed in with these capabilities: GET /api/v1/me answered
     as VIEWER's with them (safe_route), and read (loadMe()); the owner's
     token still answers the other reads. Its user, viewer1, is in the
     store (run.sh), so that the personal page, whose profile reads the
     user by name, reads it as a real one's (AP IntegrationLeftovers,
-    D38-A). The route as routed; a test takes it away with
+    D38-A). more are further fields of the answer (withheld). The route as routed; a test takes it away with
     page.unroute("**/api/v1/me")."""
-    me = dict(VIEWER, capabilities=capabilities)
+    me = dict(VIEWER, capabilities=capabilities, **more)
     routed = safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     page.evaluate("loadMe()")
     return routed
@@ -3359,6 +3373,8 @@ def wait_started(page, api, seconds=START_SECONDS, selector=".room", state="visi
     start; on a timeout an AssertionError names the API reads still open
     and the page's message line, which say which read the start waited
     for."""
+    if selector == ".room" and state == "visible":
+        selector = ".room:visible"  # the Cubes' cards stay in the page, hidden, while an apartment is shown
     try:
         page.wait_for_selector(selector, state=state, timeout=scaled_ms(seconds))
     except PlaywrightTimeout:
@@ -3383,7 +3399,7 @@ def wait_rooms(page, selector=".room", state="visible"):
 DIALOG_OPEN = "document.getElementById('login-dialog').open"
 LEAVING_DIALOG = "#leaving dialog.forms-dialog"
 
-_SIGN_IN_WAITS = ("rooms", "started", None)
+_SIGN_IN_WAITS = ("rooms", "started", "scoped", None)
 
 
 def fresh(new_context):
@@ -3420,6 +3436,12 @@ def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
     page the sign-in leaves on another view (the log, Notifications), where
     no tile is shown.
 
+    "scoped": the card closed and the page of a user bounded by a stay or
+    a maker started (own_page's ready="scoped": who is in names a scope and
+    a poll has run), no tile and no Cube stream: for a guest without a stay,
+    which the page of Apartments v1.5, Block 10, part 10a leaves with no room
+    to wait for and no ticket to be asked.
+
     None: the submit only, nothing waited for: a refusal, the card under
     test (its keep slider, its focus), or a wait of the caller's own, as
     started_again(page, seen, before=1) where a ticket refused before is
@@ -3445,6 +3467,9 @@ def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
         return
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the sign-in closed"
     assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "the page is shown"
+    if wait == "scoped":
+        assert wait_until(page, "state.me && state.me.scope && state.lastPoll", 15), "the scoped user's start is over"
+        return
     started_again(page, seen, seconds=START_SECONDS)
     if wait == "rooms":
         wait_rooms(page)
@@ -3495,10 +3520,181 @@ def sessions_of(user):
 
 # --- the users and keys a test makes -------------------------------------
 
+def password_user(name, role="operator", password=None):
+    """A user made anew with a password (FACTOR_PASSWORD by default) and no second factor; of version 1 until its first sign-in. The test
+    removes the user (remove_user)."""
+    from conftest import api_call  # conftest imports this file
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": role, "password": password or FACTOR_PASSWORD})
+
+
 def remove_user(name):
     """A user the test made, gone again; none is fine (a 404)."""
     from conftest import api_call  # conftest imports this file
     undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
+
+
+# --- the apartments a test makes ----------------------------------------------
+
+def key_of(case, tail=""):
+    """An apartment key of this case's own: the cases of a file share one server."""
+    return f"t{case.width}{case.lang}{tail}"
+
+
+def make_apartment(case, after_pages, tail="", name="Casa"):
+    """An apartment made by the API, removed once the test's pages are closed
+    (a read the page has under way meets no 404); its key and uid."""
+    from conftest import api_call  # conftest imports this file
+    key = key_of(case, tail)
+    undo(f"the apartment {key}", lambda: api_call("DELETE", "api/v1/apartments/" + key))
+    made = api_call("POST", "api/v1/apartments", {"key": key, "name": name})
+    after_pages(lambda: undo(f"the apartment {key}", lambda: api_call("DELETE", "api/v1/apartments/" + key)))
+    return key, made["uid"]
+
+
+def apartment_with_rooms(case, after_pages, tail="", name="Casa"):
+    """make_apartment holding every room of the set's Cube (the rooms the
+    server has a uid of): its key, its uid and those rooms as the Cube's
+    view gives them."""
+    from conftest import CUBE, api_call  # conftest imports this file
+    key, uid = make_apartment(case, after_pages, tail, name)
+    rooms = [r for r in api_call("GET", f"api/v1/cubes/{CUBE}/rooms") or [] if r.get("room_uid")]
+    assert rooms, "the set's Cube has rooms the server knows"
+    for r in rooms:
+        api_call("PUT", f"api/v1/apartments/{key}/rooms/{r['room_uid']}")
+    return key, uid, rooms
+
+
+GUEST_PASSWORD = "quiet-harbour-attempt"
+LONG_AGO = "2000-01-01T00:00"  # a stay's start and end, both over
+LONG_OVER = "2000-06-01T00:00"
+
+
+def guest_session(name):
+    """A session of the user name, made with GUEST_PASSWORD, by the password
+    sign-in (POST api/v1/login)."""
+    from conftest import URL, api_open  # conftest imports this file
+    req = urllib.request.Request(URL.rstrip("/") + "/api/v1/login", method="POST", headers={"Content-Type": "application/json"},
+                                 data=json.dumps({"user": name, "password": GUEST_PASSWORD, "label": "ui-test"}).encode())
+    with api_open(req, 10) as resp:
+        return json.loads(resp.read())["token"]
+
+
+class Stay:
+    """A stay of a user in an apartment, a row written to the set's store as
+    the stay routes write it, from starts to ends (local times
+    of the apartment, None for none); end() ends it in the past and remove()
+    takes it away again."""
+
+    def __init__(self, user, apartment_uid, starts=LONG_AGO, ends=None):
+        if not os.environ.get("UI_TEST_SERVE_LOG"):
+            import pytest  # the kit needs it nowhere else
+            pytest.skip("the set's store is not known: a stay is written there")
+        self.path = data_path("massimo.db")
+        self.uid = "01a9b000-0000-7000-8000-" + own_id()[:12]
+        at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        self.run("INSERT INTO apartment_users (uuid, apartment_id, user_uuid, starts_local, ends_local, created_at, updated_at, origin) "
+                 "SELECT ?, a.id, u.uuid, ?, ?, ?, ?, '' FROM apartments a, users u WHERE a.uuid = ? AND u.name = ?",
+                 (self.uid, starts, ends, at, at, apartment_uid, user))
+        self.run("UPDATE users SET scoped = 1 WHERE name = ?", (user,))
+
+    def run(self, sql, args):
+        db = sqlite3.connect(self.path, timeout=30)
+        try:
+            db.execute(sql, args)
+            db.commit()
+        finally:
+            db.close()
+
+    def end(self):
+        """The stay over, so that the user's scope is empty."""
+        self.run("UPDATE apartment_users SET starts_local = ?, ends_local = ? WHERE uuid = ?", (LONG_AGO, LONG_OVER, self.uid))
+
+    def remove(self):
+        self.run("DELETE FROM apartment_users WHERE uuid = ?", (self.uid,))
+
+
+class GuestSet:
+    """What a test of a user limited to apartments sets up: apartments, each
+    with a room of the set's Cube, a guest (role another one) and the stays
+    the test gives it."""
+
+    def __init__(self, case, after_pages, count=2, role="guest"):
+        from conftest import CUBE, api_call  # conftest imports this file
+        rooms = [r for r in api_call("GET", f"api/v1/cubes/{CUBE}/rooms") or [] if r.get("room_uid")]
+        assert len(rooms) >= count, f"the set's Cube has {count} rooms the server knows"
+        self.rooms, self.apartments, self.stays = rooms, [], []
+        for i in range(count):
+            key, uid = make_apartment(case, after_pages, "sc%d" % i, "Stay%d" % i)
+            api_call("PUT", f"api/v1/apartments/{key}/rooms/{rooms[i]['room_uid']}")
+            self.apartments.append((key, uid))
+        self.name = "gst-" + own_id()[:12]
+        api_call("POST", "api/v1/users", {"name": self.name, "role": role, "password": GUEST_PASSWORD})
+        after_pages(lambda: ([s.remove() for s in self.stays], remove_user(self.name)))
+
+    def stay(self, i, starts=LONG_AGO, ends=None):
+        """A stay in the i-th apartment."""
+        s = Stay(self.name, self.apartments[i][1], starts, ends)
+        self.stays.append(s)
+        return s
+
+    def uid(self, i):
+        return self.apartments[i][1]
+
+    def page(self, new_context, guard, watch, **args):
+        """The guest's page, its start over."""
+        return own_page(new_context, guard, watch, token=guest_session(self.name), ready="scoped", **args)
+
+
+# The apartments' choice in the header (header/Choice.tsx): an entry per apartment by "apt:" and its uid, and, for who reads Cubes, first
+# the entry that leads back to the Cubes' cards.
+APARTMENT_ITEM = "#apartment-menu .menu-items button[data-value='%s']"
+CUBES_ITEM = "#apartment-menu .menu-items button:not([data-value^='apt:'])"
+
+
+def apartment_item(page, uid):
+    """The apartments' choice's entry of an apartment, by its uid; in the
+    page whether the choice is open or not."""
+    return page.locator(APARTMENT_ITEM % ("apt:" + uid))
+
+
+def _choose(page, item):
+    """The apartments' choice opened and an entry chosen, as a user does."""
+    menu = page.locator("#apartment-menu")
+    if menu.get_attribute("open") is None:
+        menu.locator(":scope > summary").click()
+    item.click()
+
+
+def choose_apartment(page, uid, seconds=10):
+    """An apartment chosen in the apartments' choice, as a user does, once
+    the choice lists it (the page reads the apartments as the choice opens
+    and where it restores one: the test has it read at once), and the page
+    showing its rooms: state.apt is it and the rooms are its own
+    (state.roomsOf)."""
+    page.evaluate("MassimoParts.header.loadApartments()")
+    assert wait_until(page, "document.querySelector(%s) !== null" % json.dumps(APARTMENT_ITEM % ("apt:" + uid)), seconds), \
+        "the choice lists the apartment"
+    _choose(page, apartment_item(page, uid))
+    assert wait_until(page, "state.apt && state.apt.uid === %s && state.roomsOf === 'apt:' + state.apt.uid && state.rooms.length > 0" % json.dumps(uid), seconds), \
+        "the apartment's rooms are shown"
+
+
+def show_cubes(page, serial=None, seconds=10):
+    """The way back from an apartment to the Cubes' cards by the choice's
+    first entry, as a user does; with serial, that Cube then looked at
+    (look_at_cube)."""
+    _choose(page, page.locator(CUBES_ITEM).first)
+    assert wait_until(page, "!state.apt && state.roomsOf === state.serial", seconds), "the Cubes are shown"
+    if serial:
+        look_at_cube(page, serial)
+        assert wait_until(page, "state.serial === %s && state.roomsOf === %s" % (json.dumps(serial), json.dumps(serial)), seconds), "that Cube is seen"
+
+
+def apartment_tile(page, room_uid):
+    """A room's tile in an apartment's view, by the room's uid (its data-id
+    there; a Cube's view has the room's number): a locator."""
+    return page.locator(f"{_ROOM_TILE}[data-id='{room_uid}']")
 
 
 def remove_role(key):
@@ -3578,8 +3774,7 @@ def factor_user(name, password=FACTOR_PASSWORD, role="operator"):
     (enrol_factor); (its secret, its recovery codes). The test removes the
     user (remove_user)."""
     from conftest import api_call  # conftest imports this file
-    remove_user(name)
-    api_call("POST", "api/v1/users", {"name": name, "role": role, "password": password})
+    password_user(name, role, password)
     session = api_call("POST", "api/v1/login", {"user": name, "password": password, "label": "ui-test-enrol"})["token"]
     got = enrol_factor(name, session, password=password)
     api_call("POST", "api/v1/logout", token=session)
@@ -3823,9 +4018,14 @@ def own_page(new_context, guard, watch, me=_BARE, *, app=None, bridge=None, brid
     init: a script run before the page's own. clock: under Playwright's
     clock, its time flowing until the test pauses it.
     ready loads the page (even without me) and waits for it: "card", the
-    sign-in card open; "started", the room tiles shown and the stream open."""
+    sign-in card open; "started", the room tiles shown and the stream open;
+    "scoped", the page of a user a stay or a maker bounds, which reads no
+    Cube and opens no Cube stream (AP Apartments v1.5, Block 10, part 10a):
+    who is in read with its scope, and the first poll's pass over the Cubes
+    (state.lastPoll, which names none) done; the rooms of its apartment
+    and its stream are for the test to wait for."""
     from conftest import TOKEN, URL, clear_preferences  # conftest imports this file
-    assert ready in (None, "card", "started"), f"own_page: ready is 'card' or 'started', not {ready!r}"
+    assert ready in (None, "card", "started", "scoped"), f"own_page: ready is 'card', 'started' or 'scoped', not {ready!r}"
     assert token in (None, True, False, "first") or isinstance(token, str), f"own_page: token is True, False, 'first' or a key, not {token!r}"
     stubbed = me is not _BARE
     if token is None:
@@ -3863,6 +4063,8 @@ def own_page(new_context, guard, watch, me=_BARE, *, app=None, bridge=None, brid
     elif ready == "started":
         wait_rooms(page)
         assert burst_in(page), "the stream is open, its states in"
+    elif ready == "scoped":
+        assert wait_until(page, "state.me && state.me.scope && state.lastPoll", 15), "the scoped user's start is over"
     return page
 
 
@@ -3960,6 +4162,103 @@ class RepairStub:
         page = self.page
         if not page.is_closed():
             page.unroute(self.PATTERN, self.routed)
+
+
+class LifeStub(RepairStub):
+    """The device lives' two radio routes, GET and POST …/life/restore
+    and …/life/replace (AP Apartments v1.4, Block 3), answered as
+    RepairStub answers the repairs': the pattern is the only difference,
+    these routes are not under /repair/. previews is by the route's last
+    part, restore or replace."""
+
+    PATTERN = "**/life/**"
+
+
+def stub_unstored_detail(page, *serials):
+    """GET of the detail of each device serial, which only the test's stub
+    names (a device joined while the Cube pairs, one without a room that the
+    fixture has none of), answered as the server does for a device whose life
+    the store does not keep yet: 200 and no life, where the server's own 404
+    would be written to the console, which the guard fails; the card's life
+    prompts and a row's menu read it as they are drawn and opened. Other
+    methods go on to the page's other routes. stub_for_life with a handler
+    does the routing; it was not extended since it answers every method."""
+    def serve(route):
+        path = urlparse(route.request.url).path
+        if route.request.method == "GET" and path.rsplit("/", 1)[1] in serials:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"serial": path.rsplit("/", 1)[1]}))
+            return
+        route.fallback()
+
+    return stub_for_life(page, "**/api/v1/cubes/*/devices/*", handler=serve)
+
+
+def stub_life_detail(page, dev, *, lost=False, **life):
+    """GET of the device dev's detail (a dict with rf and serial) answered
+    as the server does, its life changed by life (restorable, provisional,
+    a uuid), or taken away with lost, as for a device the store keeps no
+    life of: the page reads it again (forgetDetails, a state event).
+    Returns the route as routed, which a test takes away with
+    page.unroute("**/api/v1/cubes/*/devices/*", routed) and reads the
+    details again. stub_for_life answers a fixed text and could not keep
+    the rest of the server's own detail, which this fetches and changes."""
+
+    def detail(route):
+        path = urlparse(route.request.url).path
+        if route.request.method == "GET" and path.rsplit("/", 1)[1] in (dev["rf"], dev["serial"]):
+            body = route.fetch().json()
+            if lost:
+                body.pop("life", None)
+            else:
+                body["life"] = dict(body.get("life") or {"uuid": "00000000-0000-8000-8000-000000000001", "life": 0, "started_at": "2026-12-01T10:00:00Z"}, **life)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+            return
+        route.fallback()
+
+    routed = safe_route(page, "**/api/v1/cubes/*/devices/*", detail)
+    page.evaluate("forgetDetails()")
+    state_events(page)
+    return routed
+
+
+def life_candidate(uuid, name, state, ended_at=None, room=None, type="radiator_thermostat", cube="KEQ0000100"):
+    """A life a device may replace, as GET …/predecessors lists it (AP
+    Apartments v1.4, Block 3, D48-A): its state says the route that
+    replaces it."""
+    c = {"uuid": uuid, "cube": cube, "name": name, "type": type, "state": state, "room": room}
+    if ended_at:
+        c["ended_at"] = ended_at
+    return c
+
+
+class LivesStub:
+    """The device lives' two read routes (AP Apartments v1.4, Block 3,
+    D48-A), answered from the test's lists, which it may change as it goes:
+    GET …/devices/{rf}/predecessors answers candidates and GET …/lives
+    answers lives. asked keeps the paths of the reads. close() takes the
+    route away. RepairStub and LifeStub answer a radio route's preview and
+    run under one pattern by the route's last part; these two reads are
+    lists of a device, not a plan, with nothing to run, and a test changes
+    the lists between its steps and asks which reads the page made."""
+
+    def __init__(self, page, candidates=(), lives=()):
+        self.page, self.candidates, self.lives = page, list(candidates), list(lives)
+        self.asked = []
+        self.read = safe_route(page, "**/api/v1/cubes/*/devices/*/*", self.answer)
+
+    def answer(self, route):
+        path = urlparse(route.request.url).path
+        for end, key, body in (("/predecessors", "predecessors", self.candidates), ("/lives", "lives", self.lives)):
+            if route.request.method == "GET" and path.endswith(end):
+                self.asked.append(path)
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({key: body}))
+                return
+        route.fallback()
+
+    def close(self):
+        """The route answered by the server again."""
+        if not self.page.is_closed():
+            self.page.unroute("**/api/v1/cubes/*/devices/*/*", self.read)
 
 
 # --- a state event per device ---------------------------------------------
@@ -4211,6 +4510,22 @@ def setting(key):
     """A setting as GET /api/v1/settings gives it."""
     from conftest import api_call  # conftest imports this file
     return (api_call("GET", "api/v1/settings") or {}).get(key) or {}
+
+
+def offer_languages(page, *langs):
+    """The label languages listed (labels.languages, AP Apartments v1.4,
+    Block 6): set through the API, and given to the page's state.me as
+    the Maintenance row gives them, so that a name field shows its
+    translations without a new sign-in; the step that puts them back, for
+    cleanup or after_pages."""
+    from conftest import api_call  # conftest imports this file
+    was = (setting("labels.languages").get("value") or "").split(",") if setting("labels.languages").get("value") else []
+    api_call("PUT", "api/v1/settings", {"labels.languages": list(langs)})
+    page.evaluate("(l) => { state.me = { ...state.me, label_languages: l.length ? l : undefined }; }", list(langs))
+
+    def back():
+        api_call("PUT", "api/v1/settings", {"labels.languages": was})
+    return back
 
 
 def days_ahead(page, days, hhmm):
@@ -4818,6 +5133,59 @@ def settings_change(**want):
     return lambda d: (d.get("summary") or {}).get("action") == "settings.update" and (d.get("summary") or {}).get("set") == want
 
 
+def switch_off_asks(page, switch, puts, asked, off_body, on_body, off_name, on_name):
+    """A switch saved at once that asks before it turns off (useSetRow's
+    ask: the proxy's two switches, AP Apartments v1.4, Block 8), from on
+    to off and back, with the PUTs of the test's own route in puts, which
+    changes what the page reads as the server would: the mouse's click
+    asks, the question names what it is asked about (asked, its text) and
+    nothing is sent, the switch showing the choice and the box within the
+    page's width; Cancel sends nothing, puts the switch back on and gives
+    it the focus back; the keyboard's Space asks again, the focus staying on the switch,
+    and Tab to Yes and Enter send off_body, the line saying "Saved: off_name.";
+    the click that turns it on asks nothing and sends on_body, the line
+    naming on_name. switch is the checkbox's id selector, its line's
+    that and -msg."""
+    box = page.locator(".confirm-box.confirm-warning")
+    label = page.locator(f"label.switch:has(> {switch})")
+    assert page.locator(switch).is_checked() and page.locator(switch).is_enabled(), "on, and open"
+    sent = len(puts)
+    label.click()
+    assert wait_until(page, "!!document.querySelector('.confirm-box.confirm-warning')", 5), "turning it off asks"
+    assert box.locator(".confirm-text").inner_text() == asked, "the question names what is asked"
+    assert len(puts) == sent and not page.locator(switch).is_checked(), "nothing sent while it asks, the switch showing the choice"
+    where, width = box.bounding_box(), page.viewport_size["width"]
+    assert where["x"] >= 0 and where["x"] + where["width"] <= width + 1, f"the question inside the page's width: {where!r}, {width}"
+    box.locator(".confirm-no").click()
+    assert wait_until(page, "!document.querySelector('.confirm-box')", 5), "Cancel takes the question back"
+    assert has_focus(page, switch, 3), "the focus on the switch again"
+    answered(page)
+    assert len(puts) == sent and page.locator(switch).is_checked(), "Cancel sends nothing and leaves it on"
+    page.keyboard.press("Space")
+    assert wait_until(page, "!!document.querySelector('.confirm-box.confirm-warning')", 5), "the keyboard's Space asks as well"
+    assert has_focus(page, switch), "the focus stays on the switch while it asks (useSetRow)"
+    for _ in range(4):  # Tab goes on into the question: Cancel, then Yes
+        if has_focus(page, ".confirm-box .confirm-yes"):
+            break
+        page.keyboard.press("Tab")
+    assert has_focus(page, ".confirm-box .confirm-yes", 3), "Tab reaches Yes"
+    page.keyboard.press("Enter")
+    assert wait_held(page, puts, n=sent + 1), "Yes sends the change"
+    assert puts[sent] == off_body, f"the body of the change: {puts[sent]!r}"
+    assert wait_until(page, "!document.querySelector('.confirm-box')", 5), "the question is gone"
+    line = switch + "-msg"
+    said = saved_line(page, off_name)
+    assert wait_until(page, "document.querySelector(%s).textContent === %s" % (json.dumps(line), json.dumps(said)), 5), f"the line says {said!r}"
+    assert wait_until(page, "!document.querySelector(%s).checked" % json.dumps(switch), 5), "off now"
+    label.click()
+    assert wait_held(page, puts, n=sent + 2), "turning it on sends the change"
+    assert puts[sent + 1] == on_body, f"the body of turning on: {puts[sent + 1]!r}"
+    assert box.count() == 0, "turning on asked nothing"
+    said = saved_line(page, on_name)
+    assert wait_until(page, "document.querySelector(%s).textContent === %s" % (json.dumps(line), json.dumps(said)), 5), f"the line says {said!r}"
+    assert wait_until(page, "document.querySelector(%s).checked" % json.dumps(switch), 5), "on again"
+
+
 # --- the log's open alerts' route ------------------------------------------------
 
 def alerts_route(page, alerts):
@@ -5003,6 +5371,12 @@ OIDC_CLIENT_ID = "massimo-ui-test"
 
 
 OIDC_SECRET = "ui-test-secret"
+
+
+def back_at_page(url):
+    """Whether a navigation is the page's again, back from a provider (the callback is a redirect, which the browser does not stop at)."""
+    from conftest import URL  # conftest imports this file
+    return url.startswith(URL.rstrip("/") + "/") and "/api/" not in url
 
 
 class FakeProvider:
@@ -5416,7 +5790,7 @@ def wait_save(page, form, want, what):
     assert ok, f"{what}: Save is {got}, not {want}"
 
 
-_ROOM_TILE = "#rooms .room"
+_ROOM_TILE = "#rooms .cube-card:not(.hidden) .room"
 
 
 def in_tile(room, sel=""):
@@ -5548,8 +5922,10 @@ UNLISTED_DEVICE = {"rf_address": "0a0f01", "type": "radiator_thermostat", "name"
 
 def unlisted_row(page):
     """Rooms with a device without a room, GET …/devices answered with the
-    server's answer and it at every load."""
+    server's answer and it at every load, the detail of it answered as for a
+    device the store keeps no life of (stub_unstored_detail)."""
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", lambda devices: (devices or []) + [UNLISTED_DEVICE])
+    stub_unstored_detail(page, UNLISTED_DEVICE["serial"])
     page.evaluate("loadRooms()")
     row = page.locator(".unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")

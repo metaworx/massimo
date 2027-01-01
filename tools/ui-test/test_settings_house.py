@@ -54,7 +54,7 @@ def unfold(page, card):
     the_card(page, card).locator(".sd-body").wait_for()
 
 
-def key_of(card, room, serial=SERIAL, rf=None):
+def entry_key(card, room, serial=SERIAL, rf=None):
     return f"e|{card}|{serial}-{room['id']}" + (f"|{rf}" if rf else "")
 
 
@@ -110,15 +110,15 @@ def test_the_heads_count_the_values_and_a_mixed_room_is_unfolded(page, case, wat
         assert box(page, head("comfort_temp", value)).locator(".sd-hb-count").inner_text() == str(count), value
     assert box(page, head("comfort_temp", 17)).locator(".sd-hb-count").inner_text() == "1", "the wall thermostat's"
     assert page_text(page, "roomsettings.mixed") in entry_text(page, f"e|comfort_temp|{SERIAL}")
-    assert page_text(page, "roomsettings.mixed") in entry_text(page, key_of("comfort_temp", one))
-    assert page_text(page, "roomsettings.differs") in entry_text(page, key_of("comfort_temp", one, rf=WALL))
-    assert page_text(page, "roomsettings.differs") in entry_text(page, key_of("comfort_temp", one, rf=rt(one))), "no value is the most common"
+    assert page_text(page, "roomsettings.mixed") in entry_text(page, entry_key("comfort_temp", one))
+    assert page_text(page, "roomsettings.differs") in entry_text(page, entry_key("comfort_temp", one, rf=WALL))
+    assert page_text(page, "roomsettings.differs") in entry_text(page, entry_key("comfort_temp", one, rf=rt(one))), "no value is the most common"
     assert the_card(page, "comfort_temp").locator(f".sd-room[data-room='{two['id']}'] .sd-unfold").count() == 0
     fold = the_card(page, "comfort_temp").locator(f".sd-room[data-room='{one['id']}'] .sd-unfold")
     fold.click()
-    assert box(page, key_of("comfort_temp", one, rf=WALL)).count() == 0, "folded"
+    assert box(page, entry_key("comfort_temp", one, rf=WALL)).count() == 0, "folded"
     fold.click()
-    menu(page, key_of("comfort_temp", one))
+    menu(page, entry_key("comfort_temp", one))
     no_violations(page)
 
 
@@ -126,7 +126,7 @@ def test_a_wall_thermostat_has_a_display_and_is_left_out_elsewhere(page, case):
     one = rooms()[0]
     with_wall(page, one, change=lambda by_rf: by_rf[WALL]["config"].update(display_actual=False))
     opened(page, "display_actual")
-    assert page_text(page, "roomsettings.displaySet") in entry_text(page, key_of("display_actual", one))
+    assert page_text(page, "roomsettings.displaySet") in entry_text(page, entry_key("display_actual", one))
     assert the_card(page, "display_actual").locator(".sd-room").count() == 1, "only the room with a WT"
     unfold(page, "window_open_minutes")
     assert said_n(page, "roomsettings.wallsLeftOut", 1) in the_card(page, "window_open_minutes").inner_text()
@@ -142,22 +142,22 @@ def test_others_are_set_like_this_for_a_room_a_cube_and_all(page, case, two_cube
     others = [r for r in rooms() if r["devices"][0]["config"]["comfort_temp"] != value]
     assert others, "a room with another comfort temperature"
     opened(page, "comfort_temp")
-    box(page, key_of("comfort_temp", last, SECOND)).wait_for()
+    box(page, entry_key("comfort_temp", last, SECOND)).wait_for()
 
-    items = menu(page, key_of("comfort_temp", last))
+    items = menu(page, entry_key("comfort_temp", last))
     items.locator(".sd-like", has_text=page_text(page, "roomsettings.thisCube")).click()
     assert chosen(page) == {(SERIAL, r["id"], rt(r), "comfort_temp", value) for r in others}
     page.locator(PAGE + " .house-reset").click()
     assert not chosen(page)
 
-    items = menu(page, key_of("comfort_temp", last))
+    items = menu(page, entry_key("comfort_temp", last))
     items.locator(".sd-like", has_text=page_text(page, "house.allCubes")).click()
     assert chosen(page) == {(s, r["id"], rt(r), "comfort_temp", value) for r in others for s in (SERIAL, SECOND)}
     page.locator(PAGE + " .house-reset").click()
 
     with_wall(page, one, change=lambda by_rf: by_rf[WALL]["config"].update(comfort_temp=17.0))
     stream_event(page, "config", {"cube_serial": SERIAL})
-    wall = key_of("comfort_temp", one, rf=WALL)
+    wall = entry_key("comfort_temp", one, rf=WALL)
     box(page, wall).wait_for()
     items = menu(page, wall)
     items.locator(".sd-like", has_text=page_text(page, "roomsettings.thisRoom")).click()
@@ -170,7 +170,7 @@ def test_set_all_takes_the_rooms_of_the_filter(page, case, two_cubes):
     value = last["devices"][0]["config"]["comfort_temp"]
     others = [r for r in rooms() if r["devices"][0]["config"]["comfort_temp"] != value]
     opened(page, "comfort_temp")
-    box(page, key_of("comfort_temp", last, SECOND)).wait_for()
+    box(page, entry_key("comfort_temp", last, SECOND)).wait_for()
     cube = page.locator(PAGE + " .house-filters select[name=cube]")
     cube.select_option(SECOND)
     button = menu(page, head("comfort_temp", value)).locator(".sd-set-all")
@@ -190,10 +190,10 @@ def test_a_value_filtered_by_marks_who_has_it(page, case):
     value = last["devices"][0]["config"]["comfort_temp"]
     opened(page, "comfort_temp")
     menu(page, head("comfort_temp", value)).locator(".sd-filter").click()
-    assert page_text(page, "roomsettings.match.full") in entry_text(page, key_of("comfort_temp", last))
-    assert page_text(page, "roomsettings.match.none") in entry_text(page, key_of("comfort_temp", all_rooms[0]))
+    assert page_text(page, "roomsettings.match.full") in entry_text(page, entry_key("comfort_temp", last))
+    assert page_text(page, "roomsettings.match.none") in entry_text(page, entry_key("comfort_temp", all_rooms[0]))
     assert page_text(page, "roomsettings.match.part") in entry_text(page, f"e|comfort_temp|{SERIAL}")
-    assert box(page, key_of("comfort_temp", last)).locator(".sd-match-full").count() == 1, "a mark, not the colour alone"
+    assert box(page, entry_key("comfort_temp", last)).locator(".sd-match-full").count() == 1, "a mark, not the colour alone"
     assert page_text(page, "roomsettings.filtering") in entry_text(page, head("comfort_temp", value))
     no_violations(page)
     menu(page, head("comfort_temp", value)).locator(".sd-filter").click()
@@ -204,7 +204,7 @@ def test_a_value_is_chosen_and_reset(page, case):
     one = rooms()[0]
     now = one["devices"][0]["config"]["comfort_temp"]
     opened(page, "comfort_temp")
-    key = key_of("comfort_temp", one)
+    key = entry_key("comfort_temp", one)
     other(menu(page, key), 19)
     assert chosen(page) == {(SERIAL, one["id"], rt(one), "comfort_temp", 19)}
     text = entry_text(page, key)
@@ -222,7 +222,7 @@ def test_a_value_out_of_range_or_across_the_other_bound_is_refused(page, case):
     low = next(r for r in rooms() if r["devices"][0]["config"]["max_setpoint"] < 30)
     top = low["devices"][0]["config"]["max_setpoint"]
     opened(page, "min_setpoint")
-    key = key_of("min_setpoint", low)
+    key = entry_key("min_setpoint", low)
     items = menu(page, key)
     other(items, 31)
     assert "31" in items.locator(".sd-refused").inner_text()
@@ -233,11 +233,11 @@ def test_a_value_out_of_range_or_across_the_other_bound_is_refused(page, case):
     page.keyboard.press("Escape")
 
     unfold(page, "max_setpoint")
-    other(menu(page, key_of("max_setpoint", low)), 30.5)
+    other(menu(page, entry_key("max_setpoint", low)), 30.5)
     unfold(page, "min_setpoint")
     other(menu(page, key), top + 1)
     unfold(page, "max_setpoint")
-    items = menu(page, key_of("max_setpoint", low))
+    items = menu(page, entry_key("max_setpoint", low))
     items.locator(".sd-reset").click()
     assert items.locator(".sd-refused").is_visible(), "the maximum may not go below the minimum chosen"
     assert (SERIAL, low["id"], rt(low), "max_setpoint", 30.5) in chosen(page), "the choice stays"
@@ -252,8 +252,8 @@ def test_the_offset_is_set_for_a_device_alone(page, case):
     assert items.locator(".sd-set-all").count() == 0
     page.keyboard.press("Escape")
     the_card(page, "temp_offset").locator(f".sd-room[data-room='{one['id']}'] .sd-unfold").click()
-    assert box(page, key_of("temp_offset", one)).locator("summary").count() == 0, "a room's offset is no button"
-    items = menu(page, key_of("temp_offset", one, rf=WALL))
+    assert box(page, entry_key("temp_offset", one)).locator("summary").count() == 0, "a room's offset is no button"
+    items = menu(page, entry_key("temp_offset", one, rf=WALL))
     assert items.locator(".sd-like").count() == 0
     other(items, 1.5)
     assert chosen(page) == {(SERIAL, one["id"], WALL, "temp_offset", 1.5)}
@@ -262,10 +262,10 @@ def test_the_offset_is_set_for_a_device_alone(page, case):
 def test_without_lock_the_key_lock_shows_values_and_no_choice(page, case):
     one = rooms()[0]
     opened(page, "locked")
-    assert box(page, key_of("locked", one)).locator("summary").count() == 1
+    assert box(page, entry_key("locked", one)).locator("summary").count() == 1
     stub_me(page, ["read", "preferences", "setpoint", "configure", "notifications"])
-    assert box(page, key_of("locked", one)).locator("summary").count() == 0
-    assert page_text(page, "roomsettings.lockOff") in entry_text(page, key_of("locked", one))
+    assert box(page, entry_key("locked", one)).locator("summary").count() == 0
+    assert page_text(page, "roomsettings.lockOff") in entry_text(page, entry_key("locked", one))
     items = menu(page, head("locked", False))
     assert items.locator(".sd-filter").count() == 1 and items.locator(".sd-set-all").count() == 0
 
@@ -282,14 +282,14 @@ def test_a_room_of_two_thermostats_is_written_once(page, case):
 
     safe_route(page, "**/api/v1/cubes/*/config/plan", plan)
     with planning(page):
-        other(menu(page, key_of("comfort_temp", one)), 19)
+        other(menu(page, entry_key("comfort_temp", one)), 19)
     assert asked[-1] == {"changes": [{"room_id": one["id"], "set": {"comfort_temp": 19}}]}
 
 
 def test_the_two_pages_share_the_selection(page, case):
     one = rooms()[0]
     opened(page, "comfort_temp")
-    other(menu(page, key_of("comfort_temp", one)), 19)
+    other(menu(page, entry_key("comfort_temp", one)), 19)
     selected = page_text(page, "house.tray.selected", devices=said_n(page, "house.devices", 1), rooms=said_n(page, "house.inRooms", 1))
     the_card(page, "comfort_temp").page.locator(PAGE + " a.sd-week").click()
     page.locator("#programmes .week-row").first.wait_for()
@@ -348,7 +348,7 @@ def test_a_cube_being_sent_to_is_held(page, case, new_context, watch, guard):
         plan = api_call("POST", CUBE + "/config/plan", change)
         api_call("POST", CUBE + "/config/run?plan=" + plan["plan"], change)
         assert wait_until(page, f"!!document.querySelector('{PAGE} .house-job')", 30)
-        items = menu(page, key_of("comfort_temp", one))
+        items = menu(page, entry_key("comfort_temp", one))
         use = items.locator(".sd-use", has_text=fmt(page, value))
         assert use.get_attribute("aria-disabled") == "true"
         use.click(force=True)
@@ -372,23 +372,23 @@ def test_two_cubes_with_the_same_rooms_never_mix(page, case, two_cubes):
     one = rooms()[0]
     asked = plans(page, one)
     opened(page, "comfort_temp")
-    box(page, key_of("comfort_temp", one, SECOND)).wait_for()
+    box(page, entry_key("comfort_temp", one, SECOND)).wait_for()
     with planning(page):
-        other(menu(page, key_of("comfort_temp", one)), 19)
+        other(menu(page, entry_key("comfort_temp", one)), 19)
     first = (SERIAL, {"changes": [{"room_id": one["id"], "rf_address": rt(one), "set": {"comfort_temp": 19}}]})
     # a stream opened late has every Cube planned again
     assert asked and all(a == first for a in asked), asked
     two = rooms()[1]
     # the second Cube's own plan is waited for: one of the first's, asked late, is not it
     with page.expect_response(lambda r: r.url.endswith(f"/cubes/{SECOND}/config/plan")):
-        other(menu(page, key_of("comfort_temp", two, SECOND)), 18)
+        other(menu(page, entry_key("comfort_temp", two, SECOND)), 18)
     second = (SECOND, {"changes": [{"room_id": two["id"], "rf_address": rt(two), "set": {"comfort_temp": 18}}]})
     seconds = [a for a in asked if a[0] == SECOND]
     assert seconds and all(a == second for a in seconds), asked
     page.locator(PAGE + " .house-reset").click()
-    other(menu(page, key_of("comfort_temp", one)), 19)
+    other(menu(page, entry_key("comfort_temp", one)), 19)
     assert chosen(page) == {(SERIAL, one["id"], rt(one), "comfort_temp", 19)}
-    assert page_text(page, "roomsettings.notSent") not in entry_text(page, key_of("comfort_temp", one, SECOND))
+    assert page_text(page, "roomsettings.notSent") not in entry_text(page, entry_key("comfort_temp", one, SECOND))
     assert page.locator(PAGE + " .budget-line").count() == 2
 
 
@@ -399,7 +399,7 @@ def test_a_page_that_follows_one_cube_shows_the_cube_seen(page, case, two_cubes)
     one = rooms()[0]
     loads_one(page)
     opened(page, "comfort_temp")
-    box(page, key_of("comfort_temp", one)).wait_for()
+    box(page, entry_key("comfort_temp", one)).wait_for()
     assert page.locator(PAGE + " .sd-cube-block").count() == 1
     choice = page.locator(PAGE + " .house-filters select[name=cube]")
     assert choice.input_value() == SERIAL
@@ -407,8 +407,8 @@ def test_a_page_that_follows_one_cube_shows_the_cube_seen(page, case, two_cubes)
     assert wait_until(page, f"location.hash === '#roomsettings?cube={SERIAL}' && "
                             f"document.querySelector('{PAGE} a.sd-week').getAttribute('href') === '#programmes?cube={SERIAL}'", 5), page.evaluate("location.hash")
     choice.select_option(SECOND)
-    box(page, key_of("comfort_temp", one, SECOND)).wait_for()
-    assert box(page, key_of("comfort_temp", one)).count() == 0
+    box(page, entry_key("comfort_temp", one, SECOND)).wait_for()
+    assert box(page, entry_key("comfort_temp", one)).count() == 0
     assert wait_until(page, f"location.hash === '#roomsettings?cube={SECOND}' && "
                             f"document.querySelector('{PAGE} a.sd-week').getAttribute('href') === '#programmes?cube={SECOND}'", 5), page.evaluate("location.hash")
     page.evaluate(f"chooseCube('{SERIAL}')")
@@ -442,9 +442,9 @@ def test_under_one_what_is_chosen_for_another_cube_is_said_to_be_there(page, cas
     opened(page, "comfort_temp")
     choice = page.locator(PAGE + " .house-filters select[name=cube]")
     choice.select_option(SECOND)
-    other(menu(page, key_of("comfort_temp", one, SECOND)), 19)
+    other(menu(page, entry_key("comfort_temp", one, SECOND)), 19)
     choice.select_option(SERIAL)
-    box(page, key_of("comfort_temp", one)).wait_for()
+    box(page, entry_key("comfort_temp", one)).wait_for()
     name = page.evaluate(f"cubeName('{SECOND}')")
     pill = the_card(page, "comfort_temp").locator(".sd-pill")
     assert said_n(page, "roomsettings.devicesElsewhere", 1, cubes=name) in pill.inner_text(), pill.inner_text()
@@ -512,7 +512,7 @@ def focused(page):
 def test_the_keyboard_opens_moves_and_closes_a_menu(page, case):
     one = rooms()[0]
     opened(page, "comfort_temp")
-    key = key_of("comfort_temp", one)
+    key = entry_key("comfort_temp", one)
     button = box(page, key).locator("summary")
     button.focus()
     page.keyboard.press("ArrowDown")
@@ -557,7 +557,7 @@ def test_another_user_sees_nothing_of_the_one_before(new_context, case, watch, g
     one = rooms()[0]
     value = one["devices"][0]["config"]["comfort_temp"]
     opened(page, "comfort_temp")
-    other(menu(page, key_of("comfort_temp", one)), 19)
+    other(menu(page, entry_key("comfort_temp", one)), 19)
     menu(page, head("comfort_temp", value)).locator(".sd-filter").click()
     page.locator(PAGE + " .house-filters input[name=differing]").check()
     sign_off(page, way)
@@ -596,7 +596,7 @@ def test_an_older_answer_never_draws_over_a_newer(page, case):
     assert wait_held(page, held), "the first read is on its way"
     stream_event(page, "config", {"cube_serial": SERIAL})
     released(page, held[0], status=200, content_type="application/json", body=old)
-    text = lambda: entry_text(page, key_of("comfort_temp", one)).replace(",", ".")
+    text = lambda: entry_text(page, entry_key("comfort_temp", one)).replace(",", ".")
     held_newer, last = settled(page, text, lambda got: "28.5" in got, 20)
     assert held_newer, f"the newer answer stays: {last}"
     answered(page)
@@ -622,8 +622,8 @@ def test_texts_that_arrive_after_the_page_is_drawn_reach_every_part(page, case):
     with_wall(page, one, change=lambda by_rf: by_rf[WALL]["config"].update(comfort_temp=17.0))
     stub_config_plan(page, (one,), [])
     opened(page, "comfort_temp")
-    other(menu(page, key_of("comfort_temp", one, rf=WALL)), 19)
-    key = key_of("comfort_temp", one)
+    other(menu(page, entry_key("comfort_temp", one, rf=WALL)), 19)
+    key = entry_key("comfort_temp", one)
     menu(page, key)
     held, sent = [], []
     hold(page, "**/ui/i18n/fr.json", "GET", held, sent)
@@ -689,7 +689,7 @@ def test_the_descaling_hour_is_checked_and_prefilled(page, case):
     one = rooms()[0]
     had = one["devices"][0]["config"]["decalc_hour"]
     opened(page, "decalc")
-    items = menu(page, key_of("decalc", one))
+    items = menu(page, entry_key("decalc", one))
     assert items.locator(".sd-number input").input_value() == str(had)
     assert items.locator(".sd-number select").input_value() == one["devices"][0]["config"]["decalc_day"]
     for typed, key in (("", "enter"), ("24", "refused")):
@@ -702,7 +702,7 @@ def test_the_descaling_hour_is_checked_and_prefilled(page, case):
         assert not chosen(page)
     page.keyboard.press("Escape")
     unfold(page, "comfort_temp")
-    items = menu(page, key_of("comfort_temp", one))
+    items = menu(page, entry_key("comfort_temp", one))
     other(items, "")
     assert "NaN" not in items.text_content()
     bounds = page.evaluate("t('roomsettings.range', {min: fmtNum(4.5, 1), max: fmtNum(30.5, 1), step: fmtNum(0.5, 1)})")
@@ -721,7 +721,7 @@ def test_a_descaling_day_without_its_hour_is_run_and_leaves_no_choice(page, case
             opened(page)
             if not page.locator(PAGE + " [data-card='decalc'] .sd-body").count():
                 unfold(page, "decalc")
-            items = menu(page, key_of("decalc", one))
+            items = menu(page, entry_key("decalc", one))
             items.locator(".sd-number select").select_option(chosen_day)
             other(items, chosen_hour)
             assert chosen(page) == {(SERIAL, one["id"], rt(one), field, value)}
@@ -771,9 +771,9 @@ def test_a_held_item_says_why_at_the_cube_that_holds_it(page, case, two_cubes):
             d["config"]["boost_minutes"] = 10
     one = rooms()[0]
     opened(page, "boost_minutes")
-    box(page, key_of("boost_minutes", one, SECOND)).wait_for()
+    box(page, entry_key("boost_minutes", one, SECOND)).wait_for()
     running(page, SECOND)
-    items = menu(page, key_of("boost_minutes", one))
+    items = menu(page, entry_key("boost_minutes", one))
     like = items.locator(".sd-like", has_text=page_text(page, "house.allCubes"))
     assert like.get_attribute("aria-disabled") == "true"
     assert page_text(page, "roomsettings.heldBy", cubes="Second") in like.inner_text()
@@ -783,7 +783,7 @@ def test_a_held_item_says_why_at_the_cube_that_holds_it(page, case, two_cubes):
     assert "Second" in hint.inner_text()
     assert focus_awaited(page, ".float.house-lock button")
     hint.locator(".confirm-no").click()
-    assert focus_awaited(page, f"{PAGE} [data-key='{key_of('boost_minutes', one)}'] summary")
+    assert focus_awaited(page, f"{PAGE} [data-key='{entry_key('boost_minutes', one)}'] summary")
     assert not chosen(page)
 
 
@@ -794,8 +794,8 @@ def test_an_unknown_value_is_named_and_can_be_set(page, case):
     with_wall(page, one, change=lambda by_rf: by_rf[WALL]["config"].pop("comfort_temp"))
     opened(page, "comfort_temp")
     unknown = page_text(page, "roomsettings.unknown")
-    room = key_of("comfort_temp", one)
-    assert box(page, key_of("comfort_temp", one, rf=WALL)).count() == 1, "unfolded"
+    room = entry_key("comfort_temp", one)
+    assert box(page, entry_key("comfort_temp", one, rf=WALL)).count() == 1, "unfolded"
     assert page_text(page, "roomsettings.differs") not in the_card(page, "comfort_temp").text_content(), "whether it differs, nobody knows"
     items = menu(page, room)
     assert unknown in items.locator(".sd-note").inner_text()
@@ -803,8 +803,8 @@ def test_an_unknown_value_is_named_and_can_be_set(page, case):
     assert use.get_attribute("aria-current") is None
     use.click()
     assert chosen(page) == {(SERIAL, one["id"], WALL, "comfort_temp", had)}
-    assert page_text(page, "roomsettings.now", value=unknown) in entry_text(page, key_of("comfort_temp", one, rf=WALL))
-    assert page_text(page, "roomsettings.resetTo", value=unknown) in menu(page, key_of("comfort_temp", one, rf=WALL)).locator(".sd-reset").inner_text()
+    assert page_text(page, "roomsettings.now", value=unknown) in entry_text(page, entry_key("comfort_temp", one, rf=WALL))
+    assert page_text(page, "roomsettings.resetTo", value=unknown) in menu(page, entry_key("comfort_temp", one, rf=WALL)).locator(".sd-reset").inner_text()
 
 
 def test_a_value_not_settled_is_marked_on_the_closed_card(page, case):
@@ -840,11 +840,11 @@ def test_a_badge_or_entry_gone_with_its_menu_open_leaves_the_focus_on_the_card(p
     reread(page)
     assert box(page, head("comfort_temp", 17)).count() == 0
     assert focus_awaited(page, fold)
-    menu(page, key_of("comfort_temp", one, rf=WALL))
+    menu(page, entry_key("comfort_temp", one, rf=WALL))
     at["now"] = True
     page.evaluate("async () => { await loadRooms(); }")
     reread(page)
-    assert box(page, key_of("comfort_temp", one, rf=WALL)).count() == 0
+    assert box(page, entry_key("comfort_temp", one, rf=WALL)).count() == 0
     assert focus_awaited(page, fold)
 
 
@@ -856,9 +856,9 @@ def test_the_one_that_differs_is_told_by_the_values_once_sent(page, case):
     with_wall(page, one, walls=(WALL, "0a0998"), change=lambda by_rf: by_rf[rt(one)]["config"].update(comfort_temp=17.0))
     opened(page, "comfort_temp")
     differs = page_text(page, "roomsettings.differs")
-    said = [differs in entry_text(page, key_of("comfort_temp", one, rf=rf)) for rf in (rt(one), WALL, "0a0998")]
+    said = [differs in entry_text(page, entry_key("comfort_temp", one, rf=rf)) for rf in (rt(one), WALL, "0a0998")]
     assert said == [True, False, False], said
-    other(menu(page, key_of("comfort_temp", one, rf=rt(one))), had)
+    other(menu(page, entry_key("comfort_temp", one, rf=rt(one))), had)
     assert differs not in the_card(page, "comfort_temp").text_content()
 
 
@@ -867,9 +867,9 @@ def test_the_filter_matches_the_value_once_sent_only(page, case):
     had = one["devices"][0]["config"]["comfort_temp"]
     opened(page, "comfort_temp")
     menu(page, head("comfort_temp", had)).locator(".sd-filter").click()
-    assert page_text(page, "roomsettings.match.full") in entry_text(page, key_of("comfort_temp", one))
-    other(menu(page, key_of("comfort_temp", one)), 19)
-    assert page_text(page, "roomsettings.match.none") in entry_text(page, key_of("comfort_temp", one))
+    assert page_text(page, "roomsettings.match.full") in entry_text(page, entry_key("comfort_temp", one))
+    other(menu(page, entry_key("comfort_temp", one)), 19)
+    assert page_text(page, "roomsettings.match.none") in entry_text(page, entry_key("comfort_temp", one))
 
 
 def test_a_choice_for_a_device_gone_from_its_room_is_neither_counted_nor_called_hidden(page, case):
@@ -877,7 +877,7 @@ def test_a_choice_for_a_device_gone_from_its_room_is_neither_counted_nor_called_
     stub_config_plan(page, (one,), [])
     at = with_wall(page, one, change=lambda by_rf: by_rf.get(WALL, {"config": {}})["config"].update(display_actual=False))
     opened(page, "display_actual")
-    menu(page, key_of("display_actual", one)).locator(".sd-use, .sd-other").last.click()
+    menu(page, entry_key("display_actual", one)).locator(".sd-use, .sd-other").last.click()
     assert the_card(page, "display_actual").locator(".sd-pill").count() == 1
     at["now"] = True
     page.evaluate("async () => { await loadRooms(); }")
@@ -892,7 +892,7 @@ def test_a_change_from_elsewhere_across_the_bound_is_said_at_the_entry(page, cas
     top = {"max": one["devices"][0]["config"]["max_setpoint"]}
     with_wall(page, one, walls=(), change=lambda by_rf: by_rf[rt(one)]["config"].update(max_setpoint=top["max"]))
     opened(page, "min_setpoint")
-    key = key_of("min_setpoint", one)
+    key = entry_key("min_setpoint", one)
     other(menu(page, key), 20)
     assert box(page, key).locator(".sd-across").count() == 0
     top["max"] = 18.0
@@ -910,7 +910,7 @@ def test_the_review_says_a_value_in_the_pages_words(page, case):
         {"field": "locked", "old": False, "new": True}, {"field": "display_actual", "old": False, "new": True}]
     safe_route(page, "**/api/v1/cubes/*/config/plan", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(reviewed)))
     opened(page, "comfort_temp")
-    other(menu(page, key_of("comfort_temp", one)), 19)
+    other(menu(page, entry_key("comfort_temp", one)), 19)
     page.locator(PAGE + " .house-review-open").click()
     said = page.locator(RUN + " .house-changes")
     said.wait_for()
@@ -950,7 +950,7 @@ def test_a_lock_that_comes_under_an_open_menu_takes_nothing(page, case):
     one = rooms()[0]
     value = rooms()[-1]["devices"][0]["config"]["comfort_temp"]
     opened(page, "comfort_temp")
-    items = menu(page, key_of("comfort_temp", one))
+    items = menu(page, entry_key("comfort_temp", one))
     running(page, SERIAL)
     use = items.locator(".sd-use", has_text=fmt(page, value))
     use.click(force=True)
@@ -962,26 +962,26 @@ def test_a_key_lock_chosen_is_not_sent_once_the_right_is_gone(page, case):
     one = rooms()[0]
     asked = plans(page, one)
     opened(page, "locked")
-    menu(page, key_of("locked", one)).locator(".sd-other, .sd-use").last.click()
+    menu(page, entry_key("locked", one)).locator(".sd-other, .sd-use").last.click()
     assert chosen(page) == {(SERIAL, one["id"], rt(one), "locked", True)}
     me = api_call("GET", "api/v1/me")
     me["capabilities"] = [c for c in me["capabilities"] if c != "lock"]
     safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     page.evaluate("async () => { await loadMe(); }")
     assert said_n(page, "house.lockNotSent", 1) in page.locator(PAGE + " .house-tray").inner_text()
-    assert page_text(page, "roomsettings.noLockRight") in entry_text(page, key_of("locked", one))
+    assert page_text(page, "roomsettings.noLockRight") in entry_text(page, entry_key("locked", one))
     assert page.locator(PAGE + " .house-review-open").count() == 0, "nothing to send"
     assert the_card(page, "locked").locator(".sd-pill").count() == 0
     assert box(page, head("locked", True)).count() == 0, "not counted once sent"
     assert box(page, head("locked", False)).locator(".sd-old").count() == 0, "no change on the badge"
-    assert page_text(page, "roomsettings.notSent") not in entry_text(page, key_of("locked", one))
+    assert page_text(page, "roomsettings.notSent") not in entry_text(page, entry_key("locked", one))
     del asked[:]
     unfold(page, "comfort_temp")
     with planning(page):
-        other(menu(page, key_of("comfort_temp", one)), 19)
+        other(menu(page, entry_key("comfort_temp", one)), 19)
     assert "locked" not in json.dumps(asked), asked
     unfold(page, "locked")
-    items = menu(page, key_of("locked", one))
+    items = menu(page, entry_key("locked", one))
     assert items.locator("button").count() == 1, "Reset alone"
     items.locator(".sd-reset").click()
     assert not {c for c in chosen(page) if c[3] == "locked"}
@@ -1007,7 +1007,7 @@ ECO = PAGE + " [data-card='eco_temp'] .section-fold"
 def test_another_cards_head_pressed_keeps_the_focus(page, case):
     """The card with the open menu folds as the other one opens."""
     opened(page, "comfort_temp")
-    menu(page, key_of("comfort_temp", rooms()[0])).locator("button").first.focus()
+    menu(page, entry_key("comfort_temp", rooms()[0])).locator("button").first.focus()
     page.locator(ECO).press("Enter")  # the menu lies over it, so that a pointer cannot reach it
     the_card(page, "comfort_temp").locator(".sd-body").wait_for(state="detached")
     timers_run(page)
@@ -1017,11 +1017,11 @@ def test_another_cards_head_pressed_keeps_the_focus(page, case):
 def test_the_cube_chosen_in_the_filter_keeps_the_focus(page, case, two_cubes):
     one = rooms()[0]
     opened(page, "comfort_temp")
-    menu(page, key_of("comfort_temp", one))
+    menu(page, entry_key("comfort_temp", one))
     cubes = page.locator(PAGE + " select[name=cube]")
     cubes.focus()
     cubes.select_option(SECOND)
-    box(page, key_of("comfort_temp", one)).wait_for(state="detached")
+    box(page, entry_key("comfort_temp", one)).wait_for(state="detached")
     timers_run(page)
     assert focus_awaited(page, PAGE + " select[name=cube]")
 
@@ -1042,14 +1042,14 @@ def test_a_refusal_is_scrolled_into_sight_once(page, case):
     now = {"comfort": one["devices"][0]["config"]["comfort_temp"]}
     with_wall(page, one, walls=(), change=lambda by_rf: by_rf[rt(one)]["config"].update(comfort_temp=now["comfort"]))
     opened(page, "comfort_temp")
-    items = menu(page, key_of("comfort_temp", one))
+    items = menu(page, entry_key("comfort_temp", one))
     other(items, "")
     items.locator(".sd-refused").wait_for()
     place = "(e) => [e.scrollTop, window.scrollY]"
     away = items.evaluate("(e) => { e.scrollTop = 0; window.scrollTo(0, 0); return [e.scrollTop, window.scrollY]; }")
     now["comfort"] = 18.0
     reread(page)
-    assert fmt(page, 18) in entry_text(page, key_of("comfort_temp", one))
+    assert fmt(page, 18) in entry_text(page, entry_key("comfort_temp", one))
     assert items.evaluate(place) == away
 
 
@@ -1060,7 +1060,7 @@ def test_the_cubes_stand_in_the_users_order(page, case, two_cubes):
     page.evaluate("(o) => setSetting('order', o)", order)
     plans(page, one)
     opened(page, "comfort_temp")
-    box(page, key_of("comfort_temp", one, SECOND)).wait_for()
+    box(page, entry_key("comfort_temp", one, SECOND)).wait_for()
     blocks = lambda at: page.evaluate("(q) => [...document.querySelectorAll(q)].map((e) => e.dataset.cube)", at)
     options = lambda at: page.locator(at + " select[name=cube] option").evaluate_all("(all) => all.map((o) => o.value)")
     names = page.evaluate("(o) => o.map(cubeName)", order)
@@ -1068,7 +1068,7 @@ def test_the_cubes_stand_in_the_users_order(page, case, two_cubes):
     assert options(PAGE) == ["", *order]
     assert page.locator(PAGE + " .budget-name").all_inner_texts() == names
     for serial in (SERIAL, SECOND):
-        other(menu(page, key_of("comfort_temp", one, serial)), 19)
+        other(menu(page, entry_key("comfort_temp", one, serial)), 19)
     costs = page.locator(PAGE + " .house-draft")
     wait_until(page, f"document.querySelector('{PAGE} .house-draft').textContent.includes('{names[0]}')", 10)
     said = costs.inner_text()
@@ -1094,7 +1094,7 @@ def test_on_a_phone_a_result_is_put_away_in_its_dialog(page, case):
     stream_event(page, "config_run", {"cube_serial": SERIAL})
     answered(page)
     page.locator(PAGE + " .house-job .house-dismiss").wait_for()
-    other(menu(page, key_of("comfort_temp", one)), 19)
+    other(menu(page, entry_key("comfort_temp", one)), 19)
     page.locator(PAGE + " .house-job .house-show").click()
     page.locator(RUN + " .house-result-dismiss").click()
     page.locator(PAGE + " .house-job").wait_for(state="detached")

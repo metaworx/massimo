@@ -47,7 +47,7 @@ Massimo's data is names of rooms and devices, addresses, week programmes,
 and a history of temperatures, valve positions and open windows:
 who is at home and when, personal data in the sense of design.md section 6.
 "At rest" means the store file, the backups in it, the exports,
-and the log file (`serve -log`, `MASSIMO_LOG`),
+and the log file (`server run -log`, `MASSIMO_LOG`),
 which carries the same device names and state changes as `events`;
 an encrypted store beside a plaintext log protects nothing,
 so the file log either stays off, or is redacted, or is encrypted with the rest.
@@ -189,7 +189,7 @@ Afterwards:
   On the page the owner confirms the list;
   on the box it takes `-force` and the words `restore accounts`,
   typed at a terminal:
-  `massimo store restore <backup> -scope users -key <file> -force`.
+  `massimo server restore <backup> -scope users -key <file> -force`.
   Read the list: a forged backup can list accounts of the thief's,
   which have no password until you give one.
   Cubes and history of such a backup restore as they are, a Cube's address too.
@@ -248,7 +248,8 @@ and whatever it does by itself it does as before.
 Two ways in stay:
 
 - **The maintenance key.**
-  `on` makes one for one user (`-user`, else the first enabled owner)
+  `on` makes one for one user (`-user`, else the first enabled owner),
+  none that reaches only the rooms of its stays,
   and prints it this once; the store keeps only its hash.
   It opens a session by `POST /api/v1/maintenance/enter`,
   and that session may switch the mode off.
@@ -262,7 +263,8 @@ Two ways in stay:
   and ends the sessions of the one before.
   A server without any user has no key.
 - **The settings file's `MASSIMO_API_TOKEN`, from the box itself:**
-  for `store backup`, `push`, `pull` and a running restore.
+  for `server backup`, `server backups push`, `server backups pull`
+  and a running restore.
   The request must come from a loopback address
   and carry no header a proxy adds.
   A reverse proxy on the same machine that adds no forwarding header
@@ -327,6 +329,9 @@ it is all or nothing.
 once: with it an owner signs in and chooses a new password,
 a second factor still asked where one is on,
 and gives codes to the others.
+An invitation's code is such a one-time code and ends with them,
+also where the guest is signing in with it;
+the stays made with it remain, and let nobody in without a new code.
 For 14 days the sign-in card says when the passwords were removed.
 A running server refuses the ended sessions and keys at once
 and ends their event streams within 30 seconds.
@@ -355,7 +360,9 @@ It takes a date, from its local midnight, or an RFC 3339 time
 (`2026-01-02T15:04:05Z`), and lists the users, API keys, linked accounts and
 second factors added or changed since,
 and the changes of who gets in from the audit log,
-those of settings, capabilities, server backups and pairing among them.
+those of settings, capabilities, server backups and pairing among them,
+and, of the apartments, a stay added or changed, a room put in,
+and an apartment changed (its stays' times follow its time zone).
 Audit rows older than `audit.keep_days` are gone, and the command says how long
 that is.
 
@@ -458,7 +465,7 @@ The running server reads the file within seconds,
 `sudo systemctl reload massimo` does it at once,
 and a server started with `-token` needs a restart with another one.
 The old key then ends, with the keys it made.
-Whatever used it, a script for `store backup` or `push` among them,
+Whatever used it, a script for `server backup` or `server backups push` among them,
 needs the new one.
 
 ### 5. Hand out one-time codes
@@ -500,7 +507,7 @@ The proxies and discovery open again.
 - Provider links, second factors and recovery codes stay through every step.
   Who may have a factor's secret sets it up again.
 - A restore onto a box that never knew of the invalidation,
-  and files put back by hand after `massimo store decrypt`,
+  and files put back by hand after `massimo server backups decrypt`,
   bring old passwords back.
 - The phone's own server has no maintenance mode:
   neither the command nor the page's switch is there.
@@ -565,8 +572,8 @@ or else asks for its own sign-in.
   logged in and so holding the data key, creates the user with a one-time code;
   the data key travels wrapped under that code;
   the new user sets a password and the client re-wraps.
-  Design.md section 6's time-limited shares for guests work the same way,
-  with the wrap deleted at the end.
+  A guest's stay (design.md section 6) would work the same way,
+  with the wrap deleted at its end.
 - **Revoking** is deleting the user's wrap and rotating: a new data key,
   the content re-encrypted,
   the old key kept wrapped for the remaining users so that old backups

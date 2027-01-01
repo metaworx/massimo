@@ -95,6 +95,13 @@ object Addresses {
     }
 
     /**
+     * phoneLoopback says whether [url] is the server on this phone at the very address its add-on gives (`127.0.0.1`,
+     * [phoneServer]), not by a name: what is sent there never leaves the phone, so an invitation's code goes there over plain
+     * HTTP too.
+     */
+    fun phoneLoopback(url: String): Boolean = phoneServer(url) && URI(url).host == "127.0.0.1"
+
+    /**
      * restores reports whether the page the WebView kept, of [s] at [url], is brought back: its server is still kept, and
      * [loads] it by what the run has [proven] of its address. Nothing is asked: the list's probe does that.
      */

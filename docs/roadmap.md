@@ -58,6 +58,9 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
 4. **The store, after stage (e)** (docs/store.md section 9):
    ownership per Cube, `-server` for the commands, secrets in the store,
    the export and import of design.md section 7, the PostgreSQL driver.
+   When that export and import is written,
+   the tables of AP Apartments join it: device lives, apartments,
+   their rooms and stays, labels, and what a scope keeps.
 5. **The UI when the server is gone**:
    built are the server's sign in the header and its text,
    "cannot be reached, tried again every N s", with the stream retrying;
@@ -186,6 +189,14 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     notices by mail, the command line's runs included;
     reset by mail as a way back for a user whose password a step removed;
     "Confirm your address again", with its restore rule.
+32. **After AP Apartments** (no plan yet):
+    apartment twins of the routes a scoped user holding `configure` lacks,
+    where they are wanted: marking new batteries,
+    and a device's settings and week programme
+    (a guest role never holds `configure`);
+    and, in a plan of its own in `metaworx/massimo-homeassistant`,
+    the integration's entities leaving Home Assistant
+    where Massimo answers `404` for their room.
 33. **What the LAN proxy does to a client's commands**
     (no plan yet; the owner, 2026-12-28):
     decide between a transparent mode, which only relays and logs,

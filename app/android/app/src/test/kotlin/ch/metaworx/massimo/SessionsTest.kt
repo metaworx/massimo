@@ -105,6 +105,12 @@ class SessionsTest {
                         "43" -> answer(ex, 404, """{"error":"user anna has no token 43"}""")
                         else -> answer(ex, 500, """{"error":"database is locked"}""")
                     }
+                // a user limited to an apartment: its session, and the server's 404 for another's key, whatever the name
+                m == "GET" && path == "/api/v1/me" && bearer == "session-gil" -> answer(ex, 200, """{"mode":"users","user":{"name":"gil"}}""")
+                m == "DELETE" && path.startsWith("/api/v1/users/anna/tokens/") && bearer == "session-gil" -> answer(ex, 404, "404 page not found")
+                // a session whose 404 is followed by a check the server fails
+                m == "GET" && path == "/api/v1/me" && bearer == "session-mute" -> answer(ex, 500, """{"error":"database is locked"}""")
+                m == "DELETE" && path.startsWith("/api/v1/users/anna/tokens/") && bearer == "session-mute" -> answer(ex, 404, "404 page not found")
                 else -> answer(ex, 401, """{"error":"missing or wrong token"}""")
             }
         }
@@ -363,6 +369,56 @@ class SessionsTest {
         assertEquals("a dead session", Sessions.Revoke.BY_KEY, st.revokeWithSession(home(), base, kept(42)))
         assertNull("forgotten", st.held(home()))
         assertTrue(logged.isEmpty())
+    }
+
+    @Test
+    fun turnOffTakesNoRevokedFromAnotherUsersSession() {
+        // the server answers that session 404, which would read as revoked already, anna's key live
+        val st = sessions()
+        logins.put("s1", kept(42))
+        st.put(home(), "session-gil")
+        assertEquals("not yet checked", Sessions.Revoke.BY_KEY, st.revokeWithSession(home(), base, kept(42)))
+        st.check(home(), base)
+        assertEquals("checked", Sessions.Revoke.BY_KEY, st.revokeWithSession(home(), base, kept(42)))
+        assertEquals("asked whose it is on the 404, and not asked with once known",
+            listOf("DELETE /api/v1/users/anna/tokens/42 session-gil", "GET /api/v1/me session-gil", "GET /api/v1/me session-gil"), requests())
+        assertEquals("the session stays", "session-gil", st.held(home()))
+    }
+
+    @Test
+    fun turnOffTakesNoRevokedWhereTheSessionsUserIsNotSaid() {
+        val st = sessions()
+        logins.put("s1", kept(42))
+        st.put(home(), "session-mute")
+        assertEquals(Sessions.Revoke.BY_KEY, st.revokeWithSession(home(), base, kept(42)))
+        assertEquals(listOf("DELETE /api/v1/users/anna/tokens/42 session-mute", "GET /api/v1/me session-mute"), requests())
+    }
+
+    @Test
+    fun aRecordOfASessionBeforeNamesNobody() {
+        // anna's sealed session no longer opened, so only its record as held is left when gil signs in
+        val servers = ServerStore(File(tmp.root, "servers.json"))
+        val left = KeysLeft(servers, logins, api, logged::add, Checks().leaving)
+        val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", base))
+        val st = Sessions(keeper, logins, api, ::probe, left, logged::add, contact = { true })
+        logins.put(s.id, kept(42))
+        servers.hold(s.id, HeldSession("anna", 5))
+        st.put(s, "session-gil")
+        assertNull("the record of the one before goes with the put", servers.get(s.id)!!.held)
+        // and one left there all the same does not settle a 404
+        servers.hold(s.id, HeldSession("anna", 5))
+        assertEquals(Sessions.Revoke.BY_KEY, st.revokeWithSession(s, base, kept(42)))
+        assertEquals(listOf("DELETE /api/v1/users/anna/tokens/42 session-gil", "GET /api/v1/me session-gil"), requests())
+    }
+
+    @Test
+    fun turnOffTakesTheUsersNameAsTheServerDoes() {
+        val st = sessions()
+        st.put(home(), "session-anna")
+        st.check(home(), base)
+        // the fake knows no path under "Anna": its 401 shows that the session was asked with
+        assertEquals(Sessions.Revoke.BY_KEY, st.revokeWithSession(home(), base, kept(42).copy(user = " Anna")))
+        assertTrue(requests().toString(), requests().any { it.startsWith("DELETE /api/v1/users/%20Anna/tokens/42 ") })
     }
 
     @Test

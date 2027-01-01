@@ -14,7 +14,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConfigPlan } from "../api";
 import { liveMap } from "./live";
 import { cubePath } from "./path";
-import { session, stillSession } from "./session";
+import { session } from "./session";
+import { stillCube } from "./me";
 import { isLive, runOf } from "./runs";
 
 /** The share of the hour's budget a run never passes, until a plan or a run says its own. */
@@ -77,10 +78,10 @@ export function usePlan(serial: string, request: RunRequest | null, again: strin
     const n = session();
     planRun(serial, request).then(
       (plan) => {
-        if (!over && stillSession(n)) set({ plan, error: "" });
+        if (!over && stillCube(n)) set({ plan, error: "" });
       },
       (e: Error) => {
-        if (!over && stillSession(n)) set(refusalOf(e));
+        if (!over && stillCube(n)) set(refusalOf(e));
       },
     );
     return () => {
@@ -127,7 +128,7 @@ export function useSharedPlan(serial: string, request: RunRequest | null): Plann
     }
     const n = session();
     timers.set(serial, window.setTimeout(() => {
-      const current = () => stillSession(n) && shared.of(serial).asked === of;
+      const current = () => stillCube(n) && shared.of(serial).asked === of;
       planRun(serial, request).then(
         (plan) => {
           if (!current()) return;

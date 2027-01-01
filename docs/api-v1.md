@@ -52,8 +52,11 @@ A key and one request, on the box that runs `serve`.
 
    Give the script a user of its own with the smallest role that does:
    `viewer` reads,
-   and `guest` also sets temperatures
-   (`operator` changes settings and week programmes too):
+   and `operator` also sets temperatures,
+   changes settings and week programmes;
+   for reading and setting temperatures alone,
+   make a role of your own with `read` and `setpoint`
+   (a `guest` reaches no room without a stay in an apartment):
 
    ```bash
    massimo user add <script> -role viewer -no-password
@@ -327,7 +330,7 @@ those that are not an integration's, disabled ones included:
   it changes nothing about who is let in:
   the local network, under the server's own names only (above),
   and goes with the first regular user (GET and PUT /api/v1/settings).
-- **Token**, no store (`serve -addr`):
+- **Token**, no store (`server run -addr`):
   `MASSIMO_API_TOKEN` (or `-token`) is the one token, as before the store;
   without it the API is open as in open mode.
 
@@ -403,23 +406,23 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/config`, `GET …/config/run`, `GET …/proxy/reset-window`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET /api/v1/events`, `POST /api/v1/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/config`, `GET …/config/run`, `GET …/proxy/reset-window`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET /api/v1/events`, `POST /api/v1/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
-| `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
-| `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
-| `configure` | temperatures, device settings, week programmes, and new batteries marked | `POST …/config/plan`, `POST`/`DELETE …/config/run`, `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`; the copy of a room's settings in `PUT …/devices/{rf}` |
-| `rename` | room and device names | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name` |
-| `structure` | move and remove devices, delete rooms | `PUT …/devices/{rf}` with `room_id` or `room_name`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
-| `pair` | put the Cube into pairing mode and stop it | `POST`/`DELETE …/pairing` |
+| `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
+| `lock` | lock and unlock the thermostats' buttons; of an apartment's devices beside `apartments` | `PUT …/devices/{rf}/lock`, `PUT …/apartments/{id}/devices/{device_uid}/lock` |
+| `configure` | temperatures, device settings, week programmes, and new batteries marked | `POST …/config/plan`, `POST`/`DELETE …/config/run`, `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/apartments/{id}/rooms/{room_uid}/config`, `PUT …/apartments/{id}/rooms/{room_uid}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
+| `rename` | room and device names, and their labels ("Labels", below) | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name`; `GET …/rooms/{id}/labels`, `PUT`/`DELETE …/rooms/{id}/labels/{lang}`, `GET …/devices/{rf}/labels`, `PUT`/`DELETE …/devices/{rf}/labels/{lang}` |
+| `structure` | move and remove devices, delete rooms, name the device a new one replaces, list the ones it may replace, and replace it | `PUT …/devices/{rf}` with `room_id` or `room_name`, `POST …/devices/{rf}/life` with `replaces`, `GET …/devices/{rf}/predecessors`, `GET`/`POST …/devices/{rf}/life/replace`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
+| `pair` | put the Cube into pairing mode and stop it, and answer whether a re-paired device continues its last life | `POST`/`DELETE …/pairing`, `POST …/devices/{rf}/life` with `revive` or `new` for a re-pairing (`new` for an answered life: a move remembered needs `structure`, otherwise `pair` or `structure` gets the refusal, below) |
 | `discover` | search again for a Cube that is not connected, and search the LAN for Cubes; the manager's and the operator's by default, included in `cubes` | `POST /api/v1/cubes/discover` |
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST`/`DELETE …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
-| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
+| `guests` | create, invite, change, disable and remove users whose role is a guest role, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); for a scoped user the users it made alone, and their stays in its own apartments ("A scoped maker", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users; `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` (an unscoped holder of `apartments` too); `POST /api/v1/invitations` (an unscoped holder needs `apartments` too) |
 | `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`'); reset or prepare the second factor of a user whose password it may set | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
-| `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
+| `roles` | a role's capabilities and name, create and delete roles, a role's labels ("Labels", below) | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}`, `GET …/roles/{key}/labels`, `PUT`/`DELETE …/roles/{key}/labels/{lang}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner`, and say which need a second factor | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`, `PUT /api/v1/capabilities/{key}/second-factor` |
 | `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below); includes `discover` | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
@@ -432,6 +435,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `audit` | read the audit | `GET /api/v1/audit`; with `settings`, `PUT /api/v1/settings` with `audit.keep_days` |
 | `auth` | the OpenID Connect providers users sign in through; seeded for no role | `GET`/`POST /api/v1/providers`, `PUT`/`DELETE /api/v1/providers/{key}` |
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
+| `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below; the stay routes are `guests`' too); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
 
@@ -491,7 +495,7 @@ The default roles and their sets are those of docs/store.md section 6:
 `manager` is `operator` plus guests, pairing, names, structure,
 restore, the repairs, the restart and the retry of the server's backups,
 `operator` runs the heating, locks, configures, discovers and takes backups,
-`guest` reads and sets temperatures,
+`guest` reads and sets temperatures (`read` and `setpoint`),
 `viewer` reads, keeps its settings and is notified,
 and `integration`, fixed like `owner`, is the role of the
 registered integrations and their users and the ceiling of their calls
@@ -502,6 +506,8 @@ and a capability disabled for every role but `owner`,
 through the routes of `/api/v1/roles` and `/api/v1/capabilities`.
 A user's own user and the routes of `/api/v1/users/{name}` with the user's
 own name are open to it for its display name and its password.
+The own account's routes are also under `/api/v1/me/profile`,
+needing no capability ("Your own profile").
 The keys of the server's backups and their restore are the owner's alone,
 a user of the role `owner` and never a call through an integration:
 no capability gives them (`x-capability: owner` in the OpenAPI file;
@@ -564,6 +570,266 @@ so it reports the error and the client opens a new one).
 and the response says so with the header `Deprecation: @1793836800` (RFC 9745):
 it puts the token into URLs, browser history and proxy logs,
 and it will be removed in a later release.
+
+### A scoped user
+
+A user is **scoped** where its role is a guest role (the built-in `guest` is one),
+where it ever held a stay in an apartment,
+or where a scoped user made it.
+See docs/store.md section 6, "The scope of a user".
+The server reads the scope at each request and each keep-alive of a stream,
+at that moment's time, and keeps none from the request before.
+A call through an integration is held to the intersection of the scopes of
+the user it acts as, the integration's own user for that identity and the key's;
+no integration has a scope of its own.
+An owner is never scoped:
+the role `owner` is refused a scoped user (`400 owner_unscoped`),
+and one that a restore made scoped holds no owner-only route.
+
+A scoped principal keeps only these of the capabilities its role holds,
+whatever the role is given:
+`read`, `setpoint`, `lock`, `configure`,
+`preferences`, `guests`, `notifications`.
+`GET /api/v1/me` lists them in `capabilities`.
+Notifications follow the same set:
+a scoped user is told no kind that needs a dropped capability.
+A role with the guest flag (the built-in `guest`) holds only `read`,
+`setpoint`, `lock`, `preferences`, `notifications` and `guests`
+(`guest_capabilities` in `GET /api/v1/roles`;
+a role's `guest` is its flag, set by `POST` and `PUT` of the roles):
+a guest reaches its rooms through its apartment's routes alone,
+and `configure` there sets the room's config and week programme,
+which outlive a guest's stay.
+`PUT /api/v1/roles/{key}` and `POST /api/v1/roles` refuse any other capability
+on such a role (`400 guest_capability`, naming it),
+and the flag on a role that holds one,
+the server drops it from a guest role's principal whatever the role holds,
+and the upgrade took `configure` from the built-in `guest`.
+A scoped user whose role is no guest role keeps `configure`.
+A scoped holder of `guests` gives only roles it outranks by what it keeps.
+A role with the flag may hold a capability that needs a second factor
+among the six: a user of it is limited at sign-in until it enters a code
+or sets a factor up ("Needing a second factor"), with no code of its own.
+A scoped user's second factor is still asked of its role's whole set,
+since its scope can end;
+a session that needs one is limited in what its scope leaves of the marked capabilities.
+
+**Upgrading to 0.22.**
+The built-in `guest` carries the guest flag,
+so a guest that existed before is scoped with no stay
+and sees no room, no Cube and no log line of the house
+until it is given a stay in an apartment.
+An app older than 0.22 can report another user's kept key as revoked
+while a guest's session is held on the same phone,
+though the key stays good:
+update the app before guests use it.
+
+A scope that cannot be read refuses the request,
+`500`, or `401` where the user is gone;
+it is never taken for no scope.
+An event stream ends at its next keep-alive
+where its caller's scope is not the one it opened with.
+Four routes narrow by what they answer ("The filtered routes", below):
+`GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`
+and `POST /api/v1/log/alerts/{id}/settle`.
+Of the apartments, a scoped user reaches its own alone, as "The apartment's
+view" and "The apartment's stream" say below.
+`GET /api/v1/me` and `GET /api/v1/me/stays` tell it its scope and its stays
+("`me` and a scope", below).
+
+A scoped user takes its session to the box's home address as anyone does
+(AP Apartments v1.5, D67-C;
+"A session taken to the home address"):
+it reads `GET /api/v1/app-link`
+and is given a handover token by `POST /api/v1/me/handover`.
+By the first it learns every address the server has for a phone:
+the public ones, also where it came in by another,
+the box's own in the home network with its announced name,
+and the reverse proxy's there;
+with them the link and the code that add the server to the app.
+
+#### The route modes
+
+Each route has one of six modes (AP Apartments v1.5, Block 10, part 10e;
+`x-mode` in the OpenAPI file, absent for `unscoped`).
+The mode is checked for a scoped principal alone, after the caller is known
+and before its capability, so that the answer is the same
+whatever the role holds; an unscoped principal meets none of it.
+
+| Mode | Routes | A scoped principal gets |
+|------|--------|-------------------------|
+| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (17) | no principal is read; the route as for anyone |
+| `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (21, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
+| `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes, `POST /api/v1/invitations` (30) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker"); but the three key routes on its own name answer as their twins, with or without `guests` ("Your own profile") |
+| `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
+| `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (4) | what its scope leaves of the answer ("The filtered routes") |
+| `unscoped` | every other route (155): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
+
+The `404` of the mode is the mux's own answer for a path no route serves,
+the same status, headers and body, but for one header:
+it carries `Cache-Control: no-store`, as every answer to a scoped principal does,
+the mode's `404`, a `200`, a `4xx` and the apartment's stream among them.
+It is the same for a route whose capability the scope drops,
+for an owner's route and for a target outside the scope
+(a Cube that exists answers as one that does not).
+An unscoped principal's answers carry nothing added.
+A wrong method on a route that exists is the mux's `405` before the mode is
+read, so that the methods of a path are the OpenAPI file's to tell.
+On the deprecated `?token=` stream path the `Deprecation` header is left off
+the `404`.
+
+A write that the mode refuses is an audit row of the principal,
+`refused`, with the route's action and no command,
+as a refusal for a missing capability is.
+A ticket of a Cube's stream taken before its user was scoped is spent
+at its redeem and answered `404` by the mode,
+as the Cube's stream is `unscoped`; the same ticket does not open it twice
+(`401`).
+`POST /api/v1/login/key` stays `self`, so that a scoped user's app signs in;
+a guest's script that read `/api/v1/cubes` finds `404` from this version.
+
+#### The filtered routes
+
+Four routes answer a scoped principal from what its scope leaves them
+(AP Apartments v1.5, Block 10, part 10d);
+an unscoped principal's answers are as they were.
+A call through an integration for a user linked to a scoped user
+is scoped as that user is.
+
+- `GET /api/v1/commands/{id}`:
+  a scoped principal gets its own command of a room of its scope,
+  asked by its id or its number, in a short form:
+  `id`, `action`, `state`, `status`, `created_at`, `updated_at`,
+  `finished_at` and a `result` of `ok`, `confirmation` (where there is one),
+  `discarded` and `code` (of an error);
+  `result` is left out while the command has none (queued or sent),
+  which the full view gives as `{}`.
+  It has no `cube`, `target`, `user`, `request`, `steps` or `audit`,
+  and no budget, room number or error text.
+  A command is its own where its user is the user the call acts as,
+  and of a room of its scope where its target is that room
+  (its number read as a number),
+  or a device that is in one now.
+  Another's command, its own of a room outside its scope or of its account,
+  and an id no command has answer one `404` (`command_unknown`),
+  the same but for the id asked.
+- `GET /api/v1/log` gives a scoped principal the rows of the rooms of its
+  scope that were written during one of its own stays (AP Apartments v1.5,
+  Block 12), and its own account's lines:
+  the failed sign-ins that `GET /api/v1/me` lists as `failed_sign_ins`,
+  and, where it holds `guests` (a scoped maker), those on the names of the
+  users it made, oldest first, with the query's `after`, `before`, `limit`
+  and the rest as for anyone.
+  The window of a stay is `[starts_local, ends_local)` read in the apartment's
+  zone as it is when the log is read (a skipped local time starts at the
+  instant after the gap, a repeated one at its first occurrence);
+  a window starts at the later of the stay's start and its row's creation
+  (a stay with no start, or one in the past, does not read the guests before
+  it; AP Apartments v1.5, Block 12, D64-A), and at the later of that and the
+  moment the apartment took the room in; a stay with no end runs on.
+  The windows of a room are the union of the user's stays in the apartments
+  that hold it: during a stay the user reads the rows of its earlier stays
+  there, never the rows of the stay before or after it, nor of a gap;
+  after its last stay it reads none.
+  A user bound by its maker alone has the window from its own creation, cut by
+  the maker's stays; where the maker's scope is a copy, none.
+  A row of no room is never read.
+  A row written between a move's radio writes and the new life it starts
+  carries the old life and the new room (S3): it belongs to the old life, and
+  so to the room the device left, which reads it within its window; the
+  new room does not.
+  A row of a device is read by its life as `merged_into` continues it (R4).
+  A row of a room is told by the rule of the stream of an apartment: no
+  `cube_serial` and no `serial` anywhere (not in the state, a change's target
+  or a summary), no `stored_name`, no `mismatches`, no `summary` (a battery's
+  level excepted, and a `linked` setpoint change's `partner`),
+  no `error` text, no `list_changes`, and of a failure's
+  `params` the numbers and the room alone: `room`, `device` (the radio
+  address), `min`, `max`, `limit`, `minutes`, `steps`, `step`, `tries`,
+  `duty`, `free`, `held`, `cost`, `dead`, `day`, `command`, `status`, `size`,
+  `line`, `kind`, `window` and `after`; any other, a `user` among them, is left
+  out.
+  Of the summary of a command line it keeps `state`, `duty_pct` and
+  `free_slots`, and of an unconfirmed write `write`, `room`, `outcome`,
+  `minutes`, `seconds`, `why`, `program` and each device by its `rf_address`
+  with what it `shows`, so that the page words them; never the target, the key
+  or a serial.
+  A row written during a move, read by the room the device left, has no
+  `room_id` and `room_uid` in its state or its changes.
+  A virtual wall thermostat's serial is the server's own and stays.
+  **Names (AP Apartments v1.5, Block 12, D64-A):** `by`, `effective_user` and
+  `real_user` of a row, and a name in a line of its own account, name the
+  reader itself and the users it made (`invited_by` is the reader, checked by
+  the user's id, so that a name taken again is another user) and no one
+  else: another guest's, its maker's, an owner's and an integration's names
+  are left out, each field on its own, and a name carries its display name
+  alone.
+  Nor is it told that a restore removed a line's user (`user_lost`).
+  `user=` is accepted for the reader itself and the users it made only;
+  any other value, whether the name exists or not, is `400`, with one answer.
+  `serial=` and `device=` given as a serial number are `400` as well
+  (the radio address of a device is kept).
+  The log has no code for a parameter it does not take, so these answer `400`
+  with a plain message, as a bad `limit` does.
+  "Made" has two rules, each for its own question: the names of the log are the
+  owner's rule, "created by the guest themselves" (`invited_by`, any role); the
+  failed sign-ins of the made users are D62-A's sign-in rights (a guest it made,
+  and `guests` held). A failed sign-in on a made user's name is listed to its
+  maker only from the moment that user was made, as the user's own are.
+  An `after` beyond the newest id is `200` with `[]`, not `409`:
+  a `409` would tell the newest id of the house's log.
+  A call through an integration has no account of its own to list,
+  none of the made users', and no room's row (D65-A).
+  `GET /api/v1/cubes/{sn}/log` is not filtered; a scoped principal has
+  no `/cubes` route from Block 10, part 10e, on.
+  **Setpoint changes (AP Apartments v1.6, Block 19 item 2, D7-A):**
+  a row of a room says who or what changed a setpoint, in `set_by`.
+  A request's is `user`, with `by`, only where the row's user is the reader
+  itself or a user it made.
+  Any other user's, no user's and a LAN proxy client's read `set_by` `other`,
+  a value a scoped reader alone gets,
+  with nothing on the line that tells them apart:
+  no `by`, `effective_user`, `real_user`, `command`, `summary` or `params`.
+  The lines beside it can still tell a person from a program, never who (D74-A):
+  a write through the API leaves a `change` line and `command` lines without a `device`,
+  a LAN proxy client's leaves `command` lines that name one.
+  `server`, `end`, `window`, `program`, `device` and `unseen` read as they do for anyone,
+  but that a `window` row of a move, read by the room the device left, reads `other`;
+  `summary.via` is never told.
+  `setpoints=` and `room=` work as for anyone, inside the reader's windows:
+  `limit` counts the rows after the filter.
+  `setpoints=no_program` goes by what the reader is told:
+  a `linked` row of a move, read as `other` by the room the device left, stays.
+  A `room=` outside them, or a uid the server does not know,
+  answers `200` with `[]`, one the same as the other;
+  the room a row is read by counts,
+  so that the row of a move answers for the room the device left alone.
+  The lines of the reader's own account are no setpoint changes and in no room:
+  either filter leaves them out.
+  `command=` finds no setpoint change that reads `other`.
+  A bad `setpoints` is `400`, as for anyone.
+- `GET /api/v1/log/alerts` lists the same failed sign-ins as alerts,
+  each with `settle`, and the alerts of the house whose line is a row of its
+  rooms inside its windows, listed without `settle`
+  (each line told as in the log, "GET /log" above:
+  no `cube_serial`, no `serial`, no other user's name), read from the windows
+  themselves, so that the house's own alerts never crowd them out, and the
+  flags set on the devices of those rooms, also without `settle`, and no other alert:
+  not the server's, a Cube's, nor the failed sign-ins of a user it did not
+  make.
+  A reset of a second factor is the audit's line, which a scoped principal,
+  holding no `audit`, never gets.
+  A limited session whose `guests` waits for its second factor
+  gets its own alone.
+- `POST /api/v1/log/alerts/{id}/settle` settles one of the failed sign-ins:
+  its own and, holding `guests`, the made users'.
+  An alert of its rooms inside its windows is listed but the house's to
+  settle: `403` (`alert_settle_forbidden`) where a person settles it,
+  `409` (`alert_settled_otherwise`) where only something else does
+  (a device's flag among them; D66-A).
+  An alert of the house outside its rooms or its windows, another account's
+  failed sign-in, a reset line and an id no alert has answer one `404`
+  (`alert_unknown`).
 
 ### Needing a second factor
 
@@ -669,7 +935,8 @@ the command line on the box asks nothing either.
 | Route | Asks | Never |
 |---|---|---|
 | `POST /api/v1/users` | with a password, a record or a one-time code (S); without any, a session | a key used directly, a user without a password |
-| `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed | the display name; disabling; a narrower role; an earlier end; a password removed |
+| `POST /api/v1/invitations` | always, from a session alone | – |
+| `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared | the display name; disabling; a narrower role; an earlier end; a password removed |
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
 | `POST /api/v1/users/{name}/second-factor` | always | – |
@@ -688,12 +955,32 @@ the command line on the box asks nothing either.
 | `POST /api/v1/users/{name}/identities/link/{key}` | – | always: the confirmation asks |
 | `POST /api/v1/users/{name}/identities/link/pending/{code}` | always | – |
 | `DELETE /api/v1/users/{name}/identities/link/pending/{code}` | – | always |
+| `PUT /api/v1/me/profile` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed; bound_by_maker or scoped cleared | the display name; disabling; a narrower role; an earlier end; a password removed |
+| `POST /api/v1/me/profile/register` | – | always: it stores nothing |
+| `POST /api/v1/me/profile/second-factor` | always | – |
+| `PUT /api/v1/me/profile/second-factor` | the password no longer the one its secret was asked with | else: its secret was asked for |
+| `DELETE /api/v1/me/profile/second-factor` | always, from a session alone | – |
+| `POST /api/v1/me/profile/second-factor/recovery` | always, from a session alone | – |
+| `POST /api/v1/me/profile/second-factor/code` | always, from a session alone | – |
+| `PUT /api/v1/me/profile/second-factor/provider` | always, from a session alone | – |
+| `POST /api/v1/me/profile/tokens` | a session; idle_exempt true; manages_users true | a key used directly otherwise |
+| `PUT /api/v1/me/profile/tokens/{id}` | always | – |
+| `POST /api/v1/me/profile/tokens/{id}/rekey` | always | – |
+| `DELETE /api/v1/me/profile/tokens/{id}` | – | always |
+| `POST /api/v1/me/profile/identities` | always | – |
+| `PUT /api/v1/me/profile/identities/{id}` | always | – |
+| `DELETE /api/v1/me/profile/identities/{id}` | – | always |
+| `POST /api/v1/me/profile/identities/link/{key}` | – | always: the confirmation asks |
+| `POST /api/v1/me/profile/identities/link/pending/{code}` | always | – |
+| `DELETE /api/v1/me/profile/identities/link/pending/{code}` | – | always |
 | `POST /api/v1/providers` | always | – |
 | `PUT /api/v1/providers/{key}` | unless its one field is enabled false | disabling |
 | `DELETE /api/v1/providers/{key}` | – | always |
 | `POST /api/v1/roles` | always | – |
-| `PUT /api/v1/roles/{key}` | a capability added | the name; capabilities removed |
+| `PUT /api/v1/roles/{key}` | a capability added; the guest flag taken away | the name; capabilities removed; the guest flag set |
 | `DELETE /api/v1/roles/{key}` | – | always |
+| `PUT /api/v1/roles/{key}/labels/{lang}` | – | always |
+| `DELETE /api/v1/roles/{key}/labels/{lang}` | – | always |
 | `PUT /api/v1/roles/{key}/disabled` | false | true |
 | `PUT /api/v1/capabilities/{key}` | enabling | disabling |
 | `PUT /api/v1/capabilities/{key}/second-factor` | always | – |
@@ -731,6 +1018,9 @@ the command line on the box asks nothing either.
 | `POST /api/v1/setup/backup/fetch` | – | always: the open server alone |
 | `POST /api/v1/setup/backup/plan` | – | always: the open server alone |
 | `POST /api/v1/setup/backup/restore` | – | always: the open server alone |
+| `POST /api/v1/apartments/{id}/users/{name}/stays` | always | – |
+| `PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}` | an earlier start, a later end, an end or a start removed | a stay that shrinks or does not change |
+| `DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}` | – | always |
 
 - **A session** is not asked within 5 minutes after a password was entered on it,
   while the user still has the password it had then
@@ -1020,6 +1310,35 @@ each with the statuses it comes with and its `params`;
 | `room_unknown` | 404 | `room` | the Cube has no room of that id, or the room is hidden |
 | `device_unknown` | 404 | `device` | the Cube has no device of that radio address or serial, or the device is hidden |
 
+**A device's life** (see "Device lives"):
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `device_life_unknown` | 409 | `device` | the store keeps no life of the device yet: the Cube's list does not name it, or the server has no store |
+| `device_life_answered` | 409 | `device` | `revive` or `new` for a life that is no re-pairing waiting for an answer, and `new` for an answered life whose failed move the server does not remember (it restarted, the device moved since, or no move failed) |
+| `device_life_not_revivable` | 409 | `life`, `device` | `revive` names another life than the device's last ended one on the Cube |
+| `device_life_new_needs_move` | 409 | `device` | `PUT …/devices/{rf}` with `"life": "new"` and no move of a listed device to another room |
+| `device_life_unanswered` | 409 | `device` | `PUT …/devices/{rf}` with `"life": "new"` for a provisional life, a re-pairing nobody has answered yet: answer it first |
+| `device_life_not_started` | – | `device`, `reason` | not a refusal: the `life_error` of a `PUT …/devices/{rf}` with `"life": "new"` whose move went through but whose new life was not started (`200`), `reason` why as a token: `stayed` (it stayed in its room), `ended` (its life ended or changed meanwhile), `unanswered` (a re-pairing waiting for an answer) or `store` (the store did not take it), which the page says as `err.device_life_not_started.<token>` |
+| `replaces_unknown` | 404 | `uuid` | no device life of that uuid |
+| `replaces_self` | 409 | `device` | the device names its own life as the one it replaces |
+| `replaces_same_device` | 409 | `device` | the predecessor is a life of the same device, its `device_key` the same: that is a revival |
+| `replaces_loop` | 409 | `device`, `uuid` | the predecessor's own chain of predecessors leads back to the device |
+| `replaces_taken` | 409 | `uuid` | another device replaces that life already |
+| `replaces_other_cube_same_device` | 409 | `device` | the predecessor is a life of the same device, its `device_key` or its serial the same, on another Cube: the lives of different Cubes are kept apart |
+| `replaces_other_type` | 409 | `device`, `type`, `predecessor_type` | the predecessor is of another type family than the device: the two radiator thermostats (`radiator_thermostat`, `radiator_thermostat_plus`) are one family, and `wall_thermostat`, `shutter_contact` and `eco_switch` one each |
+| `replaces_unanswered` | 409 | `uuid` | the predecessor is a re-pairing nobody has answered yet: answer it first |
+| `replaces_active_other_cube` | 409 | `uuid`, `cube` | the predecessor is active on another Cube, `cube`: take it out of its room or remove it there first |
+| `replaces_choice_needed` | 400 | `uuid`, `choices` | the predecessor is active or hidden_in_room and the replacement's `predecessor` is missing, `choices` the two, `room0` and `remove`; or it is unpaired and `predecessor` is not `remove`, `choices` `remove` alone |
+| `replaces_choice_unused` | 400 | `uuid`, `state` | `predecessor` given for a predecessor that is neither active, hidden_in_room nor unpaired, `state` `ended` or `hidden` |
+| `replaces_needs_preview` | 409 | `uuid`, `route` | `POST …/life` with `replaces` names an active, hidden_in_room or unpaired predecessor, which only the replacement's route, `route`, replaces |
+| `replaces_unparkable` | 409 | `device`, `type` | the replacement's `room0` for a predecessor `device` of a `type` that has no word for a parked name: remove it instead |
+| `life_restore_no_source` | 409 | `device` | the device was neither revived nor replaces another |
+| `life_restore_no_settings` | 409 | `uuid` | the predecessor is no device of a served Cube, and no stored backup of its Cube holds its settings |
+| `life_restore_types_differ` | 409 | `device`, `type`, `source_type` | the device and its predecessor are not both radiator thermostats or both wall thermostats |
+| `life_restore_same` | 409 | `device` | the device has its predecessor's settings already |
+| `life_restore_unread` | 409 | `device` | the restore planner noted that the device's configuration (its C line) has not been read yet, so its settings cannot be compared with its predecessor's |
+
 **A room's thermostats**,
 which its setpoint, its configuration and its week programme go to:
 
@@ -1071,7 +1390,7 @@ a value out of the range the original software offers:
 | `config_run_running` | 409 | – | a settings run of the Cube is running or waiting |
 | `config_run_none` | 404 | – | no settings run of the Cube to abort |
 | `config_run_unknown` | 404 | `run` | the Cube holds no settings run `run` to retry or undo |
-| `config_locked` | 409 | `run` | the settings cannot be written while the settings run or restore `run` is going; also a rename, move, removal, room delete, pairing or structure repair while a restore writes names and moves, with who started it in `by` |
+| `config_locked` | 409 | `run` | the settings cannot be written while the settings run or restore `run` is going; also a rename, move, removal, room delete, pairing or structure repair while a restore writes names and moves, with who started it in `by`; a scoped user is given no `run` and no `by` |
 | `config_backup_not_stored` | 503 | `reason` | the backup before the run was not stored, for `reason` |
 | `program_day_invalid` | 400 | `day`, `reason` | a day of the week programme cannot be written, for `reason`: too many switch points, times that do not increase, not ending at 24:00, a temperature out of range |
 | `program_changed` | 412 | – | a week programme's `If-Match` names another tag than its current one, which `etag` carries |
@@ -1208,7 +1527,7 @@ is refused with `503` and `structure_change_running` (Rooms and devices, above).
 | `reboot_delay_bad` | 400 | `max` | `delay` is not 0 to `max` seconds |
 | `restart_switched_off` | 409 | – | the restart is switched off (`-restart off`, `MASSIMO_RESTART=off`) |
 | `restart_no_service_manager` | 409 | – | no service manager would start the server again: `serve` runs in a terminal, or under one it does not know (`-restart exit` trusts that one to start it again) |
-| `restart_job_object` | 409 | – | on Windows, the server runs in a job object that would end `massimo restart` with it |
+| `restart_job_object` | 409 | – | on Windows, the server runs in a job object that would end `massimo service restart` with it |
 | `restart_unavailable` | 409 | – | nobody would start the server again, for a cause `serve` does not name; `error` says it where `serve` gives one |
 | `restart_under_way` | 409 | – | a restart is under way, which a second restart and a reboot wait for |
 | `restart_open` | 403 | – | the server is open, and the request does not come from the box itself |
@@ -1362,7 +1681,7 @@ answers its code with `502`:
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
 | `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
-| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that a user made, the caller being no owner, while `auth.reset_settle_by_other` is on, one that names the caller, or any such reset where the call is through an integration |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that a user made, the caller being no owner, while `auth.reset_settle_by_other` is on, one that names the caller, or any such reset where the call is through an integration; or the line is the time zone's warning (`time_zone`) or the shared-LAN alert (`proxy_apartments`) and the caller lacks `settings`; or the caller is scoped and the line is an alert of its rooms, listed to it without `settle`, of a kind a person settles (the house's to settle) |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `alerts_pending` | 503 | – | `POST …/log/alerts/{id}/settle`: the server is working the log's alerts out, after an update or a restore of the history; `Retry-After` is 5 |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
@@ -1453,6 +1772,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `2fa_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, to unlock a session, or the first one of a secret, in My profile or at a sign-in that sets a factor up |
 | `2fa_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
 | `2fa_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
+| `2fa_provider_starts` | 409 | – | the password step of a one-time-code sign-in started a sign-in at a provider five times already ("A provider at the password step") |
 | `2fa_choose_first` | 409 | – | a change that makes the caller need a second factor, by a session of a sign-in without a factor or a good one-time code ("A change that asks for confirmation") |
 | `2fa_affects` | 409 | – | a change that makes others need a second factor, without `second_factor=confirmed`; `affected` and `others` say whom |
 | `2fa_setup_code_needed` | 403 | – | a second factor set up without the one-time code that it takes |
@@ -1488,6 +1808,9 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `user_no_store` | 503 | – | the server has no store, so no users |
 | `user_unknown` | 404 | `user` | no user of that name |
 | `user_name_bad` | 400 | – | the name breaks the rule of a user's name; `error` names it |
+| `user_name_not_email` | 400 | – | a new name is no e-mail address, which the setting `auth.user_names` asks |
+| `user_name_no_mail_domain` | 400 | `domain` | `auth.user_names` is `email_mx` and the name's domain takes no mail: a null MX, or neither MX, A nor AAAA |
+| `user_name_lookup_unanswered` | 503 | `domain` | `email_mx`: DNS did not answer within 3 s, or too many lookups were asked; with `Retry-After` |
 | `user_display_name_long` | 400 | `max` | the display name is longer than `max` bytes |
 | `user_integration_no_way_in` | 403 | `user` | a key, a password or an identity for an integration's user |
 | `user_integration_guest` | 403 | `user` | an integration's guest, which its integration and holders of `integrations` or `users` change |
@@ -1525,11 +1848,46 @@ a wrong name and a wrong password are one code, as their `error` is one:
 |------|--------|--------|-----------------|
 | `capability_unknown` | 400, 404 | `capability` | no capability of that name: in a role's set `400`, as the path's `404` |
 | `role_name_long` | 400 | `max` | the role's name is longer than `max` bytes |
+| `guest_capability` | 400 | `capability` | a role with the guest flag cannot hold the capability: only `read`, `setpoint`, `lock`, `preferences`, `notifications` and `guests` |
 | `role_not_found` | 404, 400 | – | no role of the key: as the path's `404`, given to a user or as a provider's `auto_role` `400` |
 | `role_exists` | 409 | – | a role of the key exists |
 | `role_in_use` | 409 | – | the role still has users |
 | `role_key_bad` | 400 | – | the key is not a lower-case letter, then up to 31 lower-case letters, digits, `_` and `-` |
 | `role_immutable` | 403 | – | the roles `owner` and `integration` are not changed |
+
+**Apartments** (see "Apartments"):
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `apartment_unknown` | 404 | `apartment` | no apartment of that key or uid, or it is removed |
+| `apartment_key_taken` | 409 | `key` | another apartment, not removed, has the key |
+| `apartment_key_reserved` | 400 | `key` | the key is `events`, which is reserved; an apartment that has it already keeps it |
+| `apartment_room_unknown` | 404 | `room` | `PUT …/rooms/{room_uid}` names a room that no live room has, or whose Cube is removed |
+| `apartment_room_absent` | 404 | `room` | `DELETE …/rooms/{room_uid}` names a room the apartment does not hold |
+| `stay_unknown` | 404 | `stay`, `user` | the user has no stay of that id in the apartment |
+| `stay_overlap` | 409 | `user` | the stay overlaps another stay of the user in the apartment; from `POST /api/v1/invitations` `params` hold `apartment`, the apartment's key, beside `user` |
+| `stay_past` | 409 | – | a stay that is over is changed or ended without `purge=true` |
+| `apartment_zone_bad` | 400 | `zone` | `time_zone` of an apartment is no zone Go loads and no fixed offset such as `+01:00` |
+| `stay_local_bad` | 400 | `field` | `starts_local` or `ends_local` (`field`) is not a local date and time as `2026-12-24T15:00`, to the minute and with no zone |
+| `owner_unscoped` | 400 | – | a stay for an owner, who is never scoped; the role `owner` given by `PUT /api/v1/users/{name}` to a user that is scoped |
+| `integration_user_unscoped` | 400 | – | a stay for an integration's user, which takes its linked user's scope |
+| `stay_outside_yours` | 400 | – | a scoped maker gives a stay for a user it did not make (or no user has), in an apartment outside its scope, or beyond its own stay there |
+| `scope_chain_too_deep` | 400 | `limit` | a scoped maker whose own chain of makers is `limit` (8) users long, or cannot be followed (a cycle, a missing maker), makes a user |
+| `code_life_bad` | 400 | `min`, `max` | `life` of a one-time code is outside `min` to `max` seconds ("Invitations") |
+| `invitation_role_not_guest` | 400 | `role` | an invitation names a role that carries no guest flag |
+| `invitation_not_guest` | 409 | `user` | an invitation of a user whose role is no guest role |
+| `user_flags_clear_only` | 400 | – | `bound_by_maker` or `scoped` is set to `true`, or either is sent to `POST /api/v1/users` |
+
+A start that is not before its end,
+an end that is not after now and a key that breaks the rule are `400` with no code of their own.
+
+**Labels** (see "Labels"):
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `label_language_bad` | 400 | `language` | `{lang}` is none of `de`, `en`, `fr`, `it`, `nl`, `pl` and `default` |
+| `label_bad` | 400 | `max` | the label is empty after its trim, over `max` (64) bytes, no text, or holds a control character |
+| `labels_no_store` | 503 | – | the server has no store, which labels need |
 
 **Sign-in providers and identities** (see "Providers" and "Identities"):
 
@@ -1574,6 +1932,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
+| `setting_zone_bad` | 400 | `key`, `zone` | `server.time_zone` is no zone Go loads and no fixed offset such as `+01:00` |
 | `setting_keep_open_users` | 409 | `setting` | `auth.keep_open` on a server with users |
 | `setting_owner_only` | 403 | `setting` | a write of `auth.reset_settle_by_other`, a value or `null`, by anyone but a user of the role owner |
 | `setting_not_integrations` | 403 | `setting` | a call through an integration that changes `auth.key_idle_days`, which gives access and asks for a password an integration cannot give |
@@ -1725,7 +2084,7 @@ under `/api/v1` the major stays 1.
 A name never changes meaning: a feature that goes is taken out of the map.
 A server without the field, older than these names, has none of them.
 The map is the running server's, not its build's:
-without a store (`serve -addr`) the features that need one are left out.
+without a store (`server run -addr`) the features that need one are left out.
 
 | Name | What it says the server has | Needs the store | First in |
 |------|-----------------------------|-----------------|----------|
@@ -1740,6 +2099,7 @@ without a store (`serve -addr`) the features that need one are left out.
 | `log_after` | `after=<id>` on the log's routes, the forward cursor; an `id` on every line of the log kept in memory; `409` for a cursor beyond the newest line | no | the release after 0.16.0-alpha.1 |
 | `log_setpoints` | `setpoints=` and `room=` on the log's routes; an older server ignores both and answers every line | no | the release after 0.20.0-alpha.1 |
 | `key_proof` | keys bound to their phone: `bind_key` at `POST …/tokens`, the header `X-Massimo-Key-Proof`, `401` `clock_off` ("A key bound to its phone") | yes | the release after 0.18.0-alpha.2 |
+| `proxy_switch` | the setting `proxy.enabled`, and a Cube's `proxy_enabled`, `proxy_stopped` and `proxy_fixed_by` | yes | the first release of 0.22 |
 
 What a key may do is not here but in `GET /api/v1/me`.
 `maintenance` is `true` while the maintenance mode is on ("Maintenance mode"),
@@ -1761,13 +2121,13 @@ the page reads it at its start and at each poll;
 where the field is missing, as on an older server, the page loads all.
 `common_passwords` is whether a new password that is one of the commonest
 is to be refused (see "Users"):
-`false` where `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
+`false` where `server run -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off;
 the web UI's check follows it.
 `app_contract` is `{"min": n}`, the lowest contract version of the Massimo app
 (`massimo.version`, docs/app.md) at which this server's page works as it is
 meant to, from the one constant `AppContractMin` of `internal/server`
-(the hidden `serve -app-contract-min`, or `MASSIMO_APP_CONTRACT_MIN`, sets
+(the hidden `server run -app-contract-min`, or `MASSIMO_APP_CONTRACT_MIN`, sets
 another for a test server).
 The app's list and the server's page in the app compare it with their number
 and say "Update the app" below it.
@@ -2043,7 +2403,7 @@ and none did within the last seven days;
 and `429` `server_proof_too_many`, with `Retry-After`,
 after 30 requests within a minute of one IPv4 address
 or one IPv6 `/64`.
-A server without a store (`serve -addr`) signs no answer.
+A server without a store (`server run -addr`) signs no answer.
 Test vectors are in
 [`internal/server/testdata/server_proof_vector.json`](../internal/server/testdata/server_proof_vector.json).
 
@@ -2128,7 +2488,7 @@ answers a session:
   "user": {"name": "anna", "display_name": "Anna", "role": "operator", "disabled": false, "has_password": true,
            "auth_version": 1, "second_factor": false, "second_factor_required": false, "provider_2fa": false,
            "created_at": "…", "updated_at": "…", "last_login_at": "…"},
-  "role": {"key": "operator", "name": "", "disabled": false, "second_factor": false},
+  "role": {"key": "operator", "name": "Operator", "disabled": false, "second_factor": false},
   "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"]
 }
 ```
@@ -2169,7 +2529,7 @@ is audited as `failed` with "the client went away before the answer",
 a `503` no client reads, and never as a password check that waited.
 `409` on a server without users, where the first owner is created with
 `POST /api/v1/users` or `massimo user add`,
-and on one without a store (`serve -addr`), which takes the API token.
+and on one without a store (`server run -addr`), which takes the API token.
 `login` names a sign-in by OPAQUE for the name, started from the same address,
 that the client could not finish (below):
 the password sign-in takes it over, so the attempt, counted at its start,
@@ -2268,7 +2628,7 @@ A server without a store has no token to revoke and answers `204` at once.
 {
   "mode": "users",
   "user": {"name": "anna", "role": "operator", …},
-  "role": {"key": "operator", "name": "", "disabled": false},
+  "role": {"key": "operator", "name": "Operator", "disabled": false},
   "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"],
   "token": {"id": 3, "kind": "session", "label": "Firefox on the laptop", "created_at": "…", "expires_at": "…", "last_used_at": "…", "last_used_from": "192.168.1.20"}
 }
@@ -2288,6 +2648,10 @@ the one that may create the first owner,
 an integration's users beside it or not.
 `kept_open` is true on an open server while the setting `auth.keep_open` is on,
 and absent otherwise: the web UI then does not ask for the first owner.
+`label_languages` lists the languages the page offers a label in, the setting
+`labels.languages`, in the fixed order; absent for none, and for a caller that holds
+none of `rename`, `apartments` and `roles`
+(the page draws its name fields for those alone).
 `new_box` is true where `setup` is and the store holds no configured Cube,
 room or integration, and absent otherwise:
 the server may start from a backup instead ("A new box from a backup").
@@ -2308,6 +2672,97 @@ at a provider, and absent otherwise (Authentication,
 a one-time code, and absent otherwise ("The second factor").
 `maintenance_switch` is true for an owner's own session that may switch the
 maintenance mode on (`POST /api/v1/maintenance/on`), and absent otherwise.
+
+#### `me` and a scope
+
+AP Apartments v1.4, Block 9, part 9d (D45-A, D51).
+For a user of the store `GET /api/v1/me` also says:
+
+```json
+{
+  "scope": {"apartments": [{"uid": "…", "key": "chalet", "name": "Chalet", "time_zone": "Europe/Zurich",
+                            "rooms": ["…room uid…"]}]},
+  "scope_until": "2026-12-24T14:00:00Z",
+  "has_stays": true,
+  "time_zone": "Europe/Zurich"
+}
+```
+
+- `scope` is `null` for a user that is not scoped ("A scoped user"),
+  never an empty list;
+  for a scoped one it holds `apartments`, the apartments of its scope by key,
+  the empty list where no stay holds now (and a maker's scope holds no room).
+  An apartment is listed where the apartment's own routes answer for it,
+  with only the rooms they would list ("The apartment's view"):
+  a room that is lost, hidden, or of a Cube the server does not read is not named,
+  and no serial, Cube or room number is.
+  `name` is the apartment's name in the caller's language;
+  `time_zone` the zone its stays' dates are read in
+  (the apartment's own, else the server's).
+  A call through an integration shows the call's scope,
+  the intersection of those it carries ("A scoped user").
+- `scope_until` is the next instant its scope may change by the clock,
+  the start or end of one of its stays (or its maker's) after now,
+  `null` for none and for a user that is not scoped.
+  It gives an instant only, and no apartment:
+  a maker's stay edge can fall there without changing the user's scope.
+  A write to a stay or a zone changes it with no notice:
+  a client asks again where its timer ends.
+- `has_stays` is true where the user holds a stay of any date,
+  in an apartment that was removed too, and false otherwise;
+  it is always false through an integration,
+  whose call lists no stays (`GET /api/v1/me/stays`, below).
+- `time_zone` is the server's zone, the setting `server.time_zone`,
+  else the system's.
+  A stay's dates are local times of **its apartment's** zone,
+  which `scope.apartments` and `GET /api/v1/me/stays` name; this is the
+  server's, for what is not a stay's.
+
+A holder of `guests` also has `guest_roles`, the guest roles it may give a
+user, each with its `key` and its `name` in the caller's language
+(AP Apartments v1.6, Block 13):
+
+```json
+{"guest_roles": [{"key": "guest", "name": "Guest"}]}
+```
+
+They are those with the guest flag that it outranks; a disabled role is left
+out. One that may give none has the empty list, and a caller without
+`guests` has no such field. It is not in a sign-in's answer.
+
+The same read cuts the capabilities of a sign-in's answer,
+which carries none of these fields.
+A scope that cannot be read refuses `GET /api/v1/me`
+(`500`, or `401` where the user is gone).
+
+`GET /api/v1/me/stays` lists the caller's own stays,
+of any date and in any apartment,
+by their start; any signed-in user may ask (it needs no capability,
+so that a guest whose stay is not current or whose role lacks `read` still can),
+and it answers the empty list `[]` for one without a stay.
+Nobody's other stays are listed.
+A caller that is no user of the store, and any call through an integration,
+are refused as a route of one's own account (`/api/v1/users/{name}`) refuses
+them: `403 capability_required` naming `users`
+(through an integration the plain `403` of its own, "Authentication"),
+since the stays outside the call's scope are not the call's to read.
+
+```json
+[{"id": "…", "apartment": {"key": "chalet", "name": "Chalet"}, "time_zone": "Europe/Zurich",
+  "starts_local": "2026-12-24T15:00", "ends_local": "2026-12-27T11:00",
+  "starts_at": "2026-12-24T14:00:00Z", "ends_at": "2026-12-27T10:00:00Z", "state": "coming"}]
+```
+
+- `starts_local` and `ends_local` are local date-times of `time_zone`,
+  `YYYY-MM-DDTHH:MM`, the form the stay routes use;
+  `starts_at` and `ends_at` are the same as UTC instants, by the zone's rules
+  now (a zone changed moves them, a summer-time change is the zone's);
+  an open end is `null` in all four, and a stay with an end alone starts at its creation.
+- `state` is `current`, `coming` or `past` at the server's clock.
+  A stay that is not current shows its apartment's key and name and its dates,
+  and nothing of its rooms: the apartment's routes answer `404` outside a stay.
+- `apartment` is `null` for an apartment that was removed; its stays remain,
+  and the page says "removed apartment".
 
 `DELETE /api/v1/me/password-mark` forgets that a password was entered on the
 caller's session, so that its next change that gives access asks for it,
@@ -2335,7 +2790,9 @@ for an integration's user and outside users mode,
 and while the server works the log's alerts out
 (`pending` of `GET /api/v1/log/alerts`), as `last_factor_reset` is then.
 They are looked for among the newest 1000 open failed sign-ins of all names;
-`"failed_sign_ins_more": true` says that older ones were not looked at.
+`"failed_sign_ins_more": true` says that older ones were not looked at;
+a scoped principal is never told it,
+since it speaks of others' failed sign-ins too.
 
 `factor_resets` lists the resets of the user's second factor since the user
 last set one up, settled or not, newest first, to the same callers (AP
@@ -2486,6 +2943,10 @@ Only a session of a sign-in gets one:
 an API key, a session made from a key, an integration's call,
 on a user's behalf or not, and a session handed over are `403`
 `handover_refused`.
+A scoped user, a guest among them, is given one as anyone is
+("A scoped user").
+The exchange gives the new session its user's scope as any session has it,
+read at each request: the token carries none.
 The store keeps the token's hash alone, on the session's row.
 Every change of the user's password empties it:
 one's own, another's, a reset, a new key, a restore and the command line;
@@ -2901,6 +3362,8 @@ is one refusal, `403 2fa_setup_code_wrong`.
 Since anyone can call it, such a failure counts toward the lockout of the
 address and the name and **never against the code**,
 or anybody could void the code of a user who has nothing else.
+The right code counts one such failure too, as any sign-in that waits for its
+second step does, and the sign-in's success clears it.
 
 The right code answers a pending step, which
 `POST /api/v1/login/second` answers as it does a password's
@@ -2913,7 +3376,9 @@ The steps follow one another:
    Whoever has neither any more asks a manager to reset the factor too;
    the code the reset gives then signs in alone.
 2. **A password**: `{"second": "password", "pending": "…", "expires_at": "…"}`,
-   answered with `pending` and one of:
+   with `invitation` for a guest ("Invitations") and `providers`
+   ("A provider at the password step"),
+   answered with `pending` and one of these, or a provider's account:
    - `"new_code": true`: no password; the session comes with `setup_code`,
      the next code, which stands in the password's place as this one did.
    - `request`, an OPAQUE registration request, answered
@@ -2944,6 +3409,168 @@ Else it is **limited** where the user needs a factor (D113-C):
 ("Unlocking a session"), and so does setting a factor up.
 A sign-in by a code sends no password, so it works where the password
 sign-in is off.
+
+#### A provider at the password step
+
+The password step carries `"providers": [{"key": "cloud", "name": "Nextcloud"}]`,
+the enabled ones as `GET /api/v1/login/providers` lists them
+(AP Apartments v1.6, Block 18).
+An account at one of them can be linked in the password's place,
+with these bodies of `POST /api/v1/login/second`:
+
+| Body, beside `pending` | Answer |
+|---|---|
+| `"provider": "cloud", "redirect": "https://…/"` | `{"url": "…", "expires_at": "…"}`, the provider's page, as `POST /api/v1/login/oidc/{key}` |
+| `"resume": true` | the password step again, with `user`, the login name; it extends nothing |
+| `"confirm": "…"` | `{"account": {"provider", "provider_name", "email", "name", "username", "subject", "replaces"}, "step": {…}}`, `step` as `resume` answers it |
+| `"confirm": "…", "link": true` | the end, as a password's: the session, or the step that sets a factor up |
+
+- **The start** keeps the step for **11 minutes** from the first one,
+  held to the same address.
+  A step starts at most **5** sign-ins (`409 2fa_provider_starts`);
+  a new start drops the account held, and the older flow's callback fails.
+  The provider must be there and switched on (`404 provider_unknown`).
+- **A link replaces** the user's other identity at that provider,
+  as in My profile: `replaces` lists it, to be shown before `link`.
+- **The callback** looks no user up, binds no e-mail, makes no session and
+  counts nothing against the address.
+  It sends the browser to the page with
+  `#invite-back=<confirm code>`, or with
+  `#invite-back-error=<reason>`:
+  `denied`, `failed` (the step is gone, is asked from another address,
+  started another flow since, or the provider's answer did not do),
+  `group` (in none of the groups the provider admits)
+  or `taken` (the account is another user's).
+- **The account is stored only at the end**, in one transaction with the code
+  spent and the session made.
+  An account another user got meanwhile is `409 identity_taken`,
+  a provider gone or switched off `404 provider_unknown`:
+  nothing is written, the code stays good,
+  and the step asks its password again.
+  A confirm code the step does not hold, or one without its `pending`,
+  is `404 identity_link_unknown` and spends nothing.
+- **The way back never names the step** (D72-A):
+  the tab that started keeps `pending`, so that who follows a leaked
+  provider's address has no step.
+  A tab closed on the way leaves the one-time code to start again with.
+- A guest whose role needs a second factor is led on to setting one up,
+  and the account is linked when that step ends.
+
+Neither `pending` nor the confirm code is written to the log or the audit log.
+The audit log has a row `identity.link` beside the sign-in's `login`;
+a start is `login.start`.
+
+### Invitations: POST /api/v1/invitations
+
+An invitation is a guest user made by the maker, with a one-time code in
+place of a password ("Signing in with a one-time code") and its stays
+("Apartments"). There is no table of invitations, no route that looks one up
+and none that redeems one: the guest signs in with the code as anyone does
+(AP Apartments v1.6, Block 15).
+
+The route needs `guests` (mode `maker`);
+a caller that is not scoped needs `apartments` too, as on the stay routes,
+and a scoped one gives stays within its own, to users it made.
+Only a signed-in session may call it:
+an API key used directly, a call through an integration and a server without
+users are `403 2fa_reset_session`, a limited session `403 2fa_full_session`.
+The password is asked once for all of it ("The password asked again"),
+after every refusal below and before anything is written.
+
+```json
+{"name": "anna", "display_name": "Anna", "role": "guest", "life": 604800,
+ "expires_at": null,
+ "apartments": [{"key": "a1", "starts_local": "2027-01-24T15:00",
+                 "ends_local": "2027-01-27T11:00"}]}
+```
+
+- `role` is `guest` when absent, and always a role with the guest flag;
+- `display_name`, `role` and `expires_at`, the account's end, are a new
+  user's alone;
+- `life` is the code's ("One-time codes");
+- `apartments` has at least one entry and at most 50, the dates as a stay's.
+  An entry equal to a stay the user has (the same apartment and the same two
+  dates) is that stay: answered, not refused, so that the same invitation can
+  be sent again.
+
+`201` for a user made, else `200`:
+
+```json
+{"state": "made", "user": {}, "stays": [],
+ "setup_code": "abcde-fghij", "setup_code_expires_at": "2027-01-31T15:00:00Z",
+ "link": "https://app.massimo.metaworx.ch/add#v=1&n=…&invite=abcde-fghij&user=anna",
+ "link_bare": "…&invite=&user=anna",
+ "direct": "https://heating.example.invalid/#invite=abcde-fghij&user=anna",
+ "direct_bare": "https://heating.example.invalid/#invite=&user=anna",
+ "direct_own_ca": false,
+ "qr": "data:image/png;base64,…"}
+```
+
+| `state` | The user | What happens |
+|---|---|---|
+| `made` | no user has the name | the guest is made, with its code and stays |
+| `renewed` | has never signed in: no password, provider, factor, session (an ended one counts) or first sign-in (an API key alone does not change that) | a new code replaces the old one, the stays are added |
+| `existing` | signs in already | the stays alone: no `setup_code…`, only the bare links, without `invite`; its password and sessions stay |
+
+A disabled or ended user stays so; `user` says it.
+`user` is as `POST /api/v1/users` answers it,
+`stays` are the entries' stays, in their order, as the stay routes answer them.
+
+The links are made from the server's own addresses, never the request's host.
+`link` and `link_bare` are the app link ("The link") with the keys `invite`
+and `user`; absent where the server has no CA of its own or no `https`
+address. `direct` and `direct_bare` are its first address with
+`#invite=…&user=…`, absent without one; `direct_own_ca` is true where that
+address is neither the public URL nor a name of the public certificate,
+so that a browser warns there.
+`user` and `invite` are percent-encoded, `+` as `%2B`.
+In the bare links an empty `invite` says that a code comes another way.
+For `existing` they have `user` alone, `…&user=anna` and `…/#user=anna`,
+as no code is to be had: a new one would remove the password.
+`qr` is `link` as a QR code, else `direct`, for `existing` the bare one of
+either; absent where there is none.
+The fragment is never sent to a server,
+and a page or scanner that only reads a link redeems nothing.
+
+**Refused**, in this order, with nothing written:
+
+1. `403 capability_required`, `2fa_reset_session`, `2fa_full_session`;
+2. the body: `400` for more than 50 apartments, before anything is read,
+   `user_name_bad`, `user_display_name_long`, `code_life_bad`,
+   `invitation_role_not_guest`, no apartment;
+3. a user the caller may not manage, for a scoped maker one it did not make:
+   `409 user_exists`, whatever that user is;
+4. a user whose role is no guest role: `409 invitation_not_guest`
+   (its stays are added on the apartment's card),
+   and an integration's user: `400 integration_user_unscoped`;
+5. `404 apartment_unknown` (a caller that is not scoped),
+   `400 stay_outside_yours` (a scoped one), `400 stay_local_bad` with `field`
+   as `apartments[1].starts_local`, `409 stay_overlap` with `apartment`
+   beside `user`, `400 scope_chain_too_deep`, and what `POST /api/v1/users`
+   refuses of the role and, for a guest that is made, of the name
+   (`auth.user_names`, "Users"); the domain is looked up last,
+   after the password is asked.
+   A refusal of an entry's dates names the entry, as `apartments[1]: …`.
+
+No answer is kept for an `Idempotency-Key`: a retry is a new request,
+which answers `renewed` with another code, and the first is dead.
+
+**Taking it back.** Of an invitation never used: remove the user, whose stays
+go with it, or give a new code; no route deletes a code alone.
+Of a user that signs in already: end its stays.
+A code does not depend on its maker once made;
+the guest's rooms follow the maker through the bound.
+
+**At the sign-in** the password step ("Signing in with a one-time code",
+and the same step after a factor or a reset's code) has, for a user whose
+role carries the guest flag and whose maker still exists,
+`"invitation": {"by": "Olga", "apartments": [{"key": "a1", "name": "…"}]}`:
+`by` the maker's display name, else its login name;
+`apartments` those of the user's current and coming stays, each once, named
+as `GET /api/v1/me/stays` names them; it may be empty.
+Only the holder of the right code is answered it.
+
+The audit has one row, `user.invite`; neither it nor the log holds the code.
 
 ### Sign-in through OpenID Connect: /api/v1/login/providers, /api/v1/login/oidc/…
 
@@ -2994,9 +3621,18 @@ which the provider says it verified (`email_verified`),
 and which binds the subject to the user from then on;
 else, where the provider creates users, a new user for an e-mail of its domains,
 with its role.
+Its name is made of `preferred_username` or the e-mail's local part,
+`-2`, `-3` added where it is taken;
+where `auth.user_names` is `email` or `email_mx` it is the verified e-mail itself,
+and where that is no address or is taken, no user is made (`refused`)
+and nothing is suffixed.
+Its domain is not looked up under `email_mx`:
+the provider has verified the mailbox.
 The browser goes back to the page with `#oidc=<code>`,
 a one-time code good for a minute,
-or with `#oidc-error=<reason>`:
+or with `#oidc-error=<reason>`
+(a flow that a password step started goes back with `#invite-back` instead,
+"A provider at the password step"):
 `denied` (at the provider), `failed` (its answer did not do),
 `refused` (no user here for the account),
 `noemail` (none found, and the provider sent no e-mail),
@@ -3004,7 +3640,7 @@ or with `#oidc-error=<reason>`:
 or a user would have been created for, is not marked verified),
 `group` (the account in none of the groups the provider admits)
 or `disabled` (the user is disabled or has expired).
-A refusal but `denied` counts as a failed sign-in of the address,
+A refusal of a sign-in but `denied` counts as a failed sign-in of the address,
 and is a `login_failed` line of the log,
 beside a warning with the provider, the account and the reason.
 A state is good once.
@@ -3041,7 +3677,8 @@ a disabled user enabled and an end moved later or removed ask for the password
 `GET` and `POST /api/v1/users`; `GET`, `PUT` and `DELETE /api/v1/users/{name}`.
 The users of the store (docs/store.md section 6), each with one role.
 The routes need `users`;
-a holder of `guests` reaches them for users whose role is `guest`, regular ones,
+a holder of `guests` reaches them for users whose role is a guest role
+(its flag, `guest_role` in a user), regular ones,
 or for a call through an integration that integration's own;
 a holder of `integrations` for an integration's users,
 whatever their role but `owner`; and a user reaches its own name (see below),
@@ -3056,7 +3693,8 @@ and a holder of `guests` that comes through no integration none of an integratio
 (AP AccessEnds, D41-A4 and A5).
 Every one answers `503` on a server without a store.
 
-`GET /api/v1/users` lists the users by name, as `GET /api/v1/me` shows a user;
+`GET /api/v1/users` lists the users by name, as `GET /api/v1/me` shows a user
+(`guest_role` says whether its role carries the guest flag);
 a holder of `users` or `passwords` sees every user,
 any other caller the users it may change, as above, and itself (AP AccessEnds,
 D45-A).
@@ -3080,6 +3718,82 @@ it is absent for a user without a password
 and for a password set before the server kept the date.
 The move of a password to `auth_version` 2 at a sign-in ("The sign-in by
 OPAQUE") leaves it, the password being the same.
+`bound_by_maker` says that the user was made by a scoped user,
+whose scope bounds its own (P4),
+and `scoped` that the user has held a stay, or that a restore kept a guest
+limited, and stays scoped where no stay remains (D56-A):
+both are always present, `false` for a user that is neither.
+Only an unscoped holder of `users` that outranks the user clears either,
+by `PUT` with `"bound_by_maker": false` and/or `"scoped": false`
+(AP Apartments v1.4, Block 9, part 9e):
+
+- `bound_by_maker` cleared takes the copy of its maker's last scope with it
+  (docs/store.md section 6), in one write;
+  the user's own scope alone applies then, and it is unscoped where it has none;
+  where that ends its scope, the users it made hold the copy of its last one (Q1);
+- `scoped` cleared ends the user's scope where it has no stay row
+  and its role is no guest role;
+  where that ends its scope, the users it made hold the copy of its last one,
+  as where it was removed;
+- a clear of a flag the user does not have is no change:
+  it asks no password, writes no audit line and wakes no stream;
+- `true` is `400 user_flags_clear_only`, as is either field in a `POST`:
+  a bound or a flag is never set by hand, the server sets them;
+- a scoped caller, one without `users` and one that does not outrank the user
+  is `403` as for any change of the user (`capability_required`, `role_beyond_yours`);
+- the change asks for the password, as a role beyond the user's does,
+  since it widens what the user reaches ("The password asked again");
+  it is audited with `bound_by_maker` and `scoped` from `true` to `false`
+  in its change line (`user.update`),
+  and the running streams look at their scope again at once.
+
+No route re-parents a bound user or gives it another maker.
+
+**A scoped maker (AP Apartments v1.4, Block 9, part 9e; D36-A, D55-A).**
+A scoped holder of `guests` manages the users it made alone,
+those whose `invited_by` is its user (through an integration, the user it acts as):
+
+- `GET /api/v1/users` lists those users and no other, not even its own;
+- every `/api/v1/users/{name}/…` route it passes
+  (the user's keys, its password, its second factor, its one-time code and its identities)
+  answers for such a user only;
+  for any other user it answers `404 user_unknown` with the body of a name that does not exist,
+  so that no answer tells it whose account that is,
+  and `POST …/register` takes such a name as one it may add;
+  only that a name is taken is known to it, as `POST /api/v1/users` answers
+  `409 user_exists` for a taken name;
+- it may give a one-time code to a user it made
+  (`POST …/{name}/second-factor/code`)
+  and reset its second factor (`DELETE …/{name}/second-factor`),
+  and to no other user,
+  within the rank rule and a session that is not limited, as an unscoped manager does;
+- it makes users through `POST /api/v1/users`, guest roles alone
+  (`guest_roles` in `GET /api/v1/me`);
+  a user made while it is scoped is bound by it (`bound_by_maker`),
+  and the role `owner` is `403 role_owner_only`, the rank rule refusing first;
+- a maker whose own chain of makers is 8 users long makes none:
+  `400 scope_chain_too_deep` with `limit` 8,
+  since the user would be born with the empty set;
+  a chain that cannot be followed (a cycle) is the same;
+  a maker that is removed makes none either
+  (`401 token_wrong`, as a scope that cannot be read of a user that is gone).
+
+An unscoped holder of `guests` still reaches every guest, as before.
+The routes of this section are the `maker` mode's (AP Apartments v1.5,
+Block 10, part 10e; "The route modes"), which refuses before the handlers narrow:
+
+- a scoped principal without `guests` finds each of them, the three stay
+  routes included, as `404`, the mux's own answer for a path no route serves,
+  with `Cache-Control: no-store`; a session whose `guests` waits for its second
+  factor (it is limited) still gets `403 capability_needs_2fa`;
+- on its own name under `/users/{name}/…` (the case of the name does not
+  matter; through an integration, the name of the user it acts as) it gets
+  `404 user_unknown` with the body of a name no user has,
+  and its own account is `/api/v1/me/profile`
+  ("Your own profile"); the stay routes keep `400 stay_outside_yours`
+  for its own name, as for every user it did not make.
+  The three key routes on the own name are the exception
+  ("Your own profile"), for a scoped principal with or without `guests`.
 
 `POST /api/v1/users` creates one:
 
@@ -3087,8 +3801,37 @@ OPAQUE") leaves it, the password being the same.
 {"name": "anna", "display_name": "Anna", "role": "operator", "password": "…"}
 ```
 
-`name` is the login name, 1 to 64 of letters, digits, `.`, `_`, `-` and `@`,
-kept in lower case; `role` is a role's key, `viewer` when absent;
+`name` is the login name, 1 to 254 of letters `a` to `z`, digits,
+`.`, `_`, `-`, `@`, `+` and `'`, starting with a letter or a digit,
+kept in lower case; a `+` in the `user=` of a query is written `%2B`.
+The setting `auth.user_names` may ask a form besides
+(`any`, the default, `email` or `email_mx`):
+under `email` the name is an e-mail address,
+ASCII with one `@` and a domain with a dot,
+an international domain in its punycode form (`400 user_name_not_email`);
+under `email_mx` the server also looks up, in DNS,
+**the domain the caller gives**: an MX record is accepted, else an A or AAAA;
+a null MX or a domain with neither is `400 user_name_no_mail_domain`
+and is logged at info,
+and DNS not answering within 3 seconds is `503 user_name_lookup_unanswered`
+with `Retry-After`.
+It goes to the server's own resolver, which may know internal names too
+(`nas.local`, the hosts file).
+The lookup is the last check before the user is written,
+and the server makes at most 4 at a time, one at a time for one user,
+and 30 a minute for one user
+(beyond that the same `503`);
+a resolver that runs past the 3 seconds keeps its place until it returns.
+The setting is checked where a name is made: here, at `POST /api/v1/invitations`
+for a guest that is made, by `massimo user add` and `user rename`,
+and for a user a provider creates (the form alone, no lookup:
+the provider has verified the mailbox); never at a sign-in,
+and a name that exists already stays as it is.
+The bootstrap `owner` and an integration's users are exempt.
+A holder of `users` may not read the settings:
+the users' answers carry `name_refused: true`
+on a name the setting would refuse by its form, nothing looked up.
+`role` is a role's key, `viewer` when absent;
 `password` may be absent for a user that logs in with keys only,
 or replaced by `record` and `ksf`, a password of version 2 (below),
 or by `"one_time_code": true`;
@@ -3103,7 +3846,7 @@ the 10,000 seen most often in Have I Been Pwned's
 but those known to be shorter than 8 characters,
 compared whole, as sent and lower-cased.
 Such a password is `400` with `password: a common password`,
-unless `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
+unless `server run -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off (`common_passwords` of `/healthz`);
 `massimo user` follows the variable.
 It is refused under `GODEBUG=fips140=only` too
@@ -3314,6 +4057,71 @@ and the next start would not add it back, its hash being taken;
 the key is changed or removed in the settings file first (AP MobileApp v1.4,
 D89-A).
 
+### Your own profile: /api/v1/me/profile
+
+The routes of the caller's own account:
+every route under `/api/v1/users/{name}/` but the user's `DELETE`, 23 in all,
+with `/me/profile` in place of `/users/{name}`.
+Since the route modes (AP Apartments v1.5, Block 10, part 10e),
+a scoped user meets `/api/v1/users/{name}/…` as `404 user_unknown` for its own name;
+a guest then changes its password, sets up a second factor,
+links a provider or ends a session here.
+
+Three routes are the exception (AP Apartments v1.6, Block 16, D69-A):
+`GET` and `POST /api/v1/users/{name}/tokens`
+and `DELETE /api/v1/users/{name}/tokens/{id}`
+on a scoped user's own name run as their twins here,
+with the same handlers, asks, refusals and audit rows.
+The app makes, lists and revokes its keys by them,
+so that an app installed before works for a scoped user too.
+The name is compared as above, and is the only one:
+another user's name answers as before.
+A call through an integration, `PUT …/tokens/{id}`,
+`POST …/tokens/{id}/rekey` and every other route on the own name
+keep their `404`.
+
+| Route | Its original |
+|---|---|
+| `GET`, `PUT /api/v1/me/profile` | `GET`, `PUT /api/v1/users/{name}` |
+| `GET`, `POST /api/v1/me/profile/tokens` | `GET`, `POST …/users/{name}/tokens` |
+| `PUT`, `DELETE /api/v1/me/profile/tokens/{id}` | `PUT`, `DELETE …/users/{name}/tokens/{id}` |
+| `POST /api/v1/me/profile/tokens/{id}/rekey` | `POST …/users/{name}/tokens/{id}/rekey` |
+| `POST /api/v1/me/profile/register` | `POST …/users/{name}/register` |
+| `GET`, `POST`, `PUT`, `DELETE /api/v1/me/profile/second-factor` | the same under `…/users/{name}/second-factor` |
+| `POST /api/v1/me/profile/second-factor/recovery`, `…/code` | `POST …/users/{name}/second-factor/recovery`, `…/code` |
+| `PUT /api/v1/me/profile/second-factor/provider` | `PUT …/users/{name}/second-factor/provider` |
+| `GET`, `POST /api/v1/me/profile/identities` | `GET`, `POST …/users/{name}/identities` |
+| `PUT`, `DELETE /api/v1/me/profile/identities/{id}` | `PUT`, `DELETE …/users/{name}/identities/{id}` |
+| `POST /api/v1/me/profile/identities/link/{key}` | `POST …/users/{name}/identities/link/{key}` |
+| `GET`, `POST`, `DELETE /api/v1/me/profile/identities/link/pending/{code}` | the same under `…/users/{name}/identities/link/pending/{code}` |
+
+- **The name is the caller's.**
+  The server sets it from the caller's user and calls the original's handler,
+  so every narrowing the original does still applies:
+  a guest cannot give itself a role or an end date,
+  and what an own-name call to the original asks for, it asks for here
+  (the table of "The password asked again" has a row for each write).
+  The body of a call is the original's, and is read as the original reads it.
+- **Who may call.**
+  The routes need no capability, any signed-in user may;
+  `x-capability: any` in the OpenAPI file.
+  A caller that is no user of the store, and any call through an integration,
+  are refused as a route of one's own account refuses them:
+  `403 capability_required` naming `users`
+  (through an integration the plain `403` of its own, "Authentication");
+  an open server's caller is no user, and is refused so.
+- **The same answers.**
+  A twin answers the status and the code its original answers for the caller's own name,
+  for a full session, a key used directly,
+  a session that has not given its second factor, a viewer and a guest alike,
+  and writes the same audit row and command row:
+  the action of the original, the target `user:<name>` of the caller.
+- `POST …/second-factor/code` answers `2fa_code_not_own` for the caller's own account,
+  as its original does; it is here to keep the set whole.
+- The prefix is `profile` because `/api/v1/me/second-factor` already exists
+  and unlocks a session.
+  The routes under `/api/v1/users/{name}/` stay for whoever may call them.
+
 ### Unlocking a session: POST /api/v1/me/second-factor
 
 A limited session ("Needing a second factor") is unlocked by a code
@@ -3522,7 +4330,13 @@ with `-revoke-keys`.
 
 A one-time code is ten letters and digits, shown as `xxxxx-xxxxx` and typed
 in any form, good **once** and for **7 days** (AP SecondFactor v1.12,
-Block 14).
+Block 14), or for the `life` asked where it is made
+(`POST /api/v1/users` with `one_time_code`, `POST …/second-factor/code` and
+`POST /api/v1/invitations`; AP Apartments v1.6, D40-A):
+seconds from 3600 (1 hour) to 2592000 (30 days),
+`400 code_life_bad` otherwise, absent or `null` for 7 days.
+A code never outlives its account: it ends with the user's `expires_at` where
+that is sooner, under an hour too, and at no stay's end.
 A user has one at most: a new one replaces it.
 30 wrong codes in a row void it.
 The server keeps only its MAC, and shows it in the one answer that made it:
@@ -3530,7 +4344,7 @@ no log, audit row, notification or later answer holds it.
 A restore expires the codes it brings back.
 
 A reset gives one, and `POST …/second-factor/code` makes one for another
-user, with no body, under the rules of a reset, which are those of setting
+user, with no body or with `life`, under the rules of a reset, which are those of setting
 the user's password: `users`, `passwords`, or `guests` for a guest it reaches,
 each with the rank rule (AP SecondFactor v1.20, Block 31).
 Key only stays `users`' alone, since it takes the factor away
@@ -3549,6 +4363,9 @@ the password is removed and the user's sessions end, API keys staying.
 It is for whoever may set that user's password,
 a holder of `passwords` too, by a signed-in session that is not limited,
 and never for oneself.
+For a user whose role carries the guest flag the answer has `link`,
+`link_bare`, `direct`, `direct_bare`, `direct_own_ca` and `qr` too
+("Invitations").
 A password set afterwards, which a manager still can (D111-B),
 takes the code away; after a reset the sign-in goes on to ask it beside the
 password.
@@ -4106,6 +4923,432 @@ A pending link is the user's own (`403` for another's),
 from the address that started it, for ten minutes and once;
 an unknown, used or old code is `404`, and a restart drops it.
 
+### Apartments: /api/v1/apartments
+
+An apartment is a name and a short key, with the rooms that belong to it and the
+users that stay in it (AP Apartments, Block 4; `docs/store.md`, migration 0402).
+Every route needs `apartments`, which only `owner` has by default; it is in
+no integration's ceiling.
+`{id}` is the apartment's key or its `uid`.
+
+`GET /api/v1/apartments` lists the apartments by key, each with its `rooms`,
+`rooms_lost`, and the number of its `current_stays` and `coming_stays`.
+Every answer, the list's and the single one's, also carries what a holder of
+`apartments` without `read` could not ask elsewhere: each room's `name` on its
+Cube (empty for a lost room and for a Cube that is not connected now),
+its `time_zone`, the zone its stays' local dates are read in, and `time_zone_source`
+(`apartment` or `server`); the page reads the rooms' names and the zone from them, and
+asks neither the Cubes nor the system.
+`POST` adds one (`key` needed: 1 to 32 of lower-case letters, digits, `_` and `-`,
+starting with a letter, unique among the apartments not removed; `name` up to 100 bytes;
+`time_zone` optional, see "The zone");
+the key `events` is reserved (`400 apartment_key_reserved`, in `POST` and in a
+`PUT` that changes a key to it; an apartment that has it already keeps it);
+`GET …/{id}` answers one with its `stays`, past ones too, by their start;
+`PUT …/{id}` changes `key`, `name` and `time_zone`, a field left out staying;
+`DELETE …/{id}` removes it: a tombstone, its key free again,
+its stays kept with their dates.
+
+```json
+{"uid": "0196…", "key": "casa", "name": "Casa",
+ "rooms": [{"room_uid": "0196…", "name": "Kitchen", "cube": "KEQ0000000", "room_id": 1, "lost": false, "created_at": "…"},
+           {"room_uid": "0196…", "name": "", "lost": true, "created_at": "…"}],
+ "time_zone": "Europe/Zurich", "time_zone_source": "server",
+ "rooms_lost": 1, "current_stays": 1, "coming_stays": 0,
+ "stays": [{"id": "0196…", "apartment": "casa", "apartment_uid": "0196…", "user": "bob", "user_uid": "0196…",
+            "user_lost": false, "starts_local": "2026-12-24T15:00", "ends_local": "2026-12-27T11:00",
+            "state": "current", "created_at": "…"}]}
+```
+
+**Rooms.** `PUT …/{id}/rooms/{room_uid}` puts a room, by its `room_uid`,
+into the apartment
+(one in it is no change; a room that is none is `404 apartment_room_unknown`);
+`DELETE` takes it out.
+The rooms are held by uid, not by a reference, since a restore of the Cubes leaves them:
+a room that no live room answers to any more (it or its Cube was removed,
+or a restore left it out)
+is `lost` in the answer, has no `cube` and no `room_id`,
+and stays until `DELETE` takes it out;
+the page says so on the apartment's card.
+
+**The zone** (AP Apartments v1.4, Block 4, D51-E). An apartment's zone is its own
+`time_zone` (a name Go loads, `Europe/Zurich`, or a fixed offset, `+01:00`; `""` or
+`null` for none), else the server's setting `server.time_zone` ("GET and PUT
+/api/v1/settings"), else the system's zone. The answers carry the zone in use as
+`time_zone` and whose it is as `time_zone_source`: `apartment`, `server`, or `system`
+where the setting is missing (the system's own zone applies then).
+A zone that does not load is `400 apartment_zone_bad`.
+A change of the zone, the apartment's or the server's, keeps every stay's local
+times and so moves their real moments, on purpose.
+
+The apartment's answer carries `time_zone_mismatch`,
+`{"cube": "KEQ0000000", "rules": "CET/CEST"}`,
+where the zone in use has another offset from UTC
+than the stored time-zone rules of the apartment's Cube
+at some instant of the coming 366 days
+(checked at 00:00 and 12:00 UTC of each day,
+and just before and after each switch of the Cube's rules).
+The Cube is the one among the apartment's rooms with the lowest serial,
+lost rooms counting;
+the rules are the ones its last greeting gave
+(`cubes.tz_rules`, "docs/store.md").
+With no rules stored, or when they agree, the field is absent.
+The page shows it as a warning on the apartment.
+
+**Stays.** A stay is one row: a user in an apartment from `starts_local` to `ends_local`,
+local date-times of the apartment's zone, `YYYY-MM-DDTHH:MM`, to the minute, with no
+zone and no offset (`400 stay_local_bad`, `field` naming which, otherwise);
+they are kept and answered as written. Each check turns them into instants by the
+zone as it is at that moment and compares with the server's clock: a local time the
+zone skips counts as the moment after the gap, one it repeats as its first occurrence.
+The range is half-open, `starts_local <= t < ends_local`:
+
+- both left out: always; `starts_local` only: an open end;
+  `ends_local` only: from the row's creation, as local time, until then;
+- both: `starts_local` must be before `ends_local`, else `400`;
+  `ends_local` must be after now, else `400`: a stay is never made over;
+- `state` is `current`, `coming` or `past` by that range, now.
+
+The stays of one user in one apartment may not overlap: `409 stay_overlap`,
+checked in the writing transaction by comparing the local texts;
+a stay that begins where another ends does not overlap,
+a deleted stay counts for nothing,
+and an ended one counts until its new end.
+A user may have any number of stays in one apartment, one after the other.
+A stay is the user's by its uuid: where the user is removed the stay stays
+with its dates, with `user_lost: true` and no `user`, and counts for nobody;
+a holder of `apartments` removes it by the user's uid (below).
+A removed apartment's stays keep their dates too.
+
+`{name}` of the three stay routes is the user's login name or its `user_uid`,
+as `{id}` takes a key or a uid; the uid stays when the user is renamed,
+and is the only way to a removed user, whose stays are listed lost:
+`DELETE` with it ends or, with `?purge=true`, removes such a stay
+(a user that is no longer in the file at all is reached the same way);
+`POST` and `PUT` need a live user.
+
+- `POST …/{id}/users/{name}/stays` with `{"starts_local": …, "ends_local": …}` adds one (`201`).
+- `PUT …/{id}/users/{name}/stays/{stay}` replaces both dates (a date left out is none);
+  a stay that is over is `409 stay_past`.
+- `DELETE …/{id}/users/{name}/stays/{stay}` ends one:
+  a current stay gets `ends_local` = the apartment's local now, to the minute,
+  and is answered as `stay`;
+  a coming one is deleted; a past one is `409 stay_past`, unless `?purge=true`,
+  which deletes it. The answer is `{"ok": true, "deleted": …, "id": …}`.
+  A current stay that began at this very instant is deleted,
+  since ending it would leave none.
+
+**The password (AP Apartments, D58-A).**
+A stay gives access,
+so the stay routes ask for the password as giving access does elsewhere
+("The password asked again"):
+`POST` always, `PUT` only where the stay grows, and `DELETE` never.
+A stay grows where its new range, by the apartment's zone as instants,
+is not inside the old one:
+an earlier start, a later end, an end removed,
+or a start removed that makes it start earlier
+(an end-only stay starts at its row's creation,
+as the scoped maker's check reads it).
+A stay that only shrinks or does not change asks nothing,
+as `PUT /api/v1/users/{name}` asks only "an end later, or removed".
+The ask comes after the capability
+and the refusals of the request (`stay_outside_yours` among them),
+and before anything is written;
+the store's own refusals (`stay_overlap`, `stay_past`) come after it.
+
+**The stays are enforced (AP Apartments v1.5, Block 12).** The guard of Block 4
+(Q5-A), which answered the three stay routes `501` and wrote nothing, is gone:
+a stay is a scope that every request keeps and a window of the log
+("A scoped user", "The filtered routes"). The routes refuse
+an owner (`400 owner_unscoped`: an owner is never scoped) and an integration's user
+(`400 integration_user_unscoped`: it takes its linked user's scope;
+give the stay to that user).
+
+**A scoped maker's stays (Block 9, part 9e).** The three stay routes are
+registered with `guests`, which a scoped maker holds,
+and pass an unscoped holder of `apartments` as before
+(a caller that is not scoped and holds neither is `403 capability_required` for `apartments`,
+a scoped one without `guests` finds the route as `404`, the mux's own answer
+("The route modes"); an unscoped holder of `guests` alone is `403` for `apartments`).
+A scoped holder of `guests` gives, changes and ends stays
+only for a user it made, in an apartment of its scope,
+and within its own stay there:
+the stay's stretch, an open end open,
+must lie inside the stays the maker holds in that apartment
+(joined where they touch;
+where the maker is bound by its own maker, cut by that maker's stays too;
+a maker whose own maker was removed has no window, the copy holding rooms and no times).
+An end-only stay starts at its row's creation, which a change keeps.
+Anything else is `400 stay_outside_yours`:
+another apartment, a stay that begins before or ends after its own,
+a user it did not make, and a name no user has, all alike.
+An owner is still `400 owner_unscoped` and an integration's user
+`400 integration_user_unscoped` for a user it made;
+`purge=true` stays `apartments`' (`403 capability_required`).
+Each write of the three routes nudges the streams,
+so that the user's own stream looks at its scope again at once:
+a stream whose stay is shortened or ended ends then, not at its keep-alive.
+
+Each change is an audit row and a line of the log's configuration
+(`apartment.add`, `apartment.update`, `apartment.remove`, `apartment.room_add`,
+`apartment.room_remove`, `apartment.stay_add`, `apartment.stay_update`,
+`apartment.stay_end`),
+naming the apartment, the user, the zone and the local dates, and no secret.
+
+### The apartment's view: /api/v1/apartments/{id}/rooms
+
+AP Apartments v1.4, Block 7a.
+The routes below show and drive the rooms an apartment holds, from the apartment,
+whichever Cubes the rooms are on.
+Each stands for the Cube route it is named after and runs its handler as it is:
+the queue, the radio budget, the confirmations, `Idempotency-Key`, `If-Match`,
+the answers and their codes are the Cube route's own.
+Each needs `apartments` **beside** the capability of that route
+(`read`, `setpoint`, `configure` or `lock`); a caller that lacks one of the two
+is `403 capability_required` naming the missing capability, the route's own
+first, then `apartments`.
+A **scoped** user ("A scoped user") lacks `apartments` and needs only the
+capability of the route, which its scope keeps (AP Apartments v1.4, Block 9,
+part 9c):
+- it reaches an apartment of its scope, one its stays make current
+  (narrowed to its maker's rooms where a maker bounds it), and **only the
+  rooms of its scope** in it;
+  every other apartment is `404 apartment_unknown`,
+  **exactly as an apartment that does not exist**
+  (the same code, text and parameters, naming the ref as sent), never a
+  `403`, which would tell that it exists;
+- a room or a device outside its scope is answered as one the apartment does
+  not hold: `404 apartment_room_absent` or `device_unknown`, as for a missing
+  uid;
+- `GET …/{id}/rooms` lists the rooms of the apartment that are in its scope;
+- the capability of the route is still needed:
+  a scoped user that lacks `setpoint` writes no setpoint;
+- what shows the house is left out of what it reads:
+  no device `serial` (the virtual wall thermostat's own stays),
+  no `stored_name`, the name the Cube holds, and no `mismatches`,
+  which name other rooms and devices, on a room or a device;
+  the Cubes' keyed parts, the labels and the radio addresses of its own
+  devices stay, as the page works from them;
+- every route of `apartments` that manages apartments (`GET /api/v1/apartments`,
+  `GET`, `PUT` and `DELETE …/apartments/{id}`, its rooms and labels) is
+  `unscoped` (AP Apartments v1.5, Block 10, part 10e): a scoped user gets `404`,
+  exactly as a path no route serves (the mux's own answer, with
+  `Cache-Control: no-store`), whatever the ref and whatever its role holds;
+  the stay routes are the maker's ("A scoped maker's stays").
+`{id}` is the apartment's key or its `uid`, as everywhere above.
+
+| Route | Stands for | Capability beside `apartments` |
+|---|---|---|
+| `GET …/{id}/rooms` | `GET /api/v1/cubes/{sn}/rooms`, over the apartment's rooms | `read` |
+| `GET …/{id}/rooms/{room_uid}/config`, `…/program` | `GET …/cubes/{sn}/rooms/{id}/config`, `…/program` | `read` |
+| `PUT …/{id}/rooms/{room_uid}/config`, `…/program` | `PUT …/cubes/{sn}/rooms/{id}/config`, `…/program` | `configure` |
+| `PUT …/{id}/rooms/{room_uid}/setpoint` | `PUT …/cubes/{sn}/rooms/{id}/setpoint` | `setpoint` |
+| `PUT …/{id}/devices/{device_uid}/setpoint` | `PUT …/cubes/{sn}/devices/{rf}/setpoint` | `setpoint` |
+| `PUT …/{id}/devices/{device_uid}/lock` | `PUT …/cubes/{sn}/devices/{rf}/lock` | `lock` |
+
+`{room_uid}` is the `room_uid` of a room the apartment holds;
+`{device_uid}` is the `uid` of a device (a life's uuid, "Device lives")
+that is in a room the apartment holds.
+
+`GET …/{id}/rooms` answers the array of `GET /api/v1/cubes/{sn}/rooms`
+(`?devices=` as there), over the rooms the apartment holds, in the order of
+its Cubes' serial numbers and then of the room numbers.
+Each room carries `cube`, the **keyed part** of its Cube: 12 hexadecimal digits,
+the HMAC-SHA-256 of the Cube's serial under the server's current `tenant.id`
+cut to 48 bits.
+It is bits 66 to 113 of the `uid` of a device life made under that `tenant.id`
+(a life kept from a box with another `tenant.id` carries the part it was made with),
+not a stretch of the uid's text.
+Where the server cannot read its `tenant.id` the answer is `500`, never a room
+with an empty `cube`.
+It names the Cube to the caller without its serial or its name;
+the apartments' own answers ("Apartments", above) are the ones that give the serial.
+Each room carries `connected` too, always, and nothing else of the Cube:
+it is `false` while the connection to the room's Cube is lost,
+the room's states then being the last ones read;
+a reconnect on purpose does not show.
+A room that is lost, a hidden room, and a room of a Cube the server does not serve
+or has not read yet are not in the answer, which stays an array.
+Names are resolved to the caller's language as the Cubes' views resolve them ("Labels").
+
+```json
+[{"id": 1, "name": "Kitchen", "stored_name": "Küche", "room_uid": "0196…", "cube": "ae27a85f9b7d", "connected": true, "ready": true,
+  "devices": [{"rf_address": "0a0201", "uid": "73acf9b4-b9c6-80ac-ab89-ea17e6df4000", "type": "wall_thermostat", "…": "…"}], "…": "…"}]
+```
+
+The refusals, besides the Cube route's own:
+
+| Status | Code | Where |
+|---|---|---|
+| `403` | `capability_required` | any route, without `apartments` (`capability` says which is missing); a scoped user does not meet it: it needs no `apartments`, and the management routes are `404` to it |
+| `404` | `apartment_unknown` | no apartment of that key or uid |
+| `404` | `apartment_room_absent` | a room route: the apartment holds no such room, the room is lost, hidden, or of a Cube that is not served or not read yet; `room` is the uid as sent |
+| `404` | `device_unknown` | a device route: no live life of that uid (one ended or merged), a device in no room, in a room the apartment does not hold or that the Cube holds in another room, hidden, or of a Cube not read yet; `device` is the uid as sent |
+
+A hidden or unreachable room or device is answered exactly as an unknown one,
+in code, text and parameters, naming the uid as sent and no room number or radio
+address, so that an apartment's caller cannot tell them apart.
+
+The audit row and the command row of a write name what the Cube route's own name:
+the room (`room:<n>`) or the device (`device:<serial>`) and its Cube,
+with the action of the Cube route
+(`setpoint`, `device.lock`, `room.config`, `room.program`),
+so that the log and the notifications read alike; the row's `path` is the apartment's.
+A request that the resolving refuses (an apartment that is none, a room or a
+device that is absent or unknown) is a row of the request as it was typed,
+its target `apartment:<ref>` with the ref as sent, in lower case, key or uid,
+and no Cube, result `failed`; it writes a command row too, of the action,
+without a Cube, in state `dropped`.
+One that lacks `apartments` is a row with result `refused` and no command row.
+A read is no row.
+
+#### The apartment's stream: …/{id}/events
+
+AP Apartments v1.4, Block 7b.
+`POST /api/v1/apartments/{id}/events/ticket` gives a single-use ticket, as
+`POST …/cubes/{sn}/events/ticket` does, and `GET /api/v1/apartments/{id}/events`
+(`?ticket=`, or the token in a header, `?devices=`, `?lang=`,
+`Last-Event-ID` or `?last_event_id=`, as the Cube's stream takes them) opens
+**one stream of the apartment's rooms of every Cube** that holds some.
+Both need `apartments` beside `read` (a scoped user needs `read` alone), and
+answer `404 apartment_unknown` for an apartment that is none, or that a scoped
+user's scope does not hold.
+The ticket is bound to the apartment's uid, whichever of key and uid the path
+named, and opens that apartment's stream alone: a Cube's ticket never opens an
+apartment's, nor an apartment's a Cube's, nor one apartment's another's.
+The Cube streams are as they were.
+
+The stream carries the events of the apartment's rooms and of their devices
+(`state`, `change`, `config`, `battery`, `unconfirmed`, `disagree`, `drift`,
+`clock`, `wall_reset`, `error_reset`, `error_watch`, `command`,
+`device_revived`, `device_forgotten`) that
+**resolve to a room the apartment holds**:
+the room an event is of, else the room of its virtual wall thermostat,
+else the room the Cube's configuration has the device in.
+It drops every other event, `mismatch`, `device_returned`, `device_replaces`
+and `hold` among them (the first three name a second room or a predecessor
+device, and belong to the Cube's own view; a `hold` is of no room):
+the Cubes' own (`hello`, `connected`, `disconnected`, `metadata`, `slots`,
+`cube_clock`, `restart`, `update`, `pairing_*`, `paired`, `backup`, `restore_*`,
+`structure`, …), the server's, the
+users' `notification`s (but for a scoped user's stream, below), one that resolves
+to no room, and any kind not in the list above.
+The replay drops exactly what the live stream does.
+What the page shows for a Cube's own facts, its connection among them, it reads
+from `GET …/{id}/rooms`.
+Each event carries `cube`, the keyed part of its Cube ("The apartment's view",
+above), and the Cube's own `cube` of a `cube_found` event is never among them.
+
+A connection opens with the state of the devices of the held rooms of each
+Cube, each Cube's events one after the other, and the last of each Cube's
+carries an id.
+**The id is the whole cursor**, on every event that has one:
+`<part>:<epoch>-<seq>`, one item for each Cube read from, in the order of the
+Cubes' serial numbers, joined by `,`; `<part>` is the Cube's keyed part and
+`<epoch>-<seq>` the id the Cube's own stream gives ("GET …/events").
+A client that reconnects sends the last id it read in `Last-Event-ID` or
+`last_event_id`.
+Each Cube is then resumed by its own item: the events after it that the stream
+shows, no state burst.
+A Cube the cursor has no item for, or has one the Cube cannot resume (another
+epoch, a number not issued yet, a malformed item, a number the ring has
+dropped), gets a `resync` event **for that Cube alone**, with its part in `cube`,
+then the state of its held rooms' devices; the page reloads the apartment's
+rooms.
+The other Cubes go on from their items.
+A first connection, with no cursor, has no `resync`.
+
+The events replayed are merged by their times, each Cube's own order kept.
+The live events come as they arrive.
+
+**The stream promises no order between the events of two Cubes**, only within
+one; a client that needs one order uses the events' `time`.
+
+**A scoped user's stream** (Block 9, part 9c) carries the events
+of the rooms of its scope alone:
+the rooms of the apartment that its scope holds, the others resolving to none.
+It **resumes nothing** (Block 11): the ring judges its events by today's rooms,
+so that a cursor from an earlier stay would replay what happened between two
+stays while the ring holds it.
+It resyncs across stays instead, which sends less than a replay cut at the
+scope's start would.
+A reconnection with a cursor therefore gets a `resync` for every Cube
+and the state of its rooms' devices, and no replayed event;
+a first connection is as any, with none.
+Its event ids are a count of the stream's own, not the cursor,
+whose gaps would tell how much the other rooms do;
+the client still sends the last one and is told to resync.
+Its events come without `serial`, `cube_serial` and `error`, which name devices
+of the house and its Cubes' addresses; `by`, `effective_user`, `real_user` and
+`set_by` are told by the log's rule ("A scoped user"): the names of the reader
+itself and the users it made alone,
+`other` for any other user's or a proxy's change.
+The rule is read again at each keep-alive and nudge, so that a user no longer
+the reader's own loses its name; one made while the stream is open may read
+`other` until then.
+They come without `summary`, which names devices and the Cube's names,
+but for a `battery` event's `level`.
+A failure's `code` stays, and of its `params` the numbers, the room and the
+device's radio address, as in the log.
+The `state` of a device has no `serial` (a virtual wall thermostat's stays),
+`stored_name` or `mismatches`.
+At each keep-alive and at each nudge the stream asks again
+for its caller's scope and ends where it is no longer the one it opened with,
+as for a stay ended or begun by a write, or the clock moving it;
+the client opens a new ticket's stream, resyncs and reads the rooms again.
+An apartment written (a room put in or taken out, the apartment removed)
+and a user removed nudge the stream as they do any.
+The end by the clock is the stream's own timer (Block 11): it arms one on the
+scope's `scope_until` and ends there, with no keep-alive sent.
+An event whose `time` is at or after that instant is not sent, so that nothing
+goes in the gap before the timer runs, and the replay drops the same;
+an event from before it that is still queued when the timer runs may go unsent,
+and the client resyncs.
+A write that moves the `scope_until` and keeps the rooms (a stay shortened, the
+apartment's or the server's zone changed) ends the stream too, at once for a
+zone and at the keep-alive for a stay.
+The keep-alive stays the check for what a write changes.
+
+The stream carries the user's own `notification` events (Block 11), which the
+Cube's stream, closed to a scoped user, carried: of the kinds `window_open`,
+`battery_low`, `battery_weak`, `device_error`, `frost` and `device_stale`, for
+a room the stream holds, the user's own account's `second_factor`,
+once whichever Cubes are open, and `cube_offline` and `cube_online` (D63-B) of
+a Cube that holds a room of the user's scope (its own rooms, never a Cube the
+scope does not reach), so that a guest learns its heating is out of reach:
+each comes once on the stream of an apartment that holds a room on that Cube,
+and never on one that holds none there.
+Every other kind (`paired`, `cube_found`,
+`update`, `server_backup_failed`, and any added later) is not told to a scoped
+user, as one of a room outside its scope is not.
+The notification has no `cube` or `serial`, and the names of its device and
+room are their labels in the caller's language, else the Cube's own name, as
+the scoped view's `name`.
+A `cube_offline` or `cube_online` that names no Cube is shown as the heating's
+(the page's and the push's text: "Heating out of reach", "Heating back"),
+not as a Cube's.
+A user with two current apartments gets the rooms of the apartment the stream
+is of; those of the other come by push.
+An unscoped user's apartment stream carries none: its Cube's stream does.
+
+The stream's room set is read again at each keep-alive and when a Cube's
+`metadata` or `connected` event arrives: a room the Cube deleted drops out of
+the set at its `metadata` event, before the keep-alive that ends the stream
+for the apartment's changed rooms.
+(A Cube that renumbers a room makes a new room, which the apartment does not
+hold, and the old one is lost.)
+
+**The stream ends at its next keep-alive** (every 30 seconds, or at once where
+a change of a user's rights, or a write that puts a room into an apartment or
+takes one out, or deletes an apartment, wakes the streams)
+when its caller would not be let in, as the Cube stream's does,
+and also when the apartment is gone, its Cubes or its rooms have changed
+(a room added or taken out, lost or found again, a Cube
+added, removed or replaced), or the caller no longer holds `apartments`.
+The client takes a new ticket and resumes by its cursor; a Cube that is new to
+the stream is a `resync` of its own.
+A client that falls behind is ended as on the Cube's stream.
+
 ### Roles: /api/v1/roles and /api/v1/roles/{key}
 
 **You can only add to a role the capabilities you currently have yourself**
@@ -4137,8 +5380,8 @@ a name, a capability taken away, disabling and a removal never do.
 `GET` and `POST /api/v1/roles`; `PUT` and `DELETE /api/v1/roles/{key}`;
 `PUT /api/v1/roles/{key}/disabled`.
 A role is a set of capabilities (Authentication).
-The six default roles keep their keys; each can be renamed (`name`,
-empty shows the key's translated default) and given another set,
+The six default roles keep their keys; each can be renamed (`name`)
+and given another set,
 except `owner`, which has every capability and cannot be changed,
 disabled or removed.
 The routes need `roles`, disabling `roles.disable`.
@@ -4149,11 +5392,13 @@ and every capability with whether it is disabled, for a roles editor:
 ```json
 {
   "roles": [
-    {"key": "owner", "builtin": true, "disabled": false, "capabilities": ["read", "setpoint", …], "users": 1, "second_factor": false, "without_second_factor": 1, "created_at": "…", "updated_at": "…"},
-    {"key": "operator", "name": "", "builtin": true, "disabled": false, "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"], "users": 2, …},
-    {"key": "night", "name": "Night shift", "builtin": false, "disabled": false, "capabilities": ["read", "setpoint"], "users": 0, …}
+    {"key": "owner", "name": "Owner", "builtin": true, "disabled": false, "guest": false, "capabilities": ["read", "setpoint", …], "users": 1, "second_factor": false, "without_second_factor": 1, "created_at": "…", "updated_at": "…"},
+    {"key": "operator", "name": "Operator", "builtin": true, "disabled": false, "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"], "users": 2, …},
+    {"key": "guest", "name": "Guest", "builtin": true, "disabled": false, "guest": true, "capabilities": ["read", "setpoint"], "users": 0, …},
+    {"key": "night", "name": "Night shift", "stored_name": "Night shift", "builtin": false, "disabled": false, "capabilities": ["read", "setpoint"], "users": 0, …}
   ],
-  "capabilities": [{"key": "read", "disabled": false, "second_factor": false}, {"key": "pair", "disabled": true, "second_factor": false}, …]
+  "capabilities": [{"key": "read", "disabled": false, "second_factor": false}, {"key": "pair", "disabled": true, "second_factor": false}, …],
+  "guest_capabilities": ["guests", "lock", "notifications", "preferences", "read", "setpoint"]
 }
 ```
 
@@ -4162,9 +5407,33 @@ and every capability with whether it is disabled, for a roles editor:
 the key is 1 to 32 of letters, digits, `_` and `-`,
 starting with a letter, kept in lower case; `201` with the role,
 `409` for a key in use, `400` for a bad key or an unknown capability.
-`PUT /api/v1/roles/{key}` changes `name` and `capabilities` (the whole set);
+`POST /api/v1/roles` takes `guest` too, `false` where left out.
+`PUT /api/v1/roles/{key}` changes `name`, `capabilities` (the whole set) and
+`guest`, the guest flag, each left as it is where absent.
+A role that has the flag holds only `guest_capabilities`: any other is
+`400 guest_capability`, naming it, answered before the password is asked;
+the flag and the set of one request are judged together, on the role it
+leaves, so that one request can take a capability away and set the flag, or
+take the flag off and add one.
+`owner` and `integration` take no flag (`403 role_immutable`).
+The flag set only narrows its users, so it asks no password; taken away it
+widens them, so it takes every capability the role holds, as switching a role
+on does, and asks for the password.
+Without the flag a user that has held a stay stays scoped (D56-A), and one
+that has not reaches what the role allows, inside its maker's scope where it
+is bound (P4); the running streams look again at once.
+A restore never takes the limit away either: a user who would lose it because
+the restored role carries no guest flag is flagged `scoped`
+([store](store.md), "The sticky flag").
 `DELETE /api/v1/roles/{key}` removes a created role that no user has
 (`409` while one does, `403` for a default role).
+A role's `name` is the one the caller reads (see "Labels"): its label in the
+caller's language, else its label for no language, else `stored_name`, the name
+the role holds itself, which `PUT` writes and a form edits (absent for none),
+else, for a default role, the text of its key in the caller's language
+(`Owner`, `Manager`, `Operator`, `Guest`, `Viewer`, `Integration`; English where the
+language has none); a created role that has none has an empty `name`, and a client shows
+its key.
 `PUT /api/v1/roles/{key}/disabled` with `{"disabled": true}` disables a role:
 its users keep their login and are refused every route, with the reason,
 until it is enabled again.
@@ -4173,6 +5442,73 @@ because it holds a capability that does ("Needing a second factor"),
 and `without_second_factor`,
 how many of its users sign in by a password or through a provider and have no
 factor.
+
+### Labels: …/labels
+
+A label is a name in one of the UI's languages (AP Apartments, Block 5;
+`docs/store.md`, migration 0403).
+A room, a device, an apartment and a role can each have one per language
+(`de`, `en`, `fr`, `it`, `nl`, `pl`) and one for no language, which the API
+spells `default`; a label goes with its target's row and is kept while the
+target is removed, which no route shows.
+A device's labels belong to its life: a new life of the same device (a move
+answered "new", a re-pairing answered "new", the return of a device that was not replaced)
+starts with a copy of the last life's labels; a device that was replaced returns without
+labels, since its successor has them. A replacement's run gives the predecessor's whole
+set to its successor ("Device lives"), whose own labels go; a revived life keeps its own
+and takes what was set on the provisional life meanwhile.
+A room that comes back after its number was deleted is a new room without labels.
+
+| Target | Routes | Needs |
+|--------|--------|-------|
+| a room | `…/cubes/{sn}/rooms/{id}/labels`, `…/labels/{lang}` | `rename` |
+| a device | `…/cubes/{sn}/devices/{rf}/labels`, `…/labels/{lang}` | `rename` |
+| an apartment | `…/apartments/{id}/labels`, `…/labels/{lang}` | `apartments` |
+| a role | `…/roles/{key}/labels`, `…/labels/{lang}` | `roles` |
+
+- `GET …/labels` answers `{"labels": {"default": "Kitchen", "de": "Küche"}}`,
+  the languages that have one; a view shows only the resolved name, so this is
+  how a client reads what it edits.
+- `PUT …/labels/{lang}` with `{"label": "Küche"}` sets one and answers
+  `{"language": "de", "label": "Küche"}`. A label is trimmed, 1 to 64 bytes, with no
+  control character (`400 label_bad`); `{lang}` is one of the six or `default`
+  (`400 label_language_bad`),
+  whatever the setting `labels.languages` lists
+  (it limits the page's rows, not the route).
+- `DELETE …/labels/{lang}` removes one and answers `{"ok": true}`,
+  also where none was set.
+- A device's labels are those of the life it has now. A room's virtual wall
+  thermostat (`room-<id>`) has none of its own: its name is its room's, and its route is
+  `404 device_unknown`, as a rename of it is. Every role has labels, the owner's
+  and the integration's too. A target that is not there is the target's own `404`
+  (`room_unknown`, `device_unknown`, `apartment_unknown`, `role_not_found`).
+- Nothing is sent to the Cube: the label is a name the server keeps.
+  A label route is an audit row (`room.label`, `device.label`, `apartment.label`,
+  `role.label`, and `….label_remove`) with the change `label.<language>`.
+
+**The name in an answer.** Wherever an answer holds a name, it is resolved for
+the caller: the label in the caller's language; else the label for no language
+(`default`); else the stored name (the Cube's own for a room or a device, which
+`stored_name` gives beside `name` in the views of rooms, devices and apartments;
+a form edits that one); else, for a default role, its text. This holds for the rooms
+and devices of the Cube's views and of the stream's events (`state` events, and the
+names of a `metadata` event's `list_changes` but a rename's and a move's room names),
+the `data` of the log's rows read from the store
+(the state's `name`, by the room or the life the row names,
+and the same `list_changes`),
+the apartments and their rooms, the roles and the role in `GET /api/v1/me`.
+`GET …/log/alerts` with `lines=true` reads its lines the same way.
+Push texts, the audit's details and a
+server without a store's log stay as they were written: the name as it was.
+A stream resolves each event as it writes it, for the caller's language as it
+is then; a page open elsewhere shows a label changed up to its next poll.
+
+**The caller's language** is the `lang` of its `ui` preference where that is one
+of the six; else the first range of the request's `Accept-Language` header, by `q`,
+whose primary subtag is one of the six; else none, and the default label stands.
+The web UI sends the language it shows as `Accept-Language` on its requests, and as
+`?lang=` on the stream, whose `EventSource` cannot set a header, so that a name reads
+in the language of the page where the user's own setting is `auto`.
 
 ### Capabilities: /api/v1/capabilities
 
@@ -4528,7 +5864,7 @@ A disabled provider is saved unchecked.
 `auto_role`, the role of the users a sign-in creates where `auto_create` is true,
 may not be `owner` nor hold an administrative capability (`guests`,
 `users`, `passwords`, `roles`, `roles.disable`, `capabilities`, `cubes`,
-`cubes.reboot`, `settings`, `update`, `restart`, `reboot`, `audit`, `auth`);
+`cubes.reboot`, `settings`, `update`, `restart`, `reboot`, `audit`, `auth`, `apartments`);
 `viewer` where absent.
 `auto_domains` limits it to e-mails of those domains, any where empty.
 `allowed_groups` are the groups the provider admits,
@@ -4571,6 +5907,7 @@ The page keeps these keys, and `notify` (below):
 `ui` holds the page's settings; `order` among them is the order of the
 Cubes' cards on the home page, a list of Cube serials,
 of which the page passes over those it does not serve.
+The page of a user limited to apartments neither reads nor sends `order`.
 
 `log.seen` is the user's marks of the log's alerts (`GET /api/v1/log/alerts`):
 `all` marks every line up to that id seen, **Mark all as seen**,
@@ -4654,6 +5991,15 @@ and takes no `Idempotency-Key`.
 `GET /api/v1/push/vapid`; `GET` and `POST /api/v1/me/push`;
 `DELETE /api/v1/me/push/{id}`.
 
+A scoped user may hold a subscription (`notifications` is kept).
+Push is filtered by its scope at each send, by the scope as it is then, so that
+a stay that ends between two sends takes the second: it is sent only the
+notifications of the kinds the apartment's stream lists, of a room in its
+scope, a Cube offline or back for a Cube that holds a room of its scope (by the
+rooms the store has, so that a Cube not reached since the server started is
+told too), and its own account's, and the message has no `cube` or `serial`,
+and the labels of its device and room.
+
 The server decides from the Cubes' events what to tell each user with a push subscription,
 by the rules the user chose in the preference `notify`.
 A subscription made with a limited session ("Needing a second factor")
@@ -4661,7 +6007,8 @@ gets nothing that needs a marked capability, until the session has given the
 factor.
 A notification is data, no text: its kind and values,
 which the page or the app renders in the user's language.
-Each one is written to the server's log as `notification`,
+Each one the user is told is written to the server's log as `notification`
+(for a scoped user, only what its scope keeps, "A scoped user", below),
 with the user, the kind, the Cube, the device, its S/N and its room,
 pushed to the user's subscriptions by Web Push (see Delivery below),
 and sent on the user's own event streams as a `notification` event,
@@ -4690,7 +6037,7 @@ keep the default:
 | Kind | Told when | Default |
 |---|---|---|
 | `cube_offline` | the Cube disconnected and is not back within `after_min` | on, 10 min |
-| `cube_online` | the Cube is back after a `cube_offline` was told | on |
+| `cube_online` | the Cube is back after a `cube_offline` was told (the memory is per user, whatever its scope dropped: a scoped user whose stay began during the outage can be told `cube_online` without having been told `cube_offline`) | on |
 | `window_open` | a window opened and is still open after `after_min` | on, 30 min |
 | `battery_low` | a device's battery flag held for 15 minutes: change the batteries (its `battery` `low`) | on |
 | `battery_weak` | a device's battery flag seen, as under the valve motor's load, and still weak after 15 minutes (its `battery` `weak`); once until a long valve move goes by without it | on |
@@ -4761,7 +6108,8 @@ with a VAPID token (RFC 8292) signed by the server's key for the push service's 
 valid for 12 hours, its subject the box's node, `urn:uuid:<node_id>`.
 The request asks the push service to keep it a day (`TTL: 86400`),
 says `Urgency: high` for `frost` and `cube_offline`, `normal` for the rest,
-and `Topic: <kind>-<device or Cube>`,
+and `Topic: <kind>-<device or Cube>`
+(`<kind>` alone for a scoped user's Cube offline or back, which names no Cube),
 so that a newer one replaces one not delivered yet.
 A `2xx` is delivered and sets the subscription's `last_ok_at`;
 `404` and `410` remove the subscription;
@@ -4821,7 +6169,9 @@ so that a client hears of a Cube whose stream it does not follow;
 A client that follows several Cubes' streams gets it once on each,
 and takes those of one `kind`, `cube`, `device` and `time` as one.
 An app that embeds the server can take every notification itself as well
-(`internal/serve`, `Config.Deliverers`).
+(`internal/serve`, `Config.Deliverers`); for a scoped user it is given what
+the user's scope keeps, as push sends it, without the Cube and the S/N
+and with the apartment's names.
 
 **The subscription.**
 `GET /api/v1/push/vapid` is the server's VAPID public key (RFC 8292),
@@ -5128,6 +6478,8 @@ them ("Errors").
 
 Needs `read`; a user without `audit` sees its own commands only,
 and another's is `404`.
+A scoped user sees its own commands of the rooms of its scope alone,
+in a short form ("The filtered routes", under "A scoped user").
 
 **`Idempotency-Key`**:
 a write route takes the header with a key of the client's choice,
@@ -5269,7 +6621,7 @@ it all the same (the log's `hold` with `memory_slots`).
 A reboot of the Cube (`POST …/reboot`, below) drops the radiograms it holds.
 The server reads no budget of its own for it: the readings are those its writes,
 its proxy's clients and its reconnects bring,
-the periodic refresh (`serve -refresh`,
+the periodic refresh (`server run -refresh`,
 or `refresh_interval` in the settings) among them.
 
 ```json
@@ -5389,7 +6741,7 @@ with `since` and for a hold `until` where they apply:
 - `held`:
   the Cube is lost, its connection held open since the loss,
   until `until` at the latest,
-  so that it resumes once the network is back (`serve -cube-hold`,
+  so that it resumes once the network is back (`server run -cube-hold`,
   docs/admin/server.md);
 - `stale`:
   the Cube answers discovery from its address,
@@ -5424,8 +6776,20 @@ while `address` is where it connects now),
 always true without an address),
 `proxy_address` and `proxy_serial` as stored (empty: the default),
 `proxy_listening` (the addresses its proxy listens on now),
-`proxy_failing` (its proxy listeners that do not listen, absent where none)
+`proxy_failing` (its proxy listeners that do not listen, absent where none),
+`proxy_enabled` (the Cube's own proxy switch, below),
+`proxy_stopped` and `proxy_fixed_by` (below)
 and `hidden` (the radio addresses hidden besides room 255).
+
+A Cube's proxy listener runs only where two switches are on:
+the setting `proxy.enabled` (see "Settings") and the Cube's own `proxy_enabled`,
+on by default and changed by `PUT /api/v1/cubes/{sn}` (below).
+`proxy_stopped` says which one keeps the Cube's listener stopped:
+`server` (the setting, also where both are off) or `cube` (this Cube's switch).
+It is absent where the listener runs, where the Cube has none,
+and where `-proxy` decides.
+`proxy_fixed_by` is `-proxy` where serve's command line fixes the listeners.
+The switches are then stored and stop nothing ([docs/proxy.md](proxy.md)).
 
 A proxy listener that cannot listen,
 on an address the host does not carry yet or a port in use,
@@ -5475,7 +6839,7 @@ so `budget` and `pending_radiograms` do not change on their own while devices ac
 After radio writes through the API,
 once the devices had two minutes and the re-reads below are done,
 the server reconnects to the Cube for a fresh report if radiograms were still pending,
-at most every 15 minutes and only while the periodic refresh (`serve -refresh`) is on;
+at most every 15 minutes and only while the periodic refresh (`server run -refresh`) is on;
 the stream then sends `hello` and `connected`,
 and `connected` is false for the moment of the reconnect.
 Likewise the Cube changes a device's configuration only once the device has
@@ -5521,6 +6885,16 @@ so a typo is not taken for "no change".
 virtual wall thermostats (docs/proxy.md, "Virtual wall thermostats"),
 off by default;
 the Cube object says it as `proxy_virtual`.
+`"proxy_enabled": false` stops the Cube's proxy listener,
+`true` starts it again,
+at the address and with the discovery serial it had.
+A listener the switch stopped is kept as it was,
+not worked out again from the row.
+The Cube object says it as `proxy_enabled`,
+and `proxy_stopped` says why a listener is stopped.
+Stopping frees the port at once and closes the clients connected through it.
+The change is one `change` line of the audit, field `proxy_enabled`,
+and needs `cubes`.
 The row's `source` becomes `ui`, and the change applies at once:
 a new address reconnects,
 a new proxy address or serial restarts that Cube's proxy listener
@@ -5542,7 +6916,7 @@ Discovery lists the Cube as found while it answers, with that row in `removed`;
 a line in the settings file does not bring it back by itself.
 
 A Cube served by serial for this run only (`-sn` without a row)
-is not in the store and answers `409` to `PUT` and `DELETE`; `serve -addr`
+is not in the store and answers `409` to `PUT` and `DELETE`; `server run -addr`
 runs without a store, so these routes answer `503` there.
 
 ### GET and PUT /api/v1/settings
@@ -5569,6 +6943,7 @@ The server's settings in the store:
   "update.auto":       {"value": "off", "default": "off", "set": false, "in_effect": "off", "applies": "now"},
   "update.auto_window": {"value": "03:00-05:00", "default": "03:00-05:00", "set": false, "in_effect": "03:00-05:00", "applies": "now"},
   "serverbackup.time": {"value": "03:30", "default": "03:30", "set": false, "in_effect": "03:30", "applies": "now"},
+  "server.time_zone":  {"value": "Europe/Zurich", "default": "Europe/Zurich", "set": true, "in_effect": "Europe/Zurich", "applies": "now"},
   "node.id":           {"value": "01a1ae5a-6bee-7ed4-bb4e-3baa2c43fe55", "set": true, "read_only": true},
   "tenant.id":         {"value": "01a1ae5a-6bee-7edb-b3d5-390730e9e1c5", "set": true, "read_only": true}
 }
@@ -5583,7 +6958,7 @@ and leaves `in_effect` the flag's:
 a start without the flag takes the stored value.
 `applies` stays the setting's own, `now` for a stale threshold,
 and `fixed_by` wins over it for the run.
-`serve -poll 0` asks the Cubes for their device lists never,
+`server run -poll 0` asks the Cubes for their device lists never,
 `in_effect` `"0"` and `fixed_by` `-poll`, while the setting keeps its range.
 `poll_interval` is how often the server asks each Cube for its device list,
 10 seconds by default, which costs no radio time;
@@ -5671,6 +7046,9 @@ regular users beside it; the log says `keep-open setting removed`.
 An integration approved and its users leave it as it is.
 With regular users, `in_effect` is `false`, and `true` is `409`;
 `false` and `null` are taken.
+`auth.user_names`, `any` by default (`email`, `email_mx`; "Users"),
+says which form a new login name must have; it applies at once
+(another value is `400 setting_choice_bad`).
 `auth.reset_settle_by_other`, true by default, says that the finding of a reset
 of a second factor that a user made is settled by an owner alone
 ("GET /api/v1/log/alerts"); it applies at once, and only a
@@ -5684,6 +7062,22 @@ the browser's own eye hidden either way;
 `GET /healthz` says it as `password_reveal`,
 since the sign-in reads it before anyone signs in,
 and System settings → Users has its switch (docs/use/web-settings.md).
+`proxy.enabled`, true by default,
+is the switch of every Cube proxy listener
+and applies at once ([docs/proxy.md](proxy.md)).
+Off stops every listener, frees its port,
+closes the clients connected through it and takes it out of the discovery answers.
+On starts again the listeners of the Cubes whose own `proxy_enabled` is on,
+each at the address and with the discovery serial it had.
+`in_effect` says whether the listeners are enabled.
+Where serve's `-proxy` fixes them, `fixed_by` is `-proxy`:
+the value is stored and stops nothing,
+and the next start without `-proxy` takes it,
+`in_effect` then saying whether a listener runs at all (`false` for `-proxy off`).
+It needs `settings`, as the other switches do.
+An integration that holds `settings` or `cubes` may stop the proxy too,
+and with it Home Assistant's own `maxcube` integration,
+which reads through it.
 `page.cubes_loaded`, `auto` by default, says how many Cubes a page loads at once:
 `all`, every Cube served, or `one`, one card open at a time,
 whose rooms alone are read and followed (docs/use/web-rooms.md);
@@ -5712,16 +7106,62 @@ inside the window `update.auto_window`, `HH:MM-HH:MM` in the server's time,
 (`23:30-01:30`); both apply at once (see `GET /api/v1/update`, `auto`).
 `serverbackup.time` is the daily time of the server's own backups, `HH:MM`
 in the server's time, `03:30` by default; it applies at once ("Server backups").
+`server.time_zone` is the server's time zone (AP Apartments v1.4, Block 4, D51-E):
+a zone's name Go loads, such as `Europe/Zurich`,
+or a fixed offset from UTC such as `+01:00`
+(Go's zone database is part of the binary,
+so any host loads any name, Windows included).
+The apartments' stays are local date-times read in it
+where an apartment names no zone of its own ("Apartments").
+The server writes it once, at the first start that finds none
+(a new store, or one upgraded), with the system's own zone:
+its IANA name (from `TZ`, the link `/etc/localtime`, or on Windows the registry's zone
+key mapped by CLDR's `windowsZones` table),
+else its current fixed offset such as `+02:00`;
+no later start overwrites it, and `null` in a `PUT` sets the system's zone again.
+It applies at once. A value that does not load is `400 setting_zone_bad`.
+`UTC`, a fixed offset, `GMT`, `Etc/*`
+and a name that names no place (`CET`, `EST5EDT`)
+name no place, so the server cannot know the place's rules, summer time among them:
+the log gets a line `time_zone` at warn,
+`{"zone": "UTC", "occasion": "created"}` (or `"changed"`),
+once at the creation or at a change to such a value,
+not at each start; a line the log lost while the zone is still not named
+(a restore, or a crash before the log wrote it) is told again
+at a start and by the minute check,
+which also settles an open line, recorded or not, where the zone is named.
+It is a log alert (`GET /api/v1/log/alerts`)
+that a change to a named zone (an `Area/Location` name outside `Etc/`)
+settles itself, by a line `time_zone_ok`,
+and that a holder of `settings` may settle by hand
+(`POST /api/v1/log/alerts/{id}/settle`;
+anyone else is `403 alert_settle_forbidden`,
+and the alert's `settle` is left out for them).
+A warning settled by hand stays settled
+until the setting changes to such a value again.
+`labels.languages` lists the languages the web UI offers a label in
+(AP Apartments v1.4, Block 6, D20-A; "Labels"): any of `de`, `en`, `fr`, `it`,
+`nl` and `pl`, empty by default. `PUT` takes an array, `["de", "en"]`, or the same
+as a comma-separated string, and `GET` answers it as one, `"de,en"` (`""` for none),
+in that fixed order, a language given twice once; a code that is none of the six is
+`400 setting_choice_bad`; `null` or an empty list is none.
+It applies at once, and a narrowing deletes no label: the labels of a language no
+longer listed stay in the store and still resolve; the page only shows no row for them.
+`GET /api/v1/me` carries it as `label_languages` (absent for none) to a caller that holds
+`rename`, `apartments` or `roles`, and so needs no `settings`; to no other.
 `PUT` takes an object of keys and durations,
 `{"stale_after": "36h", "refresh_interval": null}`,
 with `null` for the default and `"0"` to switch the refresh or the periodic discovery off.
 A number setting takes a JSON number, or the number as a string,
 `auth.password_login`, `integrations.requests`, `auth.keep_open`,
-`auth.password_reveal` and `auth.reset_settle_by_other` `true` or `false`,
+`auth.password_reveal`, `auth.reset_settle_by_other`
+and `proxy.enabled` `true` or `false`,
+`auth.user_names` `any`, `email` or `email_mx`,
 `announce` `auto`, `on` or `off`, `page.cubes_loaded` `auto`, `all` or `one`,
 `update.channel` a name,
 `update.auto` `off` or `night`, `update.auto_window` a window as above,
-and `serverbackup.time` a time `HH:MM`.
+`serverbackup.time` a time `HH:MM`, `server.time_zone` a zone as above,
+and `labels.languages` a list of languages as below.
 The ranges: `stale_after` and `stale_after_wall` 1h to 720h,
 `poll_interval` 10s to 1h, `refresh_interval` 10m to 168h,
 `discover_interval` 1m to 24h, `duty_wait` 1m to 1h,
@@ -5911,7 +7351,7 @@ such as the original software, a run waits for it,
 up to 30 seconds (docs/proxy.md, "Discovery"),
 and a run it interrupts lists only what it heard before.
 `503` when the server cannot have the discovery port (UDP 23272,
-the only one the Cubes answer to, or the address of `serve -discover-listen`),
+the only one the Cubes answer to, or the address of `server run -discover-listen`),
 for example because another program holds it.
 `serve` also runs discovery at the start and every 30 minutes (`-discover-interval`,
 `0` for on request only),
@@ -5990,6 +7430,11 @@ each with its `room_uid` and the devices the view (`devices=`, see
 
 Device types: `radiator_thermostat`, `radiator_thermostat_plus`,
 `wall_thermostat`, `shutter_contact`, `eco_switch`.
+Each device in a view of rooms or devices, and in the events' states,
+carries its `uid` (AP Apartments v1.4, Block 7): the uuid of its live life,
+which the apartment's device routes take ("The apartment's view");
+a virtual wall thermostat has none, and neither has a device the server has
+no life for.
 `reported` says whether the Cube holds state for the device;
 it is false for every device after a Cube restart until the device transmits
 again (window contacts only do so on a window change),
@@ -6621,6 +8066,332 @@ and for thermostats `thermostat` or `wall_thermostat` with the preset temperatur
 valve or boost settings and the week program keyed by weekday (`monday` … `sunday`,
 each a list of `{"temp": 17, "until": "07:00"}`).
 A wall thermostat also reports `display_actual`.
+With a store, `life` is the device's life (see "Device lives"):
+`uuid`, `life` (its number on the Cube), `started_at`,
+`provisional` while a re-pairing waits for an answer,
+`revivable` with the ended life it may continue (`uuid`, `life`,
+`name`, the last name the Cube held for it, and `ended_at`),
+`replaces`, the uuid of the life of another device it replaces,
+and `restorable`, whether a restore of the device's settings has a source:
+true where it replaces another device or was revived (`GET`/`POST …/life/restore`),
+false else, where the restore would be refused `409 life_restore_no_source`.
+
+### Device lives
+
+The store keeps one row per device life (docs/store.md, section 5):
+a physical device on one Cube from its pairing to its removal,
+or to a move answered "new".
+A device the Cube forgets and that comes back, re-paired after a factory reset,
+whose `device_key` has an ended life on the Cube,
+gets a provisional life:
+`GET …/devices/{rf}` shows it `provisional`, with the `revivable` life,
+until someone answers with `POST …/devices/{rf}/life`.
+No answer ever comes by itself, and none rewrites the log:
+a log row keeps the `device_id` it was written with,
+and a revived provisional row is marked `merged_into` the life it continues.
+A read of the log follows `merged_into` one step (AP Apartments v1.5, Block 12):
+the rows written under a provisional life that was revived are the continued
+life's.
+A life another device replaces is not offered for revival:
+the device re-paired starts an answered life.
+
+A device replaces another, its predecessor, with another serial;
+the link ends the predecessor's life.
+A device replaces only a device of its own type family:
+the two radiator thermostats, `radiator_thermostat` and `radiator_thermostat_plus`,
+are one family, and `wall_thermostat`, `shutter_contact` and `eco_switch` one each,
+so that a radiator thermostat never replaces a wall thermostat, nor the other way round
+(`409 replaces_other_type`).
+A page offers a device the predecessors the server lists
+(`GET …/devices/{rf}/predecessors`, below): the lives of every Cube the store keeps
+that a link accepts, an ended or a hidden life of another device on another Cube too;
+only the same device on another Cube and an active life on another Cube are refused.
+The predecessor is in one of these states:
+
+- **ended**: its life ended already; the link is all that is written.
+- **hidden**: an open life that is not in its Cube's visible device list
+  (`GET …/devices`: the hidden list `MASSIMO_CUBE_<SN>_IGNORE` and the hidden room
+  left out), or one of a Cube the server does not serve,
+  except `hidden_in_room` below;
+  the link ends its life, and nothing is sent.
+- **hidden_in_room**: a device of the hidden list of the replacing device's own Cube
+  that the Cube's room and device list still names in a visible room
+  (not room 0, not the hidden room 255), and that is still paired:
+  it holds its place there, which the new device takes,
+  so it is replaced as an active one is,
+  by the replacement's route below and a choice (`room0` or `remove`),
+  and not by `POST …/life` (`409 replaces_needs_preview`).
+  This sets D24.6's hidden predecessor, replaced without asking, aside for this case only.
+  A device of the hidden list in a visible room of another Cube stays `hidden`.
+  The run does not change the hidden list.
+- **active**: an open, answered life in the visible list of the device's own Cube;
+  it is replaced only by the replacement's route below,
+  which first takes it out of its room into room 0 or off the Cube.
+- **unpaired**: an open life on the device's own Cube, not hidden,
+  whose device the Cube no longer holds paired (no C line),
+  whether its room and device list still names it or not:
+  a removal by the replacement's route that stopped after its `t:`.
+  Only that route's `remove` completes it.
+- An active predecessor on another Cube is refused (`409 replaces_active_other_cube`):
+  its writes would go to another Cube; take it out of its room or remove it there first.
+  A re-pairing nobody has answered is refused (`409 replaces_unanswered`).
+
+The state is read from the Cube's whole greeting:
+where the server serves the predecessor's Cube,
+`POST …/life` with `replaces` and the replacement's route are refused,
+`503 cube_not_connected_yet`,
+until the Cube's first greeting since the start is complete,
+since an active device whose C line is still to come would read as unpaired or hidden.
+
+Each link writes a `device_replaces` line at `info`
+(`uuid`, the device's life; `replaces` and `replaces_serial`, the predecessor's
+uuid and serial; and `predecessor`, how it was replaced:
+`ended`, `hidden`, `room0` or `remove`).
+An answer `{"new": true}` writes none: the audit records it.
+
+A replaced device that was hidden, or kept paired in room 0,
+and is seen again in the visible list, outside room 0,
+starts a new answered life,
+and a `device_returned` line at `warn` says so:
+`uuid` (its new life), `replaced` (the life a replacement ended),
+`successor` (the uuid of the life that replaced it),
+`replaced_as` (`hidden` or `room0`),
+and `room`, the predecessor's room when its life ended, the one its successor took,
+with its `room_uid` (`null` for none).
+It is an alert (`GET /api/v1/log/alerts`) until the device is put into a room other
+than `room`, by a move or a placement (the `metadata` line's `device_moved` or
+`device_added`), or leaves the Cube's list or the Cube (`device_left`,
+`device_forgotten`), or a person settles it (`POST /api/v1/log/alerts/{id}/settle`).
+A change into `room` itself does not settle it.
+A device that was removed from the Cube and is re-paired is a new device:
+an answered life, without the alert.
+
+`POST /api/v1/cubes/{sn}/devices/{rf}/life` takes one of:
+
+- `{"revive": <life>}`, which needs `pair`:
+  the last ended life continues, `<life>` its number, as `revivable.life`;
+  it takes the device's radio address, type, name and room,
+  and the provisional row is marked `merged_into` it.
+  A `device_revived` line says so (`uuid`, `life`, and `provisional`,
+  the uuid of the row merged), at `info`.
+- `{"new": true}`, which needs `pair` for a re-pairing: the provisional flag goes,
+  and the life stays a new one.
+  For an answered life it needs `structure` alone, and starts the new life of a move
+  whose answer said `life_error` with the reason `store`
+  ("PUT …/devices/{rf}", `life: "new"`): the server remembers that move, in memory,
+  for that life, the rooms the life left (as the Cube had it before the move)
+  and went into,
+  until it restarts, the device moves again, or the life ends or is replaced.
+  While the life is still in the room the move put it into,
+  it ends in the room the move left and the next one starts in the room it went into,
+  as a move answered `new` does, and the memory of the move goes.
+  The room is judged by the Cube's list, not by the store's row, which lags where the
+  same store failure stopped the sync: the life is "still in the room it went into" while
+  the Cube lists the device there (`503 cube_not_connected_yet` before the Cube's list is read).
+  The store's rows of the two rooms are looked up when the retry runs;
+  where one is not known yet the retry is refused with `503 cube_not_connected_yet`
+  and the move is kept, to be tried again.
+  Where a move is remembered, the retry takes the Cube's structure lock, as a move does,
+  so that a retry and a move or a replacement run one after the other;
+  it is refused with `503 structure_change_running` where a run (a restore, a repair)
+  holds the lock for longer than the request waits (2 minutes).
+  The server forgets the move at a restart, a later move of the device
+  (a request that keeps it in its room is none),
+  the end or the replacement of its life, when the device replaces another life,
+  and when the life it remembers is no longer
+  the live one (checked at each sync), and on success.
+  Otherwise, with no move remembered, after a restart, after a second move
+  and for a second answer, it is refused as answered, at once
+  (it does not wait for the structure lock)
+  (`409 device_life_answered`) for a caller with `pair` or `structure`,
+  as it was before the retry existed:
+  the capability is decided by what the server remembers, so that a caller with `pair`
+  alone is refused with `403` where a move is remembered, and with `409` where it is not;
+  a caller with neither is refused with `403` (`pair` required).
+- `{"replaces": "<uuid>"}`, which needs `structure`, `<uuid>` a device life's uuid
+  (`400` for anything else):
+  the device replaces the life of another device, its predecessor, ended or hidden,
+  and a hidden one's life ends; a provisional life is answered as new with it,
+  and a `device_replaces` line is written.
+  An active, `hidden_in_room` or unpaired predecessor
+  is refused with `409 replaces_needs_preview`,
+  whose `route` names the replacement's route below;
+  the predecessor's state is read again just before the link,
+  so that one shown again meanwhile is refused so too.
+  The answer's `offer` is what the predecessor had:
+  `uuid`, `name` (the last the Cube held for it), `type`,
+  `labels` (the predecessor's, each `{"language", "label"}`, `default` for none),
+  its `room` (`cube`, `room_id`, `room_uid`)
+  where the room is still there, else `null`,
+  and `applied`, empty: nothing is written to the Cube,
+  and a client offers them to the user, or runs the replacement's route,
+  which applies the name, the labels and the room
+  (a page uses that route for an ended or a hidden predecessor too).
+  It refuses an unknown uuid (`404 replaces_unknown`),
+  the device's own life (`replaces_self`),
+  a life of its own `device_key` or serial on the same Cube
+  (`replaces_same_device`: revive it instead),
+  one on another Cube (`replaces_other_cube_same_device`),
+  a predecessor whose chain of predecessors leads back to the device,
+  by its life, its `device_key` or its serial (`replaces_loop`),
+  one of another type family (`replaces_other_type`),
+  one another device replaces already (`replaces_taken`),
+  a re-pairing not yet answered (`replaces_unanswered`),
+  and one active on another Cube (`replaces_active_other_cube`).
+  A device that replaced another before replaces this one from then on;
+  the life it replaced stays ended.
+
+The body is one JSON object with exactly one of the three, and nothing after it (`400`).
+It answers `{"ok": true, "life": {…}}`, the life as `GET …/devices/{rf}` shows it,
+with `offer` for `replaces`;
+`409 device_life_answered` for `revive` or `new` of a life that is not provisional,
+`409 device_life_not_revivable` for another life than the last ended one,
+and `409 device_life_unknown` where the store keeps no life of the device.
+
+`GET /api/v1/cubes/{sn}/devices/{rf}/lives`, which needs `read`,
+lists every life of the device across the Cubes the store keeps:
+the rows of its `device_key` and of its serial, oldest first,
+as `{"lives": [...]}`.
+Each is `uuid`, `life` (its number), `cube` (the Cube's serial), `started_at`,
+`ended_at` (absent for a live life), `room` (`cube`, `room_id`, `room_uid`,
+as an offer gives it; `null` for none or a room that is gone),
+`provisional` (absent unless true), `merged_into` (the uuid of the life a re-pairing's
+provisional row was merged into), `replaces` (the uuid of the life it replaces),
+`replaced_by` (the uuid of the life that replaced it) and `replaced_as`
+(`ended`, `hidden`, `room0` or `remove`).
+It answers `409 device_life_unknown` where the store keeps no life of the device.
+
+`GET /api/v1/cubes/{sn}/devices/{rf}/predecessors`, which needs `structure`,
+as replacing does, lists the lives the device may replace, as `{"predecessors": [...]}`:
+exactly those a link accepts (the rules above), across the Cubes the store keeps:
+a life of its own type family, not the device itself nor a life of the same device
+(on any Cube), not the life the device replaces already, not one another device
+replaces already, not a re-pairing nobody has answered, none that would make a loop,
+and no life active on another Cube (`replaces_active_other_cube`).
+An ended or a hidden life of another device on another Cube is listed.
+Each is `uuid`, `cube` (the serial of the Cube it is of), `name` (the last the Cube held
+for it), `type`, `room` (as above), `ended_at` (only for an ended life) and `state`,
+the predecessor's state above:
+`active`, `hidden_in_room` and `unpaired` need a choice of what happens to them,
+in the replacement's route below;
+`ended` and `hidden` have none, and that route replaces them too, its preview
+showing the name and the room the run applies;
+`POST …/life` with `replaces` links them without applying either.
+They are listed `active`, `hidden_in_room`, `unpaired`, `hidden`, `ended`, each by name.
+The state is read from the Cube's whole greeting:
+`503 cube_not_connected_yet` until the device's own Cube's first greeting is complete;
+a life of another Cube that has not greeted yet is left out of the list.
+
+`GET /api/v1/cubes/{sn}/devices/{rf}/life/restore`
+and `POST …/life/restore?plan=<hash>`, which need `configure`,
+restore a revived or replacing thermostat's settings:
+its predecessor's comfort, eco, maximum, minimum, window-open and offset
+temperatures, its valve and boost settings and its week programme,
+each radiogram only where it differs from the device's own,
+built by the restore planner as POST …/restore builds them
+and sent through the queue after a wakeup of the device's room.
+The predecessor's settings are its C line where it is still a device of
+a Cube the server serves;
+else those of the newest stored backup of its Cube, taken before the predecessor
+ended (for a revival, before the re-pairing), that holds a thermostat of its serial.
+It is a radio write, so it is shown before it is sent, as a repair is:
+the `GET` is the preview, the `POST` runs it,
+with the same answers as the repairs ("Repairs": `steps` with their lines,
+`radiograms`, `duty_cost_pct`, `plan`, `refused` where the duty cycle
+or the memory slots would stop it halfway), its `action` `life_restore`,
+and `details` saying where the settings came from:
+`source` `cube` with `cube`, or `backup` with `backup_id` and `taken_at`,
+`uuid` the life they are of, and `revived`.
+A run without `plan` is `400`,
+and one whose plan differs from the preview's is refused with `409 repair_changed`
+and sends nothing.
+Nothing to send is `409 life_restore_same`;
+`life_restore_no_source`, `life_restore_no_settings` and
+`life_restore_types_differ` say why there is nothing to restore,
+`life_restore_unread` that the restore planner noted the device's own configuration
+has not been read yet; any other note leaves `life_restore_same`
+(the preview's `notes` carry what the restore planner noted of the device),
+and a device in no room is `409 device_room_needed`.
+A caller without `backup` gets `details` without `cube` and `backup_id`,
+the source Cube's serial and the backup's id;
+the restore and the replacement are `unscoped` routes (AP Apartments v1.5,
+Block 10, part 10e): a scoped user finds them as `404`, as every route
+under `/api/v1/cubes`.
+The restore covers neither the mode nor the setpoint (D26).
+A replacing device's predecessor that a replacement kept paired in room 0
+is read from its C line, its life ended or not;
+after a removal its settings come from the newest backup, as for any ended life.
+
+`GET /api/v1/cubes/{sn}/devices/{rf}/life/replace?replaces=<uuid>&predecessor=room0|remove`
+and `POST …/life/replace?replaces=<uuid>&predecessor=…&plan=<hash>`,
+which need `structure`, replace the predecessor `<uuid>` by the device
+as a repair is shown and run ("Repairs"): the `GET` is the preview,
+the `POST` runs it, its `action` `replace`,
+and a Cube changed since the preview is `409 repair_changed`.
+`predecessor` is the choice for an active or a `hidden_in_room` predecessor
+(`400 replaces_choice_needed` without it, `choices` the two);
+an unpaired one takes `remove` alone (`400 replaces_choice_needed` for anything else,
+`choices` `["remove"]`);
+it is refused for any other (`400 replaces_choice_unused`, its `state`):
+
+- `room0`: out of its room, kept paired:
+  after a wakeup of its room, one `r:` for each other flagged member,
+  `0x23` with the group its C line names, the `0x21`s that unlink it from every
+  partner, on both sides (as a move's first half),
+  and in the room and device list it is in room 0,
+  named `<serial> <type word>`, as `KEQ0000000 thermostat`
+  (the type word fixed English: `thermostat` for both radiator thermostats,
+  `wall thermostat`, `window contact`, `eco button`;
+  the Cube's names are read by every client).
+  A predecessor of a type without such a word is refused,
+  `409 replaces_unparkable`: remove it instead.
+- `remove`: off the Cube, as `DELETE …/devices/{rf}` removes a device:
+  after a wakeup of its room, one `0x21` with the room flag naming it,
+  then `t:` with the force flag, and the room and device list without it.
+  For an unpaired predecessor the list alone is written, without it.
+
+Then, where the predecessor had a room on this Cube,
+the device is moved into that room as `PUT …/devices/{rf}` with `room_id` moves
+one (a second wall thermostat refused before anything is sent,
+`409 room_wall_taken`),
+and takes the predecessor's name; the room and device list is written once,
+at the end, with both devices.
+Where the predecessor has no room on this Cube (the hidden room, another Cube),
+the device takes its name alone.
+A room the views leave out because only hidden devices are in it,
+as a hidden predecessor's room where it was alone, is a room on this Cube:
+the device is moved into it.
+The preview's `details` say `replaces`, `state` (`ended`, `hidden`,
+`hidden_in_room`, `active` or `unpaired`),
+`predecessor` (`ended`, `hidden`, `room0` or `remove`),
+`parked_name` for `room0`, and `offer`, as `POST …/life` answers it,
+with `applied` the parts the run applies: `name`,
+`labels` where the predecessor has any, which the run copies onto the successor's life
+(its own in other languages stay; store only), and `room` where there is one (D25;
+the user renames or moves the device afterwards as any device).
+For an active, `hidden_in_room` or unpaired predecessor it is `untested`, with a note:
+the predecessor's step, the device's move after it into the same room,
+and the one write of the list with the room's new master have not run on hardware yet.
+The plan covers what the run writes to the store too:
+the device's life, the predecessor, its state, the choice and how its life ends,
+so that a plan runs only the replacement it was shown for,
+also where nothing is sent.
+Once every write went through, the link is written and the predecessor's life ends,
+in one transaction, with a `device_replaces` line; its last step says so.
+A run that fails part-way writes no link and answers the failing step
+(`repair_stopped`) with `cube_changed` and `predecessor_left` ("Repairs"),
+and the Cube's state is read again as after any repair.
+The store's step refused after every write to the Cube went through is `502`
+where the Cube took a line of the run (`cube_changed` `true`),
+the store's refusal its `reason`;
+where it took none, as for a replacement that sends nothing,
+the answer keeps the store's own status.
+The preview asked for again completes the replacement from where it stopped:
+a predecessor in room 0 under its parked name already has no step,
+and its life keeps the name and the room it had,
+which the sync does not take from its parked entry,
+while the device is still moved into that room and named;
+an unpaired one has the list written without it.
 
 ### PUT /api/v1/cubes/{sn}/devices/{rf}/setpoint
 
@@ -6853,6 +8624,23 @@ Rename a device and/or move it to another room:
 `{"name": "Radiator 1", "room_id": 2}`, either field alone is fine,
 or `room_name` in place of `room_id`,
 which makes a new room ("A new room", below).
+A move takes `"life": "keep"` (the default) or `"new"`:
+`keep` leaves the device's life as it is;
+`new` ends it once the move went through, in the room it left,
+and starts the device's next life in the new room ("Device lives"),
+whose uuid the answer gives as `life`.
+`life` without `room_id` or `room_name`,
+and `new` with a `room_id` that is no room (`0`), are `400`;
+`new` for a device in no room yet, or with the room it is in,
+is `409 device_life_new_needs_move`,
+for a provisional life, a re-pairing not yet answered, `409 device_life_unanswered`,
+and without a store `503`.
+Where the move went through but the new life could not be started
+(its life ended meanwhile, say by another request),
+the answer is still `200`, the radio write having happened,
+without `life` and with `life_error`:
+`{"code": "device_life_not_started", "error": "…", "params": {"device": "…", "reason": "…"}}`,
+`reason` a token: `stayed`, `ended`, `unanswered` or `store` ("Errors").
 A move is done as the original software moved one in its capture of 2026-11-04:
 after a wakeup of the old room, and of the device itself (`z:1e,D,<rf>`)
 where its C line names another room or none,
@@ -7130,9 +8918,10 @@ Every field is optional and merged into the device's current configuration,
 the writes still on their way to it (`confirmation` `pending`) counted as written;
 one reported not confirmed no longer counts.
 A Cube's configuration writes run one after the other:
-a device's, a room's, a week programme, the copy of a room's settings
-and the repair that re-sends a configuration.
-What a copy or that repair sent counts as written too,
+a device's, a room's, a week programme, the copy of a room's settings,
+the repair that re-sends a configuration
+and the restore of a predecessor's settings (`life/restore`).
+What a copy, that repair or that restore sent counts as written too,
 until the device shows it, for ten minutes at most:
 
 ```json
@@ -7345,8 +9134,14 @@ these answer `409 config_locked` with the run's id in `params.run`:
   those of a virtual wall thermostat included
   (its `temp_method` and `rf_address`, which the server alone holds, stay free),
 - `POST …/devices/{rf}/repair/config`,
+- `POST …/devices/{rf}/life/restore`,
 - `PUT …/devices/{rf}` where it would copy a room's settings
   (a move into another room without `"copy": false`).
+
+An apartment's room configuration, programme and device lock are refused alike.
+A scoped user gets the code without `params`, and an `error` that names no run.
+A run stops, as one whose starter may not send any more,
+once its starter is limited to apartments.
 
 The LAN proxy answers a client's radio commands for week programmes,
 temperatures, valve, display and key lock with a discard.
@@ -7679,6 +9474,13 @@ Either way, once it was sent the server reads the Cube again
 ahead of what waits, and takes no other change of its rooms and settings,
 restores and settings runs among them, until it has.
 An accepted one closes an open window of the proxy.
+At the `A:`, to this request or to a proxy client's `a:` passed in the window,
+the server ends every room and device life it knows of that Cube,
+whatever the Cube lists next:
+no apartment holds a room made after,
+and a Cube that lists its old rooms all the same
+gets them as new rooms, which an owner puts back into their apartments.
+Apartments and stays remain. Without an `A:` nothing ends.
 The log says who did it
 (a `change` with `action` `cube.factory_reset`,
 or `cube.factory_reset.unanswered`).
@@ -7812,7 +9614,7 @@ The settings of the section Settings decide how long they are kept:
 a Cube's newest `backups.keep_newest` whatever their age,
 of the others an automatic one for `backups.keep_days_auto` days and the rest for
 `backups.keep_days_manual`.
-A Cube without a row in the store (`serve -addr`) has no history:
+A Cube without a row in the store (`server run -addr`) has no history:
 these routes answer `503`, and `GET …/backup` works as before.
 
 A Cube the store keeps a row of and no runtime serves keeps its backups in reach:
@@ -8248,6 +10050,19 @@ A step the Cube discarded or that failed stops the run there:
 `502` (`409` when superseded) with `error` naming the step and the same `steps`,
 so that a client sees how far it got; its `code` is `repair_stopped`,
 the refusal that stopped it its `reason`.
+Every stop says `cube_changed`: `true` where the Cube took a line of the run,
+`false` where it confirmed none (a write that timed out may still have changed it).
+A repair that concerns a predecessor (the replacement, "Device lives")
+says `predecessor_left` too, the state the stop left it in on the Cube:
+`unchanged`, `unlinked` (out of its room's links, still listed in its room),
+`unpaired` (no longer paired, still in the room and device list),
+`parked` (in room 0 under its parked name, still paired) or `removed`.
+For `remove`, an earlier run's unlink leaves no trace in the Cube's lines,
+so a retry after one that stopped there says `unchanged`.
+A step the store refuses after every write to the Cube went through is `502`
+where the Cube took a line of the run (`cube_changed` `true`),
+the store's refusal its `reason`;
+where it took none, the answer keeps the store's own status.
 Room repairs and placements run under the Cube's structure lock,
 as moves, removals and restores do.
 A room is its members by their C lines, the Cube's own idea of it.
@@ -8443,6 +10258,11 @@ with `effective_user` and `real_user` as the audit names them (GET /api/v1/audit
 the server's own jobs and a server without users;
 the bootstrap token is a key of the first owner, whom it names,
 as the audit does.
+An event with `user_lost: true` was started by a user
+whom a restore removed before the line was written:
+it has none of the three,
+and is not the server's own act.
+A scoped reader is not told of it.
 A `state` event of an RT or WT whose mode, setpoint or holiday end changed
 says who or what changed it, in `set_by`, on the stream too.
 Three values are a request's:
@@ -8526,6 +10346,17 @@ go from the last known mode, setpoint and holiday end.
 and on events from before the server recorded it.
 The times of these rules were checked on real devices (December 2026);
 a window, an eco switch and a preset's edit were not.
+
+A scoped reader is told `set_by` by its own rule ("A scoped user", above),
+with the value `other`,
+and `summary.partner` of a `linked` change only where that radio address is,
+as the server knows it now, a device of the line's own room on the line's
+own Cube; else the line is `linked` without a partner.
+A `linked` or a `window` row of a move, read by the room the device left,
+is `other`, without a partner:
+the other device or the window is of the room the device went to.
+Its log has no `config_run` or `config_run_room` line,
+nor a `restore_step` or `restore_done` line of a Cube's restore.
 A client pages back with `before` set to the `id` of the oldest event it has,
 until a page is empty: the events of a burst share a millisecond,
 so a time does not page them without gaps or repeats.
@@ -8552,7 +10383,7 @@ gets no sign: the page starts at the oldest event kept.
 The stored copy of a `state` event leaves out `state.received`,
 the per-value times the tiles' ages read (`GET …/devices/{rf}` has them);
 the event's own `time` is the log's.
-A Cube served for this run only, without a row in the store (`serve -addr`,
+A Cube served for this run only, without a row in the store (`server run -addr`,
 or `-sn` before discovery noted it), keeps its last 500 events in memory,
 as before the store.
 Each of them has an `id` too, from a counter of the server's
@@ -8603,12 +10434,19 @@ in the order the server kept them;
 the server's own events are kept by each Cube with an `id` of its own,
 and come once, with the first Cube's.
 A Cube's own log does not carry `cube_serial`.
+A scoped principal gets the rows of its rooms inside its stays' windows and its
+own account's lines ("The filtered routes", under "A scoped user").
+For a scoped principal `setpoints` and `room` hold inside its stays' windows,
+and a room outside them answers as one no Cube has.
 
 ### GET /api/v1/log/alerts?after=&before=&limit=&seen=&lines=
 
 The log's warnings and errors that nothing has settled yet,
 of every Cube and the server's own (`read`), newest first,
-and the worst of them, for the web UI's log button.
+and the worst of them, for the web UI's log button
+(for a scoped principal the failed sign-ins on its own name and the alerts of
+its rooms inside its stays' windows,
+"The filtered routes", under "A scoped user").
 Whether one is open is kept with its line,
 so that it stays in the list however much is logged after it:
 
@@ -8650,6 +10488,8 @@ of the same Cube, or of the server for the server's own:
 | `cube_clock`, the Cube's clock more than 5 minutes off the server's at a greeting | the next `cube_clock`, at `info` with `state` `ok` once a greeting has the clock within 5 minutes |
 | `clock`, a device's clock off by `clock_warn` or `clock_error` | the same device's next `clock`: at `info` with `level` `ok`, or at the other level, which is the alert then |
 | `wall_reset`, a wall thermostat back on another mode | a `disagree` of the same `room` whose `outcome` is `agree`, which the room checks write only after a `disagree` warning, or a person's settle: a room put right within 10 minutes, or a line without a `room`, by the settle alone |
+| `proxy_apartments`, a Cube proxy listening while an apartment has a user | the server's own `settled` line once either ends, or a holder of `settings` by hand (below, "The shared-LAN alert") |
+| `device_returned`, a replaced device back with a new life | a `metadata` line that puts the same device into a room other than its `room` (`device_moved`, `device_added`) or takes it out of the list (`device_left`), a `device_forgotten` of the same device, or a person's settle ("Device lives") |
 
 Any other, such as `proxy_discarded`, `proxy_delete_refused`,
 `proxy_reset_refused`, `proxy_command_refused`, `open_setup`
@@ -8657,13 +10497,52 @@ and `structure`, is settled by a person's settle, for everyone:
 its alert carries `"settle": true`,
 and `POST /api/v1/log/alerts/{id}/settle` (below) writes the `settled` line
 that settles it.
-So are a `command`, an `unconfirmed` and a `wall_reset`,
+So are a `command`, an `unconfirmed`, a `wall_reset` and a `device_returned`,
 beside their counterpart, whichever comes first,
 since a command may never be sent again,
 a write other than a room's setpoint is not sent again,
 a re-send may never come,
 and a room put right within 10 minutes, or a line without a `room`,
 has no agreement that settles it.
+
+**The shared-LAN alert** (AP Apartments v1.4, Block 8): the proxy has no sign-in,
+so a client on the LAN reads and sets every room through it, apartments' rooms too.
+While a proxy listens and an apartment has a user the log has a line
+`proxy_apartments` at warn,
+`{"occasion": "start", "listeners": 1, "apartments": 1}`,
+no room, Cube or apartment named.
+`occasion` is `start` (found at the server's start),
+`stay` (a stay made the first user of an apartment),
+`switch` (a listener started), `restore` (found after a restore) or `clock`
+(found by the regular check).
+"A proxy listens" is any listener of a served Cube, bound or retrying,
+those fixed by `-proxy` included;
+no line is raised while the maintenance mode holds every listener closed,
+and one already told stays as it is;
+"an apartment has a user" is a live stay of a live user in a live apartment
+that is not past, current or coming.
+It is raised once, when the condition begins:
+at the start, unless the box's record (`server.proxy_apartments_told`, docs/store.md)
+says it was told already, when a stay makes the first user of any apartment
+(also a change of an apartment's zone or of `server.time_zone`,
+which moves the stays' dates),
+and when a switch starts a listener, a Cube is added with one,
+or a Cube's proxy address changes.
+It is read again once a minute, since a stay's end passes with no write;
+a line the log lost (a crash before the log wrote it, or a restore;
+the prune spares an open one)
+is raised again at the next read.
+When either part ends, the last stay ended or past, the user or
+the apartment removed, every listener stopped, the server settles the alert
+with a `settled` line of its own (no user) that names it, and clears the record;
+also an open line that no record speaks of, at the next read
+(a restore brought it back).
+A holder of `settings` may settle it by hand too
+(`POST /api/v1/log/alerts/{id}/settle`; anyone else is `403 alert_settle_forbidden`,
+and the alert's `settle` is left out for them);
+it then stays quiet while the condition holds, across a restart too,
+and a new line comes once the condition has ended and formed again.
+
 An open alert that a person settles stays in the log past `log.keep_days`,
 until somebody settles it, except
 `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
@@ -8681,8 +10560,9 @@ one since the account was made.
 It is an alert for a holder of `audit`, and, also without `audit`,
 for whoever may settle it through `users` or `guests`;
 it carries `"settle": true` for a caller who may settle it.
-The ones on a user's own name, where none of these shows them,
-are not among the user's alerts but in `GET /api/v1/me` (`failed_sign_ins`).
+The ones on an unscoped user's own name, where none of these shows them,
+are not among the user's alerts but in `GET /api/v1/me` (`failed_sign_ins`);
+a scoped user's are its alerts ("The filtered routes", above).
 A reset of a user's second factor (`second_factor_reset`) is the audit's line,
 and a holder of `audit` alone has it among the alerts and settles it (AP
 SecondFactor v1.20, Block 32, Dropdowns.D59-A): not `users` or `guests`
@@ -8735,6 +10615,16 @@ though none of them may be the caller's.
 That takes more than 10,000 open failed sign-ins,
 of a caller with `guests` and without `audit` or `users`,
 or as many holds, lockouts or settings runs that have ended.
+
+A scoped principal (AP Apartments v1.5, Block 12) has in `alerts`, `level`,
+`more` and `next_before` its own alone:
+the failed sign-ins on its name and, holding `guests`,
+on those of the users it made, and the alerts of its rooms inside its stays'
+windows with their devices' flags.
+The failed sign-ins of all names cannot be told apart in the store,
+so that each request reads the newest 1000 open ones before `before`;
+older ones of the principal's are left out, without a word of them.
+`level` of its rooms is read as above, over the lines of its windows alone.
 
 The answer is a page:
 the newest alerts, `limit` of the log's at most (1 to 1000, 1000 without it).
@@ -8791,7 +10681,8 @@ without a store, there are none.
 Settles the open alert of that line, for everyone (`read`),
 where nothing else would or its counterpart may never come:
 its kind is one that no later event and no end settles,
-or a `command`, an `unconfirmed` or a `wall_reset` (the table above;
+or a `command`, an `unconfirmed`, a `wall_reset` or a `device_returned`
+(the table above;
 `"settle": true` in `GET /api/v1/log/alerts`).
 No body; it answers `{"ok": true}`.
 The server writes a `settled` line at `info`, source `system`,
@@ -8810,12 +10701,20 @@ A failed sign-in is settled by who may (above),
 a user's own also where it is not among their alerts;
 its `settled` line is the audit's, as its own line is,
 and settles it for every reader, with `audit` or without.
+A scoped principal settles its own failed sign-ins and, holding `guests`,
+those of the users it made, alone.
+The other alerts of its rooms (the warnings and errors of its stays' windows
+and the flags of those rooms' devices) are listed to it without `settle`:
+they are the house's to settle (AP Apartments v1.5, Block 12, D66-A).
 `404` (`alert_unknown`) for an id that is no open alert of the caller's
 and no open failed sign-in on their own name:
 no line of that id, an alert settled already,
 or an audit's line that the caller does not see;
 `403` (`alert_settle_forbidden`) for a failed sign-in
-among the caller's alerts that the caller may not settle;
+among the caller's alerts that the caller may not settle,
+or the time zone's warning or the shared-LAN alert for a caller without `settings`,
+or, for a scoped principal, an alert of its rooms listed to it
+that a person settles (the house's to settle);
 `409` (`alert_settled_otherwise`) for an alert
 whose kind only something else settles (the table above),
 a disconnect by the next connect, a device's flag by its clearing:
@@ -8891,7 +10790,14 @@ see GET /api/v1/log/alerts),
 `device_forgotten` (a device deleted from the Cube, through the API or a client
 of the proxy, left the server's copy;
 its `state` is the device as the server knew it,
-with its type, serial, name and room), `cube_found` (with `cube`,
+with its type, serial, name and room),
+`device_revived` (a re-paired device continues its last ended life,
+see "Device lives": `uuid`, `life`, `provisional`),
+`device_replaces` (a device replaces another, see "Device lives":
+`uuid`, `replaces`, `replaces_serial`, `predecessor`),
+`device_returned` (a replaced device back with a new life, at `warn`,
+see "Device lives": `uuid`, `replaced`, `successor`, `replaced_as`, `room`, `room_uid`),
+`cube_found` (with `cube`,
 a Cube that is not configured, see POST /cubes/discover),
 `restore_step` and `restore_done` (with `restore`, the progress of a restore,
 see POST /restore),
@@ -8934,7 +10840,7 @@ which set nothing (a later line of a name given twice, a line without a name,
 a `MASSIMO_ENV_FILE` line), after "the settings file: ",
 each naming its lines by their numbers, never a value,
 and after the refusals where both stand:
-`the next start refuses: -hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more; the settings file: MASSIMO_HSTS is given on lines 3 and 4; the first wins`, each list joined by "; ", one line holding all that its read found; a read whose settings did not change writes its `settings_read` where its notes differ from the last read's, and GET /api/v1/restart's `refused` never names a note; a start whose read found notes writes a `settings_read` of them, `why` `start`, after its `server_started`, which settles every earlier warning of the kind, so that a note that stands stays a warning across a restart), `restart`, `reboot`, `reboot_cancelled`, `update` (`from`, `to`, `channel`, and `auto` for one the server started itself at night, by nobody; `backup`, the uuid of the server's backup it took first, or `backup_skipped`, `asked` or `no_key`, where it took none; one whose backup failed at `error`, with its `error`, and not started), `update_result` (the helper's outcome after the restart, once: `state`, `from`, `to`; a failure at `warn` with its `error`), `update_postponed` (the night's window closed while the radio, or a settings file the next start refuses, held a due automatic update back: `version`, `why`, `window`), `backup` (`reason`, `id`, `bytes`; an automatic one that failed at `warn`), `backup_deleted` (`id`), `backups_pruned`, `log_pruned` and `audit_pruned` (`removed`), `log_rotated` (serve's `-log` file rotated: `why`, `size`, `format`, `sighup` or `reload`; `previous`, the name the old file has now; `kept` and `removed`, the rotated files kept and those deleted; at `warn` with its `error` where a step failed), `restore_started` (`id`, `steps`, `radio_commands`), `open_setup` at `warn`, what was set up before the first regular user and still works (Authentication): the `user` and its `role`, the lists of `open_setup` where it holds any, and `via` `cli` where `massimo user add` made the user;
+`the next start refuses: -hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more; the settings file: MASSIMO_HSTS is given on lines 3 and 4; the first wins`, each list joined by "; ", one line holding all that its read found; a read whose settings did not change writes its `settings_read` where its notes differ from the last read's, and GET /api/v1/restart's `refused` never names a note; a start whose read found notes writes a `settings_read` of them, `why` `start`, after its `server_started`, which settles every earlier warning of the kind, so that a note that stands stays a warning across a restart), `restart`, `reboot`, `reboot_cancelled`, `update` (`from`, `to`, `channel`, and `auto` for one the server started itself at night, by nobody; `backup`, the uuid of the server's backup it took first, or `backup_skipped`, `asked` or `no_key`, where it took none; one whose backup failed at `error`, with its `error`, and not started), `update_result` (the helper's outcome after the restart, once: `state`, `from`, `to`; a failure at `warn` with its `error`), `update_postponed` (the night's window closed while the radio, or a settings file the next start refuses, held a due automatic update back: `version`, `why`, `window`), `backup` (`reason`, `id`, `bytes`; an automatic one that failed at `warn`), `backup_deleted` (`id`), `backups_pruned`, `log_pruned` and `audit_pruned` (`removed`), `log_rotated` (serve's `-log` file rotated: `why`, `size`, `format`, `sighup` or `reload`; `previous`, the name the old file has now; `kept` and `removed`, the rotated files kept and those deleted; at `warn` with its `error` where a step failed), `restore_started` (`id`, `steps`, `radio_commands`), `open_setup` at `warn`, what was set up before the first regular user and still works (Authentication): the `user` and its `role`, the lists of `open_setup` where it holds any, and `via` `cli` where `massimo user add` made the user; `key_file` at `warn` (`occasion`), `time_zone` at `warn` (`zone`, `occasion`) and `time_zone_ok` (`zone`), and `proxy_apartments` at `warn` (`occasion`, `listeners`, `apartments`; "The shared-LAN alert", above);
 `settled`, an alert settled by a person (POST /api/v1/log/alerts/{id}/settle):
 the `line` and its `kind`, with `by`, in the log of the alert's line,
 a Cube's or the server's;
@@ -8951,8 +10857,9 @@ what `changes` from and to where the server knows both (a Cube's `name`,
 and the `subject` it concerns as it was then (a user's `id`, `uuid`, `name`,
 `display_name` and `role`; a role's `id`, `key` and `name`; a key's `id`,
 `uuid`, `name` and its user).
-A change of a Cube is that Cube's line, one of a device carries its `serial`,
-every other is the server's; it names its request's `command`.
+A change of a Cube is that Cube's line, one of a device carries its `serial`
+and its radio address in `device`, every other is the server's;
+it names its request's `command`.
 The queue's, source `queue`:
 `command`, a step of a command on the Cube's radio, with `command` naming the
 request (`GET /api/v1/commands/{id}`) and its `summary` the `step`'s id, its
@@ -9186,6 +11093,8 @@ A client that reconnects names the last id it read,
 in the header `Last-Event-ID` (the browser's own retry sends it)
 or the parameter `last_event_id` (a client that opens a new stream, such as
 one with a fresh ticket); the header wins where both are given.
+Names in the stream's events are resolved for the caller ("Labels"); the parameter `lang`
+stands in for `Accept-Language`, which a browser's `EventSource` cannot set.
 The stream then sends the events since that id that the caller may see,
 oldest first, and no state burst.
 The server keeps a Cube's last 1024 events for that;
@@ -9270,7 +11179,7 @@ which has no `changes`; a reconnect compares with the state before it.
 `GET …/log` keeps `changes` as well.
 A change shows when the Cube's device list has it:
 when the Cube sends the list on its own, or at the server's next poll,
-at most 10 seconds later by default (`serve -poll`);
+at most 10 seconds later by default (`server run -poll`);
 a thermostat reports some values only later than others,
 for example its window-open temperature after the contact.
 
@@ -9294,6 +11203,9 @@ The client's next ticket then asks it to sign in.
 
 ### POST /api/v1/cubes/{sn}/events/ticket
 
+(The apartment's ticket, `POST /api/v1/apartments/{id}/events/ticket`, is the
+same for the apartment's stream: "The apartment's view".)
+
 A single-use ticket for that Cube's event stream, valid for a minute:
 
 ```json
@@ -9316,12 +11228,16 @@ the per-Cube streams stay.
 It carries every event of each Cube's stream,
 of every kind, as described under
 "GET /api/v1/cubes/{sn}/events",
-with the same parameters (`devices`, `last_event_id`, `Last-Event-ID`),
+with the same parameters (`devices`, `lang`, `last_event_id`,
+`Last-Event-ID`), the same names in the caller's language,
 the same rights, keep-alive and end of a caller no longer let in,
 and the same end of a client that falls behind.
 `POST /api/v1/events/ticket` answers as the ticket of a Cube's stream does;
 its ticket opens this stream alone, and a Cube's ticket does not open it.
 A server that serves no Cube answers both `404` `cube_none`.
+A scoped user is refused both, `404` as a route that is not there,
+and an open stream ends once its caller is limited to apartments;
+an apartment's stream is its own ("The apartment's view").
 
 What differs from a Cube's stream:
 
@@ -9369,9 +11285,10 @@ and a cursor longer than 8192 bytes resumes nothing.
 
 ### GET /api/v1/app-link
 
-The link that adds the server to the Android app (capability `read`),
+The link that adds the server to the Android app (capability `read`,
+a scoped user's too: "A scoped user"),
 which System info and the app's Server info show
-and `massimo link` prints on the box:
+and `massimo server link` prints on the box:
 
 ```json
 {
@@ -9429,6 +11346,10 @@ which a browser does not send to the page's host:
 | `name` | the server's name, as it announces itself, 60 characters at most |
 
 An app ignores a key it does not know.
+The link of an invitation has two keys more, `invite` and `user`,
+or `user` alone for a user that signs in already ("Invitations");
+`v` stays 1, so that an older app adds the server and drops
+them.
 The app also takes the same data as the query of a `massimo:` address.
 
 The app takes `ca` as the confirmation of the server's key,
@@ -9497,7 +11418,7 @@ and what `/healthz` does not tell anyone:
 how the server was installed, the computer it runs on, its clock
 and whether that is synchronised, its full name, the interfaces it listens on,
 the caller's address as the server sees it,
-the client a trusted proxy names (`serve -trusted-proxies`),
+the client a trusted proxy names (`server run -trusted-proxies`),
 that proxy, where the request came through one,
 whether common passwords are refused,
 how many processors it uses and how many password checks it runs at once
@@ -9547,7 +11468,7 @@ and whether it runs under `GODEBUG=fips140=only` (`fips_only`).
 
 `install` is the package manager that owns the binary, `apt` or `brew`,
 else what runs the server: `windows-service`, `systemd` or `launchd`,
-the units of `massimo install` or others;
+the units of `massimo service install` or others;
 `other` for a terminal, a container or a supervisor massimo does not know.
 `os` and `arch` are as Go names them (`linux`, `darwin`, `windows`;
 `amd64`, `arm64`, `arm`);
@@ -9605,6 +11526,9 @@ absent for a listener that answers no discovery (only one on the Cube port does,
 docs/proxy.md);
 one that does not listen has the fields of a Cube's `proxy_failing` (`GET /api/v1/cubes`),
 and is tried again.
+A listener a switch stopped is listed too, with `listening` false,
+`stopped_by` (`server` or `cube`, as the Cube's `proxy_stopped`),
+and the address and `discovery_serial` it starts again with.
 
 `proxy` is there when the request came from a trusted proxy:
 the scheme, host and port the proxy serves the server at.
@@ -9673,7 +11597,7 @@ a channel set later is checked within a minute.
 `latest` is the version an update would install,
 never newer than the newest release whose manifest verifies against the key
 compiled into the server (see `internal/update`).
-On a box `massimo install` set up it is that release.
+On a box `massimo service install` set up it is that release.
 Where apt or brew owns the binary,
 a release is offered only once the box's package source has it,
 since GitHub's release is out before the apt index and the tap have it:
@@ -9705,7 +11629,7 @@ with a token the `403` of a rate limit is `http_status` too,
 told by its `X-RateLimit-Remaining: 0` or `Retry-After`.
 `manager` is the package manager that owns the binary, `apt`,
 where the Debian package installed it, or `brew` under Homebrew's service;
-absent on a box `massimo install` set up.
+absent on a box `massimo service install` set up.
 `can_update` is true when POST would start an update;
 otherwise `blocked` says why it cannot be started from here (a package
 manager owning the binary without a helper of its own, which then upgrades it;
@@ -9873,7 +11797,7 @@ Once there are users, it needs the capability `update`;
 a `MASSIMO_API_TOKEN` is then an owner's key and holds it.
 A server without a store takes its one API token,
 and answers `403` where it has none.
-`403` also when no helper is configured (`serve -update-request`),
+`403` also when no helper is configured (`server run -update-request`),
 and with GET's `blocked` as the error wherever that names a reason;
 `409` when already up to date,
 when the channel has no release, while an update is running (on Windows also
@@ -9975,7 +11899,7 @@ and so are an update and a reboot.
 A holder of `update` or of `reboot` reads it as one of `restart` does,
 since each includes `restart` ("Authentication").
 `by` is `systemd`, `launchd` (also Homebrew's job), `windows`
-(the Windows service manager) or `exit` (`serve -restart exit`:
+(the Windows service manager) or `exit` (`server run -restart exit`:
 whatever runs the server, told by the exit status).
 
 `POST` restarts the server.
@@ -10000,7 +11924,7 @@ A new box started from a backup restarts after its restore all the same ("Server
 `403` also without the capability `restart`;
 `409` when no service manager would start the server again (`serve` in a terminal,
 `-restart off`,
-or on Windows a job object that would end `massimo restart` with it),
+or on Windows a job object that would end `massimo service restart` with it),
 while a restart is under way,
 or while an update runs, which restarts the server itself;
 `500` when the restart could not be started (on Windows, the helper).
@@ -10056,9 +11980,9 @@ The reboot of the computer the server runs on, for the capability `reboot`,
 which no default role but `owner` has:
 restarting the server is not rebooting a computer that may run other services.
 It needs the owner's switch, `MASSIMO_REBOOT=on` in the settings file
-or `serve -allow-reboot` (docs/admin/server.md,
+or `server run -allow-reboot` (docs/admin/server.md,
 "Restart, reboot and reload"),
-and on Linux and macOS the root helper that `massimo install -reboot-helper`
+and on Linux and macOS the root helper that `massimo service install -reboot-helper`
 installs (docs/admin/updates.md, "Rebooting from the web UI");
 the Windows service reboots by itself.
 `serve` in a terminal, in Docker, as Homebrew's service
@@ -10116,7 +12040,7 @@ Both are audit rows, `server.reboot` and `server.reboot.cancel`.
 
 ### GET /api/v1/store, GET /api/v1/config
 
-What `massimo store info` and `massimo config` show, for the capability
+What `massimo store info` and `massimo server settings` show, for the capability
 `settings` (☰ → System info in the web UI).
 `GET /api/v1/store` answers the store's file, its schema version, the
 oldest that still reads it, the version this server is built for, the node
@@ -10428,7 +12352,7 @@ held in memory for the request alone, never written, and kept by no audit row,
 `accounts_confirm` is for a restricted backup alone, below.
 `key_file` an age identity or an OpenSSH `ssh-ed25519` key without a passphrase;
 `scopes` of `settings`, `users`, `integrations`,
-`cubes` (every Cube of the backup), `cube:<serial>`, `history` and `all`;
+`cubes` (every Cube of the backup), `cube:<serial>`, `apartments`, `history` and `all`;
 `take_identity` the backup's node id and tenant id,
 this box keeping its own without (the key file is no part of it:
 it comes with `users`);
@@ -10637,7 +12561,7 @@ may hold them; `GET /api/v1/me` says `new_box` where they answer.
   though an open server otherwise restarts only from the box itself
   (`POST /api/v1/restart`);
   a server that cannot restart itself is refused with `409` before anything is done:
-  stop it and run `massimo store restore` on the box.
+  stop it and run `massimo server restore` on the box.
 
 The key is held in memory for the request alone, never written,
 and kept by no audit row, nor is a target's secret.

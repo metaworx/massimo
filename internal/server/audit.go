@@ -77,9 +77,17 @@ var actions = map[string]string{
 	"PUT /api/v1/settings":                                       "settings.update",
 	"PUT /api/v1/cubes/{sn}/devices/{rf}/setpoint":               "setpoint",
 	"PUT /api/v1/cubes/{sn}/rooms/{id}/setpoint":                 "setpoint",
+	"PUT /api/v1/apartments/{id}/rooms/{room_uid}/setpoint":      "setpoint",
+	"PUT /api/v1/apartments/{id}/devices/{device_uid}/setpoint":  "setpoint",
+	"PUT /api/v1/apartments/{id}/devices/{device_uid}/lock":      "device.lock",
+	"PUT /api/v1/apartments/{id}/rooms/{room_uid}/config":        "room.config",
+	"PUT /api/v1/apartments/{id}/rooms/{room_uid}/program":       "room.program",
 	"DELETE /api/v1/cubes/{sn}/rooms/{id}":                       "room.delete",
 	"PUT /api/v1/cubes/{sn}/rooms/{id}":                          "room.rename",
 	"PUT /api/v1/cubes/{sn}/devices/{rf}":                        "device.update",
+	"POST /api/v1/cubes/{sn}/devices/{rf}/life":                  "device.life",
+	"POST /api/v1/cubes/{sn}/devices/{rf}/life/restore":          "device.life_restore",
+	"POST /api/v1/cubes/{sn}/devices/{rf}/life/replace":          "device.life_replace",
 	"DELETE /api/v1/cubes/{sn}/devices/{rf}":                     "device.remove",
 	"PUT /api/v1/cubes/{sn}/devices/{rf}/lock":                   "device.lock",
 	"POST /api/v1/cubes/{sn}/devices/{rf}/battery":               "device.battery",
@@ -106,6 +114,7 @@ var actions = map[string]string{
 	"POST /api/v1/cubes/{sn}/backups":                            "backup.take",
 	"DELETE /api/v1/cubes/{sn}/backups/{id}":                     "backup.delete",
 	"POST /api/v1/cubes/{sn}/events/ticket":                      "", // a read in disguise
+	"POST /api/v1/apartments/{id}/events/ticket":                 "", // a read in disguise
 	"POST /api/v1/events/ticket":                                 "", // a read in disguise
 	"POST /api/v1/server-proof":                                  "", // a read in disguise
 	"POST /api/v1/cubes/{sn}/factory-reset":                      "cube.factory_reset",
@@ -124,6 +133,7 @@ var actions = map[string]string{
 	"POST /api/v1/reboot":                                        "server.reboot",
 	"DELETE /api/v1/reboot":                                      "server.reboot.cancel",
 	"POST /api/v1/users":                                         "user.add",
+	"POST /api/v1/invitations":                                   "user.invite",
 	"PUT /api/v1/users/{name}":                                   "user.update",
 	"DELETE /api/v1/users/{name}":                                "user.remove",
 	"POST /api/v1/users/{name}/tokens":                           "token.add",
@@ -144,6 +154,24 @@ var actions = map[string]string{
 	"POST /api/v1/users/{name}/identities/link/{key}":            "identity.link.start",
 	"POST /api/v1/users/{name}/identities/link/pending/{code}":   "identity.link",
 	"DELETE /api/v1/users/{name}/identities/link/pending/{code}": "identity.link.cancel",
+	"PUT /api/v1/me/profile":                                     "user.update",
+	"POST /api/v1/me/profile/tokens":                             "token.add",
+	"POST /api/v1/me/profile/register":                           "", // nothing is kept
+	"POST /api/v1/me/profile/second-factor":                      "second_factor.start",
+	"PUT /api/v1/me/profile/second-factor":                       "second_factor.on",
+	"DELETE /api/v1/me/profile/second-factor":                    "second_factor.off",
+	"POST /api/v1/me/profile/second-factor/recovery":             "second_factor.renew",
+	"POST /api/v1/me/profile/second-factor/code":                 "second_factor.code",
+	"PUT /api/v1/me/profile/second-factor/provider":              "second_factor.provider",
+	"PUT /api/v1/me/profile/tokens/{id}":                         "token.update",
+	"POST /api/v1/me/profile/tokens/{id}/rekey":                  "token.rekey",
+	"DELETE /api/v1/me/profile/tokens/{id}":                      "token.revoke",
+	"POST /api/v1/me/profile/identities":                         "identity.add",
+	"PUT /api/v1/me/profile/identities/{id}":                     "identity.update",
+	"DELETE /api/v1/me/profile/identities/{id}":                  "identity.remove",
+	"POST /api/v1/me/profile/identities/link/{key}":              "identity.link.start",
+	"POST /api/v1/me/profile/identities/link/pending/{code}":     "identity.link",
+	"DELETE /api/v1/me/profile/identities/link/pending/{code}":   "identity.link.cancel",
 	"POST /api/v1/integrations/requests":                         "integration.request",
 	"POST /api/v1/integrations/{uuid}/approve":                   "integration.approve",
 	"POST /api/v1/integrations/{uuid}/refuse":                    "integration.refuse",
@@ -151,11 +179,27 @@ var actions = map[string]string{
 	"PUT /api/v1/integrations/{uuid}":                            "integration.update",
 	"PUT /api/v1/integrations/{uuid}/users/{id}":                 "integration.link",
 	"DELETE /api/v1/integrations/{uuid}":                         "integration.revoke",
+	"POST /api/v1/apartments":                                    "apartment.add",
+	"PUT /api/v1/apartments/{id}":                                "apartment.update",
+	"DELETE /api/v1/apartments/{id}":                             "apartment.remove",
+	"PUT /api/v1/apartments/{id}/rooms/{room_uid}":               "apartment.room_add",
+	"DELETE /api/v1/apartments/{id}/rooms/{room_uid}":            "apartment.room_remove",
+	"POST /api/v1/apartments/{id}/users/{name}/stays":            "apartment.stay_add",
+	"PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}":      "apartment.stay_update",
+	"DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}":   "apartment.stay_end",
 	"POST /api/v1/providers":                                     "provider.add",
 	"PUT /api/v1/providers/{key}":                                "provider.update",
 	"DELETE /api/v1/providers/{key}":                             "provider.remove",
 	"POST /api/v1/roles":                                         "role.add",
 	"PUT /api/v1/roles/{key}":                                    "role.update",
+	"PUT /api/v1/cubes/{sn}/rooms/{id}/labels/{lang}":            "room.label",
+	"DELETE /api/v1/cubes/{sn}/rooms/{id}/labels/{lang}":         "room.label_remove",
+	"PUT /api/v1/cubes/{sn}/devices/{rf}/labels/{lang}":          "device.label",
+	"DELETE /api/v1/cubes/{sn}/devices/{rf}/labels/{lang}":       "device.label_remove",
+	"PUT /api/v1/apartments/{id}/labels/{lang}":                  "apartment.label",
+	"DELETE /api/v1/apartments/{id}/labels/{lang}":               "apartment.label_remove",
+	"PUT /api/v1/roles/{key}/labels/{lang}":                      "role.label",
+	"DELETE /api/v1/roles/{key}/labels/{lang}":                   "role.label_remove",
 	"DELETE /api/v1/roles/{key}":                                 "role.remove",
 	"PUT /api/v1/roles/{key}/disabled":                           "role.disable",
 	"PUT /api/v1/capabilities/{key}":                             "capability.disable",
@@ -227,11 +271,15 @@ var changeLines = map[string]string{
 	"cube.factory_reset": "change", "cube.reset_window.open": "change", "cube.reset_window.close": "change",
 	"setpoint": "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
 	"device.lock": "change", "device.battery": "change", "room.config": "change", "device.config": "change", "room.program": "change", "device.program": "change",
-	"pairing.start": "change", "pairing.stop": "change",
+	"pairing.start": "change", "pairing.stop": "change", "device.life": "change", "device.life_restore": "change", "device.life_replace": "change",
 	"repair.reset": "change", "repair.master": "change", "repair.relink": "change", "repair.unlink_relink": "change",
 	"repair.config": "change", "repair.place": "change", "repair.list": "change", "room.wakeup": "change", "device.wakeup": "change",
-	"user.add": "change", "user.update": "change", "user.remove": "change", "token.add": "change", "token.update": "change", "token.rekey": "change", "token.revoke": "change", "token.revoke_code": "change",
+	"user.add": "change", "user.invite": "change", "user.update": "change", "user.remove": "change", "token.add": "change", "token.update": "change", "token.rekey": "change", "token.revoke": "change", "token.revoke_code": "change",
 	"identity.add": "change", "identity.update": "change", "identity.link": "change", "identity.remove": "change", "provider.add": "change", "provider.update": "change", "provider.remove": "change",
+	"apartment.add": "change", "apartment.update": "change", "apartment.remove": "change", "apartment.room_add": "change", "apartment.room_remove": "change",
+	"apartment.stay_add": "change", "apartment.stay_update": "change", "apartment.stay_end": "change",
+	"room.label": "change", "room.label_remove": "change", "device.label": "change", "device.label_remove": "change",
+	"apartment.label": "change", "apartment.label_remove": "change", "role.label": "change", "role.label_remove": "change",
 	"integration.request": "change", "integration.approve": "change", "integration.refuse": "change", "integration.accept_instance": "change",
 	"integration.update": "change", "integration.revoke": "change", "integration.link": "change",
 	"role.add": "change", "role.update": "change", "role.remove": "change", "role.disable": "change", "capability.disable": "change", "capability.second_factor": "change",
@@ -269,7 +317,9 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 	"serverbackup.newbox_restore": true,
 	// a second factor's answers hold its secret, its recovery codes or a
 	// one-time code, shown once: no command row keeps them
-	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true, "second_factor.code": true, "second_factor.session": true, "second_factor.provider": true}
+	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true, "second_factor.code": true, "second_factor.session": true, "second_factor.provider": true,
+	// an invitation's answer holds its code, in its links and QR code too
+	"user.invite": true}
 
 // secretFields are the body fields an audit row never keeps, and the
 // answer's a command row never keeps: a server backup target's secret, a
@@ -287,7 +337,7 @@ var secretFields = []string{"password", "current_password", "token", "record", "
 // client may put the one in the other's place. The names are too general
 // to be secret on every route (a backup target's config has an endpoint).
 var routeSecrets = map[string][]string{
-	"POST /api/v1/login/second":      {"pending", "request"},
+	"POST /api/v1/login/second":      {"pending", "request", "confirm"},
 	"POST /api/v1/maintenance/enter": {"key"},
 	"POST /api/v1/me/push":           {"endpoint", "auth", "p256dh"},
 }
@@ -305,6 +355,10 @@ type auditInfo struct {
 	started time.Time
 	p       *principal
 	w       *statusWriter
+	// authorized is whether the request was let through to its handler: a
+	// 404 on one that was not is its route's scope mode's, a refusal
+	// (route_modes.go), not a failure.
+	authorized bool
 	// commandID and commandUUID are the command the request is
 	// (commands.go), 0 for none; skip says the request was answered
 	// from an earlier command and leaves no row.
@@ -441,6 +495,9 @@ func pathTarget(r *http.Request, pattern string) string {
 	switch {
 	case r.PathValue("rf") != "":
 		return "device:" + strings.ToLower(r.PathValue("rf"))
+	case r.PathValue("id") != "" && strings.Contains(pattern, "/apartments/{id}"):
+		// The key or uid the path names, as a successful row names the key.
+		return "apartment:" + strings.ToLower(r.PathValue("id"))
 	case strings.Contains(pattern, "/server-backups/{id}"):
 		return "serverbackup:" + r.PathValue("id")
 	case strings.Contains(pattern, "/server-backup-targets/{uuid}"):
@@ -478,7 +535,7 @@ func pathTarget(r *http.Request, pattern string) string {
 // answer w records: the body of an authorized one is read ahead and
 // handed on; a refused one's is not read.
 func (s *Server) beginAudit(w *statusWriter, r *http.Request, pattern, action string, authorized bool) (*auditInfo, *http.Request) {
-	a := &auditInfo{action: action, pattern: pattern, path: r.URL.Path, method: r.Method, started: time.Now(), target: pathTarget(r, pattern), w: w}
+	a := &auditInfo{action: action, pattern: pattern, path: r.URL.Path, method: r.Method, started: time.Now(), target: pathTarget(r, pattern), w: w, authorized: authorized}
 	if rf := r.PathValue("rf"); rf != "" {
 		// A device by its serial number, whichever form the path held.
 		a.target = s.deviceTarget(r.PathValue("sn"), rf)
@@ -607,6 +664,11 @@ func (s *Server) endAudit(ctx context.Context, a *auditInfo, remote string) {
 		status = http.StatusOK
 	}
 	result := resultOf(status)
+	if !a.authorized && status == http.StatusNotFound {
+		// the mode's 404 of a scoped principal on a route that is not its own
+		// (AP Apartments v1.5, Block 10, part 10e): refused, as a 403 would be
+		result = store.ResultRefused
+	}
 	detail := map[string]any{"method": a.method, "path": a.path, "status": status, "ms": time.Since(a.started).Milliseconds()}
 	maps.Copy(detail, a.detail)
 	if a.bodyLen > 0 {
@@ -698,14 +760,21 @@ func (s *Server) auditRevokedKeys(r *http.Request, integration string, keys []st
 // auditBeside writes a row of its own, and its change line, for a change
 // a request made beside what its own row says, by the user u: a second
 // factor set up by a sign-in. The row has the request's address, time and
-// target, and in detail the cause, which is the request's action.
-func (s *Server) auditBeside(r *http.Request, action string, u store.User) {
+// target, and in detail the cause, which is the request's action. subject,
+// where given, is what the change concerns (auditSubject), in the detail
+// too; the user else.
+func (s *Server) auditBeside(r *http.Request, action string, u store.User, subject ...map[string]any) {
 	st := s.opts.Store
 	a := auditOf(r)
 	if st == nil || a == nil {
 		return
 	}
-	raw, _ := json.Marshal(map[string]any{"cause": a.action})
+	detail := map[string]any{"cause": a.action}
+	concerns := userSubject(u)
+	if len(subject) == 1 {
+		concerns, detail["subject"] = subject[0], subject[0]
+	}
+	raw, _ := json.Marshal(detail)
 	e := store.AuditEntry{Time: a.started, Remote: s.clientIP(r), Action: action, Target: a.target, Detail: raw, Result: store.ResultOK,
 		EffectiveUserID: u.ID, RealUserID: u.ID}
 	// The request's context may be over; the row is written anyway.
@@ -713,7 +782,7 @@ func (s *Server) auditBeside(r *http.Request, action string, u store.User) {
 		s.log.Error("api: audit row not written", "action", action, "error", err)
 	}
 	line := *a
-	line.action, line.p, line.subject = action, &principal{mode: modeUsers, user: u}, userSubject(u)
+	line.action, line.p, line.subject = action, &principal{mode: modeUsers, user: u}, concerns
 	s.logChange(&line)
 }
 
@@ -766,7 +835,12 @@ func (s *Server) logChange(a *auditInfo) {
 	s.mu.RUnlock()
 	if rt != nil && rt.storeID.Load() != 0 {
 		if ev.Serial != "" {
-			// A device's own change line names it by its serial alone.
+			// A device's own change line names it by its serial alone: its
+			// radio address too, so that the log has its life and a stream
+			// resolves it, and its room for one that has left the list.
+			if rf, ok := rt.client.Snapshot().BySerial(ev.Serial); ok {
+				ev.Device = rf.String()
+			}
 			ev.room = rt.serialRoom(ev.Serial)
 			if ev.room == 0 {
 				ev.room = a.room // it has left the list since

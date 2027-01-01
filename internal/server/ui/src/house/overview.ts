@@ -18,10 +18,11 @@ import { useEffect } from "preact/hooks";
 import type { ConfigOverview } from "../api";
 import { burstReader } from "../shared/burst";
 import { liveMap } from "../shared/live";
+import { cubelessOf, stillCube } from "../shared/me";
 import { isShown } from "../shared/pages";
 import { cubePath } from "../shared/path";
 import { onRunEnd } from "../shared/runs";
-import { session, stillSession } from "../shared/session";
+import { session } from "../shared/session";
 import { settle } from "./weeks";
 
 /** The pages' views (chrome/pages.ts), Week programmes and Room settings, which both show the answers. */
@@ -43,17 +44,18 @@ function readerOf(serial: string): () => void {
   let reader = readers.get(serial);
   if (!reader) {
     const ask = burstReader(async () => {
+      if (cubelessOf()) return;
       const n = session();
       const ends = entries.of(serial).ends;
       try {
         const data = await api<ConfigOverview>("GET", cubePath(serial) + "/config");
-        if (!stillSession(n)) return;
+        if (!stillCube(n)) return;
         entries.of(serial).data = data;
         entries.of(serial).error = "";
         if (entries.of(serial).ends === ends) entries.of(serial).awaited = [];
         settle(serial, data);
       } catch (e) {
-        if (stillSession(n)) entries.of(serial).error = (e as Error).message;
+        if (stillCube(n)) entries.of(serial).error = (e as Error).message;
       }
     }, onPage);
     readers.set(serial, reader = () => ask(serial));

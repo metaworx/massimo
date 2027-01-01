@@ -16,6 +16,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -134,6 +135,32 @@ func (u *userCmd) close() {
 	if u.st != nil {
 		u.st.Close()
 	}
+}
+
+// mailResolver asks DNS where a new name's domain takes mail; the tests
+// give a fake one.
+var mailResolver store.MailResolver = net.DefaultResolver
+
+// checkName holds a name that is to be made to auth.user_names, as the
+// server does: its form, and with email_mx its domain, looked up.
+func (u *userCmd) checkName(name string) error {
+	level, err := u.st.CheckNewName(u.ctx, name)
+	if errors.Is(err, store.ErrNameNotEmail) {
+		return fmt.Errorf("%w; the setting %s asks for one", err, store.UserNamesKey)
+	}
+	if err != nil {
+		return err
+	}
+	return store.LookupNameDomain(u.ctx, mailResolver, level, store.NormalName(name), nil)
+}
+
+// shellName is a user's name as a command line takes it: a name may hold
+// an apostrophe, which a shell reads as the start of a quotation.
+func shellName(name string) string {
+	if strings.Contains(name, "'") {
+		return `"` + name + `"`
+	}
+	return name
 }
 
 // flags parses a subcommand's flags, which may come before or after the
@@ -266,6 +293,9 @@ func (u *userCmd) add(args []string) error {
 	}
 	if err := u.open(); err != nil {
 		return err
+	}
+	if err := u.checkName(nu.Name); err != nil {
+		return fmt.Errorf("user add: %w", err)
 	}
 	pw := ""
 	if !*noPassword && !*withCode {
@@ -540,6 +570,9 @@ func (u *userCmd) rename(args []string) error {
 	} else if taken {
 		return fmt.Errorf("user rename: %w: %s", store.ErrUserExists, store.NormalName(names[1]))
 	}
+	if err := u.checkName(names[1]); err != nil {
+		return fmt.Errorf("user rename: %w", err)
+	}
 	pw := ""
 	if !*noPassword {
 		if pw, err = readPassword(*fromStdin, names[1], us.DisplayName); err != nil {
@@ -639,7 +672,7 @@ func (u *userCmd) totp(args []string) error {
 		fmt.Fprintf(stdout, "%s has no API key\n", us.Name)
 		return nil
 	}
-	fmt.Fprintf(stdout, "these API keys of %s still work; remove one with massimo user revoke %s <id>:\n", us.Name, us.Name)
+	fmt.Fprintf(stdout, "these API keys of %s still work; remove one with massimo user revoke %s <id>:\n", us.Name, shellName(us.Name))
 	w := tabwriter.NewWriter(stdout, 0, 8, 2, ' ', 0)
 	fmt.Fprintln(w, "ID\tLABEL\tLAST USE")
 	for _, t := range tokens {
@@ -656,7 +689,7 @@ func (u *userCmd) totp(args []string) error {
 func (u *userCmd) totpCode(us store.User) error {
 	code, c, err := u.admin().NewCode(u.ctx, us)
 	if errors.Is(err, store.ErrHasFactor) {
-		return fmt.Errorf("user totp: %s has a second factor; massimo user totp %s off resets it and gives a code", us.Name, us.Name)
+		return fmt.Errorf("user totp: %s has a second factor; massimo user totp %s off resets it and gives a code", us.Name, shellName(us.Name))
 	}
 	if err != nil {
 		return fmt.Errorf("user totp: %w", err)

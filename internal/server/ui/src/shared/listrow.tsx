@@ -61,6 +61,8 @@ export interface RowHeadProps {
   menuCls?: string;
   /** Dots' summaryCls: the class of ⋯'s button. */
   menuSummaryCls?: string;
+  /** Told as ⋯'s menu opens (true) and closes (false): for a row that reads what its items show only while the menu is open. */
+  onMenu?: (open: boolean) => void;
   /** "plain" where not given; "button" puts the icon, the title, the sub-line and the badges into ONE button, onOpen its click, with ⋯ beside it, never inside. */
   main?: "plain" | "button";
   /** What the button of main "button" does. */
@@ -119,7 +121,7 @@ function wrapped(node: ComponentChildren, own: string, cls?: string): ComponentC
  * which fills the head up to ⋯. The ⋯ stays a sibling of the button: a
  * button holds no other control.
  */
-export function RowHead({ icon, iconCls, iconLabel, title, titleCls, badges, sub, subCls, items, label, busy, menuRef, menuCls, menuSummaryCls, main, onOpen, openCls, headCls, whoCls }: RowHeadProps) {
+export function RowHead({ icon, iconCls, iconLabel, title, titleCls, badges, sub, subCls, items, label, busy, menuRef, menuCls, menuSummaryCls, onMenu, main, onOpen, openCls, headCls, whoCls }: RowHeadProps) {
   const name = wrapped(title, "list-row-title", titleCls);
   const line = wrapped(sub, "list-row-sub", subCls);
   // a named icon is an image (role img, with its title); one without a name is decorative, as an image with no name is a failure (axe: role-img-alt); one span either way, so that a label that comes or goes is an update in place
@@ -136,7 +138,8 @@ export function RowHead({ icon, iconCls, iconLabel, title, titleCls, badges, sub
     </span>
   );
   const menu = (
-    <Dots label={label || ""} cls={menuCls} summaryCls={menuSummaryCls} summaryRef={menuRef} busy={busy}>
+    <Dots label={label || ""} cls={menuCls} summaryCls={menuSummaryCls} summaryRef={menuRef} busy={busy}
+      onOpen={onMenu && (() => onMenu(true))} onClose={onMenu && (() => onMenu(false))}>
       {drawn(items) ? items : null}
     </Dots>
   );

@@ -53,6 +53,9 @@ var (
 		"proxy_reset_refused":   "proxy: factory reset refused, no window open",
 		"proxy_command_refused": "proxy: a command to radio address 000000 refused",
 		"device_forgotten":      "device forgotten",
+		"device_revived":        "device life revived",
+		"device_replaces":       "device replaces another",
+		"device_returned":       "replaced device returned",
 		"backup":                "backup taken",
 		"reboot":                "reboot requested",
 		"reboot_cancelled":      "reboot taken back",
@@ -63,6 +66,9 @@ var (
 		"settled":               "alert settled by a person",
 		"key_file":              keyFileMessage,
 		"key_file_ok":           keyFileOKMessage,
+		"time_zone":             timeZoneMessage,
+		"time_zone_ok":          timeZoneOKMessage,
+		"proxy_apartments":      proxyApartmentsMessage,
 		"clock_set":             "the cube accepted the server's time, which it sends on to its devices by radio",
 	}
 	failedMessages = map[string]string{

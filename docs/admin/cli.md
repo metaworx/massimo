@@ -22,19 +22,11 @@ and `massimo help <command>`, or `-h` after a command, says what one takes.
 
 | The server's store | What it does |
 |---|---|
-| [`store`](#the-servers-store-massimo-store) | Back up, restore, migrate and describe the server's store. |
-| [`store backup`](#massimo-store-backup) | Write a plain copy of the store to a file, or make a server backup now. |
-| [`store backups`](#massimo-store-backups) | List the server backups and their copies. |
-| [`store push`](#massimo-store-push) | Copy a server backup to a target. |
-| [`store pull`](#massimo-store-pull) | Fetch a target's copy of a server backup. |
-| [`store restore`](#massimo-store-restore) | Restore scopes of a server backup. |
+| [`store`](#the-servers-store-massimo-store) | Migrate and describe the server's store, and give it a new key. |
 | [`store migrate`](#massimo-store-migrate) | Create the store or apply its pending migrations. |
 | [`store info`](#massimo-store-info) | Print the store's schema version, node and row counts. |
 | [`store downgrade`](#massimo-store-downgrade) | Take the store back to an older schema version. |
 | [`store new-key`](#massimo-store-new-key) | Give the box a new key file in the place of a stolen one. |
-| [`store keygen`](#massimo-store-keygen) | Make a key for the server's backups. |
-| [`store inspect`](#massimo-store-inspect) | Show a server backup's manifest and signature. |
-| [`store decrypt`](#massimo-store-decrypt) | Open a server backup into a directory. |
 
 | Users | What it does |
 |---|---|
@@ -61,19 +53,32 @@ and `massimo help <command>`, or `-h` after a command, says what one takes.
 | [`maintenance off`](#massimo-maintenance-off) | Turn maintenance mode off. |
 | [`maintenance status`](#massimo-maintenance-status) | Say whether maintenance mode is on. |
 
-| The server and its service | What it does | Acts on |
+| The server | What it does | Acts on |
 |---|---|---|
-| [`config`](configuration.md) | Show the settings in effect, with secrets redacted. | this computer |
-| [`serve`](server.md) | Keep the Cubes connected, serve the web UI and the API and answer as a Cube. | a Cube, the server's store, the LAN |
+| [`server`](#the-server-massimo-server) | Run the server, show its settings, link the app to it and back it up. | the server's store, the running service |
+| [`server settings`](configuration.md) | Show the settings in effect, with secrets redacted. | this computer |
+| [`server run`](server.md) | Keep the Cubes connected, serve the web UI and the API and answer as a Cube. | a Cube, the server's store, the LAN |
+| [`server link`](#massimo-server-link) | Print the link that adds this server to the Android app. | the server's store |
+| [`server backup`](#massimo-server-backup) | Write a plain copy of the store to a file, or make a server backup now. | the server's store, the running service |
+| [`server restore`](#massimo-server-restore) | Restore scopes of a server backup. | the server's store, the running service |
+| [`server backups`](#massimo-server-backups) | List the server backups and their copies. | the server's store, the running service |
+| [`server backups push`](#massimo-server-backups-push) | Copy a server backup to a target. | the server's store, the running service |
+| [`server backups pull`](#massimo-server-backups-pull) | Fetch a target's copy of a server backup. | the server's store, the running service |
+| [`server backups keygen`](#massimo-server-backups-keygen) | Make a key for the server's backups. | this computer |
+| [`server backups inspect`](#massimo-server-backups-inspect) | Show a server backup's manifest and signature. | this computer |
+| [`server backups decrypt`](#massimo-server-backups-decrypt) | Open a server backup into a directory. | this computer |
 | [`tls`](https.md) | The certificates of the server: show them, or make new ones. | this computer |
-| [`link`](#massimo-link) | Print the link that adds this server to the Android app. | the server's store |
-| [`install`](../install/linux.md#install-with-massimo-install) | Install `massimo serve` as a service, update it or remove it. | this computer, the running service |
-| [`update`](updates.md) | Install the newest signed release. | this computer, the running service |
-| [`restart`](server.md) | Restart the installed server. | the running service |
+
+| The service | What it does | Acts on |
+|---|---|---|
+| [`service`](#the-service-massimo-service) | Install the server as a service, remove, update or restart it. | this computer, the running service |
+| [`service install`](../install/linux.md#install-with-massimo-install) | Install the server as a service, or update it. | this computer, the running service |
+| [`service remove`](../install/linux.md#install-with-massimo-install) | Stop and remove the service and the binary. | this computer, the running service |
+| [`service update`](updates.md) | Install the newest signed release. | this computer, the running service |
+| [`service restart`](server.md) | Restart the installed server. | the running service |
 
 | Other commands | What it does | Acts on |
 |---|---|---|
-| [`decode`](#massimo-decode) | Decode Cube protocol lines and print them as JSON. | nothing |
 | [`legacy`](server.md#original-software) | Run the original MAX! software with filtered output. | this computer |
 | [`credits`](#massimo-credits) | List what a build includes with each licence. | nothing |
 | [`version`](#massimo-version-and-massimo-help) | Print the version. | nothing |
@@ -81,13 +86,17 @@ and `massimo help <command>`, or `-h` after a command, says what one takes.
 
 | For development | What it does | Acts on |
 |---|---|---|
-| [`fakecube`](#massimo-fakecube) | Behave like a Cube on the LAN, with recorded data. | this computer |
+| [`dev`](#for-development-massimo-dev) | Tools for development: decode protocol lines, or behave like a Cube. | this computer |
+| [`dev decode`](#massimo-dev-decode) | Decode Cube protocol lines and print them as JSON. | nothing |
+| [`dev fakecube`](#massimo-dev-fakecube) | Behave like a Cube on the LAN, with recorded data. | this computer |
 <!-- END GENERATED -->
 
 ## Run it as the service user
 
-The `store`, `user`, `maintenance` and `link` commands open the server's store,
-but for `store keygen`, `inspect` and `decrypt`, which open none;
+The `store`, `user` and `maintenance` commands, and `server link`,
+`server backup`, `server restore` and `server backups`,
+open the server's store,
+but for `server backups keygen`, `inspect` and `decrypt`, which open none;
 `tls` works on the certificates in its data directory.
 Run as the service user, they read the service's settings and act on its store,
 from any directory;
@@ -98,7 +107,7 @@ give an absolute path it can reach.
 The examples on this page that open the store use the first of these forms:
 
 - Linux and macOS: `sudo -u _massimo massimo store info`.
-  On macOS after `massimo install`, name the program in full,
+  On macOS after `massimo service install`, name the program in full,
   `/usr/local/bin/massimo`, which sudo's `PATH` there lacks.
 - Homebrew has no such user: name its settings and data,
   `massimo -env "$(brew --prefix)/etc/massimo/env" -data "$(brew --prefix)/var/massimo" store info`,
@@ -156,9 +165,11 @@ The settings they refer to are in [Configuration](configuration.md).
 
 ## Older names
 
-These older names do what the new ones do, flags included,
-and say so in a line on standard error;
-they are removed in 0.23:
+These older names do what the new ones do, flags included.
+One with a release in the table says so in a line on standard error
+and is removed in that release.
+`serve`, `install`, `update` and `restart` stay for good, and say nothing:
+the units and programs that are installed call them.
 
 <!-- BEGIN GENERATED older names - do not edit; run "make cli-docs" -->
 | Older name | Name | Removed in |
@@ -168,6 +179,23 @@ they are removed in 0.23:
 | `massimo backup` | `massimo cube backup` | 0.23 |
 | `massimo restore` | `massimo cube restore` | 0.23 |
 | `massimo netconfig` | `massimo cube network` | 0.23 |
+| `massimo config` | `massimo server settings` | 0.24 |
+| `massimo serve` | `massimo server run` | never |
+| `massimo link` | `massimo server link` | 0.24 |
+| `massimo store backup` | `massimo server backup` | 0.24 |
+| `massimo store restore` | `massimo server restore` | 0.24 |
+| `massimo store backups` | `massimo server backups` | 0.24 |
+| `massimo store push` | `massimo server backups push` | 0.24 |
+| `massimo store pull` | `massimo server backups pull` | 0.24 |
+| `massimo store keygen` | `massimo server backups keygen` | 0.24 |
+| `massimo store inspect` | `massimo server backups inspect` | 0.24 |
+| `massimo store decrypt` | `massimo server backups decrypt` | 0.24 |
+| `massimo install` | `massimo service install` | never |
+| `massimo install -remove` | `massimo service remove` | 0.24 |
+| `massimo update` | `massimo service update` | never |
+| `massimo restart` | `massimo service restart` | never |
+| `massimo decode` | `massimo dev decode` | 0.24 |
+| `massimo fakecube` | `massimo dev fakecube` | 0.24 |
 <!-- END GENERATED -->
 
 The portal commands, `portal` (a fake portal server that decrypted what a Cube sends)
@@ -533,7 +561,7 @@ See also: [`cube network`](#massimo-cube-network).
 ## The server's store: `massimo store`
 
 <!-- BEGIN GENERATED command store - do not edit; run "make cli-docs" -->
-Back up, restore, migrate and describe the server's store.
+Migrate and describe the server's store, and give it a new key.
 
 ```text
 massimo [-data <dir>] store <command> [options] [args]
@@ -544,156 +572,6 @@ The store is `massimo.db` in the data directory,
 in which `serve` keeps the Cubes and the server's settings.
 [Run as the service user](#run-it-as-the-service-user),
 the `store` commands act on the service's store from any directory.
-
-The server's backups are encrypted zips of the store and the files beside it.
-`serve` makes such a backup each night at 03:30 (the setting `serverbackup.time`)
-once the owner has given a key, copies it to its targets
-(`backups/` in the data directory at first) and keeps each target's retention.
-A night's backup missed while `serve` was down is made five minutes after its start,
-but with `-backup-catch-up=false`, which leaves it to the next night,
-as the UI tests' servers do, whose fresh store has missed every run.
-Every update first takes one to the local targets, kept 30 days:
-the web UI's, the night's and `massimo update`'s, which `-no-backup` skips.
-The details are in docs/store.md, "Server backups",
-and the API's in docs/api-v1.md, "Server backups".
-
-### Through the running serve
-
-`store backup` without a file, `store backups`, `store push`, `store pull`
-and `store restore` go through this box's running `serve`,
-with `MASSIMO_API_TOKEN`,
-found by the address it publishes in the data directory (`serve.api`)
-and proved by its node, and act on the store otherwise,
-one job at a time with serve's; a restore through `serve` restarts it.
-
-### `massimo store backup`
-
-<!-- BEGIN GENERATED command store backup - do not edit; run "make cli-docs" -->
-Write a plain copy of the store to a file, or make a server backup now.
-
-```text
-massimo [-data <dir>] store backup <file>
-massimo [-data <dir>] store backup [-target <name>] [-label <text>]
-```
-
-| Flag | Value | Default | Meaning |
-|---|---|---|---|
-| `-label` | `text` | – | a text that labels the server backup, in plain in its manifest |
-| `-target` | `name` | – | the target to copy the server backup to alone, by its name |
-<!-- END GENERATED -->
-
-```bash
-sudo -u _massimo massimo store backup /var/tmp/massimo-copy.db
-sudo -u _massimo massimo store backup -label "before the change"
-```
-
-With a `<file>` it writes a consistent copy of the store, also while `serve` runs.
-Copying `massimo.db` alone can miss the last writes,
-which are in `massimo.db-wal` until a checkpoint, at the latest at a clean stop.
-The copy holds the database alone:
-keep `identity.key` beside it,
-since without it no password of `auth_version` 2 signs in
-and no sign-in provider's client secret opens
-(docs/admin/updates.md, "The store").
-
-Without a file it makes a server backup now,
-`-target <name>` to that target alone
-and `-label <text>` in plain in its manifest.
-
-See also: [`store restore`](#massimo-store-restore),
-[Backup and restore](backup.md).
-
-### `massimo store backups`
-
-<!-- BEGIN GENERATED command store backups - do not edit; run "make cli-docs" -->
-List the server backups and their copies.
-
-```text
-massimo [-data <dir>] store backups
-```
-<!-- END GENERATED -->
-
-See also: [`store push`](#massimo-store-push).
-
-### `massimo store push`
-
-<!-- BEGIN GENERATED command store push - do not edit; run "make cli-docs" -->
-Copy a server backup to a target.
-
-```text
-massimo [-data <dir>] store push <id> <target>
-```
-<!-- END GENERATED -->
-
-The id is the one `store backups` lists.
-
-See also: [`store pull`](#massimo-store-pull).
-
-### `massimo store pull`
-
-<!-- BEGIN GENERATED command store pull - do not edit; run "make cli-docs" -->
-Fetch a target's copy of a server backup.
-
-```text
-massimo [-data <dir>] store pull <id> <target>
-```
-<!-- END GENERATED -->
-
-The copy stays on the local target until it is deleted.
-
-See also: [`store push`](#massimo-store-push).
-
-### `massimo store restore`
-
-<!-- BEGIN GENERATED command store restore - do not edit; run "make cli-docs" -->
-Restore scopes of a server backup.
-
-```text
-massimo [-data <dir>] store restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan] [-force]
-```
-
-| Flag | Value | Default | Meaning |
-|---|---|---|---|
-| `-env` | – | – | put the backup's env file where serve reads its own |
-| `-force` | – | – | restore the accounts of a backup from before the box's key, once their list is confirmed |
-| `-identity` | – | – | take the backup's node id and tenant id |
-| `-identity-key` | `file` | – | the key file (identity.key) of the box the backup is of, for a backup that holds none |
-| `-key` | `file` | – | the key file that opens the backup |
-| `-plan` | – | – | print what the restore would do, and change nothing |
-| `-scope` | `scopes` | – | the scopes, separated by commas: settings, users, integrations, cubes, cube:&lt;serial&gt;, history, all |
-| `-tls` | – | – | put the backup's TLS files where serve keeps its own |
-<!-- END GENERATED -->
-
-```bash
-sudo -u _massimo massimo store restore <id> -scope users -key <absolute-path-of-key.txt> -plan
-```
-
-The order of work:
-
-1. Look with `-plan`: it prints what the restore would do and changes nothing.
-2. Choose the scopes for `-scope`.
-   Each scope is replaced whole, and a pinned backup of the store is taken first.
-3. Restore, with the key in `-key`: it is read into memory and written nowhere.
-
-A file that `-env` or `-tls` replaces is kept beside as `<name>.before-restore`
-(but for the key of the server's own certificate).
-
-The server's backups hold the key file only with `-key-in-backups`
-(`MASSIMO_KEY_IN_BACKUPS=on`).
-One holds it all the same: the backup taken before a restore
-that changes the box's key (docs/store.md, "The key file").
-
-#### A new box
-
-A new box, without a regular user or a key, takes no backup of itself first
-and says so on standard error.
-Through its open `serve` it takes a file and every scope, `-scope all`
-(["Moving to a new box"](backup.md#moving-to-a-new-box)).
-On the store, without a `serve`, the restore needs the store alone:
-stop the service first.
-
-See also: [`store keygen`](#massimo-store-keygen),
-[`store decrypt`](#massimo-store-decrypt).
 
 ### `massimo store migrate`
 
@@ -728,7 +606,7 @@ sudo -u _massimo massimo store info
 ```
 
 The web UI shows the same under ☰ → System info → Store,
-as it shows `massimo config`'s settings under Settings in effect,
+as it shows `massimo server settings`'s settings under Settings in effect,
 secrets and the values of unknown names left out.
 
 See also: [`store migrate`](#massimo-store-migrate).
@@ -761,7 +639,7 @@ for going back to an older release after a migration it cannot read.
 3. The file as it was stays as `massimo.db.before-downgrade-<version>`
    (docs/store.md, "Migrations").
 
-`update`'s rollback does it by itself.
+`service update`'s rollback does it by itself.
 
 See also: [`store info`](#massimo-store-info), [Updates](updates.md).
 
@@ -810,81 +688,7 @@ Then give the owner a password with [`user passwd`](#massimo-user-passwd),
 and do what the command lists as next.
 The three lines above are for Linux.
 
-See also: [`store keygen`](#massimo-store-keygen).
-
-### `massimo store keygen`
-
-<!-- BEGIN GENERATED command store keygen - do not edit; run "make cli-docs" -->
-Make a key for the server's backups.
-
-```text
-massimo [-data <dir>] store keygen -kind pq|classic [-out <file>]
-```
-
-| Flag | Value | Default | Meaning |
-|---|---|---|---|
-| `-kind` | `kind` | – | the kind: pq (post-quantum) or classic (X25519) |
-| `-out` | `file` | – | the file for the secret key, mode 0600; standard output without |
-<!-- END GENERATED -->
-
-```bash
-massimo store keygen -kind pq -out key.txt
-```
-
-`store keygen -kind pq` or `-kind classic` makes a key for the server's backups.
-The kind has no default, and the two are not mixed:
-`pq` is post-quantum, `age1pq1…` and about 2000 characters long;
-`classic` is X25519, `age1…`, and goes beside an `ssh-ed25519` key.
-With `-out key.txt` the secret key goes to that file, mode 0600, never over one,
-and the public key the server takes is printed;
-without, the secret key goes to standard output.
-
-See also: [`store decrypt`](#massimo-store-decrypt).
-
-### `massimo store inspect`
-
-<!-- BEGIN GENERATED command store inspect - do not edit; run "make cli-docs" -->
-Show a server backup's manifest and signature.
-
-```text
-massimo [-data <dir>] store inspect <file>
-```
-<!-- END GENERATED -->
-
-```bash
-massimo store inspect <file>
-```
-
-`store inspect <file>` prints a backup's manifest, which box signed it
-and whether its payload is intact, without the key.
-
-See also: [`store decrypt`](#massimo-store-decrypt).
-
-### `massimo store decrypt`
-
-<!-- BEGIN GENERATED command store decrypt - do not edit; run "make cli-docs" -->
-Open a server backup into a directory.
-
-```text
-massimo [-data <dir>] store decrypt <file> -key <file> -out <dir>
-```
-
-| Flag | Value | Default | Meaning |
-|---|---|---|---|
-| `-key` | `file` | – | the secret key's file |
-| `-out` | `dir` | – | the dir to write into, empty or new |
-<!-- END GENERATED -->
-
-```bash
-massimo store decrypt <file> -key key.txt -out <dir>
-```
-
-`store decrypt <file> -key key.txt -out <dir>` opens the backup into an empty directory,
-as `age -d -i key.txt` does with its `payload.age`,
-and says which box made it.
-
-See also: [`store inspect`](#massimo-store-inspect),
-[`store keygen`](#massimo-store-keygen).
+See also: [`server backups keygen`](#massimo-server-backups-keygen).
 
 ## Users: `massimo user`
 
@@ -1214,7 +1018,7 @@ massimo [-data <dir>] user remove-passwords -all [-yes]
 | `-yes` | – | – | do not ask before the change |
 <!-- END GENERATED -->
 
-It cannot be undone: no `store restore` brings a removed password back.
+It cannot be undone: no `server restore` brings a removed password back.
 
 ```bash
 sudo -u _massimo massimo user remove-passwords -all
@@ -1244,7 +1048,7 @@ massimo [-data <dir>] user end-keys -all [-yes]
 | `-yes` | – | – | do not ask before the change |
 <!-- END GENERATED -->
 
-It cannot be undone: no `store restore` brings an ended key back.
+It cannot be undone: no `server restore` brings an ended key back.
 
 ```bash
 sudo -u _massimo massimo user end-keys -all
@@ -1356,18 +1160,48 @@ It says also since when the mode is on, and who turned it on.
 
 See also: [`maintenance on`](#massimo-maintenance-on).
 
-## The server and its service
+## The server: `massimo server`
 
-The [overview](#overview) links the commands of this group
-that other pages describe.
+<!-- BEGIN GENERATED command server - do not edit; run "make cli-docs" -->
+Run the server, show its settings, link the app to it and back it up.
 
-### `massimo link`
+```text
+massimo [-data <dir>] server <command> [options] [args]
+```
+<!-- END GENERATED -->
 
-<!-- BEGIN GENERATED command link - do not edit; run "make cli-docs" -->
+The [overview](#overview) links `server settings` and `server run`,
+which other pages describe.
+
+The server's backups are encrypted zips of the store and the files beside it.
+`serve` makes such a backup each night at 03:30 (the setting `serverbackup.time`)
+once the owner has given a key, copies it to its targets
+(`backups/` in the data directory at first) and keeps each target's retention.
+A night's backup missed while `serve` was down is made five minutes after its start,
+but with `-backup-catch-up=false`, which leaves it to the next night,
+as the UI tests' servers do, whose fresh store has missed every run.
+Every update first takes one to the local targets, kept 30 days:
+the web UI's, the night's and `massimo service update`'s, which `-no-backup` skips.
+The details are in docs/store.md, "Server backups",
+and the API's in docs/api-v1.md, "Server backups".
+
+### Through the running serve
+
+`server backup` without a file, `server backups`,
+`server backups push`, `server backups pull`
+and `server restore` go through this box's running `serve`,
+with `MASSIMO_API_TOKEN`,
+found by the address it publishes in the data directory (`serve.api`)
+and proved by its node, and act on the store otherwise,
+one job at a time with serve's; a restore through `serve` restarts it.
+
+### `massimo server link`
+
+<!-- BEGIN GENERATED command server link - do not edit; run "make cli-docs" -->
 Print the link that adds this server to the Android app.
 
 ```text
-massimo link [-no-qr]
+massimo server link [-no-qr]
 ```
 
 | Flag | Value | Default | Meaning |
@@ -1376,8 +1210,8 @@ massimo link [-no-qr]
 <!-- END GENERATED -->
 
 ```bash
-sudo -u _massimo massimo link
-sudo -u _massimo massimo link -no-qr
+sudo -u _massimo massimo server link
+sudo -u _massimo massimo server link -no-qr
 ```
 
 On the box that runs `serve`, it prints the link
@@ -1397,6 +1231,222 @@ The address in the link:
   where the server cannot see them.
 
 See also: [HTTPS and the listener](https.md).
+
+### `massimo server backup`
+
+<!-- BEGIN GENERATED command server backup - do not edit; run "make cli-docs" -->
+Write a plain copy of the store to a file, or make a server backup now.
+
+```text
+massimo [-data <dir>] server backup <file>
+massimo [-data <dir>] server backup [-target <name>] [-label <text>]
+```
+
+| Flag | Value | Default | Meaning |
+|---|---|---|---|
+| `-label` | `text` | – | a text that labels the server backup, in plain in its manifest |
+| `-target` | `name` | – | the target to copy the server backup to alone, by its name |
+<!-- END GENERATED -->
+
+```bash
+sudo -u _massimo massimo server backup /var/tmp/massimo-copy.db
+sudo -u _massimo massimo server backup -label "before the change"
+```
+
+With a `<file>` it writes a consistent copy of the store, also while `serve` runs.
+Copying `massimo.db` alone can miss the last writes,
+which are in `massimo.db-wal` until a checkpoint, at the latest at a clean stop.
+The copy holds the database alone:
+keep `identity.key` beside it,
+since without it no password of `auth_version` 2 signs in
+and no sign-in provider's client secret opens
+(docs/admin/updates.md, "The store").
+
+Without a file it makes a server backup now,
+`-target <name>` to that target alone
+and `-label <text>` in plain in its manifest.
+
+See also: [`server restore`](#massimo-server-restore),
+[Backup and restore](backup.md).
+
+### `massimo server backups`
+
+<!-- BEGIN GENERATED command server backups - do not edit; run "make cli-docs" -->
+List the server backups and their copies.
+
+```text
+massimo [-data <dir>] server backups
+massimo [-data <dir>] server backups <command> [options] [args]
+```
+<!-- END GENERATED -->
+
+See also: [`server backups push`](#massimo-server-backups-push).
+
+### `massimo server backups push`
+
+<!-- BEGIN GENERATED command server backups push - do not edit; run "make cli-docs" -->
+Copy a server backup to a target.
+
+```text
+massimo [-data <dir>] server backups push <id> <target>
+```
+<!-- END GENERATED -->
+
+The id is the one `server backups` lists.
+
+See also: [`server backups pull`](#massimo-server-backups-pull).
+
+### `massimo server backups pull`
+
+<!-- BEGIN GENERATED command server backups pull - do not edit; run "make cli-docs" -->
+Fetch a target's copy of a server backup.
+
+```text
+massimo [-data <dir>] server backups pull <id> <target>
+```
+<!-- END GENERATED -->
+
+The copy stays on the local target until it is deleted.
+
+See also: [`server backups push`](#massimo-server-backups-push).
+
+### `massimo server restore`
+
+<!-- BEGIN GENERATED command server restore - do not edit; run "make cli-docs" -->
+Restore scopes of a server backup.
+
+```text
+massimo [-data <dir>] server restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan] [-force]
+```
+
+| Flag | Value | Default | Meaning |
+|---|---|---|---|
+| `-env` | – | – | put the backup's env file where serve reads its own |
+| `-force` | – | – | restore the accounts of a backup from before the box's key, once their list is confirmed |
+| `-identity` | – | – | take the backup's node id and tenant id |
+| `-identity-key` | `file` | – | the key file (identity.key) of the box the backup is of, for a backup that holds none |
+| `-key` | `file` | – | the key file that opens the backup |
+| `-plan` | – | – | print what the restore would do, and change nothing |
+| `-scope` | `scopes` | – | the scopes, separated by commas: settings, users, integrations, cubes, cube:&lt;serial&gt;, apartments, history, all |
+| `-tls` | – | – | put the backup's TLS files where serve keeps its own |
+<!-- END GENERATED -->
+
+```bash
+sudo -u _massimo massimo server restore <id> -scope users -key <absolute-path-of-key.txt> -plan
+```
+
+The order of work:
+
+1. Look with `-plan`: it prints what the restore would do and changes nothing.
+2. Choose the scopes for `-scope`.
+   Each scope is replaced whole, and a pinned backup of the store is taken first.
+3. Restore, with the key in `-key`: it is read into memory and written nowhere.
+
+A file that `-env` or `-tls` replaces is kept beside as `<name>.before-restore`
+(but for the key of the server's own certificate).
+
+The server's backups hold the key file only with `-key-in-backups`
+(`MASSIMO_KEY_IN_BACKUPS=on`).
+One holds it all the same: the backup taken before a restore
+that changes the box's key (docs/store.md, "The key file").
+
+#### A new box
+
+A new box, without a regular user or a key, takes no backup of itself first
+and says so on standard error.
+Through its open `serve` it takes a file and every scope, `-scope all`
+(["Moving to a new box"](backup.md#moving-to-a-new-box)).
+On the store, without a `serve`, the restore needs the store alone:
+stop the service first.
+
+See also: [`server backups keygen`](#massimo-server-backups-keygen),
+[`server backups decrypt`](#massimo-server-backups-decrypt).
+
+### `massimo server backups keygen`
+
+<!-- BEGIN GENERATED command server backups keygen - do not edit; run "make cli-docs" -->
+Make a key for the server's backups.
+
+```text
+massimo [-data <dir>] server backups keygen -kind pq|classic [-out <file>]
+```
+
+| Flag | Value | Default | Meaning |
+|---|---|---|---|
+| `-kind` | `kind` | – | the kind: pq (post-quantum) or classic (X25519) |
+| `-out` | `file` | – | the file for the secret key, mode 0600; standard output without |
+<!-- END GENERATED -->
+
+```bash
+massimo server backups keygen -kind pq -out key.txt
+```
+
+`server backups keygen -kind pq` or `-kind classic` makes a key for the server's backups.
+The kind has no default, and the two are not mixed:
+`pq` is post-quantum, `age1pq1…` and about 2000 characters long;
+`classic` is X25519, `age1…`, and goes beside an `ssh-ed25519` key.
+With `-out key.txt` the secret key goes to that file, mode 0600, never over one,
+and the public key the server takes is printed;
+without, the secret key goes to standard output.
+
+See also: [`server backups decrypt`](#massimo-server-backups-decrypt).
+
+### `massimo server backups inspect`
+
+<!-- BEGIN GENERATED command server backups inspect - do not edit; run "make cli-docs" -->
+Show a server backup's manifest and signature.
+
+```text
+massimo [-data <dir>] server backups inspect <file>
+```
+<!-- END GENERATED -->
+
+```bash
+massimo server backups inspect <file>
+```
+
+`server backups inspect <file>` prints a backup's manifest, which box signed it
+and whether its payload is intact, without the key.
+
+See also: [`server backups decrypt`](#massimo-server-backups-decrypt).
+
+### `massimo server backups decrypt`
+
+<!-- BEGIN GENERATED command server backups decrypt - do not edit; run "make cli-docs" -->
+Open a server backup into a directory.
+
+```text
+massimo [-data <dir>] server backups decrypt <file> -key <file> -out <dir>
+```
+
+| Flag | Value | Default | Meaning |
+|---|---|---|---|
+| `-key` | `file` | – | the secret key's file |
+| `-out` | `dir` | – | the dir to write into, empty or new |
+<!-- END GENERATED -->
+
+```bash
+massimo server backups decrypt <file> -key key.txt -out <dir>
+```
+
+`server backups decrypt <file> -key key.txt -out <dir>` opens the backup into an empty directory,
+as `age -d -i key.txt` does with its `payload.age`,
+and says which box made it.
+
+See also: [`server backups inspect`](#massimo-server-backups-inspect),
+[`server backups keygen`](#massimo-server-backups-keygen).
+
+## The service: `massimo service`
+
+<!-- BEGIN GENERATED command service - do not edit; run "make cli-docs" -->
+Install the server as a service, remove, update or restart it.
+
+```text
+massimo service <command> [options]
+```
+<!-- END GENERATED -->
+
+Other pages describe its commands, which the [overview](#overview) links.
 
 ## Other commands
 
@@ -1439,30 +1489,6 @@ It needs no store, no settings file and no running server.
 
 See also: the web UI's System info.
 
-### `massimo decode`
-
-<!-- BEGIN GENERATED command decode - do not edit; run "make cli-docs" -->
-Decode Cube protocol lines and print them as JSON.
-
-```text
-massimo decode [file]
-```
-<!-- END GENERATED -->
-
-```bash
-massimo decode greeting.txt
-```
-
-`decode` reads protocol lines from the file or, without one,
-from standard input, and prints as JSON what the Cube's messages say;
-a line of another kind is listed under `other`, as it is.
-It contacts no Cube.
-A message it cannot make out is listed under `errors` in the output,
-and the command goes on with the next;
-a line that is no protocol line ends it with an error.
-
-See also: [The Cube protocol](../cube-protocol.md).
-
 ### `massimo version` and `massimo help`
 
 <!-- BEGIN GENERATED command version - do not edit; run "make cli-docs" -->
@@ -1493,15 +1519,47 @@ and runs nothing.
 
 See also: [Overview](#overview).
 
-## For development
+## For development: `massimo dev`
 
-### `massimo fakecube`
+<!-- BEGIN GENERATED command dev - do not edit; run "make cli-docs" -->
+Tools for development: decode protocol lines, or behave like a Cube.
 
-<!-- BEGIN GENERATED command fakecube - do not edit; run "make cli-docs" -->
+```text
+massimo dev <command> [options] [args]
+```
+<!-- END GENERATED -->
+
+### `massimo dev decode`
+
+<!-- BEGIN GENERATED command dev decode - do not edit; run "make cli-docs" -->
+Decode Cube protocol lines and print them as JSON.
+
+```text
+massimo dev decode [file]
+```
+<!-- END GENERATED -->
+
+```bash
+massimo dev decode greeting.txt
+```
+
+`dev decode` reads protocol lines from the file or, without one,
+from standard input, and prints as JSON what the Cube's messages say;
+a line of another kind is listed under `other`, as it is.
+It contacts no Cube.
+A message it cannot make out is listed under `errors` in the output,
+and the command goes on with the next;
+a line that is no protocol line ends it with an error.
+
+See also: [The Cube protocol](../cube-protocol.md).
+
+### `massimo dev fakecube`
+
+<!-- BEGIN GENERATED command dev fakecube - do not edit; run "make cli-docs" -->
 Behave like a Cube on the LAN, with recorded data.
 
 ```text
-massimo fakecube -greeting <file> | -fixture <name> [-listen 127.0.0.1:62910]
+massimo dev fakecube -greeting <file> | -fixture <name> [-listen 127.0.0.1:62910]
 ```
 
 | Flag | Value | Default | Meaning |
@@ -1524,7 +1582,7 @@ massimo fakecube -greeting <file> | -fixture <name> [-listen 127.0.0.1:62910]
 <!-- END GENERATED -->
 
 ```bash
-massimo fakecube -greeting internal/protocol/cube/testdata/cube-fw0113-greeting.txt
+massimo dev fakecube -greeting internal/protocol/cube/testdata/cube-fw0113-greeting.txt
 ```
 
 #### What it serves
