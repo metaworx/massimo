@@ -10,9 +10,10 @@ import copy
 
 import pytest
 
-from conftest import api_call
-from helpers import (UNIT_DESCRIPTION, UNIT_VALUES, GuestSet, apartment_with_rooms, choose_apartment, heading_levels, key_of, own_id,
-                     own_page, page_text, remove_role, remove_user, settled, show_cubes, sign_in, sign_out, wait_until)
+from conftest import URL, api_call
+from helpers import (UNIT_DESCRIPTION, UNIT_VALUES, GuestSet, apartment_with_rooms, assert_busy, choose_apartment, heading_levels, key_of,
+                     own_id, own_page, page_text, remove_role, remove_user, report_to, settled, show_cubes, sign_in, sign_out, wait_rooms,
+                     wait_until)
 
 CARD = "#units-slot .unit-card"
 
@@ -45,6 +46,32 @@ def says(page, locator, text):
     """Waits until the locator's text is the one given."""
     held, last = settled(page, locator.inner_text, lambda got: got.strip() == text)
     assert held, f"{text!r} shown, not {last!r}"
+
+
+def field(page, unit, key):
+    return unit_of(page, unit).locator(f".unit-field[data-field='{key}']")
+
+
+def input_of(page, unit, key):
+    return field(page, unit, key).locator("input, select")
+
+
+def save(page, unit, key):
+    return field(page, unit, key).locator(".unit-save")
+
+
+def result(page, unit, key):
+    return field(page, unit, key).locator(".unit-result")
+
+
+def waiting(page, unit, key):
+    return field(page, unit, key).locator(".unit-waiting")
+
+
+def holds(page, locator, want):
+    """Waits until the control holds the value want."""
+    held, last = settled(page, locator.input_value, lambda got: got == want)
+    assert held, f"{want!r} in the control, not {last!r}"
 
 
 def number(page, v, decimals):
@@ -102,21 +129,33 @@ def test_a_date_is_the_same_day_west_of_utc(new_context, guard, watch, unit_sour
     says(page, value(page, unit, "away_until"), "01/31/2030")
 
 
-def test_an_unavailable_unit_is_greyed_and_says_so(page, unit_source):
+def test_an_unavailable_unit_is_greyed_and_disabled(page, unit_source):
     key = own_id("unit")
-    unit = unit_source.put(key, read_only())
+    unit = unit_source.put(key)
     shown(page)
     block = unit_of(page, unit)
     assert "off" not in block.get_attribute("class"), "available, not greyed"
+    assert input_of(page, unit, "target").is_enabled() and not block.locator(".unit-gone").count()
+    input_of(page, unit, "target").fill("50")
+    save(page, unit, "target").click()
+    says(page, waiting(page, unit, "target"), page_text(page, "heatunit.waiting"))
+
     unit_source.patch(key, available=False)
     block.locator(".unit-unavailable").wait_for()
     assert "off" in block.get_attribute("class"), "greyed"
     assert block.locator(".unit-unavailable").inner_text().startswith(page_text(page, "heatunit.unavailable").split("{")[0]), "the line says which"
-    says(page, value(page, unit, "mode"), "Standby")
+    says(page, value(page, unit, "outside"), number(page, 7.5, 1))
+    for f in ("mode", "target", "eco", "note", "away_until"):
+        assert input_of(page, unit, f).is_disabled(), f"{f}'s control is off"
+        assert save(page, unit, f).is_disabled(), f"{f}'s Save is off"
+    assert block.locator(".unit-action > button").is_disabled(), "the action is off"
+    says(page, waiting(page, unit, "target"), page_text(page, "heatunit.waiting"))
     assert not block.locator(".unit-gone").count(), "its source is connected"
+    unit_source.confirm(unit_source.command())
     unit_source.patch(key, available=True)
     block.locator(".unit-unavailable").wait_for(state="detached")
     assert "off" not in block.get_attribute("class"), "back"
+    assert input_of(page, unit, "mode").is_enabled(), "usable again"
 
 
 def gone_seen(page, unit_source, unit, key):
@@ -192,7 +231,8 @@ def test_a_viewer_sees_values_and_no_controls(new_context, guard, watch, case, a
     page = own_page(new_context, guard, watch, token=token, ready="started")
     shown(page)
     says(page, value(page, unit, "mode"), "Standby")
-    assert page.locator(f"{CARD} .unit :is(input, select, button)").count() == 0, "no control"
+    says(page, value(page, unit, "eco"), page_text(page, "heatunit.off"))
+    assert page.locator(f"{CARD} .unit :is(input, select, button)").count() == 0, "no control, no action"
 
 
 def units_requests(page):
@@ -251,3 +291,210 @@ def test_a_right_lost_a_language_change_and_a_cut_stream(new_context, guard, wat
     api_call("PUT", f"api/v1/roles/{role}", {"capabilities": ["read"]})
     page.evaluate("loadMe()")
     page.locator(CARD).wait_for(state="detached")
+
+
+@pytest.mark.cases("1100-en")
+def test_a_first_unit_appears_and_a_removed_one_goes(page, unit_source):
+    page.evaluate("syncUnits()")
+    assert page.locator(CARD).count() == 0, "no card without a unit"
+    first, second = own_id("unit"), own_id("unit")
+    one = unit_source.put(first)
+    shown(page)
+    other = unit_source.put(second)
+    unit_of(page, other).wait_for()
+
+    input_of(page, one, "note").focus()
+    unit_source.delete(first)
+    unit_of(page, one).wait_for(state="detached")
+    assert wait_until(page, f"!!document.activeElement.closest(\".unit[data-unit='{other}']\")", 5), "the focus goes on to the next unit"
+    unit_source.delete(second)
+    page.locator(CARD).wait_for(state="detached")
+    assert wait_until(page, "document.activeElement.id === 'rooms-title'", 5), "and then to the page's title"
+
+
+def test_a_save_sends_one_field_and_shows_waiting_then_done(page, case, unit_source):
+    key = own_id("unit")
+    unit = unit_source.put(key)
+    shown(page)
+    assert save(page, unit, "mode").is_disabled(), "nothing to save"
+    input_of(page, unit, "mode").select_option("Heating")
+    save(page, unit, "mode").click()
+    says(page, waiting(page, unit, "mode"), page_text(page, "heatunit.waiting"))
+    assert_busy(page, f"{CARD} .unit-field[data-field='mode'] .unit-save", "the Save waits")
+    assert input_of(page, unit, "mode").is_disabled(), "its control too"
+    assert input_of(page, unit, "target").is_enabled(), "the others stay usable"
+
+    # the source confirms, then reports
+    command = unit_source.command()
+    assert (command["item"], command["value"]) == ("field:mode", "Heating"), f"one field, one command: {command}"
+    unit_source.confirm(command)
+    says(page, result(page, unit, "mode"), page_text(page, "heatunit.done"))
+    holds(page, input_of(page, unit, "mode"), "Heating")
+    unit_source.patch(key, {"mode": "Heating"})
+    holds(page, input_of(page, unit, "mode"), "Heating")
+    assert save(page, unit, "mode").is_disabled(), "what is stored is what is shown"
+
+    # the source reports, then confirms: nothing says "changed meanwhile"
+    input_of(page, unit, "target").fill("50")
+    save(page, unit, "target").click()
+    command = unit_source.command()
+    assert command["value"] == 50, f"a number: {command}"
+    unit_source.patch(key, {"target": 50, "note": "reported"})
+    holds(page, input_of(page, unit, "note"), "reported")
+    assert not field(page, unit, "target").locator(".field-meanwhile").count(), "no notice while it waits"
+    unit_source.confirm(command)
+    says(page, result(page, unit, "target"), page_text(page, "heatunit.done"))
+    holds(page, input_of(page, unit, "target"), "50")
+    assert not field(page, unit, "target").locator(".field-meanwhile").count()
+
+    # a source that rounds
+    input_of(page, unit, "target").fill("40")
+    save(page, unit, "target").click()
+    unit_source.confirm(unit_source.command())
+    says(page, result(page, unit, "target"), page_text(page, "heatunit.done"))
+    unit_source.patch(key, {"target": 40.5})
+    holds(page, input_of(page, unit, "target"), "40.5")
+    assert save(page, unit, "target").is_disabled(), "the reported value, nothing to save"
+    assert not field(page, unit, "target").locator(".field-meanwhile").count()
+
+
+@pytest.mark.cases("1100-en")
+def test_each_kind_is_sent_as_its_type(page, unit_source):
+    d = copy.deepcopy(UNIT_DESCRIPTION)
+    d["fields"] += [{"key": "free", "type": "number", "writable": True, "labels": {"en": "Free"}},
+                    {"key": "flag", "type": "bool", "writable": True, "labels": {"en": "Flag"}},
+                    {"key": "memo", "type": "text", "writable": True, "labels": {"en": "Memo"}}]
+    unit = unit_source.put(description=d)
+    shown(page)
+
+    def sent(f):
+        save(page, unit, f).click()
+        command = unit_source.command()
+        unit_source.confirm(command)
+        says(page, result(page, unit, f), page_text(page, "heatunit.done"))
+        return command["value"]
+
+    input_of(page, unit, "free").fill("7.5")
+    assert sent("free") == 7.5, "a number without bounds"
+    input_of(page, unit, "target").fill("48.3")
+    assert save(page, unit, "target").is_disabled(), "not on the step"
+    assert field(page, unit, "target").locator(".field-limit").inner_text() == page.evaluate("t('heatunit.step', {step: fmtNum(0.5, 1)})")
+    input_of(page, unit, "target").fill("5")
+    assert save(page, unit, "target").is_disabled(), "below the minimum"
+    assert save(page, unit, "flag").is_enabled(), "a switch without a value may send off"
+    assert sent("flag") is False
+    assert save(page, unit, "memo").is_disabled(), "a text without a value only once typed"
+    input_of(page, unit, "memo").fill("a")
+    input_of(page, unit, "memo").fill("")
+    assert sent("memo") == "", "and an empty one then"
+    input_of(page, unit, "note").fill("")
+    assert sent("note") == "", "emptying a text sends it"
+    input_of(page, unit, "note").fill("x" * 257)
+    assert save(page, unit, "note").is_disabled(), "too long"
+    field(page, unit, "eco").locator("label.switch").click()
+    assert sent("eco") is True
+    input_of(page, unit, "away_until").fill("2031-02-03")
+    assert sent("away_until") == "2031-02-03"
+
+
+def test_a_refusal_shows_at_its_field(page, unit_source, watch):
+    key = own_id("unit")
+    unit = unit_source.put(key)
+    shown(page)
+
+    def refuse(f, **answer):
+        save(page, unit, f).click()
+        unit_source.confirm(unit_source.command(), ok=False, **answer)
+
+    input_of(page, unit, "mode").select_option("Heating")
+    refuse("mode", error="<img src=x onerror=alert(1)>")
+    says(page, result(page, unit, "mode"), f"{page_text(page, 'err.unit_refused')}: <img src=x onerror=alert(1)>")
+    assert not result(page, unit, "mode").locator("img").count(), "as text only"
+    assert input_of(page, unit, "mode").input_value() == "Heating", "the draft stays"
+    assert save(page, unit, "mode").is_enabled(), "and Save is on"
+
+    input_of(page, unit, "target").fill("50")
+    refuse("target")
+    says(page, result(page, unit, "target"), f"{page_text(page, 'err.unit_refused')}")
+    save(page, unit, "target").click()
+    says(page, result(page, unit, "target"), "")
+    unit_source.confirm(unit_source.command())
+    says(page, result(page, unit, "target"), page_text(page, "heatunit.done"))
+
+    # the server's own refusal: eight commands of the unit wait
+    for _ in range(8):
+        api_call("POST", f"api/v1/units/{unit}/set", {"field": "mode", "value": "Standby"})
+    watch.expected.append(("/set", 409))
+    input_of(page, unit, "target").fill("55")
+    save(page, unit, "target").click()
+    says(page, result(page, unit, "target"), page.evaluate("t('err.unit_command_limit', {max: 8})"))
+    assert input_of(page, unit, "target").input_value() == "55", "the draft stays"
+    for _ in range(8):
+        unit_source.confirm(unit_source.command())
+
+
+@pytest.mark.cases("1100-en")
+def test_a_command_shows_only_where_it_was_pressed(page, unit_source, watch):
+    key = own_id("unit")
+    unit = unit_source.put(key)
+    shown(page)
+    other = page.context.new_page()
+    report_to(other, watch.problems)
+    other.goto(URL)
+    wait_rooms(other)
+    shown(other)
+    input_of(page, unit, "mode").select_option("Heating")
+    save(page, unit, "mode").click()
+    says(page, waiting(page, unit, "mode"), page_text(page, "heatunit.waiting"))
+    command = unit_source.command()
+    # what the other page shows once it has heard of a change since the press
+    unit_source.patch(key, {"note": "heard"})
+    holds(other, input_of(other, unit, "note"), "heard")
+    assert not waiting(other, unit, "mode").inner_text().strip(), "no waiting line there"
+    assert input_of(other, unit, "mode").is_enabled()
+    unit_source.confirm(command, ok=False, error="nope")
+    says(page, result(page, unit, "mode"), f"{page_text(page, 'err.unit_refused')}: nope")
+    unit_source.patch(key, {"note": "heard again"})
+    holds(other, input_of(other, unit, "note"), "heard again")
+    assert not result(other, unit, "mode").inner_text().strip(), "no failure there"
+    page.reload()
+    wait_rooms(page)
+    shown(page)
+    assert not result(page, unit, "mode").inner_text().strip(), "none after a reload"
+    assert not waiting(page, unit, "mode").inner_text().strip()
+
+
+def action_description():
+    d = copy.deepcopy(UNIT_DESCRIPTION)
+    d["actions"] = [{"key": "boost", "labels": {"en": "Boost", "de": "Schub"}, "confirm": True, "params": [
+        {"key": "level", "type": "enum", "labels": {"en": "Level", "de": "Stufe"},
+         "options": [{"value": "lo", "labels": {"en": "Low", "de": "Niedrig"}}, {"value": "hi", "labels": {"en": "High", "de": "Hoch"}}]},
+        {"key": "minutes", "type": "number", "min": 1, "max": 60, "step": 1, "labels": {"en": "Minutes", "de": "Minuten"}}]}]
+    return d
+
+
+def test_an_action_asks_and_sends_its_parameters(page, case, unit_source):
+    unit = unit_source.put(description=action_description())
+    shown(page)
+    action = unit_of(page, unit).locator(".unit-action")
+    name, level, minutes, high = {"en": ("Boost", "Level", "Minutes", "High"), "de": ("Schub", "Stufe", "Minuten", "Hoch")}[case.lang]
+    action.get_by_role("button", name=name).click()
+    send = action.locator("form button[type=submit]")
+    assert send.is_disabled(), "every parameter is required"
+    action.get_by_label(level).select_option(label=high)
+    assert send.is_disabled()
+    action.get_by_label(minutes).fill("90")
+    assert send.is_disabled(), "above the maximum"
+    action.get_by_label(minutes).fill("15")
+    send.click()
+    asked = page.locator(".confirm-box")
+    assert name in asked.inner_text(), "asked first, by the action's name"
+    asked.locator(".confirm-no").click()
+    assert unit_source.commands.empty(), "cancelled, nothing is sent"
+    send.click()
+    page.locator(".confirm-box .confirm-yes").click()
+    command = unit_source.command()
+    assert (command["item"], command["params"]) == ("action:boost", {"level": "hi", "minutes": 15}), f"{command}"
+    unit_source.confirm(command)
+    says(page, action.locator(".unit-result"), page_text(page, "heatunit.done"))
+    assert not action.locator("form").count(), "the form is closed"

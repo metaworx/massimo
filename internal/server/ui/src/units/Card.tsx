@@ -11,13 +11,16 @@
  * which (D44-A); its last values stay readable.
  */
 
+import { useRef } from "preact/hooks";
 import type { Unit } from "../api";
 import { Caption } from "../shared/caption";
 import { GroupTitle } from "../shared/grouptitle";
+import { useHandover } from "../shared/handover";
 import { useLang } from "../shared/lang";
 import { useOwnId } from "../shared/ownid";
 import { fmtShortTime } from "../shared/time";
 import { units } from "../shared/units";
+import { Action } from "./Action";
 import { Field } from "./Field";
 import { disconnected } from "./stream";
 
@@ -39,17 +42,22 @@ export function UnitsCard() {
   );
 }
 
-/** UnitBlock is one unit: its lines of state, its fields and its groups. */
+/** What takes the focus of a unit that goes: a control of the next or the one before. */
+const CONTROLS = ":scope :is(input, select, button):not(:disabled)";
+
+/** UnitBlock is one unit: its lines of state, its fields, its groups and its actions. */
 function UnitBlock({ u }: { u: Unit }) {
+  const block = useRef<HTMLDivElement>(null);
+  useHandover(block, { dots: CONTROLS, fallback: () => [document.getElementById("rooms-title")] });
   const off = useOwnId("unit-off");
   const gone = disconnected.value.has(u.id);
   const unavailable = !u.available;
   const greyed = unavailable || gone;
   const groups = u.groups.map((g) => ({ g, fields: u.fields.filter((f) => f.group === g.key) })).filter((x) => x.fields.length);
   const named = new Set(groups.map((x) => x.g.key));
-  const field = (f: Unit["fields"][number]) => <Field key={f.key} u={u} f={f} stale={greyed} />;
+  const field = (f: Unit["fields"][number]) => <Field key={f.key} u={u} f={f} stale={greyed} off={off} />;
   return (
-    <div class={greyed ? "unit off" : "unit"} data-unit={u.id}>
+    <div ref={block} class={greyed ? "unit off" : "unit"} data-unit={u.id}>
       <GroupTitle title={<bdi>{u.label}</bdi>} />
       {greyed && (
         <div id={off} class="unit-lines">
@@ -64,6 +72,7 @@ function UnitBlock({ u }: { u: Unit }) {
           {fields.map(field)}
         </div>
       ))}
+      {u.actions.filter((a) => a.control).map((a) => <Action key={a.key} u={u} a={a} stale={greyed} off={off} />)}
     </div>
   );
 }

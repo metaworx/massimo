@@ -11,6 +11,41 @@
  */
 
 import type { UnitField, UnitOption } from "../api";
+import { byteLength } from "../shared/name";
+
+/** The most bytes a text holds (internal/units). */
+export const TEXT_BYTES = 256;
+
+/** What a value to be sent is held to, a field's and an action's parameter alike. */
+export type Spec = Pick<UnitField, "type" | "min" | "max" | "step">;
+
+/**
+ * refusal is why the text of a control is no value to send, as CheckSet of
+ * internal/units/set.go judges it (a step counted from min, else from 0, to
+ * within a millionth of a step): the words of the field's limit, "" for a
+ * value that may be sent, null for one that is only missing, which says
+ * nothing. half says that the browser holds a number or a date half typed.
+ */
+export function refusal(s: Spec, text: string, half: boolean): string | null {
+  if (half) return t("heatunit.half");
+  if (s.type === "text") return byteLength(text) > TEXT_BYTES ? t("heatunit.long", { n: TEXT_BYTES }) : "";
+  if (text === "") return null;
+  if (s.type !== "number") return "";
+  const n = Number(text);
+  if (!Number.isFinite(n)) return t("heatunit.half");
+  if (s.min !== undefined && n < s.min) return t("heatunit.min", { min: fmtNum(s.min, decimals(s.min)) });
+  if (s.max !== undefined && n > s.max) return t("heatunit.max", { max: fmtNum(s.max, decimals(s.max)) });
+  if (s.step !== undefined) {
+    const q = (n - (s.min ?? 0)) / s.step;
+    if (!(Math.abs(q - Math.round(q)) <= 1e-6)) return t("heatunit.step", { step: fmtNum(s.step, decimals(s.step)) });
+  }
+  return "";
+}
+
+/** toValue is the text of a control as the type's JSON value. */
+export function toValue(type: UnitField["type"], text: string): unknown {
+  return type === "number" ? Number(text) : text;
+}
 
 /** What is shown where there is no value. */
 export const NO_VALUE = "–";

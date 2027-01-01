@@ -60,6 +60,15 @@ A unit is drawn in grey, with a line that says which, while it is unavailable
 (with when it last changed)
 or while its source has not been connected for 15 seconds.
 Its last values stay readable.
+If you may control a unit, a value it lets you set has a control with a
+**Save** of its own, and its actions are buttons;
+an action with parameters opens a small form, and one the source marks so
+asks before it is sent.
+A command goes to the unit's source:
+the page shows **Waiting for the unit's source…** until the source has
+answered, then **Done**, or why it was not.
+These lines show on the page where you pressed, and go as it is reloaded.
+While a unit is drawn in grey its controls are off.
 The card is not shown in an apartment's view,
 nor to a user limited to apartments.
 

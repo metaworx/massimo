@@ -6,7 +6,7 @@
  *
  * A form's pieces as parts: the field row (.field, .field.wide for a
  * control on a line of its own) with a setting's help, a text field, a
- * number field, a select and a switch, a field's
+ * number field, a date field, a select and a switch, a field's
  * draft against the value stored on the server (D59-A), and the form's
  * row of actions. A field that shows stored data keeps a draft (rule 1 of
  * AP UiParts): untouched it follows the stored value, changed it keeps
@@ -288,7 +288,8 @@ export function TextField({ label, id, wide = true, unit, hint, help, cls, limit
 /**
  * NumberField is a number input that shows a stored number, as its
  * draft of the input's text ("" for none; compare with numberNorm), or a
- * free number by value and set: min, max and step are the input's, name,
+ * free number by value and set: min, max and step are the input's, each
+ * left out where there is none (the step then "any"), name,
  * disabled and aria (its name for a screen reader where no label names
  * it) too, inputMode the keyboard a phone offers (numeric, for a whole
  * number: the reboot's delay), inputRef gives it the focus; limit marks
@@ -303,9 +304,9 @@ export function NumberField({ label, id, wide, unit, hint, help, cls, limit, des
   name?: string;
   onChange?: (v: string) => void;
   inputMode?: "numeric" | "decimal";
-  min: number;
-  max: number;
-  step: number;
+  min?: number;
+  max?: number;
+  step?: number;
   aria?: string;
   disabled?: boolean;
   show?: (v: string) => string;
@@ -313,8 +314,8 @@ export function NumberField({ label, id, wide, unit, hint, help, cls, limit, des
   inputRef?: Ref<HTMLInputElement>;
 }) {
   const input = (
-    <input ref={inputRef} id={id} type="number" name={name} class={!row || unit ? undefined : "field-control"} min={String(min)} max={String(max)}
-      step={String(step)} inputMode={inputMode} aria-label={aria} disabled={disabled} value={draft ? draft.value : value} {...describedAria(id, limit, describedBy)}
+    <input ref={inputRef} id={id} type="number" name={name} class={!row || unit ? undefined : "field-control"} min={min === undefined ? undefined : String(min)} max={max === undefined ? undefined : String(max)}
+      step={step === undefined ? "any" : String(step)} inputMode={inputMode} aria-label={aria} disabled={disabled} value={draft ? draft.value : value} {...describedAria(id, limit, describedBy)}
       onInput={(ev) => (draft ? draft.set(ev.currentTarget.value) : set(ev.currentTarget.value))}
       onChange={onChange && ((ev) => onChange(ev.currentTarget.value))} />
   );
@@ -322,6 +323,27 @@ export function NumberField({ label, id, wide, unit, hint, help, cls, limit, des
   return (
     <Field label={label} id={id} wide={wide} unit={unit} hint={hint} help={help} cls={cls} limit={limit} draft={draft} show={show}>
       {input}
+    </Field>
+  );
+}
+
+/**
+ * DateField is a row with a date input (type date), its value the API's
+ * "YYYY-MM-DD", "" for none: from a draft of a stored date, with its
+ * "changed meanwhile" notice, or a free date by value and set; halfTyped
+ * says whether the input holds a date half typed, which inputRef reads.
+ */
+export function DateField({ label, id, wide, hint, cls, limit, describedBy, disabled, draft, value, set, show, inputRef }: Partial<Row> & Value<string> & {
+  label: string;
+  id: string;
+  disabled?: boolean;
+  show?: (v: string) => string;
+  inputRef?: Ref<HTMLInputElement>;
+}) {
+  return (
+    <Field label={label} id={id} wide={wide} hint={hint} cls={cls} limit={limit} draft={draft} show={show}>
+      <input ref={inputRef} id={id} type="date" class="field-control" disabled={disabled} value={draft ? draft.value : value} {...describedAria(id, limit, describedBy)}
+        onInput={(ev) => (draft ? draft.set(ev.currentTarget.value) : set(ev.currentTarget.value))} />
     </Field>
   );
 }

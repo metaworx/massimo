@@ -21,6 +21,7 @@ import type { Unit } from "../api";
 import { lang } from "../shared/lang";
 import { session, stillSession } from "../shared/session";
 import { units } from "../shared/units";
+import { forgetCommands, settleHolds } from "./commands";
 
 /** How long a unit reads as not connected before the page says so: the server refuses commands only after that long (docs/api-v1.md, "Units"). */
 export const NOT_CONNECTED_MS = 15000;
@@ -77,6 +78,7 @@ function replace(list: Unit[]): void {
   for (const id of [...downSince.keys()]) if (!held.has(id)) forgetDown(id);
   for (const u of list) watch(u);
   units.value = list;
+  settleHolds(list);
 }
 
 /** put replaces the unit of u's id, or appends it. */
@@ -84,10 +86,12 @@ function put(u: Unit): void {
   watch(u);
   const list = units.value;
   units.value = list.some((x) => x.id === u.id) ? list.map((x) => (x.id === u.id ? u : x)) : [...list, u];
+  settleHolds(units.value);
 }
 
 function drop(id: string): void {
   forgetDown(id);
+  forgetCommands(id);
   units.value = units.value.filter((u) => u.id !== id);
 }
 
@@ -207,6 +211,7 @@ export function forget(): void {
   retry = RETRY_MS;
   reread = false;
   for (const id of [...downSince.keys()]) forgetDown(id);
+  forgetCommands();
   if (units.value.length) units.value = [];
 }
 

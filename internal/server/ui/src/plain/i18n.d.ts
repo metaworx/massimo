@@ -15,6 +15,8 @@ import type { TagPart } from "../shared/toaststore";
 declare global {
   /** The page's language (i18n.lang); applyLanguage tells the parts of a change (shared/lang.ts). */
   const i18n: { lang: string; setting: string };
+  /** The translation tables by language code; "en" is the source text. */
+  const I18N: Record<string, Record<string, string>>;
   /** The text of a key in the page's language, {name} filled from params. */
   function t(key: string, params?: Record<string, string | number>): string;
   /** t() of a text with tags (<b>, <i>, <code>, <br>), in parts, as a message at the page's foot takes it. */

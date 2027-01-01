@@ -4035,3 +4035,13 @@ dialog.week-dialog .prog-resets { display: flex; flex-wrap: wrap; gap: 8px; marg
 .unit .field > label:not(.switch), .unit .field-label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .unit-value { margin-left: auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .unit.off { --fg: var(--muted); --accent: var(--muted); --warn: var(--muted); --warn-mark: var(--muted); color: var(--muted); }
+.unit-field, .unit-action { display: flex; flex-direction: column; gap: 4px; margin: 0; min-width: 0; }
+.unit-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.unit-control > .field { flex: 1 1 14em; min-width: 0; }
+.unit-control > .field-meanwhile { order: 3; flex: 1 1 100%; margin: 0; }
+.unit-save { flex: none; margin-left: auto; }
+.unit-action > button { align-self: flex-start; max-width: 100%; overflow-wrap: anywhere; }
+.unit-params { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.unit-result, .unit-waiting { margin: 0; }
+.unit-result.ok { color: var(--ok); }
+.unit-result.bad { color: var(--bad); }
