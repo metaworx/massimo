@@ -717,6 +717,7 @@
   "err.unit_param_unknown": "l'azione non ha questo parametro",
   "err.unit_command_limit": "{max} comandi dell'impianto sono già in attesa",
   "err.unit_own_command_limit": "{max} dei suoi comandi agli impianti sono già in attesa",
+  "err.unit_group_command_limit": "{max} comandi degli utenti degli appartamenti per l'impianto sono già in attesa",
   "err.unit_refused": "la fonte dell'impianto ha rifiutato il comando",
   "err.unit_timeout": "la fonte dell'impianto non ha confermato il comando",
   "err.unit_lost": "il comando non ha raggiunto la fonte dell'impianto",

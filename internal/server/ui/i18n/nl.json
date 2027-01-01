@@ -715,6 +715,7 @@
   "err.unit_param_unknown": "de actie heeft zo'n parameter niet",
   "err.unit_command_limit": "er wachten al {max} opdrachten voor het toestel",
   "err.unit_own_command_limit": "er wachten al {max} van uw opdrachten aan toestellen",
+  "err.unit_group_command_limit": "er wachten al {max} opdrachten van appartementgebruikers voor het toestel",
   "err.unit_refused": "de bron van het toestel heeft de opdracht geweigerd",
   "err.unit_timeout": "de bron van het toestel heeft de opdracht niet bevestigd",
   "err.unit_lost": "de opdracht heeft de bron van het toestel niet bereikt",

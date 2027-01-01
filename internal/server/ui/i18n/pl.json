@@ -723,6 +723,7 @@
   "err.unit_param_unknown": "akcja nie ma takiego parametru",
   "err.unit_command_limit": "na urządzenie czeka już tyle poleceń: {max}",
   "err.unit_own_command_limit": "tyle Twoich poleceń dla urządzeń już czeka: {max}",
+  "err.unit_group_command_limit": "tyle poleceń użytkowników apartamentów już czeka na urządzenie: {max}",
   "err.unit_refused": "źródło urządzenia odrzuciło polecenie",
   "err.unit_timeout": "źródło urządzenia nie potwierdziło polecenia",
   "err.unit_lost": "polecenie nie dotarło do źródła urządzenia",

@@ -1354,7 +1354,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "No unit of that id that the caller sees (unit_unknown)"}
-        "409": {description: "The unit is not available (unit_unavailable), its source has been not connected for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), 3 of a scoped caller's own wait (unit_own_command_limit), or the request of the Idempotency-Key still runs"}
+        "409": {description: "The unit is not available (unit_unavailable), its source has been not connected for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), 3 of a scoped caller's own wait (unit_own_command_limit), 6 of scoped users' wait on the unit, for a scoped caller (unit_group_command_limit), or the request of the Idempotency-Key still runs"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
         "429": {$ref: "#/components/responses/LockedOut"}
@@ -1391,7 +1391,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "No unit of that id that the caller sees (unit_unknown)"}
-        "409": {description: "The unit is not available (unit_unavailable), its source has been not connected for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), 3 of a scoped caller's own wait (unit_own_command_limit), or the request of the Idempotency-Key still runs"}
+        "409": {description: "The unit is not available (unit_unavailable), its source has been not connected for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), 3 of a scoped caller's own wait (unit_own_command_limit), 6 of scoped users' wait on the unit, for a scoped caller (unit_group_command_limit), or the request of the Idempotency-Key still runs"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
         "429": {$ref: "#/components/responses/LockedOut"}

@@ -714,6 +714,7 @@
   "err.unit_param_unknown": "die Aktion hat keinen solchen Parameter",
   "err.unit_command_limit": "{max} Befehle an das Heizgerät warten bereits",
   "err.unit_own_command_limit": "{max} Ihrer Befehle an Heizgeräte warten bereits",
+  "err.unit_group_command_limit": "{max} Befehle von Wohnungsnutzern an das Heizgerät warten bereits",
   "err.unit_refused": "die Quelle des Heizgeräts hat den Befehl abgelehnt",
   "err.unit_timeout": "die Quelle des Heizgeräts hat den Befehl nicht bestätigt",
   "err.unit_lost": "der Befehl hat die Quelle des Heizgeräts nicht erreicht",

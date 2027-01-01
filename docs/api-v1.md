@@ -1967,6 +1967,7 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 | `unit_param_unknown` | 400 | – | an action's parameter that the action does not have |
 | `unit_command_limit` | 409 | `max` | a command to a unit that has 8 waiting |
 | `unit_own_command_limit` | 409 | `max` | a command of a scoped user that itself has 3 waiting, over all units; other users' commands do not count |
+| `unit_group_command_limit` | 409 | `max` | a command of a scoped user to a unit of which 6 commands of scoped users wait already |
 | `unit_refused` | – | – | a command's result: its unit's source refused it |
 | `unit_timeout` | – | – | a command's result: the source did not confirm it within 60 s |
 | `unit_lost` | – | – | a command's result: it did not reach the source within 60 s |
@@ -6953,7 +6954,8 @@ The refusals, none of which repeats a value or a parameter sent:
 | 409 | `unit_unavailable` | the unit is not available |
 | 409 | `unit_not_connected` | the unit's source has been not connected (no units stream open, or no request for 90 s) for longer than 15 s; after a server start, counted from it |
 | 409 | `unit_command_limit` | 8 commands of the unit wait already (`max`) |
-| 409 | `unit_own_command_limit` | of a scoped user: 3 of its own commands wait already, over all units (`max`). It limits one user's waiting commands, not a group's: several users together can still fill a unit's 8 |
+| 409 | `unit_own_command_limit` | of a scoped user: 3 of its own commands wait already, over all units (`max`) |
+| 409 | `unit_group_command_limit` | of a scoped user: 6 commands of this unit (`max`) wait already that scoped users made, the caller's own among them. All scoped users together hold at most 6 of a unit's 8 places, so 2 stay free for the others. A command's author counts as it was limited when the command was taken: a later change of the user, or its removal, frees no place while the command waits. A caller with 3 of its own waiting reads `unit_own_command_limit` |
 | 413 | `unit_body_too_large` | a body over 64 KiB |
 | 422 | `unit_no_control` | no such field, a field that is not writable, or no such action |
 

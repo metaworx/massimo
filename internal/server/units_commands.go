@@ -66,12 +66,14 @@ const (
 	// command to its units is refused (HeatSource.D40-A).
 	unitSourceGrace = 15 * time.Second
 
-	// maxUnitCommands bounds the open commands of one unit, and
+	// maxUnitCommands bounds the open commands of one unit,
 	// maxScopedUnitCommands those waiting of one user limited to apartments,
-	// over all units (AP HeatSource v1.3, Block 9). It is per user: several
-	// such users together can still fill a unit's places.
+	// over all units, and maxScopedUnitPlaces those of one unit that all
+	// such users hold together, so that places stay free for the others
+	// (AP HeatSource v1.3, Block 9, D50-A).
 	maxUnitCommands       = 8
 	maxScopedUnitCommands = 3
+	maxScopedUnitPlaces   = 6
 
 	// unitEndRetry is the delay after which the end of a command that ran
 	// out of time is tried again where the store refused it, and
@@ -127,8 +129,11 @@ type unitPending struct {
 	line        unitCommandLine
 	deadline    time.Time
 	sent        int
-	timer       notify.Timer
-	failed      int // how often the store refused its end
+	// limited says that the command's author was limited to apartments
+	// when it was taken (D50-A).
+	limited bool
+	timer   notify.Timer
+	failed  int // how often the store refused its end
 }
 
 // unitSourceStream is a stream of a source's own key; wake asks it to write
@@ -314,6 +319,17 @@ func (d *unitDispatch) again(p *unitPending, clock notify.Clock, delay time.Dura
 	d.pending[p.id] = p
 	id := p.id
 	p.timer = clock.AfterFunc(delay, func() { expire(id) })
+}
+
+// unlimited reports whether the command id waits here and its author was
+// not limited to apartments. One that does not wait here, though its row is
+// open (its end refused by the store until given up), counts as a limited
+// user's.
+func (d *unitDispatch) unlimited(id int64) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	p := d.pending[id]
+	return p != nil && !p.limited
 }
 
 // take removes the command and stops its timer; nil where none waits.
@@ -603,14 +619,20 @@ func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, ite
 		if err != nil {
 			return fail(http.StatusInternalServerError, "%v", err)
 		}
-		mine := 0
+		mine, limited := 0, 0
 		for _, c := range open {
 			if c.UserID == p.userID() {
 				mine++
 			}
+			if c.UnitID == u.ID && !s.unitCmds.unlimited(c.ID) {
+				limited++
+			}
 		}
 		if mine >= maxScopedUnitCommands {
 			return refuse(http.StatusConflict, codeUnitOwnCommandLimit, maxScopedUnitCommands)
+		}
+		if limited >= maxScopedUnitPlaces {
+			return refuse(http.StatusConflict, codeUnitGroupCommandLimit, maxScopedUnitPlaces)
 		}
 	}
 	n, err := st.CountOpenUnitCommands(ctx, u.ID)
@@ -626,7 +648,7 @@ func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, ite
 	if err := st.SetCommandUnit(context.WithoutCancel(ctx), a.commandID, u.ID, store.UnitRequest{Item: item, Value: value, Params: params}); err != nil {
 		return unitFail(err, units.Cut(id, units.MaxEcho))
 	}
-	pend := &unitPending{id: a.commandID, integration: u.IntegrationID, deadline: s.clock().Now().Add(unitCommandTimeout),
+	pend := &unitPending{id: a.commandID, integration: u.IntegrationID, limited: p.scoped(), deadline: s.clock().Now().Add(unitCommandTimeout),
 		event: unitCommandEvent{Command: a.commandUUID, Unit: u.UUID, SourceKey: u.SourceKey, Item: item, Value: value},
 		line:  unitCommandLine{Unit: u, Item: item, Value: value, Params: params, Command: a.commandID, UserID: p.userID(), RealUserID: p.realUserID()}}
 	if action == unitRunAction {

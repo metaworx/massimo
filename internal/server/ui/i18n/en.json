@@ -714,6 +714,7 @@
   "err.unit_param_unknown": "the action has no such parameter",
   "err.unit_command_limit": "{max} commands of the unit wait already",
   "err.unit_own_command_limit": "{max} of your commands to heating units wait already",
+  "err.unit_group_command_limit": "{max} commands of apartment users to the unit wait already",
   "err.unit_refused": "the unit's source refused the command",
   "err.unit_timeout": "the unit's source did not confirm the command",
   "err.unit_lost": "the command did not reach the unit's source",

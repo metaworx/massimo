@@ -717,6 +717,7 @@
   "err.unit_param_unknown": "l'action n'a pas ce paramètre",
   "err.unit_command_limit": "{max} commandes du chauffage attendent déjà",
   "err.unit_own_command_limit": "{max} de vos commandes de chauffage attendent déjà",
+  "err.unit_group_command_limit": "{max} commandes d'utilisateurs de logements attendent déjà pour ce chauffage",
   "err.unit_refused": "la source du chauffage a refusé la commande",
   "err.unit_timeout": "la source du chauffage n'a pas confirmé la commande",
   "err.unit_lost": "la commande n'est pas parvenue à la source du chauffage",

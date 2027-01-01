@@ -36,6 +36,8 @@ var (
 	// of a user limited to apartments, whatever the units (AP HeatSource
 	// v1.3, Block 9)
 	codeUnitOwnCommandLimit = errorCode("unit_own_command_limit", "%d of your commands to heating units wait already", "max")
+	// of all such users together, on one unit (D50-A)
+	codeUnitGroupCommandLimit = errorCode("unit_group_command_limit", "%d commands of apartment users to the unit wait already", "max")
 
 	codeUnitRefused = errorCode("unit_refused", "the unit's source refused the command")
 	codeUnitTimeout = errorCode("unit_timeout", "the unit's source did not confirm the command")

@@ -43,8 +43,15 @@ type unitWorld struct {
 
 func startUnitWorld(t *testing.T) unitWorld {
 	t.Helper()
+	return startUnitWorldWith(t, nil)
+}
+
+// startUnitWorldWith is startUnitWorld with the server's options changed by
+// tweak first (none for nil).
+func startUnitWorldWith(t *testing.T, tweak func(*Options)) unitWorld {
+	t.Helper()
 	clock := testkit.NewClock(time.Now())
-	w := unitWorld{viewRig: startViewRigAt(t, clock), clock: clock}
+	w := unitWorld{viewRig: startViewRigWith(t, clock, tweak), clock: clock}
 	w.scopeWorld(t)
 	ctx := t.Context()
 	for key, caps := range map[string][]string{
@@ -755,5 +762,128 @@ func TestScopedUnitCommandScopeReadUnderTheLock(t *testing.T) {
 	unlock()
 	if got := <-answer; got != "404 unit_unknown" {
 		t.Errorf("the command after the unit was taken out: %s", got)
+	}
+}
+
+// crowd is guests with a stay in casa, by name, and their keys.
+func (w unitWorld) crowd(t *testing.T, names ...string) map[string]string {
+	t.Helper()
+	keys := map[string]string{}
+	for _, name := range names {
+		_, keys[name] = w.guest(t, name, tenant, 0)
+		w.stayNow(t, w.clock.Now(), "casa", name)
+	}
+	return keys
+}
+
+// All users limited to apartments together have at most 6 commands of one
+// unit waiting, whoever of them made them; the others take the places left
+// (D50-A).
+func TestScopedUnitCommandGroupCap(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	w.assign(t, "casa", w.b)
+	keys := w.crowd(t, "gina", "gus", "ada")
+	w.ready()
+	accept := func(who, key, unit string) (a unitAccepted) {
+		t.Helper()
+		code, text := w.setEco(t, key, unit)
+		if code != 202 || json.Unmarshal([]byte(text), &a) != nil {
+			t.Fatalf("%s: %d %s", who, code, text)
+		}
+		return a
+	}
+	refused := func(who, key, code string) {
+		t.Helper()
+		if got, text := w.setEco(t, key, w.a); got != 409 || answerCode(text) != code {
+			t.Errorf("%s: %d %s, want %s", who, got, text, code)
+		}
+	}
+
+	// the owner's count for nothing: six guests' commands follow its two
+	accept("the owner", w.owner, w.a)
+	accept("the owner", w.owner, w.a)
+	var first unitAccepted
+	for i := range 3 {
+		a := accept("gina", keys["gina"], w.a)
+		if i == 0 {
+			first = a
+		}
+	}
+	for range 3 {
+		accept("gus", keys["gus"], w.a)
+	}
+	refused("a third guest's first", keys["ada"], "unit_group_command_limit")
+	// a guest with 3 of its own reads its own reason first
+	refused("a guest at its own cap", keys["gina"], "unit_own_command_limit")
+	// per unit
+	accept("ada, another unit", keys["ada"], w.b)
+	// the two places left are the house's
+	refused("ada at 8 waiting", keys["ada"], "unit_group_command_limit")
+	refused("the owner at 8 waiting", w.owner, "unit_command_limit")
+
+	// a removed guest's commands wait still, and hold their places
+	if err := w.st.DeleteUser(t.Context(), "gina", 0); err != nil {
+		t.Fatal(err)
+	}
+	refused("after a guest's removal", keys["ada"], "unit_group_command_limit")
+	// one that ends frees one place
+	if code, text := callAPI(t, w.ts, "POST", "/api/v1/units/"+w.a+"/commands/"+first.ID, w.key, `{"ok":true}`); code != 200 {
+		t.Fatalf("the confirmation: %d %s", code, text)
+	}
+	accept("ada, a place freed", keys["ada"], w.a)
+	refused("ada, the place taken", keys["ada"], "unit_group_command_limit")
+}
+
+// The places 7 and 8 are free for the others while six guests' commands
+// wait.
+func TestScopedUnitCommandGroupCapLeavesPlaces(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	keys := w.crowd(t, "gina", "gus")
+	w.ready()
+	for _, key := range keys {
+		for range maxScopedUnitCommands {
+			if code, text := w.setEco(t, key, w.a); code != 202 {
+				t.Fatalf("a guest's command: %d %s", code, text)
+			}
+		}
+	}
+	for i := range 2 {
+		if code, text := w.setEco(t, w.owner, w.a); code != 202 {
+			t.Errorf("place %d: %d %s", 7+i, code, text)
+		}
+	}
+}
+
+// Of two guests at once for the sixth place one is taken: the count and the
+// row are one step.
+func TestScopedUnitCommandGroupCapAtOnce(t *testing.T) {
+	t.Parallel()
+	gate := &testkit.Gate{}
+	w := startUnitWorldWith(t, func(o *Options) { o.unitCommandChecked = gate.Pass })
+	keys := w.crowd(t, "gina", "gus", "ada", "bo")
+	w.ready()
+	for who, n := range map[string]int{"gina": 3, "gus": 2} {
+		for range n {
+			if code, text := w.setEco(t, keys[who], w.a); code != 202 {
+				t.Fatalf("%s: %d %s", who, code, text)
+			}
+		}
+	}
+	release := gate.Hold()
+	testkit.Cleanup(t, release)
+	aside := cmdRig{r: w.rig}.aside
+	set := "/api/v1/units/" + w.a + "/set"
+	one := aside("POST", set, keys["ada"], `{"field":"eco","value":true}`)
+	gate.Held(t, "the first set")
+	two := aside("POST", set, keys["bo"], `{"field":"eco","value":false}`)
+	// a second set past the checks is there well within this
+	testkit.Within(time.Second, func() bool { return gate.Waiting() > 1 })
+	release()
+	got := []string{(<-one)[:3], (<-two)[:3]}
+	slices.Sort(got)
+	if n, err := w.st.OpenUnitCommands(t.Context(), 0); err != nil || len(n) != maxScopedUnitPlaces || !slices.Equal(got, []string{"202", "409"}) {
+		t.Errorf("%d open (%v), answered %v", len(n), err, got)
 	}
 }
