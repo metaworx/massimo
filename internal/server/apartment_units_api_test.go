@@ -1,0 +1,474 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
+)
+
+// Heating units in apartments (apartment_units_api.go, unitVisible; AP
+// HeatSource v1.3, Block 9): the routes that put a unit into an apartment and
+// take it out, and what a user limited to apartments sees, reads, follows and
+// commands of the units of its apartments.
+
+const (
+	tenant = "tenant" // reads and commands units
+	looker = "looker" // reads units only
+)
+
+// unitWorld is the view rig with a moving clock, a source with the units "a"
+// and "b", "a" in the apartment "casa" and "b" in "other".
+type unitWorld struct {
+	viewRig
+	clock  *testkit.Clock
+	source store.Integration
+	key    string // the source's
+	owner  string
+	a, b   string // the units' ids
+}
+
+func startUnitWorld(t *testing.T) unitWorld {
+	t.Helper()
+	clock := testkit.NewClock(time.Now())
+	w := unitWorld{viewRig: startViewRigAt(t, clock), clock: clock}
+	w.scopeWorld(t)
+	ctx := t.Context()
+	for key, caps := range map[string][]string{
+		tenant: {"read", "setpoint", "preferences", "guests", "units.read", "units.control"},
+		looker: {"read", "units.read"},
+	} {
+		if _, err := w.st.AddRole(ctx, store.Role{Key: key, Guest: true, Capabilities: caps}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.owner = userToken(t, w.st, "boss", store.RoleOwner)
+	w.source, w.key = registerHA(t, w.st, integrationCeiling)
+	w.a = writtenUnit(t, w.rig, "PUT", "/api/v1/units/a", w.key, cmdDesc).ID
+	w.b = writtenUnit(t, w.rig, "PUT", "/api/v1/units/b", w.key, cmdDesc).ID
+	w.assign(t, "casa", w.a)
+	w.assign(t, "other", w.b)
+	return w
+}
+
+func (w unitWorld) assign(t *testing.T, apt, unit string) {
+	t.Helper()
+	if code, text := callAPI(t, w.ts, "PUT", "/api/v1/apartments/"+apt+"/units/"+unit, w.owner, ""); code != 200 {
+		t.Fatalf("assign: %d %s", code, text)
+	}
+}
+
+// listed are the ids of the units the key's caller lists, sorted.
+func (w unitWorld) listed(t *testing.T, key string) []string {
+	t.Helper()
+	var out []string
+	for _, u := range unitsOf(t, w.rig, key, nil) {
+		out = append(out, u.ID)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// sees fails unless the key's caller lists and reads exactly the units of
+// want among a and b, and commands the others as units that are not there.
+func (w unitWorld) sees(t *testing.T, who, key string, want ...string) {
+	t.Helper()
+	slices.Sort(want)
+	if got := w.listed(t, key); !slices.Equal(got, want) {
+		t.Errorf("%s lists %v, want %v", who, got, want)
+	}
+	for _, id := range []string{w.a, w.b} {
+		code, text := callAPI(t, w.ts, "GET", "/api/v1/units/"+id, key, "")
+		if slices.Contains(want, id) {
+			if code != 200 {
+				t.Errorf("%s reads %s: %d %s", who, id, code, text)
+			}
+			continue
+		}
+		if code != 404 || answerCode(text) != "unit_unknown" {
+			t.Errorf("%s reads the hidden %s: %d %s", who, id, code, text)
+		}
+		code, text = callAPI(t, w.ts, "POST", "/api/v1/units/"+id+"/set", key, `{"field":"eco","value":false}`)
+		if code != 404 && code != 403 || code == 404 && answerCode(text) != "unit_unknown" {
+			t.Errorf("%s sets the hidden %s: %d %s", who, id, code, text)
+		}
+	}
+}
+
+// ready has the source heard and just gone, so that commands are taken.
+func (w unitWorld) ready() {
+	w.s.hearSource(context.Background(), w.source.ID)
+	d := &w.s.unitCmds
+	d.leave(d.join(w.source.ID), w.clock.Now())
+}
+
+func (w unitWorld) setEco(t *testing.T, key, unit string) (int, string) {
+	t.Helper()
+	return callAPI(t, w.ts, "POST", "/api/v1/units/"+unit+"/set", key, `{"field":"eco","value":false}`)
+}
+
+// The routes need apartments and sight of the unit; a lost unit is taken out
+// without sight; the apartment lists the units its caller sees.
+func TestApartmentUnitAssignment(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	// kay holds read and apartments, no units.read
+	blind := w.keeper
+	path := "/api/v1/apartments/casa/units/"
+	units := func(key string) (out []apartmentUnitView) {
+		t.Helper()
+		code, text := callAPI(t, w.ts, "GET", "/api/v1/apartments/casa", key, "")
+		var d apartmentDetail
+		if code != 200 || json.Unmarshal([]byte(text), &d) != nil || d.Units == nil {
+			t.Fatalf("casa: %d %s", code, text)
+		}
+		return d.Units
+	}
+	refused := func(method, id, key string, status int, code string) {
+		t.Helper()
+		got, text := callAPI(t, w.ts, method, path+id, key, "")
+		if got != status || answerCode(text) != code {
+			t.Errorf("%s %s: %d %s, want %d %s", method, id, got, text, status, code)
+		}
+	}
+
+	if got := units(w.owner); len(got) != 1 || got[0].UnitUID != w.a || got[0].Lost {
+		t.Errorf("casa's units: %+v", got)
+	}
+	code, text := callAPI(t, w.ts, "GET", "/api/v1/apartments", w.owner, "")
+	if code != 200 || !strings.Contains(text, w.a) || !strings.Contains(text, w.b) {
+		t.Errorf("the list: %d %s", code, text)
+	}
+	// without sight: not told, not handed out, not taken, and no word of
+	// whether the apartment holds it
+	if got := units(blind); len(got) != 0 {
+		t.Errorf("without units.read: %+v", got)
+	}
+	refused("PUT", w.b, blind, 404, "unit_unknown")
+	refused("DELETE", w.a, blind, 404, "unit_unknown")
+	refused("DELETE", w.b, blind, 404, "unit_unknown")
+	// without apartments
+	viewer := userToken(t, w.st, "vic", store.RoleViewer)
+	refused("PUT", w.b, viewer, 403, "capability_required")
+	refused("DELETE", w.a, viewer, 403, "capability_required")
+	// a scoped user finds neither route
+	_, guest := w.guest(t, "gus", looker, 0)
+	refused("PUT", w.b, guest, 404, "")
+	refused("DELETE", w.a, guest, 404, "")
+
+	refused("PUT", "01a28c24-0000-7000-8000-000000000009", w.owner, 404, "unit_unknown")
+	refused("DELETE", w.b, w.owner, 404, "apartment_unit_absent")
+	if code, text := callAPI(t, w.ts, "PUT", "/api/v1/apartments/nowhere/units/"+w.a, w.owner, ""); code != 404 || answerCode(text) != "apartment_unknown" {
+		t.Errorf("no apartment: %d %s", code, text)
+	}
+	w.assign(t, "casa", w.a) // again: no change
+
+	// the change lines are the unit's, and name the apartment
+	lines := unitLines(t, w.rig, unitReader{who: "the owner", key: w.owner}, "&kind=unit_change")
+	if len(lines) != 2 || lines[0].Summary["action"] != "apartment.unit_add" || lines[0].Summary["apartment"] != "casa" || lines[0].Summary["unit"] != w.a {
+		t.Errorf("the lines: %+v", lines)
+	}
+	if code, text := callAPI(t, w.ts, "GET", "/api/v1/log?limit=1000", blind, ""); code != 200 || strings.Contains(text, "apartment.unit_add") {
+		t.Errorf("a holder of read without sight reads the line: %d %s", code, text)
+	}
+
+	if code, text := callAPI(t, w.ts, "DELETE", path+w.a, w.owner, ""); code != 200 || strings.Contains(text, w.a) {
+		t.Fatalf("taken out: %d %s", code, text)
+	}
+	w.assign(t, "casa", w.a)
+	// a deleted unit is lost: told to every holder of apartments, and taken
+	// out without sight
+	if code, text := callAPI(t, w.ts, "DELETE", "/api/v1/units/a", w.key, ""); code != 200 {
+		t.Fatalf("the source's delete: %d %s", code, text)
+	}
+	if got := units(blind); len(got) != 1 || !got[0].Lost || got[0].UnitUID != w.a {
+		t.Errorf("the lost unit: %+v", got)
+	}
+	refused("PUT", w.a, w.owner, 404, "unit_unknown")
+	if code, text := callAPI(t, w.ts, "DELETE", path+w.a, blind, ""); code != 200 || strings.Contains(text, w.a) {
+		t.Errorf("the lost unit taken out: %d %s", code, text)
+	}
+	// a unit of a removed integration leaves no row to name a line by: the
+	// audit alone has it, and no line of no unit is written
+	w.assign(t, "casa", w.b)
+	if _, err := storekit.Raw(t, w.st).ExecContext(t.Context(), `UPDATE integrations SET deleted_at = '2026-01-01T00:00:00Z' WHERE uuid = ?`, w.source.UUID); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := callAPI(t, w.ts, "DELETE", path+w.b, blind, ""); code != 200 || strings.Contains(text, w.b) {
+		t.Errorf("the unit of a removed integration taken out: %d %s", code, text)
+	}
+	if code, text := callAPI(t, w.ts, "GET", "/api/v1/log?limit=1000", blind, ""); code != 200 || strings.Contains(text, w.b) {
+		t.Errorf("a holder of read without sight reads of the unit: %d %s", code, text)
+	}
+}
+
+// A guest sees the units of the apartments of a stay that holds now, and no
+// other, while the apartment has a room of its scope.
+func TestScopedUnitReads(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	_, key := w.guest(t, "gina", tenant, 0)
+	w.sees(t, "a guest without a stay", key)
+
+	at := func(h time.Duration) string { return w.clock.Now().Add(h).In(zurich).Format(store.LocalLayout) }
+	if _, err := w.st.AddStay(t.Context(), "casa", "gina", at(time.Hour), at(3*time.Hour), 0); err != nil {
+		t.Fatal(err)
+	}
+	w.sees(t, "before the stay", key)
+	w.clock.Add(2 * time.Hour)
+	w.sees(t, "during the stay", key, w.a)
+	w.clock.Add(2 * time.Hour)
+	w.sees(t, "after the stay", key)
+
+	w.stayNow(t, w.clock.Now(), "casa", "gina")
+	w.sees(t, "again", key, w.a)
+	// an apartment with units and no room shows nothing (D48-A)
+	if _, err := w.st.AddApartment(t.Context(), store.Apartment{Key: "bare"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	w.assign(t, "bare", w.b)
+	w.stayNow(t, w.clock.Now(), "bare", "gina")
+	w.sees(t, "with an apartment of no room", key, w.a)
+	// a lost unit is none
+	if code, text := callAPI(t, w.ts, "DELETE", "/api/v1/units/a", w.key, ""); code != 200 {
+		t.Fatalf("the source's delete: %d %s", code, text)
+	}
+	if got := w.listed(t, key); len(got) != 0 {
+		t.Errorf("after the delete: %v", got)
+	}
+}
+
+// A user bounded by its maker sees a unit only where its maker holds it too
+// (D13-B), and none once the maker is removed.
+func TestScopedUnitBoundByMaker(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	gina, ginaKey := w.guest(t, "gina", tenant, 0)
+	w.stayNow(t, w.clock.Now(), "casa", gina.Name)
+	// of no guest role and with no stay: bounded alone
+	vera, veraKey := w.guest(t, "vera", store.RoleViewer, gina.ID)
+	w.sees(t, "the maker", ginaKey, w.a)
+	w.sees(t, "the made user", veraKey, w.a)
+	// a stay of its own in an apartment its maker holds nothing of
+	w.stayNow(t, w.clock.Now(), "other", vera.Name)
+	w.sees(t, "with a stay its maker lacks", veraKey)
+	w.stayNow(t, w.clock.Now(), "casa", vera.Name)
+	w.sees(t, "with a stay its maker shares", veraKey, w.a)
+	if err := w.st.DeleteUser(t.Context(), gina.Name, 0); err != nil {
+		t.Fatal(err)
+	}
+	w.sees(t, "with its maker removed", veraKey)
+}
+
+// A call through an integration for a user linked to a guest is held to the
+// guest's units, and the source's own calls see none.
+func TestScopedUnitsThroughAnIntegration(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	gina, _ := w.guest(t, "gina", tenant, 0)
+	w.stayNow(t, w.clock.Now(), "casa", gina.Name)
+	other, key := registerHAAt(t, w.st, strings.Repeat("9", 32), integrationCeiling)
+	if code, text := callAPI(t, w.ts, "PUT", "/api/v1/integrations/"+w.source.UUID, w.owner, `{"units_to_integrations":true}`); code != 200 {
+		t.Fatalf("the flag: %d %s", code, text)
+	}
+	h := asFrom(haAnna, LevelControl, strings.Repeat("9", 32))
+	if resp, text := callWith(t, w.ts, "GET", "/api/v1/me", key, "", h); resp.StatusCode != 200 {
+		t.Fatalf("the user of the integration: %d %s", resp.StatusCode, text)
+	}
+	if code, text := callAPI(t, w.ts, "PUT", "/api/v1/integrations/"+other.UUID+"/users/"+haAnna, w.owner, `{"user":"gina"}`); code != 200 {
+		t.Fatalf("the link: %d %s", code, text)
+	}
+	got := unitsOf(t, w.rig, key, h)
+	if len(got) != 1 || got[0].ID != w.a {
+		t.Errorf("through an integration: %+v", got)
+	}
+	if resp, text := callWith(t, w.ts, "GET", "/api/v1/units/"+w.b, key, "", h); resp.StatusCode != 404 {
+		t.Errorf("through an integration, the hidden unit: %d %s", resp.StatusCode, text)
+	}
+	if got := unitsOf(t, w.rig, w.key, as(haAnna, LevelControl)); len(got) != 0 {
+		t.Errorf("the source: %+v", got)
+	}
+}
+
+// A guest commands the units it sees where its role controls them, reads its
+// own command while it sees the unit, and has at most 3 waiting.
+func TestScopedUnitCommands(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	gina, ginaKey := w.guest(t, "gina", tenant, 0)
+	gus, gusKey := w.guest(t, "gus", tenant, 0)
+	lou, louKey := w.guest(t, "lou", looker, 0)
+	stay := w.stayNow(t, w.clock.Now(), "casa", gina.Name)
+	w.stayNow(t, w.clock.Now(), "casa", gus.Name)
+	w.stayNow(t, w.clock.Now(), "casa", lou.Name)
+	w.ready()
+
+	if code, text := w.setEco(t, louKey, w.a); code != 403 || answerCode(text) != "capability_required" {
+		t.Errorf("a role without units.control: %d %s", code, text)
+	}
+	if code, text := w.setEco(t, ginaKey, w.b); code != 404 || answerCode(text) != "unit_unknown" {
+		t.Errorf("the unit of another apartment: %d %s", code, text)
+	}
+	var first unitAccepted
+	for i := range 3 {
+		code, text := w.setEco(t, ginaKey, w.a)
+		var a unitAccepted
+		if code != 202 || json.Unmarshal([]byte(text), &a) != nil {
+			t.Fatalf("command %d: %d %s", i, code, text)
+		}
+		if i == 0 {
+			first = a
+		}
+	}
+	if code, text := w.setEco(t, ginaKey, w.a); code != 409 || answerCode(text) != "unit_own_command_limit" {
+		t.Errorf("the fourth: %d %s", code, text)
+	}
+	// its own cap alone: another guest and the house still command
+	for who, key := range map[string]string{"another guest": gusKey, "the owner": w.owner} {
+		if code, text := w.setEco(t, key, w.a); code != 202 {
+			t.Errorf("%s: %d %s", who, code, text)
+		}
+	}
+	read := func(key string) (int, string) {
+		t.Helper()
+		return callAPI(t, w.ts, "GET", "/api/v1/commands/"+first.ID, key, "")
+	}
+	if code, text := read(ginaKey); code != 200 || strings.Contains(text, w.a) || strings.Contains(text, "request") {
+		t.Errorf("its own command: %d %s", code, text)
+	}
+	for who, key := range map[string]string{"another guest": gusKey, "a reader": louKey} {
+		if code, text := read(key); code != 404 || answerCode(text) != "command_unknown" {
+			t.Errorf("%s reads it: %d %s", who, code, text)
+		}
+	}
+	if _, err := w.st.RemoveApartmentUnit(t.Context(), "casa", w.a, 0); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := read(ginaKey); code != 404 || answerCode(text) != "command_unknown" {
+		t.Errorf("after the unit was taken out: %d %s", code, text)
+	}
+	w.assign(t, "casa", w.a)
+	if _, _, err := w.st.EndStay(t.Context(), "casa", "gina", stay.ID, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := w.setEco(t, ginaKey, w.a); code != 404 || answerCode(text) != "unit_unknown" {
+		t.Errorf("after the stay: %d %s", code, text)
+	}
+}
+
+// A guest reads no line and no alert of a unit (D47-A), its own command's
+// among them.
+func TestScopedUnitLogHidden(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	gina, key := w.guest(t, "gina", tenant, 0)
+	w.stayNow(t, w.clock.Now(), "casa", gina.Name)
+	w.ready()
+	code, text := w.setEco(t, key, w.a)
+	var a unitAccepted
+	if code != 202 || json.Unmarshal([]byte(text), &a) != nil {
+		t.Fatalf("the command: %d %s", code, text)
+	}
+	if code, text := callAPI(t, w.ts, "POST", "/api/v1/units/"+w.a+"/commands/"+a.ID, w.key, `{"ok":false,"error":"no"}`); code != 200 {
+		t.Fatalf("the refusal: %d %s", code, text)
+	}
+	owner := unitReader{who: "the owner", key: w.owner}
+	all := unitLines(t, w.rig, owner, "")
+	i := slices.IndexFunc(all, func(e event) bool { return e.Kind == "unit_refused" })
+	if i < 0 {
+		t.Fatalf("no line of the refusal: %+v", all)
+	}
+	guest := unitReader{who: "the guest", key: key}
+	if got := unitLines(t, w.rig, guest, ""); len(got) != 0 {
+		t.Errorf("the guest's log: %+v", got)
+	}
+	if alerts, _ := alertsAs(t, w.rig, guest); slices.ContainsFunc(alerts, func(v alertView) bool { return slices.Contains(unitLogKinds, v.Kind) }) {
+		t.Errorf("the guest's alerts: %+v", alerts)
+	}
+
+	// an unanswered command is the house's alert, which the guest neither
+	// reads nor settles
+	w.ready()
+	if code, text := w.setEco(t, key, w.a); code != 202 {
+		t.Fatalf("the second command: %d %s", code, text)
+	}
+	w.clock.Add(2 * time.Minute)
+	var id int64
+	testkit.Eventually(t, "the owner's alert", func() bool {
+		alerts, _ := alertsAs(t, w.rig, owner)
+		i := slices.IndexFunc(alerts, func(v alertView) bool { return v.Kind == "unit_unanswered" })
+		if i >= 0 {
+			id = alerts[i].ID
+		}
+		return i >= 0
+	})
+	if alerts, _ := alertsAs(t, w.rig, guest); slices.ContainsFunc(alerts, func(v alertView) bool { return slices.Contains(unitLogKinds, v.Kind) }) {
+		t.Errorf("the guest's alerts of an unanswered command: %+v", alerts)
+	}
+	if code, text := callAPI(t, w.ts, "POST", "/api/v1/log/alerts/"+strconv.FormatInt(id, 10)+"/settle", key, ""); code != 404 {
+		t.Errorf("the guest settles it: %d %s", code, text)
+	}
+}
+
+// A guest's stream has the units of its apartment alone, ids of its own, no
+// resume, and ends at the end of its stay or when its scope changes, before
+// any event of what it lost.
+func TestScopedUnitStream(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	gina, key := w.guest(t, "gina", tenant, 0)
+	w.stayNow(t, w.clock.Now(), "casa", gina.Name)
+	w.keepAliveByTest()
+
+	s := openUnits(t, w.rig, "", key, nil)
+	ev, _, at := unitEventOf(t, s, testkit.Cursor(0), "unit", w.a)
+	if ev.ID != "1" {
+		t.Errorf("the first id: %q", ev.ID)
+	}
+	writtenUnit(t, w.rig, "PATCH", "/api/v1/units/b/state", w.key, `{"values":{"eco":true}}`)
+	writtenUnit(t, w.rig, "PATCH", "/api/v1/units/a/state", w.key, `{"values":{"eco":true}}`)
+	ev, _, at = unitEventOf(t, s, at, "unit_state", w.a)
+	if ev.ID != "2" {
+		t.Errorf("the change's id: %q", ev.ID)
+	}
+	noUnitEvents(t, s, testkit.Cursor(0), "the guest", w.b)
+
+	// a ticket opens the stream as the guest's own
+	code, text := callAPI(t, w.ts, "POST", "/api/v1/units/events/ticket", key, "")
+	var ticket struct{ Ticket string }
+	if code != 200 || json.Unmarshal([]byte(text), &ticket) != nil {
+		t.Fatalf("the ticket: %d %s", code, text)
+	}
+	byTicket := openUnits(t, w.rig, "?ticket="+ticket.Ticket, "", nil)
+	unitEventOf(t, byTicket, testkit.Cursor(0), "unit", w.a)
+	noUnitEvents(t, byTicket, testkit.Cursor(0), "the guest by ticket", w.b)
+
+	// no resume: a resync, then what it sees
+	resumed := openUnits(t, w.rig, "?last_event_id=1", key, nil)
+	resumed.Await(t, testkit.Cursor(0), "a resync", func(e testkit.Event) bool { return e.Kind == "resync" })
+	unitEventOf(t, resumed, testkit.Cursor(0), "unit", w.a)
+
+	// the unit taken out: no event of it follows, and the stream ends
+	if _, err := w.st.RemoveApartmentUnit(t.Context(), "casa", w.a, 0); err != nil {
+		t.Fatal(err)
+	}
+	writtenUnit(t, w.rig, "PATCH", "/api/v1/units/a/state", w.key, `{"values":{"eco":false}}`)
+	testkit.Eventually(t, "the end of the stream", s.Ended)
+	s.HasNot(t, at, "an event of the unit taken out", func(e testkit.Event) bool { return strings.Contains(e.Data, w.a) })
+
+	w.assign(t, "casa", w.a)
+	timed := openUnits(t, w.rig, "", key, nil)
+	unitEventOf(t, timed, testkit.Cursor(0), "unit", w.a)
+	w.clock.Add(2 * time.Hour)
+	testkit.Eventually(t, "the end of the stream at the stay's end", timed.Ended)
+}

@@ -12,6 +12,7 @@ var (
 	codeApartmentKeyReserved    = errorCode("apartment_key_reserved", "the key %q is reserved: choose another", "key")
 	codeApartmentRoomUnknown    = errorCode("apartment_room_unknown", "no room %q", "room")
 	codeApartmentRoomAbsent     = errorCode("apartment_room_absent", "the apartment holds no room %q", "room")
+	codeApartmentUnitAbsent     = errorCode("apartment_unit_absent", "the apartment holds no heating unit %q", "unit")
 	codeStayUnknown             = errorCode("stay_unknown", "no stay %q of %s in the apartment", "stay", "user")
 	codeStayOverlap             = errorCode("stay_overlap", "the stay overlaps another stay of %s in the apartment", "user")
 	codeStayPast                = errorCode("stay_past", "the stay is over: it is not changed, and only a purge removes it")

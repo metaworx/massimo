@@ -1210,12 +1210,13 @@ paths:
     get:
       summary: The heating units the caller sees
       x-capability: units.read
+      x-mode: filtered
       description: |
         Every unit the caller sees, each with its names in the caller's
         language (docs/api-v1.md, "Units"). A unit is never offered back
         to its source, another integration sees it only where the source's
-        units_to_integrations is on, and a scoped principal reaches no unit
-        route.
+        units_to_integrations is on. A scoped principal gets the units of the
+        apartments of its scope that also have a room of it, and no other.
       responses:
         "200":
           description: The units
@@ -1250,6 +1251,7 @@ paths:
     get:
       summary: One heating unit
       x-capability: units.read
+      x-mode: filtered
       description: A unit the caller does not see answers as one that does not exist.
       parameters: [{name: id, in: path, required: true, description: The unit's uuid, schema: {type: string}}]
       responses:
@@ -1320,13 +1322,14 @@ paths:
     post:
       summary: Set a writable field of a heating unit
       x-capability: units.control
+      x-mode: filtered
       description: |
         A command to the unit's source (docs/api-v1.md, "Commands to a
         unit"): answered 202, and ended by the source's confirmation or
         after 60 s. The value is checked against the field's description
         (type, options, minimum, maximum, step); a refusal does not repeat
-        it. The caller needs to see the unit, and a scoped principal reaches
-        no unit.
+        it. The caller needs to see the unit (a scoped principal one of its
+        apartments', docs/api-v1.md, "Units").
       parameters:
         - {name: id, in: path, required: true, description: "The unit's id", schema: {type: string}}
         - {name: Idempotency-Key, in: header, description: "A retry with the same key answers the first 202 again and sends nothing", schema: {type: string, maxLength: 128}}
@@ -1351,7 +1354,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "No unit of that id that the caller sees (unit_unknown)"}
-        "409": {description: "The unit is not available (unit_unavailable), its source has been not connected for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
+        "409": {description: "The unit is not available (unit_unavailable), its source has been not connected for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), 3 of a scoped caller's own wait (unit_own_command_limit), or the request of the Idempotency-Key still runs"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
         "429": {$ref: "#/components/responses/LockedOut"}
@@ -1360,6 +1363,7 @@ paths:
     post:
       summary: Run an action of a heating unit
       x-capability: units.control
+      x-mode: filtered
       description: |
         As a set, for an action with all its parameters: every described
         parameter is required, an unknown one is refused, and each is checked
@@ -1387,7 +1391,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "No unit of that id that the caller sees (unit_unknown)"}
-        "409": {description: "The unit is not available (unit_unavailable), its source has been not connected for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), or the request of the Idempotency-Key still runs"}
+        "409": {description: "The unit is not available (unit_unavailable), its source has been not connected for longer than 15 s (unit_not_connected), 8 commands of it wait (unit_command_limit), 3 of a scoped caller's own wait (unit_own_command_limit), or the request of the Idempotency-Key still runs"}
         "413": {description: "A body over 65536 bytes (unit_body_too_large)"}
         "422": {description: "No such writable field or action (unit_no_control), or the Idempotency-Key was used for another request"}
         "429": {$ref: "#/components/responses/LockedOut"}
@@ -1609,6 +1613,7 @@ paths:
     get:
       summary: Server-sent events of the heating units
       x-capability: units.read
+      x-mode: filtered
       description: |
         The units' stream (docs/api-v1.md, "GET /api/v1/units/events"). The
         own key of an integration that provides units opens it also without
@@ -1633,7 +1638,10 @@ paths:
         (every 30 seconds); a caller that gained or lost units.control is
         sent its units again there, as unit events with no id, and a resume
         from an id at which the key was sent events with the other marks,
-        or an older one, gets them before its replay.
+        or an older one, gets them before its replay. A scoped caller's
+        stream resumes nothing (any last id gets resync), has ids of its
+        own, and ends at the next start or end of its stays or where its
+        scope is no longer the one it opened with.
       security:
         - bearer: []
         - ticket: []
@@ -1660,6 +1668,7 @@ paths:
     post:
       summary: A single-use ticket that opens the units' stream
       x-capability: units.read
+      x-mode: filtered
       description: |
         Valid for one connection to the units' stream within a minute, as
         POST /cubes/{sn}/events/ticket is for a Cube's; it opens no other
@@ -4569,6 +4578,48 @@ paths:
       responses:
         "200":
           description: The apartment without the room
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApartmentDetail"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/apartments/{id}/units/{unit_uid}:
+    put:
+      summary: Put a heating unit into an apartment
+      x-capability: apartments
+      description: |
+        The unit by its id; one in the apartment already is no change. The
+        caller sees the unit (units.read and docs/api-v1.md, "Units"); one it does not see is 404 unit_unknown.
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: unit_uid, in: path, required: true, description: "The unit's id", schema: {type: string}}
+      responses:
+        "200":
+          description: The apartment with the unit
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApartmentDetail"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: Take a heating unit out of an apartment
+      x-capability: apartments
+      description: |
+        A lost unit needs no sight; any other the caller sees, else 404
+        unit_unknown. A unit the apartment does not hold is 404
+        apartment_unit_absent.
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: unit_uid, in: path, required: true, description: "The unit's id", schema: {type: string}}
+      responses:
+        "200":
+          description: The apartment without the unit
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ApartmentDetail"}
@@ -10779,9 +10830,16 @@ components:
         room_id: {type: integer, description: The Cube's room number; absent where lost}
         lost: {type: boolean, description: "No live room has the uid now: the room or its Cube was removed, or a restore left it out. Taking it out of the apartment is what is left"}
         created_at: {type: string, format: date-time}
+    ApartmentUnit:
+      type: object
+      required: [unit_uid, lost, created_at]
+      properties:
+        unit_uid: {type: string, description: "The unit's id, as GET /api/v1/units has it"}
+        lost: {type: boolean, description: "No read shows the unit any more: it was deleted, pruned or its integration removed. Taking it out of the apartment is what is left"}
+        created_at: {type: string, format: date-time}
     Apartment:
       type: object
-      required: [uid, key, name, stored_name, rooms, rooms_lost, current_stays, coming_stays, created_at, updated_at, time_zone, time_zone_source]
+      required: [uid, key, name, stored_name, rooms, rooms_lost, units, current_stays, coming_stays, created_at, updated_at, time_zone, time_zone_source]
       properties:
         uid: {type: string}
         key: {type: string}
@@ -10789,6 +10847,7 @@ components:
         stored_name: {type: string, description: "The name the apartment holds itself, which PUT writes; a form edits this one, not name"}
         rooms: {type: array, items: {$ref: "#/components/schemas/ApartmentRoom"}, description: "Those lost last"}
         rooms_lost: {type: integer, description: "How many of rooms are lost; the page says so on the apartment's card until the owner acts"}
+        units: {type: array, items: {$ref: "#/components/schemas/ApartmentUnit"}, description: "The apartment's heating units that the caller sees, and the lost ones"}
         current_stays: {type: integer, description: "Stays of users still there that hold now"}
         coming_stays: {type: integer}
         created_at: {type: string, format: date-time}

@@ -33,6 +33,9 @@ var (
 	codeUnitValue        = errorCode("unit_value_invalid", "the value of %s is refused (%s)", "key", "reason")
 	codeUnitParamUnknown = errorCode("unit_param_unknown", "the action has no such parameter")
 	codeUnitCommandLimit = errorCode("unit_command_limit", "%d commands of the unit wait already", "max")
+	// of a user limited to apartments, whatever the units (AP HeatSource
+	// v1.3, Block 9)
+	codeUnitOwnCommandLimit = errorCode("unit_own_command_limit", "%d of your commands to heating units wait already", "max")
 
 	codeUnitRefused = errorCode("unit_refused", "the unit's source refused the command")
 	codeUnitTimeout = errorCode("unit_timeout", "the unit's source did not confirm the command")

@@ -45,6 +45,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -383,7 +384,7 @@ func (u *unitSubscription) id(c unitChange) string {
 // subscribeUnits subscribes p to the units' stream after the id last, ""
 // for none, under one lock, so that no change falls between what is
 // returned and what comes. An id from before p's first subscription is not
-// resumed.
+// resumed, and a scoped p's is never resumed.
 func (s *Server) subscribeUnits(ctx context.Context, p *principal, last string) (*unitSubscription, error) {
 	h := &s.unitStream
 	h.mu.Lock()
@@ -414,7 +415,7 @@ func (s *Server) subscribeUnits(ctx context.Context, p *principal, last string) 
 	sub.told = told
 	kept, ok := h.after(last)
 	from := h.seq - uint64(len(kept)) // the number of last, where ok
-	if ok && !first && (from > told.first || from == told.first && !told.resynced) {
+	if ok && !first && !p.scoped() && (from > told.first || from == told.first && !told.resynced) {
 		sub.replay, sub.resumed = slices.Clone(kept), true
 		at, sent := told.marked[!p.has("units.control")]
 		sub.remark = sent && from <= at
@@ -570,8 +571,15 @@ func writeUnitEvent(w http.ResponseWriter, kind string, data any, id string) {
 	fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind, raw)
 }
 
-// unitStreamRoutes registers the units' stream. It is unscoped, as the
-// units' routes are (H2).
+// unitStreamRoutes registers the units' stream. It is filtered, as the
+// units' reads are.
+//
+// A scoped caller's stream (AP HeatSource v1.3, Block 9) resumes nothing: the
+// ring judges what a unit was by today's scope, so a unit taken from the
+// caller would leave no unit_gone. Its ids are a count of its own, since the
+// ring's count the changes of hidden units too. It ends at the scope's until,
+// by a timer on the server's clock, and no event is written once the scope is
+// not the one it opened with, which is asked before each write.
 func (s *Server) unitStreamRoutes(api func(string, string, func(http.ResponseWriter, *http.Request) error)) {
 	api(unitEventsRoute, "units.read", s.unitEvents)
 	api("POST /api/v1/units/events/ticket", "units.read", s.issueUnitTicket)
@@ -635,12 +643,46 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 		wake = source.wake
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
+	// no-store for a scoped caller, as the filtered routes answer it
+	if p.scoped() {
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	ls.reset()
 	// who is the caller as it is now: taken again at each keep-alive
 	who := p
+	// A scoped caller's stream is held to the scope it opened with (see
+	// unitStreamRoutes): held says whether it still is, asked before each
+	// write, and scopedID gives the ids of its own.
+	held := func() bool {
+		if !p.scoped() {
+			return true
+		}
+		if !p.scope.Until.IsZero() && !s.now().Before(p.scope.Until) {
+			return false
+		}
+		q, ok := s.streamAdmittedHolding(r, p, "units.read")
+		return ok && !s.streamShut(r, q)
+	}
+	var scopedIDs uint64
+	scopedID := func() string {
+		scopedIDs++
+		return strconv.FormatUint(scopedIDs, 10)
+	}
+	var timeUp <-chan struct{}
+	if p.scoped() && !p.scope.Until.IsZero() {
+		up := make(chan struct{})
+		timeUp = up
+		if d := p.scope.Until.Sub(s.now()); d <= 0 {
+			close(up)
+		} else {
+			tm := s.clock().AfterFunc(d, func() { close(up) })
+			defer tm.Stop()
+		}
+	}
 	// write writes the event of a change; false ends the stream, which is
 	// logged here where it is a failure.
 	write := func(c unitChange) bool {
@@ -661,15 +703,21 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 			}
 			kind, data = unitGoneEvent, unitGone{ID: c.id}
 		}
-		send, held := s.tellUnit(sub, kind, c.id, who.has("units.control"), c.seq)
+		if !held() {
+			return false
+		}
+		send, live := s.tellUnit(sub, kind, c.id, who.has("units.control"), c.seq)
 		if send {
 			id := ""
-			if !c.noID {
+			switch {
+			case p.scoped():
+				id = scopedID()
+			case !c.noID:
 				id = sub.id(c)
 			}
 			writeUnitEvent(w, kind, data, id)
 		}
-		return held
+		return live
 	}
 	// remark tells the caller its units again, for their control marks
 	// (D24-B); false ends the stream. The events carry no id: they are no
@@ -681,6 +729,9 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 			return true
 		}
 		views, ok := s.seenUnits(ctx, who, snaps)
+		if len(views) > 0 && !held() {
+			return false
+		}
 		for _, view := range views {
 			s.tellUnit(sub, unitEvent, view.ID, who.has("units.control"), 0)
 			writeUnitEvent(w, unitEvent, view, "")
@@ -709,14 +760,16 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 			writeEvent(w, event{Kind: "resync", Source: "system", Level: "info", Time: time.Now()}, "")
 		}
 		views, ok := s.seenUnits(ctx, who, sub.units)
-		if !ok {
+		if !ok || len(views) > 0 && !held() {
 			return nil
 		}
 		// the last carries the newest id, where a reconnection resumes
 		for i, view := range views {
 			id := ""
 			if i == len(views)-1 {
-				id = sub.head
+				if id = sub.head; p.scoped() {
+					id = scopedID()
+				}
 			}
 			s.tellUnit(sub, unitEvent, view.ID, who.has("units.control"), 0)
 			writeUnitEvent(w, unitEvent, view, id)
@@ -751,6 +804,8 @@ func (s *Server) unitEvents(w http.ResponseWriter, r *http.Request) error {
 		case <-r.Context().Done():
 			return nil
 		case <-stopped:
+			return nil
+		case <-timeUp:
 			return nil
 		case c := <-sub.ch:
 			if !write(c) {

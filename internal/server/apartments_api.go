@@ -17,6 +17,7 @@ package server
 //	GET, POST    /api/v1/apartments
 //	GET, PUT, DELETE  /api/v1/apartments/{id}                       {id}: the key or the uuid
 //	PUT, DELETE  /api/v1/apartments/{id}/rooms/{room_uid}
+//	PUT, DELETE  /api/v1/apartments/{id}/units/{unit_uid}       (apartment_units_api.go)
 //	POST         /api/v1/apartments/{id}/users/{name}/stays
 //	PUT, DELETE  /api/v1/apartments/{id}/users/{name}/stays/{stay}
 //
@@ -80,9 +81,12 @@ type apartmentView struct {
 	Name string `json:"name"`
 	// StoredName is the name the apartment holds itself, where Name is
 	// resolved to a label (AP Apartments v1.4, Block 5).
-	StoredName   string              `json:"stored_name"`
-	Rooms        []apartmentRoomView `json:"rooms"`
-	RoomsLost    int                 `json:"rooms_lost"`
+	StoredName string              `json:"stored_name"`
+	Rooms      []apartmentRoomView `json:"rooms"`
+	RoomsLost  int                 `json:"rooms_lost"`
+	// Units are the apartment's heating units that the caller sees, and
+	// those lost (apartment_units_api.go).
+	Units        []apartmentUnitView `json:"units"`
 	CurrentStays int                 `json:"current_stays"`
 	ComingStays  int                 `json:"coming_stays"`
 	CreatedAt    time.Time           `json:"created_at"`
@@ -166,7 +170,7 @@ func (s *Server) viewApartment(ctx context.Context, a store.Apartment, now time.
 	if zone == "" {
 		zone = s.systemZone() // the setting is missing: the system's, source "system"
 	}
-	v := apartmentView{UID: a.UUID, Key: a.Key, Name: ls.apartment(a.UUID, a.Name), StoredName: a.Name, Rooms: []apartmentRoomView{}, RoomsLost: a.LostRooms(), CurrentStays: a.Current, ComingStays: a.Coming,
+	v := apartmentView{UID: a.UUID, Key: a.Key, Name: ls.apartment(a.UUID, a.Name), StoredName: a.Name, Rooms: []apartmentRoomView{}, Units: []apartmentUnitView{}, RoomsLost: a.LostRooms(), CurrentStays: a.Current, ComingStays: a.Coming,
 		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt, TimeZone: zone, TimeZoneSource: a.ZoneSource, TimeZoneMismatch: checkZone(a, now)}
 	for _, r := range a.Rooms {
 		rv := apartmentRoomView{RoomUID: r.RoomUUID, Cube: r.Cube, Lost: r.Lost, CreatedAt: r.CreatedAt}
@@ -183,6 +187,18 @@ func (s *Server) viewApartment(ctx context.Context, a store.Apartment, now time.
 		v.Rooms = append(v.Rooms, rv)
 	}
 	return v
+}
+
+// writeApartment answers one apartment: apartmentDetailOf with the units the
+// request's caller sees.
+func (s *Server) writeApartment(w http.ResponseWriter, r *http.Request, status int, a store.Apartment, now time.Time) error {
+	d := s.apartmentDetailOf(r.Context(), a, now)
+	var err error
+	if d.Units, err = s.apartmentUnitViews(r, s.newUnitViewer(principalOf(r)), a); err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	writeJSON(w, status, d)
+	return nil
 }
 
 // apartmentDetailOf is an apartment with its stays, and counts the ones current
@@ -310,8 +326,13 @@ func (s *Server) listApartments(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := []apartmentView{}
 	now := st.Now()
+	viewer := s.newUnitViewer(principalOf(r))
 	for _, a := range list {
-		out = append(out, s.viewApartment(r.Context(), a, now))
+		v := s.viewApartment(r.Context(), a, now)
+		if v.Units, err = s.apartmentUnitViews(r, viewer, a); err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
@@ -332,8 +353,7 @@ func (s *Server) getApartment(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return refuse(http.StatusNotFound, codeApartmentUnknown, ref)
 	}
-	writeJSON(w, http.StatusOK, s.apartmentDetailOf(r.Context(), a, st.Now()))
-	return nil
+	return s.writeApartment(w, r, http.StatusOK, a, st.Now())
 }
 
 // postApartment handles POST /api/v1/apartments: a new apartment, its key
@@ -368,8 +388,7 @@ func (s *Server) postApartment(w http.ResponseWriter, r *http.Request) error {
 	}
 	auditSubject(r, apartmentSubject(a))
 	s.log.Info("apartment added", "apartment", a.Key, "time_zone", a.TimeZone, "remote", s.clientIP(r))
-	writeJSON(w, http.StatusCreated, s.apartmentDetailOf(r.Context(), a, st.Now()))
-	return nil
+	return s.writeApartment(w, r, http.StatusCreated, a, st.Now())
 }
 
 // putApartment handles PUT /api/v1/apartments/{id}: the fields given
@@ -427,8 +446,7 @@ func (s *Server) putApartment(w http.ResponseWriter, r *http.Request) error {
 	auditTarget(r, "apartment:"+a.Key)
 	auditSubject(r, apartmentSubject(a))
 	s.log.Info("apartment changed", "apartment", a.Key, "time_zone", a.TimeZone, "remote", s.clientIP(r))
-	writeJSON(w, http.StatusOK, s.apartmentDetailOf(r.Context(), a, st.Now()))
-	return nil
+	return s.writeApartment(w, r, http.StatusOK, a, st.Now())
 }
 
 // deleteApartment handles DELETE /api/v1/apartments/{id}: the apartment
@@ -488,8 +506,7 @@ func (s *Server) apartmentRoom(w http.ResponseWriter, r *http.Request, add bool)
 	auditSubject(r, subject)
 	s.log.Info("apartment rooms changed", "apartment", a.Key, "room", room, "added", add, "remote", s.clientIP(r))
 	s.streamNudge.nudge() // its streams end at once
-	writeJSON(w, http.StatusOK, s.apartmentDetailOf(r.Context(), a, st.Now()))
-	return nil
+	return s.writeApartment(w, r, http.StatusOK, a, st.Now())
 }
 
 // stayUser reads the user a stay is for: {name} is the user's login name or

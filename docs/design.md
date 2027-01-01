@@ -204,7 +204,7 @@ The Group, Membership and Share this design foresaw are built as these
 and docs/api-v1.md, "A scoped user", "Apartments" and "Invitations"):
 
 - **Group: the apartment.**
-  A name and a short key, with rooms from any Cube.
+  A name and a short key, with rooms from any Cube, and heating units.
 - **Membership and Share: the stay.**
   A user in an apartment from a start to an end, in the apartment's local time;
   either may be left open.

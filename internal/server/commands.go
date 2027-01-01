@@ -612,8 +612,12 @@ func scopedCommand(c store.Command) scopedCommandView {
 // a room in its scope (AP Apartments v1.5, Block 10, part 10d): its user
 // is the one the principal acts as, and its target a room of the scope,
 // or a device that is in one now. Any other target, a user's or a Cube's,
-// is not.
+// is not. A heating unit's command is of no room: it is in scope where its
+// author may read it (unitCommandReadable).
 func (s *Server) commandInScope(ctx context.Context, st *store.Store, p *principal, c store.Command) (bool, error) {
+	if isUnitCommand(c) {
+		return s.unitCommandReadable(ctx, st, p, c)
+	}
 	if !p.named() || c.UserID == 0 || c.UserID != p.user.ID || c.CubeID == 0 {
 		return false, nil
 	}

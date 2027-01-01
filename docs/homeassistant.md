@@ -201,7 +201,8 @@ Other integrations see a source's units only where the owner turns on
 for that source, in its own panel under System settings → Integrations.
 The switch is off by default, and turning it on asks for the password
 ([web-settings.md](use/web-settings.md)).
-A user limited to apartments sees no unit
+A user limited to apartments sees the units of its apartments,
+during its stays, and no other
 ([api-v1.md](api-v1.md#units-apiv1units)).
 
 ### The rooms steer the heat source
