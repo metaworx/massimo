@@ -4300,6 +4300,23 @@ which is a scope that grants no room.
   a user with stays alone keeps an apartment that holds no rooms,
   and a user that is only bound lists the apartments that hold a room of its
   maker's scope.
+- **Units** (AP HeatSource v1.3, Block 9).
+  Each apartment of a scope carries the uuids of its units
+  (`ScopeApartment.Units`, sorted, the lost ones left out;
+  `ScopeApartment.HoldsUnit`).
+  The scope has no list of units of its own:
+  whether an apartment that holds units and no room gives a user anything
+  is not decided here.
+  A scope read from the copy of a maker's scope (Q1),
+  which records rooms alone, holds no units,
+  whatever the apartments of those rooms hold now.
+  Where own scope and bound both apply, or two scopes are narrowed
+  (`NarrowScopes`, a call through an integration),
+  an apartment keeps of its units those, by uuid,
+  that an apartment of the second holds, whichever one,
+  of those that hold a room of the intersection.
+  A unit put in or taken out, deleted or of a removed integration
+  is a changed scope to the server, as a changed room is.
 - **`Until`** is the next start or end of a stay after `now` (an open end is
   none), over the user's own stays in live apartments and its makers';
   zero for none.
@@ -4413,7 +4430,7 @@ which is a scope that grants no room.
   for an open end).
 - A user's scope is not a capability:
   `units.read` and `units.control` are kept in a scoped user's set;
-  the unit routes are unscoped until HeatSource's Block 9.
+  the unit routes are unscoped until HeatSource's Block 9 moves them.
 
 ### Later: ownership per Cube
 

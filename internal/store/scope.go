@@ -60,6 +60,20 @@ type ScopeApartment struct {
 	// Rooms are the room uuids of the scope that the apartment holds,
 	// sorted; none for an apartment without rooms.
 	Rooms []string
+	// Units are the uuids of the apartment's units that are not lost,
+	// sorted (AP HeatSource v1.3, Block 9). They are the apartment's, not
+	// the scope's: what a user may reach by them is the server's to say.
+	Units []string
+}
+
+// HoldsUnit reports whether the apartment, as the scope holds it, has the
+// unit. A scope can keep an apartment that has units and no reachable room,
+// for which the apartment routes answer 404: until it is decided whether
+// such an apartment shows its units, a caller must also ask for a reachable
+// room (len(a.Rooms) > 0).
+func (a ScopeApartment) HoldsUnit(unitUUID string) bool {
+	_, found := slices.BinarySearch(a.Units, unitUUID)
+	return found
 }
 
 // Scope is what a user may reach: nil, in a *Scope, is the user without
@@ -262,7 +276,30 @@ func (s *Store) scopeApartment(ctx context.Context, q reader, uuid string) (Scop
 		return ScopeApartment{}, fmt.Errorf("store: scope: apartment %s: %w", a.Key, err)
 	}
 	slices.Sort(a.Rooms)
+	if a.Units, err = scopeUnits(ctx, q, id); err != nil {
+		return ScopeApartment{}, fmt.Errorf("store: scope: apartment %s: %w", a.Key, err)
+	}
 	return a, nil
+}
+
+// scopeUnits are the uuids of the units of the apartment id that are not
+// lost, sorted.
+func scopeUnits(ctx context.Context, q queryRows, id int64) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT au.unit_uuid FROM apartment_units au`+unitHeld+`
+		WHERE au.apartment_id = ? AND au.deleted_at IS NULL AND g.id IS NOT NULL ORDER BY au.unit_uuid`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var unit string
+		if err := rows.Scan(&unit); err != nil {
+			return nil, err
+		}
+		out = append(out, unit)
+	}
+	return out, rows.Err()
 }
 
 // boundScope is bound(u) of a user flagged bound_by_maker: never nil.
@@ -309,6 +346,8 @@ func (s *Store) scopeCut(id int64, why string) {
 
 // copiedScope is the copy of the maker's last scope in user_bounds (Q1),
 // without the rooms that no live room answers to; no rows is the empty set.
+// It holds no units (AP HeatSource v1.3, Block 9): the copy records none, and
+// those the apartments hold now may be ones the maker never had.
 func (s *Store) copiedScope(ctx context.Context, q reader, userID int64) (*Scope, error) {
 	rows, err := q.QueryContext(ctx, `SELECT b.room_uuid FROM user_bounds b
 		JOIN rooms r ON r.uuid = b.room_uuid AND r.deleted_at IS NULL
@@ -341,7 +380,8 @@ func (s *Store) copiedScope(ctx context.Context, q reader, userID int64) (*Scope
 }
 
 // apartmentsHolding lists the live apartments that hold any of the rooms,
-// each with those it holds, by key.
+// each with those it holds, by key, and with no units: it reads for a copy
+// (copiedScope).
 func (s *Store) apartmentsHolding(ctx context.Context, q reader, rooms []string) ([]ScopeApartment, error) {
 	if len(rooms) == 0 {
 		return []ScopeApartment{}, nil
@@ -367,7 +407,7 @@ func (s *Store) apartmentsHolding(ctx context.Context, q reader, rooms []string)
 		if !ok {
 			i = len(out)
 			index[a.UUID] = i
-			a.Rooms = []string{}
+			a.Rooms, a.Units = []string{}, []string{}
 			out = append(out, a)
 		}
 		out[i].Rooms = append(out[i].Rooms, room)
@@ -388,7 +428,9 @@ func (s *Store) apartmentsHolding(ctx context.Context, q reader, rooms []string)
 // apply, the one that applies otherwise, nil where neither does. Of an
 // intersection, the apartments are those that hold a room of it, with
 // those rooms; a user with its own stays alone keeps an apartment that
-// holds no rooms.
+// holds no rooms. Where both apply, an apartment keeps of its units those
+// that an apartment of the bound holds, whichever, of those that hold a
+// room of the intersection.
 func narrow(own, bound *Scope) *Scope {
 	switch {
 	case own == nil && bound == nil:
@@ -409,14 +451,25 @@ func narrow(own, bound *Scope) *Scope {
 	}
 	out.Rooms = keep
 	from := bound.Apartments
+	var units []string // the bound's, where both apply
 	if own != nil {
 		from = own.Apartments
+		for _, a := range bound.Apartments {
+			if len(intersection(a.Rooms, keep)) > 0 {
+				units = append(units, a.Units...)
+			}
+		}
+		slices.Sort(units)
 	}
 	for _, a := range from {
 		a.Rooms = intersection(a.Rooms, keep)
-		if len(a.Rooms) > 0 {
-			out.Apartments = append(out.Apartments, a)
+		if len(a.Rooms) == 0 {
+			continue
 		}
+		if own != nil {
+			a.Units = intersection(a.Units, units)
+		}
+		out.Apartments = append(out.Apartments, a)
 	}
 	return out
 }
@@ -435,7 +488,8 @@ func NarrowScopes(a, b *Scope) *Scope {
 	return narrow(a, b)
 }
 
-// intersection is the sorted rooms both lists hold.
+// intersection is the uuids both lists hold, in the order of the first; the
+// second is sorted.
 func intersection(a, b []string) []string {
 	out := []string{}
 	for _, r := range a {
