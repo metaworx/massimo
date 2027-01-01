@@ -1,4 +1,4 @@
-# AP PageLeftovers v1.8: small faults of the page
+# AP PageLeftovers v1.9: small faults of the page
 
 ## TL;DR
 
@@ -24,7 +24,9 @@ each with the test that shows it.
   Block 7 on `main`
 - browser too old: the warning names what is missing → says what will not
   work; Chromium 105 stated as the oldest supported,
-  once a run of it confirms it
+  which a run confirmed
+- the apps' connect page below Chromium 105 stays blank under the warning
+  (D16, asked, open)
 - Block 12 on `maint/0.20` → `main`
 
 ### Blocks
@@ -193,6 +195,21 @@ In this plan `ui/` is `internal/server/ui/`.
     (from the browsers' documentation, not run).
   - C (not taken): A and B.
   - D (not taken): record only, and leave LeftOpen's UI-13 open.
+
+  The condition is met (2026-12-31):
+  Chromium 105.0.5195 showed no warning and worked as the control
+  (Analysis, "The oldest browser").
+- **D16 (open).** The apps' connect page below Chromium 105,
+  which draws nothing there but the logo and the warning
+  (asked of the owner on 2026-12-31 as "PageLeftovers.D16";
+  no answer yet; Block 12 does not wait for it).
+  - **A** (recommended): no fallback, the warning says that the page
+    does not load: D15-A already takes no fallback for these versions,
+    and the warning is true.
+  - **B**: a fallback for the selector `dialog:modal` on the connect page only:
+    the list of servers would draw in an older WebView;
+    it is code and a test for versions that are not supported,
+    and nothing of it was run.
 
 ### Not in this plan
 
@@ -477,6 +494,33 @@ the owner's observation on 2026-12-31.
 - From AP UiCleanup, not checked again:
   `Array.prototype.at`, the CSS `translate` property and `inert`
   need Chromium 92, 104 and 102, and `dialog:modal` needs 105.
+
+Runs since, with v1.9 (2026-12-31), on the `maint/0.20` line,
+against a fake Cube or the UI kit's fake bridge, headless on Linux:
+
+- Chromium 105.0.5195 on `/`, widths 1100 and 390, English:
+  no warning; the password sign-in, the room tiles, a setpoint change,
+  the pages from ☰, the menus closing by Escape and by a click outside,
+  the password asked again, a message over that dialog,
+  the **Copy** button's bubble and the week programme editor
+  worked as in the control, a current Chromium.
+- Chromium 105.0.5195 on the apps' connect page (Block 12's review),
+  390 px, German, with no server and with one:
+  no warning, the list drew, ☰ opened and Escape closed it,
+  no page error, as in a current Chromium;
+  no server was added and no sign-in tried.
+- Not covered: a real Android WebView, a phone, the installed app,
+  the pages of `main`, factory reset.
+- Chromium 90.0.4392 confirms the need of the policy source:
+  it refuses the password sign-in, and the check names
+  `'wasm-unsafe-eval'`.
+- Chromium 104.0.5112 on the connect page, with the fake bridge:
+  nothing is drawn but the logo and the warning,
+  because `dialog:modal` as a selector throws;
+  taking `Array.at` or `replaceChildren` or `queueMicrotask` away
+  in a current Chromium leaves the page's list empty too.
+- Chromium 105 has no `color-mix()`:
+  some borders and fills of the style sheet are not drawn there.
 
 ## Implementation Plan
 
@@ -1282,7 +1326,7 @@ the owner's observation on 2026-12-31.
 
 - Line: `maint/0.20`, the lowest line that has the check,
   then merged into `main`; one pull request.
-  Its commits cite `AP PageLeftovers v1.8, Block 12`.
+  Its commits cite `AP PageLeftovers v1.9, Block 12`.
 - The warning (D15-A): for each need that `ui/browser-check.js` tests
   (the list on `maint/0.20`), a short text of what will not work without it,
   in every language of the page,
@@ -1339,6 +1383,24 @@ the owner's observation on 2026-12-31.
   the `TestUI` run and the guards of Block 1;
   `gofmt -l .`; `go vet` for linux, windows and darwin.
   The whole suite is CI's.
+- **As built** (v1.9):
+  - the connect page's items are its own:
+    `Array.at`, `dialog:modal` and `replaceChildren` are in the item
+    "The page does not load.", since it draws nothing without them,
+    and it has no item for changing pages or for the empty lines;
+    `Object.fromEntries` has no item there, nothing of that page
+    seen to fail without it, and is named alone;
+  - where "The page does not load." applies, on either page,
+    the warning shows that item alone, so that **Close** stays in the window;
+  - the other items are the same on both pages:
+    they describe the web UI that the app opens in the same WebView;
+  - Chromium 90 confirms the need `'wasm-unsafe-eval'`;
+    a reverse proxy with a stricter `Content-Security-Policy`
+    makes it count as missing in a current browser;
+  - the check reads the language's table itself,
+    so that a very late answer could overwrite the page's own translation
+    of the warning where the language held at the server differs
+    from the browser's: a known limit, not provoked.
 - **Upward:** 0.20 into `main`.
 
 ## Proposed commit message
@@ -1365,9 +1427,12 @@ Revision v1.6, made:
 Revision v1.7, made:
 `chore(aps): +PageLeftovers v1.7` -
 "D14-A and Block 11."
-This revision, in one commit with other plan files:
+Revision v1.8, made, in one commit with other plan files:
 `chore(aps): +DocLeftovers v1.2, +PageLeftovers v1.8, +ANALYSIS LeftOpen,
 +ANALYSIS PrefsSync`.
+This revision:
+`chore(aps): +PageLeftovers v1.9` -
+"The runs of Chromium 105, Block 12 as built, and D16 asked."
 
 One per block:
 
@@ -1388,6 +1453,9 @@ One per block:
 
 ## Change History
 
+- v1.9 (2026-12-31): the runs of Chromium 105 that D15-A asked for,
+  what Block 12 built otherwise on the apps' connect page,
+  and D16, asked and open.
 - v1.8 (2026-12-31): the owner's decision D15-A and the new Block 12,
   for the oldest browser the pages work in (LeftOpen's UI-13),
   with what two tests in old browsers found.
