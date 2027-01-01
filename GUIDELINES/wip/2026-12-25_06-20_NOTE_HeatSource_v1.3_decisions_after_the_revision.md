@@ -276,26 +276,34 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   C, both, which keeps A's limits for little gain;
   D, leave it and name the 15 minutes,
   since commands would go on being accepted and lost for that long.
-- **D13-B (Block 9)**, taken by the owner, in place of D13-A.
+- **D13-B (Block 9)**, asked and taken by the owner on 2027-01-01,
+  in place of D13-A:
+  the store was built stricter than D13-A, and the owner kept it as built.
   Asked: which units does a user bounded by its maker see?
   Taken: a unit only where its maker holds it too;
   a user bounded by a maker that was removed,
   or is limited to apartments no longer, holds none.
   Rejected: A, every unit of a live apartment
   that also shares a room with the maker.
-- **D47-A (Block 9)**, taken by the owner, asked on 2026-12-31.
+- **D47-A (Block 9)**, asked on 2026-12-31,
+  taken by the owner on 2027-01-01.
   Asked: which log lines and alerts of units
   does a user limited to apartments get?
   Taken: none; this narrows D31-A.
   Rejected: B, those of its apartments' units within its stays;
   C, those of its own commands alone.
-- **D48-A (Block 9)**, taken by the owner, asked on 2026-12-31.
+- **D48-A (Block 9)**, asked on 2026-12-31,
+  taken by the owner on 2027-01-01.
   Asked: what does a guest get of an apartment that has units and no room?
   Taken: nothing: it is not shown,
   and there is no reading, no command and no stream from it.
   Rejected: B, it is shown with its units.
-- **D49-A (Block 9)**, taken by the owner, asked on 2026-12-31.
+- **D49-A (Block 9)**, asked on 2026-12-31,
+  taken by the owner on 2027-01-01.
   Asked: what may an apartment's users do with its unit?
   Taken: what their role allows, and the picker warns at every assignment.
   Rejected: B, each assignment says "see only" or "see and control".
+- D43 to D46 were asked on 2026-12-31 and are still open,
+  with D27 asked again;
+  they are recorded with the page's part.
 - The next free decision number is D50.
