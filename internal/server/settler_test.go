@@ -340,7 +340,7 @@ func settleSource(t *testing.T) (string, []string) {
 // and writes the new sum here.
 func TestSettleVersion(t *testing.T) {
 	t.Parallel()
-	const version, sum = 1, "f2621d87f7756605"
+	const version, sum = 2, "13d07270f0db9046"
 	source, names := settleSource(t)
 	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "commandSettles", "commandSettled", "acknowledged", "countedCommand", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
 		if !slices.Contains(names, name) {

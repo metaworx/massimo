@@ -274,13 +274,15 @@ Expert mode shows each line's id;
 a line that came in while the log was open shows it once the log is loaded again.
 The stream and the server's own log get the same lines.
 
-A client's commands that fail are counted too, by the device they were for:
+A client's commands that fail are counted too, by the device they were for,
+or by the room where a room's command names no device
+(radio address 000000 with the room flag):
 the first is written at once,
 and those of the next five minutes as "3 more failed commands of proxy clients like #4711",
 whatever address they came from and whatever their error.
-Ten devices have lines of their own in those five minutes;
+Ten devices or rooms have lines of their own in those five minutes;
 one line counts the commands to the others.
-Among the open alerts are the newest such line of a device and its count:
+Among the open alerts are the newest such line of a device or room and its count:
 each settles the older ones.
 Every command keeps its own row, with its outcome and the client's address
 (`GET /api/v1/commands/{id}`).

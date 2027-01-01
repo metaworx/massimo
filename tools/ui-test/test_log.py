@@ -1931,17 +1931,17 @@ COMMAND_MORE_SAYS = {
     "en": {"first": "command failed", "one": "1 more failed command of proxy clients like #4731",
            "more": "3 more failed commands of proxy clients like #4731",
            "unknown": "2 more failed commands of proxy clients like an earlier one",
-           "rest": "7 more failed commands of proxy clients, for other devices"},
+           "rest": "7 more failed commands of proxy clients, for other devices or rooms"},
     "de": {"first": "Befehl fehlgeschlagen", "one": "1 weiterer fehlgeschlagener Befehl von Proxy-Clients wie #4731",
            "more": "3 weitere fehlgeschlagene Befehle von Proxy-Clients wie #4731",
            "unknown": "2 weitere fehlgeschlagene Befehle von Proxy-Clients wie ein früherer",
-           "rest": "7 weitere fehlgeschlagene Befehle von Proxy-Clients, für andere Geräte"},
+           "rest": "7 weitere fehlgeschlagene Befehle von Proxy-Clients, für andere Geräte oder Räume"},
 }
 
 
 def test_log_counted_commands(page, case, reads):
     """A line that counts a proxy's clients' failed commands says how many
-    more and like which line, or that they were for other devices, in the
+    more and like which line, or that they were for other devices or rooms, in the
     log and among the open alerts; the first line's words are those of any
     failed command (AP AlertsStored, Block 4)."""
     show_view(page, "log")

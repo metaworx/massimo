@@ -15,9 +15,10 @@ package server
 //
 // The failed steps of the commands these clients pass on are counted the
 // same way, by a counter of their own (AP AlertsStored v1.17, Block 4,
-// D14-A): two are equal where their device and their key are, as an
-// acknowledged command settles them (sameCommand), whatever the client's
-// address, the error and the state, which a client can vary at will.
+// D14-A): two are equal where their device and their key are, and for
+// those of no device their room, as an acknowledged command settles them
+// (sameCommand), whatever the client's address, the error and the state,
+// which a client can vary at will.
 
 import (
 	"encoding/json"
@@ -76,16 +77,16 @@ var proxyLineRules = countRules{
 
 // commandLineRules count the lines at warn of the commands that a proxy's
 // clients pass on, marked by markProxyCommand. The line that counts the
-// further devices' has rest and no device.
+// further ones, of other devices and rooms, has rest and neither.
 var commandLineRules = countRules{
 	equal: func(ev event) (string, event) {
 		summary := map[string]any{}
-		for _, k := range []string{"asked", "remote", "key", "state"} {
+		for _, k := range []string{"asked", "remote", "key", "state", "room"} {
 			if v, ok := ev.Summary[k]; ok {
 				summary[k] = v
 			}
 		}
-		key, _ := json.Marshal([]string{ev.Device, summaryText(&ev, "key")})
+		key, _ := json.Marshal([]string{ev.Device, summaryText(&ev, "key"), summaryText(&ev, "room")})
 		return string(key), event{Kind: ev.Kind, Source: ev.Source, Level: ev.Level, Device: ev.Device, Serial: ev.Serial, room: ev.room, Summary: summary}
 	},
 	rest: func(ev event) event {
