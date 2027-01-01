@@ -82,6 +82,7 @@ var serialTests = map[string]string{
 	"TestNewLoggerLevel":                           "sets logLevel and MASSIMO_LOG_LEVEL (resetLogLevel)",
 	"TestReloadListsTheLogLevel":                   "sets logLevel and MASSIMO_LOG_LEVEL (resetLogLevel)",
 	"TestServeLoggerFormats":                       "sets logLevel and MASSIMO_LOG_LEVEL (resetLogLevel)",
+	"TestServeKeepsWhatFollowsAnEmptyToken":        "sets logLevel and MASSIMO_LOG_LEVEL, clears the Cube variables, swaps os.Stderr",
 	"TestServeRefusesAStrayArgument":               "sets logLevel and MASSIMO_LOG_LEVEL, clears the Cube variables",
 	"TestServeRefusesAnUnknownLogLevel":            "sets logLevel and MASSIMO_LOG_LEVEL, clears the Cube variables",
 	"TestConfigLinesNameTheDefault":                "sets serviceDefaults and MASSIMO_DATA",

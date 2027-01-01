@@ -35,25 +35,31 @@ import (
 
 // emptyToken returns the index of the argument after the first -token
 // given an empty value that is followed by something other than a flag of
-// fs or a request for help, and -1 where there is none.
+// fs or a request for help, and -1 where there is none. A blank value
+// counts as empty, and so does a lone = in the argument after -token,
+// which is what "-token = <value>" gives it.
 func emptyToken(fs *flag.FlagSet, args []string) int {
 	for i, a := range args {
+		name, value, joined := strings.Cut(a, "=")
+		if name != "-token" && name != "--token" {
+			continue
+		}
 		next := i + 1
-		switch a {
-		case "-token=", "--token=":
-		case "-token", "--token":
-			if next == len(args) || args[next] != "" {
+		if !joined {
+			if next == len(args) {
 				continue
 			}
+			value = args[next]
+			if value == "=" {
+				value = ""
+			}
 			next++
-		default:
+		}
+		if strings.TrimSpace(value) != "" || next == len(args) {
 			continue
 		}
-		if next == len(args) {
-			continue
-		}
-		name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(args[next], "-"), "-"), "=")
-		if !strings.HasPrefix(args[next], "-") || fs.Lookup(name) == nil && name != "h" && name != "help" {
+		flagName, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(args[next], "-"), "-"), "=")
+		if !strings.HasPrefix(args[next], "-") || fs.Lookup(flagName) == nil && flagName != "h" && flagName != "help" {
 			return next
 		}
 	}
