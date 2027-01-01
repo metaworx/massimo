@@ -12,7 +12,8 @@
  * update helper (POST /api/v1/update) and the answer to the automatic
  * update's question (PUT /api/v1/update/answer), and the reading every
  * 3 s while the helper works,
- * which rides out the server's restart. Update and Install now read
+ * which rides out the server's restart, the version's line saying that
+ * the server restarts while it is away. Update and Install now read
  * first whether the server's next start refuses the settings file (GET
  * /api/v1/restart), which their question then says (AP AutoUpdate,
  * D12-A to D14-A). While Maintenance is shown, an
@@ -45,7 +46,7 @@ export const UPDATE_FLAVOURS = ["devel", "nightly", "alpha", "beta", "rc", "stab
 
 /** What the section shows, as the last loads gave it. */
 export const data = live({
-  /** Why the last load failed, said in the version's line in place of it; null after one that went through. */
+  /** Why the last load failed, or that the server restarts, said in the version's line in place of it; null after one that went through. */
   failed: null as Say | null,
   /** What the request to the helper said, in its line until the next load. */
   said: null as Say | null,
@@ -92,9 +93,10 @@ export type AskPlace = keyof typeof nowAsks;
 /**
  * The reading while the helper works: whether it runs, its generation
  * (a stopped reading's read that answers late reads no more), its timer,
- * when it gives up, and the grace after a request.
+ * when it gives up, the grace after a request, and whether the last load
+ * found the server away (serverAway).
  */
-const follow = { on: false, gen: 0, timer: 0 as ReturnType<typeof setTimeout> | 0, until: 0, grace: 0 };
+const follow = { on: false, gen: 0, timer: 0 as ReturnType<typeof setTimeout> | 0, until: 0, grace: 0, away: false };
 
 /** channelSeq counts the changes of the update's settings, the channel, the automatic update and its window: a later change's reads supersede an earlier one's; channelOwn counts this page's changes under way, their PUT and their reads. */
 let channelSeq = 0;
@@ -116,6 +118,16 @@ export function updateBusy(h: UpdateStatus | undefined): boolean {
   return !!h && ["checking", "installing", "restarting"].includes(h.state);
 }
 
+/**
+ * serverAway says whether a load failed because the server did not
+ * answer: no answer in time, or a proxy's in its place (noAnswer of
+ * app.js), or the browser's own network error, which fetch throws as a
+ * TypeError; a refusal of the server is none of these.
+ */
+function serverAway(e: unknown): boolean {
+  return e instanceof TypeError || !!(e as { noAnswer?: boolean }).noAnswer;
+}
+
 /** setBusy turns Update and greys out Check while an update runs (update.js setUpdateBusy). */
 function setBusy(busy: boolean): void {
   data.busy = busy;
@@ -128,22 +140,27 @@ function setBusy(busy: boolean): void {
  * (after a reload while it restarts the server, an update started from
  * another browser) is followed. It returns the answer, null where the
  * load failed, which the version's line says; an empty answer, as a proxy
- * in front of the server can give, is a failed load too.
+ * in front of the server can give, is a failed load too. While an update
+ * is followed, a load that finds the server away (serverAway) says that
+ * the server restarts.
  */
 export async function loadUpdate(refresh: boolean, mine: () => boolean = () => true): Promise<UpdateInfo | null> {
   const n = session();
   let u: UpdateInfo | null;
   try {
     u = await api<UpdateInfo | null>("GET", "api/v1/update" + (refresh ? "?refresh=1" : ""));
-    if (!u) throw new Error(t("api.noAnswer"));
+    if (!u) throw Object.assign(new Error(t("api.noAnswer")), { noAnswer: true });
   } catch (e) {
     const error = (e as Error).message;
-    if (stillSession(n) && mine()) data.failed = () => t("update.cannotAsk", { error });
+    if (!stillSession(n) || !mine()) return null;
+    follow.away = serverAway(e);
+    data.failed = follow.on && follow.away ? () => t("restart.restarting") : () => t("update.cannotAsk", { error });
     return null;
   }
   if (!stillSession(n)) return null; // signed out meanwhile: the next user's reads are their own
   if (!mine()) return u; // a later change of the channel reads its own: this answer shows nothing
   update.value = u;
+  follow.away = false;
   data.failed = null;
   data.said = null;
   if (question.asking && (!u.can_update || u.latest !== question.version)) question.asking = false;
@@ -246,7 +263,9 @@ function stopFollow(): void {
  * followUpdate reads 3 s after the last read while the helper works, one
  * read at a time, for at most five minutes, the end checked before each
  * read: a read that waits (for a sign-in after a 401) starts no other.
- * The server goes away for the restart, which the reading rides out.
+ * The server goes away for the restart, which the reading rides out;
+ * where it is still away as the five minutes end, the version's line says
+ * that it cannot be asked.
  * Right after a request the helper may not have picked it up yet, so that
  * its last state still says done: the grace covers that gap. A sign-out
  * ends it.
@@ -256,20 +275,24 @@ function followUpdate(): void {
   const n = session();
   const gen = follow.gen;
   follow.on = true;
+  follow.away = false;
   follow.until = Date.now() + 5 * 60 * 1000;
+  const end = () => {
+    stopFollow();
+    setBusy(false);
+    if (follow.away) data.failed = () => t("update.cannotAsk", { error: t("api.noAnswer") });
+  };
   const step = async () => {
     follow.timer = 0;
     if (Date.now() > follow.until) {
-      stopFollow();
-      setBusy(false);
+      end();
       return;
     }
     const u = await loadUpdate(false);
     if (!stillSession(n) || gen !== follow.gen) return; // stopped meanwhile: the sign-out, or a reading begun anew
     const busy = !u || updateBusy(u.helper) || Date.now() < follow.grace;
     if (!busy || Date.now() > follow.until) {
-      stopFollow();
-      setBusy(false);
+      end();
       return;
     }
     follow.timer = setTimeout(step, 3000);

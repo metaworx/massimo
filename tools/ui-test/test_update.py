@@ -137,6 +137,60 @@ def test_a_proxys_error_page_reads_as_no_answer(page, watch):
         page.unroute("**/api/v1/update*")
 
 
+def follow_while_away(page, watch, away):
+    """Software update shown with the helper installing, so that the page
+    follows the update; then away handles every read of it. Returns the
+    stubs' state, whose answer a test sets back to a good one by "good"."""
+    version_drawn(page)
+    watch.expected.append(("/api/v1/update", 502))
+    watch.expected.append(("/api/v1/update", "net::ERR_FAILED"))
+    state = {"good": update_json("installing", "v0.0.1-test", True), "away": False}
+
+    def handle(route):
+        if state["away"]:
+            away(route)
+        else:
+            route.fulfill(status=200, content_type="application/json", body=state["good"])
+
+    safe_route(page, "**/api/v1/update*", handle)
+    show_view(page, "maint")
+    assert wait_until(page, "document.getElementById('update-check').disabled", 5), "the helper at work is followed"
+    state["away"] = True
+    return state
+
+
+@pytest.mark.parametrize("away", [bad_gateway, lambda route: route.abort("failed")], ids=["proxy", "no-proxy"])
+def test_an_updates_restart_reads_as_a_restart(page, watch, away):
+    """While the page follows an update, the server away for its restart
+    reads as a restart, behind a proxy and without one, and a good answer
+    takes the line back to the version."""
+    state = follow_while_away(page, watch, away)
+    try:
+        line_says(page, page.evaluate("t('restart.restarting')"), 10)
+        assert page.locator("#update-check").is_disabled(), "still followed"
+        state["good"] = update_json("done", "v0.0.1-test", False)
+        state["away"] = False
+        assert wait_until(page, "document.getElementById('update-text').textContent.includes('v0.0.0-test')", 10), \
+            "a good answer takes the line back to its version: %r" % page.locator("#update-text").text_content()
+    finally:
+        page.unroute("**/api/v1/update*")
+
+
+@pytest.mark.clock
+def test_the_server_away_to_the_readings_end(page, watch):
+    """Where the server is still away as the reading's five minutes end,
+    the line says that it did not answer, and the buttons come back."""
+    follow_while_away(page, watch, bad_gateway)
+    try:
+        page.clock.run_for(3100)
+        line_says(page, page.evaluate("t('restart.restarting')"))
+        page.clock.fast_forward("05:00")
+        line_says(page, page.evaluate("t('update.cannotAsk', {error: t('api.noAnswer')})"), 10)
+        assert wait_until(page, "!document.getElementById('update-check').disabled", 5), "the buttons are back"
+    finally:
+        page.unroute("**/api/v1/update*")
+
+
 def test_a_write_through_a_proxy(page, watch):
     """A write answered by a proxy's 504 page may have been done, and says
     so; Massimo's own JSON 502 still says its own text."""

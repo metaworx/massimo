@@ -2616,6 +2616,11 @@ The server's sign, when it says an update is out, opens it at Software update.
   "GET /api/v1/update?refresh=1").
   While the helper works, **Check for updates** and **Update** are greyed out,
   also after a reload of the page, until it reports that it is done.
+  The page reads the update every 3 s meanwhile, for up to five minutes;
+  while the server is away for its restart,
+  the version line says "Restarting the server …",
+  and, where it is still away after the five minutes,
+  that the server cannot be asked about updates.
   **Last updates** lists the last three under the version lines,
   the date first, then the version with its channel in brackets,
   then who started it, "automatically" for one the server started at night,
