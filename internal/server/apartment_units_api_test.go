@@ -887,3 +887,68 @@ func TestScopedUnitCommandGroupCapAtOnce(t *testing.T) {
 		t.Errorf("%d open (%v), answered %v", len(n), err, got)
 	}
 }
+
+// A waiting command the server no longer tracks, though its row is open,
+// counts as a limited user's, whoever made it: the limit fails closed
+// (D50-A).
+func TestScopedUnitCommandGroupCapUntracked(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	keys := w.crowd(t, "gina", "gus")
+	w.ready()
+	send := func(who, key string) {
+		t.Helper()
+		if code, text := w.setEco(t, key, w.a); code != 202 {
+			t.Fatalf("%s: %d %s", who, code, text)
+		}
+	}
+	for range 2 {
+		send("the owner", w.owner)
+	}
+	// as where the store refused their end until it was given up
+	open, err := w.st.OpenUnitCommands(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range open {
+		w.s.unitCmds.take(c.ID)
+	}
+	for range 3 {
+		send("gina", keys["gina"])
+	}
+	send("gus", keys["gus"])
+	if code, text := w.setEco(t, keys["gus"], w.a); code != 409 || answerCode(text) != "unit_group_command_limit" {
+		t.Errorf("gus, with two untracked: %d %s", code, text)
+	}
+}
+
+// A guest's commands sent through an integration on its behalf count among
+// the guests' (D50-A).
+func TestScopedUnitCommandGroupCapThroughAnIntegration(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	keys := w.crowd(t, "gina", "gus", "ada")
+	other, key := registerHAAt(t, w.st, strings.Repeat("9", 32), integrationCeiling)
+	if code, text := callAPI(t, w.ts, "PUT", "/api/v1/integrations/"+w.source.UUID, w.owner, `{"units_to_integrations":true}`); code != 200 {
+		t.Fatalf("the flag: %d %s", code, text)
+	}
+	h := asFrom(haAnna, LevelControl, strings.Repeat("9", 32))
+	if resp, text := callWith(t, w.ts, "GET", "/api/v1/me", key, "", h); resp.StatusCode != 200 {
+		t.Fatalf("the user of the integration: %d %s", resp.StatusCode, text)
+	}
+	if code, text := callAPI(t, w.ts, "PUT", "/api/v1/integrations/"+other.UUID+"/users/"+haAnna, w.owner, `{"user":"gina"}`); code != 200 {
+		t.Fatalf("the link: %d %s", code, text)
+	}
+	w.ready()
+	for range maxScopedUnitCommands {
+		if resp, text := callWith(t, w.ts, "POST", "/api/v1/units/"+w.a+"/set", key, `{"field":"eco","value":false}`, h); resp.StatusCode != 202 {
+			t.Fatalf("through the integration: %d %s", resp.StatusCode, text)
+		}
+		if code, text := w.setEco(t, keys["gus"], w.a); code != 202 {
+			t.Fatalf("gus: %d %s", code, text)
+		}
+	}
+	if code, text := w.setEco(t, keys["ada"], w.a); code != 409 || answerCode(text) != "unit_group_command_limit" {
+		t.Errorf("a third guest: %d %s", code, text)
+	}
+}
