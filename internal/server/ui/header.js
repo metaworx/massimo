@@ -67,7 +67,8 @@ function linkWord(c) {
 
 // somethingOpen reports whether a reload would interrupt the user: a
 // panel, a dialog, a device list, a stepper value not yet sent, an
-// invitation's card with its code, or a
+// invitation's card with its code, a
+// mailed link's dialog, or a
 // settings form with changes not saved, for which the browser would ask.
 function somethingOpen() {
   if (MassimoParts.leaving.changes()) return true; // ui/src/leaving/
@@ -75,6 +76,7 @@ function somethingOpen() {
   if (MassimoParts.rooms.houseOpen()) return true;
   if ($("login-dialog").open) return true;
   if (MassimoParts.users.codeShown()) return true; // ui/src/admin/: an invitation's card
+  if (MassimoParts.signIn.mailLinkShown()) return true; // ui/src/signin/: the link's token is held in memory only
   for (const ui of Object.values(state.ui)) {
     if (ui.pending !== null || ui.vacation || ui.confirm || ui.config) return true;
   }

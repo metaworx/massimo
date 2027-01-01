@@ -40,11 +40,13 @@ def test_link_shown_then_done_by_the_button(page, case):
     assert dialog.locator(".mail-link-text").inner_text() == page.evaluate("t('mailLink.invite', {name: 'Anna', user: 'anna'})")
     assert opened == [{"token": TOKEN}] and redeemed == [], "opening does nothing"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
+    assert page.evaluate("somethingOpen()"), "a new server version does not reload an open link away"
     dialog.locator(".mail-link-go").click()
     dialog.locator(".mail-link-done").wait_for()
     assert redeemed == [{"token": TOKEN, "purpose": "invite"}], "one redeem, by the button"
     dialog.locator(".mail-link-close").click()
     assert wait_until(page, f"!document.querySelector({ASK!r})", 5), "closed"
+    assert page.evaluate("!somethingOpen()"), "closed, it holds no reload back"
 
 
 def test_verification_link_names_the_address(page, case):

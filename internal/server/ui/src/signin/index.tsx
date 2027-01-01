@@ -38,7 +38,7 @@ import { forgetFailed, readHidden } from "./failed";
 import { FailedSignIns } from "./FailedSignIns";
 import { forgetKept, forgetKeptOrder, type KeptChange, tellKept } from "./kept";
 import { KeptChanges } from "./KeptChanges";
-import { openMailLink } from "./MailLink";
+import { mailLinkShown, openMailLink } from "./MailLink";
 import { askChoose, keepCode } from "./Unlock";
 import { asksOwner, card, closed, forgetCard, invite, open, providerBack, providerLost, providerReturned, providerStep, settled, toSignIn, type Way, type WayBack } from "./store";
 import type { Step } from "../shared/second";
@@ -124,6 +124,10 @@ const signIn = register("signIn", {
   /** mailLink takes the token of a link mailed (the page's fragment #mail=, login.js showMailLink) and shows what it does. */
   mailLink(token: string): Promise<void> {
     return openMailLink(token);
+  },
+  /** mailLinkShown says whether the dialog of such a link is open: its token is held in memory only (header.js somethingOpen). */
+  mailLinkShown(): boolean {
+    return mailLinkShown();
   },
   /** toSignIn turns the first owner's form into the sign-in where a refusal says the server has users now (login.js askLogin); it reports whether it turned. */
   toSignIn(): boolean {

@@ -192,6 +192,9 @@ const mount = mounter("mail-link", () => <MailLinkDialog />);
 /** How many links were opened: an answer for an older one is left. */
 let openings = 0;
 
+/** mailLinkShown says whether the dialog of a link is open, */
+export const mailLinkShown = (): boolean => opened.peek() !== null;
+
 /** openMailLink asks the server what the link of token does and shows it, a refusal included. */
 export async function openMailLink(token: string): Promise<void> {
   if (!mount()) return;

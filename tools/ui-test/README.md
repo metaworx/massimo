@@ -769,6 +769,7 @@ hence `failed_checks_forgotten`.
   then answered: nothing of it is drawn, said, sent or started.
 - `test_mail_link.py`, the page of a link from a mail (AP Mail, Block 5):
   the token leaves the address, opening does nothing, the button does it once,
+  an open link holds the reload for a new version back,
   and an unknown token is refused; the routes of a real link are stubbed.
 - `test_stream.py`:
   the event stream opens with tickets only, never with the token,

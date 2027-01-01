@@ -784,7 +784,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   to the home address](web-start.md#a-session-taken-to-the-home-address));
   else the new origin asks for its own sign-in.
   After an update the page reloads by itself only when nothing is open:
-  no setting being edited, no panel and none of the settings pages.
+  no setting being edited, no panel, none of the settings pages
+  and no dialog of a link from a mail.
 - Expert mode adds no line: a Cube's radio budget is in its card,
   when it was last read in its card's ⋯,
   and when the server last replied under Refresh now.
