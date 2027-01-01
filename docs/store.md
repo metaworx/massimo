@@ -5269,6 +5269,9 @@ A restricted restore (below) brings no credential anyway.
   of the backup's users, each verified address set or confirmed
   at or after a cut-off of a removal the backup does not know of,
   the earliest of them, comes back as one to be confirmed.
+  The removal of the latch that has no entry counts
+  with the usual cut-off of 30 days before its time,
+  and a setting that does not read counts as none.
 
 **A store that holds no such time**, a new box's among them,
 takes the backup's where the backup has one,

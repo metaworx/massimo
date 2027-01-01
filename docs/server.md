@@ -364,6 +364,9 @@ Such an address gets no reset by mail,
 also not once the account has a password again,
 until the user has confirmed it from a signed-in session.
 It still receives the notice of the step.
+Managers and owners whose own address is set back
+get no requests to a manager by mail until they confirm it again;
+the count shown before the step tells how many addresses are set back.
 
 The command says, before it asks and after the step,
 the cut-off or that it is off, how many addresses are set back and since when,

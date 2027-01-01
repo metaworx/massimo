@@ -85,7 +85,7 @@ const settledSince = `(email_verified_at >= ? OR email_changed_at >= ?)`
 
 // setAddressesBack sets back in tx every verified address settled since from,
 // as "confirm your address again" does, and ends the mails that wait for it
-// but the security notices. It returns the users, the removed ones aside.
+// as that does. It returns the users, the removed ones aside.
 func (s *Store) setAddressesBack(ctx context.Context, tx *sql.Tx, from time.Time) (int, error) {
 	failed := func(err error) (int, error) { return 0, fmt.Errorf("addresses to be confirmed again: %w", err) }
 	text := formatTime(from)
@@ -98,19 +98,59 @@ func (s *Store) setAddressesBack(ctx context.Context, tx *sql.Tx, from time.Time
 		if !u.removed {
 			n++
 		}
-		if err := s.endMailToUnconfirmed(ctx, tx, u, true); err != nil {
+		if err := s.endMailToUnconfirmed(ctx, tx, u); err != nil {
 			return failed(err)
 		}
 	}
 	return n, nil
 }
 
-// keepSetBack adds in tx the removal at, which set back from from, to
-// AddressesSetBackKey. An earlier entry that sets back no more than this one
-// is dropped: a backup that does not know it does not know this one either.
-func (s *Store) keepSetBack(ctx context.Context, tx *sql.Tx, at, from time.Time) error {
+// heldSetBack reads in tx the entries of AddressesSetBackKey; a value that
+// does not read is none, and the next removal replaces it. The removal of
+// latch, the time under AuthInvalidatedKey and zero for none, counts with the
+// usual cut-off where it has no entry.
+func (s *Store) heldSetBack(ctx context.Context, tx *sql.Tx, latch time.Time) ([]setBack, error) {
+	var raw string
+	err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ? AND deleted_at IS NULL`, AddressesSetBackKey).Scan(&raw)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("setting %s: %w", AddressesSetBackKey, err)
+	}
 	var held []setBack
-	if err := readSettingIn(ctx, tx, AddressesSetBackKey, &held); err != nil {
+	if err == nil && json.Unmarshal([]byte(raw), &held) != nil {
+		held = nil
+		s.log.Warn("store: the setting does not read and counts as none", "key", AddressesSetBackKey)
+	}
+	if !latch.IsZero() && !slices.ContainsFunc(held, func(e setBack) bool { return e.At.Equal(latch) }) {
+		held = append(held, setBack{At: latch, From: latch.Add(-ResetCutOff)})
+	}
+	return held, nil
+}
+
+// latchIn reads in tx of db the time of the last removal of all passwords,
+// zero where there is none or it does not read.
+func latchIn(ctx context.Context, tx *sql.Tx, db string) (time.Time, error) {
+	var raw string
+	var at time.Time
+	err := tx.QueryRowContext(ctx, `SELECT value FROM `+db+`.settings WHERE key = ? AND deleted_at IS NULL`, AuthInvalidatedKey).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return at, nil
+	}
+	if err != nil {
+		return at, fmt.Errorf("setting %s: %w", AuthInvalidatedKey, err)
+	}
+	if json.Unmarshal([]byte(raw), &at) != nil {
+		return time.Time{}, nil
+	}
+	return at, nil
+}
+
+// keepSetBack adds in tx the removal at, which set back from from, to
+// AddressesSetBackKey; before is the time of the removal before it, zero for
+// none. An earlier entry that sets back no more than this one is dropped: a
+// backup that does not know it does not know this one either.
+func (s *Store) keepSetBack(ctx context.Context, tx *sql.Tx, before, at, from time.Time) error {
+	held, err := s.heldSetBack(ctx, tx, before)
+	if err != nil {
 		return err
 	}
 	held = slices.DeleteFunc(held, func(e setBack) bool { return !e.From.Before(from) })
@@ -121,21 +161,19 @@ func (s *Store) keepSetBack(ctx context.Context, tx *sql.Tx, at, from time.Time)
 // be set back: the earliest of the removals this store holds that the backup
 // does not know, or of all where that tells none. ok is false where this store
 // holds none.
-func setBackSince(ctx context.Context, tx *sql.Tx) (from time.Time, ok bool, err error) {
-	var held []setBack
-	if err := readSettingIn(ctx, tx, AddressesSetBackKey, &held); err != nil || len(held) == 0 {
+func (s *Store) setBackSince(ctx context.Context, tx *sql.Tx) (from time.Time, ok bool, err error) {
+	latch, err := latchIn(ctx, tx, "main")
+	if err != nil {
 		return from, false, err
 	}
-	// the last removal the backup knows; none, or one that does not read, is
-	// the zero time
-	var raw string
-	var known time.Time
-	err = tx.QueryRowContext(ctx, `SELECT value FROM bk.settings WHERE key = ? AND deleted_at IS NULL`, AuthInvalidatedKey).Scan(&raw)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	held, err := s.heldSetBack(ctx, tx, latch)
+	if err != nil || len(held) == 0 {
 		return from, false, err
 	}
-	if err == nil && json.Unmarshal([]byte(raw), &known) != nil {
-		known = time.Time{}
+	// the last removal the backup knows
+	known, err := latchIn(ctx, tx, "bk")
+	if err != nil {
+		return from, false, err
 	}
 	unknown := slices.DeleteFunc(slices.Clone(held), func(e setBack) bool { return !e.At.After(known) })
 	if len(unknown) == 0 {

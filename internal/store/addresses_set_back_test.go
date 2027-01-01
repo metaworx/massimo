@@ -9,6 +9,7 @@ package store
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -219,5 +220,93 @@ func TestRestoreBeforeTwoRemovals(t *testing.T) {
 	restoreUsers(t, s, before)
 	if got := verifiedOf(t, s); len(got) != 0 {
 		t.Errorf("verified %v", got)
+	}
+}
+
+// A removal that left no entry, as an earlier build's, counts with the usual
+// cut-off before its time: alone, and beside a later removal that left one.
+func TestRestoreBeforeARemovalWithoutAnEntry(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, later := range map[string]bool{"alone": false, "before one with an entry": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, now := newSetBackStore(t)
+			before := backupDir(t, s)
+			if _, err := s.RemoveAllPasswords(ctx); err != nil {
+				t.Fatal(err)
+			}
+			execIn(t, s, `DELETE FROM settings WHERE key = ?`, AddressesSetBackKey)
+			if later {
+				if _, err := s.RemoveAllPasswordsChoosing(ctx, ResetChoice{Before: now.Add(-24 * time.Hour)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			restoreUsers(t, s, before)
+			if got := verifiedOf(t, s); !slices.Equal(got, []string{"long"}) {
+				t.Errorf("verified %v", got)
+			}
+		})
+	}
+}
+
+// Entries that do not read count as none: the removal and the restore go
+// through, and the removal replaces them.
+func TestSetBackEntriesThatDoNotRead(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _ := newSetBackStore(t)
+	before := backupDir(t, s)
+	if _, err := s.RemoveAllPasswords(ctx); err != nil {
+		t.Fatal(err)
+	}
+	spoil := func() { execIn(t, s, `UPDATE settings SET value = '"x"' WHERE key = ?`, AddressesSetBackKey) }
+	spoil()
+	restoreUsers(t, s, before)
+	if got := verifiedOf(t, s); !slices.Equal(got, []string{"long"}) {
+		t.Errorf("verified %v", got)
+	}
+	spoil()
+	if _, err := s.RemoveAllPasswords(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := latchText(t, s, AddressesSetBackKey); !strings.Contains(got, `"from"`) {
+		t.Errorf("not replaced: %s", got)
+	}
+}
+
+// A security notice that waits for an address the removal sets back goes only
+// where that address still receives it: not where an older one before lasts.
+func TestRemovalEndsNoticesToAnAddressThatOnlyWaits(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, older := range map[string]bool{"the address before": false, "an older one lasts": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, clock := newResetStore(t, "ann")
+			now := clock.Now()
+			if older {
+				confirmedSince(t, s, "ann", "first@example.org", now.Add(-72*time.Hour))
+			}
+			confirmedSince(t, s, "ann", "ann@example.org", now.Add(-48*time.Hour))
+			u, _, err := s.User(ctx, "ann")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.NewMail(ctx, OutboxMail{UserID: u.ID, Kind: "a_notice", Class: MailNotice, Recipient: "ann@example.org",
+				Expires: now.Add(time.Hour), GiveUp: now.Add(time.Hour), NextTry: now}, "body", now, func([]OutboxMail) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.RemoveAllPasswords(ctx); err != nil {
+				t.Fatal(err)
+			}
+			var state string
+			if err := s.db.QueryRowContext(ctx, `SELECT state FROM mail_outbox WHERE kind = 'a_notice'`).Scan(&state); err != nil {
+				t.Fatal(err)
+			}
+			if (state == MailCancelled) != older {
+				t.Errorf("state %s", state)
+			}
+		})
 	}
 }

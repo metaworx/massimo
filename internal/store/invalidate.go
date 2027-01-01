@@ -294,6 +294,10 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, sp S
 		if err := count(&r.Passwords, `SELECT count(*) FROM users WHERE (password_hash <> '' OR opaque_record IS NOT NULL) AND deleted_at IS NULL AND id <> ?`, sp.User); err != nil {
 			return failed(err)
 		}
+		before, err := latchIn(ctx, tx, "main")
+		if err != nil {
+			return failed(err)
+		}
 		at, err := s.putLatch(ctx, tx, AuthInvalidatedKey)
 		if err != nil {
 			return failed(err)
@@ -311,7 +315,7 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, sp S
 		if r.AddressesSetBack, err = s.setAddressesBack(ctx, tx, r.SetBackFrom); err != nil {
 			return failed(err)
 		}
-		if err := s.keepSetBack(ctx, tx, at, r.SetBackFrom); err != nil {
+		if err := s.keepSetBack(ctx, tx, before, at, r.SetBackFrom); err != nil {
 			return failed(err)
 		}
 		if err := run(nil, `UPDATE users SET `+noPasswordSet+`

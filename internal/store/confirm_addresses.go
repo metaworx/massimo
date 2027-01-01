@@ -125,9 +125,11 @@ func (s *Store) unconfirmAddresses(ctx context.Context, tx *sql.Tx, where string
 
 // endMailToUnconfirmed ends in tx, of a user whose address unconfirm set
 // back, the reset links and the mails that wait for the address that was
-// verified; notices keeps the security notices among them. The link that
-// waits for the address that waits rests on no verified address.
-func (s *Store) endMailToUnconfirmed(ctx context.Context, tx *sql.Tx, u unconfirmed, notices bool) error {
+// verified; the security notices among them stay where that address goes on
+// receiving them as the one before (Mail.D49-A). The link that waits for the
+// address that waits rests on no verified address.
+func (s *Store) endMailToUnconfirmed(ctx context.Context, tx *sql.Tx, u unconfirmed) error {
+	notices := strings.EqualFold(u.was, u.is.OldAt(s.Now()))
 	if err := s.dropResetLinks(ctx, tx, u.id); err != nil {
 		return err
 	}
@@ -184,9 +186,7 @@ func (s *Store) confirmAddresses(ctx context.Context, plan bool, record []StepRe
 		if plan {
 			continue
 		}
-		// the security notices go on to the address before (Mail.D49-A)
-		receives := strings.EqualFold(u.was, u.is.OldAt(s.Now()))
-		if err := s.endMailToUnconfirmed(ctx, tx, u, receives); err != nil {
+		if err := s.endMailToUnconfirmed(ctx, tx, u); err != nil {
 			return failed(err)
 		}
 	}

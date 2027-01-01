@@ -191,7 +191,7 @@ func (r *restorer) withhold(ctx context.Context) error {
 	// the addresses a removal of all passwords set back, which the backup
 	// holds as confirmed (D30-A); a restricted restore brings none
 	if r.passwordsLatched() && slices.Contains(r.order, "users") && !r.sel.Restricted {
-		from, ok, err := setBackSince(ctx, r.tx)
+		from, ok, err := r.s.setBackSince(ctx, r.tx)
 		if err == nil && ok {
 			text := formatTime(from)
 			_, err = r.s.unconfirmAddresses(ctx, r.tx, settledSince+` AND `+r.fromBackup("users"), text, text)
