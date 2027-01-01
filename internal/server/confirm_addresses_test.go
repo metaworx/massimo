@@ -179,7 +179,7 @@ func TestConfirmAddressesThenNoticesToTheAddressBefore(t *testing.T) {
 		n.stepped(t, store.StepSessions)
 		n.s.tellInvalidated(t.Context())
 	})
-	invalidated(t, got, store.StepSessions, nil, "ann@example.org", "olga@example.org")
+	n.invalidated(t, got, store.StepSessions, nil, "ann@example.org", "olga@example.org")
 
 	got = n.told(t, func() {
 		if _, err := n.st.SetFactor(t.Context(), n.olga.ID, secondSecret, 0); err != nil {
@@ -200,7 +200,7 @@ func TestConfirmAddressesKeepsTheInvalidationNotice(t *testing.T) {
 	n.stepped(t, store.StepSessions)
 	n.confirmAgain(t)
 	got := n.told(t, func() { n.s.tellInvalidated(t.Context()) })
-	invalidated(t, got, store.StepSessions, nil, "ann@example.org")
+	n.invalidated(t, got, store.StepSessions, nil, "ann@example.org")
 }
 
 // Another address set after the step, by its user or a manager: the one that

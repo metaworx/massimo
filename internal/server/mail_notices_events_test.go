@@ -48,6 +48,15 @@ func TestMailNoticeUserDisabledAndRole(t *testing.T) {
 	want(put(`{"role":"viewer"}`), noticeRoleLowered)
 }
 
+// endsAhead gives the body that sets an end a year and months months from
+// now, by the wall clock, which the store judges an end by.
+func endsAhead() func(months int) string {
+	now := time.Now().UTC().Truncate(time.Second)
+	return func(months int) string {
+		return `{"expires_at":"` + now.AddDate(1, months, 0).Format(time.RFC3339) + `"}`
+	}
+}
+
 // The user's end moved later or removed is told, an earlier one is not; so
 // are a limit to the rooms given to it, and one of its maker's, lifted.
 func TestMailNoticeUserWidened(t *testing.T) {
@@ -61,12 +70,13 @@ func TestMailNoticeUserWidened(t *testing.T) {
 		t.Helper()
 		n.want(t, got, "ann@example.org", "olga", nil, kind)
 	}
-	for _, body := range []string{`{"expires_at":"2028-02-01T00:00:00Z"}`, `{"expires_at":"2028-01-01T00:00:00Z"}`} {
+	end := endsAhead()
+	for _, body := range []string{end(1), end(0)} {
 		if got := put(body); len(got) != 0 {
 			t.Errorf("%s: %v", body, got)
 		}
 	}
-	want(put(`{"expires_at":"2028-03-01T00:00:00Z"}`), noticeUserEndLater)
+	want(put(end(2)), noticeUserEndLater)
 	want(put(`{"expires_at":null}`), noticeUserEndLater)
 	if _, err := storekit.Raw(t, n.st).Exec(`UPDATE users SET scoped = 1, bound_by_maker = 1 WHERE id = ?`, n.ann.ID); err != nil {
 		t.Fatal(err)
@@ -144,6 +154,7 @@ func TestMailNoticeKeyWidened(t *testing.T) {
 		json.Unmarshal([]byte(n.ok(t, 201, "POST", "/api/v1/users/ann/tokens", n.olgaSession, `{"label":"b"}`, n.olgaProof(t))), &made)
 	})
 	path := "/api/v1/users/ann/tokens/" + strconv.FormatInt(made.ID, 10)
+	end := endsAhead()
 	for _, c := range []struct {
 		body  string
 		wider bool
@@ -154,8 +165,8 @@ func TestMailNoticeKeyWidened(t *testing.T) {
 		{`{"manages_users":true}`, true},
 		{`{"manages_users":false}`, false},
 		{`{"allowed_from":[]}`, true},
-		{`{"expires_at":"2027-01-01T00:00:00Z"}`, false},
-		{`{"expires_at":"2027-02-01T00:00:00Z"}`, true},
+		{end(0), false},
+		{end(1), true},
 		{`{"expires_at":null}`, true},
 		{`{"idle_exempt":true}`, true},
 		{`{"idle_exempt":false}`, false},
