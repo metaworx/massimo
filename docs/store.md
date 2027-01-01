@@ -2659,7 +2659,8 @@ and keeps `min_reader` 405: a binary for 405 writes users without it.
 It is written as the last login is, with no new version of the row,
 and by a sign-in that ends in a session alone.
 A mail to the user is written in it
-where the user's `ui` preference names no language (docs/use/web-account.md, "My settings").
+where the user's `ui` preference names no language
+(docs/use/web-account.md, "My settings").
 Its down part drops the column.
 
 `0602_mail_links.sql` (AP Mail v1.0, Block 5) adds the table `mail_links`
