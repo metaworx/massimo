@@ -4955,5 +4955,10 @@
   "house.lockNotSent.other": "Blokada {n} urządzenia nie zostanie wysłana: nie możesz jej już zmieniać.",
   "roomsettings.aboveMax": "{value} przekracza maksimum {other} urządzenia {device}",
   "roomsettings.belowMin": "{value} jest poniżej minimum {other} urządzenia {device}",
-  "roomsettings.noDifference": "Każde ustawienie ma tylko jedną wartość."
+  "roomsettings.noDifference": "Każde ustawienie ma tylko jedną wartość.",
+  "heatunit.title": "Ogrzewanie",
+  "heatunit.on": "Włączone",
+  "heatunit.off": "Wyłączone",
+  "heatunit.unavailable": "Niedostępne. Ostatnia zmiana {time}",
+  "heatunit.notConnected": "Źródło urządzenia nie jest połączone"
 }

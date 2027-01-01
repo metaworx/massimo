@@ -33,7 +33,7 @@ import { useOwnId } from "./ownid";
  * right end of its row (the section's ⓘ, its ⋯); the title is then the
  * heading's name alone, not the button's as well.
  */
-export function GroupTitle({ title, id, end, titleRef }: { title: string; id?: string; end?: ComponentChildren; titleRef?: Ref<HTMLHeadingElement> }) {
+export function GroupTitle({ title, id, end, titleRef }: { title: ComponentChildren; id?: string; end?: ComponentChildren; titleRef?: Ref<HTMLHeadingElement> }) {
   const textId = useOwnId("group-title");
   const Tag = `h${4 + useContext(HeadingDepth)}` as "h4" | "h5";
   return (

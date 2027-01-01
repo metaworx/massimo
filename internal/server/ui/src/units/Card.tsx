@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+/**
+ * @file internal/server/ui/src/units/Card.tsx
+ *
+ * The heating card (AP HeatSource v1.3, Block 6): a tile after the Cubes'
+ * cards, shown while the page holds a unit, with a block per unit: its name,
+ * the fields without a group, then each group under its caption. A unit that
+ * is unavailable, or whose source has been gone for 15 s, is greyed and says
+ * which (D44-A); its last values stay readable.
+ */
+
+import type { Unit } from "../api";
+import { Caption } from "../shared/caption";
+import { GroupTitle } from "../shared/grouptitle";
+import { useLang } from "../shared/lang";
+import { useOwnId } from "../shared/ownid";
+import { fmtShortTime } from "../shared/time";
+import { units } from "../shared/units";
+import { Field } from "./Field";
+import { disconnected } from "./stream";
+
+/** UnitsCard is the card of every unit; nothing without one. */
+export function UnitsCard() {
+  useLang();
+  const list = units.value;
+  const title = useOwnId("unit-card");
+  if (!list.length) return null;
+  return (
+    <section class="tile unit-card" aria-labelledby={title}>
+      <header class="tile-head">
+        <h3 id={title}>{t("heatunit.title")}</h3>
+      </header>
+      <div class="unit-list">
+        {list.map((u) => <UnitBlock key={u.id} u={u} />)}
+      </div>
+    </section>
+  );
+}
+
+/** UnitBlock is one unit: its lines of state, its fields and its groups. */
+function UnitBlock({ u }: { u: Unit }) {
+  const off = useOwnId("unit-off");
+  const gone = disconnected.value.has(u.id);
+  const unavailable = !u.available;
+  const greyed = unavailable || gone;
+  const groups = u.groups.map((g) => ({ g, fields: u.fields.filter((f) => f.group === g.key) })).filter((x) => x.fields.length);
+  const named = new Set(groups.map((x) => x.g.key));
+  const field = (f: Unit["fields"][number]) => <Field key={f.key} u={u} f={f} stale={greyed} />;
+  return (
+    <div class={greyed ? "unit off" : "unit"} data-unit={u.id}>
+      <GroupTitle title={<bdi>{u.label}</bdi>} />
+      {greyed && (
+        <div id={off} class="unit-lines">
+          {unavailable && <p class="small unit-unavailable" role="status">{t("heatunit.unavailable", { time: fmtShortTime(Date.parse(u.updated_at)) })}</p>}
+          {gone && <p class="small unit-gone" role="status">{t("heatunit.notConnected")}</p>}
+        </div>
+      )}
+      {u.fields.filter((f) => !f.group || !named.has(f.group)).map(field)}
+      {groups.map(({ g, fields }) => (
+        <div key={g.key} class="unit-group" data-group={g.key}>
+          <Caption group title={<bdi>{g.label}</bdi>} />
+          {fields.map(field)}
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/plain/app.d.ts
  *
  * The globals of the plain script ui/app.js that the parts call: the
- * page's state, the API and a refusal's text, the reload, the loads and
+ * page's state, the API and a refusal's text, the reread of who is in, the reload, the loads and
  * the poll, the Cube seen last, the ages of values and the times, a Cube's
  * link and clock, a device's path, detail and name, a temperature, the
  * app's bridge, the explanations shown.
@@ -51,6 +51,8 @@ declare global {
   function shownViews(): string[];
   /** Whether the Cube's data is current: read, with nothing lost since, and followed by the open stream; never an apartment's. */
   function cubeFresh(view: string): boolean;
+  /** Reads who is in again, where a route refused what the page thought it may read (app.js). */
+  function rereadScope(): Promise<unknown>;
   /** Reads the Cube whose card was opened under "one" and moves the stream to it, choosing it (app.js). */
   function followCube(serial: string): void;
   /** Takes a changed page.cubes_loaded while the page is open (app.js). */

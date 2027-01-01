@@ -2630,6 +2630,7 @@ async function apartmentGone(read = true) {
 function poll(rooms) {
   checkVersion();
   MassimoParts.log.loadAlerts(); // the log button's sign
+  syncUnits(); // before the Cubes' read, which may fail: a server without a unit is asked again at each poll
   return loadCubes().then((fresh) => {
     if (!fresh) return;
     if (state.eventsOpen) readMissing();
@@ -2759,6 +2760,15 @@ let eventsLastOf = "";
 function closeEvents() {
   closeCubeEvents();
   closeAptEvents();
+  MassimoParts.units.close();
+}
+
+// syncUnits says to the heating card's part (ui/src/units/) whether the page reads heating units for who is in: a user who holds
+// units.read, not one bounded to apartments, with no apartment shown, and no card standing in the page's place. The part opens
+// its stream where it may and there is a unit, and forgets what it holds where not.
+function syncUnits() {
+  MassimoParts.units.sync(!!state.me && state.me.mode === "users" && hasCap("units.read") && !cubeless() && !state.apt &&
+    !state.maintShown && !state.maintWaiting && !(loginPromise && loginPromise.ask && loginPromise.ask.still));
 }
 
 function closeCubeEvents() {
@@ -2795,6 +2805,7 @@ function streamOf() {
 // followStream opens the streams of what the page follows, where none is open or on its way, and tries one waiting to retry at once: the
 // Cubes', and the apartment's where one is chosen. A stream that serves already stays as it is.
 function followStream() {
+  syncUnits();
   if (!cubeless() && (eventsFor !== (streamOf() || "*") || eventsTimer)) connectCubeEvents();
   if (state.apt && (aptStream.uid !== state.apt.uid || aptStream.timer)) connectAptEvents();
 }
@@ -2856,6 +2867,7 @@ async function connectEvents() {
   // (askLogin, login.js; AP FirstOwner, D35), whatever asks meanwhile (a restart's end, serverBack)
   if (state.maintShown || state.maintWaiting || (loginPromise && loginPromise.ask && loginPromise.ask.still)) return;
   closeEvents();
+  syncUnits();
   await Promise.all([connectCubeEvents(), state.apt ? connectAptEvents() : undefined]);
 }
 

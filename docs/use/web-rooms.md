@@ -52,6 +52,17 @@ A card drawn in grey belongs to a Cube the server cannot reach at the moment.
 Its mode and temperatures are the last ones known.
 Its **⋯** offers **Search again**, if you may use it.
 
+After the Cubes' cards stands the card **Heating**, where the server holds a
+heating unit that an integration provides and you may see units.
+It has a block per unit: its name, its values, and those the unit groups
+under a caption each.
+A unit is drawn in grey, with a line that says which, while it is unavailable
+(with when it last changed)
+or while its source has not been connected for 15 seconds.
+Its last values stay readable.
+The card is not shown in an apartment's view,
+nor to a user limited to apartments.
+
 ## Rooms
 
 The page at ⌂ (**Home**), titled **Cubes**, shows a card per Cube.

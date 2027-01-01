@@ -4763,5 +4763,10 @@
   "house.lockNotSent.other": "Le verrouillage de {n} appareils n’est pas envoyé : vous n’avez plus le droit de le changer.",
   "roomsettings.aboveMax": "{value} dépasse le maximum {other} de {device}",
   "roomsettings.belowMin": "{value} est sous le minimum {other} de {device}",
-  "roomsettings.noDifference": "Chaque réglage n’a qu’une valeur."
+  "roomsettings.noDifference": "Chaque réglage n’a qu’une valeur.",
+  "heatunit.title": "Chauffage",
+  "heatunit.on": "Activé",
+  "heatunit.off": "Désactivé",
+  "heatunit.unavailable": "Indisponible. Dernier changement {time}",
+  "heatunit.notConnected": "La source du chauffage n'est pas connectée"
 }

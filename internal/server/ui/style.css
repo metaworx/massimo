@@ -4021,3 +4021,17 @@ dialog.week-dialog .prog-resets { display: flex; flex-wrap: wrap; gap: 8px; marg
 .week-preview ul { list-style: none; padding: 0; margin: 0; }
 .week-preview li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; }
 .week-preview .week-bar { flex: 0 1 240px; }
+
+/* The heating card (ui/src/units/; AP HeatSource v1.3, Block 6): after the Cubes' cards, a block per unit. An unavailable unit, or one
+   whose source is gone, is greyed by its colours, as a Cube's card offline. */
+.unit-card { min-width: 0; margin-bottom: 16px; }
+.unit-list { display: flex; flex-direction: column; }
+.unit { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; }
+.unit + .unit { border-top: 1px solid var(--line); }
+.unit > .group-title { padding-top: 0; border-top: 0; color: var(--fg); overflow-wrap: anywhere; }
+.unit-group { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.unit .caption { overflow-wrap: anywhere; }
+.unit-lines p { margin: 0; color: var(--muted); }
+.unit .field > label:not(.switch), .unit .field-label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.unit-value { margin-left: auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.unit.off { --fg: var(--muted); --accent: var(--muted); --warn: var(--muted); --warn-mark: var(--muted); color: var(--muted); }

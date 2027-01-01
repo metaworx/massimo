@@ -4763,5 +4763,10 @@
   "house.lockNotSent.other": "Il blocco tasti di {n} dispositivi non viene inviato: non puoi più cambiarlo.",
   "roomsettings.aboveMax": "{value} supera il massimo {other} di {device}",
   "roomsettings.belowMin": "{value} è sotto il minimo {other} di {device}",
-  "roomsettings.noDifference": "Ogni impostazione ha un solo valore."
+  "roomsettings.noDifference": "Ogni impostazione ha un solo valore.",
+  "heatunit.title": "Riscaldamento",
+  "heatunit.on": "Acceso",
+  "heatunit.off": "Spento",
+  "heatunit.unavailable": "Non disponibile. Ultima modifica {time}",
+  "heatunit.notConnected": "La sorgente dell'impianto non è collegata"
 }

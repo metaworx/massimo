@@ -626,6 +626,25 @@ no script uses `innerHTML`.
 
 ### The stream
 
+The heating units have data and a stream of their own, in a part
+(`ui/src/units/stream.ts`): the list of `GET /api/v1/units` is the signal
+`units` of `shared/units.ts`, which the part alone writes, whole.
+`app.js`' `syncUnits` says whether the page reads units for who is in
+(a user with `units.read`, not one limited to apartments,
+no apartment shown and no card standing in the page's place),
+and it is called where the page opens its streams, at each poll before the
+Cubes are read, and where who is in is read (`applyCaps`);
+`MassimoParts.units.sync` is single flight, and where the list is empty
+no stream opens, so that the next poll asks again.
+The stream is `GET /api/v1/units/events` with a ticket of its own,
+`?lang=` and, where an event was read, `last_event_id`;
+a `resync` forgets the id, and it and a stream opened without an id read the
+list again, the events that come meanwhile applied after it.
+`closeEvents` closes it and keeps the units; a change of the language closes
+it, forgets the id and opens it anew.
+A unit whose `connected` is false is "not connected" only after 15 s, counted
+from when the page first saw it so (D44-A).
+
 `app.js` follows one stream of every Cube (`GET /api/v1/events`),
 opened with a ticket, none while a card the user opened holds a running page still
 (`connectEvents`, AP FirstOwner D35);
@@ -747,7 +766,9 @@ is opened again with a new ticket and the cursor.
 It is closed as another view is chosen (`selectApartment`, and `showCubes`),
 so that an event of the apartment left is not applied to the new view.
 An apartment's view so holds two event streams, two of the browser's six
-connections per host over plain HTTP/1.1, shared by all its tabs;
+connections per host over plain HTTP/1.1, shared by all its tabs,
+and so does a page that shows a Cube's view where the server holds a heating
+unit the user sees (the units' stream), so that three such tabs fill the six;
 over HTTP/2 (a TLS reverse proxy, `docs/reverse-proxy.md`) there is no such limit.
 
 A user who becomes limited to apartments while the page runs, or loses one,

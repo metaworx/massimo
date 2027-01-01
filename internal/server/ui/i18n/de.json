@@ -4760,5 +4760,10 @@
   "house.lockNotSent.other": "Die Tastensperre von {n} Geräten wird nicht gesendet: du darfst sie nicht mehr ändern.",
   "roomsettings.aboveMax": "{value} liegt über dem Maximum {other} von {device}",
   "roomsettings.belowMin": "{value} liegt unter dem Minimum {other} von {device}",
-  "roomsettings.noDifference": "Jede Einstellung hat nur einen Wert."
+  "roomsettings.noDifference": "Jede Einstellung hat nur einen Wert.",
+  "heatunit.title": "Heizung",
+  "heatunit.on": "Ein",
+  "heatunit.off": "Aus",
+  "heatunit.unavailable": "Nicht verfügbar. Letzte Änderung {time}",
+  "heatunit.notConnected": "Die Quelle des Heizgeräts ist nicht verbunden"
 }

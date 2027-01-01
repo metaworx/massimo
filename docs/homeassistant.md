@@ -134,7 +134,8 @@ a plan of the integration's own repository,
 `metaworx/massimo-homeassistant`; it is not released.
 The owner's steps to add a unit are in the section "Heating units"
 of that repository's README.
-Massimo's web page has no card for units yet.
+Massimo's web page shows the units on its home page, in the card **Heating**
+([The home page](use/web-rooms.md#the-home-page)).
 
 ### What the source sends
 
