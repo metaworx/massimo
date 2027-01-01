@@ -101,6 +101,7 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 		if step != store.StepSessions {
 			admitted = server.ResetAdmitted(done.Reset, time.Now())
 			detail["reset_before"], detail["reset_admitted"] = server.ResetCutOffText(done.ResetBefore), admitted
+			detail["addresses_set_back"] = done.AddressesSetBack
 		}
 		raw, _ := json.Marshal(detail)
 		return store.AuditEntry{Remote: store.RemoteCLI, Action: action, Target: "server", Detail: raw, Result: store.ResultOK},
@@ -198,17 +199,18 @@ func (u *userCmd) confirmAddresses(args []string) error {
 }
 
 // everyReaders is a step's detail without what it leaves of reset by mail:
-// the change's line of the log is every reader's, the cut-off and the count
+// the change's line of the log is every reader's, the cut-off and the counts
 // are for the audit's row and the line that is the audit's alone.
 func everyReaders(detail map[string]any) map[string]any {
 	out := maps.Clone(detail)
 	delete(out, "reset_before")
 	delete(out, "reset_admitted")
+	delete(out, "addresses_set_back")
 	return out
 }
 
 // printResetByMail says what a step that removes passwords leaves of reset by
-// mail: the cut-off, how many of the accounts without a password the reset
+// mail: the cut-off, the addresses set back, how many of the accounts without a password the reset
 // admits, and whether the reset is on at all.
 func printResetByMail(w io.Writer, p store.Invalidation, are string, zone *time.Location, now time.Time) {
 	if p.ResetBefore.IsZero() {
@@ -216,6 +218,7 @@ func printResetByMail(w io.Writer, p store.Invalidation, are string, zone *time.
 	} else {
 		fmt.Fprintf(w, "reset by mail: for addresses confirmed before %s (time zone %s)\n", p.ResetBefore.In(zone).Format(time.RFC3339), zone)
 	}
+	fmt.Fprintf(w, "addresses set or confirmed since %s that %s set back to be confirmed again: %d\n", p.SetBackFrom.In(zone).Format(time.RFC3339), are, p.AddressesSetBack)
 	fmt.Fprintf(w, "accounts without a password that %s admitted to it: %d\n", are, server.ResetAdmitted(p.Reset, now))
 	if !p.ResetOn {
 		fmt.Fprint(w, "reset by mail is not on at this server: nobody gets a link until it is\n")

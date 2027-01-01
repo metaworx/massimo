@@ -159,6 +159,73 @@ func TestResetAfterRemovalWhoIsAdmitted(t *testing.T) {
 	}
 }
 
+// confirmedLately gives ann the address address, confirmed eight days ago, so
+// that the one before it lasts no longer.
+func (r *mailResetRig) confirmedLately(t *testing.T, address string) {
+	t.Helper()
+	const ago = 8 * 24 * time.Hour
+	r.clock.Add(time.Since(r.clock.Now()) - ago)
+	r.changeAddress(t, address)
+	r.clock.Add(ago)
+}
+
+// An address confirmed shortly before a removal resets nothing by mail, also
+// not once the user has a password again, until the user confirms it from a
+// signed-in session (D30-A).
+func TestResetAfterRemovalWaitsForAConfirmation(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	r.confirmedLately(t, "ann2@example.org")
+	_, unknown := r.ask(t, "nobody")
+	refused := func(when string) {
+		t.Helper()
+		had := len(r.resetMails(t))
+		if code, text := r.ask(t, "ann"); code != 202 || text != unknown {
+			t.Errorf("%s: %d %q, want 202 and %q", when, code, text, unknown)
+		}
+		if len(r.resetMails(t)) != had {
+			t.Errorf("%s: a reset mail", when)
+		}
+	}
+	r.removeAll(t, store.ResetChoice{})
+	refused("after the removal")
+	// as a manager's one-time code and the password chosen with it
+	if _, _, err := r.st.GivePasswordCode(t.Context(), r.ann.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.SetPassword(t.Context(), "ann", annPassword, 0); err != nil {
+		t.Fatal(err)
+	}
+	refused("with a password again")
+	r.advance(t, resetHold+time.Hour)
+	refused("a day later")
+	r.annSession = passwordSignIn(t, r.ts, "ann", annPassword)
+	r.verify(t, "ann2@example.org")
+	r.advance(t, resetHold+time.Hour)
+	token := r.link(t, "ann", "ann2@example.org")
+	if code, text := r.redeem(token); code != 204 {
+		t.Fatalf("redeem: %d %s", code, text)
+	}
+}
+
+// The notice of a removal reaches an address the removal set back.
+func TestMailInvalidatedReachesAnAddressSetBack(t *testing.T) {
+	t.Parallel()
+	n := startUntold(t)
+	(&mailResetRig{n}).confirmedLately(t, "ann2@example.org")
+	var secrets []string
+	got := n.told(t, func() {
+		for _, o := range n.stepped(t, store.StepPasswords).Owners {
+			secrets = append(secrets, o.Code)
+		}
+		n.s.tellInvalidated(t.Context())
+	})
+	if e, _, err := n.st.UserEmail(t.Context(), n.ann.ID); err != nil || e.Verified() != "" || e.Pending != "ann2@example.org" {
+		t.Fatalf("not set back: %+v %v", e, err)
+	}
+	n.invalidated(t, got, store.StepPasswords, secrets, "ann2@example.org")
+}
+
 // A link made is judged again when it is opened and redeemed: what ends the
 // mark or the admission meanwhile ends the link.
 func TestResetAfterRemovalLinkJudgedAgain(t *testing.T) {
@@ -225,25 +292,31 @@ func TestResetAfterRemovalRoutes(t *testing.T) {
 		}
 	}
 	// the address was confirmed 40 days ago: the usual cut-off admits it, a
-	// date before that and none do not
+	// date before that and none do not; that date sets it back
 	for query, want := range map[string]int{"": 1, "&addresses_before=2000-01-02": 0, "&no_reset_by_mail=true": 0} {
+		setBack := 0
+		if strings.Contains(query, "2000") {
+			setBack = 1
+		}
 		var plan invalidationView
 		if code := getJSON(t, r.ts, mine, invalidationPath+"?step=passwords"+query, &plan); code != 200 ||
-			plan.ResetAdmitted == nil || *plan.ResetAdmitted != want || plan.ResetOn == nil || *plan.ResetOn {
+			plan.ResetAdmitted == nil || *plan.ResetAdmitted != want || plan.ResetOn == nil || *plan.ResetOn ||
+			plan.AddressesSetBack == nil || *plan.AddressesSetBack != setBack || plan.AddressesSetBackFrom == nil {
 			t.Errorf("%q: %d %+v", query, code, plan)
 		}
 	}
 	var sessions invalidationView
-	if code := getJSON(t, r.ts, mine, invalidationPath+"?step=sessions", &sessions); code != 200 || sessions.ResetAdmitted != nil || sessions.ResetOn != nil {
+	if code := getJSON(t, r.ts, mine, invalidationPath+"?step=sessions", &sessions); code != 200 || sessions.ResetAdmitted != nil || sessions.ResetOn != nil || sessions.AddressesSetBack != nil || sessions.AddressesSetBackFrom != nil {
 		t.Errorf("the sessions' step: %d %+v", code, sessions)
 	}
 	code, text := callAPI(t, r.ts, "POST", removePasswordsPath, mine, recordBody(t, r, newPassword))
 	var done invalidatedView
-	if err := json.Unmarshal([]byte(text), &done); code != 200 || err != nil || done.ResetAdmitted == nil || *done.ResetAdmitted != 1 {
+	if err := json.Unmarshal([]byte(text), &done); code != 200 || err != nil || done.ResetAdmitted == nil || *done.ResetAdmitted != 1 ||
+		done.AddressesSetBack == nil || *done.AddressesSetBack != 0 || done.AddressesSetBackFrom == nil {
 		t.Fatalf("%d %s %v", code, text, err)
 	}
 	rows := doneRows(t, r, "auth.remove_passwords")
-	if len(rows) != 1 || !strings.Contains(rows[0], `"reset_admitted":1`) || !strings.Contains(rows[0], `"reset_before":"`) || strings.Contains(rows[0], "example.org") {
+	if len(rows) != 1 || !strings.Contains(rows[0], `"reset_admitted":1`) || !strings.Contains(rows[0], `"reset_before":"`) || !strings.Contains(rows[0], `"addresses_set_back":0`) || strings.Contains(rows[0], "example.org") {
 		t.Errorf("rows %v", rows)
 	}
 }

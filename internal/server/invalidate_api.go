@@ -59,6 +59,11 @@ type invalidationView struct {
 	// reset by mail is on at all.
 	ResetAdmitted *int  `json:"reset_admitted,omitempty"`
 	ResetOn       *bool `json:"reset_on,omitempty"`
+	// AddressesSetBack are, at the passwords' step, the users whose address,
+	// set or confirmed at or after AddressesSetBackFrom, is to be confirmed
+	// again.
+	AddressesSetBack     *int       `json:"addresses_set_back,omitempty"`
+	AddressesSetBackFrom *time.Time `json:"addresses_set_back_from,omitempty"`
 }
 
 // invalidatedWays are store.WaysBack.
@@ -78,6 +83,10 @@ type invalidatedView struct {
 	// ResetAdmitted are, after the passwords' step, the accounts a reset by
 	// mail admits.
 	ResetAdmitted *int `json:"reset_admitted,omitempty"`
+	// AddressesSetBack and AddressesSetBackFrom are invalidationView's, after
+	// the passwords' step.
+	AddressesSetBack     *int       `json:"addresses_set_back,omitempty"`
+	AddressesSetBackFrom *time.Time `json:"addresses_set_back_from,omitempty"`
 	// Owners are the other enabled owners' one-time codes, shown this once.
 	Owners []invalidatedOwner `json:"owners"`
 }
@@ -164,6 +173,7 @@ func (s *Server) getInvalidation(w http.ResponseWriter, r *http.Request) error {
 	if step == store.StepPasswords {
 		admitted, on := ResetAdmitted(plan.Reset, s.mailClock().Now()), plan.ResetOn
 		view.ResetAdmitted, view.ResetOn = &admitted, &on
+		view.AddressesSetBack, view.AddressesSetBackFrom = &plan.AddressesSetBack, &plan.SetBackFrom
 	}
 	writeJSON(w, http.StatusOK, view)
 	return nil
@@ -294,6 +304,7 @@ func (s *Server) invalidateStep(w http.ResponseWriter, r *http.Request, step str
 			before := ResetCutOffText(done.ResetBefore)
 			counts["reset_before"], counts["reset_admitted"] = before, n
 			ended["reset_before"], ended["reset_admitted"] = before, n
+			counts["addresses_set_back"], ended["addresses_set_back"] = done.AddressesSetBack, done.AddressesSetBack
 		}
 		detail := map[string]any{"method": r.Method, "path": r.URL.Path, "status": http.StatusOK}
 		for k, v := range counts {
@@ -348,6 +359,9 @@ func (s *Server) invalidateStep(w http.ResponseWriter, r *http.Request, step str
 		s.tellPassword(p.user.ID, p.user.HasPassword, true, toldBy{cause: causeSession, from: remote, actor: actorName(p)})
 	}
 	out := invalidatedView{Sessions: done.Sessions, Passwords: done.Passwords, Codes: done.Codes, Addresses: done.Addresses, ResetAdmitted: admitted, Owners: []invalidatedOwner{}}
+	if step == store.StepPasswords {
+		out.AddressesSetBack, out.AddressesSetBackFrom = &done.AddressesSetBack, &done.SetBackFrom
+	}
 	for _, o := range done.Owners {
 		out.Owners = append(out.Owners, invalidatedOwner{Name: o.Name, Code: o.Code, ExpiresAt: o.SetupCode.ExpiresAt})
 	}

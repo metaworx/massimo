@@ -449,6 +449,7 @@ func CommandLineInvalidated(done store.Invalidation, admitted int) store.Event {
 		Summary: map[string]any{"step": done.Step, "via": "cli", "sessions": done.Sessions, "passwords": done.Passwords, "keys": done.Keys}}
 	if done.Step != store.StepSessions {
 		ev.Summary["reset_before"], ev.Summary["reset_admitted"] = ResetCutOffText(done.ResetBefore), admitted
+		ev.Summary["addresses_set_back"] = done.AddressesSetBack
 	}
 	return storedEvent(0, ev)
 }

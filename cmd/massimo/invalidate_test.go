@@ -290,7 +290,8 @@ func TestInvalidateCommandsResetByMail(t *testing.T) {
 		want  []string
 	}{
 		{nil, []string{"reset by mail: for addresses confirmed before ", "will be admitted to it: 1", "reset by mail is not on at this server"}},
-		{[]string{"-addresses-before", "2000-01-02"}, []string{"confirmed before 2000-01-02T00:00:00+09:00 (time zone Asia/Tokyo)", "will be admitted to it: 0"}},
+		{[]string{"-addresses-before", "2000-01-02"}, []string{"confirmed before 2000-01-02T00:00:00+09:00 (time zone Asia/Tokyo)", "will be admitted to it: 0",
+			"since 2000-01-02T00:00:00+09:00 that will be set back to be confirmed again: 1"}},
 		{[]string{"-no-reset-by-mail"}, []string{"reset by mail: off", "will be admitted to it: 0"}},
 	} {
 		out, _ := runUserWith(t, "n\n", append([]string{"remove-passwords", "-all"}, c.flags...)...)
@@ -323,7 +324,7 @@ func TestInvalidateCommandsResetByMail(t *testing.T) {
 		t.Fatal(len(lines), err)
 	}
 	for _, line := range lines {
-		if strings.Contains(string(line.Data), "reset_") {
+		if strings.Contains(string(line.Data), "reset_") || strings.Contains(string(line.Data), "set_back") {
 			t.Errorf("a reader's line: %s %s", line.Kind, line.Data)
 		}
 	}

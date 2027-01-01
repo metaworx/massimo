@@ -12256,6 +12256,8 @@ components:
         waiting: {type: integer, description: "Those of them for whom another address waits already, whose verified one does not wait"}
         reset_admitted: {type: integer, description: "At the passwords' step: the accounts without a password that a reset by mail would admit after it"}
         reset_on: {type: boolean, description: "At the passwords' step: whether reset by mail is on at all"}
+        addresses_set_back: {type: integer, description: "At the passwords' step: the users whose address, set or confirmed at or after addresses_set_back_from, is to be confirmed again"}
+        addresses_set_back_from: {type: string, format: date-time, description: "At the passwords' step: from when the addresses are set back, the cut-off of reset by mail, also where that is left off"}
         ways:
           type: object
           description: "The enabled users but the caller, by how each gets in again without a password"
@@ -12274,6 +12276,8 @@ components:
         codes: {type: integer}
         addresses: {type: integer, description: "The users whose address is to be confirmed again; 0 at the other steps"}
         reset_admitted: {type: integer, description: "At the passwords' step: the accounts without a password that a reset by mail admits"}
+        addresses_set_back: {type: integer, description: "At the passwords' step: the users whose address was set back to be confirmed again"}
+        addresses_set_back_from: {type: string, format: date-time, description: "At the passwords' step: from when those addresses had been set or confirmed"}
         owners:
           type: array
           description: "The other enabled owners' one-time codes, shown this once; empty at the sessions' step"

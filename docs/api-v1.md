@@ -2960,6 +2960,11 @@ as the command says it before it asks.
 At the passwords' step the answer has `reset_admitted`,
 the accounts without a password that a reset by mail would admit
 after the step, and `reset_on`, whether reset by mail is on at all.
+It also has `addresses_set_back`,
+the users whose address the step would set back to be confirmed again,
+and `addresses_set_back_from`,
+the time at or after which such an address was set or confirmed:
+the cut-off, and the usual one also with `no_reset_by_mail=true`.
 That step takes the choice as parameters:
 `addresses_before`, an RFC 3339 time or a date
 (from its midnight in the server's time zone), not later than now,
@@ -2991,7 +2996,8 @@ the ended sessions' event streams close.
 or `{"password": "…"}`, typed, where the server takes one.
 `addresses_before` or `no_reset_by_mail` beside it
 give the choice for reset by mail, with the refusals above;
-the answer's `reset_admitted` counts the accounts it admits.
+the answer's `reset_admitted` counts the accounts it admits,
+and `addresses_set_back` and `addresses_set_back_from` are as at the plan.
 It is checked as every new password,
 and one that is refused changes nothing and spends nothing.
 The step ends what `end-sessions` ends,
@@ -3017,7 +3023,8 @@ the address and the counts,
 and the log the warning `invalidated` with who and from where,
 as the command's runs write it with `"via": "cli"`.
 After a step that removes passwords, both also hold
-`reset_before`, the cut-off or `"off"`, and `reset_admitted`.
+`reset_before`, the cut-off or `"off"`, `reset_admitted`
+and `addresses_set_back`.
 
 `confirm-addresses` takes no body, or `{}`, and spares nobody:
 every user's verified address, the caller's too,
@@ -6726,6 +6733,11 @@ an account whose password the removal took is admitted without one,
 where the address it has now was confirmed, or changed, before the cut-off:
 30 days before the removal, or the time the owner gave.
 The choice of no reset by mail admits none of them.
+The removal sets back to be confirmed again every address
+set or confirmed at or after the cut-off,
+the usual one where the choice is no reset by mail;
+until its user has confirmed it from a signed-in session,
+no reset is mailed to it, whether or not the account has a password.
 All else above is asked as ever.
 An account that never had a password is not admitted.
 This ends with the account's next password,
