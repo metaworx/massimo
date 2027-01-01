@@ -413,7 +413,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	st := s.opts.Store
 	name := store.NormalName(req.User)
 	ip := s.clientIP(r)
-	auditTarget(r, "user:"+name)
+	auditSignIn(r, name)
 	if !st.PasswordLogin(ctx) {
 		return refuse(http.StatusForbidden, codeLoginPasswordOff)
 	}

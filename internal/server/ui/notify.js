@@ -38,6 +38,10 @@ const notifyOffline = new Map();
 // notifySeen are the notifications shown lately: key → when.
 const notifySeen = new Map();
 
+// notifyShown are the messages under a key of notifySubject, while shown:
+// key → { toast, time }, the time of the notification the card shows.
+const notifyShown = new Map();
+
 async function workerRegistration() {
   if (!("serviceWorker" in navigator)) return null;
   try {
@@ -70,8 +74,40 @@ function notifyTitle(n, title) {
   return cube ? title + " · " + (cube.name || cube.serial) : title;
 }
 
+// notifySubject is the key of a notification's message, naming what it is
+// about, so that a newer notice of it takes the card's place; undefined for
+// an event of its own, which gets its own card.
+function notifySubject(n) {
+  const v = n.values || {};
+  switch (n.kind) {
+    case "update":
+      return n.kind;
+    case "cube_offline":
+    case "cube_online":
+    case "cube_found":
+      return [n.kind, n.cube].join("|");
+    case "window_open":
+    case "frost":
+    case "device_error":
+    case "device_stale":
+    case "paired":
+      return [n.kind, n.cube, n.device].join("|");
+    case "battery_low":
+    case "battery_weak": // low supersedes weak
+      return ["battery", n.cube, n.device].join("|");
+    case "server_backup_failed": // the text names no backup or target: the cards would look alike
+      return n.kind;
+    case "second_factor": // each a security event, but for the wrong codes
+      return v.event === "wrong_code" ? "second_factor|wrong_code" : undefined;
+    default:
+      return undefined;
+  }
+}
+
 // notifyToast shows a notification at the foot of the page, once: the
-// stream's copy and the push's of one show one message. A "Cube offline"
+// stream's copy and the push's of one show one message. One card for each
+// subject (notifySubject), the newest notice winning: an older one that
+// arrives late is dropped while a newer one is shown. A "Cube offline"
 // stays until its Cube is back (cubeBack); "Cube back" takes it away.
 function notifyToast(n) {
   if (!n || !n.kind) return;
@@ -80,11 +116,20 @@ function notifyToast(n) {
   const key = [n.kind, n.cube, n.device, n.time].join("|");
   if (notifySeen.has(key)) return;
   notifySeen.set(key, now);
+  const subject = notifySubject(n);
+  const shown = notifyShown.get(subject);
+  if (shown && shown.toast.state !== "gone" && Date.parse(n.time) < Date.parse(shown.time)) return;
   const { title, body } = notifyText(n, t, fmtNum);
   if (n.kind === "cube_online") cubeBack(n.cube);
   const offline = n.kind === "cube_offline" && !!n.cube;
-  const stays = offline ? { key: "cube_offline|" + n.cube, timeout: 0 } : {};
-  const toast = showToast(body, { title: notifyTitle(n, title), kind: notifyKind(n), ...stays }); // components.js
+  const stays = offline ? { timeout: 0 } : {};
+  const toast = showToast(body, { title: notifyTitle(n, title), kind: notifyKind(n), key: subject, ...stays }); // components.js
+  if (subject) {
+    notifyShown.set(subject, { toast, time: n.time });
+    toast.done.then(() => {
+      if (notifyShown.get(subject)?.toast === toast) notifyShown.delete(subject);
+    });
+  }
   if (!offline) return;
   notifyOffline.set(n.cube, toast);
   // forgotten with its message, however that goes: its ×, a sign-out's clearToasts
