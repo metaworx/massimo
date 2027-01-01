@@ -14,8 +14,11 @@ outside fenced code, code spans and HTML comments. A target is a tracked
 file or directory; a relative one starts at the file's directory, one with
 a leading / at the root, and a fragment's (docs/fragments/,
 GUIDELINES/project/_*.md), which is copied into documents at the root, at
-the root too. An anchor on a .md or .html target is one of its ids, a
-.md's by GitHub's rule, which the site's pages are built with (common.py).
+the root too. An anchor on a .html target is one of its ids. An anchor on
+a .md target is a heading's, as the site's own converter reads the document
+(common.py; it needs the guidelines' submodule and Python 3.10, and exits 2
+without): the site shows a document's raw HTML as text, so an id or name in
+one is no target, though GitHub would follow it.
 
 Read too, of the ref main alone and resolved against this tree: GitHub's
 .../massimo/blob/main/PATH and tree/main/PATH, its front page's anchors
@@ -105,6 +108,8 @@ REFERENCE = re.compile(r'^\s{0,3}\[(?!\^)[^\]]+\]:\s*(<[^<>]*>|\S+)')
 ATTR = re.compile(r'<[a-zA-Z][^<>]*?\s(?:href|src|srcset)="([^"]*)"')
 HTML_ATTR = re.compile(r'(?<=\s)(?:href|src|srcset)="([^"]*)"')
 IDS = re.compile(r'\sid="([^"]*)"')
+# An id or name in a markdown file's raw HTML, which the site's page lacks.
+RAW_ID = re.compile(r'<[a-zA-Z][^<>]*?\s(?:id|name)=["\']([^"\']*)["\']')
 
 
 def is_fragment(path):
@@ -192,7 +197,12 @@ class Tree:
             return None
         if anchor in self.ids(path):
             return None
-        return 'no heading or id gives the anchor #%s in %s' % (anchor, path)
+        if path.endswith('.html'):
+            return 'no heading or id gives the anchor #%s in %s' % (anchor, path)
+        if anchor in RAW_ID.findall(without_code(common.read(self.root, path) or '')):
+            return ('#%s is an id in raw HTML of %s, which is no link target here (the site shows raw HTML as text): '
+                    'link a heading' % (anchor, path))
+        return 'no heading gives the anchor #%s in %s' % (anchor, path)
 
 
 def site_page(path):
@@ -355,6 +365,15 @@ def self_test():
         LINE: '0.21\n',
         'docs/since.md': '# S\n\nOld (since 0.9), this line\'s (since 0.21) and `(since 9.9)`.\n',
         'docs/p.png': 'x\n',
+        # Headings as the site's converter reads them, where a reading by line does not.
+        'docs/comment.md': '# C\n\n<!--\n```\nx\n``` -->\n\n## Later\n',
+        'docs/forms.md': '# F\n\n- ## Listed\n\nOne\nTwo\n===\n\n'
+                         '\t## In tab\n\n```\ncode\n```sh\n## In fence\n```\n',
+        'docs/forms-good.md': '# G\n\n[a](forms.md#onetwo) [b](forms.md#listed) [c](comment.md#later)\n',
+        'docs/raw.md': '# R\n\n<a id="a-id"></a>\n<a name="a-name"></a>\n'
+                       '<details id="d-id"></details>\n<h3 id="h-id">H</h3>\n\n'
+                       '<!--\n## Kept\n-->\n\n## Kept\n',
+        'docs/kept.md': '# K\n\n[k](raw.md#kept) [r](raw.md#r) <a id="own"></a>\n',
         LANDING: '<h2 id="s">S</h2><a href="#s">s</a> <a href="/site.css">c</a> <a href="/docs/x">d</a>\n'
                  '<a href="docs/x.html#one-two">p</a>\n'
                  '<source srcset="docs/p.png"><img src="docs/p.png">\n'
@@ -368,15 +387,15 @@ def self_test():
     }
     broken = [
         ('README.md', '[x](nowhere.md)', 'no such tracked file'),
-        ('README.md', '[x](docs/x.md#nowhere)', 'no heading or id'),
+        ('README.md', '[x](docs/x.md#nowhere)', 'no heading'),
         ('README.md', '<img src="docs/none.png">', 'no such tracked file'),
-        ('docs/x.md', '[x](#nowhere)', 'no heading or id'),
+        ('docs/x.md', '[x](#nowhere)', 'no heading'),
         ('docs/x.md', '[x](%s/blob/main/docs/none.md)' % REPO, 'no such tracked file'),
-        ('docs/x.md', '[x](%s#nowhere)' % REPO, 'no heading or id'),
-        (LANDING, '<a href="%s/#nowhere">x</a>' % SITE, 'no heading or id'),
+        ('docs/x.md', '[x](%s#nowhere)' % REPO, 'no heading'),
+        (LANDING, '<a href="%s/#nowhere">x</a>' % SITE, 'no heading'),
         (LANDING, '<a href="%s/blob/main/docs/x.md">x</a>' % REPO, 'out of the channel'),
         (LANDING, '<a href="docs/nowhere.html">x</a>', 'no such tracked file'),
-        (LANDING, '<a href="docs/x.html#nowhere">x</a>', 'no heading or id'),
+        (LANDING, '<a href="docs/x.html#nowhere">x</a>', 'no heading'),
         (LANDING, '<img src="docs/none.png">', 'no such tracked file'),
         (LANDING, '<source srcset="docs/none.png">', 'no such tracked file'),
         (LANDING, '<a href="%s/blob/{{REF}}/NONE">x</a>' % REPO, 'no such tracked file'),
@@ -399,7 +418,17 @@ def self_test():
         ('README.md', '[x](%s/raw/main/docs/none.svg)' % REPO, 'commit the picture'),
         ('docs/x.md', '<img src="https://raw.githubusercontent.com/metaworx/massimo/main/docs/none.gif">', 'commit the picture'),
         ('README.md', '```x``` is code\n[x](nowhere.md)', 'no such tracked file'),
-        ('README.md', '```\n<a id="in-code"></a>\n```\n[x](#in-code)', 'no heading or id'),
+        ('README.md', '```\n<a id="in-code"></a>\n```\n[x](#in-code)', 'no heading'),
+        ('README.md', '[x](docs/raw.md#a-id)', 'link a heading'),
+        ('README.md', '[x](docs/raw.md#a-name)', 'link a heading'),
+        ('README.md', '[x](docs/raw.md#d-id)', 'link a heading'),
+        ('README.md', '[x](docs/raw.md#h-id)', 'link a heading'),
+        ('docs/kept.md', '[x](#own)', 'link a heading'),
+        (LANDING, '<a href="docs/raw.html#a-id">x</a>', 'link a heading'),
+        ('README.md', '[x](docs/raw.md#kept-1)', 'no heading'),
+        ('README.md', '[x](docs/forms.md#in-fence)', 'no heading'),
+        ('README.md', '[x](docs/forms.md#in-tab)', 'no heading'),
+        ('README.md', '[x](docs/forms.md#two)', 'no heading'),
     ]
     with common.decoy(), tempfile.TemporaryDirectory() as d:
         common.fixture(d, good)

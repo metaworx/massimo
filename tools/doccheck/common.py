@@ -4,13 +4,14 @@
 file's headings and anchors, and throwaway repositories for --self-test.
 git is run without the caller's GIT_* variables.
 
-The anchors are GitHub's: the slug is md_html.py's github_slug() of the
-guidelines' submodule, the one rule packaging/site/site.py's pages are
-built with (md_html.py --anchors github), so a link that passes here
-resolves on GitHub and on the site alike.
+The anchors are the site's: a document is parsed with the converter of the
+guidelines' submodule that packaging/site/site.py's pages are built with
+(md_html.py --anchors github, GitHub's rule for a slug), after site.py's own
+without_comments(), so that a check and the site read the same headings.
 """
 
 import contextlib
+import importlib.util
 import os
 import re
 import subprocess
@@ -19,6 +20,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHARED = os.path.join(HERE, '..', '..', 'GUIDELINES', 'shared', 'tools')
+SITE_PY = os.path.join(HERE, '..', '..', 'packaging', 'site', 'site.py')
 
 # Never read as sources: other people's trees, the guidelines' submodule
 # (not this project's to correct) and the plans and their NOTEs, which
@@ -36,7 +38,6 @@ FENCE = re.compile(r'^\s*(`{3,}(?!.*`)|~{3,})')
 ATX = re.compile(r'^\s{0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$')
 SETEXT = re.compile(r'^\s{0,3}(=+|-{2,})[ \t]*$')
 CODE_SPAN = re.compile(r'(`+)((?:(?!\1).)+)\1')
-HTML_ID = re.compile(r'<a\s+(?:id|name)="([^"]+)"')
 
 
 def git(args, **kwargs):
@@ -157,19 +158,41 @@ def slug(title):
     return _slug(title)
 
 
+_site = None
+
+
+def site_reader():
+    """The converter the site's pages are made with and site.py's
+    without_comments(), which it runs first; exit 2 where either cannot be
+    had: there is no other reading of a document to fall back to."""
+    global _site
+    if _site is None:
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, SHARED)
+        try:
+            import md_html
+            spec = importlib.util.spec_from_file_location('massimo_site', SITE_PY)
+            site = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(site)
+            # None where it cannot be built, its reason printed.
+            md = md_html.converter('github')
+        except (ImportError, OSError) as err:
+            print('doccheck: the site\'s converter cannot be loaded: %s' % err, file=sys.stderr)
+            md = None
+        if md is None:
+            print('doccheck: the anchors need %s, of the guidelines submodule, and %s' % (
+                os.path.normpath(os.path.join(SHARED, 'md_html.py')), os.path.normpath(SITE_PY)), file=sys.stderr)
+            sys.exit(2)
+        _site = md, site.without_comments
+    return _site
+
+
 def anchors(text):
-    """The ids a markdown file's page has: each heading's slug, -1, -2 after
-    a repeat as github-slugger numbers them, and any <a id="">."""
-    ids = set()
-    for title in headings(text):
-        base = slug(title)
-        s, n = base, 0
-        while s in ids:
-            n += 1
-            s = '%s-%d' % (base, n)
-        ids.add(s)
-    ids.update(HTML_ID.findall('\n'.join(prose_lines(text))))
-    return ids
+    """The ids of the headings on the site's page of a markdown file, as the
+    site's own converter gives them. md_html.py shows raw HTML as text, so a
+    tag's id or name gives none."""
+    md, without_comments = site_reader()
+    return {t.attrGet('id') for t in md.parse(without_comments(text)) if t.type == 'heading_open'}
 
 
 def fixture(directory, files):
