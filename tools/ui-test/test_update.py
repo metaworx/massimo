@@ -100,6 +100,68 @@ def test_an_empty_answer_is_a_failed_read(page):
         page.unroute("**/api/v1/update*")
 
 
+# nginx's page while the server behind it is away.
+BAD_GATEWAY = ("<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body>\r\n<center><h1>502 Bad Gateway</h1></center>\r\n"
+               "<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n")
+
+
+def bad_gateway(route):
+    route.fulfill(status=502, content_type="text/html", body=BAD_GATEWAY)
+
+
+def line_says(page, says, seconds=5):
+    """Waits until the version's line says exactly says."""
+    assert wait_until(page, "document.getElementById('update-text').textContent === %s" % json.dumps(says), seconds), \
+        "the line says %r: %r" % (says, page.locator("#update-text").text_content())
+
+
+def version_drawn(page):
+    """Waits for the page's own read of the versions, which the server may
+    hold while it checks for a release: its answer would be drawn over a
+    stub's."""
+    assert wait_until(page, "(document.getElementById('update-text')?.textContent || '–') !== '–'", 30), \
+        "the page's start has drawn its read of the versions"
+
+
+def test_a_proxys_error_page_reads_as_no_answer(page, watch):
+    """nginx's 502 page in place of GET /api/v1/update's answer: the line
+    says that the server did not answer, and shows none of the page."""
+    version_drawn(page)
+    watch.expected.append(("/api/v1/update", 502))  # the failed read is the test's
+    safe_route(page, "**/api/v1/update*", bad_gateway)
+    try:
+        show_view(page, "maint")
+        line_says(page, page.evaluate("t('update.cannotAsk', {error: t('api.noAnswer')})"))
+        assert "<" not in page.locator("#update-text").text_content(), "no HTML in the line"
+    finally:
+        page.unroute("**/api/v1/update*")
+
+
+def test_a_write_through_a_proxy(page, watch):
+    """A write answered by a proxy's 504 page may have been done, and says
+    so; Massimo's own JSON 502 still says its own text."""
+    watch.expected.append(("/api/v1/update", 504))
+    watch.expected.append(("/api/v1/update", 502))
+    own = {"error": "the release list could not be read"}
+    answer = {"status": 504, "content_type": "text/html", "body": BAD_GATEWAY.replace("502 Bad Gateway", "504 Gateway Time-out")}
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(**answer) if route.request.method == "POST" else route.fulfill(
+        status=200, content_type="application/json", body=update_json("up-to-date", "v0.0.1-test", True)))
+    try:
+        show_view(page, "maint")
+        page.locator("#update-check").click()
+        btn = page.locator("#update-btn")
+        btn.wait_for(state="visible")
+        for error in (page.evaluate("t('api.noAnswerWrite')"), own["error"]):
+            btn.click()
+            page.locator(".update .confirm-box .confirm-yes").click()
+            says = page.evaluate("t('update.notStarted', {error: %s})" % json.dumps(error))
+            assert wait_until(page, "document.getElementById('update-helper').textContent === %s" % json.dumps(says), 5), \
+                "the card says %r: %r" % (says, page.locator("#update-helper").text_content())
+            answer.update(status=502, content_type="application/json", body=json.dumps(own))
+    finally:
+        page.unroute("**/api/v1/update*")
+
+
 def test_version_line_from_the_source(page):
     """On a box apt updates, a release is offered once apt has it: one
     out on GitHub that apt has not yet is named as such, without Update;
