@@ -76,8 +76,10 @@ import hmac
 import json
 import math
 import os
+import queue
 import re
 import secrets
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -278,15 +280,17 @@ def burst_in(page, seconds=10):
                       f"{json.dumps(with_devices)}.every((s) => (eventsLast || '').split(',').some((i) => i.startsWith(s + ':')))", seconds)
 
 
-def settled(page, look, ok, seconds=5):
+def settled(page, look, ok, seconds=5, every=0.1):
     """Looks (look(), from here) until ok holds of what it saw, for
-    seconds (scaled) at most, and returns whether it held and the last
-    look: for a check of what a test told the page's reads
-    (Reads.device), which a server's own event of the device draws over
-    until keep's read brings it back, and which takes several of
-    Playwright's calls to look at; a Playwright error of a look, an
-    element drawn anew meanwhile, is a look that does not hold, and the
-    last look where it was the last (looked)."""
+    seconds (scaled) at most, every seconds apart, and returns whether it
+    held and the last look. With a page: for a check of what a test told
+    the page's reads (Reads.device), which a server's own event of the
+    device draws over until keep's read brings it back, and which takes
+    several of Playwright's calls to look at; a Playwright error of a
+    look, an element drawn anew meanwhile, is a look that does not hold,
+    and the last look where it was the last (looked). page is None for a
+    test without a page, which looks at the server's API alone; where each
+    look makes something on the server, every keeps their number down."""
     end = time.time() + scaled(seconds)
     while True:
         got, err = looked(page, look)
@@ -294,7 +298,10 @@ def settled(page, look, ok, seconds=5):
             return True, got
         if time.time() >= end:
             return False, got if err is None else err
-        page.wait_for_timeout(100)
+        if page is None:
+            time.sleep(every)
+        else:
+            page.wait_for_timeout(every * 1000)
 
 
 def fixed_read(page, sel, by, seconds=5):
@@ -6261,3 +6268,208 @@ def planning(page):
 def said_n(page, key, n, **params):
     """The text of the plural key for n in the page's language."""
     return page.evaluate("([k, n, p]) => tn(k, n, p)", [key, n, params])
+
+
+# --- a heating unit's source -----------------------------------------------------
+
+# The description and the values FakeUnitSource puts a unit with where the
+# test gives none: placeholders, one field of each type, a writable and a
+# read-only one, and one action with a parameter.
+UNIT_DESCRIPTION = {
+    "kind": "heat_source", "lang": "en", "labels": {"en": "Test heat source", "de": "Test-Wärmeerzeuger"},
+    "groups": [{"key": "circuit", "labels": {"en": "Circuit", "de": "Kreis"}}],
+    "fields": [
+        {"key": "mode", "role": "mode", "group": "circuit", "type": "enum", "writable": True,
+         "labels": {"en": "Mode", "de": "Betriebsart"},
+         "options": [{"value": "Standby"}, {"value": "Heating"}]},
+        {"key": "target", "group": "circuit", "type": "number", "unit": "°C", "min": 10, "max": 65, "step": 0.5,
+         "writable": True, "labels": {"en": "Water target", "de": "Wassersoll"}},
+        {"key": "outside", "role": "outside_temp", "type": "number", "unit": "°C",
+         "labels": {"en": "Outside", "de": "Außen"}},
+        {"key": "eco", "group": "circuit", "type": "bool", "writable": True, "labels": {"en": "Eco", "de": "Sparen"}},
+        {"key": "note", "type": "text", "writable": True, "labels": {"en": "Note", "de": "Notiz"}},
+        {"key": "away_until", "group": "circuit", "type": "date", "writable": True,
+         "labels": {"en": "Away until", "de": "Abwesend bis"}}],
+    "actions": [{"key": "boost", "labels": {"en": "Heat water once", "de": "Wasser einmal heizen"}, "confirm": True,
+                 "params": [{"key": "temperature", "type": "number", "unit": "°C", "min": 10, "max": 65, "step": 0.5}]}]}
+UNIT_VALUES = {"mode": "Standby", "target": 48, "outside": 7.5, "eco": False, "note": "test", "away_until": "2030-01-31"}
+
+# Seconds between a FakeUnitSource's signs of life: the server takes a
+# source without a request for 90 s as not connected and asks for one at
+# least every 60 s (docs/api-v1.md, "Units"). Real time, not scaled: the
+# server's window is not.
+UNIT_BEAT_SECONDS = 30
+
+
+class FakeUnitSource:
+    """An integration's side of its heating units, with the integration's
+    own key (the fixture unit_source of conftest.py): it puts units,
+    patches their state, holds the units' stream open and confirms the
+    commands that stream brings. While it is connected a thread makes a
+    request every UNIT_BEAT_SECONDS, so that its units read as connected.
+    A command waits until the test confirms it: command() takes the next
+    one, confirm() answers it, and one not confirmed stays pending.
+
+    silence() stops the requests and leaves the stream open: the units
+    read as not connected 90 s after the last one. drop() closes the
+    stream: they read so at once. Either way the server takes commands for
+    15 s more, then refuses them (unit_not_connected); connect() brings
+    the source back. close() removes its units and drops it, and raises
+    what its threads met: a stream the server ended, or a second sign of
+    life in a row that failed. Where the test has the server shut the
+    source out, its integration disabled or the maintenance mode on,
+    expect_refusal() says so first."""
+
+    def __init__(self, key):
+        self.auth = {"Authorization": "Bearer " + key}
+        self.commands = queue.Queue()
+        self.problems = []
+        self.response = self.reader = self.beat = self.beat_stop = None
+        self.dropping = False
+        self.refusal_expected = False
+
+    def call(self, method, path, body=None):
+        """A request of the source's own (conftest.raw_call); its answer's JSON."""
+        from conftest import raw_call  # conftest imports this file
+        return raw_call(method, path, body, headers=self.auth)[1]
+
+    def put(self, source_key=None, description=None, values=None):
+        """Puts a unit, its description and its state, available, and
+        returns its id. source_key is one of its own where none is given,
+        description UNIT_DESCRIPTION, values UNIT_VALUES."""
+        source_key = source_key or "unit-" + secrets.token_hex(4)
+        self.call("PUT", f"api/v1/units/{source_key}", UNIT_DESCRIPTION if description is None else description)
+        return self.patch(source_key, UNIT_VALUES if values is None else values, available=True)["id"]
+
+    def patch(self, source_key, values=None, available=None):
+        """A state patch: the changed values alone, a None taking a value
+        back; with neither, a sign of life that changes nothing."""
+        body = {}
+        if values is not None:
+            body["values"] = values
+        if available is not None:
+            body["available"] = available
+        return self.call("PATCH", f"api/v1/units/{source_key}/state", body)
+
+    def delete(self, source_key):
+        """Removes a unit of the source's."""
+        self.call("DELETE", f"api/v1/units/{source_key}")
+
+    def source_keys(self):
+        """The source's keys of its units."""
+        return self.call("GET", "api/v1/unit-source-keys")["source_keys"]
+
+    def delete_units(self):
+        """Removes every unit of the source's."""
+        cleanup(*(lambda key=key: undo(f"the unit {key}", lambda: self.delete(key)) for key in self.source_keys()))
+
+    def expect_refusal(self):
+        """Said before what has the server shut the source out: from now
+        until connect() has brought it back, a stream the server ends and a
+        sign of life it refuses are no problem. The test puts the server
+        back before it ends, since close() can remove the units only where
+        the server takes the source's requests."""
+        self.refusal_expected = True
+
+    def connect(self):
+        """Opens the units' stream, where none is open, and starts the
+        signs of life; returns once the server has taken both, so that the
+        units read as connected. A stream that has ended, or any after
+        expect_refusal(), is dropped first and opened anew."""
+        from conftest import URL, api_open  # conftest imports this file
+        if self.reader is not None and (self.refusal_expected or not self.reader.is_alive()):
+            self.drop()
+        if self.response is None:
+            req = urllib.request.Request(URL.rstrip("/") + "/api/v1/units/events", headers=self.auth)
+            # longer than the stream's comment line every 30 s
+            self.response = api_open(req, 70)
+            self.dropping = False
+            self.reader = threading.Thread(target=self._read, args=(self.response,), daemon=True)
+            self.reader.start()
+        if self.beat is None:
+            self.source_keys()
+            self.beat_stop = threading.Event()
+            self.beat = threading.Thread(target=self._beat, args=(self.beat_stop,), daemon=True)
+            self.beat.start()
+        self.refusal_expected = False
+
+    def _read(self, response):
+        name = None
+        try:
+            for raw in response:
+                line = raw.decode().rstrip("\r\n")
+                if line.startswith("event: "):
+                    name = line[7:]
+                elif line.startswith("data: ") and name == "unit_command":
+                    self.commands.put(json.loads(line[6:]))
+                elif not line:
+                    name = None
+            if not (self.dropping or self.refusal_expected):
+                self.problems.append("the server ended the units' stream")
+        except Exception as e:  # noqa: BLE001 - said by command() and close()
+            if not (self.dropping or self.refusal_expected):
+                self.problems.append(f"the units' stream: {type(e).__name__}: {e}")
+
+    def _beat(self, stop):
+        missed = 0  # in a row: the server's window of 90 s bears two
+        while not stop.wait(UNIT_BEAT_SECONDS):
+            try:
+                self.source_keys()
+                missed = 0
+            except Exception as e:  # noqa: BLE001 - said by command() and close()
+                missed += 1
+                if missed == 2 and not self.refusal_expected:
+                    self.problems.append(f"the sign of life, twice in a row: {type(e).__name__}: {e}")
+
+    def silence(self):
+        """No request any more, the stream left open. A put, patch, delete
+        or confirm of the test's own afterwards is a sign of life too, and
+        starts the server's 90 s anew."""
+        if self.beat is not None:
+            self.beat_stop.set()
+            self.beat.join()
+            self.beat = None
+
+    def drop(self):
+        """Closes the units' stream and makes no request any more. A
+        command the stream brought and command() did not take is forgotten:
+        the server sends none twice, and command() then returns what the
+        next stream brings."""
+        self.silence()
+        if self.response is None:
+            return
+        self.dropping = True
+        try:
+            # ends the read the thread waits in, which close() would not
+            self.response.fp.raw._sock.shutdown(socket.SHUT_RDWR)
+        except (AttributeError, OSError):
+            pass  # the server has closed it
+        self.reader.join(scaled(10))
+        assert not self.reader.is_alive(), "the units' stream's thread ends once its socket is shut"
+        self.response.close()
+        self.response = self.reader = None
+        self.commands = queue.Queue()
+
+    def command(self, seconds=10):
+        """The next command the stream brought, the data of its
+        unit_command event, waited for, for seconds (scaled)."""
+        try:
+            return self.commands.get(timeout=scaled(seconds))
+        except queue.Empty:
+            raise AssertionError(f"no unit_command within {scaled(seconds):g} s; "
+                                 f"the source's problems: {self.problems}") from None
+
+    def confirm(self, command, ok=True, error=None):
+        """Confirms a command() took, as done, or with ok=False as refused,
+        with an error's text where given; returns the command's state."""
+        body = {"ok": ok}
+        if error is not None:
+            body["error"] = error
+        return self.call("POST", f"api/v1/units/{command['unit']}/commands/{command['command']}", body)["state"]
+
+    def close(self):
+        """Removes the units, while the key is still let in, and drops the
+        stream; raises what the threads met."""
+        def met():
+            assert not self.problems, f"the unit source: {self.problems}"
+        cleanup(self.delete_units, self.drop, met)

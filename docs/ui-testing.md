@@ -1,4 +1,4 @@
-# Testing the web UI (v1.77.0)
+# Testing the web UI (v1.78.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -65,7 +65,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   polls a page expression for a scaled time;
   one that gives up says the last value it saw.
 - `settled`:
-  looks until a condition holds of what it saw.
+  looks until a condition holds of what it saw,
+  without a page too (`None`), looks `every` so many seconds apart.
 - `fixed_read`:
   waits until a control is read-only and returns its line.
   ("A setting read, not a control disabled")
@@ -753,6 +754,61 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   for the page's whole life.
   ("A stub for the page's whole life")
 
+**helpers.py, a heating unit's source**
+
+- `FakeUnitSource`:
+  an integration's side of its heating units, with its own key.
+  ("A heating unit's source")
+- `FakeUnitSource.call`:
+  a request of the source's own.
+  ("A heating unit's source")
+- `FakeUnitSource.put`:
+  puts a unit, its description and its state, and returns its id.
+  ("A heating unit's source")
+- `FakeUnitSource.patch`:
+  a state patch; a `None` takes a value back.
+  ("A heating unit's source")
+- `FakeUnitSource.delete`:
+  removes a unit.
+  ("A heating unit's source")
+- `FakeUnitSource.source_keys`:
+  the source's keys of its units.
+  ("A heating unit's source")
+- `FakeUnitSource.delete_units`:
+  removes every unit of the source's.
+  ("A heating unit's source")
+- `FakeUnitSource.expect_refusal`:
+  said before the server is made to shut the source out.
+  ("A heating unit's source")
+- `FakeUnitSource.connect`:
+  opens the units' stream, anew where it has ended,
+  and starts the signs of life.
+  ("A heating unit's source")
+- `FakeUnitSource.silence`:
+  no request any more, the stream left open.
+  ("A heating unit's source")
+- `FakeUnitSource.drop`:
+  closes the stream and makes no request any more.
+  ("A heating unit's source")
+- `FakeUnitSource.command`:
+  the next command the stream brought.
+  ("A heating unit's source")
+- `FakeUnitSource.confirm`:
+  confirms a command as done or refused.
+  ("A heating unit's source")
+- `FakeUnitSource.close`:
+  removes the units, drops the stream, raises what its threads met.
+  ("A heating unit's source")
+- `UNIT_DESCRIPTION`:
+  the description `put` takes where the test gives none.
+  ("A heating unit's source")
+- `UNIT_VALUES`:
+  its values.
+  ("A heating unit's source")
+- `UNIT_BEAT_SECONDS`:
+  the seconds between the source's signs of life.
+  ("A heating unit's source")
+
 **helpers.py, a setting saved, a list's rows**
 
 - `saved_line`:
@@ -1304,6 +1360,16 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `provider`:
   the fixture of a `FakeProvider` for the case, stopped at the test's end.
   ("The helpers the test files shared")
+
+**conftest.py, a heating unit's source**
+
+- `unit_integration`:
+  the fixture of the key of an integration of the file's own, registered once.
+  ("A heating unit's source")
+- `unit_source`:
+  the fixture of a connected `FakeUnitSource` of that key,
+  its units removed at the test's end.
+  ("A heating unit's source")
 
 **conftest.py, the preferences on the server**
 
@@ -3484,9 +3550,22 @@ the server's and the test's, in order,
   A name the test removes at its end, a user's or a provider's,
   may stay one of the case's.
   The server takes ten integration requests from an address in ten minutes,
-  in its memory, so a run of the three tests that make one,
-  each case three times on one server, meets its 429 (2026-11-27);
-  the soak's, a case a job, makes nine at most.
+  in its memory, and each set has its server.
+  In each case three tests make one
+  (`test_integrations.py`'s register and link,
+  `test_admin_updates.py`'s approval followed across pages,
+  `test_users.py`'s holder of `integrations`),
+  `test_integrations.py`'s approval that asks for the password makes one more
+  in 1100-en and 390-de,
+  and each file that takes `unit_integration` makes one a run of pytest,
+  whatever its tests and cases.
+  With one such file, one run of the four cases makes fifteen
+  and the soak, one case with each test three times, ten,
+  or thirteen in 1100-en and 390-de;
+  more than ten of them on one server within ten minutes meet the 429.
+  `run.sh`'s retry adds one for each of these tests it runs again,
+  and one for a file of `unit_integration` of which it runs a test again.
+  So the tests of the heating card stay in one or two files.
 - **Data removed under the page** (`after_pages`, `conftest.py`; `answered`):
   a user or a Cube taken off the server while a page still shows it may be read once more,
   and the answer is a 404,
@@ -3580,6 +3659,69 @@ the server's and the test's, in order,
   A planted file that adds a user and leaves it fails at its tear-down,
   naming the user.
   The second server of a set, of a Cube that is not connected, is not checked.
+- **A heating unit's source** (`FakeUnitSource`, `helpers.py`;
+  the fixtures `unit_source` and `unit_integration`, `conftest.py`;
+  AP HeatSource v1.3, Block 6):
+  a unit exists only where a registered integration puts it,
+  is connected only while that integration holds the units' stream open
+  and has made a request within 90 s,
+  and a command to it waits for that integration's confirmation.
+  A test of the units takes `unit_source`, which does the integration's side
+  with its own key:
+
+  ```python
+  unit = unit_source.put()               # UNIT_DESCRIPTION, UNIT_VALUES
+  …                                      # the page, or the API, sets a field
+  command = unit_source.command()        # waits for the unit_command event
+  unit_source.confirm(command)           # or ok=False, error="…"; or not at all: pending
+  unit_source.patch(key, {"mode": "Heating", "outside": None})
+  unit_source.drop()                     # not connected at once; connect() brings it back
+  ```
+
+  - The page a test takes is loaded before the test's body, by `guard`,
+    so before `put()`:
+    a test of a page reloads it after `put()`,
+    or relies on the page finding a first unit by itself.
+
+  - The fixture's source is connected, and a thread makes a request every
+    `UNIT_BEAT_SECONDS`, so that no test keeps it alive.
+    The threads make requests of their own and touch no page:
+    Playwright's calls stay in the test's thread.
+  - `drop()` forgets the commands the stream brought
+    and `command()` did not take:
+    the server sends none twice,
+    so `command()` after `connect()` returns what the new stream brings.
+  - A stream the server ends fails the test at its end,
+    as does a second sign of life in a row that fails
+    (one alone is within the server's 90 s).
+    A test that has the server shut the source out,
+    its integration disabled or the maintenance mode on,
+    says `expect_refusal()` first,
+    puts the server back before it ends,
+    in a `finally`,
+    and calls `connect()` where it goes on with the source:
+    while the server refuses the source's requests,
+    its units cannot be removed.
+    A test that revokes the integration is not one this source serves:
+    its key is gone for good, and its units stay.
+  - A unit reads as not connected at once after `drop()`,
+    and only 90 s after the last request after `silence()`,
+    a `put`, `patch`, `delete` or `confirm` of the test's own included;
+    the server refuses commands 15 s later (`unit_not_connected`)
+    and takes them until then, to deliver them when the source is back.
+    Both times are the server's own and no scale changes them,
+    so a test that waits for them waits in one case
+    (`test_unit_source.py`: about 16 s).
+  - The units are removed once the test's pages are closed (`after_pages`),
+    before the integration is revoked at the file's end:
+    a disabled integration's units stay, unavailable, and no one can remove them.
+  - One integration serves a file, whatever its tests and cases,
+    and the tests that take it stay in one or two files,
+    since the server takes ten registration requests
+    of an address in ten minutes
+    ("An id of the test's own").
+    `put` gives each unit a source key of its own where the test names none,
+    so that the log's limit of lines per source key meets no later test.
 
 ## 2. The guard of the page's parts
 

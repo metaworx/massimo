@@ -140,7 +140,8 @@ pytest.register_assert_rewrite("helpers")
 
 from helpers import (EMPTY_ROOM, NO_READ, TWO_FIRST, TWO_SECOND, TwoCubes, expert, wait_until, safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, burst_in, cleanup, load_cubes, page_defaults, reads_of, report_to,
                      scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until, BACKUPS_API, BACKUPS_KEEP, BACKUP_KEYS_API, BACKUP_TARGETS_API,
-                     FakeProvider, remove_user, settled, own_page, pause_clock)
+                     FakeProvider, remove_user, settled, own_page, pause_clock,
+                     FakeUnitSource, own_id)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -1201,6 +1202,45 @@ def status_with(token):
 def forget_rules():
     """The owner's stored notify preference deleted, so that a test starts from none."""
     undo("the owner's notify preference", lambda: api_call("DELETE", "api/v1/me/preferences/notify"))
+
+
+# --- a heating unit's source -----------------------------------------------------
+
+@pytest.fixture(scope="module")
+def unit_integration(known_cube):  # noqa: ARG001 - set up after it, so torn down before its check of what is left
+    """The key of an integration of this file's own, registered, approved
+    with read and its key collected: one for the file, since the server
+    takes ten registration requests of an address in ten minutes and the
+    files of a worker share its server. Its installation is new at each
+    run (own_id); at the file's end its units are removed, then it is
+    revoked, which leaves it disabled (LEFT_FOR_GOOD)."""
+    try:
+        status, req = raw_call("POST", "api/v1/integrations/requests",
+                               {"kind": "homeassistant", "name": "Fake heat source", "instance_id": own_id("units"),
+                                "url": "http://192.0.2.40:8123", "version": "2026.11.1"})
+    except urllib.error.HTTPError as e:
+        raise AssertionError(f"the unit source's registration request is refused, HTTP {e.code}: the server takes "
+                             "ten of an address in ten minutes (docs/ui-testing.md, \"An id of the test's own\")") from e
+    assert status == 201, "the unit source's registration request is taken"
+    key = None
+    try:
+        api_call("POST", f"api/v1/integrations/{req['id']}/approve", {"max_caps": ["read"]})
+        status, got = raw_call("GET", f"api/v1/integrations/requests/{req['id']}?code={req['code']}")
+        assert status == 200 and got["key"], "the unit source's key collected"
+        key = got["key"]
+        yield key
+    finally:
+        cleanup(lambda: key and FakeUnitSource(key).delete_units(), lambda: case_ended(req["id"]))
+
+
+@pytest.fixture
+def unit_source(unit_integration, after_pages):
+    """A FakeUnitSource of the file's integration, connected; its units are
+    removed and it is dropped once the test's pages are closed."""
+    source = FakeUnitSource(unit_integration)
+    after_pages(source.close)
+    source.connect()
+    return source
 
 
 # --- the OIDC provider -----------------------------------------------------------

@@ -584,13 +584,31 @@ hence `failed_checks_forgotten`.
   and for another user signed in after an expired session, nothing typed,
   no list, no key made and no restore shown is left.
   The users, roles, providers, integrations and backups it makes it removes.
-  The server takes ten registration requests of integrations per address in ten minutes:
-  each case makes two real ones,
-  `test_integrations.py`'s register and link and this file's approval test,
-  and the other integrations tests answer their reads with stubs;
-  the four cases of a worker make eight,
-  so a local run of all four cases repeated within ten minutes meets the limit
-  (429) until the ten minutes have passed or the servers are started anew.
+  The server takes ten registration requests of integrations per address in ten minutes.
+  In each case `test_integrations.py`'s register and link,
+  `test_admin_updates.py`'s followed approval
+  and `test_users.py`'s holder of `integrations` make a real one each,
+  `test_integrations.py`'s approval that asks for the password one more in its two cases,
+  and `test_unit_source.py` one for all its cases;
+  the other integrations tests answer their reads with stubs.
+  The four cases make fifteen over the run's servers,
+  so a run in one worker, or one repeated within ten minutes,
+  can meet the limit
+  (429) until the ten minutes have passed or the servers are started anew
+  (`docs/ui-testing.md`, "An id of the test's own").
+- `test_unit_source.py`, the kit's source of heating units
+  (`docs/ui-testing.md`, "A heating unit's source"), through the API alone:
+  its unit is listed, connected and available with the values put,
+  a value taken back with `null` is gone,
+  a set and an action reach it as commands, one confirmed, one refused
+  with the source's text, and one left pending ends with the unit's removal;
+  in one case, after its stream is dropped the unit is not connected,
+  a command is still taken, 15 s later refused,
+  and once the source is back the command taken meanwhile reaches it;
+  in one case each, a silent source stays connected for the while
+  and starts its signs of life again on the same stream,
+  and a source whose integration is disabled and enabled again
+  is brought back by `connect()` on a stream anew.
 - `test_maint_updates.py`, Maintenance and System info as parts (AP UiParts,
   Block 12), `GET /api/v1/update` stubbed, nothing installed,
   restarted or rebooted: Software update keeps a line selected,
