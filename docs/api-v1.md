@@ -2154,7 +2154,10 @@ its `time` and the address it came from, `remote`:
 "failed_sign_ins": [{"id": 4731, "time": "…", "remote": "192.0.2.10"}]
 ```
 
-They are the log's `login_failed` lines of the user's name since the account was made,
+They are the log's `login_failed` lines whose `user_uuid` is the user's,
+whatever login name the user has now;
+of the lines without a `user_uuid`, written before the server kept it,
+those of the user's name since the account was made,
 so that a name taken again inherits nothing of a removed user's.
 The user may settle each (`POST /api/v1/log/alerts/{id}/settle`),
 with `audit` or without;
@@ -2174,7 +2177,9 @@ absent for a reset on the server's command line:
 "factor_resets": [{"id": 4780, "time": "…", "by": "olga"}]
 ```
 
-They are the log's `second_factor_reset` lines of the user's name.
+They are the log's `second_factor_reset` lines whose `user_uuid` is the user's,
+or, of those without one, written before the server kept it,
+the lines of the user's name.
 The user does not settle them, and setting a factor up does not either:
 the finding is the audit's, settled by a holder of `audit` alone,
 and, while `auth.reset_settle_by_other` is on, by an owner alone
@@ -7754,11 +7759,15 @@ has no agreement that settles it.
 A failed sign-in stays open until someone who may settles it:
 a later sign-in of the same name does not,
 since whoever signs in need not be who failed.
-Who may settle it goes by the name in the line's `user`:
-a holder of `users` any name's, one that is no user's among them;
-a holder of `guests` one on the name of a guest it reaches ("Users", above);
-and the user of that name, signed in and not through an integration,
-one since the account was made.
+Who may settle it goes by the user in the line's `user_uuid`,
+so that a user who gets another login name keeps them,
+and who gets the name afterwards has none of them:
+a holder of `users` any, one on a name that was no user's among them;
+a holder of `guests` one of a guest it reaches ("Users", above);
+and that user, signed in and not through an integration.
+A line without a `user_uuid`, written before the server kept it,
+goes by the name in its `user`,
+for the user of that name where it is since the account was made.
 It is an alert for a holder of `audit`, and, also without `audit`,
 for whoever may settle it through `users` or `guests`;
 it carries `"settle": true` for a caller who may settle it.
@@ -7767,9 +7776,10 @@ are not among the user's alerts but in `GET /api/v1/me` (`failed_sign_ins`).
 A reset of a user's second factor (`second_factor_reset`) is the audit's line,
 and a holder of `audit` alone has it among the alerts and settles it (AP
 SecondFactor v1.20, Block 32, Dropdowns.D59-A): not `users` or `guests`
-without `audit`, not the user of that name, and not the user's setting a
-factor up.
-Nor does the user the line names, whoever the caller is.
+without `audit`, and not the user's setting a factor up.
+Nor does the user the line names, whoever the caller is
+and whatever login name they have now: the one in its `user_uuid`,
+or, for a line without one, the one of its name.
 A reset that a user made (the line's own user) an owner alone settles,
 their own among them, while `auth.reset_settle_by_other` is on,
 as it is by default:
@@ -8120,13 +8130,17 @@ nothing toward the lockout), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`);
 and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor
-(`user`, and `by`, the name of who reset it, with `remote`,
+(`user`, the login name then, with the user's uuid in `user_uuid`,
+and `by`, the name of who reset it, with `remote`,
 or `via`: `cli`).
 A `login_failed` has in `user` the name its sign-in gave, cut to 200 bytes,
 which need be no user's:
 the name typed, or, through a provider, the user's name,
 else the account's e-mail or `<provider>:<subject>`,
 and nothing where the sign-in failed before the provider named an account.
+Its `user_uuid` is the uuid of the user who had that name then,
+and null where it was no user's;
+a line written before the server kept it has none.
 The LAN proxy's, source `proxy`, with the client's `remote`: `proxy_connected`,
 `proxy_disconnected` (`why`: `cube_lost` where the proxy closed the client,
 the Cube lost for two minutes),

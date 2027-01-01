@@ -231,7 +231,11 @@ func TestWhoSettlesAReset(t *testing.T) {
 		t.Error("the owner does not settle Key only's finding")
 	}
 	// from the command line
-	if err := r.st.InsertEvent(t.Context(), CommandLineFactorReset("eli")); err != nil {
+	u, _, err := r.st.User(t.Context(), "eli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.InsertEvent(t.Context(), CommandLineFactorReset(u)); err != nil {
 		t.Fatal(err)
 	}
 	eli := lineOf(t, r, "eli")
@@ -387,6 +391,42 @@ func TestResetSecondFactorNotInherited(t *testing.T) {
 	}
 	if me := r.me(t, signIn.Token); me.LastFactorReset != nil {
 		t.Errorf("the new user has a last reset: %+v", me.LastFactorReset)
+	}
+}
+
+// A reset stays its user's when the user gets another login name: they are
+// told of it and do not settle it, be they an owner; and who gets the name
+// afterwards is told of none, and settles it as any owner does.
+func TestResetSecondFactorAfterRename(t *testing.T) {
+	t.Parallel()
+	r := newResetRig(t)
+	otto, _ := r.withSecond(t, "otto", store.RoleOwner)
+	bert := r.withPassword(t, "bert", store.RoleOwner)
+	r.resetBy(t, r.owner, "otto")
+	line := lineOf(t, r, "otto")
+	for _, names := range [][2]string{{"otto", "ottokar"}, {"bert", "otto"}} {
+		if _, err := r.st.RenameUser(t.Context(), names[0], names[1], "", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		who    string
+		token  string
+		told   int
+		settle bool
+	}{
+		{"the renamed user", r.session(t, otto, true), 1, false},
+		{"who has the name now", r.session(t, bert, true), 0, true},
+	} {
+		if got := myResets(t, r.ts, c.token); len(got) != c.told {
+			t.Errorf("%s is told of %+v, want %d", c.who, got, c.told)
+		}
+		if last := r.me(t, c.token).LastFactorReset; (last != nil) != (c.told > 0) {
+			t.Errorf("%s has the last reset %+v", c.who, last)
+		}
+		if listed, settle := settleOf(t, r.ts, c.token, line); !listed || settle != c.settle {
+			t.Errorf("%s has the finding: %v, to settle: %v, want %v", c.who, listed, settle, c.settle)
+		}
 	}
 }
 

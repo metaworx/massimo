@@ -548,7 +548,7 @@ func (s *Server) wrongCode(ctx context.Context, u store.User, ip string, failure
 // code, as where they change their own factor from a session (D89-A).
 func (s *Server) countWrongCode(ctx context.Context, u store.User, ip string, failures int) []string {
 	locked := s.countFailure(ctx, store.LockoutUser(u.Name), store.LockoutAddr(ip), ip)
-	s.logWrongCode(u.Name, ip, "code")
+	s.logWrongCode(u, ip, "code")
 	if failures == store.FactorMaxFailures {
 		s.log.Warn("api: too many wrong codes in a row; the second factor takes recovery codes alone", "user", u.Name, "failures", failures)
 		s.tellFactor(u.ID, factorCodesClosed, nil)
@@ -1103,7 +1103,7 @@ func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *s
 	}
 	delete(s.enrolments, u.ID)
 	auditSubject(r, userSubject(u))
-	s.logFactorReset(u.Name, p.user, s.clientIP(r))
+	s.logFactorReset(u, p.user, s.clientIP(r))
 	tellSessions()
 	s.tellFactor(u.ID, factorReset, values)
 	answer := codeAnswer(code, c)

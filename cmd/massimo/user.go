@@ -689,7 +689,7 @@ func (u *userCmd) totp(args []string) error {
 	}
 	// The warning the user is told of until it is settled, as a reset
 	// through the API writes it (D93-A, D94-C).
-	if err := u.st.InsertEvent(u.ctx, server.CommandLineFactorReset(us.Name)); err != nil {
+	if err := u.st.InsertEvent(u.ctx, server.CommandLineFactorReset(us)); err != nil {
 		fmt.Fprintln(os.Stderr, "warning: log line not written:", err)
 	}
 	fmt.Fprintf(stdout, "second factor of %s turned off; its sessions are ended%s\n", us.Name, u.where())

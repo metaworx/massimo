@@ -214,6 +214,7 @@ func (s *Server) logSignInWith(kind, name string, userID int64, remote, step, se
 	ev := event{Kind: kind, Source: "server", Time: time.Now(), userID: userID, audit: true, Summary: map[string]any{"user": cutBytes(name, maxLogValue), "remote": remote}}
 	if kind == "login_failed" {
 		ev.Level = "warn"
+		s.sayWhoseName(ev.Summary, name)
 	}
 	if step != "" {
 		ev.Summary["step"] = step
@@ -224,43 +225,64 @@ func (s *Server) logSignInWith(kind, name string, userID int64, remote, step, se
 	s.logServer(ev)
 }
 
-// logWrongCode writes a wrong code as a failed sign-in whose step says of
-// what: code for one of a second factor, after a right password (AP
-// SecondFactor, D72-A), setup_code for a one-time code.
-func (s *Server) logWrongCode(name, remote, step string) {
+// sayWhoseName adds to the summary of a failed sign-in whose name was
+// given: the user's uuid in user_uuid, null for a name that is no user's.
+// It is not the line's user, who is the one that did a thing: nobody knows
+// who typed the name. The name is looked up whoever's it is, so that the
+// time taken does not say which names there are. Where the store cannot
+// say, the field is left out, and the line goes by its name (lineUser).
+func (s *Server) sayWhoseName(summary map[string]any, name string) {
+	if s.opts.Store == nil {
+		return
+	}
+	u, known, err := s.opts.Store.User(context.Background(), name)
+	switch {
+	case err != nil:
+		s.log.Warn("api: the user of a failed sign-in not read", "error", err)
+	case known:
+		summary["user_uuid"] = u.UUID
+	default:
+		summary["user_uuid"] = nil
+	}
+}
+
+// logWrongCode writes a wrong code of the user u as a failed sign-in whose
+// step says of what: code for one of a second factor, after a right
+// password (AP SecondFactor, D72-A), setup_code for a one-time code.
+func (s *Server) logWrongCode(u store.User, remote, step string) {
 	s.logServer(event{Kind: "login_failed", Source: "server", Level: "warn", Time: time.Now(), audit: true,
-		Summary: map[string]any{"user": name, "remote": remote, "step": step}})
+		Summary: map[string]any{"user": u.Name, "user_uuid": u.UUID, "remote": remote, "step": step}})
 }
 
 // kindFactorReset is the kind of a reset of a user's second factor.
 const kindFactorReset = "second_factor_reset"
 
-// factorResetEvent is a reset of the second factor of the user name, as a
+// factorResetEvent is a reset of the second factor of the user u, as a
 // line at warn that only a user with audit sees, as a failed sign-in is:
 // an open alert until a person settles it or the user sets a factor up
 // (AP SecondFactor, D94-C; logalerts.go). by says who reset it: the
 // resetting user's name under "by" with the address it came from under
 // "remote", or "via": "cli" for the server's command line.
-func factorResetEvent(name string, by map[string]any) event {
-	summary := map[string]any{"user": name}
+func factorResetEvent(u store.User, by map[string]any) event {
+	summary := map[string]any{"user": u.Name, "user_uuid": u.UUID}
 	maps.Copy(summary, by)
 	// the kind as a literal, which TestWrittenKindsAreListed reads
 	return event{Kind: "second_factor_reset", Source: "server", Level: "warn", Time: time.Now(), audit: true, Summary: summary}
 }
 
-// logFactorReset writes the line of a reset of name's second factor by
-// the signed-in user by, from the address remote.
-func (s *Server) logFactorReset(name string, by store.User, remote string) {
-	ev := factorResetEvent(name, map[string]any{"by": by.Name, "remote": remote})
+// logFactorReset writes the line of a reset of u's second factor by the
+// signed-in user by, from the address remote.
+func (s *Server) logFactorReset(u, by store.User, remote string) {
+	ev := factorResetEvent(u, map[string]any{"by": by.Name, "remote": remote})
 	ev.userID = by.ID
 	s.logServer(ev)
 }
 
-// CommandLineFactorReset is the log's line of a reset of name's second
+// CommandLineFactorReset is the log's line of a reset of u's second
 // factor made on the server's command line (massimo user totp <name>
 // off), for the command to write into the store (D93-A).
-func CommandLineFactorReset(name string) store.Event {
-	return storedEvent(0, factorResetEvent(name, map[string]any{"via": "cli"}))
+func CommandLineFactorReset(u store.User) store.Event {
+	return storedEvent(0, factorResetEvent(u, map[string]any{"via": "cli"}))
 }
 
 // logLockout writes locked_out at warn, as a line only a user with audit
