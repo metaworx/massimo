@@ -293,8 +293,9 @@ massimo serve -proxy-serial XEQ0000200
 
 or set **Serial in discovery replies** of the Cube
 under System settings → Cubes in the web UI, which `serve` keeps in its store.
-In `.env`, `MASSIMO_CUBE_<SERIAL>_PROXY_SERIAL=XEQ0000200` gives it
-to a Cube the store does not know yet;
+In `.env`, `MASSIMO_CUBE_<SERIAL>_PROXY_SERIAL=XEQ0000200`,
+beside the Cube's `_ADDRESS`, `_NAME` or `_PROXY` line,
+gives it to a Cube the store does not know yet;
 afterwards the store wins ([Cube variables](../README.md#cube-variables)).
 The TCP greeting always carries the real serial.
 Alternatively block the Cube's UDP answers on the PC's firewall.
