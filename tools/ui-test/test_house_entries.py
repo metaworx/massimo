@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""The ways to the pages Week programmes and Settings (AP HouseSettings,
+"""The ways to the pages Week programmes and Room settings (AP HouseSettings,
 Block 9): a Cube card's ⋯ opens them at its Cube's rooms, and their
 addresses hold through a reload, back and forward and the sign-in. ☰'s two
 entries are test_main_menu.py's. The second Cube is conftest's two_cubes:
@@ -275,7 +275,7 @@ def test_a_cube_chosen_while_the_named_one_is_waited_for_stays(page, loaded, vie
     page.evaluate(f"history.replaceState(null, '', location.pathname + '#{view}?cube=KEQ0000102')")
     page.reload()
     shown_cubes(page, view, {FIRST})
-    page.evaluate(f"selectCube('{SECOND}')")
+    page.evaluate(f"chooseCube('{SECOND}')")
     shown_cubes(page, view, {SECOND})
     at(page, f"#{view}?cube={SECOND}")
     third["serial"] = "KEQ0000102"

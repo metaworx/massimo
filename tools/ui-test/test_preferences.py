@@ -12,8 +12,8 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, forget_rules, operator_key, server_holds_settings, wait_server
 from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
-                     Refusal, released, safe_route, pushes_done, shown_order, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page,
-                     TWO_FIRST, TWO_SECOND, dots_button, has_focus,
+                     Refusal, released, report_to, safe_route, pushes_done, shown_order, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page,
+                     TWO_FIRST, TWO_SECOND, choose_dots, dots_button, expert, has_focus, mark, replaced,
                      fresh, unhold)
 
 
@@ -1105,6 +1105,7 @@ def test_an_order_set_in_one_browser_shows_in_another(page, new_context, case, c
     in the user's ui preference, which a fresh browser takes; "only on this
     device" keeps one of this browser's own."""
     assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the owner's settings follow the owner"
+    assert start_pushed(page), "what the page's start sends has been sent"
     show_view(page, "prefs")
     assert rows(page) == [TWO_FIRST, TWO_SECOND]
     first = page.locator(f".order-list li[data-cube='{TWO_FIRST}']")
@@ -1117,6 +1118,7 @@ def test_an_order_set_in_one_browser_shows_in_another(page, new_context, case, c
     assert page.locator(".order-group .order-moved").inner_text() == page.evaluate("t('order.moved', {name: 'Second', n: 1, total: 2})")
     ui = wait_server(page, lambda ui: ui.get("order") == [TWO_SECOND, TWO_FIRST])
     assert ui["order"] == [TWO_SECOND, TWO_FIRST], "on the server"
+    pushes_done(page)  # the server has it before the page has taken its push's answer
     assert page.evaluate("settingChanges()") == {}, "nothing held as changed once the server has it"
 
     other = new_context()  # several cards start closed: no room tile to wait for, so not fresh()
@@ -1125,7 +1127,8 @@ def test_an_order_set_in_one_browser_shows_in_another(page, new_context, case, c
     other.goto(URL)
     wait_rooms(other, selector=".cube-card", state="attached")
     assert wait_until(other, f"document.querySelector('#rooms .cube-card').dataset.cube === '{TWO_SECOND}'", 10), "a fresh browser takes it"
-    assert other.evaluate("settingChanges()") == {}, "and holds it as unchanged"
+    assert start_pushed(other), "the fresh browser knows what the server holds"
+    assert other.evaluate("[state.settings.order, prefsSync.held.ui.order]") == [[TWO_SECOND, TWO_FIRST]] * 2, "shows it and holds it"
     other.context.close()
 
     page.locator("input[data-device-only=order]").check(force=True)
@@ -1302,7 +1305,7 @@ STORED = """[localStorage.getItem('massimo.settings.owner'), localStorage.getIte
   JSON.parse(localStorage.getItem('massimo.schemes') || '[]').map((s) => s.name), localStorage.getItem('massimo.order')]"""
 
 
-def second_tab(page, watch, user=None, password=None, **how):
+def second_tab(page, watch, user=None, password=None, pushed=True, **how):
     """Another tab of the page's browser with someone else signed in on it, the page's own session left as it is."""
     tab = page.context.new_page()
     tab.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
@@ -1311,7 +1314,7 @@ def second_tab(page, watch, user=None, password=None, **how):
     watch.expected += [("/api/v1/me", 401)]
     tab.goto(URL)
     sign_in(tab, user, password, wait="started", **how)
-    assert start_pushed(tab), "the tab's start is through"
+    assert not pushed or start_pushed(tab), "the tab's start is through"  # a guest's pushes nothing
     return tab
 
 
@@ -1571,3 +1574,584 @@ def test_a_change_a_read_handed_on_goes_as_the_second_card_is_dismissed(two_user
     page.evaluate("(t) => { setToken(t); loginPromise.ask.dismiss(); loadMe(); }", token)
     ui_of(page, None, poll=21)
     assert [r.post_data_json for r in saves] == [{"poll": 21}], f"once: {[r.post_data_json for r in saves]}"
+
+
+# --- the other tabs of the browser -------------------------------------------
+
+# Run in a tab after its own listeners were added: window.turned is true once
+# the page's wait for further writes (followOtherTabs of app.js) is over.
+AFTER_THE_TAKE = """() => {
+  let timer = null;
+  window.turned = false;
+  addEventListener('storage', () => {
+    clearTimeout(timer);
+    window.turned = false;
+    timer = setTimeout(() => { window.turned = true; }, 100);
+  });
+}"""
+
+
+# Nothing of the tab's settings waits to be sent or is out, whose answer
+# would write the server's over what a test stores itself.
+SENT = "!prefsSync.keys.size && !['ui', 'schemes'].some((k) => prefsSync.sending[k].length)"
+
+
+def tab_beside(page, watch, rooms=".room"):
+    """A second tab of page's browser, started, the writes of its own of the
+    settings noted in the list returned beside it."""
+    other = page.context.new_page()
+    report_to(other, watch.problems)
+    other.goto(URL)
+    wait_rooms(other, selector=rooms, state="attached")
+    answered(other)
+    writes = []
+    other.on("request", lambda r: writes.append(f"{r.method} {r.url}") if r.method != "GET" and "/me/preferences" in r.url else None)
+    other.evaluate(AFTER_THE_TAKE)
+    return other, writes
+
+
+def taken_over(other):
+    assert wait_until(other, "window.turned", 5), "the other tab's writes have come and been judged"
+
+
+def test_the_other_tabs_show_a_change_at_once(page, watch, case):
+    """A setting, the language, a colour scheme and a value kept on this
+    device only, changed in one tab, show in a second one, which sends and
+    writes nothing and keeps the field being typed in; keys written together
+    are applied once."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other, writes = tab_beside(page, watch)
+    show_view(other, "prefs")
+    poll = other.locator("#poll-input")
+    poll.fill("77")  # typed, not committed: the focus stays
+    page.evaluate("() => { window.heard = []; addEventListener('storage', (e) => heard.push(e.key)); }")
+
+    show_view(page, "prefs")
+    page.locator("#lang-select").select_option("fr")
+    assert wait_until(other, "state.settings.lang === 'fr' && document.documentElement.lang === 'fr'", 5), "the language"
+    assert wait_until(other, "document.querySelector('label[for=poll-input]').textContent.includes(t('settings.poll'))", 5), "its texts drawn in it"
+    commit_field(page.locator("#poll-input"), "30")
+    slide_choice(page.locator("#theme-select"), "dark")
+    assert wait_until(other, "state.settings.poll === 30 && document.documentElement.dataset.theme === 'dark'", 5), "the poll and the mode"
+    assert poll.input_value() == "77", "what is typed stays"
+    assert other.evaluate("document.activeElement.id") == "poll-input", "and the focus"
+
+    page.evaluate("""() => {
+      const s = schemeById('massimo');
+      chooseScheme(putCustomScheme('Tab scheme', { ...s.light, bg: '#123456' }, { ...s.dark, bg: '#654321' }));
+    }""")
+    assert wait_until(other, "state.settings.scheme === 'custom:Tab scheme' && document.documentElement.style.getPropertyValue('--bg') === '#654321'", 5), \
+        "a scheme made in the first tab, and chosen"
+
+    page.locator("input[data-device-only=clock]").check(force=True)
+    page.locator("#clock-select").select_option("cube")
+    assert wait_until(other, "state.device.clock === 'cube' && state.settings.clock === 'cube'", 5), "kept on this device only"
+    assert other.locator("input[data-device-only=clock]").is_checked(), "its switch too"
+
+    assert wait_until(page, SENT, 5), "the first tab's changes are sent"
+    other.evaluate(AFTER_THE_TAKE)
+    page.evaluate("localStorage.setItem('massimo.toastStay', '1')")  # a last write of its own, for the takes before to have run
+    taken_over(other)
+    other.evaluate("() => { window.applied = 0; const apply = applySettings; applySettings = (...a) => { applied++; apply(...a); }; }")
+    polls = other.evaluate("state.pollTimer")
+    page.evaluate("() => { localStorage.setItem('massimo.expert', '1'); localStorage.setItem('massimo.blink', 'off'); localStorage.setItem('massimo.iconRadio', 'tower'); }")
+    assert wait_until(other, "state.settings.expert && state.settings.blink === 'off' && state.settings.iconRadio === 'tower'", 5), "keys written together"
+    assert other.evaluate("applied") == 1, "applied once"
+    assert other.evaluate("state.pollTimer") == polls, "the poll goes on where its interval stays"
+    page.evaluate("localStorage.setItem('massimo.poll', '33')")
+    assert wait_until(other, "state.settings.poll === 33", 5), "the poll's interval"
+    assert other.evaluate("state.pollTimer") != polls, "starts the poll anew"
+
+    # A change of this tab's own waiting to be sent goes first.
+    other.evaluate("prefsSync.keys.add('ui')")
+    page.evaluate("localStorage.setItem('massimo.toastShown', '60')")
+    taken_over(other)
+    assert other.evaluate("state.settings.toastShown") == 40, "not while a change waits"
+    other.evaluate("prefsSync.keys.clear()")
+    assert wait_until(other, "state.settings.toastShown === 60", 5), "once it has gone"
+
+    assert other.evaluate("prefsSync.timer === null && prefsSync.keys.size === 0"), "no write of the settings waits for the server"
+    assert not writes, f"none was sent: {writes}"
+    assert page.evaluate("heard") == [], "and the second tab stored nothing the first could answer"
+
+
+def test_a_guests_other_tab_follows_until_it_signs_out(new_context, case, watch, guard):
+    """A guest's settings, which live in the browser alone, show in a second
+    tab; signing out there leaves the second tab as it is."""
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "guest1", "visit-pass")
+    other, writes = tab_beside(page, watch)
+    show_view(page, "prefs")
+    commit_field(page.locator("#poll-input"), "45")
+    page.locator("#lang-select").select_option("fr")
+    assert wait_until(other, "state.settings.poll === 45 && state.settings.lang === 'fr'", 5), "the guest's second tab follows"
+    assert not writes, f"nothing is sent: {writes}"
+    sign_out(page)
+    assert wait_until(page, DIALOG_OPEN, 10), "the first tab signed out"
+    page.evaluate("localStorage.setItem('massimo.poll', '50')")  # as the next to use the browser does
+    taken_over(other)
+    assert other.evaluate("[state.settings.poll, state.settings.lang]") == [45, "fr"], "the second tab keeps what it showed"
+
+
+def test_a_sign_out_in_one_tab_gives_the_other_neither_defaults_nor_the_next_users(new_context, case, watch, guard):
+    """A user's second tab follows the first; the first signing out, which
+    takes the settings out of the browser, and another user signing in there
+    change nothing in it."""
+    op, op_id = operator_key()
+    try:
+        clear_user(op)
+        clear_preferences()
+        server_holds_settings(True, lang="de", poll=20)  # the next user's, the owner's
+        page = own_page(new_context, guard, watch)
+        page.goto(URL)
+        sign_in(page, "operator", OPERATOR_PASSWORD)
+        held, _ = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=op), lambda p: bool(p and p.get("ui")))
+        assert held, "the first tab has handed its settings over"
+        other, writes = tab_beside(page, watch)
+        show_view(page, "prefs")
+        page.locator("#lang-select").select_option("fr")
+        commit_field(page.locator("#poll-input"), "45")
+        shown = "[state.settings.lang, state.settings.poll]"
+        assert wait_until(other, "state.settings.poll === 45 && state.settings.lang === 'fr'", 5), "the second tab follows"
+        other.evaluate("clearInterval(state.pollTimer)")  # it has not met its 401: it has not noticed the sign-out
+        sign_out(page)
+        assert wait_until(page, DIALOG_OPEN, 10), "the first tab signed out"
+        assert page.evaluate("localStorage.getItem('massimo.poll')") is None, "the browser forgot the settings"
+        taken_over(other)
+        assert other.evaluate(shown) == ["fr", 45], "no jump to the defaults"
+        sign_in(page, key=True)
+        assert wait_until(page, "state.settings.poll === 20 && state.settings.lang === 'de'", 5), "the next user's settings in the first tab"
+        taken_over(other)
+        assert other.evaluate(shown) == ["fr", 45], "and not in the second"
+        assert not writes, f"nothing is sent: {writes}"
+    finally:
+        clear_user(op)
+        api_call("DELETE", "api/v1/users/operator/tokens/%d" % op_id)
+        clear_preferences()
+
+
+def test_an_open_scheme_editor_and_menu_stay_as_another_tab_saves(page, watch, case):
+    """Another tab saving the scheme an open editor started from: an
+    untouched draft starts again from it, an edited one stays. The editor,
+    and an open menu with its focus, survive."""
+    save = """(bg) => {
+      const s = schemeById('massimo');
+      chooseScheme(putCustomScheme('Tab scheme', { ...s.light, bg }, s.dark));
+    }"""
+    page.evaluate(save, "#111111")
+    held, _ = settled(page, lambda: api_call("GET", "api/v1/me/preferences"),
+                      lambda p: bool(p and p.get("ui", {}).get("scheme") == "custom:Tab scheme" and p.get("schemes")))
+    assert held, "the server holds the scheme"
+    other, writes = tab_beside(page, watch)
+    show_view(other, "prefs")
+    choose_dots(other.locator("#appearance .dev-group"), "#scheme-customise")
+    colour, save_as = other.locator("#scheme-light-bg-hex"), other.locator("#scheme-editor .scheme-name button")
+    assert colour.input_value() == "#111111" and save_as.is_disabled(), "the editor open, nothing to save"
+
+    dots_button(other.locator("#appearance .dev-group")).click()
+    other.locator("#scheme-export").focus()
+    page.evaluate(save, "#222222")
+    assert wait_until(other, "document.getElementById('scheme-light-bg-hex').value === '#222222'", 5), "the untouched draft starts again"
+    assert save_as.is_disabled(), "and there is still nothing to save"
+    assert other.locator("#scheme-export").is_visible(), "the menu stays open"
+    assert other.evaluate("document.activeElement.id") == "scheme-export", "with its focus"
+    other.keyboard.press("Escape")
+
+    colour.fill("#333333")
+    assert wait_until(other, "themeState.draft.light.bg === '#333333'", 5) and save_as.is_enabled(), "a colour changed here"
+    page.evaluate(save, "#444444")
+    assert wait_until(other, "schemeById('custom:Tab scheme').light.bg === '#444444'", 5), "the scheme is taken"
+    assert colour.input_value() == "#333333" and save_as.is_enabled(), "the edited draft stays"
+    assert not writes, f"nothing is sent: {writes}"
+
+
+def test_what_comes_while_the_sign_in_card_is_open_shows_after_it(new_context, case, watch, guard):
+    """A guest's tab shows nothing of what another tab stores while its
+    sign-in card is open, and all of it once signed in: the card a page
+    starts with, and one that opens on a running page."""
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    other = page.context.new_page()
+    report_to(other, watch.problems)
+    other.goto(URL)
+    assert wait_until(other, DIALOG_OPEN, 10), "the second tab starts with the card"
+    sign_in(page, "guest1", "visit-pass")
+    show_view(page, "prefs")
+    commit_field(page.locator("#poll-input"), "45")
+    sign_in(other, "guest1", "visit-pass")
+    assert wait_until(other, "state.settings.poll === 45", 5), "what was stored behind the start's card"
+
+    other.evaluate(AFTER_THE_TAKE)
+    expire(other)
+    page.evaluate("localStorage.setItem('massimo.poll', '55')")
+    taken_over(other)
+    assert other.evaluate("state.settings.poll") == 45, "nothing while the card is open"
+    sign_in(other, "guest1", "visit-pass")
+    assert wait_until(other, "state.settings.poll === 55", 5), "it shows after the sign-in"
+
+
+# A scheme list another tab stores, the one a tab made not in it.
+THEIRS = """() => localStorage.setItem('massimo.schemes',
+  JSON.stringify(schemesDocument([{ ...schemeById('massimo'), name: 'Theirs' }]).schemes))"""
+NAMES = "themeState.custom.map((c) => c.name)"
+
+
+@pytest.mark.parametrize("leaving", [False, True], ids=["under-way", "at-leaving"])
+def test_another_tabs_list_waits_while_a_push_is_out(page, watch, case, leaving):
+    """A scheme just made stays while its push is out, under way or sent as
+    the tab is hidden, though another tab stores a list without it."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other, _ = tab_beside(page, watch)
+    held, sent = [], []
+    pattern = "**/api/v1/me/preferences/schemes"
+    hold(other, pattern, "PATCH", held, sent)
+    try:
+        other.evaluate("() => putCustomScheme('Mine', schemeById('massimo').light, schemeById('massimo').dark)")
+        if leaving:
+            other.evaluate(HIDE_PAGE)
+        assert wait_held(other, held), "the push is out"
+        assert other.evaluate("[prefsSync.keys.size, prefsSync.sending.schemes.length, prefsSync.leaving.schemes]") == \
+            ([0, 0, 1] if leaving else [0, 1, 0])
+        page.evaluate(THEIRS)
+        taken_over(other)
+        assert other.evaluate(NAMES) == ["Mine"], "the scheme does not vanish"
+        released(other, held[0])
+        page.evaluate("localStorage.setItem('massimo.toastShown', '60')")
+        assert wait_until(other, "state.settings.toastShown === 60", 5), "once answered, the tab follows again"
+    finally:
+        unhold(other, pattern, held)
+
+
+def test_a_change_another_tab_has_replaced_is_not_sent_after_a_failed_push(page, watch, case):
+    """After a push that failed, another tab's newer value shows, and the
+    next save sends nothing of the old one over it."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other, _ = tab_beside(page, watch)
+    refusal = Refusal(other, "**/api/v1/me/preferences/*", "PATCH", armed=2, status=500, error="internal", watch=watch)
+    other.evaluate("""() => {
+      setSetting('poll', 45);
+      putCustomScheme('Mine', schemeById('massimo').light, schemeById('massimo').dark);
+    }""")
+    marked = "[[...prefsSync.changed.ui.keys()], [...prefsSync.changed.schemes.keys()], prefsSync.keys.size, prefsSync.sending.ui.length + prefsSync.sending.schemes.length]"
+    assert wait_until(other, f"JSON.stringify({marked}) === JSON.stringify([['poll'], ['Mine'], 0, 0])", 5), f"both pushes failed: {refusal.sent}"
+    page.evaluate("""() => {
+      const s = schemeById('massimo');
+      putCustomScheme('Mine', { ...s.light, bg: '#222222' }, s.dark);
+      putCustomScheme('Theirs', s.light, s.dark);
+      setSetting('poll', 50);
+    }""")
+    shown = "state.settings.poll === 50 && themeState.custom.some((c) => c.name === 'Theirs') && schemeById('custom:Mine').light.bg === '#222222'"
+    assert wait_until(other, shown, 5), "the other tab's show"
+    assert other.evaluate(marked)[:2] == [[], []], "nothing of the replaced is marked"
+    patches = sent_requests(other, "PATCH", "**/api/v1/me/preferences/*")
+    other.evaluate("setSetting('toastShown', 60)")
+    assert wait_held(other, patches), "the next save"
+    assert [p.post_data_json for p in patches] == [{"toastShown": 60}], "sends the new change alone"
+
+
+def test_a_tab_whose_read_of_the_settings_failed_still_follows(page, watch, case):
+    """A change waiting for a read of the settings that failed, which no
+    timer sends, does not keep the tab from following the others."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other = page.context.new_page()
+    report_to(other, watch.problems)
+    refusal = Refusal(other, "**/api/v1/me/preferences", "GET", armed=99, status=500, error="internal", watch=watch)
+    other.goto(URL)
+    wait_rooms(other)
+    other.evaluate("setSetting('expert', true)")
+    assert wait_until(other, "!prefsSync.read && prefsSync.keys.size === 1 && prefsSync.timer === null && !prefsReads.size", 10), \
+        f"the change waits for a read that failed: {refusal.sent}"
+    page.evaluate("localStorage.setItem('massimo.toastShown', '60')")
+    assert wait_until(other, "state.settings.toastShown === 60", 5), "it follows all the same"
+
+
+def test_the_cards_order_set_in_one_tab_moves_them_in_the_others(page, watch, case, cubes):
+    """The order of the Cubes' cards, the user's and then this device's,
+    moves the cards of a second tab, none drawn anew, the focus staying."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other, writes = tab_beside(page, watch, rooms=".cube-card")  # two cards start closed
+    cards = [f"#rooms .cube-card[data-cube='{s}']" for s in (TWO_FIRST, TWO_SECOND)]
+    assert wait_until(other, "document.querySelectorAll('#rooms .cube-card').length === 2", 10)
+    assert shown_order(other) == [TWO_FIRST, TWO_SECOND]
+    mark(other, cards)
+    other.locator(cards[0] + " .card-fold").focus()
+    page.evaluate(f"setSetting('order', ['{TWO_SECOND}', '{TWO_FIRST}'])")
+    assert wait_until(other, f"document.querySelector('#rooms .cube-card').dataset.cube === '{TWO_SECOND}'", 5), "the cards move"
+    assert replaced(other, cards) == [], "none drawn anew"
+    assert has_focus(other, cards[0] + " .card-fold"), "the focus stays"
+    page.evaluate(f"() => {{ setDeviceOnly('order', true); setSetting('order', ['{TWO_FIRST}', '{TWO_SECOND}']); }}")
+    assert wait_until(other, f"document.querySelector('#rooms .cube-card').dataset.cube === '{TWO_FIRST}' && deviceOnly('order')", 5), \
+        "kept on this device only"
+    assert has_focus(other, cards[0] + " .card-fold"), "the focus stays"
+    assert not writes, f"nothing is sent: {writes}"
+
+
+# What a tab has marked as changed and not sent, and what the browser holds
+# of it: the poll and the colour of the scheme Mine.
+OWN = """() => [[...prefsSync.changed.ui.keys()], [...prefsSync.changed.schemes.keys()], storedSettings().poll,
+  storedSchemes().find((s) => s.name === 'Mine')?.light.bg || null, prefsSync.keys.size + prefsSync.sending.ui.length + prefsSync.sending.schemes.length]"""
+# The scheme Mine made or changed, its light background the colour given.
+MINE = "(bg) => { const s = schemeById('massimo'); putCustomScheme('Mine', { ...s.light, bg }, s.dark); }"
+
+
+def server_colour(name):
+    doc = (api_call("GET", "api/v1/me/preferences") or {}).get("schemes") or {}
+    return next((s["light"]["bg"] for s in doc.get("schemes") or [] if s["name"] == name), None)
+
+
+@pytest.mark.parametrize("how", ["saves", "reloads"])
+def test_a_change_not_saved_goes_with_the_next_save_though_another_tab_writes(page, watch, case, how):
+    """A setting and a scheme whose save failed stay shown and marked while
+    another tab saves something else, or is loaded anew, and both go with
+    the next save."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    page.evaluate(MINE, "#333333")  # one the second tab reads from the server as it is loaded
+    assert wait_until(page, SENT, 10)
+    other, _ = tab_beside(page, watch)
+    # The same setting and scheme chosen in the first tab after that, and saved.
+    page.evaluate("setSetting('poll', 30)")
+    page.evaluate(MINE, "#000000")
+    assert wait_until(page, SENT, 10)
+    followed = "state.settings.poll === 30 && schemeById('custom:Mine')?.light.bg === '#000000'"
+    assert wait_until(other, followed, 5), "the second tab follows"
+    refusal = Refusal(other, "**/api/v1/me/preferences/*", "PATCH", armed=2, status=500, error="internal", watch=watch)
+    other.evaluate("setSetting('poll', 41)")
+    other.evaluate(MINE, "#111111")
+    want = [["poll"], ["Mine"], 41, "#111111", 0]
+    assert settled(other, lambda: other.evaluate(OWN), want.__eq__)[0], f"both saves failed: {refusal.sent}, {other.evaluate(OWN)}"
+    if how == "saves":
+        page.evaluate("() => { setSetting('clock', 'cube'); putCustomScheme('Theirs', schemeById('massimo').light, schemeById('massimo').dark); }")
+        assert wait_until(page, SENT, 10), "the first tab saved"
+        assert wait_until(other, "state.settings.clock === 'cube' && themeState.custom.some((c) => c.name === 'Theirs')", 5), "the second tab follows"
+    else:
+        page.reload()
+        wait_rooms(page)
+        # Its read writes the server's values back, which the second tab hears.
+        assert wait_until(page, "prefsSync.read", 10), "the first tab has read them"
+        other.evaluate("new Promise((done) => setTimeout(done, 500))")
+    held, got = settled(other, lambda: other.evaluate(OWN), want.__eq__)
+    assert held, f"still marked, and in the browser: {got}"
+    assert other.evaluate("state.settings.poll") == 41, "and shown"
+    other.evaluate("setSetting('expert', true)")
+    other.evaluate("putCustomScheme('Next', schemeById('massimo').light, schemeById('massimo').dark)")
+    ui = wait_server(page, lambda ui: ui.get("poll") == 41 and ui.get("expert") is True, 10)
+    assert ui and ui["poll"] == 41, "the setting goes with the next save"
+    assert settled(page, lambda: server_colour("Mine"), "#111111".__eq__, 10)[0], "and the scheme"
+
+
+def test_the_later_of_two_tabs_choices_stays(page, watch, case):
+    """What a tab has not saved goes where another tab chooses after it, a
+    value set back to the server's among them."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    page.evaluate(MINE, "#000000")
+    assert wait_until(page, SENT, 10)
+    other, _ = tab_beside(page, watch)
+    refusal = Refusal(other, "**/api/v1/me/preferences/*", "PATCH", armed=2, status=500, error="internal", watch=watch)
+    other.evaluate("() => { setSetting('expert', true); setSetting('toastShown', 60); }")
+    other.evaluate(MINE, "#111111")
+    failed = "prefsSync.changed.ui.size === 2 && prefsSync.changed.schemes.size === 1"
+    assert wait_until(other, failed, 5), f"both saves failed: {refusal.sent}"
+    assert wait_until(page, "state.settings.expert && schemeById('custom:Mine').light.bg === '#111111'", 5), "the first tab shows them"
+    page.evaluate("setSetting('expert', false)")  # back to what the server holds
+    page.evaluate(MINE, "#000000")
+    page.evaluate("setSetting('toastShown', 25)")
+    assert wait_until(other, "!prefsSync.changed.ui.size && !prefsSync.changed.schemes.size", 5), \
+        f"the older marks go: {other.evaluate(OWN)}"
+    assert wait_until(page, SENT, 10)
+    patches = sent_requests(other, "PATCH", "**/api/v1/me/preferences/*")
+    other.evaluate("setSetting('theme', 'dark')")
+    assert wait_held(other, patches), "the next save"
+    ui = wait_server(page, lambda ui: ui.get("theme") == "dark", 10)
+    assert [p.post_data_json for p in patches] == [{"theme": "dark"}], "its new change alone"
+    assert ui["expert"] is False and server_colour("Mine") == "#000000", "the later choices stay"
+
+
+def test_the_earlier_tabs_save_does_not_undo_the_later_choice(page, watch, case):
+    """A change still waiting for its second goes where another tab chooses
+    after it, though a further change makes this tab save last."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other, _ = tab_beside(page, watch)
+    other.evaluate("setSetting('poll', 41)")
+    other.evaluate(MINE, "#111111")
+    page.evaluate("setSetting('poll', 50)")
+    page.evaluate(MINE, "#222222")
+    other.evaluate("() => { setSetting('theme', 'dark'); putCustomScheme('Next', schemeById('massimo').light, schemeById('massimo').dark); }")
+    assert wait_until(other, SENT, 10) and wait_until(page, SENT, 10)
+    ui = wait_server(page, lambda ui: ui.get("theme") == "dark", 10)
+    assert ui["poll"] == 50 and server_colour("Mine") == "#222222", "the later choices stay"
+
+
+def test_an_entry_taken_out_of_the_browser_is_no_choice(page, watch, case):
+    """A change still waiting for its second is sent though its entries are
+    taken out of the browser with no tab saying that it chose."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    page.evaluate("setSetting('poll', 20)")  # not the default, which stands where no entry does
+    page.evaluate(MINE, "#000000")
+    assert wait_until(page, SENT, 10)
+    other, _ = tab_beside(page, watch)
+    other.evaluate("setSetting('poll', 41)")
+    other.evaluate(MINE, "#111111")
+    page.evaluate("() => { localStorage.removeItem('massimo.poll'); localStorage.removeItem('massimo.schemes'); }")
+    assert wait_until(other, SENT, 10)
+    ui = wait_server(page, lambda ui: ui.get("poll") == 41, 10)
+    assert ui["poll"] == 41, "the setting"
+    assert settled(page, lambda: server_colour("Mine"), "#111111".__eq__, 10)[0], "and the scheme"
+
+
+def test_two_tabs_with_changes_not_saved_do_not_put_them_back_in_turn(page, watch, case):
+    """Two tabs that each hold another value of a setting as not saved, as
+    two choices made at one moment can leave them: one of them puts its own
+    back, once."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    one, _ = tab_beside(page, watch)
+    two, _ = tab_beside(page, watch)
+    for tab, mine in ((one, "true"), (two, "false")):
+        tab.evaluate(f"prefsSync.changed.ui.set('expert', {mine})")
+    page.evaluate("() => { window.heard = 0; addEventListener('storage', (e) => { if (e.key === 'massimo.expert') heard++; }); }")
+    page.evaluate("localStorage.setItem('massimo.expert', '1')")
+    assert wait_until(one, "!prefsSync.changed.ui.size", 5), "the one whose value it was gives way"
+    page.evaluate("new Promise((done) => setTimeout(done, 500))")
+    assert page.evaluate("heard") == 1, f"no tab answers the other: {page.evaluate('heard')} writes"
+    assert two.evaluate("[...prefsSync.changed.ui]") == [["expert", False]], "the other keeps its own"
+
+
+# What a tab shows of the settings and schemes, and what it has marked.
+SHOWN = "[state.settings.poll, themeState.custom.map((c) => c.name), [...prefsSync.changed.ui.keys()], [...prefsSync.changed.schemes.keys()]]"
+
+
+@pytest.mark.parametrize("who", ["user", "guest"])
+def test_a_tab_takes_nothing_of_another_users_tab(two_users, watch, who):
+    """Beside a tab of the operator's, the owner's or a guest's, signed in
+    last: what the operator changes there neither shows in it nor reaches
+    what it holds, and ends no change of its own that waits to be saved."""
+    page, _ = two_users
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")
+    assert start_pushed(page)
+    if who == "guest":
+        tab = second_tab(page, watch, "guest1", "visit-pass", pushed=False)
+        refusals, marks = [], [[], []]
+    else:
+        tab = second_tab(page, watch, key=True)
+        refusals = [Refusal(tab, "**/api/v1/me/preferences/*", "PATCH", armed=2, status=500, error="internal", watch=watch)]
+        marks = [["poll"], ["Guests"]]
+    tab.evaluate("() => { setSetting('poll', 41); putCustomScheme('Guests', schemeById('massimo').light, schemeById('massimo').dark); }")
+    held = "themeState.custom.map((c) => c.name)"
+    names = tab.evaluate(held)
+    want = [41, names, *marks]
+    idle = "prefsSync.keys.size + prefsSync.sending.ui.length + prefsSync.sending.schemes.length"
+    ok, got = settled(tab, lambda: tab.evaluate(f"{idle} ? null : {SHOWN}"), want.__eq__)
+    assert ok, f"the tab's own: {got}, {[r.sent for r in refusals]}"
+    # A choice heard while the browser still names this tab's user, as the
+    # other's can be before its values are written.
+    page.evaluate("() => { chose('ui', 'poll'); chose('schemes', 'Guests'); }")
+    tab.evaluate("new Promise((done) => setTimeout(done, 300))")
+    assert tab.evaluate(SHOWN) == want, "another user's choice ends no mark"
+    tab.evaluate(AFTER_THE_TAKE)
+    tab.evaluate("() => { window.heard = []; addEventListener('storage', (e) => heard.push([e.key, e.newValue])); }")
+    page.evaluate("() => { setSetting('poll', 42); putCustomScheme('Operators', schemeById('massimo').light, schemeById('massimo').dark); }")
+    sees_owner(tab, "operator")
+    assert wait_until(tab, "window.turned", 5), "the other tab's writes are heard"
+    assert tab.evaluate(SHOWN) == want, "it shows and keeps its own"
+    if who == "user":  # the other's values take the place of this user's, under nobody's name meanwhile
+        heard = tab.evaluate("heard")
+        named = heard.index(["massimo.settings.owner", "user:operator"])
+        assert heard[0] == ["massimo.settings.owner", "nobody"], f"nobody's first: {heard}"
+        assert "massimo.theme" in [key for key, _ in heard[1:named]], f"named once the values are there: {heard}"
+    assert tab.evaluate("localStorage.getItem('massimo.poll')") == "42", "and puts nothing back over the other's"
+
+
+def test_a_choice_heard_behind_the_sign_in_card_ends_no_mark(page, watch, case):
+    """While a tab's sign-in card is open, what another tab chooses leaves
+    the tab's marks as they are."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other = tab_beside(page, watch)[0]
+    other.evaluate("() => { prefsSync.changed.ui.set('poll', 41); loginPromise = new Promise(() => {}); }")
+    other.evaluate(AFTER_THE_TAKE)
+    page.evaluate("setSetting('poll', 50)")
+    assert wait_until(other, "window.turned", 5), "the other tab's write is heard"
+    assert other.evaluate("[...prefsSync.changed.ui]") == [["poll", 41]], "still marked"
+
+
+def test_what_is_written_under_nobodys_name_is_taken_once_it_is_named(page, watch, case):
+    """While the browser names nobody, as it does while one user's values
+    replace another's, a tab takes nothing; it looks once a name is there,
+    though nothing else is written then."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other, _ = tab_beside(page, watch)
+    who = page.evaluate("localStorage.getItem('massimo.settings.owner')")
+    other.evaluate(AFTER_THE_TAKE)
+    page.evaluate("() => { localStorage.setItem('massimo.settings.owner', 'nobody'); localStorage.setItem('massimo.poll', '50'); }")
+    assert wait_until(other, "window.turned", 5), "the writes are heard"
+    assert other.evaluate("state.settings.poll") == 10, "nothing is taken"
+    page.evaluate("(who) => localStorage.setItem('massimo.settings.owner', who)", who)
+    assert wait_until(other, "state.settings.poll === 50", 5), "taken once named"
+
+
+def test_a_choice_made_while_a_save_is_out_outlasts_its_failure(page, watch, case):
+    """Another tab's later choice stays, the value that held before among
+    them, though the save of the earlier one fails after it."""
+    page.evaluate("setSetting('poll', 30)")
+    assert wait_server(page, lambda ui: ui.get("poll") == 30)["poll"] == 30
+    other, _ = tab_beside(page, watch)
+    pattern, held = "**/api/v1/me/preferences/ui", []
+    watch.expected += [("/api/v1/me/preferences/ui", 500)]
+    hold(other, pattern, "PATCH", held, [])
+    try:
+        other.evaluate("setSetting('poll', 41)")
+        assert wait_held(other, held), "the save, still out"
+        assert wait_until(page, "state.settings.poll === 41", 5), "the first tab shows it"
+        page.evaluate("setSetting('poll', 30)")  # back to what held
+        assert wait_until(page, SENT, 10)
+        assert wait_until(other, "!prefsSync.sending.ui.some((marks) => marks.has('poll'))", 5), "the save out gives the name up"
+        held.pop(0).fulfill(status=500, content_type="application/json", body='{"error": "internal"}')
+    finally:
+        unhold(other, pattern, held)
+    assert wait_until(other, "!prefsSync.sending.ui.length && state.settings.poll === 30", 5), "the later choice shows"
+    patches = sent_requests(other, "PATCH", pattern)
+    other.evaluate("setSetting('expert', true)")
+    assert wait_held(other, patches), "the next save"
+    ui = wait_server(page, lambda ui: ui.get("expert") is True, 10)
+    assert [p.post_data_json for p in patches] == [{"expert": True}], "the earlier one is not sent again"
+    assert ui["poll"] == 30, "and the later stays"
+
+
+# The times the page applies its settings from now on, which draws its header anew.
+COUNT_DRAWN = "() => { window.drawn = 0; const apply = applySettings; applySettings = (repoll) => { drawn++; apply(repoll); }; }"
+
+
+def test_a_page_left_alone_after_loading_is_not_drawn_again(page, watch, case):
+    """A page no other tab writes beside applies its settings no further once
+    loaded: a value it holds and has not stored stays."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    clear_preferences()
+    other = page.context.new_page()
+    report_to(other, watch.problems)
+    pattern, held = "**/api/v1/me/preferences/ui", []
+    hold(other, pattern, "PATCH", held, [])
+    try:
+        other.goto(URL)
+        wait_rooms(other)
+        assert wait_held(other, held), "the start's own save, still out"
+        expert(other)  # in the page's state alone
+        other.evaluate(COUNT_DRAWN)
+        released(other, held[0])
+    finally:
+        unhold(other, pattern, held)
+    assert wait_until(other, SENT, 10), "the start's saves are through"
+    other.evaluate("new Promise((done) => setTimeout(done, 600))")
+    assert other.evaluate("[drawn, state.settings.expert, document.body.classList.contains('expert')]") == [0, True, True]
+
+
+def test_a_take_that_changes_nothing_draws_nothing(page, watch, case):
+    """A setting changed in another tab and back again before this one looks
+    leaves it holding what it held, and nothing is drawn for it."""
+    assert wait_server(page, lambda ui: True) is not None, "the first tab has handed its settings over"
+    other, _ = tab_beside(page, watch)
+    other.evaluate(COUNT_DRAWN)
+    other.evaluate(AFTER_THE_TAKE)
+    page.evaluate("() => { setSetting('poll', 45); setSetting('poll', 10); }")
+    assert wait_until(other, "window.turned", 5), "the writes are heard"
+    assert other.evaluate("[drawn, state.settings.poll]") == [0, 10], "nothing to draw"
+    page.evaluate("setSetting('expert', true)")
+    assert wait_until(other, "drawn === 1 && state.settings.expert", 5), "drawn for a change"

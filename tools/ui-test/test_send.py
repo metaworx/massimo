@@ -848,7 +848,7 @@ def test_house_reads_the_programmes_it_needs(page, case, reads):
     press_house(page, "auto")
     for mode in ("manual", "vacation", "auto"):
         page.locator(".house-panel input[name^=house-mode][value=%s]" % mode).check()
-    page.evaluate("api('GET', base() + '/rooms')")  # a round trip: a request made before it has been noted
+    page.evaluate("api('GET', 'api/v1/cubes/' + state.serial + '/rooms')")  # a round trip: a request made before it has been noted
     assert not asked, f"no programme is read without a holiday: {asked}"
     page.locator(".house-panel input[name^=house-mode][value=eco]").check()
     assert wait_held(page, asked, n=len(ids)), f"ECO reads each room's: {asked}"
@@ -860,7 +860,7 @@ def test_house_reads_the_programmes_it_needs(page, case, reads):
         del asked[:]
         press_house(page, "auto")
         assert wait_held(page, asked), "AUTO reads the room on holiday"
-        page.evaluate("api('GET', base() + '/rooms')")
+        page.evaluate("api('GET', 'api/v1/cubes/' + state.serial + '/rooms')")
         assert [url.split("/rooms/")[1] for url in asked] == ["%d/program" % ids[1]], f"that room's alone: {asked}"
         page.locator(".house-panel .form-cancel").click()
     finally:

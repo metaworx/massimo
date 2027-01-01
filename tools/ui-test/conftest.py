@@ -23,9 +23,9 @@ Every test runs four times, at 1100 and 390 px wide and in English and
 German, the language from the browser context's locale (`case`, with the
 ids 1100-en, 390-en, 1100-de and 390-de); UI_TEST_CASES, comma-separated
 ids, runs only those cases, as CI's jobs do, a case each, and
-UI_TEST_HALF, 1 or 2, half of the tests, as each of a case's two jobs
-does (deselect_half; every test in exactly one half, test_halves.py
-holds). A test marked
+UI_TEST_SHARD, 1 to 3 (SHARDS), a third of the tests, as each of a case's
+three jobs does (deselect_shard; every test in exactly one shard,
+test_shards.py holds). A test marked
 cases (ids) runs in those cases alone: in the others it is deselected as
 the suite is collected, before a fixture loads a page for it
 (test_parts_guard.py). Each run gets a
@@ -210,9 +210,13 @@ def case(request):
 # set), read once by pytest_configure.
 REPEAT = pytest.StashKey[int]()
 SHUFFLE = pytest.StashKey[int | None]()
-# The half of the suite a run takes (UI_TEST_HALF, 1 or 2; None, where it
-# is not set, for the whole), read once by pytest_configure.
-HALF = pytest.StashKey[int | None]()
+# The number of shards CI runs each case in, a job each: the one place
+# that says it. ci.yml's matrix (shard: [ 1, 2, 3 ], its job names' "/3")
+# mirrors it, which test_shards.py holds.
+SHARDS = 3
+# The shard of the suite a run takes (UI_TEST_SHARD, 1 to SHARDS; None,
+# where it is not set, for the whole), read once by pytest_configure.
+SHARD = pytest.StashKey[int | None]()
 
 
 def env_number(name, least, what):
@@ -228,15 +232,20 @@ def env_number(name, least, what):
 
 
 def pytest_configure(config):
-    """UI_TEST_REPEAT and UI_TEST_SHUFFLE, read and checked once, in
-    pytest-xdist's controller first, so that a bad value stops the run
-    before its workers start."""
+    """UI_TEST_REPEAT, UI_TEST_SHUFFLE and UI_TEST_SHARD, read and checked
+    once, in pytest-xdist's controller first, so that a bad value stops the
+    run before its workers start. The old UI_TEST_HALF, which CI's two
+    jobs of a case once took, stops it too: a variable that nothing reads
+    would run the whole suite where a part was meant."""
     config.stash[REPEAT] = env_number("UI_TEST_REPEAT", 1, "a whole number from 1, the times each test runs") or 1
     config.stash[SHUFFLE] = env_number("UI_TEST_SHUFFLE", 0, "a seed, a whole number such as 42")
-    half = env_number("UI_TEST_HALF", 1, "1 or 2, the half of the suite to run")
-    if half is not None and half > 2:
-        raise pytest.UsageError(f"UI_TEST_HALF is 1 or 2, the half of the suite to run, not {half!r}")
-    config.stash[HALF] = half
+    if os.environ.get("UI_TEST_HALF", "") != "":
+        raise pytest.UsageError(f"UI_TEST_HALF is gone: the suite runs in {SHARDS} shards, UI_TEST_SHARD=1 to {SHARDS}")
+    what = f"1 to {SHARDS}, the shard of the suite to run"
+    shard = env_number("UI_TEST_SHARD", 1, what)
+    if shard is not None and shard > SHARDS:
+        raise pytest.UsageError(f"UI_TEST_SHARD is {what}, not {os.environ['UI_TEST_SHARD']!r}")
+    config.stash[SHARD] = shard
 
 
 def pytest_report_header(config):
@@ -249,9 +258,9 @@ def pytest_report_header(config):
     seed = config.stash[SHUFFLE]
     if seed is not None:
         lines.append(f"UI_TEST_SHUFFLE={seed}: the files and each file's tests in the seed's order")
-    half = config.stash[HALF]
-    if half is not None:
-        lines.append(f"UI_TEST_HALF={half}: half {half} of the suite's tests, the other half deselected")
+    shard = config.stash[SHARD]
+    if shard is not None:
+        lines.append(f"UI_TEST_SHARD={shard}: shard {shard} of {SHARDS} of the suite's tests, the other shards deselected")
     return lines
 
 
@@ -293,65 +302,64 @@ def pytest_collection_modifyitems(config, items):
     (shuffled), after pytest's own order, which moves a file's tests
     without a browser behind all others (test_parts_guard.py), so that a
     file's tests stay together; then the cases (deselect_cases) and the
-    half (deselect_half)."""
+    shard (deselect_shard)."""
     seed = config.stash[SHUFFLE]
     if seed is not None:
         items[:] = shuffled(items, seed)
     deselect_cases(config, items)
-    deselect_half(config, items)
+    deselect_shard(config, items)
 
 
-# The files whose tests go to the halves one by one, by the index of the
-# parameter named, even to the first and odd to the second, rather than
-# as a whole file: a file whose tests together would hold one worker of
-# a half longer than its other three take for the rest. The parts guard
-# took some 480 s of a case's 2700 in CI's four workers, on one worker
-# (2026-12-09).
-HALVES_BY_TEST = {"test_parts_guard.py": "region"}
+# The files whose tests go to the shards one by one, by the index of the
+# parameter named, modulo SHARDS, rather than as a whole file: a file
+# whose tests together would hold one worker of a shard longer than its
+# other three take for the rest. The parts guard took some 480 s of a
+# case's 2700 in CI's four workers, on one worker (2026-12-09).
+SHARDED_BY_TEST = {"test_parts_guard.py": "region"}
 
 
 @functools.cache
-def file_halves(directory):
-    """Each test file of the directory (test_*.py) and its half, 1 or 2:
-    the files dealt out the longest first, by their lines, each to the
-    half with fewer lines so far, the first where both have as many; the
-    files of HALVES_BY_TEST count half their lines in each. The halves
-    depend on the files alone, never on what a run selects, so that a -k,
-    a file named or the retry's --last-failed finds each test in the
-    half it ran in."""
+def file_shards(directory):
+    """Each test file of the directory (test_*.py) and its shard, 1 to
+    SHARDS: the files dealt out the longest first, by their lines, each to
+    the shard with the fewest lines so far, the lowest where several have
+    as many; the files of SHARDED_BY_TEST count a SHARDS-th of their lines
+    in each. The shards depend on the files alone, never on what a run
+    selects, so that a -k, a file named or the retry's --last-failed finds
+    each test in the shard it ran in."""
     sizes = {p.name: len(p.read_text(encoding="utf-8").splitlines()) for p in Path(directory).glob("test_*.py")}
-    lines = [0, 0]
-    for name in HALVES_BY_TEST:
+    lines = [0.0] * SHARDS
+    for name in SHARDED_BY_TEST:
         n = sizes.pop(name, 0)
-        lines = [lines[0] + n / 2, lines[1] + n / 2]
-    halves = {}
+        lines = [held + n / SHARDS for held in lines]
+    shards = {}
     for name in sorted(sizes, key=lambda name: (-sizes[name], name)):
-        k = 0 if lines[0] <= lines[1] else 1
-        halves[name] = k + 1
+        k = lines.index(min(lines))
+        shards[name] = k + 1
         lines[k] += sizes[name]
-    return halves
+    return shards
 
 
-def half_of(item):
-    """The half a collected test belongs to, 1 or 2 (file_halves,
-    HALVES_BY_TEST): every test to exactly one, test_halves.py holds."""
-    param = HALVES_BY_TEST.get(item.path.name)
+def shard_of(item):
+    """The shard a collected test belongs to, 1 to SHARDS (file_shards,
+    SHARDED_BY_TEST): every test to exactly one, test_shards.py holds."""
+    param = SHARDED_BY_TEST.get(item.path.name)
     indices = getattr(getattr(item, "callspec", None), "indices", {})
     if param in indices:
-        return indices[param] % 2 + 1
-    return file_halves(str(item.path.parent)).get(item.path.name, 1)
+        return indices[param] % SHARDS + 1
+    return file_shards(str(item.path.parent)).get(item.path.name, 1)
 
 
-def deselect_half(config, items):
-    """Under UI_TEST_HALF, the tests of the other half deselected (AP
-    SteadyTests, Block 22): CI runs each case in two jobs, a half each,
+def deselect_shard(config, items):
+    """Under UI_TEST_SHARD, the tests of the other shards deselected (AP
+    SteadyTests, Block 22): CI runs each case in SHARDS jobs, a shard each,
     which take about as long."""
-    half = config.stash[HALF]
-    if half is None:
+    shard = config.stash[SHARD]
+    if shard is None:
         return
     kept, dropped = [], []
     for item in items:
-        (kept if half_of(item) == half else dropped).append(item)
+        (kept if shard_of(item) == shard else dropped).append(item)
     if dropped:
         config.hook.pytest_deselected(items=dropped)
         items[:] = kept
@@ -1299,7 +1307,7 @@ def cubes(page, after_pages):
         while two.first_held:
             two.release_first()
         two.release_reads()
-        page.evaluate(f"() => {{ if (state.serial !== '{TWO_FIRST}') selectCube('{TWO_FIRST}'); }}")
+        page.evaluate(f"() => {{ if (state.serial !== '{TWO_FIRST}') seeCube('{TWO_FIRST}'); }}")
         wait_until(page, f"state.roomsOf === '{TWO_FIRST}'", 5)
         page.unroute("**/api/v1/cubes/**", routed)
         expert(page, False)

@@ -1,14 +1,15 @@
-# AP HouseSettings v1.22: Programmes and settings of all rooms
+# AP HouseSettings v1.26: Programmes and settings of all rooms
 
 ## TL;DR
 
 Two pages show every room's week programme and settings, over all Cubes,
 and send what was chosen in one run on the server per Cube.
 
-- one room at a time → **Week programmes** and **Settings** pages
+- one room at a time → **Week programmes** and **Room settings** pages
 - choose → review with radio cost → send differences only
 - Copy in the browser → a server run that waits for radio budget
 - run: at most 70 % of the hour's budget (estimated), abort, retry, undo
+- all Cubes: one room at a time over all of them (D21-A)
 - run stored: resumes after a restart; an update gets its turn
 - settings run ends by itself: 2 h idle, over 24 h away, starter gone
 - the Cube being sent to: its settings locked; temperature and mode free
@@ -18,9 +19,12 @@ Blocks 1 to 9 are in main, for 0.21: the server part, Copy
 and the two pages, in ☰ and in a Cube card's ⋯.
 Block 10 is for 0.22.
 Radio figures are estimates.
-On a real Cube only one run was tried, by the owner (2026-12-30):
-the weeks of six rooms, all confirmed.
-D19, the name of the page Settings, is open; Block 10 waits for the owner's go.
+On real Cubes the owner tried runs on 2026-12-30 (one Cube, all confirmed)
+and 2026-12-31 (five Cubes at once, most rooms not confirmed).
+Since then the Cubes take turns (D21-A); not yet tried on real Cubes.
+Open: D22, a Cube that sends nothing on,
+and D23, whether the API's other writes take turns too.
+Block 10 waits for the owner's go.
 
 ### Blocks
 
@@ -48,7 +52,7 @@ D19, the name of the page Settings, is open; Block 10 waits for the owner's go.
 | D5-A | By release: AppPages and MobileApp Block 1 (Core) in 0.20; this plan, the setpoint history and the all-Cubes page in 0.21; Apartments in 0.22. This plan builds after the all-Cubes page's changes. |
 | D6-A | A run locks the settings of the Cubes it is still sending to, for everyone, on the server too. |
 | D7-A | Temperature and mode stay usable during a run. |
-| D8-A | Each Cube has its own run, side by side, with its own abort, retry, undo. |
+| D8-A | Each Cube has its own run, with its own abort, retry, undo; in turn since D21-A. |
 | D9-B | A run is stored and resumes by itself after a restart: an automatic update might otherwise prevent a change run over night on purpose. So an update does not end a run, and a run does not hold up the update for a night. |
 | D10-A | The Copy tab stays; its button opens the review and starts a run. |
 | D11-A | A Cube's restore uses the run, as a block of its own in 0.21, after the two pages and before Apartments. Temperature and mode stay immediate (D7-A); repairs and the move of one device stay as they are. |
@@ -59,8 +63,67 @@ D19, the name of the page Settings, is open; Block 10 waits for the owner's go.
 | D16-B | `massimo restore` is refused where no server of this computer runs; only `-direct` goes straight to the Cube. The same holds for a Cube the running server does not manage. `-dry-run` sends nothing and is allowed in both cases without `-direct` (taken 2026-12-28). |
 | D17-A | `massimo restore` shows the server `MASSIMO_API_TOKEN` of the settings file or the environment, as `massimo store restore` does; none on an open server. Without a key, or with one that may not `restore`, the command ends, says what is missing and names `-direct` (taken 2026-12-28). |
 | D18-A | Where the ceiling holds a run, the Cube's budget is read again 2 minutes after the last send, not 10, the wait doubling up to 10 minutes; the cost estimate stays until a second run can be compared (taken 2026-12-30). |
+| D19-A | The page Settings is called **Room settings** in ☰, in its heading and in the app, as ☰ also has Cube settings, System settings and Personal settings; its address stays `#roomsettings` (taken 2026-12-31). Where this plan says page Settings, it is that page. |
+| D20-C | On Week programmes the filter keeps its rule, rooms with a thermostat that differs from its room, and says so: **Only rooms with a differing thermostat**, and "No thermostat differs from its room."; on Room settings it stays **Only differences** (taken 2026-12-31). |
 
-Also taken: a run never takes its Cube above **70 %** of the hour's budget;
+### Runs on several Cubes at once (2026-12-31)
+
+The owner sent to five Cubes in the same second.
+
+- Three Cubes: ten thermostats were reported with a transmit error
+  within 30 seconds, and none of them took the change.
+  The five of them on one Cube had all confirmed the day before,
+  when that Cube sent alone.
+  All Cubes use the same frequency, so the owner takes interference
+  as very likely; the log cannot prove it.
+- One Cube accepted every command and sent none on:
+  32 of its 50 memory slots stayed held at 0 % duty cycle since the evening before.
+  After **Reboot the Cube** and a Retry its three rooms confirmed
+  within 40 seconds.
+- The ceiling of 70 % did not hold: one Cube reached 89 %.
+  The run gave it all rooms within 11 seconds,
+  before the Cube reported what they cost.
+
+**D21: Do the Cubes send in turn?** D21-A, the owner, 2027-01-01.
+It changes D8-A in part: each run keeps its own abort, retry and undo.
+
+- D21-A (taken): one room at a time over all Cubes;
+  the next once the last is confirmed, has failed, or after 60 seconds.
+- D21-B: one Cube after the other, its rooms as fast as today.
+- D21-C: side by side as today; what is not confirmed is retried once,
+  alone, after the other Cubes are done.
+
+As built: the turn is the server's (`config_run_turn.go`), not a Cube's.
+Runs stand in line by who asked first and ask again for each room,
+so the Cubes alternate.
+A run that waits for budget, its Cube or an update steps out of the line,
+and what it has on the air still counts for the 60 seconds.
+The wait is no idle time; `why` is `turn` while another Cube's room is sent.
+A restore and the API's other writes take no turn.
+
+**D22: What does a run do with a Cube that sends nothing on?** Open.
+
+- D22-A (recommended): the review says so and offers **Reboot the Cube**;
+  a run that meets it waits and says why.
+- D22-B: the review says so; the run sends all the same.
+
+**D23: Do the API's other writes take turns too?** Open;
+the owner asked on 2027-01-01 whether D21-A can be a general rule.
+A write of the API is answered once the Cube took it, within 2 to 5 minutes.
+
+- D23-A (recommended): settings, week programmes and restores take the turn,
+  a single write before the runs in line;
+  temperature, mode, boost and key lock go at once,
+  and the next room waits a few seconds after them.
+- D23-B: every write takes the turn, a temperature too.
+- D23-C: the runs alone, as built.
+
+Also taken: a result says **Finished** only once every room is confirmed,
+**Sent** while one is not yet, **Ended** where one failed or was left out;
+a **Finished** result leaves the foot by itself after 10 minutes,
+the time left on its **Dismiss**, any other stays until dismissed;
+the results stand in columns, each with its start (2026-12-31);
+a run never takes its Cube above **70 %** of the hour's budget;
 each Cube's budget stays in view, its values in columns;
 the progress dialog closes and reopens;
 aborting returns what was not sent to the selection.
@@ -70,19 +133,6 @@ stay stuck in view; a room without confirmation reads "not confirmed",
 never "selected"; a finished result can be dismissed;
 a run takes a list of rooms from the start,
 and the server filters what a user may see.
-
-### Open
-
-**D19: What is the page Settings called in ☰ and in its heading?**
-☰ also has Cube settings, System settings and Personal settings.
-
-- **D19-A (recommended):** "Room settings", in German "Raumeinstellungen":
-  it says what the page is about, as the other three do.
-- **D19-B:** "Settings", as planned and as built;
-  in the app's ⋯ of a server, which has a "Settings" of its own,
-  the page is called "Settings of all rooms".
-
-The address `#roomsettings` stays either way.
 
 ### Chosen while building Block 4 (the builder's, for the owner to see)
 
@@ -1065,9 +1115,9 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.22, Block 9 as built
+    chore(aps): HouseSettings v1.26, one room at a time over all Cubes (D21-A)
 
-    Both pages are entries of the menu, of a Cube card's menu and of the app; the page's name is open as D19.
+    Five Cubes sending at once left most rooms not confirmed.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -1126,3 +1176,14 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   and the choices made while building it.
 - **v1.22** (2026-12-31): Block 9 as built: both pages in ☰,
   in a Cube card's ⋯ and in the app; D19, the page's name, opened.
+- **v1.23** (2026-12-31): D19-A taken: the page Settings is called
+  Room settings.
+- **v1.24** (2026-12-31): D20-C taken: the filter of Week programmes
+  says what it leaves; a result's first word follows its rooms;
+  the budget strip and the results in columns;
+  a finished result leaves after 10 minutes.
+- **v1.25** (2026-12-31): the runs on five Cubes at once, with D21 and D22 opened;
+  **Retry** for all rooms of a Cube not confirmed;
+  the page behind a dialog does not scroll.
+- **v1.26** (2027-01-01): D21-A taken and built:
+  one room at a time over all Cubes; D23 opened.

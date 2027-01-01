@@ -276,7 +276,7 @@ data class Server(
 
         /**
          * The fragments of the server's ☰ pages, the connect page's ⋯ opens
-         * the server at: log, Week programmes, Settings, Cube settings, System
+         * the server at: log, Week programmes, Room settings, Cube settings, System
          * settings, Maintenance, System info, Personal settings (`MENU_ENTRIES` of
          * ui/src/shared/menupages.ts; a Go test holds the lists equal). A
          * server too old for one of them shows its home page instead.

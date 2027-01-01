@@ -154,7 +154,7 @@ export function useError(): [Outcome | null, (text: string, from?: Outcome["from
   return [error, useCallback((text: string, from?: Outcome["from"]) => set(text ? { text, ok: false, from } : null), [])];
 }
 
-/** CubeOfAge is the Cube whose values an Age inside it shows, a card's; "" for the chosen one. */
+/** CubeOfAge is the Cube whose values an Age inside it shows, a card's or a problem entry's; "" for a time of no Cube. */
 export const CubeOfAge = createContext("");
 
 /**

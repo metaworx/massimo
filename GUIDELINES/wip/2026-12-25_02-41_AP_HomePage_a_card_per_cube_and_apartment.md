@@ -1,4 +1,4 @@
-# AP HomePage v1.1: A card per Cube and apartment
+# AP HomePage v1.2: A card per Cube and apartment
 
 ## TL;DR
 
@@ -57,6 +57,7 @@ Open: nothing.
 | D17-C | Everything ships in 0.21 and nothing of this plan in 0.20, except Block 1, a fix for released lines. The release plan moves the apartment parts (Block 9) to 0.22. |
 | D18-C | A server setting "Cubes loaded at once": All, One or Automatic, the preset. Automatic means One on an ARM machine with one processor core, such as the Raspberry Pi 1 or the first Pi Zero, and All elsewhere. No measurement on the Pi 1 before the release; a later one can only change what Automatic picks. |
 | D19-A | ⌂, which leads to the home page, is called "Home". |
+| D20-A | The disk of unsaved changes in a card's head is a small disk on the lower right corner of the Cube's icon: it takes no room, and every other sign stays where it is. Among the signs it took a line more on a German phone. Not taken: on the ⋯ button, in place of "connected", as it was. |
 | Release plan (owner, 2026-12-25) | 0.20: AppPages and MobileApp Blocks 1 and 7. 0.21: this plan, HouseSettings and the setpoint history. 0.22: Apartments. It sets aside the "after Apartments" of D1-A and the "from the release of Apartments" order for all but the apartment parts. |
 
 ### Open decisions
@@ -744,12 +745,17 @@ and their order shows on a second browser.
 
 ## Proposed commit message
 
-    chore(aps): HomePage v1.1, what Blocks 1 to 5 settled
+    fix(ui/rooms): The disk of unsaved changes lies on the Cube's icon (AP HomePage v1.2, D20-A)
 
-    The blocks go into main, ⌂ is called "Home", the switch has short labels, the stream of all Cubes numbers what every Cube's ring holds, and Block 1's upward merges name what 0.19 and 0.20 need.
+    Among the signs of a Cube card's head the disk took a line more on a German phone, which moved everything below it; on the corner of the cube it takes no room.
 
-    File-revision-v1: GUIDELINES/wip/2026-12-25_02-41_AP_HomePage_a_card_per_cube_and_apartment.md::v1.1::2026-12-25::1-6,9::D19-A taken; what Blocks 1 to 5 settled as built
-    Assisted-by: claude-code:claude-opus-5-6
+    Key changes:
+    - A small disk on the cube in the card's head, amber, red after a failed save, no longer among the signs.
+    - Tests measure the head with and without it; the test of a press that leaves a form makes the head grow itself.
+    - The rooms' page of the manual says where the disk is; plan v1.2 records D20-A.
+
+    File-revision-v1: GUIDELINES/wip/2026-12-25_02-41_AP_HomePage_a_card_per_cube_and_apartment.md::v1.2::2027-01-01::Discussion, Proposed commit message, Change History::D20-A taken and built
+    Assisted-by: claude-code:claude-sonnet-5-6
 
 ## Change History
 
@@ -760,3 +766,5 @@ and their order shows on a second browser.
   `maint/0.20` in the upward merges; the block numbers of AP HouseSettings v1.4;
   0.22's migrations are 04xx;
   base and target are `main`, as `feat/0.21` is retired.
+- **v1.2** (2027-01-01): D20-A taken and built on `maint/0.21`:
+  the disk of unsaved changes lies on the Cube's icon.

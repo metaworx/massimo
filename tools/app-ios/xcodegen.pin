@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 The Massimo Authors
+#
+# The pinned XcodeGen (tools/app-ios/README.md, "XcodeGen"), sourced by
+# xcodegen.sh: the release's tag and the SHA-256 of its source tarball,
+# https://github.com/yonaskolb/XcodeGen/archive/refs/tags/<version>.tar.gz.
+XCODEGEN_VERSION=2.49.1
+XCODEGEN_SHA256=191adae3226625dffb78ffbad8a5cab4c974ece70e204e70ce9597b7e6258a8a

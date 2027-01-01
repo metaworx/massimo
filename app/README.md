@@ -1,14 +1,15 @@
 # The apps
 
-The Android app, and later the iOS one,
+The Android app, and the iOS one, which is being built,
 are the web UI in a thin shell (AP MobileApp, roadmap items 16 and 17).
 `docs/app.md` is the contract between the page and the shell, `window.massimo`;
 this file is the developer's: how the Android app is built,
-tested and put on a phone.
+tested and put on a phone, and how the iOS app is built and tested.
 
 | Directory | What |
 |---|---|
 | `android/` | the Gradle project of the Android app: the app (`app`), its add-on "Massimo Server", the server on the phone (`server`), and what the two say to each other (`link`) |
+| `ios/` | the iOS app: `project.yml` with the Xcode project generated from it, and a Swift package with the code ("The iOS app", below) |
 | `core/` | the server as a library, a Go package the apps carry, bound by `make app-core-android` and `make app-core-ios` (`docs/app.md`, "The core") |
 | `version.json` | the newest release's version and versionCode, which `make release` writes (below, "Versions") |
 | `android/signing/` | the public certificates of the app's signing keys and of the two F-Droid repositories' keys (below, "The signing keys") |
@@ -451,3 +452,111 @@ Allow LAN connections in the VPN, or turn it off, for a server on the LAN.
 
 Discovery needs a `serve` on the phone's LAN that announces itself
 (AP ServerAnnouncements); a `serve` in WSL is not on it.
+
+## The iOS app
+
+Swift, UIKit and `WKWebView`, Apple's frameworks alone,
+with no dependency from outside (AP IosApp).
+The bundle id is `ch.metaworx.massimo`, as Android's, for the iPhone alone.
+The lowest iOS is 15, but **only iOS 26 is tested**:
+the compiler refuses an interface newer than 15,
+and how an older iOS behaves is not known.
+The app is at its first block:
+it shows the connect page, judges a server's certificate and answers the bridge,
+and keeps no server yet (`docs/app.md`, "The bridge, `window.massimo`").
+
+| Path | What |
+|---|---|
+| `ios/project.yml` | the source of the Xcode project: the one app target, its settings and the two scripts its build runs |
+| `ios/Massimo.xcodeproj/project.pbxproj` | what XcodeGen makes of it, committed, so that a build needs no XcodeGen; never changed by hand or in Xcode |
+| `ios/Info.plist` | the app's keys, written by hand |
+| `ios/Massimo/` | the app's entry (`MassimoApp.swift`) and a Debug build's check hook (`DebugHook.swift`) |
+| `ios/Sources/MassimoKit/` | what needs no web view: the trust (`CaTrust.swift`, `PageTrust.swift`), the origins (`Origins.swift`), the bridge's messages (`Bridge.swift`) and its script (`bridge.js`), the store's seam (`ServerStore.swift`), the bundled page's files (`BundledUI.swift`) |
+| `ios/Sources/MassimoShell/` | the adapter with the web view: `ShellViewController.swift`, `BundledPage.swift`, `Bridge.swift` |
+| `ios/Tests/MassimoKitTests/` | the tests of `MassimoKit` |
+
+A Swift file has the name of the Kotlin file with the same task where there is
+one, so that a change of the contract is made twice in the same place.
+
+### The toolchain
+
+A Mac with Xcode (26.3 was used) and an iOS Simulator runtime,
+and Go of the version in `tools/uibundle/go.mod`,
+which the build runs for the web UI's bundles.
+No Apple account, no signing identity and no package manager:
+the Simulator takes a build signed ad hoc,
+and no team is named in the project.
+XcodeGen is needed only to change the project;
+`tools/app-ios/` builds it from its pinned source
+([tools/app-ios/README.md](../tools/app-ios/README.md)).
+
+### Building and testing
+
+All four run on a Mac, at the repository's root:
+
+```bash
+make app-ios-test
+```
+
+runs the tests of `MassimoKit` on the Mac itself, with no Simulator:
+the trust against certificates the test makes and the Go server's vectors,
+the bridge's messages and who may send them, and what the bundled page's
+origin serves.
+
+```bash
+make app-ios-build
+```
+
+builds the app for the Simulator from the committed project,
+into `APP_IOS_DERIVED` (default `dist/app-ios-derived`);
+`APP_IOS_DESTINATION` names one Simulator
+(`platform=iOS Simulator,id=<udid>`).
+
+```bash
+make app-ios-project
+```
+
+generates the project anew after a change of `ios/project.yml`
+or of the files under `ios/Massimo/`, and its result is committed.
+
+```bash
+make app-ios-drift
+```
+
+is the drift guard: it generates into a temporary copy and fails where the
+committed `project.pbxproj` differs, byte for byte.
+CI runs no iOS job yet.
+
+The build's two scripts are `tools/app-ios/`'s.
+`bundle-ui.sh` runs the web UI's bundler at every build,
+as Android's `makeUi` does, and copies `internal/server/ui` into the app's
+`ui/`, without the server's own page and parts.
+`version.sh` sets the built app's version from `version.json`:
+`CFBundleVersion` is its `versionCode`,
+`CFBundleShortVersionString` its `version` without the suffix,
+since the App Store takes numbers alone,
+and what `about()` answers is the whole `version`, `-dev` added in a Debug build.
+Xcode started from the desktop has no Go on its `PATH`:
+`bundle-ui.sh` also looks where Go's installer and Homebrew put it,
+and the build setting `GO` names it otherwise.
+
+### In the Simulator
+
+A Debug build takes three launch arguments, for checking the trust and the
+bridge while the app keeps no server; a Release build holds none of them:
+`-massimoOpen <url>` loads a server's page in place of the list,
+`-massimoCA <key>` gives the CA key of the server there
+(its SubjectPublicKeyInfo in base64), and
+`-massimoCheck` logs whether the bridge answered each loaded page's calls,
+and the code of those it did not, never what a call answered.
+
+```bash
+xcrun simctl launch <udid> ch.metaworx.massimo -massimoCheck
+```
+
+The app's log lines, the bridge's calls by their names, the trust's verdicts
+and the pages loaded, are read with
+
+```bash
+xcrun simctl spawn <udid> log stream --predicate 'subsystem == "ch.metaworx.massimo"'
+```

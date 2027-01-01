@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""The page Settings (AP HouseSettings, Block 7): a card per setting with a
+"""The page Room settings (AP HouseSettings, Block 7): a card per setting with a
 badge per value and a line per Cube, room and device; Set all, Set others
 like this and Reset, the refusals, the filter, the offset of each device,
 a wall thermostat's display, the key lock's capability, the selection it
@@ -14,10 +14,10 @@ import json
 import pytest
 
 from conftest import CONTROL, TOKEN, api_call
-from helpers import (answered, axe_results, budget_of, control, focus_awaited, hold, house_choices, own_page,
-                     page_text, plan_of, planning, released, reread, run_of, run_over, safe_route, said_n, settled,
-                     sign_in, sign_off, sign_out_asked, stream_event, stub_config_plan, stub_me, unhold, wait_held,
-                     wait_until, with_wall)
+from helpers import (answered, axe_results, budget_of, control, focus_awaited, hold, house_choices, loads_one,
+                     own_page, page_text, plan_of, planning, released, reread, run_of, run_over, safe_route, said_n,
+                     settled, sign_in, sign_off, sign_out_asked, stream_event, stub_config_plan, stub_me, unhold,
+                     unserved, wait_held, wait_until, with_wall)
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000101"
@@ -375,11 +375,16 @@ def test_two_cubes_with_the_same_rooms_never_mix(page, case, two_cubes):
     box(page, key_of("comfort_temp", one, SECOND)).wait_for()
     with planning(page):
         other(menu(page, key_of("comfort_temp", one)), 19)
-    assert asked == [(SERIAL, {"changes": [{"room_id": one["id"], "rf_address": rt(one), "set": {"comfort_temp": 19}}]})]
+    first = (SERIAL, {"changes": [{"room_id": one["id"], "rf_address": rt(one), "set": {"comfort_temp": 19}}]})
+    # a stream opened late has every Cube planned again
+    assert asked and all(a == first for a in asked), asked
     two = rooms()[1]
-    with planning(page):
+    # the second Cube's own plan is waited for: one of the first's, asked late, is not it
+    with page.expect_response(lambda r: r.url.endswith(f"/cubes/{SECOND}/config/plan")):
         other(menu(page, key_of("comfort_temp", two, SECOND)), 18)
-    assert asked[1:] == [(SECOND, {"changes": [{"room_id": two["id"], "rf_address": rt(two), "set": {"comfort_temp": 18}}]})]
+    second = (SECOND, {"changes": [{"room_id": two["id"], "rf_address": rt(two), "set": {"comfort_temp": 18}}]})
+    seconds = [a for a in asked if a[0] == SECOND]
+    assert seconds and all(a == second for a in seconds), asked
     page.locator(PAGE + " .house-reset").click()
     other(menu(page, key_of("comfort_temp", one)), 19)
     assert chosen(page) == {(SERIAL, one["id"], rt(one), "comfort_temp", 19)}
@@ -387,25 +392,76 @@ def test_two_cubes_with_the_same_rooms_never_mix(page, case, two_cubes):
     assert page.locator(PAGE + " .budget-line").count() == 2
 
 
-def test_a_page_that_follows_one_cube_shows_the_headers(page, case, two_cubes):
-    """With cubes_loaded "one" (GET /healthz, stubbed) the page shows the
-    Cube of the header alone."""
+def test_a_page_that_follows_one_cube_shows_the_cube_seen(page, case, two_cubes):
+    """With cubes_loaded "one" (GET /healthz, stubbed) the page shows one
+    Cube alone, the one seen last, and its choice has the Cubes and no all
+    Cubes."""
     one = rooms()[0]
-    health = dict(api_call("GET", "healthz"), cubes_loaded="one")
-    safe_route(page, "**/healthz", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(health)))
-    page.evaluate("async () => { await checkVersion(); }")
+    loads_one(page)
     opened(page, "comfort_temp")
     box(page, key_of("comfort_temp", one)).wait_for()
     assert page.locator(PAGE + " .sd-cube-block").count() == 1
-    assert page.locator(PAGE + " .house-filters select[name=cube]").count() == 0
-    assert page.evaluate("location.hash") == "#roomsettings?cube=" + SERIAL
-    assert page.locator(PAGE + " a.sd-week").get_attribute("href") == "#programmes?cube=" + SERIAL
-    page.evaluate(f"selectCube('{SECOND}')")
+    choice = page.locator(PAGE + " .house-filters select[name=cube]")
+    assert choice.input_value() == SERIAL
+    assert choice.locator("option").evaluate_all("(os) => os.map((o) => o.value)") == [SERIAL, SECOND]
+    assert wait_until(page, f"location.hash === '#roomsettings?cube={SERIAL}' && "
+                            f"document.querySelector('{PAGE} a.sd-week').getAttribute('href') === '#programmes?cube={SERIAL}'", 5), page.evaluate("location.hash")
+    choice.select_option(SECOND)
     box(page, key_of("comfort_temp", one, SECOND)).wait_for()
     assert box(page, key_of("comfort_temp", one)).count() == 0
-    assert page.evaluate("location.hash") == "#roomsettings?cube=" + SECOND
-    assert page.locator(PAGE + " a.sd-week").get_attribute("href") == "#programmes?cube=" + SECOND
-    page.evaluate(f"selectCube('{SERIAL}')")
+    assert wait_until(page, f"location.hash === '#roomsettings?cube={SECOND}' && "
+                            f"document.querySelector('{PAGE} a.sd-week').getAttribute('href') === '#programmes?cube={SECOND}'", 5), page.evaluate("location.hash")
+    page.evaluate(f"chooseCube('{SERIAL}')")
+
+
+@pytest.mark.parametrize("how", ("unserved", "address"))
+def test_a_menu_is_closed_by_another_cube_under_all(page, case, two_cubes, how):
+    """A badge's menu over the rooms of the Cube filtered to acts on no
+    other once that Cube is served no more, or the address names another."""
+    opened(page, "comfort_temp")
+    choice = page.locator(PAGE + " .house-filters select[name=cube]")
+    choice.select_option(SECOND if how == "unserved" else SERIAL)
+    badge = the_card(page, "comfort_temp").locator(".sd-values [data-key]").first
+    badge.locator("summary").click()
+    badge.locator(".menu-items button").first.wait_for()
+    if how == "unserved":
+        unserved(page, SECOND)
+    else:
+        page.evaluate(f"location.hash = '#roomsettings?cube={SECOND}'")
+        assert wait_until(page, f"document.querySelector('#roomsettings select[name=cube]').value === '{SECOND}'", 5)
+    assert wait_until(page, "!document.querySelector('#roomsettings .sd-values .menu-items button')", 5), "the menu is gone"
+
+
+def test_under_one_what_is_chosen_for_another_cube_is_said_to_be_there(page, case, two_cubes):
+    """With one Cube at a time no filter hides the other's choices: the card
+    and the foot name its Cube, the foot that Reset drops them too, and a
+    card with nothing of the Cube shown says where what is chosen is."""
+    one = rooms()[0]
+    loads_one(page)
+    stub_config_plan(page, [one], [])
+    opened(page, "comfort_temp")
+    choice = page.locator(PAGE + " .house-filters select[name=cube]")
+    choice.select_option(SECOND)
+    other(menu(page, key_of("comfort_temp", one, SECOND)), 19)
+    choice.select_option(SERIAL)
+    box(page, key_of("comfort_temp", one)).wait_for()
+    name = page.evaluate(f"cubeName('{SECOND}')")
+    pill = the_card(page, "comfort_temp").locator(".sd-pill")
+    assert said_n(page, "roomsettings.devicesElsewhere", 1, cubes=name) in pill.inner_text(), pill.inner_text()
+    foot = page.locator(PAGE + " .house-draft")
+    assert foot.locator(".house-elsewhere").inner_text() == said_n(page, "house.tray.otherCube", 1, cubes=name)
+    assert said_n(page, "house.tray.hidden", 1) not in foot.inner_text(), "no filter hides it"
+
+    def bare(route):
+        body = api_call("GET", CUBE + "/config")
+        for r in body["rooms"]:
+            r["devices"] = []
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    safe_route(page, f"**/{CUBE}/config", bare)
+    reread(page)
+    body = the_card(page, "comfort_temp").locator(".sd-body")
+    body.get_by_text(page_text(page, "roomsettings.onlyElsewhere", cubes=name)).first.wait_for()
 
 
 def thirty(page):
@@ -1036,6 +1092,7 @@ def test_on_a_phone_a_result_is_put_away_in_its_dialog(page, case):
     stub_config_plan(page, (one,), [])
     opened(page, "comfort_temp")
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
     page.locator(PAGE + " .house-job .house-dismiss").wait_for()
     other(menu(page, key_of("comfort_temp", one)), 19)
     page.locator(PAGE + " .house-job .house-show").click()

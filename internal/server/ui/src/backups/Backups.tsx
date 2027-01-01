@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/backups/Backups.tsx
  *
  * The Cubes' backups as parts, a box per Cube and place: on Cube settings
- * the chosen Cube's, in Maintenance's Cube backups a fold per Cube, each built once
+ * the Cube seen last's, in Maintenance's Cube backups a fold per Cube, each built once
  * and updated in place, so that a fold open, a question asked and the
  * format chosen stay when data comes in. A box holds the format, Download
  * backup, Take a backup now where the server keeps backups, Restore from
@@ -292,7 +292,7 @@ export function CubeFolds() {
   );
 }
 
-/** CubeBackup is Cube settings' card: the chosen Cube's box, nothing where none is chosen. */
+/** CubeBackup is Cube settings' card: the Cube seen last's box, nothing where none is chosen. */
 export function CubeBackup() {
   useLook();
   const serial = state.serial;

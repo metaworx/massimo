@@ -1,0 +1,9 @@
+# What Xcode and SwiftPM write beside the sources (app/README.md, "The iOS
+# app"): a user's state, the workspace Xcode makes in the project (the
+# generator's too), and SwiftPM's builds. The generated project is
+# committed: Massimo.xcodeproj/project.pbxproj (tools/app-ios/).
+xcuserdata/
+/Massimo.xcodeproj/project.xcworkspace/
+/.build/
+/.swiftpm/
+/DerivedData/

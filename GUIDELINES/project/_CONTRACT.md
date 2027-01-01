@@ -72,6 +72,7 @@ not this block:
 - `:!packaging/launchd/template-test.sh`
 - `:!app/android/app/src/test/**`
 - `:!app/android/app/src/androidTest/**`
+- `:!app/ios/Tests/**`
 <!-- END GENERATED SHIPPED-PATHS -->
 
 A change touching only the paths listed below may skip the test suite:

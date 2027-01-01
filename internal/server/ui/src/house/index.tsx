@@ -10,7 +10,7 @@
  * events, of every Cube, of a resync and of GET /healthz's cubes_loaded,
  * and of the sign-in asked, which closes the dialog: the runs go on. And the
  * pages Week programmes (Programmes.tsx), drawn into #programmes-slot, and
- * Settings (Settings.tsx), into #roomsettings-slot.
+ * Room settings (Settings.tsx), into #roomsettings-slot.
  */
 
 import { Modal } from "../shared/dialog";

@@ -1,7 +1,12 @@
 # The apps
 
 The app for Android is the web UI in a thin native shell
-(roadmap item 16); one for iOS is planned (item 17).
+(roadmap item 16); one for iOS is being built (item 17, AP IosApp;
+`app/README.md`, "The iOS app").
+The iOS app shows the connect page, judges a server's certificate and answers
+the bridge's version and little else ("**On iOS**", below);
+what this document says of the adapter without naming a system
+is, until then, the Android app's.
 The shell shows one page of the project's own, the connect page,
 and then the page of the server the user chose, as a browser would.
 What a page cannot do itself, the shell's adapter does: the list of servers,
@@ -20,6 +25,18 @@ made by `make ui` from `ui/src/connect.tsx` and `ui/src/connect/`
 (typed modules, AP AppPages v2.1, Block 23),
 in the server's embed as every other file of the UI,
 served at `/ui/connect.html`.
+It needs an Android System WebView of Chromium 105 or later,
+the oldest the web UI is known to work in
+([ui-internals.md](ui-internals.md), "The plain scripts").
+The connect page of the 0.20 line was run in Chromium 105.0.5195 on a computer,
+not in a WebView on a phone:
+at 390 px, in German, with a fake bridge, with no server and with one:
+no warning, the list drew, ☰ opened and Escape closed it,
+and no page error, as in a current Chromium;
+no server was added and no sign-in was tried there.
+In an older WebView the connect page stays empty
+but for the logo and the warning of `browser-check.js`,
+which says that it does not load and names what is missing.
 The page's model `conn` keeps its data (the servers, their probes, the panels open, …)
 in signals underneath (AP AppPages v2.1, Block 24), written whole and never in place
 (a server's session too: the list is written with the item replaced by a copy);
@@ -827,9 +844,7 @@ Block 20, F7, D32-A).
 Under its own items and a rule the ⋯ of a server whose session is held and
 checked (its `capabilities`, in "A server" below) draws an item for each page of the
 server's ☰ that the session may open, in ☰'s order, with ☰'s icons and its
-names (but Settings, there "Settings of all rooms",
-as the ⋯ has a Settings of its own),
-as `.server-menu-page-<view>` (`log`, `programmes`, `roomsettings`,
+names, as `.server-menu-page-<view>` (`log`, `programmes`, `roomsettings`,
 `cube`, `system`, `maint`, `info`, `me`).
 A tap runs `open(id, url + hash)` as a tap on the row would with that place,
 the opening rule (the fingerprint first where the phone asks) unchanged, and
@@ -1010,6 +1025,53 @@ the page sees only what follows.
   `Origins.allowed`), and it gets no `window.massimo`,
   which the document-start scripts define for the connect page and the opened
   server's origin alone.
+
+  **On iOS** (AP IosApp v1.0, Block 1).
+  The connect page is the app's `ui/`,
+  served by a `WKURLSchemeHandler` under a scheme of the app's own,
+  at `massimo-app://appassets/ui/connect.html`:
+  a web view takes no handler for `https`, so its origin,
+  `massimo-app://appassets`, is not Android's
+  `https://appassets.androidplatform.net`.
+  It answers a `GET` of a file under `ui/` alone, and WebKit counts the page
+  as a secure context (seen in the Simulator).
+  A user script has no filter by origin,
+  so the one script runs in every main frame:
+  it checks `location.origin` and defines `window.massimo` in the connect page
+  and in the opened server's page alone,
+  and the handler checks each message's `frameInfo.securityOrigin`
+  and `isMainFrame` again.
+  The handler's own error is a string alone,
+  so a reply is `{result}` or `{error, code, params}`,
+  and the script rejects with an `Error` that carries `code` and `params`
+  as Android's does.
+  The main frame stays on the connect page's origin and the opened server's.
+  A link to another (`http`, `https`, `mailto`, `otpauth`) opens in the system,
+  and WebKit calls a link more than a tap:
+  a script's `a.click()` counts as one,
+  and so does a server's redirect of a link to the same origin,
+  so both open in the system too,
+  where Android asks for the user's gesture
+  and hands its own links to no redirect;
+  a script's `location.assign`, or a redirect of it, to another origin goes
+  nowhere
+  (all seen in the Simulator, iOS 26.3).
+  A page's own way to the connect page carries no fragment (D73-A).
+  A navigation the adapter refuses leaves the server's page where it is;
+  a server's first load that ends so, one that fails,
+  and a page whose process has ended give way to the list.
+  What the iOS app answers so far:
+  `version`; `about()`, with `can` `false`;
+  `servers()`, an empty list; `settings()`, the defaults; `takeLink()`, `null`.
+  Every other call of the two pages rejects with
+  "Not built yet in the iOS app.", the `code` `not_built`
+  and `params` `{call}`,
+  so that the connect page says that its search failed.
+  `exit`, `backOpen` and `core` are not defined,
+  and the page, which tests for them, offers none:
+  an iPhone's app does not end itself and has no Back,
+  and the server on the phone is a later block's.
+  No event is sent yet.
 
 ### The calls of the connect page
 
@@ -1910,6 +1972,29 @@ and no trust of the user's replaces the CA for it.
   At a first contact the same holds, on the same host alone
   ("How the page uses it").
 
+**On iOS** (AP IosApp v1.0, Block 1).
+The web view asks the app about the certificate of **every** new TLS
+connection, the page's, its scripts', `fetch`'s, XHR's and the event stream's,
+whether or not the system trusts it, and keeps no earlier answer
+(tried in the Simulator at `127.0.0.1`, iOS 26.3),
+so the adapter judges every connection, not the page's load alone
+(`PageTrust.swift`, `CaTrust.swift`).
+Where a server has a CA, its leaf certificate is accepted
+(signed by the CA's key, within its dates, not the signed answer's)
+and any other is refused,
+one the system's authorities trust among them:
+default handling would let that one through.
+The refusal rejects the protection space;
+cancelling the challenge would leave an event stream without an `error` event.
+The adapter remembers by origin that it refused, and why,
+for the page's message.
+A server without a CA is left to the system's authorities.
+Not built yet: the store of servers, and with it where the CA comes from
+(a Debug build takes it from a launch argument, `app/README.md`),
+the probe, the pinned fingerprint, the signed answer, the hand-over,
+a new key, the redirect and the page's messages of a refusal:
+a page that fails to load gives way to the list, which says nothing of it yet.
+
 The signed answer and the statements are asked with no `Origin` header,
 so that the server's cross-origin protection refuses neither behind a proxy that
 rewrites `Host`.
@@ -2381,7 +2466,7 @@ but its sessions make no key.
   the password stays the other way.
   "Select server", last in the form's ☰, calls `connect()`,
   as does "Cancel" left of each form's "Sign in" and of "Create the owner";
-  in the app the Cube choice ends with the same entry,
+  in the app the ☰ ends with the same entry,
   and while the server cannot be reached the header's pile offers
   **Back to the server list**, which calls `connect()` too
   (docs/use/web-basics.md, "Header").
@@ -3169,7 +3254,7 @@ Measured on a Mac, no path is in it,
 but gomobile writes the framework's `CFBundleVersion` as `0.0.<build time>`
 and the modification time of an `ar` member inside the Mach-O
 differs by two bytes between builds;
-Block 9 has to give both a fixed time.
+AP IosApp's Block 10 has to give both a fixed time.
 
 The credits of the core are the server's, with the versions the link hands over.
 With the build information blanked,
@@ -3803,7 +3888,7 @@ bridge in `test_connect.py`, put into the page by Playwright's
 the page holds no code for tests.
 The same fake bridge checks the server's page's `token` and `setToken`,
 the sign-in form's login by fingerprint and its "Cancel",
-the Cube choice's "Select server", Sign out to the list,
+☰'s "Select server", Sign out to the list,
 and the self-signed notice left out there (`test_tls.py`).
 On a server's page, its `login.status()` answers the test's `key_id` and `server`,
 and its `setToken` revokes the test's `revokeAtSignIn` at the server with the
@@ -3835,7 +3920,9 @@ as a prompt, and `{signIn: true}` at once;
 a server's page has `openServerSettings` and `openAppSettings`,
 whether the test configures a login or not,
 but where its `appEntries` is `false`, an app before version 5.
-Each adapter tests its own side: Block 3 for Android, Block 9 for iOS;
+Each adapter tests its own side: AP MobileApp's Block 3 for Android,
+AP IosApp's blocks for iOS
+(`app/README.md`, "The iOS app", "Building and testing");
 Android's JVM tests (`app/android/app/src/test/`) cover the sessions' check,
 sign-out and Forget login's revoke against a fake server, a tap's rule,
 row for row (`OpeningTest.kt`),

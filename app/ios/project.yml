@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 The Massimo Authors
+#
+# The source of the Xcode project (app/README.md, "The iOS app"):
+# make app-ios-project generates Massimo.xcodeproj from this with the pinned
+# XcodeGen (tools/app-ios/), the generated project.pbxproj is committed, and
+# make app-ios-drift fails where the two differ. Change the project here,
+# never in Xcode. All code is in the local package (Package.swift) but for
+# the app's entry (Massimo/).
+name: Massimo
+options:
+  deploymentTarget:
+    iOS: "15.0"
+  developmentLanguage: en
+packages:
+  MassimoApp:
+    path: .
+targets:
+  Massimo:
+    type: application
+    platform: iOS
+    sources:
+      - path: Massimo
+    dependencies:
+      - package: MassimoApp
+        product: MassimoShell
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ch.metaworx.massimo
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_FILE: Info.plist
+        SWIFT_VERSION: "5.0"
+        # The Simulator signs ad hoc; no team is set here. The empty identity
+        # takes the place of the "iPhone Developer" of XcodeGen's presets.
+        CODE_SIGN_IDENTITY: ""
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+        # the two scripts below read the checkout and run Go
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      - name: Bundle the web UI
+        script: sh "$SRCROOT/../../tools/app-ios/bundle-ui.sh"
+        basedOnDependencyAnalysis: false
+      - name: Set the version of app/version.json
+        script: sh "$SRCROOT/../../tools/app-ios/version.sh"
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)

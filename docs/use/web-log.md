@@ -80,7 +80,8 @@ then "sent once more, confirmed by every thermostat after 25 s",
 which settles the warning, or a warning "sent once more,
 still not confirmed after 5 min: Window (mode auto, setpoint 20.0)".
 The LAN proxy's clients have lines of their own: a client connected or gone,
-turned away, its deletes, a pairing for it and the proxy's warnings;
+turned away, its deletes, a command of it refused,
+a pairing for it and the proxy's warnings;
 a line a client passes on to the Cube is a command like the web UI's.
 The sign-ins, failed ones and lockouts are lines for those who may see the audit alone;
 a sign-in that waits for its second step is a **sign-in waiting** line
@@ -110,7 +111,10 @@ shows in expert mode only; the Cube's own configuration reads "Cube KEQ0000000".
 Expert mode shows each line's id too, such as "#4711",
 once the line was read from the log: a line that just came in has none.
 A line that counts a proxy client's repeated ones reads
-"3 more events like #4711" (`docs/api-v1.md`, "GET /api/v1/cubes/{sn}/events").
+"3 more events like #4711" (`docs/api-v1.md`, "GET /api/v1/cubes/{sn}/events"),
+and one that counts such clients' failed commands
+"3 more failed commands of proxy clients like #4711",
+or "7 more failed commands of proxy clients, for other devices".
 A removed device reads "Removed radiator thermostat MEQ0000101 (Window)",
 with its name as it was.
 A device's state line says what changed ("window opened", "set 18.0 → 21.0",
@@ -154,7 +158,7 @@ Only a log left open until every fetched line has gone pages on by the time of
 the oldest line, where an event of that same millisecond can be missed.
 A page that cannot load says so in the log, whatever is chosen;
 an answer that comes after **Clear**, another choice or another Cube is dropped,
-and another Cube in the header starts the log over with every device.
+and another Cube chosen starts the log over with every device.
 A sign-out, and another user's sign-in after an expired session,
 forget the log of whoever was in but its choices, which are its address:
 its lines, the search typed, the users of the who choice, the commands' details,
@@ -194,7 +198,7 @@ at the line that set them;
 a communication error's line names the radiogram that failed,
 "communication error: TimeInformation (0x03)", as the badge's tooltip does.
 One that no later line settles,
-a command of a client of the LAN proxy discarded, a delete refused,
+a command of a client of the LAN proxy discarded or refused, a delete refused,
 a structure change not confirmed,
 or what was set up before the server's first regular user,
 has **Settle** on its line, for anyone who may read the log,
@@ -264,10 +268,10 @@ After an update that brought the stored state, and after a restore of the histor
 the server works the open alerts out first, for minutes on a large log:
 meanwhile ☰'s sign and count stay as they were,
 and "open alerts" says that they are being worked out.
-Under **this Cube** it shows this Cube's alone;
+Under one Cube it shows that Cube's alone;
 while the other Cubes or the server have open alerts that the other choices show,
 the Cubes choice is amber and its all Cubes says how many, "all Cubes (3 more)",
-and where this Cube has none to show,
+and where that Cube has none to show,
 the lines give way to "Check all Cubes for more alerts" with **Show all Cubes**.
 With one Cube, and so no Cubes choice, the server's are shown with the Cube's.
 **Clear** goes back to "info and above".
@@ -293,7 +297,8 @@ The server keeps its log in its store across restarts and updates,
 for the days `log.keep_days` says (30 by default; docs/api-v1.md,
 "GET and PUT /api/v1/settings").
 With more than one Cube, a **Cubes** choice comes first in the head:
-**this Cube**, the header's, with the server's own lines (the default),
+the Cubes by name, in the order of their cards, the Cube seen last chosen,
+each with the server's own lines (a choice marks that Cube seen),
 or **all Cubes**,
 every Cube's lines with the server's own once (`GET /api/v1/log`).
 Under all Cubes a line names its Cube first ("Upstairs › Kitchen › Window"),
@@ -305,7 +310,8 @@ The names are those of the rooms the page holds of each Cube
 ([The stream](../ui-internals.md#the-stream));
 it reads those of a Cube it holds none of yet once,
 and asks for the new lines every 10 seconds while the log is shown,
-in place of the stream's lines, which are the header's Cube's and the server's:
+in place of the stream's lines,
+which are those of the Cube seen last and the server's:
 those after the newest line it has, by its id (`after=`),
 page after page while a page is full, ten at most,
 so that each line comes once, also where a burst brought more than a page,
@@ -313,7 +319,7 @@ and none is missed that the server stamped before the newest but kept after it;
 past ten pages, as after a computer's sleep with the log open,
 and where the server's log ends before that line (as Older finds it, above),
 the log loads again.
-Another Cube in the header leaves the log as it is.
+Another Cube seen leaves the log as it is.
 The choices in the head show one kind of event (all kinds by default,
 grouped by their source), one source or one device (all by default: System,
 Configuration, the Cube, Devices, the queue, the server, the proxy,
@@ -344,7 +350,8 @@ The filter's text is not in the address.
 ### Setpoint changes
 
 The log has a second view, of the setpoint changes of one room
-or one device, the header's Cube's,
+or one device, of the Cube seen last,
+which with several Cubes a choice in the view's head changes,
 shown in the log's place at its own address:
 `#log?setpoints=all&room=<room uid>` or `…&device=<serial number>`,
 `setpoints=no_program` without the week programme's changes,
@@ -396,14 +403,14 @@ New changes come in on top as they happen.
 A holiday's end set says **holiday until** and the time.
 A live line folds with the room its device was in as it came.
 A room or device without a change says **No setpoint changes**,
-one that is not on the header's Cube, or is no uid or serial number at all,
+one that is not on that Cube, or is no uid or serial number at all,
 says that it is not there; a deleted room's lines still show.
 A load that fails says so as the log does, live lines still coming in,
 and at the stream's resync the view reads on from its newest line,
 as the log does, what Older fetched kept.
 **Whole log** goes back to the log with its own choices,
 as does opening the log from another page;
-another Cube in the header ends the view too.
+another Cube seen ends the view too.
 
 ### A reset of one's second factor
 
