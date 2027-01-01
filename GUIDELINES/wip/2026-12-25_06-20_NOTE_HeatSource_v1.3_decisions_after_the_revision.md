@@ -200,7 +200,7 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   Rejected: B, `read` stays required.
 - **Fixed by the build of Block 5, without a decision:**
   a unit's log lines have kinds of their own;
-  `settleVersion` is 3;
+  `settleVersion` is 4;
   a unit has 8 open commands at most;
   an accepted unit command replays its `202`;
   the lines a source alone can cause, of its unit's mode, description and delete,
@@ -303,7 +303,20 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   Asked: what may an apartment's users do with its unit?
   Taken: what their role allows, and the picker warns at every assignment.
   Rejected: B, each assignment says "see only" or "see and control".
+- **D50-A (Block 9)**, asked and taken by the owner on 2027-01-01.
+  Asked: what does the limit on a guest's waiting commands protect?
+  Taken: the places of the users who are not limited to apartments:
+  3 per user, and all users limited to apartments together
+  hold at most 6 of a unit's 8 places.
+  Rejected: B, a guest and the users it made count as one;
+  C, as first built, one user's limit only.
+  Built: a command of a scoped user to a unit
+  of which 6 commands of scoped users wait already is refused
+  with `409` `unit_group_command_limit`,
+  after the caller's own limit;
+  a command's author counts as it was limited when the command was taken,
+  so its removal or a change of it frees no place while the command waits.
 - D43 to D46 were asked on 2026-12-31 and are still open,
   with D27 asked again;
   they are recorded with the page's part.
-- The next free decision number is D50.
+- The next free decision number is D51.
