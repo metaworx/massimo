@@ -1095,6 +1095,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   24 px to press, making nothing taller, and it took the focus from nobody;
   with `field` or `back` its × is then pressed and the focus is back there.
   ("A result line's ×")
+- `css_colour`:
+  a colour variable of the page's style, as a computed colour,
+  for what a test reads with `getComputedStyle`.
+  ("A result line's ×")
 - `assert_error_colour`:
   the shown error line is in the colour of an ordinary result line's error,
   read in the same page, in light and in dark, and with `dialog` axe finds
