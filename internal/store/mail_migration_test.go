@@ -43,7 +43,7 @@ func TestAdditiveMigrationsOfMail(t *testing.T) {
 			}
 			before := m.version - 1
 			if m.version == mailMigrations[0].version {
-				before = 502 // the newest migration before mail's block
+				before = 503 // the newest migration before mail's block
 			}
 			additiveMigration(t, before, m.version, m.name, nil, dropped, 405)
 		})

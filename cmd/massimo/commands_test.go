@@ -558,7 +558,9 @@ func TestHintsUseTheNewNames(t *testing.T) {
 				s, err := strconv.Unquote(lit.Value)
 				// The listen drop-in's comment is a unit's file, which
 				// keeps the frozen words as the units do.
-				if err == nil && stale.MatchString(s) && !strings.HasPrefix(s, "# Written by `massimo install`") {
+				// The label of a key derivation is no command, and
+				// another one would derive another key.
+				if err == nil && stale.MatchString(s) && !strings.HasPrefix(s, "# Written by `massimo install`") && s != "massimo mail recipient mark v1" {
 					t.Errorf("%s: %q", path, s)
 				}
 				return true

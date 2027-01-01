@@ -2725,6 +2725,7 @@ function homeShown(left) {
 // The kinds of event the server writes itself, which name no Cube; a
 // heating unit's lines among them, a unit belonging to an integration.
 const SERVER_KINDS = new Set(["change", "cube_found", "cube_gone", "server_started", "server_stopping", "settings_read", "restart",
+  "mail", "password_reset",
   "reboot", "reboot_cancelled", "update", "update_result", "update_postponed", "log_pruned", "log_rotated", "backups_pruned",
   "audit_pruned", "open_setup", "key_file", "key_file_ok", "server_backup", "settled", "maintenance", "login",
   "login_pending", "login_failed", "second_factor_reset", "locked_out", "invalidated", "time_zone", "time_zone_ok", "proxy_apartments",

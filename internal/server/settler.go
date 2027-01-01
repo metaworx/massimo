@@ -26,7 +26,7 @@ import (
 // the heating units' line had each taken 3 for other rules, main for the
 // room in sameCommand and a proxy client's counted commands, the line for
 // the units' lines; a store from either is to run all of these once.
-const settleVersion = 4
+const settleVersion = 5
 
 // alertBackfillRetry is how long the server waits after a backfill that
 // failed before it tries again.
