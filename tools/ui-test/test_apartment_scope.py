@@ -275,6 +275,8 @@ def test_a_holder_of_apartments_is_unchanged(page, case, after_pages):
     asked = sent_requests(page, "GET", "**/api/v1/apartments")
     page.locator("#apartment-menu > summary").click()
     apartment_item(page, uid).wait_for(state="attached")
+    # the entry is there from the list read before: the read at the opening may still be on its way
+    settled(page, lambda: len(asked), lambda n: n > 0, 10)
     assert asked, "the owner's choice reads the list of apartments"
     page.keyboard.press("Escape")
     assert page.locator("#stay-home *").count() == 0, "no notice about stays"
