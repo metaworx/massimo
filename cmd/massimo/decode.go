@@ -12,7 +12,7 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 )
 
-// decoded is the JSON document produced by "massimo decode".
+// decoded is the JSON document produced by "massimo dev decode".
 type decoded struct {
 	Hello      *cube.Hello          `json:"hello,omitempty"`
 	Metadata   *cube.Metadata       `json:"metadata,omitempty"`
@@ -26,6 +26,16 @@ type decoded struct {
 }
 
 func runDecode(args []string) error {
+	fs := newFlagSet(cmdDevDecode)
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), "usage: massimo dev decode [file]\n\nDecode Cube protocol lines of the file, else of standard input, and print\nthem as JSON.\n")
+	}
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if args = fs.Args(); len(args) > 1 {
+		return unexpectedArgument(cmdDevDecode, args[1])
+	}
 	var in io.Reader = os.Stdin
 	if len(args) > 0 {
 		f, err := os.Open(args[0])

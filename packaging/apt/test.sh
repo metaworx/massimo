@@ -86,11 +86,19 @@ while IFS=$'\t' read -r path sum url; do
 done <"$work/index/apt/pool.tsv"
 
 # The site, built from the repository and again from its index asset
-# alone, as a run of main builds it: the same suites and pool, and the
-# pages of packaging/site, the index with the suites in place of its
-# placeholder, the privacy policy and the stylesheet as they are.
-"$root/packaging/site/build.sh" --out "$work/pages" --apt "$work/site/apt" --no-fdroid --no-docs --no-rolling
-"$root/packaging/site/build.sh" --out "$work/pages-index" --apt-index "$work/index.tar.gz" --no-fdroid --no-docs --no-rolling
+# alone, as a run of main builds it: the same suites and pool, the suite
+# alpha in what build.sh says (the pages that name the suites are the docs',
+# which --no-docs leaves out), and the pages of packaging/site, the privacy
+# policy and the stylesheet as they are.
+built=$("$root/packaging/site/build.sh" --out "$work/pages" --apt "$work/site/apt" --no-fdroid --no-docs --no-rolling)
+built_index=$("$root/packaging/site/build.sh" --out "$work/pages-index" --apt-index "$work/index.tar.gz" --no-fdroid --no-docs --no-rolling)
+printf '%s\n%s\n' "$built" "$built_index"
+for said in "$built" "$built_index"; do
+	grep -qF '(suites: alpha;' <<<"$said" || {
+		echo "FAIL: build.sh does not build the site with the suite alpha" >&2
+		exit 1
+	}
+done
 for d in pages pages-index; do
 	cmp -s "$work/site/apt/dists/alpha/InRelease" "$work/$d/apt/dists/alpha/InRelease" || {
 		echo "FAIL: $d's InRelease is not the repository's" >&2
@@ -112,10 +120,6 @@ if grep -qF '{{' <<<"$index"; then
 	echo "FAIL: index.html keeps a placeholder" >&2
 	exit 1
 fi
-grep -qF 'One suite per update channel: alpha.' <<<"$index" || {
-	echo "FAIL: index.html does not name the suite alpha" >&2
-	exit 1
-}
 cmp -s "$root/packaging/site/privacy.html" "$work/pages/privacy.html" || {
 	echo "FAIL: privacy.html is not packaging/site's" >&2
 	exit 1
@@ -303,7 +307,7 @@ dpkg --compare-versions "$(keyring_version "$work/rotated")" gt "$(keyring_versi
 	exit 1
 }
 
-# A container installs from it over file:// as packaging/README.md says:
+# A container installs from it over file:// as docs/install/debian.md says:
 # the keyring package first, then the snippet, whose Signed-By must name
 # the file that package owns, so that a new keyring package is what apt
 # verifies with; Debian's own sources stay for the dependencies (adduser
@@ -335,7 +339,7 @@ docker run --rm -v "$work/pages-rolling/apt:/repo:ro" "$image" bash -euo pipefai
 	echo "apt test: ok"
 '
 
-# The package's update helper (packaging/README.md, "Debian package"): a
+# The package's update helper (docs/install/debian.md, "Debian package"): a
 # newer package made from the amd64 one, a second site that has it, and a
 # box on the older one switched over to that site; then the request and
 # the helper's command as its unit runs it, but without -health (nothing
@@ -384,8 +388,8 @@ docker run --rm -v "$work/site/apt:/site1:ro" -v "$work/upgrade/apt:/site2:ro" -
 	echo "apt update helper test: ok"
 '
 
-# The helper switches apt's suite to the request's channel (packaging/
-# README.md, "Debian package"): a repository with alpha, holding the
+# The helper switches apt's suite to the request's channel (docs/install/
+# debian.md, "Debian package"): a repository with alpha, holding the
 # older package, and devel, the newer one, signed with the rolling key. A
 # box on alpha asks for devel: the source names devel and the rolling
 # keyring, and apt installs the newer package; back to alpha, the source

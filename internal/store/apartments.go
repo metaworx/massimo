@@ -589,7 +589,8 @@ func (s *Store) UpdateApartment(ctx context.Context, ref string, change func(*Ap
 
 // DeleteApartment removes an apartment: a tombstone, whose key is free
 // again. Its rooms and its stays stay as they are, the stays with their
-// dates, and are read through the apartment's uuid (Stay.ApartmentUUID).
+// dates, and are read through the apartment's uuid (Stay.ApartmentUUID);
+// its units are taken out of it.
 func (s *Store) DeleteApartment(ctx context.Context, ref string, by int64) (Apartment, error) {
 	if err := s.writable(); err != nil {
 		return Apartment{}, err
@@ -609,6 +610,10 @@ func (s *Store) DeleteApartment(ctx context.Context, ref string, by int64) (Apar
 	now := s.nowText()
 	if _, err := tx.ExecContext(ctx, `UPDATE apartments SET deleted_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		now, now, nullID(by), s.nodeID, a.ID); err != nil {
+		return Apartment{}, fmt.Errorf("store: apartment %s: %w", ref, err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE apartment_units SET deleted_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+		WHERE apartment_id = ? AND deleted_at IS NULL`, now, now, nullID(by), s.nodeID, a.ID); err != nil {
 		return Apartment{}, fmt.Errorf("store: apartment %s: %w", ref, err)
 	}
 	if err := tx.Commit(); err != nil {

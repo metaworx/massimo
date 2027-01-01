@@ -400,17 +400,29 @@ func TestConfigWriteKeepsTheRestored(t *testing.T) {
 // A restore's step waits for the configuration write under way.
 func TestRestoreWaitsItsTurn(t *testing.T) {
 	t.Parallel()
-	r := startServer(t, unread)
+	// The run is held before its first step, so that the write's lock is
+	// taken after the restore is registered.
+	var gate testkit.Gate
+	release := gate.Hold()
+	t.Cleanup(release)
+	r := startServer(t, unread, runTimesFor(func(o *runTimes) {
+		o.crash = func(at string) {
+			if at == "kept" {
+				gate.Pass()
+			}
+		}
+	}))
 	f := backupWithEco(backupOf(t, r.ts), 17)
-	unlock, err := r.rt.lockConfig(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
 	from := r.lines.Mark()
 	p := plan(t, r.ts, "?skip=clock", f)
 	if code, out := postBackup(t, r.ts, restoreBase+"?skip=clock&plan="+p["plan"].(string), "application/json", marshal(t, f)); code != 202 {
 		t.Fatalf("restore: %d %v", code, out)
 	}
+	unlock, err := r.rt.lockConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
 	time.Sleep(testkit.Scale(200 * time.Millisecond))
 	if got := configLinesSince(r.lines, from); len(got) != 0 {
 		t.Errorf("sent under another write's lock: %v", got)

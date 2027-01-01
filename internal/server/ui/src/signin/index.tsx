@@ -36,7 +36,7 @@ import { FactorReset } from "./FactorReset";
 import { MaintenanceBanner, MaintenanceCard, maint as maintShown, type Maint } from "./Maintenance";
 import { forgetFailed, readHidden } from "./failed";
 import { FailedSignIns } from "./FailedSignIns";
-import { forgetKept, type KeptChange, tellKept } from "./kept";
+import { forgetKept, forgetKeptOrder, type KeptChange, tellKept } from "./kept";
 import { KeptChanges } from "./KeptChanges";
 import { openMailLink } from "./MailLink";
 import { askChoose, keepCode } from "./Unlock";
@@ -150,6 +150,8 @@ const signIn = register("signIn", {
   keptNotice(who: string, list: KeptChange[]): void {
     tellKept(who, list);
   },
+  /** forgetKeptOrder takes the cards' order out of who's notice (login.js forgetOrder). */
+  forgetKeptOrder,
   /** selfSigned takes whether the card asks to compare the certificate's fingerprint first (header.js renderTLS). */
   selfSigned(on: boolean): void {
     card.selfSigned = on;

@@ -17,7 +17,7 @@ its test gate and its lint command.
 ## The suites
 
 No suite but the plans on hardware reaches a real Cube:
-the fake Cube (`massimo fakecube`) stands in for one, with placeholders,
+the fake Cube (`massimo dev fakecube`) stands in for one, with placeholders,
 and a run on the machine sets `MASSIMO_ENV_FILE=/dev/null`:
 the checkout's `.env` points at real hardware,
 as the contract says ("Secrets and identities").
@@ -29,13 +29,14 @@ CI's jobs run the same targets (`GUIDELINES/project/CI.md`, section 2).
 | Go with the race detector | `make race`; one package or test with `RACEPKGS=` and `TESTFLAGS=` | the packages whose goroutines meet (`RACEPKGS`) under `-race`, every wait twice as long | "The scale", "The race detector" |
 | Go on 32-bit ARM | `make test-armv6`, with `qemu-arm` (Debian's `qemu-user`); on a 64-bit ARM machine that runs 32-bit programs (`packaging/arm32-probe.sh` says whether it does) `make test-armv6 QEMU_ARM=`, then `make test-armv6-qemu`. CI takes the second way where its machine runs them and the first where it does not | every package's tests with `-short`, run by QEMU as the Raspberry Pi 1's core, every wait four times as long, or as they are; the short run a few packages' under QEMU; all with `GODEBUG=asyncpreemptoff=1`, which the `Makefile` sets, so that the 32-bit heap's dead argon2 states are not pinned | "The scale"; `GUIDELINES/project/CI.md`, section 2 |
 | Fuzz | `make fuzz` (`FUZZTIME`, 10 s a target) | the fuzz targets of the packages that parse untrusted bytes, one after the other; in CI on a push to `main` | the `Makefile`'s `fuzz` |
-| Web UI | `make ui-test`; a file or a test with `PYTEST_ADDOPTS`, some cases with `UI_TEST_CASES`, half of the tests with `UI_TEST_HALF` (CI: two jobs a case) | the pytest suite of `tools/ui-test/`, Playwright with Chromium, in four cases (1100 and 390 px, English and German), each worker against a server set of its own over a fake Cube | [tools/ui-test/README.md](../tools/ui-test/README.md); its kit [docs/ui-testing.md](ui-testing.md), sections 1 and 2 |
+| Web UI | `make ui-test`; a file or a test with `PYTEST_ADDOPTS`, some cases with `UI_TEST_CASES`, a third of the tests with `UI_TEST_SHARD`, 1 to 3 (CI: three jobs a case) | the pytest suite of `tools/ui-test/`, Playwright with Chromium, in four cases (1100 and 390 px, English and German), each worker against a server set of its own over a fake Cube | [tools/ui-test/README.md](../tools/ui-test/README.md); its kit [docs/ui-testing.md](ui-testing.md), sections 1 and 2 |
 | UI soak | [ui-soak.yml](../.github/workflows/ui-soak.yml): daily at 00:20 UTC, by hand `gh workflow run ui-soak.yml --ref main` (`-f repeat=<n>`, `-f seed=<n>`); on a machine `UI_TEST_REPEAT=3 UI_TEST_SHUFFLE=<seed> make ui-test` | the UI suite, each test three times, in the order of a seed, the four cases a job each; red where a test failed once, and gating nothing: a report of the tests to fix | `GUIDELINES/project/CI.md`, section 2; [tools/ui-test/README.md](../tools/ui-test/README.md) |
 | LAN | `make lan-test`, with Docker and Compose v2 | discovery, `serve`'s mDNS announcement, `massimo discover` and the proxy's switch (`proxy.enabled`: the proxy leaves discovery, comes back on the same address) on a LAN of hosts in Docker, against avahi | [tools/lan-test/README.md](../tools/lan-test/README.md) |
 | Android app | `./gradlew :app:testFossDebugUnitTest` in `app/android`, with JDK 17 and Go (Gradle bundles the web UI) | the app's unit tests on the JVM (`app/android/app/src/test/`): its stores, its probe and its requests against a local HTTP server, its rules | [app/README.md](../app/README.md), "Building and testing" |
 | Android emulator | `make app-emulator-test`, with KVM, the pinned Android SDK and JDK 17; CI runs it in three legs of test classes (`tools/app-emulator/legs.txt`, artifacts `app-emulator-results-<leg>`), and a new test class is placed in one of them | the app's instrumented tests on an emulator, against two servers built from the tree with the fake Cube, the fingerprint simulated | [tools/app-emulator/README.md](../tools/app-emulator/README.md) |
 | Android phone | `tools/app-phone/rig.sh`, by hand, with `sqlite3` and `adb`; its script's tests are `go test ./tools/app-phone/` | the rig for the app on a real phone: servers built from the tree, each with a store of its own, the fake Cube, the audit, a server frozen or stopped on a step, the adb watcher | [tools/app-phone/README.md](../tools/app-phone/README.md) |
 | Packages | `make deb-test`, `make deb-systemd-test`, `make apt-test`, after `make packages`, with Docker; `make fdroid-test` (`packaging/fdroid/test.sh`), `make fdroid-rolling-test` (`packaging/fdroid/test-rolling.sh`) and `make fdroid-rolling-site-test` (`packaging/fdroid/test-rolling-site.sh`), each with a JDK 17, the Android SDK's build-tools 36.0.0 and the network for fdroidserver (or `FDROID_VENV`), without Docker | the Debian package installed and purged in a container, under systemd, and from an apt repository built with a throwaway key; the F-Droid repository made and signed with throwaway keys from APKs made in the test and a `gh` of its own, what its scripts refuse, the signed index read back, and the site built from it (the page `/fdroid/`, the index alone, the newest index); the same for the rolling repository, its tamper and its drift, a half replaced release read again, and the site built with both, each fault that leaves the rolling one out of it | [packaging/README.md](../packaging/README.md), "Debian package", "The apt repository", "The F-Droid repository" |
+| Install pages | `tools/install-test/test.sh` by hand, with Docker, `python3` and the network; `RELEASE=` names the release, else the newest of the site's apt suite `alpha`; not run by CI, except for the classification of the blocks, which `links.py` runs | the Linux install blocks of `docs/install/linux.md`, `debian.md` and their apt and service fragments, read from the pages by `blocks.py`, against the published release: try it, the service and its removal, the armv6 block (run with the amd64 asset), the `.deb` and the apt repository; each in a container with systemd; only a block's first downloads and preparations run with the network, and the run stops where `massimo` runs before the network is gone | `tools/install-test/blocks.py`, which lists the blocks it runs and why it leaves the others out (`--list`), and tests itself (`--self-test`) |
 | On hardware | by hand, at the owner's word | the configuration writes on a real Cube; the Windows service on a real PC; each plan's report in `docs/reports/` | [docs/testing-writes.md](testing-writes.md), [docs/testing-windows.md](testing-windows.md) |
 
 A local run gives way to the host's normal work (AP SteadyTests,
@@ -57,6 +58,64 @@ and so do the suites in Docker (`make lan-test`, `make target-test`'s servers,
 the packages' tests), which a niceness does not reach.
 Nice inside WSL does not reach Windows,
 which schedules the whole virtual machine.
+
+`TestCommandReference` of `cmd/massimo` holds the command line's page,
+[docs/admin/cli.md](admin/cli.md), to the program:
+its generated parts, and the command lines of its hand-written text.
+Read are its fenced code blocks, in backticks or tildes,
+those in a block quote too,
+its indented code blocks outside lists, and its code spans.
+A line is split at `|`, `&&`, `||`, `;`, `&` and `$(`,
+also inside quotes,
+and each part is read where it starts with `massimo`
+(also `./massimo`, a path that ends in it, `massimo.exe`,
+`go run ./cmd/massimo`, the path after `ExecStart=`,
+or a release's binary such as `massimo-linux-arm64`,
+`massimo.failed` or `massimo.prev`,
+which count only where the part starts with them),
+with a command's name, or with a flag.
+Before it may stand a prompt, as `$`, `PS C:\>` or `pi@pi:~ $`,
+`sudo` (with `-u <user>`), `env`, `time`, `nohup`, `if`, `then`, `do`, `!`
+and a variable's assignment;
+a command, subcommand or flag the program does not have fails the test.
+Where `massimo` is what another program is given, the line is not read.
+Not read: prose, backtick substitution, HTML such as `<pre>`,
+indented code inside a list, the code spans after a lone backtick,
+a fence opened on a list item's own line,
+a line continued with PowerShell's backtick,
+the prompts `#`, `%`, `>` and `PS>`,
+and what stands behind any other word or option:
+`exec`, `doas`, `while`, `elif`, `until`, `{`, `timeout`, `xargs`,
+`docker exec`, `ssh`, `sudo --user <name>`.
+`make cli-docs` rewrites the generated parts.
+It writes nothing where a marker is missing, doubled or renamed,
+where an end marker stands so that a part holds what the program does not write,
+or where the page holds a conflict's markers.
+
+`TestCommandReferenceDocuments` holds the other documents to the program
+with the same reader (`cmd/massimo/docs_commands_test.go`):
+every tracked `.md` but `CHANGELOG.md`, `CHANGELOG.d/`, `docs/reports/`,
+`GUIDELINES/wip/`, `third_party/`, the UI's vendored files
+and the command line's page itself.
+It reads their fenced blocks of a shell alone:
+those marked `bash`, `sh`, `shell`, `zsh`, `console`,
+`powershell`, `pwsh`, `ps1`, `bat` or `cmd`, and those with no mark.
+A block of any other language holds data,
+such as a program's printed version in `text` or an arrow in `mermaid`.
+The marks read are listed, not those skipped,
+so that a new data language needs no entry.
+In a `console` block only the lines behind a prompt are read.
+Of a block's lines only those that run `massimo` are read,
+in the forms above:
+a line that starts with a command's name or a flag may be another program's there.
+Not read, besides what the list above names:
+code spans, indented code blocks, the site's HTML pages,
+and a program named by a variable (`"$bin" serve`).
+A flag is looked up by its name; its value and the arguments are not checked.
+The failure names the file, the line and what to correct;
+under GitHub Actions each fault is also printed as an error annotation
+of its file and line.
+`TestCommandReferenceDocumentsFaults` plants faults in a made-up document.
 
 CI on a branch needs no pull request:
 `gh workflow run ci.yml --ref <branch>` starts the suites on the branch's head,
@@ -574,7 +633,7 @@ the soak finds a flaky test that the runs of its pull request did not.
 | Go | `TestNoFailingRequestOffTheTest` of `tools/helpers` (`go test ./tools/helpers`) | a request that fails the test from another goroutine: a call of `testkit.Request`, or of a function or method of the package's test files that reaches it, in a `go` statement, a `.Go(func…)`, `time.AfterFunc`, `context.AfterFunc` or a function handed to a runner of the package's tests (`atOnce`); no list and no comment excuses a place; it does not see a callback that the product, a server or a fake Cube runs, nor a helper reached through a struct field or an interface, and it takes two methods of one name for one | "The requests of a server test" |
 | Go | `TestUnscaledWaits` of `tools/helpers` (`go test ./tools/helpers`) | a wait by a literal that the scale does not give (`time.Sleep`, `time.After`, `time.AfterFunc`, `time.NewTimer`, `time.NewTicker`, `time.Tick`, `context.WithTimeout` and `WithDeadline` with their `Cause` forms, a connection's `SetReadDeadline`, `SetWriteDeadline` and `SetDeadline`, an elapsed-time guard `time.Since(start) > d` or `time.Now().Sub(start) > d`, also through a variable assigned from either, of a duration written out), in a test outside the benchmarks: it fails unless the duration is `testkit.Scale`'s (a variable or a function of which every value is), or the line, or the line above it, says `// Built by hand, not through <helper>: <reason>`, the helper a function or a method the module declares and the reason at least three words; it does not read the reason, nor whether the helper is the closest one | "Still written by hand"; "The scale" |
 | Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
-| Documents | `tools/doccheck/links.py`, `headings.py`, `settings.py` (`python3 tools/doccheck/links.py`, `…/headings.py`, `…/settings.py`; `--self-test` tests each); CI's Guidelines job | a `MASSIMO_*` setting the program reads without a row in `docs/admin/configuration.md`, or a row for one it does not read; a relative link or anchor of a document or of the site's pages that resolves to nothing, a link to `main` in the landing page or `docs/fragments/`, and a cited heading or document that is not there, a released migration's excused by exact citation in `headings.py` | each script's description; `GUIDELINES/project/CI.md`, section 4 |
+| Documents | `tools/doccheck/links.py`, `headings.py`, `settings.py` (`python3 tools/doccheck/links.py`, `…/headings.py`, `…/settings.py`; `--self-test` tests each); CI's Guidelines job | a `MASSIMO_*` setting the program reads without a row in `docs/admin/configuration.md`, or a row for one it does not read; a relative link or anchor of a document or of the site's pages that resolves to nothing, an image one names that is not committed, a picture of `docs/screenshots/` that the screenshot run does not take or one it takes that is not committed, a block of commands of the Linux install pages that `tools/install-test/blocks.py` does not classify, or one that no scenario runs and that changed, a link out of the channel in the landing page or `docs/fragments/`, a "(since x.y)" above the line of `packaging/line`, and a cited heading or document that is not there, a released migration's excused by exact citation in `headings.py` | each script's description; `GUIDELINES/project/CI.md`, section 4 |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
 
 ## How a Go test waits
@@ -1069,7 +1128,7 @@ the tests that still swap one,
 such as `TestWallReset` its `wallSilence` and `cmd/massimo`'s apt tests `healthEvery`,
 are on their package's `serialTests`.
 The network configuration's reads and writes take `cubelan.NetWaits`,
-which `massimo netconfig` leaves 0.
+which `massimo cube network` leaves 0.
 Its tests against the fake Cube give the calls it answers deadlines of half a second,
 scaled, and 5 s for a restart;
 the calls it leaves unanswered get short waits of their own (`silentWaits`),
@@ -1875,6 +1934,14 @@ It never closes a listener to learn a free port,
 nor closes one and opens another on its port:
 between the two, another program can take it,
 such as another package's tests under `make race`.
+A test that needs several ports holds them all before the first is closed,
+by the test or by the product it handed the listener to.
+The system can give the port of a listener closed to the next one that asks,
+as Windows has done,
+so that a `Hold`, `Taken`, `Keep` or `Listen` after the close gets that port,
+and `Closed` of `testkit.Ports`, which answers by address,
+then names the listener of the port's earlier use.
+`TestPortsClosed` takes its four ports first.
 
 - **`testkit.Listen(t)`, `testkit.ListenPacket(t)`**:
   a TCP listener, a UDP socket, on the loopback at a port the system chose,
@@ -1968,7 +2035,7 @@ such as another package's tests under `make race`.
   A fake that is never paused is unchanged,
   but for a `SingleClient` fake on a listener that is not TCP's,
   which refuses a second client by a close;
-  `massimo fakecube` has no pause, and listens on TCP.
+  `massimo dev fakecube` has no pause, and listens on TCP.
   For the moment of a `Resume`, another listener can take the port,
   as in the race of a port freed and taken again; `Resume` then fails.
 - **An address where no Cube is** is a paused fake

@@ -634,10 +634,10 @@ func TestProxyAlertAtASwitch(t *testing.T) {
 	}
 }
 
-// The log's prune takes the raised line away while the condition holds: the
-// record says "open" and no line is open, so the next read raises it again.
-// A person's settle, as "settled", stays quiet through the same prune, across
-// a restart too.
+// The log loses the raised line while the condition holds: the record says
+// "open" and no line is open, so the next read raises it again. A person's
+// settle, as "settled", stays quiet through the prune of its lines, across a
+// restart too.
 func TestProxyAlertRaisedAgainWhereTheLogLostIt(t *testing.T) {
 	t.Parallel()
 	clock := newAlertClock()
@@ -657,14 +657,14 @@ func TestProxyAlertRaisedAgainWhereTheLogLostIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	prune()
+	loseLines(t, r.st, kindProxyApartments)
 	if got := r.raised(); len(got) != 0 {
-		t.Fatalf("the prune left %d lines", len(got))
+		t.Fatalf("%d lines left", len(got))
 	}
 	r.read(proxyAlertClock)
 	got := r.raised()
 	if len(got) != 1 || len(r.open()) != 1 || r.told() != toldOpen {
-		t.Fatalf("after the prune: %d lines, %d open, told %q", len(got), len(r.open()), r.told())
+		t.Fatalf("after the loss: %d lines, %d open, told %q", len(got), len(r.open()), r.told())
 	}
 	r.read(proxyAlertClock)
 	if got := r.raised(); len(got) != 1 {

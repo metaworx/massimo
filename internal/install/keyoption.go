@@ -25,7 +25,7 @@ const keyInBackupsVar = env.KeyInBackups
 
 // keyOptionWarning is what an install without the option says.
 const keyOptionWarning = "warning: the key file (identity.key) is not put into the server's backups: a restore of users and sign-in on another box " +
-	"needs a copy of it kept elsewhere, and a box lost with its key file loses them; massimo install -key-in-backups puts it into the backups; " + store.OlderBackupsNote
+	"needs a copy of it kept elsewhere, and a box lost with its key file loses them; massimo service install -key-in-backups puts it into the backups; " + store.OlderBackupsNote
 
 // keyInBackupsOn reads a switch's value as serve does for this option:
 // on, true, yes, 1 or enabled, in any case.

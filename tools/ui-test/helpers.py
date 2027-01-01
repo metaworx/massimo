@@ -70,6 +70,7 @@ a fixed pause.
 """
 import base64
 import contextlib
+import copy
 import hashlib
 import hmac
 import json
@@ -77,12 +78,14 @@ import math
 import os
 import re
 import secrets
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.parse
+import urllib.request
 import weakref
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -245,6 +248,34 @@ def wait_until(page, expr, seconds):
                 raise gave_up(f"wait_until({shown!r})", seconds, err) from err
             return NotHeld(got, seconds)
         page.wait_for_timeout(200)
+
+
+def burst_in(page, seconds=10):
+    """Waits for the event stream of a page just opened without a cursor,
+    open and its burst of states in, and returns whether both came, for
+    seconds (scaled) each. The stream starts with a state per device,
+    which the page takes up as it comes, over what a read a test started
+    meanwhile answered (duringRead): state.eventsOpen alone is no such
+    moment. The server gives the cursor's id with the last state of each
+    Cube, so eventsLast holds every Cube with devices once all are in; a
+    Cube without any has no state and no id. The devices are asked for
+    outside the page, whose requests the tests count and whose routes
+    stub."""
+    if not wait_until(page, "state.eventsOpen", seconds):
+        return False
+    origin, token, serials = page.evaluate(
+        "[location.origin, state.token, state.eventsCube ? [state.eventsCube] : state.cubes.map((c) => c.serial).filter(Boolean)]")
+    with_devices = []
+    for serial in serials:
+        answer = page.context.request.get(f"{origin}/api/v1/cubes/{serial}/devices?devices=all",
+                                          headers={"Authorization": "Bearer " + token} if token else {})
+        assert answer.ok, f"the devices of {serial}: HTTP {answer.status}"
+        if answer.json():
+            with_devices.append(serial)
+    if not with_devices:
+        return True
+    return wait_until(page, "state.eventsCube ? !!eventsLast : "
+                      f"{json.dumps(with_devices)}.every((s) => (eventsLast || '').split(',').some((i) => i.startsWith(s + ':')))", seconds)
 
 
 def settled(page, look, ok, seconds=5):
@@ -719,13 +750,94 @@ def page_defaults(context):
     open (wait_rooms). The time is the page's own default, not the
     context's, which route.fetch would take too: that keeps Playwright's
     30 s. conftest.py's new_context, and so the page fixture's context,
-    has it."""
+    has it, as has STATE_ACCESS."""
 
     def made(page):
         page.set_default_timeout(scaled_ms(PAGE_SECONDS))
         ApiReads(page)
 
     context.on("page", made)
+    context.add_init_script(STATE_ACCESS)
+
+
+def answer_invented_cube(page, serial):
+    """Answers the reads of a Cube the server
+    does not serve (itself, its rooms and its devices), which a test put into the page's list of Cubes, as
+    those of a Cube without any: the page reads every Cube it lists, and
+    the server's 404 would fail the test (the guard of the page
+    fixture)."""
+    def empty(route):
+        route.fulfill(status=200, content_type="application/json", body="[]")
+
+    safe_route(page, "**/api/v1/cubes/%s" % serial, lambda route: route.fulfill(status=200, content_type="application/json", body="{}"))
+    safe_route(page, "**/api/v1/cubes/%s/rooms?devices=all" % serial, empty)
+    safe_route(page, "**/api/v1/cubes/%s/devices?devices=real" % serial, empty)
+    safe_route(page, "**/api/v1/cubes/%s/config/run" % serial,
+               lambda route: route.fulfill(status=200, content_type="application/json", body='{"state":"none"}'))
+
+
+def control(method, path, body=None):
+    """Asks the set's fake Cube's control (conftest.CONTROL): /duty, /drop."""
+    from conftest import CONTROL, api_open  # conftest imports this file
+    req = urllib.request.Request(CONTROL.rstrip("/") + path, data=None if body is None else json.dumps(body).encode(), method=method)
+    with api_open(req) as resp:
+        assert resp.status == 204, f"the fake Cube's {method} {path}: {resp.status}"
+
+
+def budget_of(page, pct):
+    """The fake Cube reports pct of its radio budget used, and the server,
+    connected to it again, has read that."""
+    from conftest import cube_entry  # conftest imports this file
+    control("PUT", "/duty", {"duty": pct})
+    control("POST", "/drop")
+
+    def read(entry):
+        return (entry.get("connected") and (entry.get("budget") or {}).get("duty_cycle_pct") == pct
+                and (entry.get("link") or {}).get("state") == "connected")
+    held, last = settled(page, cube_entry, read, 30)
+    assert held, f"the server reads {pct} % used: {last}"
+
+
+def plan_of(*rooms):
+    """A plan of the settings run as POST …/config/plan answers it, stubbed:
+    the eco temperature of each room's first thermostat changed."""
+    def first(room):
+        return next(d["rf_address"] for d in room["devices"] if d["type"].endswith("thermostat") or d["type"].endswith("plus"))
+    return {"plan": "stubbed", "cost_pct": 4, "duty_cycle_pct": 3, "ceiling_pct": 70, "rooms_now": len(rooms), "backup": True, "equal": [],
+            "rooms": [{"room_id": r["id"], "wakeups": 1, "radiograms": 1, "cost_pct": 2, "warnings": [],
+                       "devices": [{"rf_address": first(r), "changes": [{"field": "eco_temp", "old": 17, "new": 16}]}]} for r in rooms]}
+
+
+def run_of(state, rooms, room_state):
+    """A run as GET …/config/run answers it, stubbed."""
+    return {"id": "stubbed", "kind": "send", "state": state, "by": "owner", "started": "2026-01-01T00:00:00Z", "ceiling_pct": 70,
+            "budget": {"duty_cycle_pct": 3, "free_memory_slots": 50, "updated_at": "2026-01-01T00:00:00Z"},
+            "rooms": [{"room_id": r["id"], "state": room_state, "devices": []} for r in rooms]}
+
+
+def run_over(page, serial):
+    """No settings run of the Cube goes: one left by a failed test is aborted."""
+    from conftest import api_call  # conftest imports this file
+
+    def run():
+        return api_call("GET", f"api/v1/cubes/{serial}/config/run")
+
+    if run().get("state") in ("running", "waiting"):
+        api_call("DELETE", f"api/v1/cubes/{serial}/config/run")
+    held, last = settled(page, run, lambda r: r.get("state") not in ("running", "waiting"), 60)
+    assert held, f"the run over: {last}"
+
+
+def stream_event(page, kind, data):
+    """An event of the open stream, as the server would send it."""
+    page.evaluate("([kind, data]) => state.events.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data)}))", [kind, data])
+
+
+def reread(page, serial="KEQ0000100"):
+    """An event of the Cube's values, and the read it asks."""
+    with page.expect_response(lambda r: r.url.endswith(f"/cubes/{serial}/config")):
+        stream_event(page, "config", {"cube_serial": serial})
+    answered(page)
 
 
 def answered(page, held=(), seconds=5):
@@ -973,6 +1085,7 @@ def started_again(page, seen, before=0, seconds=10):
     Block 24). A ticket the page asked for before the sign-in, refused and
     sent again after it, is one more to wait past (before + 1)."""
     came, _ = settled(page, lambda: len(seen) > before and page.evaluate("state.eventsOpen"), bool, seconds)
+    came = came and burst_in(page, seconds)
     assert came, f"the page started again after the sign-in, its stream open: {len(seen) - before} new ticket(s)"
 
 
@@ -1349,6 +1462,12 @@ def start_pushed(page, seconds=5):
     return wait_until(page, "!prefsSync.timer && !!prefsSync.held.ui", seconds)
 
 
+def pushes_done(page):
+    """Waits until no push of the settings waits or is under way."""
+    assert wait_until(page, "!prefsSync.timer && !prefsSync.keys.size && !prefsSync.sending.ui.length && "
+                            "!prefsSync.sending.schemes.length", 5), "the pushes are done"
+
+
 # --- the stream held ------------------------------------------------------
 
 # The hold of the stream, in the page (PAGE_KIT's k.held): from now on the
@@ -1397,6 +1516,21 @@ def held_stream(page):
 
 # --- what the page reads and what its stream brings -------------------
 
+# The one place where a test reads or writes the rooms and the devices of
+# the view shown: once the page's scripts are in, state.rooms and
+# state.unlisted are those of viewOf() (the Cube chosen, state.serial, or
+# the apartment chosen, "apt:<uid>"), and state.roomsOf is that view once
+# its rooms are read, null before. The page itself keeps them per view
+# (app.js roomsOfCube).
+STATE_ACCESS = """document.addEventListener("DOMContentLoaded", () => {
+  if (typeof state === "undefined" || typeof roomsOfCube !== "function") return;
+  Object.defineProperties(state, {
+    rooms: { configurable: true, get: () => roomsOfCube(viewOf()), set: (v) => { cubeData(viewOf()).rooms = v; } },
+    unlisted: { configurable: true, get: () => unlistedOfCube(viewOf()), set: (v) => { cubeData(viewOf()).unlisted = v; } },
+    roomsOf: { configurable: true, get: () => (cubeLoaded(viewOf()) ? viewOf() : null) },
+  });
+});"""
+
 # PAGE_KIT is put into every page of the page fixture before the page's
 # own scripts (conftest.py). It wraps the page's EventSource, so that
 # every event the page's listeners take is recorded in
@@ -1411,7 +1545,10 @@ def held_stream(page):
 # events of a device in window.__uiTest.keep (Reads.keep), once the page's
 # own listeners have drawn the event; kept counts those reads. While
 # held_stream holds the stream, the server's events wait for its end
-# before the page's listeners and those reads.
+# before the page's listeners and those reads. An event a test dispatches
+# on the stream without a cube_serial is one of the Cube chosen, as each
+# of a Cube's events names its Cube (GET /api/v1/events), but for the
+# server's own kinds (app.js SERVER_KINDS), which name none.
 PAGE_KIT = """(() => {
   const k = window.__uiTest = { events: [], streams: 0, fromServer: false, isolated: false, probes: 0, probed: 0, appends: 0,
     keep: new Set(), kept: 0, held: null };
@@ -1501,6 +1638,16 @@ PAGE_KIT = """(() => {
     }
     removeEventListener(type, fn, opts) {
       return remove.call(this, type, wrapped.get(fn) || fn, opts);
+    }
+    dispatchEvent(ev) {
+      if (ev instanceof MessageEvent && typeof ev.data === "string" && typeof state !== "undefined" && state.serial &&
+          !(typeof SERVER_KINDS !== "undefined" && SERVER_KINDS.has(ev.type))) {
+        const data = JSON.parse(ev.data);
+        if (data && typeof data === "object" && !Array.isArray(data) && !("cube_serial" in data)) {
+          ev = new MessageEvent(ev.type, { data: JSON.stringify({ ...data, cube_serial: state.serial }), lastEventId: ev.lastEventId });
+        }
+      }
+      return super.dispatchEvent(ev);
     }
   }
   window.EventSource = Watched;
@@ -2198,21 +2345,35 @@ def icon_after_last_line(page, sel):
     return after or below, m
 
 
-CUBE_ITEM = "#cube-menu .menu-items button[data-value='%s']"
+def look_at_cube(page, serial):
+    """A look at a Cube, as a tap on its card's name or on Home's row makes
+    it: the Cube the one seen last (seeCube, app.js), its card opened and
+    brought into view (showCard)."""
+    page.evaluate("(s) => { seeCube(s); MassimoParts.rooms.showCard(s); }", serial)
 
 
-def cube_item(page, value):
-    """An entry of the Cube choice by its value: a Cube's serial,
-    found:<serial>, or __discover; in the page whether open or not."""
-    return page.locator(CUBE_ITEM % value)
-
-
-def choose_cube(page, value):
-    """The Cube choice opened and an entry chosen, as a user does."""
-    menu = page.locator("#cube-menu")
+def pick_page_cube(page, serial):
+    """Cube settings' choice in the title row opened and a Cube chosen, as
+    a user does; there where the page has several Cubes."""
+    menu = page.locator("#cube-page .page-cube, .page-bar .page-cube")
     if menu.get_attribute("open") is None:
-        menu.locator("summary").click()
-    cube_item(page, value).click()
+        menu.locator(":scope > summary").click()
+    menu.locator(".menu-items button[data-value='%s']" % serial).click()
+
+
+def search_for_cubes(page):
+    """The search for new Cubes started by the button in System settings →
+    Cubes, as a user does; the page stays there."""
+    show_view(page, "system")
+    page.locator(SEARCH_BUTTON).click()
+
+
+SEARCH_BUTTON = "#cubes-list .search-cubes"
+
+
+def search_done(page):
+    """Waits until the search for Cubes can run again."""
+    assert wait_until(page, "!document.querySelector('%s').disabled" % SEARCH_BUTTON, 10), "the search done"
 
 
 def _dots_menu(at, own=False):
@@ -2617,10 +2778,10 @@ def stub_me(page, capabilities, **more):
 # The pages of the main area: how a user opens each, and the section it
 # shows.
 VIEW_BUTTON = {"tiles": "#view-tiles"}
-VIEW_MENU = {"log": "#menu-log", "cube": "#menu-cube", "system": "#menu-system", "maint": "#menu-maint", "info": "#menu-info",
+VIEW_MENU = {"log": "#menu-log", "programmes": "#menu-programmes", "roomsettings": "#menu-roomsettings", "cube": "#menu-cube", "system": "#menu-system", "maint": "#menu-maint", "info": "#menu-info",
              "me": "#menu-me"}  # in ☰
 VIEW_CARD = ("profile", "prefs", "notify")  # the personal page's cards, from its sections menu
-VIEW_SECTION = {"tiles": "#rooms", "log": "#logview", "me": "#me", "profile": "#profile", "prefs": "#prefs", "notify": "#notify",
+VIEW_SECTION = {"tiles": "#rooms", "log": "#logview", "programmes": "#programmes", "roomsettings": "#roomsettings", "me": "#me", "profile": "#profile", "prefs": "#prefs", "notify": "#notify",
                 "cube": "#cube-page", "system": "#system", "maint": "#maint-page", "info": "#info-page"}
 
 
@@ -2699,6 +2860,11 @@ def same_and_open(page, selector):
     """Whether the element of selector, a details, is the one mark marked
     and is open: a list that a load left in place and open."""
     return page.evaluate("(s) => { const d = document.querySelector(s); return !!d && d.__mark === s && d.open; }", selector)
+
+
+def focus_awaited(page, selector):
+    """True once the focus is on an element that matches selector, waited for."""
+    return wait_until(page, "!!document.activeElement && document.activeElement.matches(%r)" % selector, 5)
 
 
 def focus_in_turn(page, click, focused):
@@ -2961,7 +3127,7 @@ def lacking_tooltip(page, where):
 
 # The headings the page shows now, in the order of the page, each with the
 # level its element has, the kind of title it is by the model of the
-# headers (AP UiCleanup, Block 8; docs/ui.md "Headers and their levels")
+# headers (AP UiCleanup, Block 8; docs/ui-internals.md "Headers and their levels")
 # and, for a caption, whether it stands inside a group (a box of groupBoxes),
 # and its look as the style gives it (font size, weight and the line above):
 # the product's name (h1, the header's), a page's title (h2: the page bar's,
@@ -2984,6 +3150,7 @@ HEADINGS = """(groupBoxes) => {
     if (h.closest('dialog, [role="dialog"]')) return 'dialog';
     if (h.matches('.brand-name')) return 'product';
     if (h.matches(PAGE)) return 'page';
+    if (h.matches('.cube-card h4.room-name, .cube-card h4.line-name, .unlisted h4')) return 'room';
     if (h.matches(CARD)) return 'card';
     if (h.matches(OWN)) return 'own';
     return 'none';
@@ -2995,7 +3162,7 @@ HEADINGS = """(groupBoxes) => {
     const cs = getComputedStyle(h);
     out.push({
       tag: h.tagName.toLowerCase(), level: Number(h.tagName[1]), kind: kindOf(h), text: (h.querySelector('.group-title-text') || h).textContent.trim().slice(0, 40),
-      grouped: !!groupBoxes.length && !!h.closest(groupBoxes.join(', ')), look: [cs.fontSize, cs.fontWeight, cs.borderTopWidth],
+      grouped: !!groupBoxes.length && !!h.closest(groupBoxes.join(', ')), tiled: !!h.closest('.tile.room'), look: [cs.fontSize, cs.fontWeight, cs.borderTopWidth],
       outline: dlg ? (dlg.id || dlg.className || 'dialog') : 'page',
     });
   }
@@ -3003,15 +3170,17 @@ HEADINGS = """(groupBoxes) => {
 }"""
 
 # The level each kind of title has by the model of the headers.
-HEADING_LEVEL = {"product": 1, "page": 2, "card": 3, "group": 4}
+HEADING_LEVEL = {"product": 1, "page": 2, "card": 3, "group": 4, "room": 4}
 
 
 def heading_levels(page, where, group_boxes=(".repair-box",)):
     """The headings the page shows now (HEADINGS) as (what it saw, what is
     wrong with each), the one walk of the headers' levels (AP UiCleanup,
     Block 8): the product's name is an h1, a page's title an h2, a card's
-    an h3, a group's an h4 and a caption an h4, or an h5 inside a group
-    (a box of group_boxes, where a GroupTitle heads it); a heading that is
+    an h3, a room's in a Cube's card (and
+    Devices without a room) an h4, a group's an h4 and a caption an h4, or an h5 inside a group
+    (a box of group_boxes, where a GroupTitle heads it), a group's and a
+    caption's each a level lower in a room's tile, headed by an h4; a heading that is
     none of these, a dialog's, a panel's and the scheme editor's aside,
     has no level of the model; and, in each outline (the page's, a
     dialog's), a level falls by any steps and rises by one at most, so
@@ -3026,8 +3195,10 @@ def heading_levels(page, where, group_boxes=(".repair-box",)):
         said = f'{h["tag"]} "{h["text"]}"'
         seen.append({"kind": h["kind"], "tag": h["tag"], "level": h["level"], "text": h["text"], "look": tuple(h["look"])})
         want = HEADING_LEVEL.get(h["kind"])
+        if h["kind"] == "group" and h["tiled"]:
+            want += 1
         if h["kind"] == "caption":
-            want = 5 if h["grouped"] else 4
+            want = (5 if h["grouped"] else 4) + h["tiled"]
             if h["level"] != want:
                 wrong.append(f'{where}: a caption is an h{want} {"inside" if h["grouped"] else "outside"} a group, not an {h["tag"]}: {said}')
         elif h["kind"] == "none":
@@ -3202,6 +3373,8 @@ def wait_started(page, api, seconds=START_SECONDS, selector=".room", state="visi
     start; on a timeout an AssertionError names the API reads still open
     and the page's message line, which say which read the start waited
     for."""
+    if selector == ".room" and state == "visible":
+        selector = ".room:visible"  # the Cubes' cards stay in the page, hidden, while an apartment is shown
     try:
         page.wait_for_selector(selector, state=state, timeout=scaled_ms(seconds))
     except PlaywrightTimeout:
@@ -3227,6 +3400,22 @@ DIALOG_OPEN = "document.getElementById('login-dialog').open"
 LEAVING_DIALOG = "#leaving dialog.forms-dialog"
 
 _SIGN_IN_WAITS = ("rooms", "started", "scoped", None)
+
+
+def fresh(new_context):
+    """A browser context of its own with the token and nothing else."""
+    from conftest import TOKEN, URL  # conftest imports this file
+    ctx = new_context()  # not own_page: this helper has no guard or watch to give it
+    ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
+    page = ctx.new_page()
+    page.goto(URL)
+    wait_rooms(page)
+    return page
+
+
+def rule_row(page, kind):
+    """The row of a kind's rule on Notifications."""
+    return page.locator(f"#notify-rules .notify-row[data-kind={kind}]")
 
 
 def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
@@ -3376,23 +3565,130 @@ def apartment_with_rooms(case, after_pages, tail="", name="Casa"):
     return key, uid, rooms
 
 
+GUEST_PASSWORD = "quiet-harbour-attempt"
+LONG_AGO = "2000-01-01T00:00"  # a stay's start and end, both over
+LONG_OVER = "2000-06-01T00:00"
+
+
+def guest_session(name):
+    """A session of the user name, made with GUEST_PASSWORD, by the password
+    sign-in (POST api/v1/login)."""
+    from conftest import URL, api_open  # conftest imports this file
+    req = urllib.request.Request(URL.rstrip("/") + "/api/v1/login", method="POST", headers={"Content-Type": "application/json"},
+                                 data=json.dumps({"user": name, "password": GUEST_PASSWORD, "label": "ui-test"}).encode())
+    with api_open(req, 10) as resp:
+        return json.loads(resp.read())["token"]
+
+
+class Stay:
+    """A stay of a user in an apartment, a row written to the set's store as
+    the stay routes write it, from starts to ends (local times
+    of the apartment, None for none); end() ends it in the past and remove()
+    takes it away again."""
+
+    def __init__(self, user, apartment_uid, starts=LONG_AGO, ends=None):
+        if not os.environ.get("UI_TEST_SERVE_LOG"):
+            import pytest  # the kit needs it nowhere else
+            pytest.skip("the set's store is not known: a stay is written there")
+        self.path = data_path("massimo.db")
+        self.uid = "01a9b000-0000-7000-8000-" + own_id()[:12]
+        at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        self.run("INSERT INTO apartment_users (uuid, apartment_id, user_uuid, starts_local, ends_local, created_at, updated_at, origin) "
+                 "SELECT ?, a.id, u.uuid, ?, ?, ?, ?, '' FROM apartments a, users u WHERE a.uuid = ? AND u.name = ?",
+                 (self.uid, starts, ends, at, at, apartment_uid, user))
+        self.run("UPDATE users SET scoped = 1 WHERE name = ?", (user,))
+
+    def run(self, sql, args):
+        db = sqlite3.connect(self.path, timeout=30)
+        try:
+            db.execute(sql, args)
+            db.commit()
+        finally:
+            db.close()
+
+    def end(self):
+        """The stay over, so that the user's scope is empty."""
+        self.run("UPDATE apartment_users SET starts_local = ?, ends_local = ? WHERE uuid = ?", (LONG_AGO, LONG_OVER, self.uid))
+
+    def remove(self):
+        self.run("DELETE FROM apartment_users WHERE uuid = ?", (self.uid,))
+
+
+class GuestSet:
+    """What a test of a user limited to apartments sets up: apartments, each
+    with a room of the set's Cube, a guest (role another one) and the stays
+    the test gives it."""
+
+    def __init__(self, case, after_pages, count=2, role="guest"):
+        from conftest import CUBE, api_call  # conftest imports this file
+        rooms = [r for r in api_call("GET", f"api/v1/cubes/{CUBE}/rooms") or [] if r.get("room_uid")]
+        assert len(rooms) >= count, f"the set's Cube has {count} rooms the server knows"
+        self.rooms, self.apartments, self.stays = rooms, [], []
+        for i in range(count):
+            key, uid = make_apartment(case, after_pages, "sc%d" % i, "Stay%d" % i)
+            api_call("PUT", f"api/v1/apartments/{key}/rooms/{rooms[i]['room_uid']}")
+            self.apartments.append((key, uid))
+        self.name = "gst-" + own_id()[:12]
+        api_call("POST", "api/v1/users", {"name": self.name, "role": role, "password": GUEST_PASSWORD})
+        after_pages(lambda: ([s.remove() for s in self.stays], remove_user(self.name)))
+
+    def stay(self, i, starts=LONG_AGO, ends=None):
+        """A stay in the i-th apartment."""
+        s = Stay(self.name, self.apartments[i][1], starts, ends)
+        self.stays.append(s)
+        return s
+
+    def uid(self, i):
+        return self.apartments[i][1]
+
+    def page(self, new_context, guard, watch, **args):
+        """The guest's page, its start over."""
+        return own_page(new_context, guard, watch, token=guest_session(self.name), ready="scoped", **args)
+
+
+# The apartments' choice in the header (header/Choice.tsx): an entry per apartment by "apt:" and its uid, and, for who reads Cubes, first
+# the entry that leads back to the Cubes' cards.
+APARTMENT_ITEM = "#apartment-menu .menu-items button[data-value='%s']"
+CUBES_ITEM = "#apartment-menu .menu-items button:not([data-value^='apt:'])"
+
+
 def apartment_item(page, uid):
-    """The Cube choice's entry of an apartment, by its uid; in the page
-    whether the choice is open or not (cube_item)."""
-    return cube_item(page, "apt:" + uid)
+    """The apartments' choice's entry of an apartment, by its uid; in the
+    page whether the choice is open or not."""
+    return page.locator(APARTMENT_ITEM % ("apt:" + uid))
+
+
+def _choose(page, item):
+    """The apartments' choice opened and an entry chosen, as a user does."""
+    menu = page.locator("#apartment-menu")
+    if menu.get_attribute("open") is None:
+        menu.locator(":scope > summary").click()
+    item.click()
 
 
 def choose_apartment(page, uid, seconds=10):
-    """An apartment chosen in the Cube choice, as a user does, once the
-    choice lists it (the page reads the apartments as the choice opens and
-    where it restores one: the test has it read at once), and the page
+    """An apartment chosen in the apartments' choice, as a user does, once
+    the choice lists it (the page reads the apartments as the choice opens
+    and where it restores one: the test has it read at once), and the page
     showing its rooms: state.apt is it and the rooms are its own
     (state.roomsOf)."""
     page.evaluate("MassimoParts.header.loadApartments()")
-    assert wait_until(page, "document.querySelector(%s) !== null" % json.dumps(CUBE_ITEM % ("apt:" + uid)), seconds), "the choice lists the apartment"
-    choose_cube(page, "apt:" + uid)
+    assert wait_until(page, "document.querySelector(%s) !== null" % json.dumps(APARTMENT_ITEM % ("apt:" + uid)), seconds), \
+        "the choice lists the apartment"
+    _choose(page, apartment_item(page, uid))
     assert wait_until(page, "state.apt && state.apt.uid === %s && state.roomsOf === 'apt:' + state.apt.uid && state.rooms.length > 0" % json.dumps(uid), seconds), \
         "the apartment's rooms are shown"
+
+
+def show_cubes(page, serial=None, seconds=10):
+    """The way back from an apartment to the Cubes' cards by the choice's
+    first entry, as a user does; with serial, that Cube then looked at
+    (look_at_cube)."""
+    _choose(page, page.locator(CUBES_ITEM).first)
+    assert wait_until(page, "!state.apt && state.roomsOf === state.serial", seconds), "the Cubes are shown"
+    if serial:
+        look_at_cube(page, serial)
+        assert wait_until(page, "state.serial === %s && state.roomsOf === %s" % (json.dumps(serial), json.dumps(serial)), seconds), "that Cube is seen"
 
 
 def apartment_tile(page, room_uid):
@@ -3766,7 +4062,7 @@ def own_page(new_context, guard, watch, me=_BARE, *, app=None, bridge=None, brid
         page.locator("#login-dialog[open]").wait_for()
     elif ready == "started":
         wait_rooms(page)
-        assert wait_until(page, "state.eventsOpen", 10), "the stream is open"
+        assert burst_in(page), "the stream is open, its states in"
     elif ready == "scoped":
         assert wait_until(page, "state.me && state.me.scope && state.lastPoll", 15), "the scoped user's start is over"
     return page
@@ -3984,7 +4280,7 @@ STATE_EVENTS_JS = """() => {
         state.events.dispatchEvent(new MessageEvent("state", { data: JSON.stringify({
           kind: "state", device: copy.rf_address, state: copy, time: new Date().toISOString() }) }));
       } else {
-        updateDevice(copy);
+        updateDevice(copy, state.serial);
       }
     }
   }"""
@@ -4130,16 +4426,24 @@ class AlertsStub:
     line (its event as GET /api/v1/log lists it) as the test gives them.
     A GET without seen=true leaves out the alerts seen and says seen of
     none; without lines=true no alert has its line; level is the worst
-    of those listed. A settle of an alert with settle takes it out of
-    alerts and answers {"ok": true}; one without settle answers 409, an
+    of all of them. With limit, a page holds that many, those before the
+    request's before, and says more and next_before where others follow;
+    with pending set to True the answer is the server's while it works the
+    alerts out, none and pending (AP AlertsStored, D4-A, D7-A); with
+    unread set to True the first page lists none and says that older ones
+    follow, as where the server read as far as it does without finding one.
+    An alert with a flag, a device's, is on the first page alone, beside
+    the limit, in its place by the id. A settle of an alert with settle
+    takes it out of alerts and answers {"ok": true}; one without settle answers 409, an
     id not listed 404, each with its code, its params and the server's
     English error, as the server refuses them (errcodes_cubes.go).
     The test changes alerts as it goes, and the page shows it at its
     next read (MassimoParts.log.loadAlerts(), the poll). asked keeps the
     GETs' URLs, settled the ids settled; off() takes the route away."""
 
-    def __init__(self, page, alerts):
-        self.page, self.alerts = page, alerts
+    def __init__(self, page, alerts, limit=None):
+        self.page, self.alerts, self.limit = page, alerts, limit
+        self.pending = self.unread = False
         self.asked = []
         self.settled = []
         self.routed = safe_route(page, LOG_ALERTS, self.answer)
@@ -4157,10 +4461,14 @@ class AlertsStub:
         self.asked.append(req.url)
         q = parse_qs(url.query, keep_blank_values=True)
         with_seen, with_lines = _query_flag(q, "seen"), _query_flag(q, "lines")
+        if self.pending:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"level": "", "alerts": [], "pending": True}))
+            return
+        before = int(q.get("before", ["0"])[0])
         out = []
         for a in self.alerts:
             seen = bool(a.get("seen"))
-            if seen and not with_seen:
+            if seen and not with_seen or before and (a["id"] >= before or a.get("flag")):
                 continue
             entry = {k: v for k, v in a.items() if k not in ("seen", "line")}
             if with_seen:
@@ -4168,8 +4476,14 @@ class AlertsStub:
             if with_lines and "line" in a:
                 entry["line"] = a["line"]
             out.append(entry)
-        level = "error" if any(a["level"] == "error" for a in out) else ("warn" if out else "")
-        route.fulfill(status=200, content_type="application/json", body=json.dumps({"level": level, "alerts": out}))
+        level = "error" if any(a["level"] == "error" for a in self.alerts) else ("warn" if self.alerts else "")
+        lines, flags = [a for a in out if not a.get("flag")], [a for a in out if a.get("flag")]
+        body = {"level": level, "alerts": sorted(lines[:self.limit] + flags, key=lambda a: -a["id"])}
+        if self.unread and not before:
+            body.update(alerts=[], more=True, next_before=max(a["id"] for a in self.alerts) + 1)
+        elif self.limit and len(lines) > self.limit:
+            body.update(more=True, next_before=lines[self.limit - 1]["id"])
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
     def _settle(self, route, id):
         a = next((x for x in self.alerts if x["id"] == id), None)
@@ -4302,6 +4616,12 @@ def assert_error_x(page, line, boxes=(), field=None, back=None):
         close_result(page, line, back or field)
 
 
+def css_colour(page, var):
+    """A colour variable of the page's style, as a computed colour."""
+    return page.evaluate("""(v) => { const p = document.createElement('i'); p.style.color = 'var(' + v + ')';
+      document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; }""", var)
+
+
 def assert_error_colour(page, line, dialog=None):
     """The shown error line (a result line that failed: the class bad) is
     in the error colour, the colour of an ordinary result line's error,
@@ -4334,10 +4654,22 @@ def assert_error_colour(page, line, dialog=None):
         page.evaluate(theme_to, was)
 
 
+def press_house(where, choice):
+    """A command for a whole Cube in the head of its card, where the page with one card or a card: eco, auto, comfort,
+    manu or holiday, from the badge's menu below 900 px, else its button."""
+    badge = where.locator(".mode-menu > summary")
+    badge.or_(where.locator(".mode-buttons")).filter(visible=True).first.wait_for(state="visible")
+    if badge.is_visible():
+        badge.click()
+        where.locator(f".mode-menu .choice-{choice}").click()
+    else:
+        where.locator(f".mode-buttons .mode-{choice}").click()
+
+
 def open_house(page):
     """The House panel opened with AUTO."""
-    page.locator("#house-auto").click()
-    page.locator("#house-panel").wait_for(state="visible")
+    press_house(page, "auto")
+    page.locator(".house-panel").wait_for(state="visible")
 
 
 # A message's card at the page's foot (shared/toasts.tsx): one that is not on its way out (a card that goes stays drawn
@@ -5003,7 +5335,7 @@ def reload_with(page, script=None):
         page.context.add_init_script(script)
     page.reload()
     wait_rooms(page, state="attached")
-    assert wait_until(page, "state.eventsOpen", 10), "the event stream opens again"
+    assert burst_in(page), "the event stream opens again, its states in"
 
 
 WINDOW_ROW = "#notify-rules .notify-row[data-kind=window_open] input[type=number]"
@@ -5020,10 +5352,10 @@ STALE_ROW = "#notify-rules .notify-row[data-kind=device_stale] input[type=checkb
 
 
 def notify_puts(page):
-    """The page's PUTs of …/me/preferences/notify from now on: (the token it carried, its body)."""
+    """The page's PATCHes of …/me/preferences/notify from now on: (the token it carried, its body)."""
     puts = []
     page.on("request", lambda r: puts.append((r.headers.get("authorization", ""), r.post_data_json))
-            if r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify") else None)
+            if r.method == "PATCH" and r.url.endswith("/api/v1/me/preferences/notify") else None)
     return puts
 
 
@@ -5458,7 +5790,7 @@ def wait_save(page, form, want, what):
     assert ok, f"{what}: Save is {got}, not {want}"
 
 
-_ROOM_TILE = "#rooms .room"
+_ROOM_TILE = "#rooms .cube-card:not(.hidden) .room"
 
 
 def in_tile(room, sel=""):
@@ -5475,6 +5807,23 @@ def config_tab(tile, tab):
     form = tile.locator(".config-body form").first
     form.wait_for(state="visible")
     return form
+
+
+def tell_next(page, reads, rid):
+    """The room's next switch point and the Cube's clock as the programme's
+    read tells them from now on, a list [next_switch, cube_now] that the
+    test sets: next_switch "" for none, the Cube's clock at first noon of
+    the browser's today."""
+    told = ["", page.evaluate("localDateTimeValue(new Date()).slice(0, 10)") + " 12:00:00"]
+
+    def with_next(body):
+        body.pop("next_switch", None)
+        if told[0]:
+            body["next_switch"] = told[0]
+        body["cube_now"] = told[1]
+        return body
+    reads.change("**/rooms/%d/program" % rid, with_next)
+    return told
 
 
 def first_thermostat_room(page):
@@ -5560,10 +5909,10 @@ def maintenance_shown(page):
 def nothing_busy(page):
     """Nothing of the next user's page waits on a request of the user
     before: no control busy, turning or off for it (aria-busy, the class
-    busy), and the header's search for Cubes free to run."""
+    busy)."""
     left = page.evaluate("() => [...document.querySelectorAll('[aria-busy=true], button.busy')].map((e) => e.id || e.className)")
     assert not left, f"nothing of the next user's page busy: {left}"
-    search = page.evaluate("() => { const e = document.querySelector(\"#cube-menu button[data-value='__discover']\"); return e ? e.disabled : false; }")
+    search = page.evaluate("(s) => { const e = document.querySelector(s); return e ? e.disabled : false; }", SEARCH_BUTTON)
     assert not search, "the next user's search for Cubes can run"
 
 
@@ -5578,7 +5927,7 @@ def unlisted_row(page):
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", lambda devices: (devices or []) + [UNLISTED_DEVICE])
     stub_unstored_detail(page, UNLISTED_DEVICE["serial"])
     page.evaluate("loadRooms()")
-    row = page.locator("#unlisted .device[data-rf='0a0f01']")
+    row = page.locator(".unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
     return row
 
@@ -5637,3 +5986,278 @@ def unroute_channel(page):
     """The routes channel_routes set, taken off again."""
     page.unroute("**/api/v1/update*")
     page.unroute("**/api/v1/settings")
+
+
+# --- two Cubes with the same room numbers -----------------------------------
+
+TWO_FIRST = "KEQ0000100"
+TWO_SECOND = "KEQ0000710"
+EMPTY_ROOM = 90  # a room without devices, which the menu offers to delete
+TWO_OTHER = "B "  # what the second Cube's rooms are named with
+# No read of a Cube's rooms is under way or waiting (app.js).
+NO_READ = "!roomsRuns.size && !turn"
+
+
+class TwoCubes:
+    """The two Cubes as the test answers them: every write is noted in
+    writes as (method, path after api/v1/), answered ok, or kept in held
+    while holding; the first Cube's next room read is kept in first_held
+    where holding_first, the second's in reads while holding_read, and
+    details notes the devices whose detail was read of
+    it."""
+
+    def __init__(self, page):
+        from conftest import api_call  # conftest imports this file
+
+        self.page = page
+        self.writes = []
+        self.bodies = []
+        self.held = []
+        self.reads = []
+        self.details = []
+        self.holding = False
+        self.holding_read = False
+        self.first_held = []
+        self.holding_first = False
+        self.second_loose = []  # the second Cube's devices without a room
+        self.failing_first = 0  # the first Cube's room reads to refuse
+        self.removed = False  # the second Cube removed by the test
+        self.first_loose = []  # the first Cube's devices without a room, beside its own
+        self.differing = []  # the days a room of the first Cube is told to differ on
+        self.gets = []  # the reads of a room's settings and programme
+        self.first = api_call("GET", f"api/v1/cubes/{TWO_FIRST}/rooms?devices=all")
+        self.first.append({"id": EMPTY_ROOM, "name": "Empty", "ready": True, "devices": []})
+        self.second = copy.deepcopy(self.first)
+        for room in self.second:
+            room["name"] = TWO_OTHER + room["name"]
+
+    def handle(self, route):
+        from conftest import api_call  # conftest imports this file
+
+        request = route.request
+        path = request.url.split("/api/v1/", 1)[1]
+        if request.method != "GET":
+            if path.endswith("/events/ticket"):
+                route.fallback()
+                return
+            self.writes.append((request.method, path))
+            self.bodies.append(request.post_data_json if request.post_data else None)
+            if self.holding:
+                self.held.append(route)
+            else:
+                self.answer(route)
+        elif "/rooms/" in path:
+            self.gets.append(path)
+            if self.differing and path.startswith(f"cubes/{TWO_FIRST}/") and path.endswith("/program"):
+                self.json(route, {**api_call("GET", "api/v1/" + path), "differing_days": self.differing})
+            else:
+                route.fallback()
+        elif path == f"cubes/{TWO_FIRST}/rooms?devices=all" and self.failing_first:
+            self.failing_first -= 1
+            self.refuse_route(route, 503)
+        elif path == f"cubes/{TWO_FIRST}/rooms?devices=all" and self.holding_first:
+            self.holding_first = False  # that read alone
+            self.first_held.append(route)
+        elif path == f"cubes/{TWO_FIRST}/rooms?devices=all":
+            self.json(route, self.first)
+        elif path == f"cubes/{TWO_SECOND}/rooms?devices=all":
+            if self.holding_read:
+                self.reads.append(route)
+            else:
+                self.json(route, self.second)
+        elif path == f"cubes/{TWO_FIRST}/devices?devices=real" and self.first_loose:
+            self.json(route, api_call("GET", "api/v1/" + path) + self.first_loose)
+        elif path == f"cubes/{TWO_SECOND}/devices?devices=real":
+            self.json(route, self.second_loose)
+        elif path.startswith(f"cubes/{TWO_SECOND}/devices/"):
+            serial = path.rsplit("/", 1)[1]
+            self.details.append(serial)
+            detail = api_call("GET", f"api/v1/cubes/{TWO_FIRST}/devices/{serial}")
+            detail["settings"] = {**(detail.get("settings") or {}), "temp_method": "mean"}
+            self.json(route, detail)
+        else:
+            route.fallback()
+
+    @staticmethod
+    def json(route, body):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    def answer(self, route):
+        self.json(route, {"ok": True, "devices": []})
+
+    def release(self):
+        """Lets the oldest held write be answered."""
+        self.answer(self.held.pop(0))
+
+    def refuse(self, status=409):
+        """Refuses the oldest held write."""
+        self.refuse_route(self.held.pop(0), status)
+
+    @staticmethod
+    def refuse_route(route, status):
+        route.fulfill(status=status, content_type="application/json", body=json.dumps({"error": "refused by the test"}))
+
+    def fail_read_of_second(self, watch, fold=True):
+        """The second Cube chosen, its first room read refused. Later reads
+        stay held."""
+        watch.expected.append(("devices=all", 503))
+        self.choose_second(fold=fold)
+        self.refuse_route(self.reads.pop(0), 503)
+        assert wait_until(self.page, "!document.getElementById('message').classList.contains('hidden')", 10), "the failed read said"
+
+    def event(self, kind, data):
+        """An event of the open stream, as the server would send it."""
+        stream_event(self.page, kind, data)
+
+    def release_first(self):
+        """Lets the held read of the first Cube's rooms be answered."""
+        self.json(self.first_held.pop(0), self.first)
+
+    def release_reads(self):
+        self.holding_read = False
+        while self.reads:
+            self.json(self.reads.pop(0), self.second)
+
+    def rooms(self):
+        """The first Cube's rooms with a radiator thermostat."""
+        return [r for r in self.first if any(d["type"].startswith("radiator") for d in r["devices"])]
+
+    def name(self):
+        """The first Cube's name."""
+        return self.page.evaluate(f"state.cubes.find((c) => c.serial === '{TWO_FIRST}').name")
+
+    def choose_second(self, held=True, fold=True):
+        """The second Cube looked at (look_at_cube), what the page holds of its
+        rooms (it follows every Cube) forgotten first, so that they are read
+        as the test answers them now; held, they do not come. Its card
+        opens; with fold, the first Cube's card is then closed, so that the
+        first Cube is one whose rooms the page does not show."""
+        assert wait_until(self.page, f"!roomsRuns.has('{TWO_SECOND}') && !wanted.has('{TWO_SECOND}')", 20), "the second Cube not being read"
+        self.holding_read = held
+        self.page.evaluate(f"forgetCubeData('{TWO_SECOND}')")
+        look_at_cube(self.page, TWO_SECOND)
+        if held:
+            assert wait_held(self.page, self.reads), "the second Cube's rooms asked for"
+        else:
+            assert wait_until(self.page, f"roomsOfCube('{TWO_SECOND}').length > 0", 5), "the second Cube's rooms read"
+        if fold:
+            self.fold_first()
+
+    def fold_first(self):
+        head = cube_card(self.page).locator(".card-fold")
+        if head.get_attribute("aria-expanded") == "true":
+            head.click()
+
+    def wrote(self, n):
+        assert wait_held(self.page, self.writes, seconds=8, n=n), f"{n} writes: {self.writes}"
+
+    def all_first(self):
+        other = [w for w in self.writes if not w[1].startswith(f"cubes/{TWO_FIRST}/")]
+        assert not other, f"written to another Cube than the tile's: {other}"
+
+
+def connect_second(page):
+    """The second Cube of TwoCubes answered as connected and the Cubes read, so that its card's commands are there."""
+    reads_of(page).cube(TWO_SECOND, connected=True)
+    page.evaluate("loadCubes()")
+    assert wait_until(page, f"!!document.querySelector(\".cube-card[data-cube='{TWO_SECOND}']:not(.offline)\")", 5), "the second Cube connected"
+
+
+def cube_card(page, cube=TWO_FIRST):
+    """The card of a Cube."""
+    return page.locator(f".cube-card[data-cube='{cube}']")
+
+
+def shown_order(page):
+    """The Cubes of Home's cards, in the order they stand."""
+    return page.evaluate("[...document.querySelectorAll('#rooms .cube-card')].map((c) => c.dataset.cube)")
+
+
+# --- the pages of all rooms (house/) ----------------------------------------
+
+
+def house_choices(page):
+    """The choices the tab's selection of the pages of all rooms holds."""
+    return page.evaluate("JSON.parse(sessionStorage.getItem('massimo.house.selection') || '{}').choices || []")
+
+
+def loads_one(page):
+    """The page told that it follows one Cube at a time (GET /healthz's cubes_loaded, answered by the test)."""
+    from conftest import api_call  # conftest imports this file
+
+    health = dict(api_call("GET", "healthz"), cubes_loaded="one")
+    safe_route(page, "**/healthz", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(health)))
+    page.evaluate("async () => { await checkVersion(); }")
+
+
+def unserved(page, serial):
+    """The Cubes' list answered without the Cube serial, and read: the server serves it no more."""
+    from conftest import api_call  # conftest imports this file
+
+    listed = [c for c in api_call("GET", "api/v1/cubes") if c["serial"] != serial]
+    safe_route(page, CUBES, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(listed)))
+    load_cubes(page)
+
+
+def with_wall(page, room, week=None, serial="KEQ0000100", walls=("0a0999",), virtual=False, change=None):
+    """The reads of the rooms and their values answered with wall
+    thermostats beside the room's radiator thermostat, their week the given
+    one (another Monday by default); the room's virtual wall thermostat
+    left in with virtual, and change(thermostats by radio address) run on the
+    room's values. Of the dict returned, "now" set takes the wall
+    thermostats away, and "to" moves them to that room."""
+    from conftest import api_call  # conftest imports this file
+
+    at = {}
+
+    def placed(body, make):
+        if at.get("now"):
+            return
+        r = next(x for x in body if x["id"] == at.get("to", room["id"]))
+        src = next(x for x in body if x["id"] == room["id"])
+        r["devices"] += [make(next(d for d in src["devices"] if not d.get("virtual")), rf) for rf in walls]
+
+    def values(route):
+        body = api_call("GET", f"api/v1/cubes/{serial}/config")
+
+        def make(radiator, rf):
+            wall = copy.deepcopy(radiator)
+            wall.update(rf_address=rf, name="Wall " + rf[-1], type="wall_thermostat", pending=[], unconfirmed=[])
+            wall["program"] = week or dict(wall["program"], monday=[{"temp": 9.5, "until": "24:00"}])
+            return wall
+
+        placed(body["rooms"], make)
+        if change:
+            change({d["rf_address"]: d for r in body["rooms"] if r["id"] == room["id"] for d in r["devices"]})
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    def rooms(route):
+        body = api_call("GET", route.request.url.split("/", 3)[3])
+        if not virtual:
+            for r in body:
+                r["devices"] = [d for d in r["devices"] if not d.get("virtual")]
+        placed(body, lambda radiator, rf: dict(copy.deepcopy(radiator), rf_address=rf, name="Wall " + rf[-1], type="wall_thermostat"))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    safe_route(page, f"**/api/v1/cubes/{serial}/config", values)
+    safe_route(page, f"**/api/v1/cubes/{serial}/rooms?devices=all", rooms)
+    page.evaluate("async () => { await loadRooms(); }")
+    return at
+
+
+def stub_config_plan(page, rooms, asked):
+    """The plan of a choice answered with one of the rooms' (plan_of), what was asked added to asked: for thermostats and Cubes the server cannot plan."""
+    def plan(route):
+        asked.append(route.request.post_data_json)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(plan_of(*rooms)))
+    safe_route(page, "**/api/v1/cubes/*/config/plan", plan)
+
+
+def planning(page):
+    """The answer of the next plan the page asks."""
+    return page.expect_response(lambda r: r.url.endswith("/config/plan"))
+
+
+def said_n(page, key, n, **params):
+    """The text of the plural key for n in the page's language."""
+    return page.evaluate("([k, n, p]) => tn(k, n, p)", [key, n, params])

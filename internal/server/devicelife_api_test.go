@@ -432,8 +432,8 @@ func holdRoomRows(t *testing.T, st *store.Store) {
 	}
 }
 
-// listedIn is the room the Cube lists the device rf in, 0 for none.
-func listedIn(r *rig, rf string) uint8 {
+// listRoomOfRF is the room the Cube lists the device rf in, 0 for none.
+func listRoomOfRF(r *rig, rf string) uint8 {
 	md := r.rt.client.Snapshot().Metadata()
 	if md == nil {
 		return 0
@@ -499,7 +499,7 @@ func startFailedMoveFrom(t *testing.T, lag, stale bool) *moveRig {
 		t.Fatalf("move: %d %s", code, text)
 	}
 	if stale {
-		testkit.Eventually(t, "the Cube lists the device in room 1", func() bool { return listedIn(r, "0a0204") == 1 })
+		testkit.Eventually(t, "the Cube lists the device in room 1", func() bool { return listRoomOfRF(r, "0a0204") == 1 })
 	} else {
 		in(1)
 	}
@@ -519,7 +519,7 @@ func startFailedMoveFrom(t *testing.T, lag, stale bool) *moveRig {
 		t.Fatalf("the move: %d %s", code, text)
 	}
 	if lag || stale {
-		testkit.Eventually(t, "the Cube lists the device in room 3", func() bool { return listedIn(r, "0a0204") == 3 })
+		testkit.Eventually(t, "the Cube lists the device in room 3", func() bool { return listRoomOfRF(r, "0a0204") == 3 })
 		if d := lifeRow(t, r, "0a0204"); d.RoomID != f.rowOf[1] && !stale || d.RoomID != f.rowOf[2] && stale {
 			t.Fatalf("the row should lag in room 1: %+v", d)
 		}
@@ -628,8 +628,8 @@ func TestDeviceLifeNewWithoutAMove(t *testing.T) {
 			return err == nil && ok && d.RoomID == f.rowOf[uint8(room)]
 		})
 	}
-	if listedIn(r, "0a0204") != 3 || movesLeft(r) != 0 {
-		t.Fatalf("the device is listed in room %d, %d moves remembered", listedIn(r, "0a0204"), movesLeft(r))
+	if listRoomOfRF(r, "0a0204") != 3 || movesLeft(r) != 0 {
+		t.Fatalf("the device is listed in room %d, %d moves remembered", listRoomOfRF(r, "0a0204"), movesLeft(r))
 	}
 	f.answered(t, "new after a move in between and back")
 	if _, err := r.st.AddRole(context.Background(), store.Role{Key: "reader", Capabilities: []string{"read"}}, 0); err != nil {

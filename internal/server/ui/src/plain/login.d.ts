@@ -25,10 +25,16 @@ declare global {
   /** Keeps the step's id for the way back, or answers false; and takes (reads and removes) what is kept, null for none. */
   function keepStep(id: string): boolean;
   function takeStep(): string | null;
+  /** Forgets the pending step: signed in, left or gone (login.js). */
+  function forgetStep(): void;
   /** A link of the own account come back from a provider (oidcReturn), for My profile to show or say why there is none; null for none, set back to null once taken. */
   let oidcLinked: { confirm?: string; error?: string } | null;
+  /** What the line says of a failed save of a preference: the error, or that the page needs a reload where the server answered 405. */
+  function saveFailure(e: Error & { status?: number }): string;
   /** Whether the settings follow the one signed in: a user with the capability preferences. */
   function canSync(): boolean;
+  /** Whether the server keeps preferences for who is in, in a maintenance session too. */
+  function hasPreferences(): boolean;
   /** A role's display name: the name given, else the key's translated name, else the key. */
   function roleLabel(key: string, name?: string): string;
   /** The keys of the six default roles, for a role choice that cannot read the roles. */

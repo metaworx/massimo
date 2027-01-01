@@ -47,6 +47,13 @@ func (s *Server) startPairing(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
+	// Refused while a restore writes names and links: a device paired now
+	// would change the list the restore is writing.
+	unlock, err := s.lockStructureFree(ctx, rt)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	_, stop, err := rt.writerOf(ctx).StartPairing(ctx, timeout)
 	if err != nil {
 		if errors.Is(err, cubelan.ErrInclusionActive) {

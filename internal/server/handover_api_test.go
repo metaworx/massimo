@@ -808,3 +808,25 @@ func TestHandoverCounted(t *testing.T) {
 		t.Error("wrong tokens lock nothing out")
 	}
 }
+
+// A body over the limit is refused at each of the three routes, which need no
+// sign-in, and the token in it is not looked at: the discard does not end it
+// (ANALYSIS ReviewThree H1).
+func TestHandoverBodyBounded(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	token := h.token(t, h.session)
+	body := `{"token":"` + token + `"` + strings.Repeat(" ", 64<<10) + `}`
+	for _, url := range []string{discardURL, checkURL, homeURL} {
+		rec := h.exchange(token, homePeer, url, func(r *http.Request) {
+			r.Body = io.NopCloser(strings.NewReader(body))
+			r.ContentLength = int64(len(body))
+		})
+		if rec.Code != 400 {
+			t.Errorf("%s: %d %s", url, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := h.exchange(token, homePeer, checkURL, nil); rec.Code != 204 {
+		t.Errorf("the token after them: %d %s", rec.Code, rec.Body.String())
+	}
+}

@@ -336,7 +336,9 @@ func unionSpans(spans []span) []span {
 // windowTerm is the term of an events query that holds a row to the
 // windows of its Cube (EventQuery.Windows), with its arguments: the row's
 // room (effectiveRoom) is one of those of a window and its time lies in
-// that window. The windows are one JSON argument read by json_each, so
+// that window. A line that counts further ones (summary.more) is in none:
+// it counts by device and key, over failures that may be older than the
+// window, and its first line stands for it. The windows are one JSON argument read by json_each, so
 // that their number is no depth of the expression and no count of
 // arguments; the term is a filter, never a range of an index, so that the
 // page keeps the index and the id order of its own terms.
@@ -364,7 +366,8 @@ func windowTerm(windows []LogWindow) (string, []any) {
 	rj, _ := json.Marshal(rooms)
 	sj, _ := json.Marshal(spans)
 	term := "(" + effectiveRoom + ` IN (SELECT value FROM json_each(?)) AND EXISTS (SELECT 1 FROM json_each(?) w
-		WHERE json_extract(w.value, '$[0]') = ` + effectiveRoom + ` AND log.time >= json_extract(w.value, '$[1]') AND log.time < json_extract(w.value, '$[2]')))`
+		WHERE json_extract(w.value, '$[0]') = ` + effectiveRoom + ` AND log.time >= json_extract(w.value, '$[1]') AND log.time < json_extract(w.value, '$[2]'))
+		AND json_extract(log.data, '$.summary.more') IS NULL)`
 	return term, []any{string(rj), string(sj)}
 }
 
@@ -449,7 +452,7 @@ func (s *Store) EventsInWindows(ctx context.Context, ids []int64, windows []LogW
 	}
 	term, args := windowTerm(windows)
 	marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	all := make([]any, 0, len(ids)+len(args))
+	all := make([]any, 0, len(ids))
 	for _, id := range ids {
 		all = append(all, id)
 	}

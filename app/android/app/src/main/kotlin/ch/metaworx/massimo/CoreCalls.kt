@@ -38,6 +38,9 @@ class CoreCalls(private val addon: AddonClient) {
     fun setPassword(name: Any?, password: Any?, secondFactorOff: Any?): JSONObject =
         addon.setPassword(text(name), text(password), secondFactorOff as? Boolean ?: throw BridgeException(R.string.err_bad_call))
 
+    /** setMaintenance is `core.setMaintenance(on)`: a boolean; it answers the mode, not the status. */
+    fun setMaintenance(on: Any?): JSONObject = addon.setMaintenance(on as? Boolean ?: throw BridgeException(R.string.err_bad_call))
+
     private fun text(v: Any?): String = v as? String ?: throw BridgeException(R.string.err_bad_call)
 
     /** requireAddon refuses `core.setup()` where the add-on does not answer. */

@@ -20,6 +20,7 @@ import type { NewDevice, PairingState, Room } from "../api";
 import type { Outcome } from "../shared/action";
 import { liveMap } from "../shared/live";
 import { cubePath } from "../shared/path";
+import { stillCube } from "../shared/me";
 import { session, stillSession } from "../shared/session";
 import { newPut, type Put } from "../shared/put";
 
@@ -90,7 +91,12 @@ export const cubeRooms = signal<Record<string, Room[]>>({});
  * rooms stay undefined, never the empty list of a Cube without rooms.
  */
 export async function loadCubeRooms(serial: string): Promise<void> {
-  if (serial === state.roomsOf) return; // the shown Cube's are the page's own, state.rooms (UiParts D216)
+  if (cubeLoaded(serial)) {
+    // the page holds them (app.js), UiParts D216; read again where what it holds may be behind, but for the
+    // Cube seen last where the page reads it anyway (pageCubes)
+    if (!cubeFresh(serial) && !(serial === state.serial && pageCubes().includes(serial))) await loadRooms(serial).catch(() => {});
+    return;
+  }
   const n = session();
   let list: Room[];
   try {
@@ -98,7 +104,7 @@ export async function loadCubeRooms(serial: string): Promise<void> {
   } catch {
     return;
   }
-  if (!stillSession(n)) return; // an answer after a sign-out: nothing of it for the next user
+  if (!stillCube(n)) return; // after a sign-out, or limited meanwhile: nothing of it is kept
   cubeRooms.value = { ...cubeRooms.value, [serial]: list };
 }
 
@@ -243,7 +249,8 @@ function startTick(serial: string): void {
     n++;
     const f = flowOf(serial);
     f.left = leftOf(f.until);
-    const watched = serial === state.serial && state.eventsOpen && Date.now() < f.until;
+    // the open stream tells of it: the one of all Cubes, or its own
+    const watched = state.eventsOpen && (!state.eventsCube || state.eventsCube === serial) && Date.now() < f.until;
     if (!watched && n % 3 === 0) loadPairing(serial);
   }, 1000));
 }
@@ -255,12 +262,12 @@ function stopTick(serial: string): void {
   ticks.delete(serial);
 }
 
-/** pairingEvent takes the shown Cube's pairing_started and pairing_ended events (app.js connectEvents): the state is asked for. */
+/** pairingEvent takes a Cube's pairing_started and pairing_ended events (app.js connectEvents): its state is asked for. */
 export function pairingEvent(serial: string): void {
   loadPairing(serial);
 }
 
-/** pairingJoined takes a paired event of the shown Cube: the device is listed at once, or, with no pairing known to run, the state is asked for. */
+/** pairingJoined takes a paired event of a Cube: the device is listed at once, or, with no pairing known to run, the state is asked for. */
 export function pairingJoined(serial: string, dev: NewDevice | undefined): void {
   const f = flowOf(serial);
   if (!f.active) {

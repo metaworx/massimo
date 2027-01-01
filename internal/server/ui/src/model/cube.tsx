@@ -5,12 +5,11 @@
  * @file internal/server/ui/src/model/cube.tsx
  *
  * A Cube as the parts read it beside its fields, for every region that
- * shows Cubes (the Cubes and the header): the Cube chosen in the header,
- * its address split into host and port, its network sign, its problems
+ * shows Cubes (the Cubes and the header): its address split into host and port, its network sign, its problems
  * as an entry of the shared problem list, with the label that names their
  * kinds, and the keys its settings form and its rooms' forms are kept
  * by (shared/forms.ts), whose unsaved changes the entry lists. Like all of ui/src/model/
- * (docs/ui.md, "How the page is built"), it knows the API's data and no
+ * (docs/ui-internals.md, "How the page is built"), it knows the API's data and no
  * region, holds no state and no part with
  * hooks of its own, and may put shared parts together into a small piece
  * of that data, as the sign is.
@@ -19,13 +18,11 @@
 import type { Cube } from "../api";
 import { unsavedItems } from "../shared/forms";
 import { Icon, Sign } from "../shared/icon";
-import { entryItems, kindsLabel, type Entry, type Item } from "../shared/problems";
+import { Picker, type PickEntry } from "../shared/menu";
+import { orderedCubes } from "../shared/order";
+import { can } from "../shared/me";
+import { entryItems, KindIcons, kindsLabel, problemKinds, type Entry, type Item } from "../shared/problems";
 import { deviceEntry, deviceProblems } from "./device";
-
-/** chosenCube is the Cube chosen in the header, undefined before there is one. */
-export function chosenCube(): Cube | undefined {
-  return state.cubes.find((c) => c.serial === state.serial);
-}
 
 /**
  * CubeSign is a Cube's network sign in its link's state, named for a
@@ -40,13 +37,58 @@ export function CubeSign({ c, cls }: { c: Cube; cls?: string }) {
 
 /**
  * CubeIcon is what is before a Cube's name: the cube, in the text's
- * colour, grey in a menu's list, its state its sign's (CubeSign); with
- * state, a link's state (linkSign), in that state's colour, as the
- * header's Cube choice shows it in place of the sign (AP GlobalMenu,
- * D201-A). A blue cube is the sign of the Cubes found and not served.
+ * colour, grey in a menu's list, its state its sign's (CubeSign). A blue
+ * cube is the sign of the Cubes found and not served.
  */
-export function CubeIcon({ state }: { state?: string } = {}) {
-  return <Icon symbol="icon-cube3d" cls={"ni cube-icon" + (state ? " tone-" + state : "")} />;
+export function CubeIcon() {
+  return <Icon symbol="icon-cube3d" cls="ni cube-icon" />;
+}
+
+/**
+ * CubeChoice is a choice among the served Cubes by name, in the order of
+ * their cards, for what shows one Cube's (value): Cube settings' title row
+ * and the setpoint history. Closed it shows the cube and that Cube's name,
+ * its tooltip and its name for a screen reader saying its link too; open,
+ * each Cube with its name, its sign, its serial and address. Drawn where
+ * there are several alone, by a part that follows the page's data.
+ */
+export function CubeChoice({ cls, value, onPick }: { cls: string; value: string; onPick: (serial: string) => void }) {
+  const entries: PickEntry[] = orderedCubes().map((c) => ({
+    value: c.serial,
+    label: c.name || c.serial,
+    sub: [c.name ? c.serial : "", c.address || ""].filter(Boolean).join(" · "),
+    icon: <CubeIcon />,
+    icons: <CubeIcons c={c} />,
+  }));
+  const cube = state.cubes.find((c) => c.serial === value);
+  const name = cube ? cube.name || cube.serial : t("header.cube");
+  const conn = cube ? linkWord(cube) : "";
+  return (
+    <Picker cls={"cube-pick " + cls} entries={entries} value={value} onPick={onPick}
+      shown={{
+        icon: <CubeIcon />,
+        label: name,
+        title: cube ? [name, cube.name ? cube.serial : "", cube.address || "", conn].filter(Boolean).join(" · ") : name,
+        aria: cube ? t("header.cubeChoice", { name, state: conn }) : name,
+      }} />
+  );
+}
+
+/**
+ * CubeIcons are what follows a Cube's name in the choice's list: its sign,
+ * always, then the icons of its problems, its link left out, which its sign
+ * shows, and the settings' cog for a role with settings: the Cube to repair
+ * is picked here.
+ */
+function CubeIcons({ c }: { c: Cube }) {
+  const entries = [cubeEntry(c, { settings: can("settings") })];
+  const skip = ["net"];
+  return (
+    <>
+      <CubeSign c={c} />
+      {problemKinds(entries, skip).length > 0 && <KindIcons entries={entries} skip={skip} />}
+    </>
+  );
 }
 
 /**
@@ -116,16 +158,18 @@ export function cubeSettingItems(c: Cube, who: string): Item[] {
  * unsaved changes of its settings form and of its
  * rooms' forms, each the disk that opens the form, its text naming it,
  * and its devices with a problem under it, "Room › Device", with their
- * badges; a window open briefly is a state, not a problem.
+ * badges; a window open briefly is a state, not a problem, listed with
+ * windows alone (the home page's cards, whose head shows the Cube's open
+ * windows as a tile's head does).
  */
-export function cubeEntry(c: Cube, { settings, own }: { settings?: boolean; own?: boolean } = {}): Entry {
+export function cubeEntry(c: Cube, { settings, own, windows }: { settings?: boolean; own?: boolean; windows?: boolean } = {}): Entry {
   const st = linkSign(c);
   const items: Item[] = st === "ok" || own ? [] : [{ kind: "net", icon: "icon-net", sign: "net", tone: st === "bad" ? "bad" : "warn", text: linkWord(c) }];
   if (settings) items.push(...cubeSettingItems(c, ""));
   items.push(...unsavedItems(cubeFormKey(c.serial)), ...unsavedItems(roomFormKey(c.serial)));
   const subs = (c.problems || []).map((d) =>
-    deviceEntry(d, deviceProblems(d, true).filter((it) => it.tone !== "fill-open"), [d.room, deviceName(d)].filter(Boolean).join(" › ")));
-  return { icon: "icon-cube3d", tail: own ? undefined : <CubeSign c={c} />, title: c.name || c.serial, sub: c.name ? c.serial : "", items, subs };
+    deviceEntry(d, deviceProblems(d, true).filter((it) => windows || it.tone !== "fill-open"), [d.room, deviceName(d)].filter(Boolean).join(" › ")));
+  return { cube: c.serial, icon: "icon-cube3d", tail: own ? undefined : <CubeSign c={c} />, title: c.name || c.serial, sub: c.name ? c.serial : "", items, subs };
 }
 
 /** The kinds of problems a Cube's label names, in the order it names them; factor, the person's own, in the header's pile alone. */

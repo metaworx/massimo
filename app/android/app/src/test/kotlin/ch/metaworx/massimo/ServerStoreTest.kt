@@ -299,8 +299,8 @@ class ServerStoreTest {
         val s = Server("a", "Home", "node-a", "http://192.168.1.20:8099/", "https://home.example.net/", "", Server.ASK_START, false)
         assertEquals("http://192.168.1.20:8099/", s.opening("http://192.168.1.20:8099/"))
         assertEquals("https://home.example.net/", s.opening("https://home.example.net/#profile?key=42"))
-        // the six pages of the server's ☰ (AP AppPages v1.4, Block 20)
-        for (page in listOf("log", "cube", "system", "maintenance", "info", "me")) {
+        // the pages of the server's ☰ (AP AppPages v1.4, Block 20; AP HouseSettings, Block 9)
+        for (page in listOf("log", "programmes", "roomsettings", "cube", "system", "maintenance", "info", "me")) {
             assertEquals(page, "https://home.example.net/", s.opening("https://home.example.net/#$page"))
         }
         for (bad in listOf(
@@ -357,6 +357,26 @@ class ServerStoreTest {
         assertNull("never over plain HTTP", s.opening("http://192.168.1.20:8099/#invite=abcde-fgh23&user=anna"))
         assertNull(s.opening("http://192.168.1.20:8099/#invite=&user=anna"))
         assertNull(s.opening("http://192.168.1.20:8099/#user=anna"))
+    }
+
+    // an invitation goes over plain HTTP to the phone's own server alone, at the address the add-on gives
+    @Test
+    fun openTakesAnInvitationAtThePhonesOwnLoopback() {
+        val invitation = "#invite=abcde-fgh23&user=anna"
+        fun at(url: String) = Server("a", "This phone", "node-a", url, "", "", Server.ASK_START, false).opening(url + invitation)
+        assertEquals("http://127.0.0.1:8099/", at("http://127.0.0.1:8099/"))
+        for (bad in listOf(
+            "http://127.0.0.1:8100/",
+            "http://127.0.0.1/",
+            "http://localhost:8099/",
+            "http://127.0.0.2:8099/",
+            "http://0.0.0.0:8099/",
+            "http://[::1]:8099/",
+            "http://192.168.1.20:8099/",
+            "http://home.example.net:8099/",
+        )) {
+            assertNull(bad, at(bad))
+        }
     }
 
     // a link's CA key against the one the app holds, confirmed or learned, the page knowing no learned one

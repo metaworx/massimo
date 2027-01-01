@@ -12,8 +12,8 @@ import pytest
 from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import (safe_route, KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, choose_dots, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, open_fold, released,
-                     scroll_width, show_view, unhold, wait_held, wait_until)
+from helpers import (safe_route, KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, choose_dots, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, open_fold, released, saved_line, setting,
+                     scroll_width, show_view, undo, unhold, wait_held, wait_until)
 
 
 def test_settings_open(page, case):
@@ -239,7 +239,11 @@ def test_my_profile_lists_and_creates_own_keys(page, case):
     texts do, named Copy the key and not by the key, its copy icon right
     after the key's last line (AP KeyLife, D1-A); Revoke, asked first,
     takes it again.
-    Fails on the page before: the key a paragraph alone."""
+    Fails on the page before: the key a paragraph alone. The key is shown
+    as soon as it is made, and the list is read by a request of its own,
+    so the row is waited for, not counted at once. A key of the test's
+    label that the test leaves, as a try that failed leaves it, is revoked
+    at its end: the retry's list would hold two rows of the label."""
     grant_clipboard(page)
     show_view(page, "profile")
     rows = page.locator("#profile-tokens .user-tokens li")
@@ -247,19 +251,25 @@ def test_my_profile_lists_and_creates_own_keys(page, case):
     assert "MASSIMO_API_TOKEN" in page.locator("#profile-tokens .user-tokens").inner_text(), "the suite's key among them"
     before = rows.count()
     label = "profile test " + case.lang
-    open_fold(page, "#profile-tokens .key-new")
-    page.locator("#profile-tokens input[name=label]").fill(label)
-    page.locator("#profile-tokens .create-key").click()
-    assert wait_until(page, "!document.querySelector('#profile-tokens .user-key-box').classList.contains('hidden')", 5), "the new key is shown"
-    assert rows.count() == before + 1, "and listed"
-    sel = "#profile-tokens .user-key"
-    placed, m = icon_after_last_line(page, sel)
-    assert placed, f"its copy icon right after its last line: {m}"
-    copies(page, sel, page.locator(sel).inner_text().strip(), KEY_COPY[case.lang])
-    row = page.locator("#profile-tokens .user-tokens li", has_text=label)
-    choose_dots(row, ".revoke-token")
-    row.locator(".confirm-yes").click()
-    assert wait_until(page, "document.querySelectorAll('#profile-tokens .user-tokens li').length === %d" % before, 5), "Revoke takes it"
+    listed = "document.querySelectorAll('#profile-tokens .user-tokens li').length === %d"
+    try:
+        open_fold(page, "#profile-tokens .key-new")
+        page.locator("#profile-tokens input[name=label]").fill(label)
+        page.locator("#profile-tokens .create-key").click()
+        assert wait_until(page, "!document.querySelector('#profile-tokens .user-key-box').classList.contains('hidden')", 5), "the new key is shown"
+        assert wait_until(page, listed % (before + 1), 5), "and listed"
+        sel = "#profile-tokens .user-key"
+        placed, m = icon_after_last_line(page, sel)
+        assert placed, f"its copy icon right after its last line: {m}"
+        copies(page, sel, page.locator(sel).inner_text().strip(), KEY_COPY[case.lang])
+        row = page.locator("#profile-tokens .user-tokens li", has_text=label)
+        choose_dots(row, ".revoke-token")
+        row.locator(".confirm-yes").click()
+        assert wait_until(page, listed % before, 5), "Revoke takes it"
+    finally:
+        for tk in api_call("GET", "api/v1/users/owner/tokens") or []:
+            if tk.get("label") == label:
+                undo("the key made", lambda tk=tk: api_call("DELETE", "api/v1/users/owner/tokens/%d" % tk["id"]))
     show_view(page, "tiles")
 
 
@@ -281,3 +291,31 @@ def test_no_system_settings_without_their_capabilities(page, case):
         page.unroute("**/api/v1/me")
         page.evaluate("loadMe()")
     assert wait_until(page, "!document.body.classList.contains('no-system')", 5), "the owner has it again"
+
+
+def test_cubes_loaded_at_once(page, case):
+    """☰ → Maintenance, Cubes loaded at once (AP HomePage v1.1, Block 6c): Automatic says what it is on this server; a
+    choice is stored, its line naming it, and the page follows it at once. Each case puts the setting back."""
+    api_call("PUT", "api/v1/settings", {"page.cubes_loaded": None})
+    try:
+        show_view(page, "maint")
+        sel = page.locator("#cubes-loaded")
+        auto = setting("page.cubes_loaded")["auto"]
+        want = page.evaluate("(a) => t('maint.cubesAuto', { value: t(a === 'one' ? 'maint.cubesOne' : 'maint.cubesAll') })", auto)
+        assert wait_until(page, "!document.getElementById('cubes-loaded').disabled", 5), "read"
+        assert sel.input_value() == "auto"
+        assert sel.locator("option[value=auto]").inner_text() == want
+        assert sel.get_attribute("aria-describedby") == "cubes-loaded-text"
+        assert page.evaluate("state.cubesLoaded") == auto
+        gap = "(row) => Math.round(row.getBoundingClientRect().bottom - row.querySelector('.field-hint').getBoundingClientRect().bottom)"
+        assert page.locator(".cubes-loaded-row").evaluate(gap) == page.locator(".announce-row").evaluate(gap), "the room below the hint of its neighbours"
+        for value, key in (("one", "maint.cubesOne"), ("all", "maint.cubesAll")):
+            sel.select_option(value)
+            said = saved_line(page, page.evaluate(f"t('{key}')"))
+            assert wait_until(page, "document.querySelector('#cubes-loaded-msg').textContent === %s" % json.dumps(said), 5), f"saved {value}"
+            assert setting("page.cubes_loaded")["value"] == value
+            assert wait_until(page, f"state.cubesLoaded === '{value}'", 5), "the page follows"
+        assert scroll_width(page) <= case.width, "no horizontal scroll in ☰ → Maintenance"
+    finally:
+        api_call("PUT", "api/v1/settings", {"page.cubes_loaded": None})
+        show_view(page, "tiles")

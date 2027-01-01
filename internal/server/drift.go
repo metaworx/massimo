@@ -749,7 +749,9 @@ type checkedRoom struct {
 // (leftOut).
 func (rt *runtime) scanRooms(snap *cubelan.Snapshot, md *cube.Metadata, cubeNow time.Time, clock bool) []checkedRoom {
 	skip := view.NewHidden(rt.config().Hidden, md, false)
-	busy := len(rt.structure) > 0 // a structure change is being sent
+	// A structure change is being sent, or a restore goes: it holds the
+	// structure lock for one step at a time only.
+	busy := len(rt.structure) > 0 || rt.restoring() != nil
 	watched := rt.structureRooms(snap)
 	var rooms []checkedRoom
 	for _, r := range md.Rooms {
@@ -1216,16 +1218,7 @@ func (s *Server) seedRoomChecks(ctx context.Context, rt *runtime, now time.Time)
 	d.seeded = true
 }
 
-// roomCheckSettles settles a room check's Warn: a later disagree of the
-// same room whose members agree, a later drift of the same device that
-// follows its programme or left auto.
-func roomCheckSettles(alert, later *event) bool {
-	outcome := summaryText(later, "outcome")
-	switch alert.Kind {
-	case "disagree":
-		return outcome == "agree" && summaryText(later, "room") == summaryText(alert, "room")
-	case "drift":
-		return later.Device == alert.Device && (outcome == "follows" || outcome == "left_auto")
-	}
-	return false
+// sameRoom: a later disagree of the same room.
+func sameRoom(alert, later *event) bool {
+	return summaryText(later, "room") == summaryText(alert, "room")
 }

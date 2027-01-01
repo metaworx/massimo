@@ -23,8 +23,8 @@ import type { Probe, Server } from "./types";
 // with opts {signIn: true} at its sign-in card without a prompt
 // (docs/app.md, contract version 5), and at hash, My profile's
 // `#profile?key=<id>`, with a key marked (contract version 4), or one of the
-// six pages of the server's ☰ (`#log`, `#cube`, `#system`, `#maintenance`,
-// `#info`, `#me`; AP AppPages v1.4, Block 20); one opening
+// pages of the server's ☰ (`#log`, `#programmes`, `#roomsettings`, `#cube`,
+// `#system`, `#maintenance`, `#info`, `#me`; AP AppPages v1.4, Block 20); one opening
 // at a time, so that a second tap while the prompt shows asks nothing; a
 // certificate that is not the one trusted asks first, and a server that
 // did not answer is probed again, and said not to answer until a probe
@@ -32,11 +32,14 @@ import type { Probe, Server } from "./types";
 // opens nothing. A kept login the server refused, or that the phone no
 // longer opens, is gone from the list afterwards.
 //
-// An invitation's hash (`#invite=…&user=…`, or `#user=…`) is opened at an https:// address alone,
-// the server's other one where a plain one answered first and that one answers too, with opts {ca}, the link's CA key, which the app compares with the one it
-// holds; where it is not opened at once, the user is told. It resolves
-// whether the server was opened.
-export async function openServer(id: string, opts?: { signIn?: boolean; ca?: string } | null, hash?: string): Promise<boolean> {
+// An invitation's hash (`#invite=…&user=…`, or `#user=…`) is opened at an
+// https:// address alone, the server's other one where a plain one answered
+// first and that one answers too, but at own, the loopback address of the
+// phone's own server where s has it (loopbackOf), plain as it is. opts {ca}
+// is the link's CA key, which the app compares with the one it holds. Where
+// it is not opened at once, the user is told. It resolves whether the server
+// was opened.
+export async function openServer(id: string, opts?: { signIn?: boolean; ca?: string } | null, hash?: string, own?: string): Promise<boolean> {
   const s = serverById(id);
   const p: Probe = conn.probes[id] || {};
   const invited = !!hash && /^#(invite|user)=/.test(hash);
@@ -45,8 +48,10 @@ export async function openServer(id: string, opts?: { signIn?: boolean; ca?: str
   if (p.state === "lan" || p.state === "remote") {
     if (conn.opening) return false;
     let at = p.url!;
-    // the code never goes over plain HTTP: where a plain address answered, as at home, the https:// one if it answers too
-    if (invited && plainHTTP(at)) {
+    // the code never goes over plain HTTP on a network: where a plain address answered, as at home, the https:// one if it
+    // answers too; the phone's own loopback is on none, and before any other address
+    if (invited && own) at = own;
+    else if (invited && plainHTTP(at)) {
       conn.opening = true;
       try {
         at = await secureAddress(s);
@@ -110,7 +115,7 @@ export async function openServer(id: string, opts?: { signIn?: boolean; ca?: str
   }
   await probeServer(serverById(id));
   const q: Probe = conn.probes[id] || {};
-  if (q.state === "lan" || q.state === "remote" || (q.state === "cert" && p.state !== "cert")) return openServer(id, opts, hash);
+  if (q.state === "lan" || q.state === "remote" || (q.state === "cert" && p.state !== "cert")) return openServer(id, opts, hash, own);
   sayDown(s, q);
   return false;
 }

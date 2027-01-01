@@ -38,6 +38,24 @@ func reachBash(t *testing.T) string {
 	return bash
 }
 
+// systemTool is the path of the tool as the system itself holds it, in
+// /usr/bin or /bin, where a machine has it there; else where exec.LookPath
+// finds it; else "". The first one on a PATH may be a wrapper that looks for
+// the real one on the rest of the PATH, which a PATH cut down to one folder
+// does not have.
+func systemTool(tool string) string {
+	for _, dir := range []string{"/usr/bin", "/bin"} {
+		path := filepath.Join(dir, tool)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return path
+		}
+	}
+	if path, err := exec.LookPath(tool); err == nil {
+		return path
+	}
+	return ""
+}
+
 // reachSetup is a run of ci-reach.sh: the checkout it reads (CI_REACH_ROOT,
 // the script's own where blank) and what it adds to the environment.
 type reachSetup struct {
@@ -411,10 +429,17 @@ func TestCIReachFailsSafe(t *testing.T) {
 		}
 		return []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
 	}
+	// A PATH of one folder that holds the tools the script needs and no go.
+	// The tools are the system's own: a wrapper that is first on the PATH of
+	// the machine running the test (a Claude Code session puts one in front of
+	// rm, which runs "the next rm on PATH") would be linked in rm's place, and
+	// a wrapper that finds no other rm on this PATH fails with "rm: command
+	// not found", exit 127, in every run of the script. Not every one does:
+	// some fall back on /bin/rm.
 	noGo := func(t *testing.T) []string {
 		bin := t.TempDir()
 		for _, tool := range []string{"bash", "sed", "awk", "grep", "sort", "head", "tail", "tr", "cat", "mktemp", "rm", "timeout", "dirname"} {
-			if from, err := exec.LookPath(tool); err == nil {
+			if from := systemTool(tool); from != "" {
 				if err := os.Symlink(from, filepath.Join(bin, tool)); err != nil {
 					t.Fatal(err)
 				}

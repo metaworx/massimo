@@ -179,20 +179,20 @@ func (s *Store) checkRecord(record []byte, ksf string) error {
 
 // SetOpaqueRecord sets a user's password of version 2: the record and
 // its key stretching written, the hash of version 1 emptied, the date
-// the password was set (password_changed_at) now. Its sessions are the
-// caller's to revoke (RevokeSessions), as with SetPassword; a one-time
+// the password was set (password_changed_at) now. Its sessions end only
+// with EndSessions, as with SetPassword; a one-time
 // code that stood in the password's place goes (passwordSet). An
 // integration's user gets none (ErrIntegrationUser).
-func (s *Store) SetOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64) error {
-	_, err := s.SetOpaqueRecordIf(ctx, name, record, ksf, nil, by)
+func (s *Store) SetOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64, end ...SessionsEnd) error {
+	_, err := s.SetOpaqueRecordIf(ctx, name, record, ksf, nil, by, end...)
 	return err
 }
 
 // SetOpaqueRecordIf is SetOpaqueRecord that, with expect, writes only
 // while the user's password is the one of that state (ErrPasswordChanged),
 // as SetPasswordIf.
-func (s *Store) SetOpaqueRecordIf(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64) (PasswordState, error) {
-	return s.setOpaqueRecord(ctx, name, record, ksf, expect, by, false)
+func (s *Store) SetOpaqueRecordIf(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64, end ...SessionsEnd) (PasswordState, error) {
+	return s.setOpaqueRecord(ctx, name, record, ksf, expect, by, false, end)
 }
 
 // UpgradeOpaqueRecord is SetOpaqueRecord for the record a sign-in has
@@ -207,13 +207,13 @@ func (s *Store) UpgradeOpaqueRecord(ctx context.Context, name string, record []b
 // UpgradeOpaqueRecordIf is UpgradeOpaqueRecord that, with expect, writes
 // only while the user's password is the one of that state
 // (ErrPasswordChanged), as SetPasswordIf.
-func (s *Store) UpgradeOpaqueRecordIf(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64) (PasswordState, error) {
-	return s.setOpaqueRecord(ctx, name, record, ksf, expect, by, true)
+func (s *Store) UpgradeOpaqueRecordIf(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64, end ...SessionsEnd) (PasswordState, error) {
+	return s.setOpaqueRecord(ctx, name, record, ksf, expect, by, true, end)
 }
 
 // setOpaqueRecord writes a record as SetOpaqueRecordIf, keeping the date
 // the password was set where kept.
-func (s *Store) setOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64, kept bool) (PasswordState, error) {
+func (s *Store) setOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, expect *PasswordState, by int64, kept bool, end []SessionsEnd) (PasswordState, error) {
 	var none PasswordState
 	if err := s.writable(); err != nil {
 		return none, err
@@ -229,7 +229,7 @@ func (s *Store) setOpaqueRecord(ctx context.Context, name string, record []byte,
 	if kept {
 		changed = nil // COALESCE leaves the column as it is
 	}
-	return s.setCredential(ctx, name, expect, true, !kept, by, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, password_changed_at = coalesce(?, password_changed_at), updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+	return s.setCredential(ctx, name, expect, true, !kept, by, end, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, password_changed_at = coalesce(?, password_changed_at), updated_at = ?, updated_by = ?, origin = ?, version = version + 1
 		WHERE name = ? AND deleted_at IS NULL`, record, ksf, changed, now, nullID(by), s.nodeID, NormalName(name))
 }
 

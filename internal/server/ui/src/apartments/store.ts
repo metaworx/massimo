@@ -26,7 +26,7 @@ import type { Apartment, ApartmentDetail, Cube, Room, Stay, StayWrite } from "..
 import { actionRunner, type Outcome } from "../shared/action";
 import { forgetForms } from "../shared/forms";
 import { live, liveMap } from "../shared/live";
-import { can, cubelessOf } from "../shared/me";
+import { can, cubelessOf, me, stillCube } from "../shared/me";
 import { session, stillSession } from "../shared/session";
 
 /** A Cube with its rooms, as the room picker and the room names read them. */
@@ -108,9 +108,13 @@ export async function loadApartments(): Promise<void> {
     newestDetails.delete(a.uid);
   }
   data.details = Object.fromEntries(Object.entries(data.details).filter(([uid]) => now.has(uid)));
+  const named = (all: Apartment[]) => JSON.stringify(all.map((a) => [a.uid, a.key, a.name]));
+  const changed = named(data.list) !== named(list);
   data.list = list;
+  // one added, removed or renamed here: the header's choice, drawn only where there is an apartment, reads its list again
+  if (changed) window.MassimoParts.header.loadApartments().catch(() => {});
   data.loaded = true;
-  // the apartment the page shows, renamed here or elsewhere, is named as the list has it (the header's choice, the House tile)
+  // the apartment the page shows, renamed here or elsewhere, is named as the list has it (the header's choice, its card)
   const chosen = state.apt && list.find((a) => a.uid === state.apt?.uid);
   if (chosen) setApartmentName(chosen.name || chosen.key);
   for (const a of list) if (panelUI.of(a.uid).open) await loadDetails(a.uid);
@@ -135,13 +139,13 @@ export async function loadCubes(): Promise<void> {
       return null;
     }
   }));
-  if (!stillSession(n) || read !== newest.cubes) return;
+  if (!stillCube(n) || read !== newest.cubes) return;
   data.cubes = got.filter((c): c is CubeRooms => !!c);
 }
 
 /** refresh reads everything the section shows: the Cubes' rooms only for a holder of read, which the room picker needs and the Cubes' routes ask. */
 export async function refresh(): Promise<void> {
-  await Promise.all([loadApartments(), can("read") && !cubelessOf() ? loadCubes().catch(() => undefined) : undefined]);
+  await Promise.all([loadApartments(), me.value && can("read") && !cubelessOf() ? loadCubes().catch(() => undefined) : undefined]);
 }
 
 const runner = actionRunner({

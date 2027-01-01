@@ -35,20 +35,21 @@ import { Icon, IconButton } from "../shared/icon";
 import { Dropdown, MENU_BUTTONS, MenuItem } from "../shared/menu";
 import { Problems } from "../shared/problems";
 import { busyProps, Question, useAsk } from "../shared/question";
+import { HeadingDepth } from "../shared/caption";
 import { RepairBox, repairScope, toggleRepair } from "../shared/repair";
 import { Config } from "./Config";
 import { closeConfig, openConfig } from "./configuration";
 import { DeviceList } from "./Devices";
+import { Flame, heatOf } from "./heat";
 import { problemsLabel, roomEntries, unsetReason } from "./facts";
 import { come, Preset, type PresetName, useNextSwitch } from "./Presets";
 import { useLook } from "../shared/look";
 import { apiUntil, roomActual, roomActualDevice } from "../model/room";
 import { cubePath } from "../shared/path";
-import { inApartment, roomDom, roomScope } from "./route";
+import { inApartment, roomConnected, roomDom, roomScope } from "./route";
 import { fmtSetpoint, PresetMark, presetOf } from "../shared/setpoint";
 import { Tip, useTipOn, type Greyed } from "../shared/tip";
 import { SetpointsItem } from "./SetpointList";
-import { can } from "../shared/me";
 import { SetValue } from "./SetValue";
 
 /** The tile's writes that set the room's setpoint (tileWrite's keys), beside those that lock. */
@@ -164,8 +165,8 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
   });
   return (
     <>
-      {/* an apartment's room has Boost, Lock and Unlock alone: its ⋯ is there where the role holds one of them */}
-      <Dots cls={apt ? "apt-menu" + hid(!thermostats || !(can("setpoint") || can("lock"))) : thermostats === 0 && room.devices.length > 0 && !master ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")}
+      {/* an apartment's room has Boost, Lock, Unlock and Setpoint changes, all for its thermostats: its ⋯ is there where it has one */}
+      <Dots cls={apt ? "apt-menu" + hid(!thermostats) : thermostats === 0 && room.devices.length > 0 && !master ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")}
         summaryRef={remove.ref} busy={MENU_WRITES.has(ui.sending || "") || remove.sending.busy}>
         <MenuItem cls={"menu-boost needs-setpoint" + hid(!thermostats)} label={t("room.boost")} busy={ui.sending === "boost"} disabled={off} onClick={() => {
           // A boost opens the valves by the thermostats' boost settings for
@@ -178,8 +179,8 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
           onClick={() => lockRoom(room, true, tile())} />
         <MenuItem cls={"menu-unlock needs-lock" + hid(!thermostats)} label={t("room.unlock")} busy={ui.sending === "unlock"} disabled={off}
           onClick={() => lockRoom(room, false, tile())} />
-        {/* a chosen apartment's room, and a user limited to apartments, have no log of a Cube to read the list from */}
-        {!apt && !state.apt && thermostats > 0 && room.room_uid && <SetpointsItem cube={room.cubeSerial} room={room.room_uid} name={room.name} />}
+        {/* an apartment's room is read from the apartment's log, a Cube's from the Cube's */}
+        {thermostats > 0 && room.room_uid && <SetpointsItem cube={apt ? undefined : room.cubeSerial} apt={room.apt} room={room.room_uid} name={room.name} />}
         {!apt && (
           <>
             <MenuItem cls={"menu-delete needs-structure" + hid(room.devices.length > 0)} label={t("room.delete")} onClick={() => {
@@ -332,67 +333,71 @@ export function Tile({ room }: { room: PageRoom }) {
   // a write of the tile turns its button and keeps the others off (tileWrite)
   const write = (cls: string, key: string) => busyProps(cls, ui.sending === key, off);
   const modeButton = (cls: string, key: string, send: () => void) => (greyed ? { class: cls, ...greyed } : { ...write(cls, key), onClick: send });
+  // under the room's h4, the titles and captions of what the tile opens are a level lower
   return (
-    <article ref={ref} class="tile room" data-id={roomDom(room)}>
-      <header class="tile-head">
-        <button type="button" class="room-name-btn" onClick={() => toggleDevices(room, tile())}><h3 class="room-name">{room.name}</h3></button>
-        <span class="room-problems"><Problems entries={entries} label={problemsLabel(entries.flatMap((e) => e.items || []))} /></span>
-        <RoomMenu room={room} ui={ui} tile={tile} />
-      </header>
-      <NotReadyLine room={room} tile={tile} />
-      <div class="setpoint-row">
-        <div class="temp-block">
-          <Tip cls="temp-tag" label={t("room.is")} labelCls="temp-label" text={t("room.measured")}><Icon symbol="icon-is" cls="ti" /></Tip>
-          <span class={"temp-val" + (src?.stale ? " stale" : "")}>
-            <span class="temp-big temp-is" aria-label={t("room.measured")} title={t(actual === undefined ? "room.noMeasured" : "room.measured")}>{fmtTemp(actual, "°")}</span>
-            <span class="temp-age">{src && <Age at={received(src, "actual_temp")} stale={src.stale} />}</span>
+    <HeadingDepth.Provider value={1}>
+      <article ref={ref} class="tile room" data-cube={room.cubeSerial || undefined} data-id={roomDom(room)}>
+        <header class="tile-head">
+          <button type="button" class="room-name-btn" onClick={() => toggleDevices(room, tile())}><h4 class="room-name">{room.name}</h4></button>
+          <Flame heat={heatOf(room, roomConnected(room) === true)} />
+          <span class="room-problems"><Problems entries={entries} label={problemsLabel(entries.flatMap((e) => e.items || []))} /></span>
+          <RoomMenu room={room} ui={ui} tile={tile} />
+        </header>
+        <NotReadyLine room={room} tile={tile} />
+        <div class="setpoint-row">
+          <div class="temp-block">
+            <Tip cls="temp-tag" label={t("room.is")} labelCls="temp-label" text={t("room.measured")}><Icon symbol="icon-is" cls="ti" /></Tip>
+            <span class={"temp-val" + (src?.stale ? " stale" : "")}>
+              <span class="temp-big temp-is" aria-label={t("room.measured")} title={t(actual === undefined ? "room.noMeasured" : "room.measured")}>{fmtTemp(actual, "°")}</span>
+              <span class="temp-age">{src && <Age at={received(src, "actual_temp")} stale={src.stale} />}</span>
+            </span>
+          </div>
+          <div class="temp-block">
+            <Tip cls="temp-tag" label={t("room.set")} labelCls="temp-label" text={t("room.setTemp")}><Icon symbol="icon-set" cls="ti" /></Tip>
+            <SetValue room={room} ui={ui} shown={shown} preset={preset} greyed={greyed} />
+          </div>
+          <div class="stepper needs-setpoint">
+            <IconButton glyph="⌃" cls="step step-plus" label={t("temp.more")} title={t("temp.moreTitle")} {...(greyed || { disabled: off, onClick: () => stepSetpoint(room, STEP) })} />
+            <IconButton glyph="⌄" cls="step step-minus" label={t("temp.less")} title={t("temp.lessTitle")} {...(greyed || { disabled: off, onClick: () => stepSetpoint(room, -STEP) })} />
+          </div>
+        </div>
+        <Members room={room} ui={ui} />
+        <div class={"pending-row" + hid(ui.pending === null)}>
+          <button type="button" {...write("pending-save primary", "setpoint")} onClick={() => flushSetpoint(room)}>{t("action.save")}</button>
+          <button type="button" class="pending-cancel" disabled={off} onClick={() => cancelSetpoint(room)}>{t("action.cancel")}</button>
+        </div>
+        <div class="mode-row">
+          <span class="mode-group needs-setpoint" role="group" aria-label={t("room.modeGroup")}>
+            <button type="button" {...modeButton("mode-auto" + auto.cls, "auto", () => {
+              leaveEditing(room);
+              sendRoomSetpoint(room, { mode: "auto" }, t("label.auto"), "auto");
+            })} aria-pressed={auto.aria}>{t("mode.auto")}</button>
+            <button type="button" {...modeButton("mode-manual" + manual.cls, "manual", () => {
+              // Manual keeps the room's current setpoint; a pending stepper value
+              // is dropped. Without a known setpoint nothing is guessed: the user
+              // picks a temperature with the stepper first, which keeps the
+              // room's mode (rooms.js stepperBody).
+              leaveEditing(room);
+              if (current === null) showTileResult(tileAt(room), t("room.noSetpoint"), false);
+              else sendRoomSetpoint(room, { mode: "manual", temp: current }, t("label.manual", { temp: fmtSetpoint(current) }), "manual");
+            })} aria-pressed={manual.aria}>{t("mode.manu")}</button>
+            <More room={room} ui={ui} mode={mode} modes={modes} tile={tile} greyed={greyed} />
+          </span>
+          <span class="tile-tools">
+            <IconButton symbol="icon-info" cls={"tool-btn tile-info" + (ui.open ? " active" : "")} label={t("room.devices")} title={t("room.devicesTitle")}
+              aria-expanded={ui.open ? "true" : "false"} onClick={() => toggleDevices(room, tile())} />
+            <IconButton symbol="icon-cog" cls={"tool-btn tile-cog needs-configure" + (cfgOpen ? " active" : "")} label={t("room.configure")}
+              title={t("room.configureTitle")} aria-expanded={cfgOpen ? "true" : "false"}
+              onClick={() => (cfgOpen ? closeConfig(room) : openConfig(room, tile()))} />
           </span>
         </div>
-        <div class="temp-block">
-          <Tip cls="temp-tag" label={t("room.set")} labelCls="temp-label" text={t("room.setTemp")}><Icon symbol="icon-set" cls="ti" /></Tip>
-          <SetValue room={room} ui={ui} shown={shown} preset={preset} greyed={greyed} />
-        </div>
-        <div class="stepper needs-setpoint">
-          <IconButton glyph="⌃" cls="step step-plus" label={t("temp.more")} title={t("temp.moreTitle")} {...(greyed || { disabled: off, onClick: () => stepSetpoint(room, STEP) })} />
-          <IconButton glyph="⌄" cls="step step-minus" label={t("temp.less")} title={t("temp.lessTitle")} {...(greyed || { disabled: off, onClick: () => stepSetpoint(room, -STEP) })} />
-        </div>
-      </div>
-      <Members room={room} ui={ui} />
-      <div class={"pending-row" + hid(ui.pending === null)}>
-        <button type="button" {...write("pending-save primary", "setpoint")} onClick={() => flushSetpoint(room)}>{t("action.save")}</button>
-        <button type="button" class="pending-cancel" disabled={off} onClick={() => cancelSetpoint(room)}>{t("action.cancel")}</button>
-      </div>
-      <div class="mode-row">
-        <span class="mode-group needs-setpoint" role="group" aria-label={t("room.modeGroup")}>
-          <button type="button" {...modeButton("mode-auto" + auto.cls, "auto", () => {
-            leaveEditing(room);
-            sendRoomSetpoint(room, { mode: "auto" }, t("label.auto"), "auto");
-          })} aria-pressed={auto.aria}>{t("mode.auto")}</button>
-          <button type="button" {...modeButton("mode-manual" + manual.cls, "manual", () => {
-            // Manual keeps the room's current setpoint; a pending stepper value
-            // is dropped. Without a known setpoint nothing is guessed: the user
-            // picks a temperature with the stepper first, which keeps the
-            // room's mode (rooms.js stepperBody).
-            leaveEditing(room);
-            if (current === null) showTileResult(tileAt(room), t("room.noSetpoint"), false);
-            else sendRoomSetpoint(room, { mode: "manual", temp: current }, t("label.manual", { temp: fmtSetpoint(current) }), "manual");
-          })} aria-pressed={manual.aria}>{t("mode.manu")}</button>
-          <More room={room} ui={ui} mode={mode} modes={modes} tile={tile} greyed={greyed} />
-        </span>
-        <span class="tile-tools">
-          <IconButton symbol="icon-info" cls={"tool-btn tile-info" + (ui.open ? " active" : "")} label={t("room.devices")} title={t("room.devicesTitle")}
-            aria-expanded={ui.open ? "true" : "false"} onClick={() => toggleDevices(room, tile())} />
-          <IconButton symbol="icon-cog" cls={"tool-btn tile-cog needs-configure" + (cfgOpen ? " active" : "")} label={t("room.configure")}
-            title={t("room.configureTitle")} aria-expanded={cfgOpen ? "true" : "false"}
-            onClick={() => (cfgOpen ? closeConfig(room) : openConfig(room, tile()))} />
-        </span>
-      </div>
-      {tip.box}
-      <Vacation room={room} ui={ui} />
-      {!inApartment(room) && <RepairBox scope={repairScope(roomScope(room), "room", room.id)} />}
-      <ResultLine res={res} cls="tile-result" />
-      <div class={"devices" + hid(!ui.open)}>{ui.open && <DeviceList room={room} ui={ui} />}</div>
-      <Config room={room} ui={ui} />
-    </article>
+        {tip.box}
+        <Vacation room={room} ui={ui} />
+        {!inApartment(room) && <RepairBox scope={repairScope(roomScope(room), "room", room.id)} />}
+        <ResultLine res={res} cls="tile-result" />
+        <div class={"devices" + hid(!ui.open)}>{ui.open && <DeviceList room={room} ui={ui} />}</div>
+        <Config room={room} ui={ui} />
+      </article>
+    </HeadingDepth.Provider>
   );
 }

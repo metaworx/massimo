@@ -12,14 +12,14 @@ import (
 	"testing"
 )
 
-// A store of v0.20 (schema 204), one of main's with 0300_log_setpoints and
-// one with 0301_config_runs each go up to 0611 and back to where they were,
-// with a log row that has a room, and from 301 a settings run: 0400 does
-// not add the column and index 0300 has, and its down part leaves them (AP
-// Apartments v1.6, Block 19).
+// A store of v0.20 (schema 204), one of main's with 0300_log_setpoints, one
+// with 0301_config_runs and one with 0304_config_run_steps each go up to 0611
+// and back to where they were, with a log row that has a room, and from 301
+// a settings run: 0400 does not add the column and index 0300 has, and its
+// down part leaves them (AP Apartments v1.6, Block 19).
 func TestRenumberedMigrationsFromEarlierStores(t *testing.T) {
 	t.Parallel()
-	for _, from := range []int{204, 300, 301} {
+	for _, from := range []int{204, 300, 301, 304} {
 		t.Run(fmt.Sprint(from), func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
@@ -47,7 +47,7 @@ func TestRenumberedMigrationsFromEarlierStores(t *testing.T) {
 				`INSERT INTO cubes (uuid, serial, configured, created_at, updated_at, origin) VALUES ('c', 'KEQ0000100', 1, '`+at+`', '`+at+`', '')`,
 				`INSERT INTO rooms (uuid, cube_id, room_id, created_at, updated_at, origin) SELECT 'r', id, 1, '`+at+`', '`+at+`', '' FROM cubes`,
 				`INSERT INTO log (uuid, cube_id, time, kind, data) SELECT 'l', id, '`+at+`', 'state', '{}' FROM cubes`)
-			if from == 301 {
+			if from >= 301 {
 				exec(dir,
 					`INSERT INTO config_runs (uuid, cube_id, kind, state, started, alive) SELECT 'run', id, 'settings', 'done', '`+at+`', '`+at+`' FROM cubes`,
 					`INSERT INTO config_run_values (run_id, pos, room, device, field, old, new, state) SELECT id, 0, 1, '0a0101', 'comfort', '20', '21', 'confirmed' FROM config_runs`)
@@ -64,7 +64,7 @@ func TestRenumberedMigrationsFromEarlierStores(t *testing.T) {
 			if v, mr := s.SchemaVersion(); v != 611 || mr != 405 {
 				t.Fatalf("schema %d min_reader %d", v, mr)
 			}
-			if from == 301 {
+			if from >= 301 {
 				var runs int
 				if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM config_run_values`).Scan(&runs); err != nil || runs != 1 {
 					t.Fatalf("the settings run at 611: %d %v", runs, err)
@@ -86,7 +86,10 @@ func TestRenumberedMigrationsFromEarlierStores(t *testing.T) {
 			if _, err := Downgrade(dir, 404, up); err != nil {
 				t.Fatal(err)
 			}
-			downs := []string{"0404_cubes_proxy_enabled", "0403_labels", "0402_apartments", "0401_devices_replaced", "0400_devices", "0303_log_settled"}
+			downs := []string{"0404_cubes_proxy_enabled", "0403_labels", "0402_apartments", "0401_devices_replaced", "0400_devices"}
+			if from < 304 {
+				downs = append(downs, "0304_config_run_steps", "0303_log_settled")
+			}
 			if from < 301 {
 				downs = append(downs, "0301_config_runs")
 			}
@@ -105,7 +108,7 @@ func TestRenumberedMigrationsFromEarlierStores(t *testing.T) {
 				t.Fatalf("back:\n%v\nwant the schema of %d:\n%v", got, from, want)
 			}
 			var n int
-			if from == 301 {
+			if from >= 301 {
 				if err := db.QueryRowContext(ctx, `SELECT count(*) FROM config_run_values`).Scan(&n); err != nil || n != 1 {
 					t.Fatalf("the settings run after the way back: %d %v", n, err)
 				}

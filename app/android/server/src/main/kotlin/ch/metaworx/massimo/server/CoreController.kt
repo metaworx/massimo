@@ -43,7 +43,8 @@ interface CoreServiceControl {
  * "The server on the phone"): the choices as kept, whether the core is up or
  * being started, where it is, the add-on's words for what went wrong, what the
  * phone has granted the mode, whether the mode Always still wants its
- * service ([needsSetup]), and whether the server has an owner ([owner]). Every field is always there; a text is "" for none.
+ * service ([needsSetup]), whether the server has an owner ([owner]) and whether it is in maintenance mode ([maintenance]).
+ * Every field is always there; a text is "" for none.
  * The app adds `addon` to it before the page sees it.
  */
 data class CoreStatus(
@@ -60,6 +61,7 @@ data class CoreStatus(
     val battery: Boolean,
     val needsSetup: Boolean,
     val owner: Boolean,
+    val maintenance: Boolean,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put(Link.MODE, mode.wire)
@@ -75,13 +77,14 @@ data class CoreStatus(
         .put(Link.BATTERY, battery)
         .put(Link.NEEDS_SETUP, needsSetup)
         .put(Link.OWNER, owner)
+        .put(Link.MAINTENANCE, maintenance)
 
     companion object {
         /** none is the status where this phone cannot run the server, with [error] as why: everything off. */
         fun none(error: String): CoreStatus = CoreStatus(
             mode = CoreMode.OFF, lan = false, boot = false, running = false, starting = false,
             address = "", url = "", version = "", error = error, notifications = false, battery = false, needsSetup = false,
-            owner = false,
+            owner = false, maintenance = false,
         )
     }
 }
@@ -119,6 +122,9 @@ data class CoreStatus(
  * one. The owner is made through [createOwner], with the store alone, and a
  * forgotten password set through [setPassword]; [OwnerMark] notes that there is
  * one, without loading the library.
+ *
+ * The maintenance mode is switched through [setMaintenance], with the store alone too, while the server runs and while it
+ * does not; [MaintenanceMark] notes it for the status, anew at each switch and each start.
  */
 class CoreController(
     private val factory: () -> CoreHost,
@@ -138,6 +144,10 @@ class CoreController(
     private var up = false
     private var upLan = false
     private var hasOwner = OwnerMark.isSet(dataDir)
+    private var inMaintenance = MaintenanceMark.isSet(dataDir)
+
+    // held from a read or a switch of the mode in the core to its note, so that a start's read is not noted over a switch
+    private val maintenanceNote = Any()
     private var inStart = false
 
     // epoch counts the runs the controller has started: it moves before each Start, so that an event read of the core
@@ -202,6 +212,36 @@ class CoreController(
     /** setPassword sets a user's password, with [secondFactorOff] the second factor off too, and answers the core's JSON. */
     fun setPassword(name: String, password: String, secondFactorOff: Boolean): String =
         hostOf().setPassword(dataDir.path, name, password, secondFactorOff)
+
+    /**
+     * setMaintenance switches the maintenance mode on or off and answers the core's JSON; the status says it from then on.
+     * Where the switch fails, the mode is read anew, since the store may have changed all the same.
+     */
+    fun setMaintenance(on: Boolean): String {
+        val h = hostOf()
+        try {
+            synchronized(maintenanceNote) {
+                try {
+                    return h.setMaintenance(dataDir.path, on).also(::noteMaintenance)
+                } catch (e: Exception) {
+                    readMaintenance(h)
+                    throw e
+                }
+            }
+        } finally {
+            tell()
+        }
+    }
+
+    // readMaintenance notes what the core says of the mode, [maintenanceNote] held; where it cannot say, the note stays as
+    // it is until the next switch or start.
+    private fun readMaintenance(h: CoreHost) {
+        try {
+            noteMaintenance(h.maintenance(dataDir.path))
+        } catch (e: Exception) {
+            log.warn("core: the maintenance mode could not be read: ${e.javaClass.simpleName}")
+        }
+    }
 
     /** setLan keeps the switch for other devices; a running core is restarted with it. */
     fun setLan(on: Boolean): CoreStatus = change { it.copy(lan = on) }
@@ -272,7 +312,15 @@ class CoreController(
             battery = battery,
             needsSetup = hasOwner && CoreRule.wantService(s.mode) && !serviceOn,
             owner = hasOwner,
+            maintenance = inMaintenance,
         )
+    }
+
+    // noteMaintenance keeps what the core answered of the mode, [maintenanceNote] held.
+    private fun noteMaintenance(answer: String) {
+        val on = JSONObject(answer).getBoolean(Link.MAINTENANCE_ON)
+        MaintenanceMark.set(dataDir, on)
+        synchronized(lock) { inMaintenance = on }
     }
 
     // hostOf is the core's host, made at its first need; its events are the controller's.
@@ -411,10 +459,14 @@ class CoreController(
             val ownerless = why.contains("no owner")
             if (ownerless) {
                 OwnerMark.set(dataDir, false)
+                MaintenanceMark.set(dataDir, false)
                 syncService(false)
             }
             synchronized(lock) {
-                if (ownerless) hasOwner = false
+                if (ownerless) {
+                    hasOwner = false
+                    inMaintenance = false
+                }
                 error = when {
                     ownerless -> texts.get(R.string.core_err_no_owner)
                     why.contains("address already in use") -> texts.get(R.string.core_err_port, CoreRule.PORT)
@@ -429,6 +481,8 @@ class CoreController(
             JSONObject()
         }
         OwnerMark.set(dataDir, true) // a core that started has an owner
+        // the server runs all the same where the mode cannot be read
+        synchronized(maintenanceNote) { readMaintenance(h) }
         synchronized(lock) {
             hasOwner = true
             up = true

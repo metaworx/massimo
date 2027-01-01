@@ -13,10 +13,13 @@
 //	POST /api/v1/cubes/discover                      look for Cubes on the LAN now
 //	GET  /api/v1/demand                              the rooms that call for heat, over every Cube (demand.go)
 //	GET  /api/v1/units, /api/v1/units/{id}           the heating units the caller sees (units_api.go)
+//	GET  /api/v1/unit-source-keys                    the keys of a source's own units, by its own key
 //	PUT  /api/v1/units/{source_key}                  a unit's description, by its source integration's own key
 //	PATCH /api/v1/units/{source_key}/state           its state, by the same key
 //	GET  /api/v1/units/events                        the units' stream (unit_events.go)
 //	POST /api/v1/units/events/ticket                 a single-use ticket that opens it
+//	POST /api/v1/units/{id}/set, /actions/{key}      a command to a unit (units_commands.go)
+//	POST /api/v1/units/{id}/commands/{cmd}           its source's confirmation
 //	GET  /api/v1/cubes/{sn}                          hello, budget, rooms, configuration
 //	PUT  /api/v1/cubes/{sn}                          name, address, proxy and hidden list, in the store
 //	DELETE /api/v1/cubes/{sn}                        stop serving the Cube; its row stays
@@ -36,8 +39,9 @@
 //	GET  /api/v1/cubes/{sn}/backups/{id}/diff        what would turn another into it
 //	GET  /api/v1/backups/unserved                    the Cubes not served that keep backups
 //	POST /api/v1/cubes/{sn}/restore/plan             what restoring the backup in the body (or backup=<id>) would send
-//	POST /api/v1/cubes/{sn}/restore?plan=<hash>      send it; progress as restore_step events
-//	GET  /api/v1/cubes/{sn}/restore                  how the last restore went
+//	POST /api/v1/cubes/{sn}/restore?plan=<hash>      run it; progress as restore_step events; ?retry=<id> sends what is not done
+//	GET  /api/v1/cubes/{sn}/restore                  how the restore goes or went
+//	DELETE /api/v1/cubes/{sn}/restore                abort it
 //	GET  /api/v1/cubes/{sn}/events                   server-sent events: connection and state changes
 //	POST /api/v1/cubes/{sn}/events/ticket            a single-use ticket that opens the event stream
 //	GET  /api/v1/apartments/{id}/events              the apartment's rooms' events of every Cube, merged
@@ -61,7 +65,7 @@
 //	POST /api/v1/reboot                              reboot it after a delay, through its root helper
 //	DELETE /api/v1/reboot                            take back a reboot that waits
 //	GET  /api/v1/store                               the store's file, schema and rows, as store info shows (serverinfo_api.go)
-//	GET  /api/v1/config                              the settings in effect, as massimo config shows, secrets as set
+//	GET  /api/v1/config                              the settings in effect, as massimo server settings shows, secrets as set
 //	POST /api/v1/login                               a session for a name and a password (login_api.go)
 //	POST /api/v1/login/start, /login/finish          a session by OPAQUE, no password sent (opaque_api.go)
 //	POST /api/v1/login/second                        the second factor's code after a password (second_api.go)
@@ -347,9 +351,9 @@ type Options struct {
 	StaleAfter, StaleAfterWall time.Duration
 	// NoMaintenanceSwitch says that the maintenance mode cannot be
 	// switched on from the page: the server an app carries on a phone,
-	// which has no command line to switch it off (POST
-	// /api/v1/maintenance/on is maintenance_not_here; AP IncidentTools
-	// v1.1, P2).
+	// which has no command line, and whose app switches the mode on and
+	// off with the store (POST /api/v1/maintenance/on is
+	// maintenance_not_here; AP IncidentTools v1.2, Block 12, D27-A).
 	NoMaintenanceSwitch bool
 	// maintenanceEvery is how often the running server reads the
 	// maintenance mode to close or open its proxies and end its event
@@ -404,8 +408,8 @@ type Options struct {
 	// proxyRetry is the first and the longest wait between a proxy
 	// listener's tries, for the tests; zero for 1 s and 30 s.
 	proxyRetry [2]time.Duration
-	// proxyAfter times the windows of the proxy's counted lines
-	// (proxycount.go), for the tests; nil for the real time.
+	// proxyAfter times the windows of the proxy's and its clients'
+	// commands' counted lines (proxycount.go), for the tests; nil for the real time.
 	proxyAfter afterFunc
 	// ProxyListen opens a proxy listener in place of net.Listen: for a
 	// test that holds the proxy's port (testkit.Ports), so that no
@@ -568,6 +572,17 @@ type Options struct {
 	// user's flags among them. nil in
 	// production.
 	writeJudged func()
+	// unitCommandSent, for the tests, is called once a heating unit's command
+	// waits for its source and before its request is answered, with the
+	// command's id. nil in production.
+	unitCommandSent func(string)
+	// unitCommandChecked, for the tests, is called where a heating unit's
+	// command passed its checks, the cap among them, and its row is not yet
+	// the unit's. nil in production.
+	unitCommandChecked func()
+	// unitCommandEnded, for the tests, is called where a heating unit's
+	// command ran out of time, between its end and its line.
+	unitCommandEnded func(string)
 	// run are the settings run's waits and limits, for the tests; the zero
 	// value takes the defaults (runTimes).
 	run runTimes
@@ -601,6 +616,15 @@ type Server struct {
 	// ring is the lock and the ids of the runtimes' rings, the log of a
 	// Cube without a row in the store (log.go).
 	ring logRing
+	// unitBound bounds the log's lines that the heating units' sources
+	// cause (unit_limit.go).
+	unitBound unitBound
+	// unitCmds holds the heating units' commands that wait, and the
+	// sources' streams (units_commands.go).
+	unitCmds unitDispatch
+	// cubesLoadedUnread notes that page.cubes_loaded could not be read, so
+	// that the log says it once (cubesLoaded).
+	cubesLoadedUnread atomic.Bool
 	// notify runs the notification rules (push_api.go), nil without a
 	// store; vapidMu makes the VAPID key once; webPush delivers what the
 	// rules decide, and pushSlots bound the deliveries under way.
@@ -704,6 +728,8 @@ type Server struct {
 	// yieldUntil is until when, in Unix nanoseconds, no settings run
 	// begins a room, so that an update gets its turn (config_run_resume.go).
 	yieldUntil atomic.Int64
+	// turn is the settings runs' turn on the air (config_run_turn.go).
+	turn runTurn
 	// updateMu holds one update request at a time (startUpdate).
 	updateMu sync.Mutex
 	// historyMu holds the last updates' row while it is read and written
@@ -776,11 +802,15 @@ type Server struct {
 
 	// The runtimes' and the proxies' goroutines, see runtimes.go.
 	wg       sync.WaitGroup
-	cubeMu   sync.Mutex    // serialises adding, changing and removing Cubes (cubes_api.go)
-	settleMu sync.Mutex    // serialises the settles of the log's alerts (logalerts.go)
-	discWake chan struct{} // wakeDiscovery
-	proxyMu  sync.Mutex
-	proxies  []*proxyRun
+	cubeMu   sync.Mutex // serialises adding, changing and removing Cubes (cubes_api.go)
+	settleMu sync.Mutex // serialises the settles of the log's alerts (logalerts.go)
+	// backfillWake has backfillAlerts run again (settler.go).
+	backfillWake chan struct{}
+	// beforeBackfill runs before each run of it, nil but in the tests.
+	beforeBackfill func()
+	discWake       chan struct{} // wakeDiscovery
+	proxyMu        sync.Mutex
+	proxies        []*proxyRun
 	// proxyPlans are the listeners each Cube is meant to have, running or
 	// stopped by a switch, under proxyMu; proxySwitchMu serialises what
 	// starts and stops them; proxyDisabled is the setting proxy.enabled
@@ -828,6 +858,9 @@ type runtime struct {
 	// proxyLines counts the repeated lines of the proxy's clients
 	// (proxycount.go).
 	proxyLines *proxyCounter
+	// commandLines counts the repeated failures of the commands these
+	// clients pass on (proxycount.go).
+	commandLines *proxyCounter
 	// reset is the Cube's factory reset and its window for the proxy's
 	// clients (reset_window.go).
 	reset resetGate
@@ -916,11 +949,7 @@ type runtime struct {
 	// automatic backup (backups.go).
 	bk backupWatch
 
-	// restore is the Cube's last restore, running or over, see
-	// restore_api.go.
-	runs      configRuns // the settings run (config_run.go)
-	restoreMu sync.Mutex
-	restore   *restoreRun
+	runs configRuns // the settings run or restore (config_run.go)
 
 	// structure is the lock of a change of rooms, devices and their
 	// metadata, see lockStructure.
@@ -1110,8 +1139,12 @@ type event struct {
 	// scoped reader's linked line is held against them (partnerInRoom).
 	cubeRow, roomRow int64
 	// audit marks an event only a user with audit sees (the log's
-	// visibility audit).
+	// visibility audit). A heating unit's line is stored as such, and read
+	// by who sees the unit instead (unit_log.go).
 	audit bool
+	// unitID is the row (units.id) of the heating unit a line is of, 0 for
+	// no unit's and for one whose unit's row is gone.
+	unitID int64
 	// room is the Cube's room number of a room's own event (a room
 	// setpoint, configuration, programme, rename or repair), set where
 	// the event is emitted; 0 for the Cube's own. A device's event, and
@@ -1248,10 +1281,13 @@ func (rt *runtime) keepLocked(ev event) {
 
 // emit sends an event to the Cube's stream subscribers and remembers it
 // for the log, settled, after the counted proxy lines it settles or is
-// settled by.
+// settled by, and the counted commands it settles.
 func (rt *runtime) emit(ev event) {
 	ev.settle()
 	rt.proxyLines.before(ev.Kind)
+	if canSettle(settleRules["command"], &ev) {
+		rt.commandLines.ended(ev)
+	}
 	rt.write(ev)
 }
 
@@ -1351,7 +1387,7 @@ func New(opts Options) *Server {
 	// the logger with their own (cube, queue, proxy, push).
 	s := &Server{opts: opts, log: opts.Logger.With("source", "server"), started: time.Now(), cubes: map[string]*runtime{}, token: opts.Token,
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
-		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
+		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1), backfillWake: make(chan struct{}, 1),
 		proofs: requestLimit{burst: proofBurst, window: proofWindow}, handoverRefusals: plainRefusals{every: handoverLogEvery},
 		mailDeadline: mailTestDeadline, mailSendContext: context.WithTimeout, mailTests: requestLimit{burst: mailTestBurst, window: mailTestWindow},
 		outbox:         mailState{wake: make(chan struct{}, 1)},
@@ -1363,6 +1399,10 @@ func New(opts Options) *Server {
 		resetSlots:     make(chan struct{}, resetJobs),
 		verifyHour:     requestLimit{burst: verifyPerHour, window: time.Hour},
 		verifyDay:      requestLimit{burst: verifyPerDay, window: 24 * time.Hour}}
+	s.unitCmds.started = s.clock().Now() // no source is connected from now (units_commands.go)
+	if opts.Store != nil {
+		s.setAlertSettler(opts.Store)
+	}
 	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
 	s.ring.next = ringSeed(s.started)
 	if s.authLockout <= 0 {
@@ -1404,6 +1444,7 @@ func New(opts Options) *Server {
 		}
 		s.DropKeepOpen(context.Background())
 		s.warnIntegrationUsersOnly(context.Background())
+		s.endUnitCommandsOfTheStop(context.Background())
 		if n, err := opts.Store.DropUnfinished(context.Background(), codeServerRestarted.format, codeServerRestarted.name); err != nil {
 			s.log.Error("store: unfinished commands not dropped", "error", err)
 		} else if n > 0 {
@@ -1446,6 +1487,8 @@ func (s *Server) Run(ctx context.Context) error {
 		writerDone = st.StartEvents(wctx)
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.pruneBackupsDaily(ctx, st) }()
+		s.wg.Add(1)
+		go func() { defer s.wg.Done(); s.backfillAlerts(ctx, st) }()
 		if err := st.FlushEvents(ctx); err != nil && ctx.Err() == nil {
 			s.log.Warn("the log's events queued before the start not written", "error", err)
 		}
@@ -1514,6 +1557,8 @@ func (s *Server) Run(ctx context.Context) error {
 		s.backupsAtStop(cubesCtx)
 	}
 	stopCubes()
+	s.unitCmds.close()
+	s.unitBound.close()
 	// Once ctx is done nothing new is tracked (track); taking the lock
 	// waits for a track that saw ctx alive, so Wait cannot race an Add.
 	s.mu.Lock()
@@ -1527,6 +1572,9 @@ func (s *Server) Run(ctx context.Context) error {
 		rt.proxyLines.close()
 	}
 	s.steps.flush(5 * time.Second) // the drained commands' steps, before the store closes
+	for _, rt := range s.runtimes() {
+		rt.commandLines.close() // after the drained steps, which it counts
+	}
 	s.refusals.close()
 	s.codeRefusals.close()
 	s.linkRefusals.close()
@@ -2075,6 +2123,8 @@ func (s *Server) routes() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		h := map[string]any{"ok": true, "version": s.opts.Version, "started_at": s.started, "features": s.featuresOf(), "password_reveal": true,
+			// how many Cubes a page loads at once, all or one (store.CubesLoadedKey)
+			"cubes_loaded": s.cubesLoaded(r.Context()),
 			// whether the list of common passwords is on, which the page's check follows
 			"common_passwords": password.CommonOn(),
 			// the lowest app contract version the page works with (appcontract.go); it only shows a message
@@ -2083,10 +2133,7 @@ func (s *Server) routes() {
 			h["node_id"] = s.opts.Store.NodeID()
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)
 			h["password_reveal"] = s.opts.Store.PasswordReveal(r.Context())
-			// there while the maintenance mode is on alone
-			if s.maintenance(r).On {
-				h["maintenance"] = true
-			}
+			s.healthMaintenance(r, h)
 		}
 		// not through a reverse proxy: the certificate shown there is the hop's
 		// from the proxy to the box, and its names are the box's (D36-B)
@@ -2317,6 +2364,7 @@ func (s *Server) routes() {
 	apiSelf("GET /api/v1/me/preferences", "any", s.getPreferences)
 	apiSelf("GET /api/v1/me/preferences/{key}", "any", s.getPreference)
 	apiSelf("PUT /api/v1/me/preferences/{key}", "preferences", s.putPreference)
+	apiSelf("PATCH /api/v1/me/preferences/{key}", "preferences", s.patchPreference)
 	apiSelf("DELETE /api/v1/me/preferences/{key}", "preferences", s.deletePreference)
 	// The rules of what notifies, the key notify (notify.PrefKey), are
 	// part of being notified (AP IntegrationLeftovers, D14-A): routes of
@@ -2324,6 +2372,7 @@ func (s *Server) routes() {
 	// stays any signed-in user's.
 	apiSelf("GET /api/v1/me/preferences/notify", "any", notifyPreference(s.getPreference))
 	apiSelf("PUT /api/v1/me/preferences/notify", "notifications", notifyPreference(s.putPreference))
+	apiSelf("PATCH /api/v1/me/preferences/notify", "notifications", notifyPreference(s.patchPreference))
 	apiSelf("DELETE /api/v1/me/preferences/notify", "notifications", notifyPreference(s.deletePreference))
 	apiSelf("GET /api/v1/push/vapid", "read", s.getVAPID)
 	apiSelf("GET /api/v1/me/push", "notifications", s.listPush)
@@ -2479,6 +2528,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/cubes/{sn}/restore/plan", "restore", s.planRestore)
 	api("POST /api/v1/cubes/{sn}/restore", "restore", s.startRestore)
 	api("GET /api/v1/cubes/{sn}/restore", "read", s.getRestore)
+	api("DELETE /api/v1/cubes/{sn}/restore", "restore", s.abortRestore)
 	api("GET /api/v1/cubes/{sn}/events", "read", s.events)
 	api("POST /api/v1/cubes/{sn}/events/ticket", "read", s.issueTicket)
 	apiApt("GET /api/v1/apartments/{id}/events", "read", s.resolveApartment, s.apartmentEvents)
@@ -3105,7 +3155,7 @@ func (s *Server) deleteRoom(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockStructure(ctx)
+	unlock, err := s.lockStructureFree(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -3268,13 +3318,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	ch := make(chan event, 64)
 	p := principalOf(r)
 	// Names are resolved as each event is written, for this caller's
-	// language (labels.go); a nil set resolves nothing. A browser's
-	// EventSource sets no header, so ?lang= takes the place of
-	// Accept-Language.
-	ls := labelsOf(r.Context())
-	if lang := r.URL.Query().Get("lang"); lang != "" {
-		ls = s.newLabels(r.Context(), p.userID(), lang)
-	}
+	// language (labels.go); a nil set resolves nothing.
+	ls := s.streamLabels(r, p)
 	sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), withheld: p.withheld, kind: kind, gone: make(chan struct{})}
 	// The last id the client read: the browser's own retry sends the
 	// header, a client that opens a new stream (the web UI, with a fresh
@@ -3315,9 +3360,20 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	ls.reset()
+	// write writes a published event; a heating unit's line only where the
+	// caller sees the unit now.
+	write := func(ev event) {
+		if isUnitLine(ev) {
+			var ok bool
+			if ev, ok = s.unitLineFor(r, p, ls, ev); !ok {
+				return
+			}
+		}
+		writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
+	}
 	if resumed {
 		for _, ev := range replay {
-			writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
+			write(ev)
 		}
 	} else {
 		if last != "" {
@@ -3377,7 +3433,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 		case <-stopped:
 			return nil
 		case ev := <-ch:
-			writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
+			write(ev)
 			fl.Flush()
 		case <-sub.gone:
 			// Fell behind: the events still queued go out, then the
@@ -3385,7 +3441,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 			for {
 				select {
 				case ev := <-ch:
-					writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
+					write(ev)
 					continue
 				default:
 				}

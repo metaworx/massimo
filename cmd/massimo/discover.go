@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"net"
 	"os"
@@ -21,15 +20,18 @@ import (
 // runDiscover lists the Cubes on the local network, and the massimo
 // servers that announce themselves there.
 func runDiscover(args []string) error {
-	fs := flag.NewFlagSet("discover", flag.ContinueOnError)
+	fs := newFlagSet("discover")
 	wait := fs.Duration("wait", 3*time.Second, "how long to wait for answers")
 	asJSON := fs.Bool("json", false, "print JSON instead of the tables: an object with the cubes and the servers")
-	addrs := fs.String("addr", "", "comma-separated IPs to ask directly instead of broadcasting")
+	addrs := fs.String("addr", "", "comma-separated `IPs` to ask directly instead of broadcasting")
 	fs.Usage = func() {
-		fmt.Fprint(os.Stderr, "usage: massimo discover [-wait 3s] [-json] [-addr ip,ip]\n\nFind Cubes on the local network with a UDP broadcast (port 23272), and\nthe massimo servers that announce themselves by mDNS (_massimo._tcp).\nA Cube that is a massimo serve's proxy is marked proxy: it answers neither\nN nor c, and its MAC is not eQ-3's or its address is an announced server's.\nThe broadcast must reach the Cube's network: from WSL 2 in NAT mode it does\nnot; use the Windows binary, mirrored networking, or -addr.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo discover [-wait 3s] [-json] [-addr ip,ip]\n\nFind Cubes on the local network with a UDP broadcast (port 23272), and\nthe massimo servers that announce themselves by mDNS (_massimo._tcp).\nA Cube that is a massimo serve's proxy is marked proxy: it answers neither\nN nor c, and its MAC is not eQ-3's or its address is an announced server's.\nThe broadcast must reach the Cube's network: from WSL 2 in NAT mode it does\nnot; use the Windows binary, mirrored networking, or -addr.\n\n")
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if err := noLeftover(fs); err != nil {
 		return err
 	}
 	var unicast []net.IP

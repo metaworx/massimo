@@ -4,9 +4,10 @@
 package server
 
 // The server's time zone (AP Apartments v1.4, Block 4, D51-E; docs/store.md
-// section 5, docs/api-v1.md "Settings"): the setting server.time_zone
-// (store.TimeZoneKey), a zone's name Go loads or a fixed offset, which the
-// apartments' stays are read in where an apartment names no zone of its own.
+// section 5, docs/api-v1.md, "GET and PUT /api/v1/settings"): the setting
+// server.time_zone (store.TimeZoneKey), a zone's name Go loads or a fixed
+// offset, which the apartments' stays are read in where an apartment names
+// no zone of its own.
 // Go's zone database is embedded (time/tzdata), so that any host, Windows
 // included, loads any name, and a test needs no zoneinfo.
 //
@@ -34,6 +35,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -239,7 +241,7 @@ func (s *Server) initTimeZoneFrom(ctx context.Context, was string, by int64) {
 		return
 	}
 	if ok {
-		// A change the running server did not see (massimo store restore,
+		// A change the running server did not see (massimo server restore,
 		// an edit while it was stopped) is told now, from the value the
 		// warning was last told; a store with no record yet only gets one.
 		var cur string
@@ -330,7 +332,8 @@ func (s *Server) zoneRaise(zone string, by int64, occasion string) {
 // zoneAlert reads the warning against the setting, as it was told: a line the
 // log lost while the zone is still not named is told again, with its
 // occasion; a warning whose zone became named, with no line to say it, is
-// settled and its state cleared. A setting changed behind the server's back
+// settled and its state cleared, also an open line that the record says
+// nothing of. A setting changed behind the server's back
 // is initTimeZoneFrom's.
 func (s *Server) zoneAlert(ctx context.Context) {
 	st := s.opts.Store
@@ -347,10 +350,13 @@ func (s *Server) zoneAlert(ctx context.Context) {
 func (s *Server) zoneAlertLocked(ctx context.Context, by int64) {
 	cur := s.zoneSetting(ctx)
 	rec, known, err := s.zoneTold(ctx)
-	if err != nil || cur == "" || !known || rec.Zone != cur || rec.State == "" {
+	if err != nil || cur == "" {
 		return
 	}
 	if !store.ZoneNamed(cur) {
+		if !known || rec.Zone != cur || rec.State == "" {
+			return
+		}
 		lost, err := s.alertLost(ctx, kindTimeZone, rec.State)
 		if err != nil {
 			s.log.Warn("log: the time zone alert's lines not read", "error", err)
@@ -365,12 +371,17 @@ func (s *Server) zoneAlertLocked(ctx context.Context, by int64) {
 	if err == nil && len(open) > 0 {
 		s.logServer(systemEvent("time_zone_ok", by, map[string]any{"zone": cur}))
 	}
-	if err == nil {
+	// An open line is settled whatever the record says, since a restore
+	// brings one back without it, and a crash can part the two; the record
+	// is written only where it says something.
+	if err == nil && known && rec.State != "" {
 		rec.State, rec.Occasion = "", ""
 		err = s.zoneSetTold(ctx, rec)
 	}
 	if err != nil {
-		s.log.Warn("log: the time zone alert not settled", "error", err)
+		if !errors.Is(err, errAlertsPending) { // else the next read settles it
+			s.log.Warn("log: the time zone alert not settled", "error", err)
+		}
 	}
 }
 

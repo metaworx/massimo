@@ -282,13 +282,25 @@ func (s *Server) serveMerged(w http.ResponseWriter, r *http.Request, m *mergedSt
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
+	// the names of a heating unit's line, in the caller's language
+	ls := s.streamLabels(r, p)
+	ls.reset()
+
 	cur := map[string]string{}
 	copies := s.copiesRead(cursor[copiesPart]) // the newest copy written
 	if copies > 0 {
 		cur[copiesPart] = cursor[copiesPart]
 	}
 	// write writes an event of c, with the cursor as its id where withID.
+	// A heating unit's line is written only where the caller sees the unit
+	// now.
 	write := func(c *openCube, ev event, withID bool) {
+		if isUnitLine(ev) {
+			var ok bool
+			if ev, ok = s.unitLineFor(r, m.p, ls, ev); !ok {
+				return
+			}
+		}
 		id := ""
 		if withID {
 			id = formatCursor(cur, parts)
@@ -403,6 +415,9 @@ func (s *Server) serveMerged(w http.ResponseWriter, r *http.Request, m *mergedSt
 			return false
 		}
 		audit, holds := q.has("audit"), heldNeeds(q)
+		// the language of the unit lines' names too, as a Cube's stream
+		ls.refreshLanguage(q.userID())
+		ls.reset()
 		for _, c := range cubes {
 			c.rt.subsMu.Lock()
 			c.sub.audit, c.sub.holds, c.sub.withheld = audit, holds, q.withheld
@@ -474,8 +489,12 @@ func (s *Server) allEvents(w http.ResponseWriter, r *http.Request) error {
 	}
 	p := principalOf(r)
 	remote := s.clientIP(r)
+	// the names as each Cube's stream resolves them (labels.go)
+	ls := s.streamLabels(r, p)
+	ls.reset()
 	m := &mergedStream{p: p, kind: kind, resumes: true, ended: changed, log: []any{"cube", "all", "remote", remote},
 		write: func(c mergedCube, ev event, id string) (any, string, bool) {
+			ev = ls.labelEvent(c.rt, ev)
 			if ev.copy == 0 {
 				ev.CubeSerial = c.part
 			}
@@ -487,7 +506,12 @@ func (s *Server) allEvents(w http.ResponseWriter, r *http.Request) error {
 			q, ok := s.streamAdmitted(r, p)
 			if !ok {
 				s.log.Info("event stream ended: its caller is not let in any more", "cube", "all", "remote", remote)
+				return q, ok
 			}
+			// a language or a label changed meanwhile, as a Cube's stream
+			// reads them again
+			ls.refreshLanguage(q.userID())
+			ls.reset()
 			return q, ok
 		},
 	}

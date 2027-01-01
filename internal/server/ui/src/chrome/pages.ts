@@ -16,7 +16,7 @@
  * user the page reads no Cube route for, cubelessOf); the personal page's
  * cards with addresses of their own (those of the pages they were), My
  * profile for a user alone (profileOf of shared/me.ts), My stays for a user
- * that holds stays; and the pages of
+ * that holds stays, Week programmes and Room settings with configure; and the pages of
  * ☰ in its order, each with its entry's id, its icon, the key of its
  * name, the class that hides it from a role that may not open it
  * (login.js applyCaps, style.css), and the beginnings of the keys of the
@@ -38,13 +38,15 @@ function menu(view: string): { hash: string; may: () => boolean } {
 
 /** The pages, Rooms first: what each shows, hidden while another is. */
 export const PAGE_VIEWS: PageView[] = [
-  { view: "tiles", hash: "", shows: ["home-notice", "rooms-title", "stay-home", "house", "rooms", "unlisted"], hide: "view-hidden" },
+  { view: "tiles", hash: "", shows: ["home-notice", "rooms-bar", "stay-home", "rooms"], hide: "view-hidden" },
   { view: "log", hash: menu("log").hash, shows: ["logview"] },
   { view: "me", hash: menu("me").hash, shows: ["me"] },
   { view: "system", ...menu("system"), shows: ["system"] },
   { view: "maint", ...menu("maint"), shows: ["maint-page"] },
   { view: "info", ...menu("info"), shows: ["info-page"] },
   { view: "cube", ...menu("cube"), shows: ["cube-page"] },
+  { view: "programmes", ...menu("programmes"), shows: ["programmes"] },
+  { view: "roomsettings", ...menu("roomsettings"), shows: ["roomsettings"] },
 ];
 
 /** The personal page's cards with addresses of their own. */
@@ -55,8 +57,11 @@ export const CARD_ADDRESSES: CardAddress[] = [
   { hash: "#notify", card: "notify", view: "me" },
 ];
 
-/** The pages of ☰, in its order: the log, the settings pages, Personal settings (shared/menupages.ts, which the apps' ⋯ reads too). */
+/** The pages of ☰, in its order: the log, Week programmes, Room settings, the settings pages, Personal settings (shared/menupages.ts, which the apps' ⋯ reads too). */
 export const MENU_PAGES: MenuPage[] = MENU_ENTRIES;
 
-/** The settings pages, in ☰'s order: the four in the middle, which each settings page's row lists. */
-export const SETTINGS_PAGES: MenuPage[] = MENU_PAGES.slice(1, 5);
+/** The pages of ☰ by group, in its order, a rule between the groups. */
+export const MENU_GROUPS: MenuPage[][] = [...new Set(MENU_PAGES.map((p) => p.group))].map((g) => MENU_PAGES.filter((p) => p.group === g));
+
+/** The settings pages, in ☰'s order, which each settings page's row lists. */
+export const SETTINGS_PAGES: MenuPage[] = MENU_PAGES.filter((p) => p.group === "settings");

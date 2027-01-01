@@ -526,7 +526,7 @@ export async function runCheck(): Promise<boolean> {
 
 /**
  * toCubeRestore closes the dialog and shows the Cube restore of a Cube
- * the restore brought back: Cube settings, that Cube chosen, at its
+ * the restore brought back: Cube settings of that Cube, at its
  * Backup and restore, whose newest backup is the one restored. The page
  * is shown in a timer, once the dialog has given the focus back, so that
  * the card's heading keeps it.
@@ -534,7 +534,7 @@ export async function runCheck(): Promise<boolean> {
 export function toCubeRestore(serial: string): void {
   closeRestore();
   setTimeout(() => {
-    if (state.serial !== serial) selectCube(serial);
+    seeCube(serial);
     showView("cube");
     showCard("cube-backup");
   }, 0);

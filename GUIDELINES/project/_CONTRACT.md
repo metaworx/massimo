@@ -1,5 +1,5 @@
 > **Fragment** — inlined by `tools/sync-docs.sh`; not a standalone document.
-# {{project_name}} — Project Contract (v1.42.3)
+# {{project_name}} — Project Contract (v1.42.5)
 <!-- TEMPLATE: installed as {{guidelines_root}}/project/_CONTRACT.md. Replace
      every {{TODO: …}}, delete rows that do not apply. Shared documents
      never name a project or carry a project path - they reference this file. -->
@@ -130,7 +130,7 @@ the ones an agent trips over most come first:
   `.env`, backups and logs are gitignored.
   The checkout's `.env` points at real hardware,
   so tests and manual runs use `MASSIMO_ENV_FILE=/dev/null` or the fake Cube
-  (`massimo fakecube`).
+  (`massimo dev fakecube`).
 - **The Cube.**
   Protocol bytes are built only in `internal/protocol/cube` and tested against
   captured lines byte for byte;
@@ -226,7 +226,7 @@ the ones an agent trips over most come first:
     which knows no region (`TestSharedPartsKnowNoRegion`):
     a region writes no copy of one,
     and the change that first needs one that is missing writes it there,
-    with its row in `docs/ui.md` ("How the page is built").
+    with its row in `docs/ui-internals.md` ("How the page is built").
     `make ui-check` type-checks the parts and checks their hooks:
     a hook is called at the top of a part's drawing and is known by its name,
     and an effect lists what it reads or says why not in a `biome-ignore`
@@ -245,7 +245,7 @@ the ones an agent trips over most come first:
     `rooms.js` (a device's state), `header.js` (the server's answer,
     a new version),
     `login.js` (who is in) and `theme.js` and the scheme editor (the colour schemes);
-    `docs/ui.md` ("The data") names each field's.
+    `docs/ui-internals.md` ("The data") names each field's.
     A part that draws from them follows them, and reads nothing again
     because they were written (`test_data_updates.py`).
     Who is in is `shared/me.ts`', the settings `state.settings`'.
@@ -301,7 +301,7 @@ the ones an agent trips over most come first:
   the pages under `docs/admin/` for the command line,
   `docs/api-v1.md` and the OpenAPI file for every route,
   `packaging/` and `docs/update-windows.md` for the installers,
-  `docs/ui.md` for the UI,
+  `docs/use/web-*.md` and `docs/ui-internals.md` for the UI,
   `docs/roadmap.md` and the session handover, `GUIDELINES/wip/HANDOVER.md`
   (a standing document: rewritten in place, never dated),
   at the end of a session by the coordinating session only,

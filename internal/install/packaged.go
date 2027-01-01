@@ -17,11 +17,11 @@ import (
 // the one that removes it. A box has one owner of the binary: where a
 // package manager is it, `massimo update` and the web UI's button leave
 // the install to it, and `massimo install` only configures
-// (packaging/README.md, "Debian package").
+// (docs/install/debian.md, "Debian package").
 const PackagedPath = "/usr/share/massimo/packaged"
 
 // AptSource is the apt source of the massimo repository that
-// packaging/README.md, "The apt repository", sets up, and the only one
+// docs/install/debian.md, "The apt repository", sets up, and the only one
 // the update helper fetches from on a box apt owns massimo on.
 const AptSource = "/etc/apt/sources.list.d/massimo.sources"
 
@@ -89,12 +89,12 @@ func (m Manager) String() string {
 	return "managed by " + m.Name + ": " + m.Command
 }
 
-// Configurable reports whether `massimo install` may still write the
+// Configurable reports whether `massimo service install` may still write the
 // settings and the listen drop-ins on this box: the Linux package
 // managers, whose layout is the one install knows; brew's prefix is not.
 func (m Manager) Configurable() bool { return m.Name == "apt" || m.Name == "dnf" }
 
-// RemoveHint says how the package is removed, for `install -remove`.
+// RemoveHint says how the package is removed, for `service remove`.
 func (m Manager) RemoveHint() string {
 	if m.Remove == "" {
 		return "remove it with " + m.Name

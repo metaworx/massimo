@@ -19,7 +19,8 @@
  * configuration closes, and whose Save says its state, with Reset beside
  * it and Cancel, which resets and closes; the week programme keeps its own
  * resets. The Copy tab is a command, as the House panel is, and no
- * settings form. A tab the room cannot use, as it has no RT or WT, or no
+ * settings form. While its Cube's run or restore goes, the settings' Sends
+ * are aria-disabled and say why (ui/src/shared/runlock.tsx). A tab the room cannot use, as it has no RT or WT, or no
  * device at all, is greyed and says why (configuration.ts tabOff); the
  * configuration shows the first tab that can be used, and where none can,
  * the reason in the tabs' place. A tab such a room keeps for changes not
@@ -28,6 +29,11 @@
  */
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { rule } from "../shared/configrules";
+import type { RunChange } from "../shared/runcost";
+import { useLock } from "../shared/runlock";
+import { isLive, review, runOf, show } from "../shared/runs";
+import { RADIATOR_ONLY } from "../shared/runselection";
 import type { Draft } from "../shared/field";
 import { ResultLine, StateLine } from "../shared/badge";
 import { Choices } from "../shared/choices";
@@ -40,7 +46,7 @@ import { busyProps } from "../shared/question";
 import { Tabs } from "../shared/tabs";
 import { ConfigDevices, NumberRows, type NumberRow } from "./ConfigDevices";
 import { unsetReason } from "./facts";
-import { roomRoute } from "./route";
+import { roomRoute, lockCube, roomIdPart } from "./route";
 import {
   cancelOf,
   changedFields,
@@ -50,7 +56,6 @@ import {
   matchProgram,
   reloadProgram,
   sending,
-  sendCopy,
   sendProgram,
   sendRoomConfig,
   sendLabels,
@@ -61,6 +66,7 @@ import {
   tabHidden,
   tabOff,
   TEMP_FIELDS,
+  VALVE_FIELDS,
   useConfigForm,
   type ConfigField,
   type ConfigState,
@@ -86,16 +92,20 @@ function RoomTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   const changed = renamed || labels.changed;
   form.track(changed, [name, labels.taker]);
   const s = sending(cs, "room");
+  const lock = useLock(lockCube(room));
+  // a restore holds the Cube's name, its translations are the store's alone; a settings run leaves both free
+  const held = lock.restore && renamed ? lock.press : undefined;
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (cs.sending || !changed || labels.invalid) return;
+    if (cs.sending || !changed || labels.invalid || held) return;
     // the name first, then the changed translations
     form.save(() => configWrite(cs, "room", async () => (!renamed || (await sendRoomName(room, cs, name.value))) && (await sendLabels(cs, labels, renamed))));
   };
   return (
     <form {...form.props} class="cfg-form" onSubmit={submit}>
-      <NameField labels={labels} label={t("cfg.roomName")} id={"cfg-" + room.id + "-name"} name="name" help="roomName" maxLength={NAME_BYTES} required hint={t("cfg.nameHint", { n: NAME_BYTES })} draft={name} />
-      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || labels.invalid} />
+      <NameField labels={labels} label={t("cfg.roomName")} id={"cfg-" + roomIdPart(room) + "-name"} name="name" help="roomName" maxLength={NAME_BYTES} required hint={t("cfg.nameHint", { n: NAME_BYTES })} draft={name} />
+      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || labels.invalid} locked={held} />
+      {lock.hint}
     </form>
   );
 }
@@ -103,12 +113,12 @@ function RoomTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
 /** The Temperatures tab's fields, in their order. */
 function tempRows(): NumberRow[] {
   return [
-    { f: "comfort_temp", label: "cfg.comfort", help: "comfort", min: MIN_TEMP, max: MAX_TEMP, step: STEP },
-    { f: "eco_temp", label: "cfg.eco", help: "eco", min: MIN_TEMP, max: MAX_TEMP, step: STEP },
-    { f: "window_open_temp", label: "cfg.windowTemp", help: "windowTemp", min: MIN_TEMP, max: MAX_TEMP, step: STEP },
-    { f: "window_open_minutes", label: "cfg.windowMinutes", help: "windowMinutes", min: 0, max: 60, step: 5, unit: "unit.minutes" },
-    { f: "max_setpoint", label: "cfg.maxTemp", help: "maxTemp", min: MIN_TEMP, max: MAX_TEMP, step: STEP },
-    { f: "min_setpoint", label: "cfg.minTemp", help: "minTemp", min: MIN_TEMP, max: MAX_TEMP, step: STEP },
+    { f: "comfort_temp", label: "cfg.comfort", help: "comfort", ...rule("comfort_temp") },
+    { f: "eco_temp", label: "cfg.eco", help: "eco", ...rule("eco_temp") },
+    { f: "window_open_temp", label: "cfg.windowTemp", help: "windowTemp", ...rule("window_open_temp") },
+    { f: "window_open_minutes", label: "cfg.windowMinutes", help: "windowMinutes", ...rule("window_open_minutes"), unit: "unit.minutes" },
+    { f: "max_setpoint", label: "cfg.maxTemp", help: "maxTemp", ...rule("max_setpoint") },
+    { f: "min_setpoint", label: "cfg.minTemp", help: "minTemp", ...rule("min_setpoint") },
   ];
 }
 
@@ -135,6 +145,7 @@ function TempsTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   form.track(changed, Object.values(drafts));
   const s = sending(cs, "temps");
   const src = cs.cfg?.source;
+  const lock = useLock(lockCube(room));
   const unset = !!unsetReason(room); // the tab kept for its changes alone (tabOff)
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -145,7 +156,8 @@ function TempsTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
     <form {...form.props} class="cfg-form" onSubmit={submit}>
       <NumberRows room={room} rows={rows} drafts={drafts} />
       <p class="muted small">{src ? t("cfg.valuesFrom", { device: sourceName(cs.cfg, src) }) : t("cfg.noThermostat")}</p>
-      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || unset} />
+      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || unset} locked={lock.locked ? lock.press : undefined} />
+      {lock.hint}
     </form>
   );
 }
@@ -201,6 +213,7 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
     },
   }]);
   const s = sending(cs, "program");
+  const lock = useLock(lockCube(room));
   const unset = !!unsetReason(room); // the tab kept for its changes alone (tabOff)
   const submit = (ev: Event) => {
     ev.preventDefault();
@@ -224,7 +237,8 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
       {prog && !!cs.program?.differing.length && (
         <div class="prog-differs">
           <p class="small">{t("prog.differs")}</p>
-          <button type="button" {...busyProps("prog-match", sending(cs, "match").busy)} disabled={changed || !!cs.sending || unset} onClick={() => {
+          <button type="button" {...busyProps("prog-match", sending(cs, "match").busy)} disabled={changed || !!cs.sending || unset} aria-disabled={lock.locked ? "true" : undefined} onClick={(ev) => {
+            if (lock.locked) return lock.press(ev.currentTarget);
             void configWrite(cs, "match", () => matchProgram(room, cs, prog)).then(() => editor.current?.render());
           }}>{t("prog.match")}</button>
           {changed && <p class="muted small">{t("prog.matchEdited")}</p>}
@@ -242,50 +256,90 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
         if (ed.parentElement !== el) el.replaceChildren(ed); // connected, it draws itself
         else ed.render();
       }} />}
-      <FormFooter cancel={cancelOf(form, room)} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || unset}
+      <FormFooter cancel={cancelOf(form, room)} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || unset} locked={lock.locked ? lock.press : undefined}
         extra={p && <Island tag="span" cls="prog-resets" keys={[p]} fill={(el) => el.replaceChildren(...(editor.current?.resetControls() || []))} />} />
+      {lock.hint}
     </form>
   );
 }
 
 /**
- * CopyTab copies this room's stored settings to other rooms, a command
- * and no settings form, as the House panel is: the rooms with a
+ * copyChanges are the plan's changes of the Copy tab: for each room chosen
+ * the stored settings of this room that are asked for, what they lack left
+ * out, as is what a room without a radiator thermostat does not take.
+ */
+function copyChanges(cs: ConfigState, rooms: PageRoom[], what: string[]): RunChange[] {
+  const cfg = cs.cfg;
+  if (!cfg) return [];
+  const fields = [...(what.includes("temps") ? TEMP_FIELDS : []), ...(what.includes("radiator") ? VALVE_FIELDS : [])];
+  const days = what.includes("program") && cs.program ? MassimoWeekProgram.copyDays(cs.program.model.orig) : null;
+  return rooms.flatMap((r) => {
+    const radiator = r.devices.some((d) => isThermostat(d) && d.type !== "wall_thermostat");
+    const set: Record<string, unknown> = {};
+    for (const f of fields) {
+      if (cfg[f] !== undefined && cfg[f] !== null && (radiator || !RADIATOR_ONLY.has(f))) set[f] = cfg[f];
+    }
+    if (days) set.program = days;
+    return Object.keys(set).length ? [{ room_id: r.id, set }] : [];
+  });
+}
+
+/**
+ * CopyTab copies this room's stored settings to other rooms of its Cube, a
+ * command and no settings form, as the House panel is: the rooms with a
  * thermostat to choose, with All rooms and None, and which of the
- * settings, kept in the configuration's state while it is open and
- * across a close; its button is on while a room and a setting are
- * chosen, and a copy that went through clears the rooms chosen, the
- * settings as the user set them.
+ * settings, kept in the configuration's state while it is open and across
+ * a close. Its button, on while a room and a setting are chosen, opens the
+ * review of what would be sent (ui/src/house/), from which a run of the
+ * server sends it; a run started clears the rooms chosen, the settings as
+ * the user set them.
  */
 function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   useLook();
   // the other rooms by the list, which it follows; their devices' states draw nothing here
-  const list = state.rooms;
+  const list = roomsOfCube(room.cubeSerial);
   const others = untracked(() => list.filter((r) => r.id !== room.id && roomThermostat(r)));
-  const ids = cs.copyRooms.map(Number).filter((id) => others.some((r) => r.id === id));
+  const chosenRooms = others.filter((r) => cs.copyRooms.map(Number).includes(r.id));
   const what = cs.copyWhat;
-  const k = { rooms: ids, temps: what.includes("temps"), program: what.includes("program"), radiator: what.includes("radiator") };
-  const can = ids.length > 0 && (k.temps || k.radiator || (k.program && !!cs.program));
-  const s = sending(cs, "copy");
+  const changes = copyChanges(cs, chosenRooms, what);
+  const lock = useLock(lockCube(room));
+  // the Cube's run of settings, going or over, whose progress or result, Retry and Undo open from here
+  const run = runOf(room.cubeSerial);
+  const held = !!run?.id && run.kind !== "restore";
+  const result = useRef<HTMLButtonElement>(null);
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (cs.sending || !can) return;
-    void configWrite(cs, "copy", () => sendCopy(room, cs, k)).then((ok) => {
-      if (ok) cs.copyRooms = [];
+    if (cs.sending || lock.locked || !changes.length) return;
+    cs.result = null;
+    review({
+      items: [{ serial: room.cubeSerial, request: { changes } }],
+      sent: () => {
+        cs.copyRooms = [];
+      },
+      back: () => result.current?.focus(),
     });
   };
   return (
     <form class="cfg-form" onSubmit={submit}>
       <p class="muted small">{t("copy.intro")}</p>
       {cs.programError && <StateLine text={t("prog.cannotLoad", { error: cs.programError })} ok={false} cls="tile-result" />}
-      <Choices title={t("copy.rooms")} label={t("copy.roomsAria")} options={others.map((r) => [String(r.id), r.name])} chosen={ids.map(String)}
+      {cs.cfg && !cs.cfg.source && <p class="muted small">{t("copy.noSource")}</p>}
+      <Choices title={t("copy.rooms")} label={t("copy.roomsAria")} options={others.map((r) => [String(r.id), r.name])} chosen={chosenRooms.map((r) => String(r.id))}
         set={(chosen) => {
           cs.copyRooms = chosen;
         }} all={{ all: t("copy.allRooms"), none: t("copy.none") }} empty={t("copy.noOther")} />
       <Choices title={t("copy.settings")} label={t("copy.settingsAria")} chosen={what} set={(chosen) => {
         cs.copyWhat = chosen;
       }} options={[["temps", t("copy.temps")], ["program", t("copy.program"), !cs.program], ["radiator", t("copy.radiator")]]} />
-      <FormFooter cancel={() => closeConfig(room)} submit={t("copy.send")} busy={s.busy} off={!can || s.other} />
+      <FormFooter cancel={() => closeConfig(room)} submit={t("copy.review")} off={!changes.length || !cs.cfg?.source} locked={lock.locked ? lock.press : undefined} />
+      {!!chosenRooms.length && !!what.length && !changes.length && cs.cfg?.source && !(what.includes("program") && !cs.program) && <p class="muted small copy-nothing">{t("copy.nothingApplies")}</p>}
+      {lock.hint}
+      {held && (
+        <button ref={result} type="button" class="copy-result" onClick={(ev) => {
+          const button = ev.currentTarget;
+          show([room.cubeSerial], () => button.focus());
+        }}>{t(isLive(run) ? "house.showProgress" : "house.tray.result")}</button>
+      )}
     </form>
   );
 }

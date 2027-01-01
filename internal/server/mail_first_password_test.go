@@ -383,7 +383,7 @@ func TestMailRestoreSaysTheWait(t *testing.T) {
 	}
 	for _, lang := range store.LabelLanguages {
 		for _, key := range []string{"mail.notice_restored.wait", "mail.restoredOff"} {
-			if text := tables[lang][key]; !strings.Contains(text, "24") || !strings.Contains(text, "massimo mail off") {
+			if text := tables[lang][key]; !strings.Contains(text, "24") || !strings.Contains(text, "massimo server mail off") {
 				t.Errorf("%s, %s: %q", lang, key, text)
 			}
 		}

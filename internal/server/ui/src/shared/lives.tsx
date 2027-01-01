@@ -25,6 +25,7 @@
  * life ends with it (a warning), an ended one's does not (normal).
  */
 
+import { GroupTitle } from "./grouptitle";
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import type { Device, DeviceDetail, DeviceLifeEntry, DevicePredecessor, RepairPlan, RepairResult } from "../api";
@@ -37,6 +38,7 @@ import { can } from "./me";
 import { cubePath } from "./path";
 import { PlanPreview, repairCost, repairOutcome } from "./preview";
 import { busyProps, BusyButton, type Kind } from "./question";
+import { useLock } from "./runlock";
 import { session, stillSession } from "./session";
 import { fmtShortTime } from "./time";
 
@@ -334,7 +336,7 @@ async function runLife(box: Box): Promise<void> {
     it.pick = "";
     it.choice = "";
     lifeEpoch.value++; // the lives it may replace are others now
-    await loadRooms().catch(() => {});
+    await loadRooms(box.serial).catch(() => {}); // the box's Cube, whichever is chosen by now
     return;
   }
   if (open(box)) await loadPreview(box);
@@ -353,12 +355,11 @@ export function LifeBox({ scope, at = "row" }: { scope: string; at?: LifePlace }
   const kind = box.kind;
   return (
     <div class={"panel repair-box life-box" + NEEDS[kind]} role="group" data-life={kind}>
-      <div class="repair-head">
-        <h3 class="repair-title">{t("life." + kind + "Title", { device: name })}</h3>
+      <GroupTitle title={t("life." + kind + "Title", { device: name })} end={(
         <button type="button" class="repair-close" aria-label={t("life.close")} onClick={() => toggleLife(scope, kind, box.serial, box.dev, at)}>
           {t("action.close")}
         </button>
-      </div>
+      )} />
       <p class="muted small repair-help">{t("life." + kind + "Help")}</p>
       {it.result && <p class={"repair-result " + (it.result.ok ? "ok" : "bad")}>{it.result.text}</p>}
       {kind === "replace" && it.state !== "none" && <ReplaceChoices box={box} />}
@@ -372,7 +373,7 @@ export function LifeBox({ scope, at = "row" }: { scope: string; at?: LifePlace }
 
 /** roomLabel is the room of a life: its name where the page has the rooms of that Cube, else its number. */
 function roomLabel(r: { cube?: string; room_id?: number }): string {
-  const known = r.cube === state.roomsOf ? state.rooms.find((x) => x.id === r.room_id)?.name : "";
+  const known = r.cube ? roomOfCube(r.cube, r.room_id ?? 0)?.name : "";
   return known || t("log.room", { id: r.room_id ?? 0 });
 }
 
@@ -453,7 +454,7 @@ function chooseWhat(box: Box, choice: "room0" | "remove"): void {
 
 /** roomOf names the room of a preview's offer: its name where the page has the Cube's rooms, else its number. */
 function roomOf(box: Box, id: number): string {
-  const r = box.serial === state.roomsOf ? state.rooms.find((x) => x.id === id) : undefined;
+  const r = roomOfCube(box.serial, id);
   return r?.name || t("log.room", { id });
 }
 
@@ -465,6 +466,8 @@ function roomOf(box: Box, id: number): string {
  */
 function LifePreview({ box, p }: { box: Box; p: RepairPlan }) {
   const it = box.item;
+  // the restore of settings is held by a run and a restore alike, the replacement, a change of links, by a restore alone (the server)
+  const lock = useLock(box.serial);
   const name = deviceName(box.dev);
   let takes = "";
   let question: { text: string; yes: string } | undefined;
@@ -486,9 +489,33 @@ function LifePreview({ box, p }: { box: Box; p: RepairPlan }) {
     <>
       {takes && <p class="small life-takes">{takes}</p>}
       <PlanPreview p={p} st={it} what={t("life.restoreOpen")} kind={kind} question={question}
-        refused={p.refused ? why(box, p.refused, p) : ""} busy={it.state === "running"} run={() => runLife(box)} />
+        refused={p.refused ? why(box, p.refused, p) : ""} lock={box.kind === "restore" || lock.restore ? lock : undefined}
+        busy={it.state === "running"} run={() => runLife(box)} />
     </>
   );
+}
+
+/** How often the Cube's device list is read for a device that joined before the card gives up: about two minutes. */
+const LISTED_TRIES = 60;
+
+/**
+ * whenListed waits until the Cube's device list names the device, and says
+ * whether it did while still() holds. The server says `paired` before it
+ * has read the device's configuration, and answers a read of the device
+ * 404 until then. The list is read here rather than taken from the page's:
+ * the page keeps none current for a Cube its stream does not follow.
+ */
+async function whenListed(serial: string, rf: string, still: () => boolean): Promise<boolean> {
+  for (let i = 1; i <= LISTED_TRIES && still(); i++) {
+    try {
+      const list = (await api<Device[] | null>("GET", cubePath(serial) + "/devices?devices=real")) || [];
+      if (list.some((d) => d.rf_address === rf)) return still();
+    } catch {
+      // read again, as where it does not name the device yet
+    }
+    await new Promise((done) => setTimeout(done, Math.min(500 * i, 2000)));
+  }
+  return false;
 }
 
 /**
@@ -501,7 +528,8 @@ function LifePreview({ box, p }: { box: Box; p: RepairPlan }) {
  * server offers a life this device may replace. The life is read from the
  * device's detail when the card is drawn and again once an answer has
  * gone through or the device has been put into a room (placed), when the
- * store may have its life only now.
+ * store may have its life only now; each time once the Cube lists the
+ * device (whenListed).
  */
 export function LifePrompts({ serial, dev, placed }: { serial: string; dev: Device; placed?: boolean }) {
   useLang(); // its texts follow the page's language
@@ -515,10 +543,14 @@ export function LifePrompts({ serial, dev, placed }: { serial: string; dev: Devi
   useEffect(() => {
     let gone = false;
     const n = session();
-    api<DeviceDetail>("GET", deviceApi(serial, dev)).then((d) => {
-      if (!gone && stillSession(n)) setLife(d.life || null);
-    }, () => {
-      if (!gone && stillSession(n)) setLife(null);
+    const still = () => !gone && stillSession(n);
+    whenListed(serial, dev.rf_address, still).then((listed) => {
+      if (!listed) return;
+      api<DeviceDetail>("GET", deviceApi(serial, dev)).then((d) => {
+        if (still()) setLife(d.life || null);
+      }, () => {
+        if (still()) setLife(null);
+      });
     });
     return () => {
       gone = true;

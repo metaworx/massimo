@@ -9,7 +9,8 @@ package server
 // on a short tick and acts: it closes the proxy listeners, with their
 // clients and their discovery replies, unless the mode keeps them
 // (-proxies keep), and has every event stream ask at once whether it may
-// go on (streamShut). Its own connection to each Cube, the discovery
+// go on (streamShut). It closes every factory reset window too
+// (reset_window.go), the proxies kept or not. Its own connection to each Cube, the discovery
 // socket, the polls and every scheduler are left as they are (D8-A).
 
 import (
@@ -94,6 +95,10 @@ func (s *Server) followMaintenance(ctx context.Context, seen *maintenanceSeen) {
 		s.shutProxies()
 	} else {
 		s.openProxies()
+	}
+	// The proxies kept open pass no a: in the mode.
+	if m.On {
+		s.closeResetWindows(0, 0)
 	}
 	now := maintenanceSeen{on: m.On, keep: m.KeepProxies, key: m.KeyHash}
 	changed := now.on != seen.on || now.keep != seen.keep || now.key != seen.key

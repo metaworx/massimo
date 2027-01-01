@@ -25,7 +25,7 @@ func unitBox(t *testing.T) (*Store, Integration, Unit) {
 	t.Helper()
 	s := open(t, t.TempDir())
 	i := integrationOnly(t, s)
-	u, err := s.PutUnit(context.Background(), i.ID, "boiler", []byte(boilerDescription), i.UserID)
+	u, _, err := s.PutUnit(context.Background(), i.ID, "boiler", []byte(boilerDescription), i.UserID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,22 +55,22 @@ func TestPutUnit(t *testing.T) {
 	if u.UUID == "" || u.Kind != "heat_source" || !u.Available || len(u.State) != 0 || u.Version != 1 || len(u.Description.Labels) != 1 {
 		t.Fatalf("put %+v", u)
 	}
-	same, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
+	same, _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
 	if err != nil || same.ID != u.ID || same.Version != 1 {
 		t.Fatalf("the same again: %+v %v", same, err)
 	}
-	if _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby", "fault": true}, nil, i.UserID); err != nil {
+	if _, _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby", "fault": true}, nil, i.UserID); err != nil {
 		t.Fatal(err)
 	}
 	less := `{"kind":"heat_source","lang":"de","fields":[{"key":"fault","role":"fault","type":"bool"}]}`
-	got, err := s.PutUnit(ctx, i.ID, "boiler", []byte(less), i.UserID)
+	got, _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(less), i.UserID)
 	if err != nil || got.ID != u.ID || got.Version != 3 || len(got.State) != 1 || got.State["fault"] != true {
 		t.Fatalf("a changed description: %+v %v", got, err)
 	}
-	if _, err := s.PutUnit(ctx, i.ID, "Boiler", []byte(less), 0); !errors.Is(err, units.ErrInvalid) {
+	if _, _, err := s.PutUnit(ctx, i.ID, "Boiler", []byte(less), 0); !errors.Is(err, units.ErrInvalid) {
 		t.Errorf("a source key that is none: %v", err)
 	}
-	if _, err := s.PutUnit(ctx, i.ID+100, "boiler", []byte(less), 0); !errors.Is(err, ErrNoIntegration) {
+	if _, _, err := s.PutUnit(ctx, i.ID+100, "boiler", []byte(less), 0); !errors.Is(err, ErrNoIntegration) {
 		t.Errorf("an integration that is none: %v", err)
 	}
 	if by, ok, err := s.UnitByUUID(ctx, u.UUID); err != nil || !ok || by.SourceKey != "boiler" {
@@ -88,11 +88,11 @@ func TestPatchUnitState(t *testing.T) {
 	ctx := context.Background()
 	s, i, _ := unitBox(t)
 	no := false
-	got, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby"}, &no, i.UserID)
+	got, _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby"}, &no, i.UserID)
 	if err != nil || got.State["mode"] != "Standby" || got.Available || got.Version != 2 {
 		t.Fatalf("patch %+v %v", got, err)
 	}
-	if got, err = s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby"}, &no, i.UserID); err != nil || got.Version != 2 {
+	if got, _, err = s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby"}, &no, i.UserID); err != nil || got.Version != 2 {
 		t.Fatalf("nothing changed: %+v %v", got, err)
 	}
 	for name, values := range map[string]map[string]any{
@@ -100,11 +100,11 @@ func TestPatchUnitState(t *testing.T) {
 		"an option that is none":  {"fault": true, "mode": "Aus"},
 		"a value of another type": {"mode": "Heizbetrieb", "fault": "yes"},
 	} {
-		if _, err := s.PatchUnitState(ctx, i.ID, "boiler", values, nil, i.UserID); !errors.Is(err, units.ErrInvalid) {
+		if _, _, err := s.PatchUnitState(ctx, i.ID, "boiler", values, nil, i.UserID); !errors.Is(err, units.ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := s.PatchUnitState(ctx, i.ID, "other", nil, nil, 0); !errors.Is(err, ErrNoUnit) {
+	if _, _, err := s.PatchUnitState(ctx, i.ID, "other", nil, nil, 0); !errors.Is(err, ErrNoUnit) {
 		t.Errorf("a unit that is none: %v", err)
 	}
 	after, _ := s.Units(ctx)
@@ -196,11 +196,11 @@ func TestIntegrationAndItsUnits(t *testing.T) {
 		if rows(t, s, "units WHERE available = 0") != 1 {
 			t.Errorf("%s: the unit's row is not marked unavailable", name)
 		}
-		if _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), 0); !errors.Is(err, ErrNoIntegration) {
+		if _, _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), 0); !errors.Is(err, ErrNoIntegration) {
 			t.Errorf("%s: a put: %v", name, err)
 		}
 		yes := true
-		if _, err := s.PatchUnitState(ctx, i.ID, "boiler", nil, &yes, 0); !errors.Is(err, ErrNoIntegration) {
+		if _, _, err := s.PatchUnitState(ctx, i.ID, "boiler", nil, &yes, 0); !errors.Is(err, ErrNoIntegration) {
 			t.Errorf("%s: a patch: %v", name, err)
 		}
 	}
@@ -234,7 +234,7 @@ func TestUnitsSkipsARowThatDoesNotRead(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, i, u := unitBox(t)
-	if _, err := s.PutUnit(ctx, i.ID, "second", []byte(boilerDescription), 0); err != nil {
+	if _, _, err := s.PutUnit(ctx, i.ID, "second", []byte(boilerDescription), 0); err != nil {
 		t.Fatal(err)
 	}
 	for _, column := range []string{"description", "state"} {
@@ -260,13 +260,13 @@ func TestPutUnitRepairsARowThatDoesNotRead(t *testing.T) {
 	ctx := context.Background()
 	s, i, u := unitBox(t)
 	for _, column := range []string{"description", "state"} {
-		if _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": true}, nil, 0); err != nil {
+		if _, _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": true}, nil, 0); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.db.ExecContext(ctx, `UPDATE units SET `+column+` = '{' WHERE id = ?`, u.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), 0); err != nil {
+		if _, _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), 0); err != nil {
 			t.Fatalf("%s: the put: %v", column, err)
 		}
 		got, ok, err := s.UnitByUUID(ctx, u.UUID)
@@ -312,10 +312,10 @@ func TestRestoreUnits(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, i, u, from := restoreUnits(t)
-	if _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": true}, nil, 0); err != nil {
+	if _, _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": true}, nil, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PutUnit(ctx, i.ID, "added", []byte(boilerDescription), 0); err != nil {
+	if _, _, err := s.PutUnit(ctx, i.ID, "added", []byte(boilerDescription), 0); err != nil {
 		t.Fatal(err)
 	}
 	restore(t, s, from, ScopeUnits)
@@ -361,7 +361,7 @@ func TestRestoreIntegrationsKeepsTheUnitsOfARemovedOne(t *testing.T) {
 	s := open(t, t.TempDir())
 	from := backupDir(t, s) // before the integration
 	i := integrationOnly(t, s)
-	u, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
+	u, _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +420,7 @@ func TestRestrictedRestoreTakesNoUnits(t *testing.T) {
 	gone := open(t, t.TempDir())
 	before := backupDir(t, gone)
 	i := integrationOnly(t, gone)
-	u, err := gone.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
+	u, _, err := gone.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestRestrictedRestoreTakesNoUnits(t *testing.T) {
 		if _, err := box.SetIntegration(ctx, i.UUID, func(i *Integration) error { i.UnitsToIntegrations = true; return nil }, 0); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := box.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": true}, nil, 0); err != nil {
+		if _, _, err := box.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": true}, nil, 0); err != nil {
 			t.Fatal(err)
 		}
 		was, err := box.Units(ctx)
@@ -513,7 +513,7 @@ func TestRestrictedRestoreRevivesWithTheFlagOff(t *testing.T) {
 	s := open(t, t.TempDir())
 	before := backupDir(t, s) // before the integration
 	i := integrationOnly(t, s)
-	if _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID); err != nil {
+	if _, _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SetIntegration(ctx, i.UUID, func(i *Integration) error { i.UnitsToIntegrations = true; return nil }, 0); err != nil {
@@ -546,7 +546,7 @@ func TestRestoreKeepsTheLineOfARemovedUnit(t *testing.T) {
 	ctx := context.Background()
 	s, i, _ := unitBox(t)
 	from := backupDir(t, s)
-	added, err := s.PutUnit(ctx, i.ID, "added", []byte(boilerDescription), i.UserID)
+	added, _, err := s.PutUnit(ctx, i.ID, "added", []byte(boilerDescription), i.UserID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -589,7 +589,7 @@ func TestUnitCapAndDelete(t *testing.T) {
 	ctx := context.Background()
 	s, i, u := unitBox(t)
 	put := func(key string) error {
-		_, err := s.PutUnit(ctx, i.ID, key, []byte(boilerDescription), i.UserID)
+		_, _, err := s.PutUnit(ctx, i.ID, key, []byte(boilerDescription), i.UserID)
 		return err
 	}
 	for n := range units.MaxUnits - 2 {
@@ -616,13 +616,13 @@ func TestUnitCapAndDelete(t *testing.T) {
 	if err := put("boiler"); err != nil {
 		t.Errorf("a put of a key it has: %v", err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID+1, "boiler", 0); err == nil {
+	if _, err := s.DeleteUnit(ctx, i.ID+1, "boiler", 0, nil); err == nil {
 		t.Error("another integration removed the unit")
 	}
-	if id, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID); err != nil || id != u.UUID {
+	if id, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID, nil); err != nil || id != u.UUID {
 		t.Fatalf("delete: %s %v", id, err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID); !errors.Is(err, ErrNoUnit) {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID, nil); !errors.Is(err, ErrNoUnit) {
 		t.Errorf("a second delete: %v", err)
 	}
 	if err := put("new"); err != nil {
@@ -636,10 +636,10 @@ func TestDeletedUnitIDNotReused(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, i, u := unitBox(t)
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0); err != nil {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0, nil); err != nil {
 		t.Fatal(err)
 	}
-	next, err := s.PutUnit(ctx, i.ID, "other", []byte(boilerDescription), i.UserID)
+	next, _, err := s.PutUnit(ctx, i.ID, "other", []byte(boilerDescription), i.UserID)
 	if err != nil || next.ID <= u.ID {
 		t.Errorf("the unit after a delete has id %d, the deleted one had %d: %v", next.ID, u.ID, err)
 	}
@@ -660,14 +660,14 @@ func TestDeletedUnitKeptWhileNamed(t *testing.T) {
 		}
 		return n
 	}
-	if _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby"}, nil, i.UserID); err != nil {
+	if _, _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby"}, nil, i.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO log (uuid, time, kind, source, level, data, unit_id) VALUES ('x', ?, 'change', 'server', 20, '{}', ?)`,
 		s.nowText(), u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID); err != nil {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID, nil); err != nil {
 		t.Fatal(err)
 	}
 	old, ok, err := s.HistoryUnit(ctx, u.ID)
@@ -677,15 +677,15 @@ func TestDeletedUnitKeptWhileNamed(t *testing.T) {
 	if _, ok, err := s.UnitByUUID(ctx, u.UUID); err != nil || ok || len(shown(t, s)) != 0 {
 		t.Errorf("a deleted unit is read: %v %v", ok, err)
 	}
-	again, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
+	again, _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
 	if err != nil || again.ID == u.ID || again.UUID == u.UUID || !again.Available {
 		t.Fatalf("the key again: %+v %v", again, err)
 	}
 	for range 3 { // nothing names these: no row stays
-		if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0); err != nil {
+		if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0, nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), 0); err != nil {
+		if _, _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -715,7 +715,7 @@ func TestRestoreAndRemovalWithADeletedUnit(t *testing.T) {
 	s := open(t, t.TempDir())
 	without := backupDir(t, s) // before the integration
 	i := integrationOnly(t, s)
-	u, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
+	u, _, err := s.PutUnit(ctx, i.ID, "boiler", []byte(boilerDescription), i.UserID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -723,7 +723,7 @@ func TestRestoreAndRemovalWithADeletedUnit(t *testing.T) {
 		s.nowText(), u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID); err != nil {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", i.UserID, nil); err != nil {
 		t.Fatal(err)
 	}
 	other := open(t, t.TempDir())
@@ -773,7 +773,7 @@ func TestHistoryUnitBadRowAndPruneInAWrite(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `UPDATE commands SET unit_id = ?, finished_at = '2020-01-01T00:00:00Z' WHERE id = ?`, u.ID, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0); err != nil {
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	if n := rows(t, s, "units"); n != 1 {
@@ -785,5 +785,198 @@ func TestHistoryUnitBadRowAndPruneInAWrite(t *testing.T) {
 	}
 	if rows(t, s, "commands WHERE unit_id IS NOT NULL") != 0 || rows(t, s, "units") != 0 {
 		t.Errorf("after the write's prune: %d commands of a unit, %d units", rows(t, s, "commands WHERE unit_id IS NOT NULL"), rows(t, s, "units"))
+	}
+}
+
+// A put says whether it wrote anything: a new unit and a changed
+// description, not the same description again.
+func TestPutUnitReportsAChange(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, _ := unitBox(t)
+	for _, c := range []struct {
+		name, key, description string
+		want                   bool
+	}{
+		{"the same again", "boiler", boilerDescription, false},
+		{"another description", "boiler", `{"kind":"heat_source","lang":"de"}`, true},
+		{"a new unit", "second", boilerDescription, true},
+	} {
+		if _, changed, err := s.PutUnit(ctx, i.ID, c.key, []byte(c.description), 0); err != nil || changed != c.want {
+			t.Errorf("%s: %v %v, want %v", c.name, changed, err, c.want)
+		}
+	}
+}
+
+// A patch tells a change of the operating mode, with the value before, and
+// nothing for another field, the same value or the availability.
+func TestPatchUnitStateReportsTheMode(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, _ := unitBox(t)
+	no := false
+	for _, c := range []struct {
+		name      string
+		values    map[string]any
+		available *bool
+		want      *ModeChange
+	}{
+		{"the first value", map[string]any{"mode": "Standby", "fault": false}, nil, &ModeChange{Key: "mode", To: "Standby"}},
+		{"the same value", map[string]any{"mode": "Standby", "fault": true}, nil, nil},
+		{"another value", map[string]any{"mode": "Heizbetrieb"}, nil, &ModeChange{Key: "mode", From: "Standby", To: "Heizbetrieb"}},
+		{"another field", map[string]any{"fault": false}, &no, nil},
+	} {
+		_, got, err := s.PatchUnitState(ctx, i.ID, "boiler", c.values, c.available, 0)
+		if err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %+v %v, want %+v", c.name, got, err, c.want)
+		}
+	}
+}
+
+// A null takes a field's value back (HeatSource.D39-A): of the operating mode
+// it is a change of the mode; a value that is not there changes nothing, and a
+// null for no field refuses the patch.
+func TestPatchUnitStateTakesAValueBack(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, _ := unitBox(t)
+	u, _, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": "Standby", "fault": true}, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, values := range map[string]map[string]any{
+		"no field":              {"mode": nil, "nothing": nil},
+		"another value refused": {"fault": nil, "mode": "Aus"},
+	} {
+		if _, _, err := s.PatchUnitState(ctx, i.ID, "boiler", values, nil, 0); !errors.Is(err, units.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	got, mode, err := s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": nil}, nil, 0)
+	if err != nil || mode != nil || got.Version != u.Version+1 || !reflect.DeepEqual(got.State, map[string]any{"mode": "Standby"}) {
+		t.Fatalf("a value taken back: %+v %+v %v", got, mode, err)
+	}
+	if got, mode, err = s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"fault": nil}, nil, 0); err != nil || mode != nil || got.Version != u.Version+1 {
+		t.Errorf("a value that is not there: %+v %+v %v", got, mode, err)
+	}
+	got, mode, err = s.PatchUnitState(ctx, i.ID, "boiler", map[string]any{"mode": nil}, nil, 0)
+	if err != nil || !reflect.DeepEqual(mode, &ModeChange{Key: "mode", From: "Standby"}) || len(got.State) != 0 {
+		t.Errorf("the mode taken back: %+v %+v %v", got, mode, err)
+	}
+}
+
+// A delete writes its line in its own transaction, so that the line names
+// the unit and keeps a row nothing else named; a line that fails undoes the
+// delete.
+func TestDeleteUnitWritesItsLine(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, i, u := unitBox(t)
+	failed := errors.New("no line")
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0, func(Unit) (Event, error) { return Event{}, failed }); !errors.Is(err, failed) {
+		t.Fatalf("a failing line: %v", err)
+	}
+	if len(shown(t, s)) != 1 || rows(t, s, "log") != 0 {
+		t.Fatal("the delete was not undone")
+	}
+	ref := &LogRef{}
+	if _, err := s.DeleteUnit(ctx, i.ID, "boiler", 0, func(gone Unit) (Event, error) {
+		if gone.ID != u.ID || gone.UUID != u.UUID || !gone.Deleted || gone.Description.Labels["de"] != "Pelletsheizung" {
+			t.Errorf("the line's unit: %+v", gone)
+		}
+		return Event{Kind: "change", Data: json.RawMessage(`{}`), Visibility: VisibilityAudit, Ref: ref}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.Events(ctx, EventQuery{Audit: true})
+	if err != nil || len(page) != 1 || page[0].UnitID != u.ID || page[0].ID != ref.ID() {
+		t.Fatalf("the line: %+v %d %v", page, ref.ID(), err)
+	}
+	if _, ok, err := s.HistoryUnit(ctx, u.ID); err != nil || !ok {
+		t.Errorf("the unit the line names: %v %v", ok, err)
+	}
+}
+
+// At most units.MaxDeletedUnits deleted units of an integration are kept for
+// their log lines alone, the oldest deleted going first, with the unit of
+// their lines; one that a command or an open warning names stays beside the
+// bound (D33-A).
+func TestDeletedUnitsAreBounded(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	i := integrationOnly(t, s)
+	var made []Unit
+	gone := func(key string, level int, command bool) Unit {
+		t.Helper()
+		u, _, err := s.PutUnit(ctx, i.ID, key, []byte(boilerDescription), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if command {
+			if _, err := s.AddCommand(ctx, Command{UnitID: u.ID, Action: "unit.set"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.DeleteUnit(ctx, i.ID, key, 0, func(Unit) (Event, error) {
+			return Event{Kind: "unit_line", Level: level, Data: json.RawMessage(`{}`), Visibility: VisibilityAudit}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	commanded := gone("commanded", LevelInfo, true)
+	alerted := gone("alerted", LevelWarn, false)
+	settled := gone("settled", LevelWarn, false)
+	if _, err := s.db.ExecContext(ctx, `UPDATE log SET settled_by_id = id WHERE unit_id = ?`, settled.ID); err != nil {
+		t.Fatal(err)
+	}
+	for n := range units.MaxDeletedUnits {
+		made = append(made, gone(fmt.Sprintf("u%d", n), LevelInfo, false))
+	}
+	// 33 of the plain ones: the settled one, the oldest, has gone
+	kept := func(u Unit) bool {
+		t.Helper()
+		_, ok, err := s.HistoryUnit(ctx, u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if kept(settled) || !kept(commanded) || !kept(alerted) || !kept(made[0]) || rows(t, s, "units") != units.MaxDeletedUnits+2 {
+		t.Fatalf("settled %v, commanded %v, alerted %v, the first of the rest %v, %d rows", kept(settled), kept(commanded), kept(alerted), kept(made[0]), rows(t, s, "units"))
+	}
+	if n := rows(t, s, "log WHERE unit_id IS NULL"); n != 1 {
+		t.Errorf("%d lines without a unit, want the pruned one's", n)
+	}
+	last := gone("last", LevelInfo, false)
+	if kept(made[0]) || !kept(made[1]) || !kept(last) {
+		t.Error("the oldest did not go first")
+	}
+	// the other integration's own bound
+	all, err := s.HistoryUnits(ctx, i.ID)
+	if err != nil || len(all) != units.MaxDeletedUnits+2 {
+		t.Fatalf("history units: %d %v", len(all), err)
+	}
+	for _, u := range all {
+		if !u.Deleted || u.UUID == "" || u.IntegrationID != i.ID || len(u.Description.Fields) != 0 {
+			t.Fatalf("a history unit: %+v", u)
+		}
+	}
+	if none, err := s.HistoryUnits(ctx, i.ID+1); err != nil || len(none) != 0 {
+		t.Errorf("another integration's: %v %v", none, err)
+	}
+	if every, err := s.HistoryUnits(ctx, 0); err != nil || len(every) != len(all) {
+		t.Errorf("every integration's: %d %v", len(every), err)
+	}
+	if n, err := s.PruneUnits(ctx); err != nil || n != 0 {
+		t.Errorf("a prune within the bound: %d %v", n, err)
+	}
+	// once settled, the alerted unit counts too
+	if _, err := s.db.ExecContext(ctx, `UPDATE log SET settled_by_id = id WHERE unit_id = ?`, alerted.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.PruneUnits(ctx); err != nil || n != 1 || kept(alerted) {
+		t.Errorf("the settled alert's unit: %d %v", n, err)
 	}
 }

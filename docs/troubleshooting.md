@@ -12,7 +12,7 @@ and [where the logs are](#where-the-logs-are).
 A command here is `massimo`, the installed binary;
 a downloaded one goes by the name of its file
 (see the page of your [platform](install/overview.md)).
-On Windows, where `install` puts nothing on the `PATH`,
+On Windows, where `service install` puts nothing on the `PATH`,
 it is `& "C:\Program Files\Massimo\massimo.exe"`.
 
 ## The Cube is not found
@@ -64,7 +64,7 @@ and where none answers it adds hints about the firewall.
   ```
 
   The settings file is `/etc/massimo/env`
-  for a server installed with `massimo install` or the Debian package,
+  for a server installed with `massimo service install` or the Debian package,
   `C:\ProgramData\Massimo\env` on Windows,
   `$(brew --prefix)/etc/massimo/env` with Homebrew,
   and else `.env` in the directory `serve` is started from
@@ -73,7 +73,7 @@ and where none answers it adds hints about the firewall.
 - A Cube the server already holds by an address that no longer fits:
   change or empty the address under System settings → Cubes;
   an empty one makes the Cube follow its discovery answers
-  ([Moving to another network](../packaging/README.md#moving-to-another-network)).
+  ([Moving to another network](admin/server.md#moving-to-another-network)).
 
 ## The Cube takes one client at a time
 
@@ -97,7 +97,7 @@ the original software, `massimo serve`, FHEM, openHAB or another.
   For a `massimo` command:
 
   ```bash
-  massimo status -addr <serve-host>
+  massimo cube status -addr <serve-host>
   ```
 
   For the original software, pick the server's address in its Cube list.
@@ -109,7 +109,7 @@ the original software, `massimo serve`, FHEM, openHAB or another.
   Cubes, or for one run by hand:
 
   ```bash
-  massimo serve -proxy-serial XEQ0000200
+  massimo server run -proxy-serial XEQ0000200
   ```
 
 - Without `serve`, close the original software
@@ -123,13 +123,13 @@ the original software, `massimo serve`, FHEM, openHAB or another.
   in the Cube's ⋯ menu under System settings → Cubes, or:
 
   ```bash
-  massimo netconfig -addr <cube-ip> -reboot
+  massimo cube network -addr <cube-ip> -reboot
   ```
 
   A restart drops the radiograms the Cube has not delivered,
   and its rooms refuse commands for a while after it.
   On the box of a running `serve`, give the serial with `-sn`
-  ([`netconfig`](admin/cli.md)).
+  ([`cube network`](admin/cli.md)).
 
 ## The browser warns about the certificate
 
@@ -173,7 +173,7 @@ Other devices get no answer from the server on a Windows PC.
 
 **Check.**
 In PowerShell, `Get-NetConnectionProfile` shows the profile of the network.
-The firewall rule "Massimo" that `install` adds applies to private and domain
+The firewall rule "Massimo" that `service install` adds applies to private and domain
 networks only.
 
 **Fix.**
@@ -203,9 +203,9 @@ and on TCP 8099 for the web UI, with `-listen :8099`
 
 | The server runs | The log |
 |---|---|
-| Linux, `massimo install` or the Debian package | `/var/log/massimo/serve.log` and the journal |
+| Linux, `massimo service install` or the Debian package | `/var/log/massimo/serve.log` and the journal |
 | Windows service | `C:\ProgramData\Massimo\serve.log`, with `service.log` beside it |
-| macOS, `massimo install` | `/var/log/massimo/serve.log` |
+| macOS, `massimo service install` | `/var/log/massimo/serve.log` |
 | Homebrew | `$(brew --prefix)/var/log/massimo/serve.log` |
 | by hand | the terminal; `-log <file>` writes a file as well |
 
@@ -228,15 +228,15 @@ Get-Content C:\ProgramData\Massimo\service.log -Tail 10
 `-log-level debug`, or `MASSIMO_LOG_LEVEL=debug` in the settings file,
 adds the Debug lines, such as every failed attempt to reach a lost Cube.
 The server reads the level at its start, so restart it:
-`sudo massimo restart` on Linux,
-`sudo /usr/local/bin/massimo restart` on macOS,
-`& "C:\Program Files\Massimo\massimo.exe" restart`
+`sudo massimo service restart` on Linux,
+`sudo /usr/local/bin/massimo service restart` on macOS,
+`& "C:\Program Files\Massimo\massimo.exe" service restart`
 from an administrator PowerShell on Windows,
 `brew services restart massimo-alpha` with Homebrew.
 Every other command takes it before its name:
 
 ```bash
-massimo -log-level debug watch
+massimo -log-level debug cube watch
 ```
 
 [Logs](admin/server.md#logs) has the formats and the rotation.

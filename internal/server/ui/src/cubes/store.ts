@@ -15,20 +15,20 @@ import type { Device, Setting } from "../api";
 import type { Outcome } from "../shared/action";
 import { sharedReader } from "../shared/burst";
 import { live, liveMap } from "../shared/live";
-import { can } from "../shared/me";
+import { can, stillCube } from "../shared/me";
 import { cubePath } from "../shared/path";
 import { session, stillSession } from "../shared/session";
 import { loadCubeRooms, loadPairing } from "./flow";
 
 /**
  * Where the Cubes' panels are drawn: System settings → Cubes, or Cube
- * settings, the chosen Cube's alone; a panel is in one place at a time,
+ * settings, one Cube's alone; a panel is in one place at a time,
  * as its ids are its serial's.
  */
 export const place = signal<"list" | "page">("list");
 
 /** What a Cube's panel keeps across its being drawn in another place: open, in System settings' list. */
-export const cubeUI = liveMap(() => ({ open: false }));
+export const cubeUI = liveMap(() => ({ open: false, hide: "", window: "60" }));
 
 /** The found Cubes' fold and its lines for the settings file, open or not (showFound opens the first). */
 export const folds = live({ found: false, lines: false });
@@ -54,7 +54,7 @@ async function readDevices(serial: string): Promise<void> {
   } catch {
     list = [];
   }
-  if (!stillSession(n)) return; // an answer after a sign-out: nothing of it for the next user
+  if (!stillCube(n)) return; // after a sign-out, or limited meanwhile: nothing of it is kept
   devices.value = { ...devices.value, [serial]: list };
 }
 

@@ -183,7 +183,7 @@ func TestUpdateBlockedCauses(t *testing.T) {
 		text, code, params string
 	}
 	causes := []blockedCause{{"a job object", ErrUpdateJobObject,
-		"the server runs in a job object that would end the update helper with it; update from an administrator prompt (massimo update -restart massimo)", "update_job_object", "null"}}
+		"the server runs in a job object that would end the update helper with it; update from an administrator prompt (massimo service update -restart massimo)", "update_job_object", "null"}}
 	const (
 		badPort = `{"code":"listen_port_bad","error":"bad port"}`
 		noPort  = `{"code":"address_port_missing","error":"address localhost: missing port in address (want host:port or :port)",` +
@@ -283,7 +283,7 @@ func TestUpdateManaged(t *testing.T) {
 		{&BrewManagedError{Command: upgrade, Err: noBrew}, brewText(noBrew), "update_managed_brew",
 			compactJSON(t, map[string]any{"command": upgrade, "reason": map[string]any{"error": noBrew.Error()}})},
 		{&AptSourceError{Command: apt, Source: install.AptSource},
-			"managed by apt: " + apt + "; the update helper upgrades from the apt source " + install.AptSource + `, which is missing (packaging/README.md, "The apt repository")`,
+			"managed by apt: " + apt + "; the update helper upgrades from the apt source " + install.AptSource + `, which is missing (docs/install/debian.md, "The apt repository")`,
 			"update_managed_apt_source", compactJSON(t, map[string]any{"source": install.AptSource})},
 		{&AptChannelError{Suite: "alpha", Source: install.AptSource, Channel: "main"},
 			"apt follows the suite alpha of " + install.AptSource + "; MASSIMO_UPDATE_CHANNEL=main is not used on a box apt updates",

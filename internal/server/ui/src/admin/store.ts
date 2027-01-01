@@ -38,7 +38,7 @@ export const passwordLogin = signal<boolean | null>(null);
 /** Whether the password fields offer their eye (the setting auth.password_reveal), null before it is read. */
 export const passwordReveal = signal<boolean | null>(null);
 
-/** Whether a reset of a second factor is settled by someone other than whoever made it (the setting auth.reset_settle_by_other; AP SecondFactor v1.20, Block 32), null before it is read. */
+/** Whether only an owner settles the finding of a reset of a second factor that a user made, never the user it names (the setting auth.reset_settle_by_other; AP SecondFactor v1.20, Block 32), null before it is read. */
 export const resetSettle = signal<boolean | null>(null);
 
 /** The days an API key may stay unused before it ends (the setting auth.key_idle_days, 0 for off; AP KeyLife, Block 3), null before it is read. */

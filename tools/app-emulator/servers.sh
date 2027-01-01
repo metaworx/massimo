@@ -66,7 +66,7 @@ servers_start() {
 	cube=$(servers_port cube "$s")
 	disc=$(servers_port disc "$s")
 	mkdir -p "$d"
-	workdir_start "$d" "$out/fakecube-$s.log" "$work/massimo" fakecube -greeting "$root/tools/ui-test/greeting.txt" \
+	workdir_start "$d" "$out/fakecube-$s.log" "$work/massimo" dev fakecube -greeting "$root/tools/ui-test/greeting.txt" \
 		-listen "127.0.0.1:$cube" -discovery "127.0.0.1:$disc"
 	pids+=("$!")
 	printf -v "pid_fakecube_$s" '%s' "$!"

@@ -167,14 +167,14 @@ install)
 	check "no account massimo" sh -c '! getent passwd massimo >/dev/null'
 	check "restarted as $(procuser) (PID $p1 -> $(pid))" [ "$(pid)" != "$p1" -a "$(procuser)" = _massimo ]
 	check "the owner signs in ($(login))" [ "$(login)" = 200 ]
-	MASSIMO_ENV_FILE=/dev/null ./massimo-new install -remove -purge >/tmp/out 2>&1
-	check "-remove -purge takes _massimo and the files" sh -c '! getent passwd _massimo >/dev/null && [ ! -e /var/lib/massimo ]'
+	MASSIMO_ENV_FILE=/dev/null ./massimo-new service remove -purge >/tmp/out 2>&1
+	check "service remove -purge takes _massimo and the files" sh -c '! getent passwd _massimo >/dev/null && [ ! -e /var/lib/massimo ]'
 	person
 	before=$(getent passwd massimo)
 	MASSIMO_ENV_FILE=/dev/null ./massimo-new install >/tmp/out 2>&1
 	check "beside a person: the person untouched, _massimo made" [ "$(getent passwd massimo)" = "$before" ] && getent passwd _massimo >/dev/null
-	MASSIMO_ENV_FILE=/dev/null ./massimo-new install -remove -purge >/tmp/out 2>&1
-	check "-remove -purge keeps the person" [ "$(getent passwd massimo)" = "$before" ]
+	MASSIMO_ENV_FILE=/dev/null ./massimo-new service remove -purge >/tmp/out 2>&1
+	check "service remove -purge keeps the person" [ "$(getent passwd massimo)" = "$before" ]
 	;;
 *)
 	echo "usage: $0 fresh|upgrade|person|takenover|install" >&2

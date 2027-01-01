@@ -36,6 +36,10 @@ private class GoCore : CoreHost {
     override fun setPassword(dataDir: String, name: String, password: String, secondFactorOff: Boolean): String =
         Core.setPassword(dataDir, name, password, secondFactorOff)
 
+    override fun maintenance(dataDir: String): String = Core.maintenance(dataDir)
+
+    override fun setMaintenance(dataDir: String, on: Boolean): String = Core.setMaintenance(dataDir, on)
+
     override fun setEvents(events: CoreEvents?) {
         Core.setEvents(
             events?.let { e ->

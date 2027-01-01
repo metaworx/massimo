@@ -377,6 +377,11 @@ class Bridge(
                 val on = args.opt(0)
                 background(answer) { c.setBoot(on) }
             }
+            "core.setMaintenance" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                val on = args.opt(0)
+                background(answer) { c.setMaintenance(on) }
+            }
             "core.setup" -> {
                 val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
                 io.execute {
@@ -949,7 +954,7 @@ class Bridge(
     }
 
     // open loads a server's address, or My profile's there with a key
-    // marked (`#profile?key=<id>`, contract version 4), or one of the six pages
+    // marked (`#profile?key=<id>`, contract version 4), or one of the pages
     // of the server's ☰ (`ServerStore.PAGES`; AP AppPages v1.4, Block 20), as a tap's rule
     // says (Opening, contract version 5; AP MobileApp, D72-B, D74-A): the
     // page at once, or the fingerprint first, without the key for the

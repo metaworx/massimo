@@ -1,9 +1,10 @@
-# AP ReaderDocs v1.0: Accurate documents by reader
+# AP ReaderDocs v1.6: Accurate documents by reader
 
 ## TL;DR
 
 This plan corrects the published documents and the site on the released lines,
-then splits the four reader-facing documents by reader on `main`.
+then splits the four reader-facing documents by reader on `main`,
+and orders the names of the commands they describe.
 
 - security, install, stale text, app claims → fixed on `maint/0.19`, merged up
 - faults of 0.20 only → fixed on `maint/0.20`
@@ -12,8 +13,18 @@ then splits the four reader-facing documents by reader on `main`.
 - reference documents → keep their paths
 - new start, troubleshooting and contributing pages; site navigation
 - checks → links, headings, settings and commands stay right
+- command line page: long blocks of text → a heading per command,
+  synopsis and flags made from the program
 - the release with the fixes → the session "RELEASES", after Block 5
-- open: D3, D5 to D8, D10 to D13
+- printed API token, ignored arguments → fixed on the release lines
+- Cube commands → `massimo cube …` in 0.21; the rest noun first in 0.22,
+  the server's backups → `massimo server …`
+- home page → what Massimo is, from the README's opening;
+  install text in the install pages only (2026-12-30)
+- step two → built on `feat/apartments`, the 0.22 line;
+  the plan retires after Block 19 (2026-12-31)
+- Blocks 1 to 18 and 20 merged; next: Block 19
+- open: none of the decisions since v1.0
 
 ### Blocks
 
@@ -32,12 +43,20 @@ then splits the four reader-facing documents by reader on `main`.
 13. `docs/ui.md` splits
 14. Site navigation, landing page and versions
 15. Checks for commands, screenshots and install steps
+16. A command reference made from the program
+17. A printed API token and ignored arguments, on the release lines
+18. Renaming, step one: the Cube commands form a group
+19. Renaming, step two: noun first
+20. The home page says what Massimo is
 
 ## Discussion
 
 ### Decisions
 
-Numbers are those of the evaluation of 2026-12-25; D12 and D13 are new here.
+Numbers up to D11 are those of the evaluation of 2026-12-25;
+D12 to D34 are this plan's.
+The options of D17 to D21, and D23, are set out in the analysis of the names
+(Analysis, "The command names").
 
 - **D1-D. Full split of the reader-facing documents only.**
   `README.md`, `packaging/README.md`, `docs/user-manual.md` and `docs/ui.md`
@@ -71,67 +90,130 @@ Numbers are those of the evaluation of 2026-12-25; D12 and D13 are new here.
   after Blocks 1 to 5 have merged up.
   This plan names no version (the owner, 2026-12-25).
 
+- **S1-A. The owner's clean-up for S1 is done**
+  (the owner, 2026-12-25).
+- **D3-A. The owner adds the `[0.19.0-alpha.1]` section**
+  to the body of `v0.19.0-alpha.2` under "Since 0.18";
+  it stays the owner's own step (the owner, 2026-12-26).
+- **D5-A, D6-A, D8-A, D10-A, D11-A and D12-A**
+  are taken as recommended (the owner, 2026-12-26):
+  the landing page keeps its install blocks, made from the fragments;
+  a short `CONTRIBUTING.md`;
+  the app host's page says what exists;
+  the integration's default is described, and changing it is a question of its own;
+  the owner stated the start page's facts;
+  this plan made the one roadmap edit.
+- **D7-B. `Homepage` and `Documentation=`
+  name `https://massimo.metaworx.ch/`;**
+  `go.metaworx.ch` gets no address (the owner, 2026-12-26).
+- **D13-B. The stubs of `docs/ui.md` and `docs/user-manual.md`
+  are kept for good** (the owner, 2026-12-26),
+  so Blocks 12 and 13 add no roadmap item for their removal.
+- **D14-A. Block 5 is the 0.19 pull request alone;**
+  T6 and X3 stay with the session "AppPages" (the owner, 2026-12-25).
+- **D15-A. "Documents move with the code"
+  names the pages under `docs/admin/` for the command line**
+  (the owner, 2026-12-26).
+- **D16-A. The run NOTE rides with the next block's first pull request;**
+  nothing is pushed alone (the owner, 2026-12-28).
+  That is Block 11's, the next into `main`.
+- **D17-E. The commands are renamed in two steps**
+  (the owner, 2026-12-28).
+  Step one, in 0.21: the Cube commands form the group `cube`
+  (Block 18).
+  Step two, in 0.22: the rest goes noun first;
+  `tls`, `user`, `maintenance`, `credits`, `version` and `help`
+  keep their names, and `store` its database commands
+  (D24-D; Block 19).
+- **D18-C. An old name works for two minor releases,**
+  with a one-line notice on stderr, and is then removed
+  (the owner, 2026-12-28):
+  `status`, `watch`, `backup`, `restore` and `netconfig`
+  work in 0.21 and 0.22 and are gone in 0.23;
+  `config`, `link`, `decode`, `fakecube`, `install -remove` (D27-B)
+  and the moved `store` commands (D24-D)
+  work in 0.22 and 0.23 and are gone in 0.24.
+- **D19-A. The names a program calls are frozen,**
+  written down and held by a test (the owner, 2026-12-28):
+  `serve`, `update`, `restart`, `version`, `install`, `store info`,
+  `store downgrade`, `-env` and `-data`.
+  They stay for good.
+  `serve`, `update`, `restart` and `install` get a second name in step two,
+  so these four have two names for good,
+  and units and helpers keep the old words.
+- **D20-A. The two faults are fixed now, on their own,**
+  from the lowest release line that takes fixes;
+  the differing help forms go with the renaming
+  (the owner, 2026-12-28; Block 17).
+- **D21-A. Rename first, then the reference** (the owner, 2026-12-28):
+  Block 16 runs after Block 18.
+- **D22-A. `serve`, `install` and `update` get a row and a link**
+  on the command line page,
+  and no generated flag tables on their own pages (the owner, 2026-12-28).
+- **D23. `legacy` keeps its name and stays at the top level**
+  (the owner, 2026-12-28).
+  It is not a developer's command only:
+  it is also how someone runs the original software beside Massimo.
+  `discover` stays at the top level too (D17-E).
+
+- **D24-D. The server's backups move to the `server` group,
+  and `store` keeps the database commands**
+  (the owner, 2026-12-28; an option of the owner's own, table in Block 19).
+  A backup sits with the thing it is taken of,
+  so `cube backup` and `server backup` are a pair;
+  the files of a backup get their own words under `server backups`.
+  Not taken: A, `store` stays as it is;
+  B, `server backup` and the like beside a `store` that keeps them all;
+  C, only the commands on files leave `store`.
+- **D25-B. Both faults of Block 17 are fixed from `maint/0.17`,
+  in one pull request** (the owner, 2026-12-28),
+  also the ignored arguments, which are no security fix.
+- **D26-A. The six labels say "the network line"**
+  (the owner, 2026-12-28; Block 18).
+- **D27-B. `install -remove` goes in 0.24,**
+  as the other old names do (the owner, 2026-12-28);
+  `install` stays frozen.
+- **D28-A. Two roadmap items for removing the old names,**
+  0.23 for step one's and 0.24 for step two's,
+  written when the plan retires (the owner, 2026-12-28).
+- **D29-B. The package's `preinst` names `massimo service remove` alone**
+  (the owner, 2026-12-28; Block 19).
+  On a hand-installed binary older than 0.22
+  the hinted line fails as an unknown command.
+  Not taken: A, the message names `install -remove` too, for such a binary.
+- **D30-A. The NOTE on Blocks 11, 16, 17 and 18
+  rode with Block 12's pull request** (the owner).
+- **D31-B. The Linux install test is run by hand after a release**
+  (the owner, 2026-12-30);
+  `docs/releasing.md` has the step, and no workflow runs it.
+  Nothing to build.
+  Not taken: A, nightly; C, in every pull request's CI;
+  D, a workflow of its own after a release.
+- **D32-B. The home page says what Massimo is,
+  and its top is built from the README's opening through a fragment**
+  (the owner, 2026-12-30),
+  so the two have one source.
+  The install text is in the install pages only;
+  the home page has one line per platform that links to its install page,
+  and its old anchors keep answering (Block 20).
+  It replaces what Block 14 took of D5-A for the landing page's install blocks.
+  Not taken: A, the same without the shared fragment;
+  C, keep the home page as it is.
+- **D33-A. The plan retires after Block 19** (the owner, 2026-12-31),
+  which D34-A settles.
+  Not taken: B, Block 19 goes into a plan of its own
+  and this plan retires now;
+  C, Block 19 goes into a roadmap item and this plan retires now.
+- **D34-A. Block 19 is built on `feat/apartments`, the 0.22 line,**
+  and comes as a pull request into it (the owner, 2026-12-31).
+  Not taken: B, it waits until `make freeze 0.21` has moved `main` to 0.22,
+  as the plan said.
+
 ### Open points
 
-Not answered yet; the plan is built on option A of each.
+None.
 
-- **D3. The release notes of 0.19's first alpha (I3).**
-  The notes of `v0.20.0-alpha.1` carry nothing of 0.19's security block
-  (read on 2026-12-25), so I3 stands and the owner can decide now.
-  - **A (recommended).** The owner adds the `[0.19.0-alpha.1]` section
-    to the body of `v0.19.0-alpha.2` under "Since 0.18".
-    Nothing in git changes.
-  - **B.** Publish a release for the tag `v0.19.0-alpha.1`:
-    complete history, and a second 0.19 release to explain.
-  - **C.** Leave it; the next release's notes say it.
-- **D5. The landing page's install blocks.**
-  - **A (recommended).** Keep them, made from the fragments
-    the install pages use: one source, and the first screen still installs.
-  - **B.** Tiles that link into the install pages: shorter, one click more.
-- **D6. `CONTRIBUTING.md` (L3).**
-  - **A (recommended).** A short one at the root:
-    GitHub shows it on every pull request.
-  - **B.** Remove the five citations of it.
-- **D7. `go.metaworx.ch` (L2).**
-  - **A (recommended).** The owner points the name at a redirect to the site:
-    this mends installed boxes too.
-  - **B.** Change `Homepage` and `Documentation=`
-    to `https://massimo.metaworx.ch/`: new installs only.
-- **D8. The app host's page (T1).**
-  - **A (recommended).** Say what exists: the project's F-Droid repository,
-    live; Google Play and F-Droid's own, planned;
-    notifications only once the app has them.
-  - **B.** A, and drop the privacy text on Firebase and UnifiedPush
-    until push ships.
-- **D10. What a default approval gives an integration (S5).**
-  - **A (recommended).** Correct the text now,
-    and take the default as a question of its own,
-    with its own plan and tests.
-  - **B.** Text only: the page shows what is granted, and the owner approves it.
-- **D11. The facts the start page needs (P1, P2).**
-  - **A (recommended).** The owner states which Cube firmware
-    and which devices count as supported and how far,
-    what Massimo writes to a Cube without being asked,
-    and the way back to the original software.
-    A subagent drafts the list from the code and `docs/cube-protocol.md`.
-  - **B.** Write "tested with" only, from the records of the hardware days.
-- **D12. The roadmap edit (S1, T14).**
-  The contract leaves `docs/roadmap.md` to the coordinating session
-  and to a retiring plan's session.
-  On 2026-12-25 the owner gave AP DocLeftovers the roadmap edit on `main`
-  (its D1-A).
-  This plan's edit is on `maint/0.19` and merges up into the same file,
-  so two plans would hold it.
-  - **A (recommended).** The owner gives this plan the one edit on `maint/0.19`:
-    the removal of S1 and the shipped items of T14.
-    At the merges the upper line's text wins.
-  - **B.** The coordinating session makes it, and S1 and T14 leave this plan.
-- **D13. The stubs of `docs/ui.md` and `docs/user-manual.md`.**
-  - **A (recommended).** Kept for one release, removed at the next line's work,
-    as a roadmap item the owner allows.
-  - **B.** Kept for good: they cost two files and keep every old address.
-
-The owner's, outside any block: D3, D7, the clean-up for S1,
+The owner's, outside any block: D3-A's step,
 publishing the app host, and whether the default of S5
 and the update helper's channel (S10) should change.
 
@@ -143,6 +225,115 @@ adding the F-Droid repository on a phone;
 app links opening on Android;
 I4 and I7 as run commands;
 S9 and S10 as run.
+
+### Left open by Block 19
+
+- **For the roadmap item of the 0.24 removal (D28-A):**
+  `tools/store-fixture/make.sh` runs `fakecube` and `store backup`
+  on `HEAD` too, so the removal changes it.
+- **The owner's, at publishing the app host:**
+  `packaging/app-host/` serves apps of every server version,
+  and servers up to 0.21 know only `massimo link`:
+  publish late, or name both.
+- **The owner's, in the workflows:** six lines of
+  `.github/workflows/platforms.yml` run `fakecube` (four)
+  and `install -remove` (two),
+  which become `dev fakecube` and `service remove` before 0.24.
+
+### Left open by Blocks 11 to 18
+
+- **Block 18 freezes more than D19-A lists,** which Block 19 keeps:
+  `serve -log-process-format` and `serve -proxy`,
+  which the launchd job and the formula pass,
+  and the refusal text of a store that is too new, which a rollback reads.
+- **Block 11 keeps three installed files as they were:**
+  two systemd path units and the reboot job for launchd
+  still cite `packaging/README.md`,
+  whose cited headings keep their "Moved to" lines,
+  since `massimo install` compares installed units byte for byte.
+- **A new command** needs its entry in `cmd/massimo/commands.go`
+  and its section in `docs/admin/cli.md`.
+- **Seen in Block 17 and left:**
+  `config` and `tls show` print the TLS key's path in their `tls:` line;
+  `serve -token= <value>` repeats the typed value in its error;
+  `cube` sends a line before it refuses a later unknown flag.
+- **Documents:** long stretches stand under one heading
+  in the web UI's pages and `docs/ui-internals.md`;
+  maintenance mode and its card are said twice;
+  `docs/releasing.md` and `docs/admin/updates.md` both describe
+  the flavours and the channels;
+  "Through the running serve" and the paragraphs on passwords
+  in `docs/admin/cli.md` are long;
+  the API page's "on this page" lists second-level headings only.
+- **Block 14's choices, each the owner's to change:**
+  the sidebar is hidden on the landing page below 60rem;
+  lists show titles without descriptions;
+  the two old-address stubs are built and not listed;
+  two marks "(since 0.21)" stand, on the settings run
+  and on `massimo maintenance`.
+- **The command line page's check refuses** `{push,pull}`, `-- -x`
+  and a flag named alone that no command has.
+- **Checks:** the command line page's check does not read
+  backtick substitution, HTML, indented code in a list,
+  or what follows `exec`, `if`, `!`, `doas` or `sudo --user <name>`;
+  K4 does not read indented blocks, code spans
+  or a fence on a list item's own line;
+  CI builds only `main`'s tree with the real converter.
+- **The install test fails between releases**
+  where a page runs ahead of the last release,
+  as the Linux page's `massimo cube status` does;
+  arm64 and armv6 blocks run with the amd64 files.
+- **Other lines move text by hand** at their next merge of `main`:
+  the feature branches of mail, the heat source and the apartments
+  in `docs/ui.md`, `docs/user-manual.md` and `docs/app.md`,
+  and `maint/0.20` in six lines under "Rooms".
+- **Unverified,** for want of a platform or hardware:
+  the Windows service, its helpers and the launchd jobs after an update;
+  `sudo` with a real service user; Homebrew;
+  a screen reader, other browsers and a real phone;
+  the command line page as GitHub shows it;
+  the failure marks of K4 on a runner;
+  the apt line of the site with a real repository;
+  the macOS and Windows install blocks;
+  the pictures on another machine's fonts;
+  the French, Italian, Dutch and Polish label "the network line";
+  anything on a real Cube.
+
+### Left open by Blocks 1 to 10
+
+- **The landing page** names eco buttons without the owner's limit
+  (shown and kept, not operated): Block 14.
+- **The screenshot run** (`tools/ui-test/screenshots.py`):
+  its fixed machine answer leaves out the processor count,
+  and the redirect address, the log's lines of one time
+  and the first automatic backup's row change between runs;
+  the pictures are still to compare on `main`: Block 15.
+- **Text on its way into `README.md`** from `feat/apartments`,
+  `feat/heatsource` and `feat/mail` belongs in `docs/admin/cli.md`:
+  the rollback sentence, `units` in the scopes of `store restore`
+  and the paragraph on `massimo mail off`: Block 16 names it.
+- **The upward merges** are made by the session
+  "Organize and plan the LeftOpen analyses";
+  the home page line of the packages and units and the 0.20 follow-up
+  (the privacy page's push sentence and four menu paths) wait for them.
+- **`docs/roadmap.md`:** the error texts of item 8
+  and some clauses of item 12 have shipped,
+  and it names a "Code signing policy" section that `README.md` lacks.
+- **Wording:** `app/core/core.go` places the three intervals
+  under System settings;
+  System settings' capability list says "thermostats" for RT or WT;
+  `docs/proxy.md` on the proxy's serial setting
+  does not match its row in the configuration page;
+  the install overview offers the server add-on on an Android phone,
+  which the start page's hosts do not name (the owner's).
+- **`docs/images/`:** a picture only the Windows test report names
+  is still copied to the site.
+- **Unverified:** every Windows, macOS, Homebrew, apt and Android command
+  of the new pages, a whole store downgrade between two releases,
+  "Install by hand" under systemd, the changed Homebrew formula,
+  the settings run across a restart, the portal exceptions, real removals,
+  going back to the original software (the owner's hardware test),
+  and the French, Italian, Dutch and Polish settings hint.
 
 ## Analysis
 
@@ -322,6 +513,49 @@ since `internal/server/restore_api.go` and `README.md` cite the reports,
 so the build needs a list of documents left out on purpose.
 A link to one of them then goes to GitHub at that commit.
 
+### The command line page
+
+`docs/admin/cli.md` on `main`, read on 2026-12-28:
+
+- 404 lines under four headings (the title, `store`, `maintenance`, `user`);
+  two paragraphs of 85 and 78 lines.
+- No section for `decode` or `cube`; `legacy` is in `docs/admin/server.md`,
+  "Original software".
+- Written by hand, as the help is; no check compares the two.
+- The top help, the printed flag lists and the hand-written usage blocks
+  of `store`, `user`, `tls`, `maintenance` and `netconfig` differ in form:
+  `-h` ends with 0 or 1, `tls -h` is an unknown command,
+  `tls show -h` runs `show`, `decode -h` opens a file of that name.
+- `serve -h` prints the values in effect as flag defaults,
+  the API token among them.
+- Flag sets are made in the functions that run the commands,
+  about forty of them.
+  Those read for this revision parse before they act.
+- Other documents cite or link the title "Command line"
+  and the headings of `store` and `user` by name or anchor.
+
+### The command names
+
+The commands, their flags, the findings on their names and help,
+who calls which name, and the schemes of D17 with a table of old and new names
+are in `2026-12-28_18-57_ANALYSIS_ReaderDocs_command_names_v2.md`.
+Read again for this revision, on `main`:
+
+- No program on a box was found to call `install`;
+  it is frozen by D19-A all the same.
+- The callers of the frozen names pass flags with them:
+  `serve -listen -log -update-request -update-status`,
+  `update -request -status -restart -health`,
+  `restart -service`, `store downgrade -to`;
+  `update` reads the schema version from the text of `store info`
+  and the version from that of `version`.
+- `backup`, `restore`, `watch`, `status`, `config`, `discover`, `install`,
+  `legacy`, `update` and `fakecube` check nothing of what is left over,
+  on `main` and on `maint/0.17` to `maint/0.20`;
+  `decode` ignores a second file, `tls show` and `version` what follows.
+- `serve -h` prints the API token's variable as the default of `-token`
+  on each of those lines.
+
 ### Other plans
 
 - **AP DocLeftovers** (another session's, on `maint/0.19`)
@@ -361,11 +595,28 @@ A link to one of them then goes to GitHub at that commit.
   Block 5 has a second pull request into `maint/0.20`.
 - The first step of each reads its findings again on the target line.
   Each pull request says which lines were checked.
-- Blocks 7 to 15 are pull requests into `main`, in order.
+- Blocks 7 to 16, 18 and 20 are pull requests into `main`,
+  Block 19 into `feat/apartments` (D34-A);
+  Block 17 goes into release lines and is merged up.
   Block 8 starts when Blocks 1 to 6 have reached `main`.
+- The order of the open blocks:
+
+  | Order | Block | Waits for |
+  |---|---|---|
+  | 1 | Block 17, the two faults | nothing |
+  | 2 | Block 11, the maintainer's document | nothing |
+  | 3 | Block 18, renaming step one, for 0.21 | Block 17 in `main`; Block 11, so that moved text is changed once |
+  | 4 | Block 16, the command reference | Blocks 11 and 18 |
+  | 5 | Block 15, the checks | Block 16 |
+  | 6 | Block 19, renaming step two, for 0.22 | `feat/apartments`, Block 16 |
+  | - | Block 20, the home page | Block 14; not Block 19 |
+
+  Blocks 12 to 14 run in that order among themselves,
+  and neither wait for Blocks 15 to 19 nor hold them.
 - Each block carries its own document updates.
   A change to a shipped path has its fragment under `CHANGELOG.d/<line>/`.
-- Every commit cites `AP ReaderDocs v1.0, Block <n>`.
+- Every commit cites `AP ReaderDocs v<X.Y>, Block <n>`,
+  the revision current when the block ran.
 - **The documentation checks,** which every Verification names:
   `GUIDELINES/shared/tools/check`;
   the site, as CI's Site job builds it,
@@ -661,6 +912,71 @@ Verification: the documentation checks and `tools/doccheck/`;
 each command of the two new pages and the quick start run
 against the fake Cube.
 
+### Block 17: A printed API token and ignored arguments, on the release lines
+
+Into release lines, not `main`; merged up (D20-A).
+Runs first, and Block 18 waits for it.
+
+From `maint/0.17`, in one pull request for both faults (D25-B),
+though the contract gives a line that old a security fix alone:
+the owner's decision.
+Both faults stand on `maint/0.17` to `maint/0.20` and on `main`.
+The upward merge is made by the session that makes the upward merges,
+not as a step of this plan;
+on each higher line it conflicts in `cmd/massimo/serve.go` only.
+
+What the build found:
+
+- the TLS key's path was printed as the token was, and is fixed with it;
+- `tls self-signed` ignored what was left over too, and is included;
+- `tls show -h`, which ran `show`, now prints the usage;
+- `version -h`, which printed the version, now fails.
+
+Steps:
+
+1. `serve`: the `-token` and `-tls-key` flags take no default
+   from the environment into their values.
+   Without the flag the token comes from `MASSIMO_API_TOKEN` as before;
+   `-h` names the variables and prints no value.
+   `-token ""` still means no authentication.
+   Read the other defaults of `serve -h` for secrets.
+2. Refuse what is left over, before anything is read or done:
+   `backup`, `restore`, `watch`, `status`, `config`, `discover`, `install`,
+   `legacy`, `update`, `fakecube` and `version` on any argument,
+   `tls show` and `tls self-signed` on any, `decode` on a second file;
+   on each line, those it has.
+   `help <word>` is left to Block 18.
+3. The message has the form `netconfig` has already:
+   `error: backup: unexpected argument "mybackup.yaml"`, exit 1,
+   and names the first one left over.
+4. Read every command line of the units, plists, the formula,
+   the Windows service and the helpers: each passes flags alone.
+5. Fragments of the line: the token's and the key path's under
+   `CHANGELOG.d/0.17/Security/`, the arguments' under
+   `CHANGELOG.d/0.17/Fixed/`,
+   saying that a command line with extra arguments now fails.
+
+What breaks: a script that passed an extra argument,
+and so lost every flag after it, ran until now and now ends with 1.
+`massimo install remove -dry-run` installed; it now changes nothing.
+
+A commit on a branch whose history does not hold this revision
+names the plan's revision commit by its summary line
+in place of the block, since `commit-msg.sh` refuses a revision
+the branch does not have.
+
+Verification: on each line `go test ./cmd/massimo/ ./packaging/`
+and the whole suite on CI;
+a test for each command of step 2, with a flag after the extra argument,
+that nothing was written, sent or connected;
+a test that `serve -h` with a placeholder token and key path
+in the environment and in a settings file prints none of them,
+and that `serve` still takes both from each;
+a test that parses each packaged command line with nothing left over.
+
+Unverified until run: the Windows service and the launchd jobs
+on their platforms.
+
 ### Block 11: `packaging/README.md` becomes the maintainer's document
 
 Into `main`. Covers P6, P7.
@@ -711,6 +1027,243 @@ Verification: the documentation checks and `tools/doccheck/`;
 each UI test file that asserts a changed message;
 `packaging/apt/test.sh` and `packaging/fdroid/test.sh` on CI.
 
+### Block 18: Renaming, step one: the Cube commands form a group
+
+Into `main`, for 0.21, before the line is frozen.
+Covers D17-E's first step, D18-C and D19-A.
+Runs after Blocks 17 and 11.
+
+| Old | New |
+|---|---|
+| `status` | `cube status` |
+| `watch` | `cube watch` |
+| `backup` | `cube backup` |
+| `restore` | `cube restore` |
+| `netconfig` | `cube network` |
+| `cube [line…]` | `cube send [line…]`; the bare form stays |
+
+`discover` and `legacy` keep their names.
+
+The dispatch: `cube` followed by a known word is that subcommand,
+anything else is a raw line, as today.
+Flags follow the subcommand;
+a flag before it leaves the raw form.
+
+One place decides the names: a table in `cmd/massimo`
+with each command's name, its old names and the release that drops them.
+Dispatch, help, the notice and the error hints read it.
+An old name does what the new one does, flags and exit code included,
+and first prints one line on stderr,
+such as `note: "massimo restore" is now "massimo cube restore"`.
+Standard output, `-json` included, does not change.
+`serve`, `update`, `restart`, `install`, `version`, `store info`
+and `store downgrade` never print a notice.
+
+Help, one form for every command and subcommand:
+`-h` and `help <command>` print its own usage, end with 0 and run nothing
+(`tls -h`, `tls show -h`, `decode -h`, `version -h` and the subcommands
+of `store`, `user`, `tls` and `maintenance` among them),
+and `help` writes to standard output.
+`version -h`, which Block 17 leaves failing, is one of those this mends.
+An unknown command or flag stays an error.
+The notice and the help name the new names only.
+
+Units, plists, the formula, the Windows service arguments
+and the helpers are not touched.
+Of the translations only the label of the network line changes (D26-A).
+
+Steps:
+
+1. Add the table and the `cube` group, with the aliases and the notice.
+2. Make the help forms alike.
+3. Change the hint strings of the program and the line the web UI builds
+   (`internal/server/ui/home.js`, and its UI tests),
+   and the label of its copy button in all six languages,
+   which then says "the network line" (D26-A).
+4. Change the documents on `main` to the new names:
+   `git grep` for each old name, each hit read,
+   the pages under `docs/`, `packaging/README.md`, `README.md`
+   and `docs/cube-protocol.md`'s commands among them.
+   The older lines' documents keep the old names, which their binaries know;
+   text merging up from them is changed at the merge.
+   The pages of `packaging/site/` name none of these commands.
+5. The test of the frozen names: each command line of the units, plists,
+   formula, Windows service arguments, helpers and of
+   `internal/update`'s runs of another binary parses against the table,
+   uses frozen words alone and no old or new alias,
+   and `store info` keeps the line `update` reads.
+   `docs/releasing.md` lists the frozen names and their flags.
+6. A fragment under `CHANGELOG.d/0.21/Changed/`,
+   with the old names and that 0.23 drops them.
+7. Tell the owner of `feat/apartments`, `feat/heatsource` and `feat/mail`
+   that a command of theirs needs its entry in the table.
+
+Verification: the documentation checks and `tools/doccheck/`;
+`go test ./cmd/massimo/ ./packaging/ ./internal/update/`;
+`go test ./tools/helpers/`;
+the UI tests that assert the network line;
+each old and new name run against the fake Cube, outputs compared;
+a test that walks every command and subcommand with `-h`.
+
+Unverified until run: rollback.
+A script with a new name fails on 0.20;
+from the code, `massimo cube backup` there connects to the Cube,
+reads its greeting, refuses `backup` as no protocol line and sends nothing,
+which holds the Cube's one connection for some seconds.
+Also the service and the helpers on Windows, macOS and Homebrew
+after an update.
+
+### Block 16: A command reference made from the program
+
+Into `main`, after Blocks 11 and 18 and before Block 15 (D21-A).
+Covers P10 for the command line.
+The owner, 2026-12-28: the page is not well readable for a human,
+with little structure and very large blocks of text,
+and the generated reference block is to be added.
+
+The page, `docs/admin/cli.md`:
+
+| Part | Holds | Written |
+|---|---|---|
+| Overview | a table: command, what it does, what it acts on (a Cube, the server's store, the running service, this computer, the LAN, nothing), where described | generated |
+| Global options | the flags before the command | generated table, text by hand |
+| "Commands for a Cube: `massimo cube`" | `cube status`, `cube watch`, `cube backup`, `cube restore`, `cube network`, `cube send`; `discover` | the group's heading and one for each |
+| "The server's store: `massimo store`" | its subcommands | the group's heading and one for each subcommand or close group |
+| "Maintenance mode: `massimo maintenance`" | `on`, `off`, `status` | as above |
+| "Users: `massimo user`" | its subcommands | as above |
+| Other commands | `link`, `credits`, `decode`, `version` and `help` | a heading each, one for the last two |
+| For development | `fakecube` | its behaviour and its HTTP control under sub-headings |
+
+Each command's heading is followed by one line on its purpose,
+its synopsis and its flag table (flag, value, default, meaning),
+all three generated,
+then the explanation, one or two examples and "See also",
+written by hand.
+`serve`, `restart`, `tls`, `config`, `install`, `update` and `legacy`
+have a row of the overview with a link to the page that describes them,
+and no second description (D22-A).
+`legacy` stands among the commands for everyone,
+not under "For development" (D23).
+The title and the headings of `store`, `maintenance` and `user`
+keep their words, so that citations and anchors hold.
+
+The mechanism:
+
+- Block 18's table of commands and subcommands is extended:
+  path, old names, positional arguments, one-line purpose, what it acts on,
+  where it is described, and whether it has flags.
+  The command list of `massimo help` is printed from it,
+  with the text it then has.
+- The flags come from the commands' own flag sets:
+  each `flag.NewFlagSet` becomes a `newFlagSet` helper that records the set,
+  and a test calls each command that has flags with `-h`,
+  which registers them and returns before anything acts.
+  A command without flags is never called,
+  since it has none to register.
+- The renderer and the check are Go tests in `cmd/massimo`.
+  `make cli-docs` rewrites the page's generated regions,
+  each between a `<!-- BEGIN GENERATED … -->`
+  and a `<!-- END GENERATED -->` comment.
+- Not taken: reading the printed `-h` text,
+  which differs in form from command to command
+  and has no flag list for a `store` or `user` subcommand;
+  a hidden subcommand, which would ship in every binary for the build's use.
+
+The output is the same everywhere:
+
+- It is rendered with every `MASSIMO_*` setting empty
+  and no settings file.
+  The test fills each setting named in `docs/admin/configuration.md`
+  with probe values: a flag whose default changes
+  must be declared with its variable,
+  and is shown as the variable's name and the built-in default,
+  never as a value.
+- A default that depends on the platform
+  (`restart -service`, `legacy -dir`)
+  is shown as a declared text that says so for all platforms.
+- No path of the running program appears: examples say `massimo`.
+- Commands stand in the table's order, flags by name, lines end with LF.
+  A flag with an empty help text is hidden.
+
+Blocks 17 and 18 have by then ended the printed token
+and the differing help forms;
+the probes of the environment stay as the guard against another such default.
+
+The names are those of step one (D17-E).
+After step two the page's store section splits,
+the server's backups going to a `server` group (D24-D);
+Block 19 regenerates the page.
+The old ones stand in one short table of old and new names,
+made from the program, and the check accepts them while the program does.
+Block 19 keeps the generator and the check,
+and redoes the table's paths, the headings of the renamed commands,
+the examples and text written by hand, the generated regions
+and the anchors the link check then reports.
+
+Steps:
+
+1. Read the page, the commands and the dispatch again on `main`,
+   since commands arrive from other plans.
+2. Extend the table and add `newFlagSet`; change no command's behaviour.
+   Improve a flag's help text where the table would read badly.
+3. Restructure the page by hand:
+   move the text under the headings, without rewriting it,
+   cut long paragraphs at sentence ends and add sub-headings,
+   write the examples and "See also",
+   and new text for `decode` and `cube`.
+4. Add the renderer and `make cli-docs`, and generate the regions.
+   A sentence that only repeats a generated line is removed
+   and named in the pull request.
+5. Add the check, `TestCommandReference` and
+   `TestCommandReferenceFaults`, both in `serialTests` with their reason.
+   It fails where:
+   - a generated region differs from what the program gives,
+     or a marker is missing;
+   - a case of a dispatch switch of the commands or the global options
+     (read from the source) has no entry in the table,
+     or an entry has no case;
+   - an entry has neither a heading nor an overview row;
+   - outside the generated regions, a command line in a code block
+     or a code span names a command, a subcommand
+     or a flag the program does not have.
+     A flag named by itself must be one of some command.
+6. Run it in CI's Guidelines job, in the step "Documents",
+   after the UI bundle's action:
+   `go test -count=1 -run '^TestCommandReference' ./cmd/massimo/`
+   with `MASSIMO_ENV_FILE=/dev/null`.
+   The Guidelines job, because a change of documents alone
+   runs no Vet and test;
+   the bundle, because the program embeds it.
+   Vet and test runs the same tests where code changed.
+7. Documents: `CONTRIBUTING.md`, "Where the documents live",
+   and `docs/testing.md` say how to regenerate;
+   `GUIDELINES/project/CI.md` describes the step;
+   a fragment under `CHANGELOG.d/0.21/Changed/`.
+8. Tell the owner of `feat/apartments`, `feat/heatsource` and `feat/mail`
+   that a new command needs its table entry and its text in the page,
+   and that the check fails their merge until then.
+
+Verification: the documentation checks and `tools/doccheck/`;
+`go test ./cmd/massimo/` and `go test ./tools/helpers/`;
+`make actionlint`;
+the old page compared with the new sentence by sentence,
+outside the generated regions, by a throwaway script:
+each old sentence is found, or is listed in the pull request
+with where it went or why it left;
+`TestCommandReferenceFaults` plants a table changed by hand,
+a command without an entry, an unknown command, an unknown flag,
+a missing marker and a setting's value in a default,
+and the check reports each;
+`make cli-docs` twice leaves no difference,
+also with settings in the environment;
+the page read on GitHub and in the built site, at 1100 and 390 px.
+
+Unverified until run: what the step adds to the Guidelines job's time
+(its limit is 10 minutes and it keeps no Go cache);
+that no command acts before it parses `-h`
+(the test requires `flag.ErrHelp` from each and gives an empty data directory);
+the output on macOS and Windows.
+
 ### Block 12: The user manual splits
 
 Into `main`, after "AppPages"' pull request has merged.
@@ -725,9 +1278,9 @@ Target tree (sections of main's `docs/user-manual.md`):
 | `docs/use/app-phone-server.md` | "The server on the phone" |
 | `docs/use/app-fingerprint.md` | the login by fingerprint, to "Forgetting a login" |
 
-`docs/user-manual.md` stays for one release as a list of "Moved to" lines
-under its headings (D13).
-While it exists, the stub stays listed in `docs/fragments/_documents.md`,
+`docs/user-manual.md` stays for good as a list of "Moved to" lines
+under its headings (D13-B).
+The stub stays listed in `docs/fragments/_documents.md`,
 in the last group, so that the site's old address answers.
 
 Steps:
@@ -757,9 +1310,9 @@ Target tree (lines are main's `docs/ui.md`):
 | `docs/use/web-maintenance.md` | "Maintenance" |
 | `docs/ui-internals.md` | "How the page is built" to the end |
 
-`docs/ui.md` stays for one release as a list of "Moved to" lines
-under its headings (D13).
-While it exists, the stub stays listed in `docs/fragments/_documents.md`,
+`docs/ui.md` stays for good as a list of "Moved to" lines
+under its headings (D13-B).
+The stub stays listed in `docs/fragments/_documents.md`,
 in the last group, so that the site's old address answers.
 `docs/app.md`, `docs/proxy.md`, `docs/homeassistant.md`, `docs/ca.md`,
 `docs/oidc.md`, `docs/reverse-proxy.md` and the reference documents
@@ -796,7 +1349,9 @@ Steps:
    the apt `Suites:` line set per channel on both.
 4. L4: `site.py` maps the landing page's and `_trust`'s links into the channel;
    drop the allowance of Block 7.
-5. The README says it describes its own branch and links the released docs;
+5. The landing page names eco buttons as the start page does:
+   shown and kept, not operated.
+6. The README says it describes its own branch and links the released docs;
    a newer feature is marked "(since x.y)",
    and `tools/doccheck/` refuses a version above the line's own.
 
@@ -817,33 +1372,212 @@ Into `main`. Covers K4, K5, K7.
 Steps:
 
 1. K4: every `massimo <command> -flag` in a fenced block
-   parses against that command's flags.
+   parses against that command's flags,
+   by Block 16's reading of commands and the table of Blocks 18 and 16,
+   old names included while they are accepted.
+   Block 16 holds `docs/admin/cli.md`; K4 holds every other document.
 2. K5: the UI test writes the screenshots; a release cut refreshes them;
    every image named exists.
+   What changes between runs (Discussion, "Left open") is made fixed first.
 3. K7: the Linux install blocks run in a container against the last release.
 
 Verification: the documentation checks;
 each check fails once on a planted fault;
 the draft pull request's CI is green.
 
+### Block 19: Renaming, step two: noun first
+
+Into `feat/apartments`, the 0.22 line (D34-A), for 0.22 (D17-E, D24-D).
+The line is 0.22, so that no 0.21 release carries half of it.
+
+| Old | New | Old name |
+|---|---|---|
+| `serve` | `server run` | for good |
+| `config` | `server settings` | gone in 0.24 |
+| `link` | `server link` | gone in 0.24 |
+| `store backup <file>` | `server backup <file>` | gone in 0.24 |
+| `store backup [-target <name>] [-label <text>]` | `server backup [-target <name>] [-label <text>]` | gone in 0.24 |
+| `store restore <file\|id>` | `server restore <file\|id>` | gone in 0.24 |
+| `store backups` | `server backups` | gone in 0.24 |
+| `store push <id> <target>` | `server backups push <id> <target>` | gone in 0.24 |
+| `store pull <id> <target>` | `server backups pull <id> <target>` | gone in 0.24 |
+| `store inspect <file>` | `server backups inspect <file>` | gone in 0.24 |
+| `store decrypt <file>` | `server backups decrypt <file>` | gone in 0.24 |
+| `store keygen` | `server backups keygen` | gone in 0.24 |
+| `install` | `service install` | for good |
+| `install -remove` | `service remove` | gone in 0.24 |
+| `update` | `service update` | for good |
+| `restart` | `service restart` | for good |
+| `decode` | `dev decode` | gone in 0.24 |
+| `fakecube` | `dev fakecube` | gone in 0.24 |
+
+`store info`, `store downgrade`, `store migrate` and `store new-key`
+keep their names, the first two frozen.
+`tls`, `user`, `maintenance`, `credits`, `version`, `help`, `discover`
+and `legacy` keep theirs.
+Flags and arguments go with their command.
+`server backups` alone lists, as `store backups` did;
+followed by a known word it is that subcommand.
+The frozen words of D19-A work for good and print no notice;
+`serve`, `update`, `restart` and `install` then have two names for good.
+Units, plists, the formula, the Windows service arguments, the helpers,
+and `internal/update`'s calls keep the old words,
+so that a rollback finds a binary that knows them.
+
+Every place class it touches:
+
+- the table, dispatch, help and the notices of `cmd/massimo`;
+- hint strings in Go, the server's error texts
+  that name `store restore` and `store decrypt` among them,
+  and the texts the installers and the package's scripts print;
+- web UI hints in all six languages, and the UI tests that assert them;
+- `packaging/app-host/`, which names `link`
+  and changes on its host when the owner publishes it;
+- `packaging/site/`: `privacy.html` is published from `main` at once,
+  so no page there uses a new name before a release has it;
+- `README.md`, `packaging/README.md` and the pages under `docs/`,
+  `docs/store.md` and the API document among them,
+  the command line page with its headings and generated regions
+  (its store section splits, and `make cli-docs` regenerates them)
+  and every citation of them; install steps use a new name
+  only once a release knows it;
+- what names `install -remove` (D27-B), before 0.24 drops it:
+  the CI workflows, the Debian package's messages and their tests
+  (`packaging/deb/`), and the program's own hint for removing a package;
+- the CI workflows and the tools that run the current binary;
+  `tools/store-fixture` keeps the old words for older releases.
+
+Steps:
+
+1. Find out whether any program calls a moved name as a command line:
+   the backup an update takes first, a unit, a helper,
+   the server behind the web UI, CI and the package's scripts.
+   **Unverified** until then.
+   A name that is called is frozen as `store info` is (D19-A):
+   it works for good, prints no notice,
+   and its callers keep the old words.
+2. Read the places again on `feat/apartments`,
+   and add the names to the table.
+3. Change the texts by the classes above, `make cli-docs` among them.
+4. Move what names `install -remove` to `service remove`:
+   the CI workflows, `packaging/deb/` and its tests;
+   the `preinst` message names `sudo massimo service remove` alone (D29-B),
+   and `packaging/deb/test.sh` expects that line.
+5. Extend the frozen-names test where a caller was added since.
+6. A fragment under `CHANGELOG.d/0.22/Changed/`,
+   with the old names and which release drops which.
+
+What breaks (D29-B): the package refuses to install over a hand install
+and hints `sudo massimo service remove`.
+That runs the hand-installed binary.
+Where it is older than 0.22, the user gets `unknown command "service"`
+and the list of its commands, and nothing is removed;
+`massimo install -remove` would work there, and the message does not say so.
+
+The removals are not this block's:
+the plan's retirement writes two roadmap items,
+step one's old names in 0.23 and step two's in 0.24 (D28-A).
+
+Verification: as Block 18's, with the UI tests of each changed text;
+`GUIDELINES/shared/tools/check` and the site's build;
+`packaging/deb/test.sh` and `packaging/apt/test.sh` on CI;
+each moved command run under both names on a store, outputs compared.
+
+Unverified until run: rollback from 0.22 to 0.21 with units in place,
+the Windows service, launchd and Homebrew after an update,
+and the French, Italian, Dutch and Polish hints by a native speaker.
+
+### Block 20: The home page says what Massimo is
+
+Into `main`. Covers D32-B, P6.
+
+Steps:
+
+1. The README's opening (what Massimo is, "Start here", the status line)
+   becomes the fragment `docs/fragments/_opening.md`;
+   `sync-docs.sh` writes it into `README.md`
+   and into `packaging/site/index.html`,
+   and `site.py` leads the home page's `.md` links to the channel's pages.
+2. "Features", "Will it work with mine?" and "Is it safe?" stay.
+   "Install" becomes one line per platform, each to its install page;
+   the trust paragraph, the install commands and the first settings
+   leave the home page.
+   A sentence no install page holds moves to one first; nothing is dropped.
+3. Every `id` of a part that leaves stays on the line that links
+   to that part's page; a link to such an anchor in this repository
+   goes to the install page.
+4. The apt source's suite and the list of published suites
+   hold on the install page, per channel.
+
+The new home page reaches `/docs/main/` with the merge
+and the site's root with the next release of the first channel built,
+since `site.py index` makes the root from that channel's page.
+
+Verification: as Block 14's;
+`sync-docs.sh --check`;
+the site built with the two older tags beside `main`, and checked;
+`packaging/apt/test.sh` on CI, which builds the site without documents;
+a comparison of what left the home page with where it now stands.
+
 ## Proposed commit message
 
-For the plan's registration:
+For this revision:
 
 ```
-chore(aps): +ReaderDocs v1.0
+chore(aps): +ReaderDocs v1.6
 
-A plan to make the documents say what the code does and to order them by reader, from the evaluation of 2026-12-25 and the owner's decisions of that day.
+The owner took D34-A, so Block 19 is built on the 0.22 line at once instead of waiting for main to move to 0.22.
 
 Key changes:
-- AP ReaderDocs v1.0, fifteen blocks: six accuracy blocks on the 0.19 line and upward, then checks, the split of four reader-facing documents and the site on the development line.
-- Decisions D1-D, D2-B, D4-A and D9-A taken; D3, D5 to D8 and D10 to D13 open.
+- D33-A and D34-A recorded; the plan retires after Block 19.
+- Block 19 goes into feat/apartments.
+- What building Block 19 leaves to the retirement and to the owner is listed.
+- The TL;DR says that Block 20 is merged and Block 19 is next.
+- How the plan runs, its order table and Block 19's step 2 name feat/apartments.
+- What building Block 19 leaves to the retirement and to the owner is listed.
 
-File-revision-v1: GUIDELINES/wip/2026-12-25_14-50_AP_ReaderDocs_accurate_documents_by_reader.md::v1.0::2026-12-25::All::Fifteen blocks
-Assisted-by: claude-code:claude-fable-5-2
+File-revision-v1: GUIDELINES/wip/2026-12-25_14-50_AP_ReaderDocs_accurate_documents_by_reader.md::v1.6::2026-12-31::TL;DR, Discussion, Implementation Plan::D33-A, D34-A and what Block 19 leaves open
+Assisted-by: claude-code:claude-sonnet-5-6
 ```
 
 ## Change History
 
 - **v1.0** (2026-12-25): first revision, from the evaluation of 2026-12-25
   and the owner's D1-D, D2-B, D4-A and D9-A.
+- **v1.1** (2026-12-28): Block 16, the command reference made from the program,
+  from the owner's words of 2026-12-28 on `docs/admin/cli.md`;
+  D22 open.
+  Block 15's K4 reads commands as Block 16 does and leaves it that page,
+  so that the two do not hold one page twice.
+  Folded in: "NOTE ReaderDocs v1.0: blocks 1 to 6 as run"
+  and "NOTE ReaderDocs v1.0: blocks 7 to 10 as run":
+  the decisions, D13-B in Blocks 12 and 13,
+  Block 14's eco buttons, Block 15's screenshots and what is left open.
+- **v1.2** (2026-12-28): the owner's D16-A, D17-E, D18-C, D19-A, D20-A,
+  D21-A, D22-A and D23; D24 to D28 open.
+  New: Block 17, the two faults; Block 18, renaming step one;
+  Block 19, step two.
+  Block 16 runs after Block 18, names the Cube commands as the group
+  and lists `legacy` for everyone; Block 15 accepts old names
+  only while the program does.
+  The analysis of the command names added, which the plan rests on.
+- **v1.3** (2026-12-28): the owner's D24-D, D25-B, D26-A, D27-B and D28-A;
+  D29 open.
+  Block 17 is one pull request from `maint/0.17` and records what its build found;
+  Block 18 names the label;
+  Block 19 moves the server's backups to the `server` group
+  and moves what names `install -remove`;
+  Block 16 says that Block 19 regenerates its page.
+  The analysis has a second version, `_v2`, with the decisions.
+- **v1.4** (2026-12-28): the owner's D29-B:
+  the `preinst` message names `massimo service remove` alone;
+  Block 19 says what breaks by it.
+  The analysis does not list D29 and is left as it is.
+- **v1.5** (2026-12-30): the owner's D30-A, D31-B and D32-B.
+  New: Block 20, the home page says what Massimo is.
+  Folded in: "NOTE ReaderDocs v1.4: blocks 11, 16, 17 and 18 as run"
+  and "NOTE ReaderDocs v1.4: blocks 12 to 15 as run":
+  the decisions and what is left open.
+- **v1.6** (2026-12-31): the owner's D33-A and D34-A:
+  Block 19 is built on `feat/apartments`, the 0.22 line,
+  and the plan retires after it.

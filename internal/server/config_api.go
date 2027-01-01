@@ -221,7 +221,7 @@ func (s *Server) renameRoom(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockStructure(ctx)
+	unlock, err := s.lockStructureFree(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -318,7 +318,7 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockStructure(ctx)
+	unlock, err := s.lockStructureFree(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -666,7 +666,7 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	unlock, err := rt.lockStructure(ctx)
+	unlock, err := s.lockStructureFree(ctx, rt)
 	if err != nil {
 		return err
 	}
@@ -1414,9 +1414,9 @@ func (s *Server) getRoomProgram(w http.ResponseWriter, r *http.Request) error {
 }
 
 // writeRoomProgram answers a GET of a room's programme (programOfRoom),
-// with the next switch point by the Cube's clock where that is known and
-// the programme changes its temperature at all; 404 where the room has no
-// thermostat.
+// with the next switch point (roomorder.NextSwitch) where the Cube's clock
+// and the programme's temperature at it are known; 404 where the room has
+// no thermostat.
 func writeRoomProgram(w http.ResponseWriter, rt *runtime, room uint8) error {
 	rp, ok := rt.programOfRoom(room)
 	if !ok {

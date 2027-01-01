@@ -24,7 +24,7 @@ import pytest
 
 from conftest import CONTROL, api_open, reset_cube, writes_shown
 from helpers import (ROOMS, answered, boxes, choose_dots, cleanup, config_tab, dots_button, first_thermostat_room, frames, has_focus, head_problem_icons, in_tile, named_buttons, question_box,
-                     reads_of, scaled_ms, scroll_width, sent_requests, settled, show_view, stub_me, unlisted_row, wait_rooms, wait_until)
+                     reads_of, safe_route, scaled_ms, scroll_width, sent_requests, settled, show_view, stub_me, unlisted_row, wait_rooms, wait_until)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/").rstrip("/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -161,7 +161,14 @@ def check_name_mark(page, case, form, long, submit=False):
     assert (api("GET", CUBE + "/devices/" + DEV)[1] or {}).get("room_id") == 0, "the device put into no room"
 
 
-def test_pair_put_into_a_room_and_remove(page, case, pairing_clean):
+def allow_read_of_the_removed(watch):
+    """A row reads its device's detail again whenever its entry changes
+    (useDetail of src/rooms/Devices.tsx), so a read between the server's
+    removal and the page dropping the row is answered 404: the page takes it."""
+    watch.expected.append((CUBE + "/devices/TEQ0000001", 404))
+
+
+def test_pair_put_into_a_room_and_remove(page, case, pairing_clean, watch):
     room = first_room(page)
     before = serve_log()
     show_view(page, "system")
@@ -244,6 +251,7 @@ def test_pair_put_into_a_room_and_remove(page, case, pairing_clean):
     dev = tile.locator(".cfg-device", has_text="Pair test")
     choose_dots(dev, ".remove-device")
     answered(page)  # what the menu read of the device as it opened: 404 once the device is gone
+    allow_read_of_the_removed(watch)
     dev.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone" + reconnected(len(before))
     assert page.evaluate("state.rooms.find((r) => r.id === %d).devices.length" % room["id"]) == room["n"], \
@@ -261,13 +269,13 @@ def test_put_into_a_room_from_devices_without_a_room(page, case, pairing_clean):
     wait_rooms(page)
     room = first_room(page)
     before = serve_log()
-    row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
+    row = page.locator(".unlisted .device[data-rf='%s']" % DEV)
     assert row.is_visible(), "the device among the devices without a room"
     named_buttons(page, "the devices without a room")
     choose_dots(row, ".remove-device")
     assert row.locator(".confirm-box").is_visible(), "Remove asks, under ⋯"
     row.locator(".confirm-box .confirm-no").click()
-    assert row.locator(".confirm-box").count() == 0 and has_focus(page, "#unlisted .device[data-rf='%s'] details.dots > summary" % DEV, 3), \
+    assert row.locator(".confirm-box").count() == 0 and has_focus(page, ".unlisted .device[data-rf='%s'] details.dots > summary" % DEV, 3), \
         "Cancel takes the question back, the focus on ⋯"
     choose_dots(row, ".put-open")
     form = row.locator("form.pair-device-form")
@@ -286,7 +294,7 @@ def test_put_into_a_room_from_devices_without_a_room(page, case, pairing_clean):
     form.locator("button[type=submit]").click()
     assert wait_until(page, IN_ROOM % room["id"], 20), "the device is in the room"
     assert name_in(page, room["id"]) == want, "under the name offered, or the one shortened"
-    assert page.locator("#unlisted .device[data-rf='%s']" % DEV).count() == 0, "no longer without a room"
+    assert page.locator(".unlisted .device[data-rf='%s']" % DEV).count() == 0, "no longer without a room"
     if SERVE_LOG:
         new = serve_log()[len(before):]
         assert "settings copied" not in new, "nothing copied with the switch off"
@@ -323,17 +331,73 @@ def takes_the_rooms_setpoint(page, room, before):
     assert wait_until(page, shows, 30), f"the room's state back at {back}: {page.evaluate(SHOWS % (room, json.dumps(other)))}"
 
 
-def test_remove_from_devices_without_a_room(page, case, pairing_clean):
+def test_remove_from_devices_without_a_room(page, case, pairing_clean, watch):
     pair_by_api(page)
     page.reload()
     wait_rooms(page)
-    row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
+    row = page.locator(".unlisted .device[data-rf='%s']" % DEV)
     choose_dots(row, ".remove-device")
     answered(page)  # what the menu read of the device as it opened: 404 once the device is gone
+    allow_read_of_the_removed(watch)
     row.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone"
     assert api("GET", CUBE + "/devices/" + DEV)[0] == 404, "the server forgot it"
-    assert page.locator("#unlisted").is_hidden(), "no devices without a room left"
+    assert page.locator(".unlisted").is_hidden(), "no devices without a room left"
+
+
+def test_the_card_asks_of_a_joined_device_once_the_cube_lists_it(page, case, pairing_clean):
+    """The server says `paired` before it has read the device's
+    configuration, and answers a read of the device 404 until then: the
+    card reads it, and asks its questions, once the Cube's device list
+    names it; the form is there meanwhile. The list is held back here, and
+    the device answered 404 as long."""
+    held, lists, asked = [True], [], []
+    life = {"state": "provisional", "uuid": "00000000-0000-8000-8000-0000000000aa", "life": 2, "provisional": True,
+            "revivable": {"life": 1, "name": "Radiator Büro", "ended_at": "2026-12-01T10:00:00Z"}}
+
+    def listing(route):
+        res = route.fetch()
+        body = res.json()
+        if held[0]:
+            lists.append(1)
+            body = [d for d in body if d["rf_address"] != DEV]
+        route.fulfill(response=res, json=body)
+
+    def device(route):
+        if route.request.method != "GET":
+            route.fallback()
+            return
+        asked.append(held[0])
+        if held[0]:
+            route.fulfill(status=404, content_type="application/json", body="{}")
+            return
+        res = route.fetch()
+        route.fulfill(response=res, json=dict(res.json(), life=life))
+
+    devices, one = "**%s/devices?devices=real" % CUBE, "**%s/devices/TEQ0000001" % CUBE
+    routed_list = safe_route(page, devices, listing)
+    routed_device = safe_route(page, one, device)
+    try:
+        show_view(page, "system")
+        panel = page.locator(PANEL)
+        panel.locator(":scope > summary .cube-head-who").click()
+        pairing = panel.locator(".cube-pairing")
+        choose_dots(panel, ".pair-open", own=True)
+        pairing.locator("input[name=seconds]").fill("5")
+        pairing.locator(".pairing-form button[type=submit]").click()
+        row = pairing.locator(".pair-device[data-rf='%s']" % DEV)
+        row.wait_for(timeout=scaled_ms(10))
+        seen = len(lists)
+        settled(page, lambda: len(lists), lambda n: n >= seen + 3, 15)
+        assert asked == [], f"the device not asked for before the Cube lists it: {asked}"
+        assert row.locator(".life-before").count() == 0, "no question yet"
+        assert row.locator("form select[name=room]").is_enabled() and row.locator("form button[type=submit]").is_enabled(), "the form is usable"
+        held[0] = False
+        row.locator(".life-before").wait_for(timeout=scaled_ms(10))
+        assert asked == [False], f"asked once, after: {asked}"
+    finally:
+        page.unroute(devices, routed_list)
+        page.unroute(one, routed_device)
 
 
 def test_pairing_without_the_capability_cubes(page, case):
@@ -382,7 +446,7 @@ def test_put_into_a_new_room(page, case, rooms_as_recorded, clean):
     page.reload()
     wait_rooms(page)
     written = sent_requests(page, "PUT", "**/devices/**")
-    row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
+    row = page.locator(".unlisted .device[data-rf='%s']" % DEV)
     choose_dots(row, ".put-open")
     form = row.locator("form.pair-device-form")
     field = new_room_field(form)

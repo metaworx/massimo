@@ -35,7 +35,7 @@ import { can, factorMissing, limitedOf, me, needsCurrent, profileOf, mailWaitsOf
 import { BusyButton } from "../shared/question";
 import { fmtDate, fmtWhen } from "../shared/time";
 import { Tokens } from "../shared/tokens";
-import { Factor } from "./Factor";
+import { Factor, useProviderNames } from "./Factor";
 import { cancelLink, changePassword, confirmLink, passwordMsg, profileMsg, resendEmail, run, saveEmail, saveName, startLink } from "./send";
 import { type Confirm, EMAIL_FORM, firstDrawn, KEY_FORMS, NAME_FORM, PASSWORD_FORM, profile, said } from "./store";
 import { keepInView, showCard } from "../shared/card";
@@ -295,9 +295,9 @@ function FactorResetLine() {
 /**
  * Mine is My profile of the user signed in, who: the display name once
  * read, the password, the e-mail address (shared/email.tsx; AP Mail v1.0,
- * Block 6), the second factor where the user has a password or
- * a factor, the sessions and keys with the one marked, the linked
- * accounts. An integration's user, in with a key it holds from
+ * Block 6), the second factor where the user has a password, a
+ * factor or an account at a provider, or needs one, the sessions and keys
+ * with the one marked, the linked accounts. An integration's user, in with a key it holds from
  * before it could have none, gets a line in place of the password, its
  * keys listed to be revoked, no new one and no Link (AP LooseEnds, D1).
  */
@@ -306,6 +306,10 @@ function Mine({ who }: { who: User }) {
   const u = profile.user && profile.user.name === who.name ? profile.user : null;
   const c = profile.confirm;
   const ofIntegration = !!who.integration;
+  const ownFactor = !!u && !!(u.has_password || u.second_factor || u.second_factor_required || me.value?.setup_without_code);
+  // a user of a provider may set a factor up without a password of their own:
+  // the accounts are read only where nothing else shows the section
+  const linked = useProviderNames(u && !ofIntegration && !ownFactor ? u.name : undefined);
   return (
     <>
       <div id="profile-name">{u && <NameForm u={u} />}</div>
@@ -317,7 +321,7 @@ function Mine({ who }: { who: User }) {
       {u && !ofIntegration && factorMissing(u) && (
         <Notice id="me-factor-required" cls="small" role="note" text={t("factor.required")} />
       )}
-      {u && !ofIntegration && (u.has_password || u.second_factor || u.second_factor_required || me.value?.setup_without_code) && <Factor u={u} />}
+      {u && !ofIntegration && (ownFactor || linked) && <Factor u={u} />}
       {u && !ofIntegration && <FactorResetLine />}
       <div id="profile-tokens">
         {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} forms={keyForms} keyOpen={profile.keyOpen} onKeyOpen={(o) => { profile.keyOpen = o; }} help="profileTokens"

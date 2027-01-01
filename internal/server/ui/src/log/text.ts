@@ -22,17 +22,17 @@ import { fmtSetpoint, TEMP_OFF } from "../shared/setpoint";
 
 /**
  * logRoomsOf are the rooms and the unlisted list loaded of a Cube, by its
- * S/N, the header's Cube for none: the page's own where they are that
+ * S/N, the Cube seen last for none: the page's own where it has read that
  * Cube's, else those All Cubes loaded (logLoadCubeRooms); null while
- * there are none, as while a Cube switch has not brought the new Cube's,
+ * there are none, as before the first read of the Cube's,
  * since a radio address names a device on its own Cube only.
  */
 export function logRoomsOf(serial?: string | null): CubeRooms | null {
   const sn = serial || state.serial;
-  if (sn && sn === state.serial && state.roomsOf === sn) {
+  if (sn && cubeLoaded(sn)) {
     // the list followed, its rooms as they are now: a device's state event draws no line again
-    const rooms = state.rooms;
-    return { rooms: untracked(() => rooms.map((r) => ({ ...r }))), unlisted: state.unlisted };
+    const rooms = roomsOfCube(sn);
+    return { rooms: untracked(() => rooms.map((r) => ({ ...r }))), unlisted: unlistedOfCube(sn) };
   }
   return (sn && logState.cubeRooms.get(sn)) || null;
 }
@@ -313,6 +313,59 @@ const MAIL_SWITCHES: Record<string, string> = {
   notices_off: "log.sum.mailNoticesOff", notices_on: "log.sum.mailNoticesOn",
 };
 
+/** logUnitValue is a value of a heating unit's field: an option by its name, a switch as on or off, a number with the decimals it has. */
+function logUnitValue(v: unknown, name: unknown): string {
+  if (name) return String(name);
+  if (v === null || v === undefined || v === "") return "–";
+  if (typeof v === "boolean") return t(v ? "log.on" : "log.off");
+  if (typeof v === "number") return fmtNum(v, Math.min(3, (String(v).split(".")[1] || "").length));
+  return String(v);
+}
+
+/**
+ * logUnitText is a heating unit's line (internal/server, unit_log.go): the
+ * unit and the item by the names the server gives, the value set or the
+ * action's parameters, and how a command ended; a change of its mode, its
+ * labels or its description; its removal; its alert settled.
+ */
+function logUnitText(kind: string, s: Loose): string {
+  const unit = String(s.name || s.unit || "–");
+  let what = s.item_name ? t("log.unit.item", { unit, item: String(s.item_name) }) : unit;
+  if (s.value !== undefined) what += " = " + logUnitValue(s.value, s.value_name);
+  if (s.params) what += " (" + Object.entries(s.params as Loose).map(([k, v]) => k + ": " + logUnitValue(v, "")).join(", ") + ")";
+  // a label's line: from and to, "" for none, in the label's language but the one for all
+  const label = (s.changes && s.changes.label) || {};
+  const inLang = (text: string) => (s.lang && s.lang !== "default" ? t("log.sum.unitLabelLang", { text, lang: s.lang }) : text);
+  // a line of a source that flaps says how many of its sort were not written
+  const leftOut = (text: string) => (s.left_out ? t("log.sum.unitLeftOut", { text, n: s.left_out }) : text);
+  switch (kind) {
+    case "unit_acknowledged":
+      return t("log.sum.unitDone", { what });
+    case "unit_refused":
+      return s.error ? t("log.sum.unitRefusedError", { what, error: s.error }) : t("log.sum.unitRefused", { what });
+    case "unit_unanswered":
+      return t(s.result === "lost" ? "log.sum.unitLost" : "log.sum.unitTimeout", { what });
+    case "unit_late":
+      return t("log.sum.unitLate", { what });
+    case "unit_cancelled":
+      return t("log.sum.unitCancelled", { what, why: logWord("log.unitWhy.", s.reason) });
+    case "unit_mode":
+      return leftOut(t("log.sum.unitMode", { what, from: logUnitValue(s.from, s.from_name), to: logUnitValue(s.to, s.to_name) }));
+    case "unit_label":
+      return inLang(t("log.sum.unitLabel", { what, from: label.from || "–", to: label.to || "–" }));
+    case "unit_label_remove":
+      return inLang(t("log.sum.unitLabelRemoved", { what, from: label.from || "–" }));
+    case "unit_describe":
+      // the first description of a new unit
+      return leftOut(t(s.new ? "log.sum.unitAdded" : "log.sum.unitDescribed", { unit }));
+    case "unit_delete":
+      return leftOut(t("log.sum.unitRemoved", { unit }));
+    case "unit_settled":
+      return t("log.sum.unitSettled", { line: String(s.line ?? "–"), kind: s.kind ? logKind(s.kind) : "–", what });
+  }
+  return t("log.sum.unitChanged", { unit });
+}
+
 /**
  * logSummaryText is what a line says of itself where it names no
  * differences: a connection's devices, rooms, firmware, budget and how
@@ -321,6 +374,7 @@ const MAIL_SWITCHES: Record<string, string> = {
  */
 function logSummaryText(kind: string, s: Loose, serial: string): string {
   const num = (v: unknown) => (v === undefined || v === null ? "–" : String(v));
+  if (kind.startsWith("unit_")) return logUnitText(kind, s);
   switch (kind) {
     case "connected": {
       let text = t("log.sum.connected", { devices: num(s.devices), rooms: num(s.rooms), firmware: s.firmware || "–", duty: num(s.duty_cycle_pct), slots: num(s.free_memory_slots) });
@@ -385,6 +439,12 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "log_rotated":
       return t("log.sum.logRotated", { why: logWord("log.rotateWhy.", s.why), kept: num(s.kept) });
     case "config_run": {
+      if (s.kind === "restore") {
+        const restore = { state: logWord("log.runState.", s.state), sent: num(s.sent), steps: num(s.steps),
+          failed: num(s.failed), skipped: num(s.skipped), unsent: num(s.unsent), unknown: num(s.unknown) };
+        if (s.why) return t("log.sum.restoreRunWhy", { ...restore, why: logWord("log.runWhy.", s.why) });
+        return t("log.sum.restoreRun", restore);
+      }
       const run = { state: logWord("log.runState.", s.state), sent: num(s.sent), rooms: num(s.rooms),
         failed: num(s.failed), skipped: num(s.skipped), unsent: num(s.unsent), unknown: num(s.unknown) };
       if (s.why) return t("log.sum.configRunWhy", { ...run, why: logWord("log.runWhy.", s.why) });
@@ -450,8 +510,8 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       else if (s.no_reading) text = t("log.sum.structureNoReading", { action });
       else text = t("log.sum.structureHeld", { action, held: num(s.held), slots: num(s.free_slots), minutes: num(s.minutes) });
       const parts = [text];
-      if (s.flagged) parts.push(t("log.sum.structureFlagged", { devices: s.flagged.map(rfLabel).join(", ") }));
-      if (s.link_error) parts.push(t("log.sum.structureLink", { devices: s.link_error.map(rfLabel).join(", ") }));
+      if (s.flagged) parts.push(t("log.sum.structureFlagged", { devices: s.flagged.map((rf: string) => rfLabel(rf, serial)).join(", ") }));
+      if (s.link_error) parts.push(t("log.sum.structureLink", { devices: s.link_error.map((rf: string) => rfLabel(rf, serial)).join(", ") }));
       return parts.join("; ");
     }
     case "unconfirmed":
@@ -482,7 +542,7 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "clock_set":
       return t("log.sum.clockSet", { time: s.time ? fmtTimeOfDay(new Date(s.time)) : "–", devices: num(s.devices), estimate: num(s.estimate_pct) });
     case "mismatch": {
-      const text = mismatchText(s as Parameters<typeof mismatchText>[0]);
+      const text = mismatchText(s as Parameters<typeof mismatchText>[0], serial);
       return s.state === "cleared" ? t("log.sum.mismatchCleared", { text }) : text;
     }
     case "disagree":
@@ -502,6 +562,7 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "password_reset":
       return t("log.sum.passwordReset", { user: s.user || "–", remote: s.remote || "–" });
     case "maintenance":
+      if (s.via === "app") return t("log.viaApp", { text: t(s.on ? "log.sum.maintenanceOn" : "log.sum.maintenanceOff") });
       if (s.on) return s.by ? t("log.sum.maintenanceOnBy", { by: s.by }) : t("log.sum.maintenanceOn");
       if (s.via === "cli") return t("log.viaCli", { text: t("log.sum.maintenanceOff") });
       return t("log.sum.maintenanceOffBy", { by: s.by || "–" });
@@ -531,6 +592,8 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "proxy_reset_refused":
       return t({ waiting: "log.sum.proxyResetWaiting", busy: "log.sum.proxyResetBusy", cube: "log.sum.proxyResetWrongCube", dropped: "log.sum.proxyResetDropped", offline: "log.sum.proxyResetOffline" }[String(s.why)]
         || "log.sum.proxyResetRefused", { remote: s.remote || "–" });
+    case "proxy_command_refused":
+      return t("log.sum.proxyCommandRefused", { remote: s.remote || "–" });
     case "proxy_pairing":
       if (s.joined) return t("log.sum.proxyJoined", { remote: s.remote || "–" });
       return t("log.sum.proxyPairing", { remote: s.remote || "–", seconds: num(s.seconds) });
@@ -712,8 +775,8 @@ function logDriftText(s: Loose): string {
 
 /**
  * logTargetText names what a change concerns: a device by its name, else
- * its S/N; a room by its name, of the Cube of the line (its S/N, the
- * header's for none); a user, role or key as the line names it.
+ * its S/N; a room by its name, of the Cube of the line (its S/N, that of
+ * the one seen last for none); a user, role or key as the line names it.
  */
 function logTargetText(s: Loose, serial: string): string {
   const target: string = s.target || "";
@@ -806,8 +869,9 @@ function logOwnText(line: LogLine): string {
   if (line.configChanges) return logConfigText(line.configChanges);
   if (line.listChanges) return logListText(line.listChanges);
   if (line.summary && line.summary.more !== undefined && line.kind.startsWith("proxy_")) return logProxyMoreText(line.summary);
+  if (line.summary && line.summary.more !== undefined && line.kind === "command") return logCommandMoreText(line.summary);
   if (line.summary) {
-    const s = logSummaryText(line.kind, line.summary, line.cubeSerial);
+    const s = logSummaryText(line.kind, line.summary, line.cubeSerial || state.serial || "");
     if (s) return s;
   }
   if (line.state) return logStateText(line.state);
@@ -830,6 +894,17 @@ function signInWord(prefix: string, name: string | undefined): string {
  */
 function logProxyMoreText(s: Loose): string {
   return s.like ? tn("log.sum.proxyMore", s.more, { like: s.like }) : tn("log.sum.proxyMoreUnknown", s.more);
+}
+
+/**
+ * logCommandMoreText is the text of a line that counts the failed
+ * commands of a proxy's clients (AP AlertsStored, Block 4): how many
+ * more, and the line written that they are like, or that they were for
+ * further devices.
+ */
+function logCommandMoreText(s: Loose): string {
+  if (s.rest) return tn("log.sum.commandMoreRest", s.more);
+  return s.like ? tn("log.sum.commandMore", s.more, { like: s.like }) : tn("log.sum.commandMoreUnknown", s.more);
 }
 
 /** logKind is the event kind as shown; the class keeps the API's name. */

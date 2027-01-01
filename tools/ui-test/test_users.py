@@ -1559,7 +1559,7 @@ def test_revoke_ends_after_the_limit(page, case, watch):
       ["PUT", "api/v1/cubes/KEQ0000100/rooms/1/config"], ["PUT", "api/v1/cubes/KEQ0000100/rooms/1/program"],
       ["PUT", "api/v1/cubes/KEQ0000100/rooms/1/setpoint"], ["POST", "api/v1/cubes"],
       ["POST", "api/v1/cubes/KEQ0000100/rooms/1/repair/reset?plan=1"], ["POST", "api/v1/cubes/KEQ0000100/repair/reset?plan=1"],
-      ["POST", "api/v1/cubes/KEQ0000100/events/ticket"], ["POST", "api/v1/cubes/discover"],
+      ["POST", "api/v1/events/ticket"], ["POST", "api/v1/cubes/KEQ0000100/events/ticket"], ["POST", "api/v1/cubes/discover"],
       ["GET", "api/v1/update?refresh=1"], ["POST", "api/v1/update"], ["GET", "api/v1/integrations/found?refresh=1"],
       ["POST", "api/v1/login/oidc/finish"], ["GET", "api/v1/cubes"], ["GET", "api/v1/cubes/KEQ0000100/rooms?devices=all"],
       ["DELETE", "api/v1/users/operator/tokens/3"],
@@ -1567,7 +1567,7 @@ def test_revoke_ends_after_the_limit(page, case, watch):
       ["PUT", "api/v1/apartments/a1/rooms/r1/program"], ["PUT", "api/v1/apartments/a1/devices/d1/lock"],
       ["POST", "api/v1/apartments/a1/events/ticket"], ["GET", "api/v1/apartments/a1/rooms?devices=all"],
     ].map(([m, p]) => waitOf(m, p))""")
-    assert limits == [330000, 330000, 330000, 330000, 330000, 330000, 630000, 630000, 20000, 90000, 75000, 75000, 45000, 45000,
+    assert limits == [330000, 330000, 330000, 330000, 330000, 330000, 630000, 630000, 20000, 20000, 90000, 75000, 75000, 45000, 45000,
                       20000, 20000, 20000, 330000, 330000, 330000, 330000, 20000, 20000], f"the limits: {limits}"
     prefix = f"ui-test-limit-{case.width}-{case.lang}-"
     revoke_keys(prefix)
@@ -2170,7 +2170,7 @@ def test_a_factor_reset_leaves_the_list_though_the_read_fails(page, case, watch,
     refused (503): the entry is as the list would give it, without the
     factor and with the end of the code just shown, never the code, so that
     ⋯ offers no second reset and Prepare 2FA… asks before it replaces that
-    code. The test makes the user."""
+    code; the focus is on ⋯ once the code is kept. The test makes the user."""
     name = f"unreset-{case.width}-{case.lang}"
     factor_user(name)
     words = "the users are not to be read now"
@@ -2188,12 +2188,19 @@ def test_a_factor_reset_leaves_the_list_though_the_read_fails(page, case, watch,
         assert wait_until(page, "!document.querySelector(\".user-panel[data-name='%s'] .reset-second\")" % name, 5), \
             "no second reset offered"
         assert [name, False] in drawn_from(page, "second_factor"), "the entry without the factor"
+        assert_focus_on_dots(page, name)
         assert_code_in_the_entry(page, name)
         assert_replacing_asked(page, panel, name)
     finally:
         page.unroute(path)
         after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
+
+
+def assert_focus_on_dots(page, name):
+    """The focus is on ⋯ of the user name's panel."""
+    assert has_focus(page, f".user-panel[data-name='{name}'] > summary > details.dots > summary", 5), \
+        f"the focus on ⋯: {page.evaluate('document.activeElement && document.activeElement.outerHTML.slice(0, 120)')}"
 
 
 def assert_code_in_the_entry(page, name):
@@ -2461,6 +2468,98 @@ def test_guest_role_switch(page, case, after_pages):
         after_pages(lambda: remove_user(name))
         for role in (key, made):
             after_pages(lambda role=role: undo(f"the role {role}", lambda: api_call("DELETE", "api/v1/roles/" + role)))
+    show_view(page, "tiles")
+
+
+def test_guest_role_lacks_hint(page, case, after_pages):
+    """A role with guests that lacks a capability the built-in guest role
+    holds is told so under its switches, by the capability's label, in its
+    panel and in a new role's form; with the capability on, or without
+    guests, it is not (D29-D). Nothing is saved."""
+    key = f"lck{case.width}{case.lang}"
+    roles = api_call("GET", "api/v1/roles")["roles"]
+    guest = [r for r in roles if r["key"] == "guest"][0]["capabilities"]
+    assert "units.read" in guest, "the built-in guest sees the heating units"
+    undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key))
+    api_call("POST", "api/v1/roles", {"key": key, "capabilities": sorted(set(guest) - {"units.read"} | {"guests"})})
+    try:
+        show_view(page, "system")
+        sel = f".role-panel[data-key='{key}']"
+        assert wait_until(page, f"!!document.querySelector(\"{sel}\")", 5), "the role is listed"
+        panel = page.locator(sel)
+        panel.locator("> summary").click()
+        open_fold(page, sel + " .role-caps-fold")
+        hint = panel.locator(".role-guest-lacks")
+        said = page.evaluate("(n) => t('roles.guestRoleLacks', { role: n, capabilities: t('cap.units.read') })",
+                             page.evaluate("() => roleLabel('guest')"))
+        assert hint.inner_text().strip() == said, f"the hint: {hint.inner_text()!r}"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        units = panel.locator(".cap-grid .switch[title='units.read']")
+        units.click()
+        assert hint.count() == 0, "gone with units.read on"
+        units.click()
+        assert hint.count() == 1, "back with units.read off"
+        panel.locator(".cap-grid .switch[title='guests']").click()
+        assert hint.count() == 0, "none without guests"
+
+        card_dots(page, "sys-roles", "#role-add")
+        form = page.locator("#role-new")
+        form.wait_for()
+        lacks = form.locator(".role-guest-lacks")
+        assert lacks.count() == 0, "a new role without guests is told nothing"
+        form.locator(".cap-grid .switch[title='guests']").click()
+        assert page.evaluate("() => t('cap.units.read')") in lacks.inner_text(), f"told: {lacks.inner_text()!r}"
+        form.locator(".form-cancel").click()
+    finally:
+        after_pages(lambda: undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key)))
+    show_view(page, "tiles")
+
+
+def test_a_role_beyond_yours_is_named(page, case, watch, after_pages):
+    """A role_beyond_yours is said with the labels of the capabilities the
+    caller lacks (D29-D), and without the parameter as the sentence alone.
+    The test answers the removal itself, with the server's body; the server's
+    refusal is TestBeyondYoursNamesWhatIsLacked's."""
+    name = f"byd-{case.width}-{case.lang}"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "kept-pass"})
+    path = "**/api/v1/users/" + name
+    sentence = "the role guest has capabilities yours lacks"
+    answers = [{"error": sentence + ": lock, units.read", "code": "role_beyond_yours",
+                "params": {"role": "guest", "capability": ["lock", "units.read"]}},
+               {"error": sentence, "code": "role_beyond_yours", "params": {"role": "guest"}}]
+
+    def refuse(route):
+        if route.request.method == "DELETE":
+            route.fulfill(status=403, content_type="application/json", body=json.dumps(answers.pop(0)))
+        else:
+            route.continue_()
+
+    watch.expected.append(("/api/v1/users/" + name, 403))
+    safe_route(page, path, refuse)
+    try:
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='%s']" % name)
+        panel.wait_for()
+        panel.locator("> summary").click()
+        choose_dots(panel, ".remove-user", own=True)
+        panel.locator(".confirm-box .confirm-yes").click()
+        said = page.evaluate("() => t('err.role_beyond_yours', { role: 'guest', capability: t('cap.lock') + '; ' + t('cap.units.read') })")
+        assert wait_until(page, "document.getElementById('users-msg').textContent.includes(%r)" % said, 5), \
+            f"the users' line names them: {page.locator('#users-msg').text_content()}"
+        line = page.locator("#users-msg")
+        for label in page.evaluate("() => [t('cap.lock'), t('cap.units.read')]"):
+            assert label in line.text_content(), f"the label {label!r}: {line.text_content()}"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the long words"
+        choose_dots(panel, ".remove-user", own=True)
+        panel.locator(".confirm-box .confirm-yes").click()
+        unnamed = page.evaluate("() => t('err.role_beyond_yours.unnamed', { role: 'guest' })")
+        assert unnamed != "err.role_beyond_yours.unnamed" and "{" not in unnamed, f"the page has the text: {unnamed!r}"
+        assert wait_until(page, "document.getElementById('users-msg').textContent === %r" % f"{name}: {unnamed}", 5), \
+            f"the sentence alone: {line.text_content()}"
+    finally:
+        page.unroute(path)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 
@@ -2869,7 +2968,8 @@ def test_one_time_codes(new_context, case, watch, guard, after_pages):
 def test_reset_second_factor(new_context, case, watch, guard, after_pages):
     """A user with a second factor has a badge in Users, and who manages
     it Reset 2FA…, which asks first, saying the user's sessions
-    end: Cancel leaves it, and Yes takes it away, badge and button with it. A
+    end: Cancel leaves it, and Yes takes it away, badge and button with it,
+    the focus on ⋯ once the new code's dialog is closed. A
     page signed in with an API key shows the badge and no button, since the
     server resets for a session alone."""
     name, boss = f"sfreset-{case.width}-{case.lang}", f"sfboss-{case.width}-{case.lang}"
@@ -2915,9 +3015,11 @@ def test_reset_second_factor(new_context, case, watch, guard, after_pages):
         assert page.locator(".new-code-text").inner_text() == says, "whose code it is"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the code"
         given = code.inner_text()
+        assert page.evaluate("!!document.activeElement.closest('.unlock-ask')"), "the focus in the code's dialog while it is open"
         page.locator(".new-code-kept").click()
         badge.wait_for(state="detached")
         assert not reset.count(), "no button without a factor"
+        assert_focus_on_dots(page, name)
         assert not [k for k in api_call("GET", f"api/v1/users/{name}/tokens") if k["label"] == "ui-test-wall-panel"], "the key removed"
         step = api_call("POST", "api/v1/login", {"user": name, "password": FACTOR_PASSWORD})
         assert step["second"] == "setup_code", "the password alone no longer signs in"

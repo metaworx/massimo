@@ -903,7 +903,7 @@ func TestUIScriptGlobals(t *testing.T) {
 	}
 }
 
-// The parts' shared files know no region (docs/ui.md, "How the page is
+// The parts' shared files know no region (docs/ui-internals.md, "How the page is
 // built"): each imports from the shared directory itself, from Preact
 // and its signals, and from the API's types alone, so that every region
 // can use it. They are read from the disk: the bundle is made from them,
@@ -922,7 +922,7 @@ func TestModelKnowsNoRegion(t *testing.T) {
 	partsImportOnly(t, "ui/src/model", "shared")
 }
 
-// No region of the parts imports from another (docs/ui.md, "How the
+// No region of the parts imports from another (docs/ui-internals.md, "How the
 // page is built"): every directory of ui/src/ but shared, model and plain
 // is a region, and imports from itself, from the shared parts, from the
 // model, from Preact and from the API's types alone.
@@ -944,6 +944,32 @@ func TestRegionsKnowNoOtherRegion(t *testing.T) {
 		t.Fatal("ui/src holds no region")
 	}
 }
+
+// No part takes an id from Preact's useId, which starts again in each root
+// the page draws, so that a dialog could be named by another root's
+// element; shared/ownid.ts counts over the whole page.
+func TestPartsTakeNoIDFromPreact(t *testing.T) {
+	t.Parallel()
+	err := fs.WalkDir(os.DirFS("ui/src"), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !(strings.HasSuffix(name, ".ts") || strings.HasSuffix(name, ".tsx")) {
+			return err
+		}
+		b, err := os.ReadFile(path.Join("ui/src", name))
+		if err != nil {
+			return err
+		}
+		if preactUseID.Match(b) {
+			t.Errorf("ui/src/%s imports useId of Preact: take useOwnId of shared/ownid.ts", name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// preactUseID finds an import of useId from Preact's hooks.
+var preactUseID = regexp.MustCompile(`import \{[^}]*\buseId\b[^}]*\} from "preact/hooks"`)
 
 // partsImportOnly holds the TypeScript files under dir, a directory of
 // ui/src/, to their imports: from dir itself, from the directories of
@@ -1044,13 +1070,20 @@ func alsoText(also []string) string {
 // conn (ui/src/connect/state.ts, adopt of ui/src/shared/adopt.ts; AP
 // AppPages v2.1, Block 24). A write tells the parts only as an assignment
 // of the field, so none of them is written in place.
-var wholeFields = []string{"state.cubes", "state.found", "state.tz", "state.rooms", "state.unlisted", "state.roomsOf", "state.device", "state.me",
+var wholeFields = []string{"state.cubes", "state.found", "state.tz", "state.data", "state.device", "state.me",
 	"themeState.custom", "themeState.draft", "themeState.base", "logState.cubeRooms", "logState.commands", "logState.openCommands", "logAlerts.levels",
 	"conn.servers", "conn.probes", "conn.probeSeq", "conn.seen", "conn.heard", "conn.found", "conn.app", "conn.panels"}
 
 // roomDevicesInPlace is a write in place to a room's devices, by any
 // name of the room: a room's fields are signals, its devices written whole.
 var roomDevicesInPlace = regexp.MustCompile(`\.devices\[[^\]]*\](?:\.[\w$]+)*\s*=[^=]|\.devices\.length\s*=[^=]|\.devices\.(?:push|splice|sort|reverse|unshift|shift|pop|fill|copyWithin)\(`)
+
+// cubeListsInPlace is a write in place to a Cube's rooms or devices
+// without a room, got by roomsOfCube or unlistedOfCube or as .rooms or
+// .unlisted of its record: they too are written whole. A call of one of
+// the two may hold a call in its argument.
+var cubeListsInPlace = regexp.MustCompile(`(?:\b(?:roomsOfCube|unlistedOfCube)\((?:[^()]|\([^()]*\))*\)|\.(?:rooms|unlisted))` +
+	`(?:(?:` + brackets + `)(?:\.[\w$]+)*\s*` + assignOp + `|\.length\s*=[^=]|\.(?:push|splice|sort|reverse|unshift|shift|pop|fill|copyWithin)\()`)
 
 // brackets is what a bracket may hold: text, and brackets in it up to
 // three deep (conn.probes[conn.servers[ids[0]].id]).
@@ -1065,9 +1098,9 @@ const assignOp = `(?:=[^=]|[-+*/%&|^]=|\*\*=|\|\|=|&&=|\?\?=|<<=|>>>?=)`
 // ++ and -- either side too; the index may hold brackets), a property of
 // it assigned, an array's method that changes it (a map's or a set's
 // too), delete, Object.assign into it; the field may be named through
-// window; and a write in place to a room's devices.
+// window; and a write in place to a room's devices or a Cube's lists.
 func writtenInPlace(line string) bool {
-	if roomDevicesInPlace.MatchString(line) {
+	if roomDevicesInPlace.MatchString(line) || cubeListsInPlace.MatchString(line) {
 		return true
 	}
 	for _, f := range wholeFields {
@@ -1093,7 +1126,7 @@ func writtenInPlace(line string) bool {
 // written name alone: a write through another name of the same array
 // (const list = themeState.custom; list.push(…)), nor an item's
 // property written through find or for … of (for (const r of
-// state.rooms) r.devices[0].x = …), it cannot see; the drawings counted
+// roomsOfCube(s)) r.devices[0].x = …), it cannot see; the drawings counted
 // per poll at each step of Block 15 and the review cover that.
 func TestStateWrittenWhole(t *testing.T) {
 	t.Parallel()
@@ -1132,7 +1165,7 @@ func TestStateWrittenWhole(t *testing.T) {
 }
 
 // A write to a room or a device names the Cube of the tile it was made on
-// (roomPath, devicePath), never the chosen one: the rooms' code calls no
+// (roomPath, devicePath), never the one seen last: the rooms' code calls no
 // base() and builds no path from state.serial (AP HomePage, Block 1).
 func TestRoomsNameTheirCube(t *testing.T) {
 	t.Parallel()
@@ -1144,7 +1177,7 @@ func TestRoomsNameTheirCube(t *testing.T) {
 	if len(parts) < 8 {
 		t.Fatalf("only %d files of ui/src/rooms read", len(parts))
 	}
-	// base() names the chosen Cube, and so does a path built with state.serial
+	// base() names the Cube seen last, and so does a path built with state.serial
 	call := regexp.MustCompile(`\bbase\(\)|\b(cubePath|roomPath|devicePath)\(\s*state\.serial\b|cubes/[^;]*\bstate\.serial\b`)
 	block := regexp.MustCompile(`(?s)/\*.*?\*/`)
 	for _, f := range append(files, parts...) {
@@ -1156,7 +1189,7 @@ func TestRoomsNameTheirCube(t *testing.T) {
 		text := block.ReplaceAllStringFunc(string(b), func(c string) string { return strings.Repeat("\n", strings.Count(c, "\n")) })
 		for i, line := range strings.Split(text, "\n") {
 			if code, _, _ := strings.Cut(line, "//"); call.MatchString(code) {
-				t.Errorf("%s:%d names the chosen Cube, not the tile's: %s", f, i+1, strings.TrimSpace(line))
+				t.Errorf("%s:%d names the Cube seen last, not the tile's: %s", f, i+1, strings.TrimSpace(line))
 			}
 		}
 	}
@@ -1171,6 +1204,13 @@ func TestWrittenInPlace(t *testing.T) {
 		want bool
 	}{
 		{"themeState.custom.push(entry);", true},
+		{"state.data[serial] = d;", true},
+		{"roomsOfCube(serial).push(room);", true},
+		{"unlistedOfCube(cubeOf(r))[i] = d;", true},
+		{"cubeData(serial).unlisted.splice(i, 1);", true},
+		{"d.rooms[0] = room;", true},
+		{"cubeData(serial).rooms = rooms;", false},
+		{"const r = roomsOfCube(serial)[0];", false},
 		{"themeState.custom[i] = entry;", true},
 		{"themeState.draft.name = name;", true},
 		{"themeState.draft.light[k] = c;", true},
@@ -1228,7 +1268,7 @@ func TestWrittenInPlace(t *testing.T) {
 }
 
 // Every file of the web UI opens with its licence lines (the contract,
-// "Go code"; docs/ui.md, "How the page is built"): a plain script or
+// "Go code"; docs/ui-internals.md, "How the page is built"): a plain script or
 // style sheet with the SPDX line and the copyright line, in either
 // comment form; a file of the parts, under ui/src/, with both as line
 // comments and then the @file header of GUIDELINES/shared/lang/ts/
@@ -1343,6 +1383,28 @@ func TestUIBrowserCheck(t *testing.T) {
 		}
 		if want := []string{"ui/browser-probe.js", "ui/browser-check.js"}; !slices.Equal(first, want) {
 			t.Errorf("%s loads %v first, want %v", name, first, want)
+		}
+		// each need has its text of what will not work, and each text a need;
+		// the first text is that the page does not load, which the check then
+		// shows alone
+		var needs, listed []string
+		for _, m := range regexp.MustCompile(`need\("([^"]+)"`).FindAllStringSubmatch(string(b), -1) {
+			needs = append(needs, m[1])
+		}
+		for _, m := range regexp.MustCompile(`<li data-need="([^"]+)"`).FindAllStringSubmatch(page, -1) {
+			listed = append(listed, strings.Fields(m[1])...)
+		}
+		if !strings.Contains(page, `<ul id="browser-effects">`+"\n"+`    <li data-need="syntax `) {
+			t.Errorf("%s: the first item of #browser-effects is not the one of a page that does not load", name)
+		}
+		if name == "ui/connect.html" {
+			// nothing of this page is seen to fail without it: it is named alone
+			needs = slices.DeleteFunc(needs, func(n string) bool { return n == "Object.fromEntries" })
+		}
+		slices.Sort(needs)
+		slices.Sort(listed)
+		if !slices.Equal(needs, listed) {
+			t.Errorf("%s says what will not work for %v, ui/browser-check.js tests %v", name, listed, needs)
 		}
 		ids := pageIDs(t, name, page)
 		for _, id := range []string{"browser-warning", "browser-missing", "browser-close"} {
@@ -1817,5 +1879,25 @@ func TestLogKinds(t *testing.T) {
 		if !slices.Contains(eventKinds, k.String()) {
 			t.Errorf("the Cube driver's kind %q is not in eventKinds", k)
 		}
+	}
+}
+
+// TestRegionsReadTheRoomsOfACube holds that no part reads the rooms without
+// naming their view: after an await another Cube may be chosen, whose rooms
+// loadRooms() would read instead of the written one's.
+func TestRegionsReadTheRoomsOfACube(t *testing.T) {
+	t.Parallel()
+	err := fs.WalkDir(os.DirFS("ui/src"), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || strings.HasSuffix(name, ".d.ts") {
+			return err
+		}
+		src, err := os.ReadFile(filepath.Join("ui/src", name))
+		if err == nil && bytes.Contains(src, []byte("loadRooms()")) {
+			t.Errorf("ui/src/%s: loadRooms() names no view", name)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

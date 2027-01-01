@@ -3,7 +3,7 @@
 
 package main
 
-// massimo link: the link that adds this server to the Android app and its
+// massimo server link: the link that adds this server to the Android app and its
 // QR code, on the box, for the first device (AP ServerTrust, "The link
 // and its code"). It reads what GET /api/v1/app-link takes, from the
 // settings, the data directory and the store, beside a running server, so
@@ -12,7 +12,6 @@ package main
 import (
 	"cmp"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -31,21 +30,21 @@ import (
 // linkInterfaces reads this computer's interfaces; a variable for tests.
 var linkInterfaces = applink.Interfaces
 
-// runLink handles massimo link.
+// runLink handles massimo server link.
 func runLink(args []string) error {
 	f, ok := stdout.(*os.File)
 	code := ok && term.IsTerminal(int(f.Fd())) && ansiColours(f)
 	return linkCommand(args, stdout, code)
 }
 
-// linkCommand is massimo link writing to w, the QR code before the link
+// linkCommand is massimo server link writing to w, the QR code before the link
 // where code is true, which a terminal that takes ANSI colours is asked
 // for.
 func linkCommand(args []string, w io.Writer, code bool) error {
-	fl := flag.NewFlagSet("link", flag.ContinueOnError)
+	fl := newFlagSet(cmdServerLink)
 	noCode := fl.Bool("no-qr", false, "print the link alone, without its QR code")
 	fl.Usage = func() {
-		fmt.Fprint(os.Stderr, `usage: massimo link [-no-qr]
+		fmt.Fprint(fl.Output(), `usage: massimo server link [-no-qr]
 
 The link that adds this server to the Android app, and, on a terminal, its
 QR code, which the phone's camera reads. The app asks before it adds the
@@ -61,12 +60,12 @@ service user, as store and tls.
 `)
 		fl.PrintDefaults()
 	}
-	if err := fl.Parse(args); err != nil {
+	if err := parseFlags(fl, args); err != nil {
 		return err
 	}
 	if fl.NArg() > 0 {
 		fl.Usage()
-		return errors.New("link: takes no arguments")
+		return errors.New("server link: takes no arguments")
 	}
 	l, err := boxLink()
 	if err != nil {
@@ -78,7 +77,7 @@ service user, as store and tls.
 		if _, why := linkPublicURL(); why != "" {
 			cause = " (" + proxyHostWhy[why] + ")"
 		}
-		return fmt.Errorf("link: the server has no address a phone could reach it at%s: set %s, or listen on the network (-listen, MASSIMO_LISTEN)", cause, env.PublicURL)
+		return fmt.Errorf("server link: the server has no address a phone could reach it at%s: set %s, or listen on the network (-listen, MASSIMO_LISTEN)", cause, env.PublicURL)
 	}
 	if code && !*noCode {
 		qr, err := qrcode.Terminal(link)

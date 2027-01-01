@@ -42,7 +42,7 @@ func TestStoreNewKey(t *testing.T) {
 		var out bytes.Buffer
 		stdin = strings.NewReader(input)
 		defer func() { stdin = nil }()
-		err := storeNewKey(ctx, args, &out, func() {})
+		err := storeNewKey(ctx, args, &out)
 		return out.String(), err
 	}
 	for _, no := range []string{"", "n\n", "yes please\n"} {

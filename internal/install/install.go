@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 // Package install sets massimo serve up as a service of the operating
-// system: a systemd service on Linux, the steps packaging/README.md
+// system: a systemd service on Linux, the steps docs/install/linux.md
 // describes for an install by hand, with the unit files embedded from
 // packaging/; a Windows service (windows.go); and LaunchDaemons on macOS
 // (darwin.go). Running it again updates the binary and the service
@@ -239,7 +239,7 @@ func Check(o Options) error {
 		return errors.New("installing needs root: run it with sudo")
 	}
 	if fi, err := os.Stat("/run/systemd/system"); err != nil || !fi.IsDir() {
-		return errors.New("this system does not run systemd; install by hand as packaging/README.md describes")
+		return errors.New("this system does not run systemd; install by hand as docs/install/linux.md describes")
 	}
 	return nil
 }
@@ -355,7 +355,7 @@ func Install(o Options) error {
 // drop-in, unless -no-update-helper turns it off.
 func configure(o Options, m Manager) error {
 	if !m.Configurable() {
-		return fmt.Errorf("%s; massimo install is for a box without the package", m)
+		return fmt.Errorf("%s; massimo service install is for a box without the package", m)
 	}
 	if err := Check(o); err != nil {
 		return err
@@ -799,7 +799,7 @@ func (in *installer) checkSettings() {
 			found = found || l.Equal(ip)
 		}
 		if !found {
-			fmt.Fprintf(in.Out, "warning: %s=%s is not an address of this machine; serve cannot listen there (add it, see packaging/README.md)\n", k, v)
+			fmt.Fprintf(in.Out, "warning: %s=%s is not an address of this machine; serve cannot listen there (add it, see docs/install/linux.md)\n", k, v)
 		}
 	}
 }

@@ -1350,6 +1350,8 @@ export interface Session {
   setup_code_expires_at?: string;
   /** As GET /api/v1/me lists them; absent where there are none */
   failed_sign_ins?: FailedSignIn[];
+  /** As in GET /api/v1/me; absent where false */
+  failed_sign_ins_more?: boolean;
   /** As GET /api/v1/me lists them; absent where there are none */
   factor_resets?: FactorResetNotice[];
 }
@@ -1877,8 +1879,9 @@ export interface Me {
    */
   maintenance_switch?: boolean;
   /**
-   * The user signs in only through a provider, was never given a one-time code,
-   * and may set a second factor up without one; absent where false
+   * The user signs in only through a provider, was never given a one-time code
+   * and had no password removed, and may set a second factor up without one;
+   * absent where false
    */
   setup_without_code?: boolean;
   token?: Token;
@@ -1888,6 +1891,11 @@ export interface Me {
    * through an integration, for an integration's user and outside users mode
    */
   failed_sign_ins?: FailedSignIn[];
+  /**
+   * failed_sign_ins was looked for among the newest 1000 open failed sign-ins
+   * of all names, and there are older ones; absent where false
+   */
+  failed_sign_ins_more?: boolean;
   /**
    * The resets of the user's second factor since the user last set one up,
    * settled or not, newest first; absent as failed_sign_ins is
@@ -2011,8 +2019,20 @@ export interface MeStay {
 
 /** One command of a restore plan */
 export interface RestoreStep {
-  /** The step as massimo restore prints it */
+  state?: RunState;
+  /**
+   * Why, where the state has a reason (changed, gone, ended, silent,
+   * move_failed, slots, restart); absent in a plan
+   */
+  why?: string;
+  /** The step as massimo cube restore prints it */
   what: string;
+  kind?: "clock" | "portal" | "names" | "move" | "device" | "state";
+  /**
+   * A move that ended parted: its device may be linked in neither room; present
+   * when true
+   */
+  no_room?: boolean;
   /**
    * Sends radio commands, which cost budget; false for a Cube command (names,
    * NTP, time zone)
@@ -2245,14 +2265,37 @@ export interface RestorePlan {
    */
   duty_cost_pct: number;
   budget: Budget;
+  /** The share of the hour's budget a restore keeps under */
+  ceiling_pct: number;
+  /**
+   * Whether the restore would wait for budget or memory slots before its end
+   */
+  waits: boolean;
 }
 
-/** The last restore of a Cube; only state for none */
+/** The restore of a Cube; only state for none */
 export interface RestoreState {
   id?: string;
   state?: "none" | "running" | "done" | "failed";
   /** The hash of the plan sent */
   plan?: string;
+  /** Why a running restore sends nothing now */
+  waiting?: "cube" | "budget" | "queue" | "reading" | "restart" | "update" | "store";
+  /**
+   * Why an aborted or interrupted restore ended: aborted, or the reason of the
+   * interruption, as GET …/config/run has it
+   */
+  why?: string;
+  by?: string;
+  /**
+   * What a restore waiting for the budget counts it at, where that may be more
+   * than duty_cycle_pct
+   */
+  counted_pct?: number;
+  /** The backup taken before the restore, left out once deleted */
+  before_backup_id?: number;
+  budget?: Budget;
+  ceiling_pct?: number;
   /** @format date-time */
   started?: string;
   /**
@@ -2260,10 +2303,7 @@ export interface RestoreState {
    * @format date-time
    */
   finished?: string;
-  /**
-   * The plan's steps, each with its result once it ran; a failed restore stops
-   * at the failed step
-   */
+  /** The restore's steps, each with its state and, once it ran, its result */
   steps?: RestoreStep[];
   /** Steps the Cube accepted */
   sent?: number;
@@ -2735,7 +2775,7 @@ export interface UpdateInfo {
   suite?: string;
   /**
    * The package manager that owns the binary (apt, brew); absent on a box
-   * massimo install set up
+   * massimo service install set up
    */
   manager?: string;
   /**
@@ -3519,6 +3559,8 @@ export interface Setting {
   /** What this run uses; a serve flag wins for one run */
   in_effect?: string;
   applies?: "now" | "restart";
+  /** page.cubes_loaded alone: what auto is on this server */
+  auto?: "all" | "one";
   read_only?: boolean;
   /**
    * What decides this run's value instead of the setting: -announce,
@@ -3712,6 +3754,12 @@ export interface UnitDescription {
   }[];
 }
 
+export interface UnitAccepted {
+  /** The command's id */
+  id: string;
+  state: "queued" | "sent" | "acknowledged" | "failed" | "dropped";
+}
+
 /** What a source is answered for a write of its unit */
 export interface UnitWritten {
   /** The unit's uuid */
@@ -3725,7 +3773,16 @@ export interface Unit {
   id: string;
   kind: string;
   label: string;
+  /** What the unit's source last said of it */
   available: boolean;
+  /**
+   * A units stream of the source's own key is open, and the source made a
+   * request with that key within the last 90 s; it sends one at least every 60
+   * s, for instance the state patch {}. A source that reads nothing on its
+   * stream, not even the comment line, for 60 to 90 s opens it again: the
+   * server cannot see a stream that died silently beside working requests
+   */
+  connected: boolean;
   /** @format date-time */
   updated_at: string;
   groups: UnitGroup[];
@@ -3733,6 +3790,10 @@ export interface Unit {
   actions: UnitAction[];
   /** Field key to the value its source last reported */
   values: Record<string, unknown>;
+}
+
+export interface UnitSourceKeys {
+  source_keys: string[];
 }
 
 export interface UnitGroup {
@@ -3877,10 +3938,20 @@ export interface FailedRadiogram {
 /** GET /api/v1/log/alerts' answer */
 export interface LogAlerts {
   /**
-   * The worst of the alerts listed, the marked ones with seen=true; empty for
-   * none
+   * The worst of all the caller's open alerts, listed or not, marked seen or
+   * not; empty for none and with pending; warn also where the newest 10,000
+   * open lines of a kind had none of the caller's and older ones follow
    */
   level: "" | "warn" | "error";
+  /** True where older alerts follow; absent at the end */
+  more?: boolean;
+  /** With more: the before of the next page */
+  next_before?: number;
+  /**
+   * True while the server works the alerts out: alerts is empty and says
+   * nothing of what is open; absent otherwise
+   */
+  pending?: boolean;
   /** Newest first */
   alerts: LogAlert[];
 }
@@ -3969,9 +4040,15 @@ export interface State {
 
 /**
  * A room of the apartment's view (GET …/apartments/{id}/rooms): the Cube's
- * own view of the room, with the keyed part of its Cube
+ * own view of the room, with the keyed part of its Cube and whether the
+ * connection to that Cube is lost
  */
 export interface ApartmentViewRoom extends Room {
+  /**
+   * False while the connection to the room's Cube is lost, its states then the
+   * last ones read; a reconnect on purpose does not show
+   */
+  connected: boolean;
   /**
    * The keyed part of the room's Cube, 12 hexadecimal digits (HMAC-SHA-256 of
    * the Cube's serial under the server's current tenant.id, cut to 48 bits;
@@ -4012,11 +4089,14 @@ export interface Device {
   state?: State;
   /**
    * Read-only. A radiator or wall thermostat in a boost: the mode it had when
-   * the boost began. A device out of date right before the boost counts with
-   * its last report's mode. Present only where state.mode is boost and the
-   * server saw the boost begin; absent for a boost it saw first at a connect or
-   * after a held connection resumed, or with no state right before it, and for
-   * a virtual wall thermostat
+   * the boost began, or the mode sent to it by the API or a LAN proxy client
+   * that it did not show yet (within the write's five minutes, and no third
+   * mode reported since; the commands of restores, pairing and the room checks
+   * are not noted). A device out of date right before the boost counts with its
+   * last report's mode. Present only where state.mode is boost and the server
+   * saw the boost begin; absent for a boost it saw first at a connect or after
+   * a held connection resumed, or with no state right before it and no such
+   * mode sent, and for a virtual wall thermostat
    */
   mode_before_boost?: "auto" | "manual" | "vacation";
   /**
@@ -4216,9 +4296,9 @@ export interface ConfigPlan {
 
 export interface ConfigRun {
   id?: string;
-  kind?: "send" | "undo";
+  kind?: "send" | "undo" | "restore";
   state: "none" | "running" | "waiting" | "done" | "aborted" | "interrupted";
-  why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "idle" | "stopped" | "away" | "starter";
+  why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "turn" | "idle" | "stopped" | "away" | "starter";
   by?: string;
   /** @format date-time */
   started?: string;
@@ -4240,6 +4320,8 @@ export interface ConfigRun {
       }[];
     }[];
   }[];
+  /** In place of rooms for a run of the kind restore */
+  steps?: RestoreStep[];
 }
 
 export type RunState = "waiting" | "sending" | "sent" | "confirmed" | "unconfirmed" | "partial" | "failed" | "skipped" | "unsent" | "unknown";
@@ -4551,9 +4633,10 @@ export interface ProgramWithTag extends WeekProgram {
   program_consistent?: boolean;
   /**
    * Read-only. A room's programme alone, a virtual wall thermostat's among
-   * them: when its temperature next changes, a time of the Cube's clock,
-   * looking a week ahead. Omitted where the Cube's time is unknown or the
-   * programme never changes
+   * them: its next switch point, a time of the Cube's clock: the next time the
+   * temperature changes that day, else the midnight that ends the day, whether
+   * it changes there or not. Omitted where the Cube's time, or the programme's
+   * temperature at it, is unknown
    */
   next_switch?: string;
   /**

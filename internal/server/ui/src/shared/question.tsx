@@ -20,10 +20,11 @@
  */
 
 import type { ComponentChildren, RefObject } from "preact";
-import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Outcome } from "./action";
 import { Float } from "./float";
 import { Icon } from "./icon";
+import { useOwnId } from "./ownid";
 import { lastUsed } from "./result";
 import { session, stillSession } from "./session";
 
@@ -141,9 +142,6 @@ export function busyProps(cls: string, busy: boolean, off?: boolean) {
  */
 export type Kind = "normal" | "warning" | "error";
 
-/** The number of the last word of a kind given an id (ConfirmBox). */
-let kindSeq = 0;
-
 /**
  * The word that says a kind to a screen reader, "Warning:" or "Error:", for
  * the start of a box's name: the mark says it to the eye and is hidden from a
@@ -254,9 +252,8 @@ export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text,
   step?: string;
   children?: ComponentChildren;
 }) {
-  const id = useId();
-  // from a counter, as useId restarts in each root the page draws, so that the id could be another element's
-  const [kindId] = useState(() => "confirm-kind-" + ++kindSeq);
+  const id = useOwnId();
+  const kindId = useOwnId("confirm-kind");
   const word = kindWord(kind);
   const own = useRef<HTMLDivElement>(null);
   const box = boxRef || own;

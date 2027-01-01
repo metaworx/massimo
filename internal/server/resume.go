@@ -116,10 +116,12 @@ var aptKinds = map[string]bool{
 	"device_revived": true, "device_forgotten": true,
 }
 
-// holdsRoom reports whether an apartment's stream shows the event: of a
+// holdsRoom reports whether an apartment's stream shows the event: no
+// line that counts further ones to a scoped caller (summary.more, as the
+// windows of its log, store.LogWindow); of a
 // kind of a room and its devices, resolved to one of the held rooms
 // (markRoom). A Cube's own stream shows every event. The Cube's own
-// events and the server's are none of them. A Cube offline or back (cubeKinds) goes
+// events and the server's are none of them. A Cube offline or back (scopedCubeKinds) goes
 // to its Cube's subscriber where it holds a room (AP Apartments v1.5, Block 11,
 // D63-B). A notification is routed only
 // to a scoped caller's stream (notices): one with a Cube to that Cube's
@@ -138,7 +140,7 @@ func (sub *subscriber) holdsRoom(ev event) bool {
 		if n.Cube == "" {
 			return sub.notices && sub.first && ev.Kind == "notification"
 		}
-		if cubeKinds[n.Kind] {
+		if scopedCubeKinds[n.Kind] {
 			// a Cube-level notification, once per Cube: to that Cube's
 			// subscriber where the apartment holds a room of the scope on it
 			// by the store (uids, from aptMembers), not by the rooms the Cube
@@ -147,6 +149,9 @@ func (sub *subscriber) holdsRoom(ev event) bool {
 			return sub.notices && ev.Kind == "notification" && ev.ofCube && len(sub.uids) > 0
 		}
 		return sub.notices && ev.Kind == "notification" && ev.inRoom != 0 && sub.rooms[ev.inRoom]
+	}
+	if sub.notices && ev.Summary["more"] != nil {
+		return false
 	}
 	return aptKinds[ev.Kind] && !ev.server && ev.inRoom != 0 && sub.rooms[ev.inRoom]
 }
@@ -157,10 +162,17 @@ func (sub *subscriber) holdsRoom(ev event) bool {
 // is sent in the gap before the stream's timer ends it; the replay asks the
 // same.
 func (sub *subscriber) sees(ev event, user int64) bool {
+	// A heating unit's line is never an apartment's stream's. Any other
+	// stream's write loop judges it by its unit (unitLineFor), which reads
+	// the store and so cannot be asked here, under the lock.
+	unit := isUnitLine(ev)
+	if unit && sub.rooms != nil {
+		return false
+	}
 	if !sub.until.IsZero() && !ev.Time.Before(sub.until) {
 		return false
 	}
-	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit) && (!sub.bound || sub.holdsAll(ev.needs)) && !sub.lacks(ev.needs) && sub.shows(ev) && sub.holdsRoom(ev)
+	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit || unit) && (!sub.bound || sub.holdsAll(ev.needs)) && !sub.lacks(ev.needs) && sub.shows(ev) && sub.holdsRoom(ev)
 }
 
 // replays reports whether the ring's event ev goes to sub as it resumes,
@@ -250,7 +262,7 @@ func (rt *runtime) markRoom(ev *event) {
 		// a notification is of the room its Cube's number names, on that
 		// Cube's runtime alone: every runtime carries a copy (streamNotification)
 		ev.inRoom = rt.notificationRoom(*ev.Notification)
-		ev.ofCube = cubeKinds[ev.Notification.Kind] && strings.EqualFold(ev.Notification.Cube, rt.cubeSerial())
+		ev.ofCube = scopedCubeKinds[ev.Notification.Kind] && strings.EqualFold(ev.Notification.Cube, rt.cubeSerial())
 	case ev.room != 0:
 		ev.inRoom = ev.room
 		// A device's step is of the room the device is in, as its log line

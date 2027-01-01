@@ -98,6 +98,21 @@ function capCount(chosen: string[], guest = false): number {
   return roles.caps.filter((c) => !(guest && !roles.guestCaps.includes(c.key)) && (chosen.includes(c.key) || includedHint(c.key, chosen))).length;
 }
 
+/**
+ * GuestRoleLacks says that a role holding guests cannot invite or manage
+ * users of the built-in guest role while it lacks a capability that role
+ * holds (the server's rank rule, role_beyond_yours; D29-D), naming those,
+ * from the roles list's stored set of the guest role; nothing without
+ * guests, or where the built-in guest is no guest role.
+ */
+function GuestRoleLacks({ chosen }: { chosen: string[] }) {
+  const g = (roles.list || []).find((r) => r.key === "guest" && r.builtin && r.guest);
+  if (!g || !chosen.includes("guests")) return null;
+  const lacks = roles.caps.map((c) => c.key).filter((c) => (g.capabilities || []).includes(c) && !chosen.includes(c));
+  if (!lacks.length) return null;
+  return <p class="muted small role-guest-lacks">{t("roles.guestRoleLacks", { role: roleLabel(g.key, g.name), capabilities: lacks.map(capLabel).join("; ") })}</p>;
+}
+
 const trim = (v: string) => v.trim();
 const asSet = (l: string[]) => [...l].sort().join(",");
 
@@ -197,6 +212,7 @@ function RoleForm({ r, affected, sent, turnOn, held }: {
             set={set.set} />
           <Meanwhile draft={set} show={(l) => l.map(capLabel).join(", ")} />
           {guest && <p class="muted small role-guest-note">{t("roles.guestNote")}</p>}
+          {!owner && r.key !== "guest" && <GuestRoleLacks chosen={kept} />}
         </div>
       </Foldable>
       <FormFooter submit={owner ? undefined : t("action.save")} submitRef={turnOn.ref} look={form.look} reset={owner ? undefined : form.reset} off={!changed || labels.invalid} held={held} />
@@ -336,6 +352,7 @@ function NewRole() {
         <Switch cls="role-guest" label={t("roles.guest")} checked={guest} onChange={setGuest} />
         <Choices cls="cap-grid" label={t("roles.capabilities")} options={capChoices(set, false, guest)} chosen={set} set={setSet} />
         {guest && <p class="muted small role-guest-note">{t("roles.guestNote")}</p>}
+        <GuestRoleLacks chosen={guest ? set.filter((c) => roles.guestCaps.includes(c)) : set} />
       </div>
       <div class="actions">
         <span class="actions-right">

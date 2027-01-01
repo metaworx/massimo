@@ -74,11 +74,11 @@ const (
 	// ScopeCubes is Cubes by their serials, each with its rooms, its Cube
 	// backups and its commands.
 	ScopeCubes = "cubes"
-	// ScopeApartments is the apartments with their rooms and their stays
-	// (AP Apartments v1.4, Block 4): the rooms and the users are held by
-	// uuid, so a restore of cubes or users leaves them, and one whose
-	// target is gone is shown as lost; a restore of this scope carries
-	// the stays' dates.
+	// ScopeApartments is the apartments with their rooms, their units and
+	// their stays (AP Apartments v1.4, Block 4): the rooms, the units and
+	// the users are held by uuid, so a restore of cubes, units or users
+	// leaves them, and one whose target is gone is shown as lost; a restore
+	// of this scope carries the stays' dates.
 	ScopeApartments = "apartments"
 	// ScopeHistory is the audit, the log and the commands of no Cube.
 	ScopeHistory = "history"
@@ -263,6 +263,7 @@ var scopeTables = []scopeTable{
 
 	{table: "apartments", scope: ScopeApartments, match: []string{"key"}},
 	{table: "apartment_rooms", scope: ScopeApartments},
+	{table: "apartment_units", scope: ScopeApartments},
 	{table: "apartment_users", scope: ScopeApartments},
 	{table: "apartment_labels", scope: ScopeApartments},
 
@@ -318,6 +319,8 @@ var scopeTables = []scopeTable{
 	// its Cube are cleared or kept by the schema
 	{table: "config_runs"},
 	{table: "config_run_values"},
+	{table: "config_run_restores"},
+	{table: "config_run_steps"},
 }
 
 // sealedColumn is a column that holds sealed secrets (secret.go), with
@@ -989,6 +992,9 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.buildMaps(ctx); err != nil {
 		return err
 	}
+	if err := r.holdFactors(ctx); err != nil {
+		return err
+	}
 	if err := r.counts(ctx); err != nil {
 		return err
 	}
@@ -1046,6 +1052,9 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.logNames(ctx); err != nil {
 		return err
 	}
+	if err := r.keepFactors(ctx); err != nil {
+		return err
+	}
 	if err := r.reseal(ctx); err != nil {
 		return err
 	}
@@ -1065,6 +1074,9 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.mailOff(ctx, reset); err != nil {
+		return err
+	}
+	if err := r.keepBegun(ctx); err != nil {
 		return err
 	}
 	if err := r.repair(ctx, baseline); err != nil {
@@ -1101,9 +1113,16 @@ func (r *restorer) run(ctx context.Context) error {
 	// A settings run goes on over a restore of other scopes. After one of
 	// users or integrations its user and key ids may be somebody else's, so
 	// a live run is over: it ends as one whose starter may not send.
+	// A Cube's restore never ends for its starter, since one that stops half
+	// way leaves a mixed Cube (AP HouseSettings, D13-A): it goes on, and
+	// is no longer anybody's.
 	if r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations] {
+		if _, err := r.exec(ctx, `UPDATE main.config_runs SET user_id = NULL, token_id = NULL, identity_id = NULL, real_user_id = NULL,
+			command_id = NULL WHERE kind = 'restore' AND state IN (?, ?)`, ConfigRunRunning, ConfigRunWaiting); err != nil {
+			return err
+		}
 		if _, err := r.exec(ctx, `UPDATE main.config_runs SET state = ?, why = 'starter', ended = coalesce(ended, ?)
-			WHERE state IN (?, ?)`, configRunInterrupted, r.s.nowText(), ConfigRunRunning, ConfigRunWaiting); err != nil {
+			WHERE kind <> 'restore' AND state IN (?, ?)`, configRunInterrupted, r.s.nowText(), ConfigRunRunning, ConfigRunWaiting); err != nil {
 			return err
 		}
 	}
@@ -1358,8 +1377,8 @@ func (r *restorer) idBase(ctx context.Context, t string) (int64, error) {
 func (r *restorer) counts(ctx context.Context) error {
 	for _, e := range r.entries() {
 		qt := q(e.table)
-		bkSel := `SELECT rowid FROM bk.` + qt + ` WHERE ` + where(e, "bk")
-		liveSel := `SELECT rowid FROM main.` + qt + ` WHERE ` + where(e, "main") + ` AND NOT ` + r.keptLive(e.table)
+		bkSel := `SELECT rowid FROM bk.` + qt + ` WHERE ` + where(e, "bk") + ` AND ` + r.unheld(e.table, "bk")
+		liveSel := `SELECT rowid FROM main.` + qt + ` WHERE ` + where(e, "main") + ` AND NOT ` + r.keptLive(e.table) + ` AND ` + r.unheld(e.table, "main")
 		restored, err := r.count(ctx, `SELECT count(*) FROM (`+bkSel+`)`)
 		if err != nil {
 			return err
@@ -1582,11 +1601,12 @@ func (r *restorer) replace(ctx context.Context) error {
 			` FROM bk.`+q(t)+` b WHERE b.rowid IN (SELECT rowid FROM bk.`+q(t)+` WHERE `+r.selOf(t, "bk")+`)`); err != nil {
 			return fmt.Errorf("%w (the table %s)", err, t)
 		}
-		// A line that counts a proxy's repeated ones names another line by
-		// its id (LogRef), which moved with the log's.
+		// A line that counts a proxy's repeated ones, or its clients' failed
+		// commands, names another line by its id (LogRef), which moved with
+		// the log's.
 		if t == "log" && r.offset[t] > 0 {
 			if _, err := r.exec(ctx, `UPDATE main.log SET data = json_set(data, '$.summary.like', json_extract(data, '$.summary.like') + ?)
-				WHERE id > ? AND source = 'proxy' AND json_type(data, '$.summary.like') = 'integer'`, r.offset[t], r.offset[t]); err != nil {
+				WHERE id > ? AND (source = 'proxy' OR kind = 'command') AND json_type(data, '$.summary.like') = 'integer'`, r.offset[t], r.offset[t]); err != nil {
 				return fmt.Errorf("%w (the log's counts)", err)
 			}
 		}
@@ -1682,7 +1702,7 @@ func (r *restorer) logNames(ctx context.Context) error {
 			return err
 		}
 		if _, err := r.exec(ctx, `UPDATE main.log SET data = json_set(data, '$.summary.line', json_extract(data, '$.summary.line') + ?)
-			WHERE kind = 'settled' AND json_valid(data) AND json_type(data, '$.summary.line') = 'integer'`, by); err != nil {
+			WHERE kind IN ('settled', 'unit_settled') AND json_valid(data) AND json_type(data, '$.summary.line') = 'integer'`, by); err != nil {
 			return err
 		}
 	}

@@ -4,7 +4,7 @@
 /**
  * @file internal/server/ui/src/shared/repair.tsx
  *
- * The repairs of a Cube's rooms and devices as parts (docs/ui.md,
+ * The repairs of a Cube's rooms and devices as parts (docs/use/web-rooms.md,
  * "Repairs"; docs/api-v1.md, "Repairs"), for a role with repair, wherever
  * a Cube, a room or a device is shown: Repair…, and the box of the
  * repairs offered there. Each says what it would send and what that
@@ -19,7 +19,7 @@
  */
 
 import { signal } from "@preact/signals";
-import { useId, useRef } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import type { RepairPlan, RepairResult, WakeupResult } from "../api";
 import type { Outcome } from "./action";
 import { ResultLine } from "./badge";
@@ -31,8 +31,10 @@ import { live } from "./live";
 import { defaultDeviceName, NAME_BYTES, nameFits } from "./name";
 import { PlanPreview, repairOutcome } from "./preview";
 import { busyProps, type Kind } from "./question";
+import { useLock } from "./runlock";
 import { session, stillSession } from "./session";
 import { can } from "./me";
+import { useOwnId } from "./ownid";
 
 /** What a box of repairs is for: the Cube, a room or a device of it. */
 export type RepairKind = "cube" | "room" | "device";
@@ -362,8 +364,8 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
 }
 
 /** nameOf is the name of a device of the Cube's rooms by its radio address, else the address. */
-function nameOf(rf: string): string {
-  const d = state.rooms.flatMap((r) => r.devices).find((x) => x.rf_address === rf);
+function nameOf(cube: string, rf: string): string {
+  const d = roomsOfCube(cube).flatMap((r) => r.devices).find((x) => x.rf_address === rf);
   return d ? deviceName(d) : rf;
 }
 
@@ -378,13 +380,16 @@ function nameOf(rf: string): string {
  * words, in the same box.
  */
 function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: RepairPlan }) {
+  const cube = box.scope.split("|")[0];
+  const lock = useLock(cube);
   return (
     <PlanPreview p={p} st={item} what={t("repair." + r.key)} kind={r.confirm} warn={r.warn} refused={p.refused ? whyText(box, p.refused, p) : ""}
+      lock={r.key === "config" ? lock : undefined} // it writes settings
       busy={item.state === "running"} run={() => runRepair(box, r, item)}
       info={(
         <>
-          {p.details?.source !== undefined && <p class="small repair-source">{t("repair.source", { device: nameOf(String(p.details.source)) })}</p>}
-          {((p.details?.unconfirmed || []) as string[]).map((rf) => <p key={rf} class="small repair-unconfirmed">{t("repair.unconfirmed", { device: nameOf(rf) })}</p>)}
+          {p.details?.source !== undefined && <p class="small repair-source">{t("repair.source", { device: nameOf(cube, String(p.details.source)) })}</p>}
+          {((p.details?.unconfirmed || []) as string[]).map((rf) => <p key={rf} class="small repair-unconfirmed">{t("repair.unconfirmed", { device: nameOf(cube, rf) })}</p>)}
         </>
       )} />
   );
@@ -393,7 +398,7 @@ function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: Repa
 /** RoomNameForm asks for the name of the room a listing makes, then reads the preview with it. */
 function RoomNameForm({ box, r, item }: { box: Box; r: Repair; item: Item }) {
   useLang(); // its texts follow the page's language
-  const id = useId();
+  const id = useOwnId();
   const value = item.roomTyped ?? item.roomName;
   return (
     <form class="repair-name-form" onSubmit={(ev) => {
@@ -424,7 +429,7 @@ function RoomNameForm({ box, r, item }: { box: Box; r: Repair; item: Item }) {
  */
 function DeviceNameForm({ box, r, item }: { box: Box; r: Repair; item: Item }) {
   useLang(); // its texts follow the page's language
-  const id = useId();
+  const id = useOwnId();
   const field = useRef<HTMLInputElement>(null);
   const value = item.devTyped ?? item.devName ?? "";
   const fits = nameFits(value);

@@ -372,6 +372,14 @@ type access struct {
 	// capability of the role named; nil where no rank applies (an open
 	// server, the one token of a server without a store).
 	outranks func(role string) bool
+	// lacking are the capabilities of the role named that the principal's
+	// side of the rank rule lacks, in the order of capabilities: what a
+	// role_beyond_yours names (D29-D). It names them for a guest role, and
+	// of any other role only to a principal that holds roles, which reads
+	// every role's set anyway (D30-D); else none, as for a role that is not
+	// there. It is asked after outranks refused the role, and reads no more
+	// from the store than that did. nil where no rank applies.
+	lacking func(role string) []string
 	// p is the principal, for the refusals (refuseCapability).
 	p *principal
 	// lifts is, for a limited session, the capability for want of which it
@@ -405,15 +413,17 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 	// (scopeKept; AP Apartments v1.4, Block 9): the capabilities a scoped
 	// holder of guests does not hold in the scope are none it can give. The
 	// two drops meet here, as they do in principalFor, the scope's first.
-	var limitedTo map[string]bool
+	var limitedTo, holds map[string]bool // holds: limitedTo with what needs the factor
 	kept := scopeKept
 	if p.limited || p.scoped() {
 		limitedTo = map[string]bool{}
 		mine := capabilities
-		if own != store.RoleOwner {
+		if own == store.RoleOwner {
+			holds = map[string]bool{}
+		} else {
 			mine = nil
 			if r, ok, err := st.Role(ctx, own); err == nil && ok {
-				mine = r.Capabilities
+				mine, holds = r.Capabilities, map[string]bool{}
 				if r.Guest {
 					kept = store.GuestCapabilities() // D59-A: a guest role's set is never wider
 				}
@@ -423,12 +433,15 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 			if p.scoped() && !slices.Contains(kept, c) {
 				continue
 			}
+			if holds != nil {
+				holds[c] = true
+			}
 			if !p.marked[c] {
 				limitedTo[c] = true
 			}
 		}
 	}
-	sets := map[string]map[string]bool{}
+	sets, guest := map[string]map[string]bool{}, map[string]bool{} // guest: the guest flags of sets' roles
 	set := func(key string) map[string]bool {
 		if m, ok := sets[key]; ok {
 			return m
@@ -439,6 +452,7 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 			for _, c := range r.Capabilities {
 				m[c] = true
 			}
+			guest[key] = r.Guest
 		}
 		sets[key] = m
 		return m
@@ -463,6 +477,28 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 			}
 		}
 		return true
+	}
+	a.lacking = func(role string) []string {
+		// A limited session lacks what its role does not hold, not what
+		// its second factor would add.
+		mine, theirs := holds, set(role)
+		if limitedTo == nil {
+			mine = set(own)
+		}
+		// p.has("roles") is GET /api/v1/roles' own test, on the set as
+		// every bound left it: without roles are a scoped session, a limited
+		// one where roles needs the second factor, and everyone while roles
+		// is switched off, whatever the role itself holds.
+		if mine == nil || theirs == nil || !guest[role] && !p.has("roles") {
+			return nil
+		}
+		var out []string
+		for _, c := range capabilities {
+			if theirs[c] && !mine[c] {
+				out = append(out, c)
+			}
+		}
+		return out
 	}
 	if p.limited {
 		a.lifts = func(role string) string {
@@ -682,9 +718,40 @@ func (a access) rankFail(role, capability string, instead ...string) error {
 	case !a.ranks(role) && role == store.RoleOwner:
 		return a.rankRefusal(role, refuse(http.StatusForbidden, codeUserOwnerOnly))
 	case !a.ranks(role):
-		return a.rankRefusal(role, refuse(http.StatusForbidden, codeRoleBeyondYours, role))
+		return a.rankRefusal(role, a.beyondRefusal(role))
 	}
 	return refuseCapability(a.p, capability, refuse(http.StatusForbidden, codeCapabilityRequired, capability), instead...)
+}
+
+// beyondRefusal is role_beyond_yours for role, naming what the principal
+// lacks of it.
+func (a access) beyondRefusal(role string) error {
+	var missing []string
+	if a.lacking != nil {
+		missing = a.lacking(role)
+	}
+	return beyondYours(role, missing)
+}
+
+// capabilityList is a refusal's list of capabilities: a JSON array in the
+// answer, joined by commas in its English text.
+type capabilityList []string
+
+func (l capabilityList) String() string { return strings.Join(l, ", ") }
+
+// beyondYours is the refusal of a role with capabilities the caller's
+// role lacks, missing in the order of capabilities; where none is named
+// (a role that is not there, one the caller may not read, or one that
+// moved meanwhile) the parameter is left out.
+func beyondYours(role string, missing []string) error {
+	err := refuse(http.StatusForbidden, codeRoleBeyondYours, role, capabilityList(missing))
+	if len(missing) == 0 {
+		he := err.(*httpError)
+		delete(he.params, "capability")
+		// the code's sentence without its list
+		he.msg = fmt.Sprintf(strings.TrimSuffix(codeRoleBeyondYours.format, ": %s"), role)
+	}
+	return err
 }
 
 // rankRefusal is the refusal of a role the principal does not outrank:
@@ -742,7 +809,7 @@ func (a access) assignFail(r store.Role, u store.User) error {
 	case !a.ranks(r.Key) && r.Key == store.RoleOwner:
 		return a.rankRefusal(r.Key, refuse(http.StatusForbidden, codeRoleOwnerOnly))
 	case !a.ranks(r.Key):
-		return a.rankRefusal(r.Key, refuse(http.StatusForbidden, codeRoleBeyondYours, r.Key))
+		return a.rankRefusal(r.Key, a.beyondRefusal(r.Key))
 	case a.integrationsOf(u):
 		return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeRoleBeyondIntegration, r.Key))
 	}
@@ -1501,6 +1568,12 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			s.tellOwnersOfOwner(r, u.ID)
 		}
 	}()
+	// Another's password ends their sessions in the write's own
+	// transaction: it is not stored unless they are ended with it.
+	var endSessions []store.SessionsEnd
+	if !a.self {
+		endSessions = []store.SessionsEnd{store.EndSessions}
+	}
 	writePassword := func() error {
 		var written store.PasswordState
 		var err error
@@ -1513,9 +1586,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if upgrading {
 				set = st.UpgradeOpaqueRecordIf
 			}
-			written, err = set(ctx, u.Name, rec, req.KSF, checked, by)
+			written, err = set(ctx, u.Name, rec, req.KSF, checked, by, endSessions...)
 		} else {
-			written, err = st.SetPasswordIf(ctx, u.Name, *req.Password, checked, by)
+			written, err = st.SetPasswordIf(ctx, u.Name, *req.Password, checked, by, endSessions...)
 		}
 		switch {
 		case errors.Is(err, store.ErrPasswordChanged):
@@ -1684,11 +1757,6 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 		}
-		if !a.self && !keyOnly {
-			if err := st.RevokeSessions(ctx, u.ID); err != nil {
-				return userFail(err)
-			}
-		}
 		if req.Record != nil || *req.Password != "" {
 			s.noteWayIn(ctx) // the server's first way in, closed for good (D36-A)
 		}
@@ -1827,12 +1895,13 @@ func (s *Server) keyOnlyOn(r *http.Request, was store.User, a access) func(store
 // roleMoved is the refusal of a user whose role is no longer the one the rank
 // rule was asked of: the answers of rankFail for a role the caller does not
 // outrank, given without asking the rule, which would read the role from the
-// store. The caller may ask again: the rule then reads the role it is now.
+// store, and so naming no capability. The caller may ask again: the rule then
+// reads the role it is now.
 func roleMoved(role string) error {
 	if role == store.RoleOwner {
 		return refuse(http.StatusForbidden, codeUserOwnerOnly)
 	}
-	return refuse(http.StatusForbidden, codeRoleBeyondYours, role)
+	return beyondYours(role, nil)
 }
 
 // setKeyOnly removes the password of the user u, another's, and with it the
