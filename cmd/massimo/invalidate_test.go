@@ -252,6 +252,10 @@ func TestInvalidateCommandsResetByMail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the server's zone, not the process's, is the one a date counts in
+	if err := st.SetSetting(ctx, store.TimeZoneKey, "Asia/Tokyo"); err != nil {
+		t.Fatal(err)
+	}
 	at := time.Now().Add(-40 * 24 * time.Hour)
 	if _, err := st.SetEmail(ctx, vic.ID, "vic@example.org", at, 0); err != nil {
 		t.Fatal(err)
@@ -272,6 +276,7 @@ func TestInvalidateCommandsResetByMail(t *testing.T) {
 		{"remove-passwords", "-all", "-addresses-before", "2026-01-02", "-no-reset-by-mail"},
 		{"end-keys", "-all", "-addresses-before", "2999-01-02"},
 		{"remove-passwords", "-all", "-addresses-before", "soon"},
+		{"remove-passwords", "-all", "-addresses-before", "0001-01-01"},
 	} {
 		if out, err := runUserWith(t, "y\n", args...); err == nil {
 			t.Errorf("%v accepted: %s", args, out)
@@ -285,7 +290,7 @@ func TestInvalidateCommandsResetByMail(t *testing.T) {
 		want  []string
 	}{
 		{nil, []string{"reset by mail: for addresses confirmed before ", "will be admitted to it: 1", "reset by mail is not on at this server"}},
-		{[]string{"-addresses-before", "2000-01-02"}, []string{"confirmed before 2000-01-0", "will be admitted to it: 0"}},
+		{[]string{"-addresses-before", "2000-01-02"}, []string{"confirmed before 2000-01-02T00:00:00+09:00 (time zone Asia/Tokyo)", "will be admitted to it: 0"}},
 		{[]string{"-no-reset-by-mail"}, []string{"reset by mail: off", "will be admitted to it: 0"}},
 	} {
 		out, _ := runUserWith(t, "n\n", append([]string{"remove-passwords", "-all"}, c.flags...)...)
@@ -311,6 +316,16 @@ func TestInvalidateCommandsResetByMail(t *testing.T) {
 	details := map[string]string{}
 	for _, e := range audit {
 		details[e.Action] = string(e.Detail)
+	}
+	// what a reader of the log alone sees says nothing of the reset by mail
+	lines, err := st.Events(ctx, store.EventQuery{Server: true, Limit: 100})
+	if err != nil || len(lines) == 0 {
+		t.Fatal(len(lines), err)
+	}
+	for _, line := range lines {
+		if strings.Contains(string(line.Data), "reset_") {
+			t.Errorf("a reader's line: %s %s", line.Kind, line.Data)
+		}
 	}
 	if d := details["auth.remove_passwords"]; !strings.Contains(d, `"reset_admitted":1`) || !strings.Contains(d, `"reset_before":"`) || strings.Contains(d, "example.org") {
 		t.Errorf("remove-passwords' row: %s", d)

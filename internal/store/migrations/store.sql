@@ -790,3 +790,9 @@ CREATE TABLE "users" (
 CREATE INDEX users_integration ON users (integration_id) WHERE integration_id IS NOT NULL;
 
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
+
+CREATE TRIGGER users_password_ends_reset_mark AFTER UPDATE OF password_hash, opaque_record ON users
+WHEN (NEW.password_hash <> '' OR NEW.opaque_record IS NOT NULL) AND NEW.reset_removed_at IS NOT NULL
+BEGIN
+    UPDATE users SET reset_removed_at = NULL, reset_before = NULL WHERE id = NEW.id;
+END;

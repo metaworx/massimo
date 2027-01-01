@@ -2673,7 +2673,10 @@ the mark of a removal of all passwords for a reset by mail
 The passwords' and the keys' steps write it in their transaction,
 the removal's time the one of `auth.invalidated_at`.
 It goes, in the writing transaction, with every new password
-and with a removal of that one user's password on purpose.
+with a removal of that one user's password on purpose,
+with a rename and with `massimo store new-key`.
+The trigger `users_password_ends_reset_mark` ends it with every password
+written into a row, also by a binary that knows nothing of the mark.
 A restore takes neither column from a backup:
 a user live before it keeps theirs, unless the restore gives it a password.
 It keeps `min_reader` 405; its down part drops the two columns.

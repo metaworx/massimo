@@ -16,6 +16,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,12 +57,14 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 	if step == store.StepSessions && (*before != "" || *noReset) {
 		return fmt.Errorf("user %s: -addresses-before and -no-reset-by-mail go with remove-passwords and end-keys alone", cmd)
 	}
-	choice, err := server.ParseResetChoice(*before, *noReset, time.Local, time.Now())
-	if err != nil {
-		return fmt.Errorf("user %s: %w", cmd, err)
-	}
 	if err := u.open(); err != nil {
 		return err
+	}
+	// a date counts in the server's time zone, as on its page
+	zone, _ := u.st.ServerZone(u.ctx)
+	choice, err := server.ParseResetChoice(*before, *noReset, zone, time.Now())
+	if err != nil {
+		return fmt.Errorf("user %s: %w", cmd, err)
 	}
 	token := os.Getenv(tokenVar)
 	file := env.File()
@@ -78,7 +81,7 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 		printNoSettingsKey(stdout, file, plan)
 	}
 	if step != store.StepSessions {
-		printResetByMail(stdout, plan, "will be", time.Now())
+		printResetByMail(stdout, plan, "will be", zone, time.Now())
 		fmt.Fprintln(stdout)
 	}
 	if !*yes {
@@ -101,7 +104,7 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 		}
 		raw, _ := json.Marshal(detail)
 		return store.AuditEntry{Remote: store.RemoteCLI, Action: action, Target: "server", Detail: raw, Result: store.ResultOK},
-			[]store.Event{server.CommandLineChange(action, "server", detail), server.CommandLineInvalidated(done, admitted)}
+			[]store.Event{server.CommandLineChange(action, "server", everyReaders(detail)), server.CommandLineInvalidated(done, admitted)}
 	}
 	var done store.Invalidation
 	switch step {
@@ -132,7 +135,7 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 		}
 	}
 	if step != store.StepSessions {
-		printResetByMail(stdout, done, "are", time.Now())
+		printResetByMail(stdout, done, "are", zone, time.Now())
 	}
 	u.printSurvivors(done)
 	if step != store.StepSessions {
@@ -194,14 +197,24 @@ func (u *userCmd) confirmAddresses(args []string) error {
 	return nil
 }
 
+// everyReaders is a step's detail without what it leaves of reset by mail:
+// the change's line of the log is every reader's, the cut-off and the count
+// are for the audit's row and the line that is the audit's alone.
+func everyReaders(detail map[string]any) map[string]any {
+	out := maps.Clone(detail)
+	delete(out, "reset_before")
+	delete(out, "reset_admitted")
+	return out
+}
+
 // printResetByMail says what a step that removes passwords leaves of reset by
 // mail: the cut-off, how many of the accounts without a password the reset
 // admits, and whether the reset is on at all.
-func printResetByMail(w io.Writer, p store.Invalidation, are string, now time.Time) {
+func printResetByMail(w io.Writer, p store.Invalidation, are string, zone *time.Location, now time.Time) {
 	if p.ResetBefore.IsZero() {
 		fmt.Fprint(w, "reset by mail: off for the accounts whose password goes\n")
 	} else {
-		fmt.Fprintf(w, "reset by mail: for addresses confirmed before %s\n", server.ResetCutOffText(p.ResetBefore))
+		fmt.Fprintf(w, "reset by mail: for addresses confirmed before %s (time zone %s)\n", p.ResetBefore.In(zone).Format(time.RFC3339), zone)
 	}
 	fmt.Fprintf(w, "accounts without a password that %s admitted to it: %d\n", are, server.ResetAdmitted(p.Reset, now))
 	if !p.ResetOn {

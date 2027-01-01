@@ -9,8 +9,10 @@ package store
 // mails and links that were open. The mark's two columns say when, and the
 // cut-off before which the address in effect must have been confirmed for the
 // account to be reset by mail while it has no password. It goes with every new
-// password and with a removal of that one user's password on purpose; a
-// one-time code leaves it. No backup brings or removes it.
+// password, with a removal of that one user's password on purpose, with a
+// rename and with a new key (newkey.go); a one-time code leaves it. A trigger
+// of the store ends it with every password written, whoever writes the file.
+// No backup brings or removes it.
 
 import (
 	"context"

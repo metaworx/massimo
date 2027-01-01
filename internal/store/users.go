@@ -1171,12 +1171,10 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 	if err := endHandovers(ctx, tx, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
-	// a password given under the new name is a new one; a rename without
-	// one takes no mark away
-	if c.record != nil {
-		if err := endResetMark(ctx, tx, `id = ?`, u.ID); err != nil {
-			return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
-		}
+	// under the new name a password is a new one, or it is gone: both end the
+	// mark of a removal of all
+	if err := endResetMark(ctx, tx, `id = ?`, u.ID); err != nil {
+		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
 	if err := s.passwordReplaced(ctx, tx, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)

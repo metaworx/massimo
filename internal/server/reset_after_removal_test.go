@@ -205,6 +205,7 @@ func TestResetAfterRemovalRoutes(t *testing.T) {
 		"?step=addresses&addresses_before=2026-01-02":                    "reset_choice_step",
 		"?step=passwords&addresses_before=2026-01-02&no_reset_by_mail=1": "reset_choice_both",
 		"?step=passwords&addresses_before=soon":                          "reset_date_bad",
+		"?step=passwords&addresses_before=0001-01-01":                    "reset_date_bad",
 		"?step=passwords&addresses_before=2999-01-02":                    "reset_date_future",
 	} {
 		code, text := callAPI(t, r.ts, "GET", invalidationPath+query, mine, "")
@@ -215,6 +216,7 @@ func TestResetAfterRemovalRoutes(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"password":"` + newPassword + `","addresses_before":"2026-01-02","no_reset_by_mail":true}`: "reset_choice_both",
 		`{"password":"` + newPassword + `","addresses_before":"soon"}`:                               "reset_date_bad",
+		`{"password":"` + newPassword + `","addresses_before":"0001-01-01T00:00:00Z"}`:               "reset_date_bad",
 		`{"password":"` + newPassword + `","addresses_before":"2999-01-02"}`:                         "reset_date_future",
 	} {
 		code, text := callAPI(t, r.ts, "POST", removePasswordsPath, mine, body)

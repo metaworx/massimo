@@ -347,7 +347,8 @@ A user whose password `remove-passwords` or `end-keys` removed
 can set a new one by a mailed link ("Password reset by mail", docs/api-v1.md),
 with an address confirmed more than 30 days before the removal.
 `-addresses-before <date>` gives another cut-off, a date or an RFC 3339 time,
-not later than now;
+not later than now; a date counts from its midnight
+in the server's time zone, which the command names beside the cut-off;
 `-no-reset-by-mail` leaves reset by mail off for those users.
 The two go with no other step, and not together:
 
@@ -366,7 +367,8 @@ After a second removal, a user still without a password is held
 by the stricter choice of the two: no reset by mail over a date,
 an earlier date over a later one.
 The choice ends with the user's next password,
-and with a removal of that one user's password on purpose;
+with a removal of that one user's password on purpose,
+with a rename, and with `massimo store new-key`;
 a one-time code leaves it.
 No backup brings or removes it.
 Every link mailed before the step stops working,

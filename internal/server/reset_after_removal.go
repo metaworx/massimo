@@ -63,6 +63,10 @@ func ParseResetChoice(before string, off bool, loc *time.Location, now time.Time
 			return c, refuse(http.StatusBadRequest, codeResetDate)
 		}
 	}
+	// no date of before 1970 is a cut-off, and the zero time means "none given"
+	if at.UTC().Year() < 1970 {
+		return c, refuse(http.StatusBadRequest, codeResetDate)
+	}
 	if at.After(now) {
 		return c, refuse(http.StatusBadRequest, codeResetFuture)
 	}

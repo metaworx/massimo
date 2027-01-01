@@ -222,7 +222,7 @@ func TestResetMarkGoes(t *testing.T) {
 			_, err := s.RenameUser(ctx, "ann", "ann2", "another secret", 0)
 			return err
 		}, false},
-		"a rename without":   {func(t *testing.T, s *Store) error { _, err := s.RenameUser(ctx, "ann", "ann2", "", 0); return err }, true},
+		"a rename without":   {func(t *testing.T, s *Store) error { _, err := s.RenameUser(ctx, "ann", "ann2", "", 0); return err }, false},
 		"a one-time code":    {func(t *testing.T, s *Store) error { _, _, err := s.GivePasswordCode(ctx, id(t, s), 0); return err }, true},
 		"another's password": {func(t *testing.T, s *Store) error { return s.SetPassword(ctx, "bob", "another secret", 0) }, true},
 		"the sessions' step": {func(t *testing.T, s *Store) error { _, err := s.EndAllSessions(ctx); return err }, true},
@@ -374,5 +374,29 @@ func TestRestrictedRestoreBringsNoResetMark(t *testing.T) {
 	}
 	if r, _ := markOf(t, s, "ann"); r == "" {
 		t.Error("ann lost the mark")
+	}
+}
+
+// A password written by a binary that knows nothing of the mark ends it all
+// the same: it does not admit again once that password goes.
+func TestResetMarkEndsWithAnyPasswordWritten(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, column := range map[string]string{"a hash": "password_hash = 'h'", "a record": "opaque_record = x'01'"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, _ := newResetStore(t, "ann")
+			if _, err := s.RemoveAllPasswords(ctx); err != nil {
+				t.Fatal(err)
+			}
+			for _, q := range []string{column + `, password_changed_at = '2026-12-02T00:00:00.000Z'`, `password_hash = '', opaque_record = NULL, password_changed_at = NULL`} {
+				if _, err := s.db.ExecContext(ctx, `UPDATE users SET `+q+` WHERE name = 'ann'`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if r, b := markOf(t, s, "ann"); r != "" || b != "" {
+				t.Errorf("mark %q %q", r, b)
+			}
+		})
 	}
 }
