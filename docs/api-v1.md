@@ -1323,6 +1323,10 @@ each with the statuses it comes with and its `params`;
 | `maintenance_session` | 403 | – | a session the maintenance key opened asks for a session, a key or a token that would outlive the mode |
 | `maintenance_on_session_only` | 403 | – | `POST /api/v1/maintenance/on` with an API key, the settings file's among them |
 | `maintenance_not_here` | 403 | – | `POST /api/v1/maintenance/on` on the server an app carries on a phone |
+| `reset_choice_both` | 400 | – | a removal of all passwords with both a cut-off and no reset by mail |
+| `reset_date_bad` | 400 | – | its cut-off is no RFC 3339 time and no date |
+| `reset_date_future` | 400 | – | its cut-off lies in the future |
+| `reset_choice_step` | 400 | – | the choice for reset by mail at another step than the passwords' |
 | `invalidation_session_only` | 403 | – | `POST /api/v1/auth/end-sessions`, `/remove-passwords` or `/confirm-addresses` with an API key, the settings file's among them |
 
 **The lookups** every request to a Cube, a room or a device passes:
@@ -2953,6 +2957,18 @@ The caller's session, and at the passwords' step the caller's user,
 are left out of every count.
 `ways` says how the other enabled users get in again without a password,
 as the command says it before it asks.
+At the passwords' step the answer has `reset_admitted`,
+the accounts without a password that a reset by mail would admit
+after the step, and `reset_on`, whether reset by mail is on at all.
+That step takes the choice as parameters:
+`addresses_before`, an RFC 3339 time or a date
+(from its midnight in the server's time zone), not later than now,
+in place of the usual cut-off of 30 days before;
+or `no_reset_by_mail=true`.
+Both together are `400` `reset_choice_both`,
+a value that is no time and no date `reset_date_bad`,
+a later one `reset_date_future`,
+and either at another step `reset_choice_step`.
 Another `step` is `400`.
 
 The `POST` routes are for a session alone (an API key,
@@ -2973,6 +2989,9 @@ the ended sessions' event streams close.
 `{"record": "…", "ksf": "…"}`, a registration record of
 `POST /api/v1/me/profile/register`,
 or `{"password": "…"}`, typed, where the server takes one.
+`addresses_before` or `no_reset_by_mail` beside it
+give the choice for reset by mail, with the refusals above;
+the answer's `reset_admitted` counts the accounts it admits.
 It is checked as every new password,
 and one that is refused changes nothing and spends nothing.
 The step ends what `end-sessions` ends,
@@ -2997,6 +3016,8 @@ The audit has a row `auth.end_sessions` or `auth.remove_passwords` with the call
 the address and the counts,
 and the log the warning `invalidated` with who and from where,
 as the command's runs write it with `"via": "cli"`.
+After a step that removes passwords, both also hold
+`reset_before`, the cut-off or `"off"`, and `reset_admitted`.
 
 `confirm-addresses` takes no body, or `{}`, and spares nobody:
 every user's verified address, the caller's too,
@@ -6692,12 +6713,24 @@ are left out whatever it says;
 The link goes to the confirmed address of the account of that login name,
 and of every account whose address it is, each mail naming its login name.
 An account is mailed only while it is enabled and not ended,
-has a password, has no role left out, has a second factor where its role
+has a password (or lost it in a removal of all, below),
+has no role left out, has a second factor where its role
 needs one (judged by the role's own capabilities, also while the role
 or a capability is switched off), and its address was confirmed at least 24 hours before,
 the first one and one a provider confirmed too,
 and one kept when its provider's account stopped vouching for it,
 counted from the keeping.
+After all passwords were removed
+(docs/server.md, "Invalidating for all"),
+an account whose password the removal took is admitted without one,
+where the address it has now was confirmed, or changed, before the cut-off:
+30 days before the removal, or the time the owner gave.
+The choice of no reset by mail admits none of them.
+All else above is asked as ever.
+An account that never had a password is not admitted.
+This ends with the account's next password,
+and with a removal of its password on purpose.
+
 An account is mailed 3 times an hour, a recipient 3 reset mails a day,
 and nothing more while a link is less than 10 minutes old.
 The link lasts 30 minutes and is used once.

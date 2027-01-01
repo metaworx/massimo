@@ -65,23 +65,33 @@ func resetAlwaysExcluded(role store.Role) bool {
 }
 
 // resetMay is whether the user of f may be reset by mail at now: mail and
-// the reset on and no restore's hold, the user enabled, not ended and with a
-// password (D22), its role not excluded (D21), with a second factor where
-// the role needs one, and its address confirmed for resetHold. What the role
-// needs is judged by its own capabilities, also while the role or one of
-// them is switched off: whoever got the password meanwhile would set up the
-// factor at the sign-in once it is on again. It reads nothing but f, so that
-// a transaction can judge it.
+// the reset on and no restore's hold, the account one resetAdmits, and its
+// address confirmed for resetHold. It is the one judgement of the request, of
+// the mail as it is sent, and of the link as it registers and redeems. It
+// reads nothing but f, so that a transaction can judge it.
 func resetMay(f store.ResetFacts, now time.Time) bool {
+	return f.On() && resetAdmits(f, now) && !now.Before(f.Email.SettledAt().Add(resetHold))
+}
+
+// resetAdmits is what of the account of f a reset by mail asks: the user
+// enabled and not ended, no integration's, with a password (D22), its role not
+// excluded (D21), with a second factor where the role needs one, and a
+// verified address. An account without a password is admitted besides where a
+// removal of all passwords marked it and the address in effect was confirmed
+// before the mark's cut-off (AP IncidentTools, Block 13; D11-A, Mail.D48-H).
+// What the role needs is judged by its own capabilities, also while the role
+// or one of them is switched off: whoever got the password meanwhile would
+// set up the factor at the sign-in once it is on again.
+func resetAdmits(f store.ResetFacts, now time.Time) bool {
 	u := f.User
 	switch {
-	case !f.Mail.Enabled() || !f.Mail.Reset || f.Restored:
-		return false
-	case u.Disabled || u.Expired(now) || u.IntegrationID != 0 || !u.HasPassword:
+	case u.Disabled || u.Expired(now) || u.IntegrationID != 0:
 		return false
 	case resetAlwaysExcluded(f.Role) || slices.Contains(f.Mail.ResetExcluded, f.Role.Key):
 		return false
-	case f.Email.Verified() == "" || now.Before(f.Email.SettledAt().Add(resetHold)):
+	case f.Email.Verified() == "":
+		return false
+	case !u.HasPassword && (f.ResetBefore.IsZero() || !f.Email.SettledAt().Before(f.ResetBefore)):
 		return false
 	}
 	if u.HasFactor {

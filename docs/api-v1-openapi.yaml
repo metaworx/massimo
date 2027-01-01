@@ -776,13 +776,15 @@ paths:
         It changes nothing.
       parameters:
         - {name: step, in: query, required: true, schema: {type: string, enum: [sessions, passwords, addresses]}}
+        - {name: addresses_before, in: query, required: false, schema: {type: string}, description: "At the passwords' step: reset by mail for addresses confirmed before this time or date, in place of 30 days ago"}
+        - {name: no_reset_by_mail, in: query, required: false, schema: {type: boolean}, description: "At the passwords' step: no reset by mail for the accounts whose password goes"}
       responses:
         "200":
           description: The counts
           content:
             application/json:
               schema: {$ref: "#/components/schemas/InvalidationPlan"}
-        "400": {description: "A step it is not", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "400": {description: "A step it is not, or a choice for reset by mail that is refused", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "429":
@@ -866,13 +868,15 @@ paths:
                 record: {type: string, description: "The registration record of POST /api/v1/me/profile/register"}
                 ksf: {type: string}
                 password: {type: string, description: "A typed password, where the server takes one"}
+                addresses_before: {type: string, description: "Reset by mail for addresses confirmed before this time or date, in place of 30 days ago"}
+                no_reset_by_mail: {type: boolean, description: "No reset by mail for the accounts whose password goes"}
       responses:
         "200":
           description: The passwords removed
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Invalidated"}
-        "400": {description: "No password, two, or one the rule refuses", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "400": {description: "No password, two, one the rule refuses, or a choice for reset by mail that is refused", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "429":
@@ -12250,6 +12254,8 @@ components:
         codes: {type: integer, description: "The open one-time codes that would stop working; 0 at the sessions' step"}
         addresses: {type: integer, description: "The users whose verified e-mail address would be to be confirmed again; 0 at the other steps"}
         waiting: {type: integer, description: "Those of them for whom another address waits already, whose verified one does not wait"}
+        reset_admitted: {type: integer, description: "At the passwords' step: the accounts without a password that a reset by mail would admit after it"}
+        reset_on: {type: boolean, description: "At the passwords' step: whether reset by mail is on at all"}
         ways:
           type: object
           description: "The enabled users but the caller, by how each gets in again without a password"
@@ -12267,6 +12273,7 @@ components:
         passwords: {type: integer}
         codes: {type: integer}
         addresses: {type: integer, description: "The users whose address is to be confirmed again; 0 at the other steps"}
+        reset_admitted: {type: integer, description: "At the passwords' step: the accounts without a password that a reset by mail admits"}
         owners:
           type: array
           description: "The other enabled owners' one-time codes, shown this once; empty at the sessions' step"

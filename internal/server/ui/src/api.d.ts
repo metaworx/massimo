@@ -3004,6 +3004,13 @@ export interface InvalidationPlan {
    */
   waiting: number;
   /**
+   * At the passwords' step: the accounts without a password that a reset by
+   * mail would admit after it
+   */
+  reset_admitted?: number;
+  /** At the passwords' step: whether reset by mail is on at all */
+  reset_on?: boolean;
+  /**
    * The enabled users but the caller, by how each gets in again without a
    * password
    */
@@ -3027,6 +3034,11 @@ export interface Invalidated {
   codes: number;
   /** The users whose address is to be confirmed again; 0 at the other steps */
   addresses: number;
+  /**
+   * At the passwords' step: the accounts without a password that a reset by
+   * mail admits
+   */
+  reset_admitted?: number;
   /**
    * The other enabled owners' one-time codes, shown this once; empty at the
    * sessions' step

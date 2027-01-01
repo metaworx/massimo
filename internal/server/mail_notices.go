@@ -195,6 +195,9 @@ type toldBy struct {
 	// the address of noticeAddressUnvouched (outcomeRemoved, outcomeGone,
 	// outcomeKept), outcomeOff of noticeMailChanged.
 	outcome string
+	// reset adds to the notice of a removal of all passwords the sentence
+	// that the sign-in offers a reset by mail.
+	reset bool
 	// always says that no bound of a day holds the notice back: the change
 	// it tells cost the password itself, so nobody can repeat it freely
 	always bool
@@ -496,6 +499,11 @@ func (s *Server) noticeText(ctx context.Context, userID int64, kind string, by t
 	}
 	if by.outcome != "" && by.outcome != outcomeRemoved {
 		text = strings.Replace(text, `"`+kind+`.intro"`, `"`+kind+`_`+by.outcome+`.intro"`, 1)
+	}
+	// one sentence for everybody, which says nothing of who gets a link
+	if by.reset && kind == noticeInvalidated {
+		intro := `{{t "` + kind + `_` + by.outcome + `.intro"}}`
+		text = strings.Replace(text, intro, intro+` {{t "`+kind+`_offer.reset"}}`, 1)
 	}
 	// nobody made a change the server made at its start, from nowhere
 	if by.cause == causeServer {
@@ -994,6 +1002,12 @@ func (s *Server) queueInvalidated(ctx context.Context) error {
 	// the sessions' step is the template's own text
 	if untold.Step != store.StepSessions {
 		by.outcome = untold.Step
+		// only where the sign-in offers it and no removal left it off
+		if untold.Reset {
+			if by.reset, err = s.resetOffered(ctx); err != nil {
+				return err
+			}
+		}
 	}
 	now := s.mailClock().Now()
 	for _, u := range users {
