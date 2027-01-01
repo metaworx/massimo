@@ -37,23 +37,159 @@ func oldNames() map[string]string {
 	return m
 }
 
-// Block 18 of AP ReaderDocs renames these, and 0.23 drops them (D18-C).
-func TestOldNamesOfTheCubeCommands(t *testing.T) {
+// Blocks 18 and 19 of AP ReaderDocs rename these, the Cube commands in
+// 0.21 and the others in 0.22; the old names go two releases on (D18-C,
+// D27-B).
+func TestOldNamesOfTheCommands(t *testing.T) {
 	t.Parallel()
-	want := map[string]string{"status": "cube status", "watch": "cube watch", "backup": "cube backup",
-		"restore": "cube restore", "netconfig": "cube network"}
+	want := map[string][2]string{
+		"status": {"cube status", "0.23"}, "watch": {"cube watch", "0.23"}, "backup": {"cube backup", "0.23"},
+		"restore": {"cube restore", "0.23"}, "netconfig": {"cube network", "0.23"},
+		"config": {"server settings", "0.24"}, "link": {"server link", "0.24"},
+		"store backup": {"server backup", "0.24"}, "store restore": {"server restore", "0.24"},
+		"store backups": {"server backups", "0.24"}, "store push": {"server backups push", "0.24"},
+		"store pull": {"server backups pull", "0.24"}, "store inspect": {"server backups inspect", "0.24"},
+		"store decrypt": {"server backups decrypt", "0.24"}, "store keygen": {"server backups keygen", "0.24"},
+		"install -remove": {"service remove", "0.24"},
+		"decode":          {"dev decode", "0.24"}, "fakecube": {"dev fakecube", "0.24"},
+	}
 	got := oldNames()
 	if len(got) != len(want) {
 		t.Errorf("old names %v, want %v", got, want)
 	}
-	for old, name := range want {
-		if got[old] != name {
-			t.Errorf("%s: %q, want %q", old, got[old], name)
+	for old, w := range want {
+		if got[old] != w[0] {
+			t.Errorf("%s: %q, want %q", old, got[old], w[0])
 		}
-		c, _ := lookup(name)
-		if c.removedIn != "0.23" {
-			t.Errorf("%s: removed in %q, want 0.23", name, c.removedIn)
+		c, _ := lookup(w[0])
+		if c.removedIn != w[1] {
+			t.Errorf("%s: removed in %q, want %s", w[0], c.removedIn, w[1])
 		}
+	}
+}
+
+// Every command stands where the renaming put it: a command that arrives,
+// by a merge of another line too, is a group of the list below, a command
+// of one, or one that keeps its name at the top. A new name under an old
+// place, such as a store command on the server's backups, fails here: give
+// it its place under server, service, cube or dev, or add it to the list.
+func TestCommandsStandInTheirPlaces(t *testing.T) {
+	t.Parallel()
+	groups := []string{"cube", "server", "service", "dev", "store", "tls", "user", "maintenance"}
+	single := []string{"discover", "legacy", "credits", "version", "help"}
+	// store keeps the database commands alone (D24-D).
+	database := []string{"store migrate", "store info", "store downgrade", "store new-key"}
+	for _, c := range commands() {
+		top, _, sub := strings.Cut(c.name, " ")
+		switch {
+		case !slices.Contains(groups, top) && (sub || !slices.Contains(single, top)):
+			t.Errorf("massimo %s: %s is no group of commands, nor a command that keeps its name", c.name, top)
+		case top == "store" && sub && !slices.Contains(database, c.name):
+			t.Errorf("massimo %s: store keeps the database commands alone; the server's backups are server's", c.name)
+		}
+		// The older names are the renaming's, each with the release that
+		// drops it (TestOldNamesOfTheCommands); no other name is taken.
+		if (len(c.old) == 0) != (c.removedIn == "") {
+			t.Errorf("massimo %s: old names %v, removed in %q", c.name, c.old, c.removedIn)
+		}
+	}
+}
+
+// server backups lists by itself; a word the table knows after it is that
+// command, and any other word is refused; so are the groups' unknown words.
+func TestServerBackupsAndGroups(t *testing.T) {
+	t.Parallel()
+	for line, want := range map[string]string{
+		"server backups":             "server backups|",
+		"server backups push a b":    "server backups push|a b",
+		"server backups foo":         "server backups|foo",
+		"store backups":              "server backups|",
+		"store backups push a b":     "server backups|push a b",
+		"store push a b":             "server backups push|a b",
+		"store info":                 "store|info",
+		"server -x":                  "server|-x",
+		"install -remove":            "service install|-remove",
+		"serve -listen x":            "server run|-listen x",
+		"service install -dry-run":   "service install|-dry-run",
+		"restart -service x":         "service restart|-service x",
+		"update -check":              "service update|-check",
+		"help server backups keygen": "help|server backups keygen",
+	} {
+		c, rest, _, ok := resolve(strings.Fields(line))
+		if got := c.name + "|" + strings.Join(rest, " "); !ok || got != want {
+			t.Errorf("%q: %q %v, want %q", line, got, ok, want)
+		}
+	}
+	skipBuilt(t)
+	code, stdout, stderr := runLeftover(t, t.TempDir(), t.TempDir(), nil, "server", "backups", "foo")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "error: server backups takes no argument\n") {
+		t.Errorf("server backups foo: exit %d:\n%s%s", code, stdout, stderr)
+	}
+}
+
+// What a user reads where a command or a flag moved: install's -purge
+// names service remove, store's usage says where the backups are, and
+// server's does not ask a store of server run.
+func TestUsageSaysWhereThingsWent(t *testing.T) {
+	t.Parallel()
+	skipBuilt(t)
+	for _, c := range []struct {
+		args      []string
+		want, not string
+	}{
+		{[]string{"service", "install", "-purge"}, "massimo service remove -purge", "goes with -remove"},
+		{[]string{"store", "-h"}, "The server's backups are massimo server's: see massimo server -h.\n", ""},
+		{[]string{"server", "-h"}, "where link, backup, restore and backups need a store", "must have a store already"},
+	} {
+		_, stdout, stderr := runLeftover(t, t.TempDir(), t.TempDir(), nil, c.args...)
+		if said := stdout + stderr; !strings.Contains(said, c.want) || c.not != "" && strings.Contains(said, c.not) {
+			t.Errorf("massimo %s:\n%s", strings.Join(c.args, " "), said)
+		}
+	}
+}
+
+// The older names of the server, service and dev commands say their note
+// once and take what the new ones take; the names kept for good say none.
+// The usage is the new name's, byte for byte.
+func TestOldAndKeptNamesOfTheServerCommands(t *testing.T) {
+	t.Parallel()
+	skipBuilt(t)
+	for _, c := range commands() {
+		if strings.HasPrefix(c.name, cmdCube+" ") {
+			continue
+		}
+		for _, old := range c.old {
+			t.Run(old, func(t *testing.T) {
+				t.Parallel()
+				a, b := sameRun(t, old, c.name, "-h")
+				if a != b {
+					t.Errorf("-h: old\n%s\nnew\n%s", a, b)
+				}
+			})
+		}
+		for _, kept := range c.kept {
+			t.Run(kept, func(t *testing.T) {
+				t.Parallel()
+				run := func(name string) string {
+					code, stdout, stderr := runLeftover(t, t.TempDir(), t.TempDir(), nil, append(strings.Fields(name), "-h")...)
+					// serve's help shows the data directory's own files.
+					if code != 0 || strings.Contains(stderr, "note: ") {
+						t.Errorf("massimo %s -h: exit %d:\n%s", name, code, stderr)
+					}
+					return stdout
+				}
+				if a, b := run(kept), run(c.name); a != b {
+					t.Errorf("-h: %s\n%s\n%s\n%s", kept, a, c.name, b)
+				}
+			})
+		}
+	}
+	file := filepath.Join(t.TempDir(), "lines.txt")
+	if err := os.WriteFile(file, []byte("S:00,0,31\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := sameRun(t, "decode", cmdDevDecode, file); a != b || a == "" {
+		t.Errorf("decode: old\n%s\nnew\n%s", a, b)
 	}
 }
 
@@ -63,7 +199,7 @@ func TestOldNamesOfTheCubeCommands(t *testing.T) {
 func sameRun(t *testing.T, old, name string, args ...string) (oldOut, newOut string) {
 	t.Helper()
 	note := oldNameNote(old, name) + "\n"
-	code, oldOut, oldErr := runLeftover(t, t.TempDir(), t.TempDir(), nil, append([]string{old}, args...)...)
+	code, oldOut, oldErr := runLeftover(t, t.TempDir(), t.TempDir(), nil, append(strings.Fields(old), args...)...)
 	if code != 0 {
 		t.Fatalf("massimo %s: exit %d:\n%s", old, code, oldErr)
 	}
@@ -273,10 +409,10 @@ func TestHelpRunsNothing(t *testing.T) {
 func TestSubcommandUsage(t *testing.T) {
 	t.Parallel()
 	for name, first := range map[string]string{
-		"store push":      "usage: massimo [-data <dir>] store push <id> <target>\n\n",
-		"store backup":    "usage: massimo [-data <dir>] store backup <file>\n       massimo [-data <dir>] store backup [-target <name>] [-label <text>]\n\n",
-		"tls self-signed": "usage: massimo [-data <dir>] tls self-signed [-names <name,...>]\n\n",
-		"store info":      "usage: massimo [-data <dir>] store info\n\n",
+		"server backups push": "usage: massimo [-data <dir>] server backups push <id> <target>\n\n",
+		"server backup":       "usage: massimo [-data <dir>] server backup <file>\n       massimo [-data <dir>] server backup [-target <name>] [-label <text>]\n\n",
+		"tls self-signed":     "usage: massimo [-data <dir>] tls self-signed [-names <name,...>]\n\n",
+		"store info":          "usage: massimo [-data <dir>] store info\n\n",
 	} {
 		var b strings.Builder
 		subUsage(&b, name)
@@ -284,7 +420,7 @@ func TestSubcommandUsage(t *testing.T) {
 			t.Errorf("%s:\n%s", name, b.String())
 		}
 	}
-	for _, name := range []string{"store backup", "store backups", "store push", "store pull", "store restore"} {
+	for _, name := range []string{cmdServerBackup, cmdServerBackups, cmdBackupsPush, cmdBackupsPull, cmdServerRestore} {
 		var b strings.Builder
 		subUsage(&b, name)
 		if strings.Count(b.String(), storeThroughServe) != 1 {
@@ -392,10 +528,14 @@ func TestHintsUseTheNewNames(t *testing.T) {
 	for name := range oldNames() {
 		old = append(old, name)
 	}
+	// The names kept for good are a unit's to call; a hint names the new
+	// one. serve is the running server's process and stays in the prose.
+	old = append(old, "install", "update", "restart")
 	// Global options, with or without a value, may stand between.
 	stale := regexp.MustCompile(`massimo( -[a-z][a-z-]*( [^ -][^ ]*)?)* (` + strings.Join(old, "|") + `)\b([^-]|$)`)
 	for s, want := range map[string]bool{"massimo -show-hidden restore": true, "massimo -sn %s status": true,
-		"run massimo watch.": true, "massimo cube restore": false, "massimo-backup-x": false, "massimo -data d store backup": false} {
+		"run massimo watch.": true, "massimo cube restore": false, "massimo-backup-x": false, "massimo -data d store backup": true, "massimo server backup": false,
+		"massimo service update -check": false, "sudo massimo install": true, "massimo store info": false} {
 		if stale.MatchString(s) != want {
 			t.Errorf("%q: matched %v, want %v", s, !want, want)
 		}
@@ -415,7 +555,9 @@ func TestHintsUseTheNewNames(t *testing.T) {
 					return true
 				}
 				s, err := strconv.Unquote(lit.Value)
-				if err == nil && stale.MatchString(s) {
+				// The listen drop-in's comment is a unit's file, which
+				// keeps the frozen words as the units do.
+				if err == nil && stale.MatchString(s) && !strings.HasPrefix(s, "# Written by `massimo install`") {
 					t.Errorf("%s: %q", path, s)
 				}
 				return true

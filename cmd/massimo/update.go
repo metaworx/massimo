@@ -72,7 +72,7 @@ func storedUpdateChannel() string {
 }
 
 func runUpdate(args []string) (err error) {
-	fs := newFlagSet("update")
+	fs := newFlagSet(cmdServiceUpdate)
 	check := fs.Bool("check", false, "only show whether a newer release is out")
 	ch := fs.String("channel", "", "update `channel`: devel, nightly, alpha, beta, rc or stable, which takes its own and every more stable flavour's releases (default MASSIMO_UPDATE_CHANNEL, else the setting update.channel, else the build's flavour)")
 	want := fs.String("version", "", "install this release `tag` instead of the newest, even an older one")
@@ -87,7 +87,7 @@ func runUpdate(args []string) (err error) {
 	force := fs.Bool("force", false, "also replace a development or modified build")
 	noBackup := fs.Bool("no-backup", false, "do not take a backup of the server before installing (the running serve's, else on the store)")
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "usage: massimo update [-check] [-channel <name>] [-version <tag>] [-rollback] [-no-backup] [-restart <unit> [-health <url>]]\n\nFind the newest signed release on the update channel on GitHub, verify\nit and replace this binary with it (the old one is kept as <binary>.prev).\nA release is installed only when it is newer than the running version,\nunless -version names it. Before it installs, the server takes a backup\nof itself, kept 30 days: this box's serve, asked with the key of the\nservice's settings file, else on the store; without a key it goes on,\nwhere the backup fails it stops, unless -no-backup is given. Replacing an installed binary needs root (an\nadministrator on Windows, where the running .exe is renamed aside);\nsee docs/admin/updates.md, also for the update helper that lets the web UI\nstart an update. Where a package manager owns massimo, update leaves the\ninstall to it, and the helper of the Debian package runs apt.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo service update [-check] [-channel <name>] [-version <tag>] [-rollback] [-no-backup] [-restart <unit> [-health <url>]]\n\nFind the newest signed release on the update channel on GitHub, verify\nit and replace this binary with it (the old one is kept as <binary>.prev).\nA release is installed only when it is newer than the running version,\nunless -version names it. Before it installs, the server takes a backup\nof itself, kept 30 days: this box's serve, asked with the key of the\nservice's settings file, else on the store; without a key it goes on,\nwhere the backup fails it stops, unless -no-backup is given. Replacing an installed binary needs root (an\nadministrator on Windows, where the running .exe is renamed aside);\nsee docs/admin/updates.md, also for the update helper that lets the web UI\nstart an update. Where a package manager owns massimo, update leaves the\ninstall to it, and the helper of the Debian package runs apt.\n\n")
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
@@ -216,7 +216,7 @@ func runUpdate(args []string) (err error) {
 		fmt.Printf("note: this box follows %s, its build's flavour; once %s is installed it follows %s, unless MASSIMO_UPDATE_CHANNEL or the setting update.channel names a channel\n", *ch, rel.Tag, rel.Flavour)
 	}
 	if *check {
-		fmt.Println("a newer release is out; `massimo update` installs it")
+		fmt.Println("a newer release is out; `massimo service update` installs it")
 		return nil
 	}
 	asset := update.AssetName()
@@ -236,7 +236,7 @@ func runUpdate(args []string) (err error) {
 		fmt.Println("no backup of the server taken (-no-backup)")
 	default:
 		if err := backupBeforeUpdate(ctx, os.Stdout, rel.Tag); err != nil {
-			err = fmt.Errorf("%w; massimo update -no-backup installs without one", err)
+			err = fmt.Errorf("%w; massimo service update -no-backup installs without one", err)
 			status(update.Status{State: "failed", From: version, To: rel.Tag, Channel: *ch, Message: err.Error()})
 			return err
 		}

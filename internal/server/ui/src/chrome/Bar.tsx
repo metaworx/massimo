@@ -19,7 +19,8 @@
  * where it is Forget key, asks under it first, as ☰'s does (AP Dropdowns
  * v1.0, D12-A), and My profile for a user alone; and the sections menu, an item per card of
  * the page, marking the card in view as the page scrolls, each bringing
- * its card into view. The row's height is --bar-h, for the cards' scroll
+ * its card into view; on Cube settings, with several Cubes, the choice of
+ * the Cube it shows (CubeChoice). The row's height is --bar-h, for the cards' scroll
  * margin. Drawn once into the page's [data-bar] place, and in place after.
  */
 
@@ -31,6 +32,8 @@ import { useLang } from "../shared/lang";
 import { me, whoOf } from "../shared/me";
 import { Dropdown, MENU_BUTTONS, MenuItem } from "../shared/menu";
 import { PageLinks } from "../shared/pagelinks";
+import { useLook } from "../shared/look";
+import { CubeChoice } from "../model/cube";
 import { isShown, mayShow, page, showView } from "../shared/pages";
 import { Question, useAsk } from "../shared/question";
 import { CardBadges } from "./Cards";
@@ -132,6 +135,13 @@ function Sections({ view, bar, cards, hidden }: { view: string; bar: RefObject<H
   );
 }
 
+/** PageCube is Cube settings' choice of the Cube it shows, where there are several. */
+function PageCube() {
+  useLook();
+  if (state.cubes.length < 2) return null;
+  return <CubeChoice cls="page-cube" value={state.serial || ""} onPick={chooseCube} />;
+}
+
 /** Bar is a page's row, of the page b names; cards are its page's, read once. */
 function Bar({ b, cards }: { b: BarPage; cards: Card[] }) {
   useLang();
@@ -174,6 +184,7 @@ function Bar({ b, cards }: { b: BarPage; cards: Card[] }) {
         </div>
       ) : title}
       {b.pages && <Switch view={b.view} single={single} shown={shown} />}
+      {b.view === "cube" && <PageCube />}
       {b.badges && <span class="section-badges"><CardBadges id={b.section} /></span>}
       {b.me && (
         <button ref={forget.ref} type="button" id="logout-btn" class={"logout-btn" + (who.signOut ? "" : " hidden")} onClick={out}>

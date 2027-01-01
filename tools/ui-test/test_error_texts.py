@@ -103,11 +103,11 @@ def test_unknown_code_says_the_english_error(page, case, watch):
 
 
 REBOOT = "**/api/v1/reboot"
-MISSING = "no reboot helper installed: sudo massimo install -reboot-helper"
+MISSING = "no reboot helper installed: sudo massimo service install -reboot-helper"
 KEPT = {
-    "en": ("No reboot from here: no reboot helper is installed: on the box, run sudo massimo install -reboot-helper. "
+    "en": ("No reboot from here: no reboot helper is installed: on the box, run sudo massimo service install -reboot-helper. "
            "The last reboot failed: the reboot failed: exit status 1"),
-    "de": ("Von hier aus ist kein Neustart des Computers möglich: kein Neustart-Helfer installiert: auf der Box sudo massimo install "
+    "de": ("Von hier aus ist kein Neustart des Computers möglich: kein Neustart-Helfer installiert: auf der Box sudo massimo service install "
            "-reboot-helper ausführen. Der letzte Neustart ist fehlgeschlagen: der Neustart ist fehlgeschlagen: exit status 1"),
 }
 KEPT_BEFORE = {
@@ -266,9 +266,9 @@ NO_SERVICE = "only a server the system runs as a service reboots its computer: s
 REBOOT_REFUSED = {
     "en": "No reboot from here: only a server the system runs as a service reboots its computer, "
           "under systemd or launchd or as the Windows service; "
-          "massimo install sets it up as one (sudo on Linux and macOS, an administrator prompt on Windows).",
+          "massimo service install sets it up as one (sudo on Linux and macOS, an administrator prompt on Windows).",
     "de": "Von hier aus ist kein Neustart des Computers möglich: nur ein Server, den das System als Dienst ausführt, "
-          "startet seinen Computer neu, unter systemd oder launchd oder als Windows-Dienst; massimo install richtet ihn als solchen "
+          "startet seinen Computer neu, unter systemd oder launchd oder als Windows-Dienst; massimo service install richtet ihn als solchen "
           "ein (unter Linux und macOS mit sudo, unter Windows in einer Eingabeaufforderung als Administrator).",
 }
 # The reboot row's own refusal, which the reason does not say again.

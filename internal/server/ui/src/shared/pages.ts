@@ -74,9 +74,9 @@ function cardOf(hash: string): CardAddress | undefined {
   return cards.find((c) => c.hash === p);
 }
 
-/** A page's address of its own: read from an address of the page, written for it, and told whether the page is shown, then that it was opened. */
+/** A page's address of its own: read from an address of the page (followed: a link of the page's led there, openAddress), written for it, and told whether the page is shown, then that it was opened. */
 export interface OwnAddress {
-  read(hash: string): void;
+  read(hash: string, followed?: boolean): void;
   write(): string;
   shown(on: boolean): void;
   opened(): void;
@@ -149,14 +149,25 @@ export function shownAddress(): string {
  * of its own with the choices it holds, a card with what its address
  * holds after the "?" (readCardAddress), each card told of every address,
  * at the start and on back and forward; the address is written again in
- * place, a value dropped, and a card's after its "?".
+ * place, a value dropped, and a card's after its "?". followed is true
+ * where a link of the page's led here (openAddress).
  */
-export function showAddress(): void {
+export function showAddress(followed = false): void {
   const view = viewOfHash(location.hash);
-  if (owned[view]) owned[view].read(location.hash);
+  if (owned[view]) owned[view].read(location.hash, followed);
   const c = cardOf(location.hash);
   for (const [card, read] of Object.entries(cardReads)) read(c && c.card === card ? queryOf(location.hash) : null);
   showView(view, "replace", c?.card);
+}
+
+/**
+ * openAddress follows a link of the page's to an address of one of its
+ * pages: a new entry of the browser's history, shown as the address says,
+ * the page told that it was followed, not come back to.
+ */
+export function openAddress(hash: string): void {
+  setAddress(hash);
+  showAddress(true);
 }
 
 /**

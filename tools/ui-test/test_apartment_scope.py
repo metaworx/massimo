@@ -26,8 +26,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import CUBE, URL, api_call, api_open
-from helpers import (choose_cube, TWO_FIRST, open_house, press_house, GUEST_PASSWORD, LONG_AGO, LONG_OVER, GuestSet, Stay, guest_session, own_page, make_apartment, own_id,
-                     remove_user, answered, apartment_item, apartment_tile, choose_apartment, choose_dots, frames, open_main_menu, page_text, pause_clock,
+from helpers import (look_at_cube, TWO_FIRST, open_house, press_house, GUEST_PASSWORD, LONG_AGO, LONG_OVER, GuestSet, Stay, guest_session, own_page, make_apartment, own_id,
+                     remove_user, answered, apartment_item, apartment_tile, choose_apartment, choose_dots, frames, dots_button, open_main_menu, show_cubes, page_text, pause_clock,
                      safe_route, wait_toast, close_toasts, sent_requests, settled, show_view, sign_in, sign_out, stub_me, remove_role, hold, unhold, wait_held,
                      wait_until, apartment_with_rooms, DIALOG_OPEN, LEAVING_DIALOG, answer_all, expire, house_choices, stream_event)
 
@@ -60,11 +60,7 @@ def test_a_guest_with_one_current_stay_lands_in_its_apartment(new_context, guard
     assert not page.evaluate("state.rooms.some((r) => r.devices.some((d) => d.serial && !d.virtual))"), "no device on the page names its serial"
     watch.expected.append(("/rooms", 404))  # the other apartment's refusal is the test's
     assert page.evaluate("api('GET', 'api/v1/apartments/%s/rooms').then(() => 0, (e) => e.status)" % other) == 404, "another apartment is not there"
-    page.locator("#cube-menu summary").click()
-    apartment_item(page, s.uid(0)).wait_for(state="attached")
-    assert apartment_item(page, other).count() == 0, "no other apartment is listed"
-    assert page.locator("#cube-menu .menu-group", has_text=page_text(page, "header.apartments")).count() == 1, "under the apartments' group"
-    page.keyboard.press("Escape")
+    assert page.locator("#apartment-menu").count() == 0, "one apartment and it is shown: nothing to choose"
     assert not apartments_asked(page), f"a guest does not ask for the list of apartments: {apartments_asked(page)}"
     # the next load restores it
     page.reload()
@@ -275,9 +271,12 @@ def test_a_holder_of_apartments_is_unchanged(page, case, after_pages):
     """The owner is not bounded: it reads the list of apartments as the
     choice opens, sees no stay notice and no My stays."""
     key, uid = make_apartment(case, after_pages, "own", "Casa")
+    page.evaluate("MassimoParts.header.loadApartments()")  # made elsewhere: the choice is drawn once the list has it
     asked = sent_requests(page, "GET", "**/api/v1/apartments")
-    page.locator("#cube-menu summary").click()
+    page.locator("#apartment-menu > summary").click()
     apartment_item(page, uid).wait_for(state="attached")
+    # the entry is there from the list read before: the read at the opening may still be on its way
+    settled(page, lambda: len(asked), lambda n: n > 0, 10)
     assert asked, "the owner's choice reads the list of apartments"
     page.keyboard.press("Escape")
     assert page.locator("#stay-home *").count() == 0, "no notice about stays"
@@ -444,7 +443,7 @@ def test_a_guest_with_no_current_stay_reads_no_cube_route(new_context, guard, wa
     assert page.evaluate("state.apt") is None, "no apartment"
     assert not apartment_tickets(page), "no stream of any kind"
     assert page.locator("#home-notice").is_hidden(), "no notice of a missing Cube"
-    assert not page.locator("#cube-menu").is_visible(), "the Cube choice has nothing to choose from and is not shown"
+    assert not page.locator("#apartment-menu").is_visible(), "the choice has nothing to choose from and is not shown"
     scoped_page_reads_no_cube(page, "with no stay")
     assert page.evaluate("MassimoParts.pages.shown()") == "log", "the log is the page shown"
 
@@ -811,7 +810,8 @@ def test_a_write_out_in_an_apartment_that_ends_is_not_told(new_context, guard, w
     hold(page, url, "PUT", held, sent)
 
     def step(i):
-        choose_apartment(page, s.uid(i))
+        if page.evaluate("state.apt && state.apt.uid") != s.uid(i):  # the one apartment left and shown has no choice
+            choose_apartment(page, s.uid(i))
         apartment_tile(page, s.rooms[i]["room_uid"]).locator(".step-plus").click()
         assert wait_held(page, held, 10), "the write is out"
 
@@ -902,7 +902,7 @@ def test_a_user_limited_meanwhile_loses_an_apartment_drawn_behind_a_cube(page, c
     url = f"**/api/v1/cubes/{CUBE}/rooms?devices=all"
     hold(page, url, "GET", held, sent)
     try:
-        page.evaluate("(sn) => { selectCube(sn); }", CUBE)
+        page.evaluate("(sn) => { forgetCubeData(sn); showCubes(); seeCube(sn); }", CUBE)
         assert wait_held(page, held, 10), "the Cube's rooms are being read"
         stub_me(page, ["read"], scope={"apartments": []})
         ok = wait_until(page, "!!document.querySelector('#stay-none') && !document.querySelector('#rooms .room') && !state.rooms.length && !state.roomsOf", 15)
@@ -1280,7 +1280,8 @@ def test_nothing_of_a_send_stays_for_the_next_user(page, case, after_pages, watc
         frames(page)
         assert not page.locator(".house-panel:visible").count(), "no panel is open"
         assert page.evaluate("state.apt") is None or page.evaluate("state.apt.uid") != s.uid(0), "not the first user's view"
-        choose_cube(page, CUBE)
+        assert page.evaluate("state.apt") is None, "the next user, who has no stay, is on the Cubes"
+        look_at_cube(page, CUBE)
         assert not page.locator(".house-panel:visible").count(), "nor on the Cube's card"
         assert not page.evaluate("[...document.querySelectorAll('.house-panel input')].some((i) => i.value === '23.5')"), "nor the value"
     finally:
@@ -1409,3 +1410,64 @@ def test_home_has_no_title_before_who_is_in_and_never_the_cubes_one_for_a_guest(
         assert page.evaluate("__titles") == [page_text(page, "apartments.title")], "never another one"
     finally:
         unhold(page, "**/api/v1/me", held)
+
+
+@pytest.mark.cases("390-en", "1100-de")
+@pytest.mark.parametrize("role", ("guest", "resident"))
+def test_a_limited_user_is_led_to_no_page_of_a_cube(new_context, guard, watch, case, after_pages, role):
+    """☰, the apartment's card's ⋯ and the addresses of Week programmes and of
+    a Cube's Room settings give a limited user nothing of a Cube, and ask no
+    route of one."""
+    if role == "resident":  # one who may set its rooms up
+        role = "res-" + own_id()[:12]
+        api_call("POST", "api/v1/roles", {"key": role, "capabilities": ["read", "setpoint", "configure"]})
+    s = GuestSet(case, after_pages, 1, role=role)
+    if role != "guest":
+        after_pages(lambda: remove_role(role))  # once its user is gone
+    s.stay(0)
+    page = s.page(new_context, guard, watch)
+    apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
+    open_main_menu(page)
+    assert page.locator("#menu-log").is_visible()
+    assert not page.locator("#menu-programmes").is_visible() and not page.locator("#menu-roomsettings").is_visible(), "neither page in ☰"
+    page.keyboard.press("Escape")
+    head = page.locator("#rooms section.cube-card.apt-card .cube-card-head")
+    if head.locator("details.dots").count():
+        dots_button(head).click()
+    card = page.locator("#rooms section.cube-card.apt-card")
+    assert card.locator("a[href^='#programmes'], a[href^='#roomsettings']").count() == 0, "no link on the card"
+    said = card.inner_text()
+    assert page_text(page, "programmes.title") not in said and page_text(page, "roomsettings.title") not in said, said
+    page.keyboard.press("Escape")
+    for address in ("#programmes", f"#roomsettings?cube={CUBE}"):
+        page.evaluate("(a) => { location.hash = a; }", address)
+        answered(page)
+        view = address[1:].split("?")[0]
+        assert page.evaluate("MassimoParts.pages.shown()") != view, f"{address} is not opened"
+        assert page.locator(f"#{view} [data-card], #{view} .week-cube").count() == 0, f"{address}: nothing drawn"
+    assert not cube_calls(page), f"no route of a Cube: {cube_calls(page)}"
+
+
+def test_a_page_that_does_not_know_who_is_in_asks_for_nothing_of_a_cube(new_context, guard, watch, case, after_pages):
+    """Another user's Cube stays stored in the browser (massimo.serial). A
+    guest's page whose first read of who is in fails does not take it: the
+    log, Cube settings, Room settings, System info and Maintenance shown
+    meanwhile ask for no route of a Cube, and the page holds no Cube."""
+    s = GuestSet(case, after_pages, 1)
+    s.stay(0)
+    page = s.page(new_context, guard, watch)
+    assert wait_until(page, f"state.apt && state.apt.uid === {s.uid(0)!r}", 15), "the guest is in its apartment"
+    page.evaluate(f"localStorage.setItem('massimo.serial', {CUBE!r})")
+    watch.expected.append(("/api/v1/me", 503))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=503, content_type=JSON, body='{"error": "unavailable"}'))
+    mark = len(page.requests)
+    page.evaluate("history.replaceState(null, '', location.pathname + '#log')")
+    page.reload()
+    assert wait_until(page, "!document.body.classList.contains('loading') && state.me === null", 15), "the page does not know who is in"
+    for address in ("#log", "#cube", "#roomsettings", "#info", "#maintenance"):
+        page.evaluate("(a) => { history.pushState(null, '', location.pathname + a); MassimoParts.pages.showAddress(); }", address)
+        frames(page)
+    asked = [u for _, u in page.requests[mark:] if re.search(r"/api/v1/(cubes|system|backups/unserved)\b", urlsplit(u).path)]
+    assert not asked, f"nothing of a Cube is asked for: {asked}"
+    assert page.evaluate("state.serial") is None, "no Cube is held"
+    page.unroute("**/api/v1/me")

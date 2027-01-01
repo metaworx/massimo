@@ -21,11 +21,12 @@ import (
 // it would stretch.
 var serialTests = map[string]string{
 	// A package variable swapped while the test runs.
-	"TestFullName":               "swaps lookupCNAME",
-	"TestGetSystemInterfaces":    "swaps hostInterfaces",
-	"TestProviderIssuerAtSaving": "swaps oidcClient (fakeDiscovery)",
-	"TestProvidersAPI":           "swaps oidcClient (fakeDiscovery)",
-	"TestWallReset":              "sets wallSilence to 0",
+	"TestFullName":                 "swaps lookupCNAME",
+	"TestGetSystemInterfaces":      "swaps hostInterfaces",
+	"TestProviderIssuerAnswersCut": "swaps oidcClient",
+	"TestProviderIssuerAtSaving":   "swaps oidcClient (fakeDiscovery)",
+	"TestProvidersAPI":             "swaps oidcClient (fakeDiscovery)",
+	"TestWallReset":                "sets wallSilence to 0",
 
 	// The list of common passwords turned off, for every server.
 	"TestUsersPasswordRuleCommonOff": "turns the list off (password.UseCommon)",

@@ -92,7 +92,7 @@ var (
 	codeServerRestoreNoTLSPlace = errorCode("server_restore_no_tls_place", "this server has no place for the TLS file %s (%s)", "file", "role")
 	codeServerRestoreUnwritable = errorCode("server_restore_unwritable",
 		"this server cannot write %s (%s); a service's protection keeps such a place read-only to it (the systemd unit's ProtectSystem): "+
-			"put the file in place by hand, from massimo store decrypt", "path", "reason")
+			"put the file in place by hand, from massimo server backups decrypt", "path", "reason")
 	codeServerRestoreFilesFailed   = errorCode("server_restore_files_failed", "the store is restored, but not every file: %s", "reason")
 	codeServerRestoreRestartFailed = errorCode("server_restore_restart_failed", "starting the restart: %s", "reason")
 )

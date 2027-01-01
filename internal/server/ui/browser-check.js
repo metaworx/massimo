@@ -15,15 +15,19 @@
 //   could parse it: the page's Content-Security-Policy refuses eval, which
 //   would ask here.
 // - The warning's texts are the skeleton's, in English, with data-i18n,
-//   which i18n.js and the page's start translate. That start may never
-//   come: i18n.js reads its texts with fetch and Promise and cuts them with
-//   String.prototype.matchAll, and what calls it at the page's start is the
-//   parts' bundle (the connect page) or waits for it (the page at /), which
-//   a browser without the probe's syntax cannot run. So where the syntax
-//   flag is unset, or fetch, Promise or matchAll is missing, the check reads
-//   the language's table itself with XMLHttpRequest, the language chosen as
-//   the page chooses it, and writes the warning's texts as text. A request
-//   that fails leaves the English.
+//   which i18n.js and the page's start translate. What will not work
+//   without a need is a list item of #browser-effects, hidden, its
+//   data-need the needs that share it; the items of what is missing are
+//   shown. A need added here gets an item in index.html and connect.html.
+//   The page's start may never come, or stop on the way: i18n.js reads its
+//   texts with fetch and Promise and cuts them with
+//   String.prototype.matchAll, what calls it at the page's start is the
+//   parts' bundle (the connect page) or waits for it (the page at /), and a
+//   browser that lacks one need or another cannot run either to its end.
+//   So, wherever something is missing, the check reads the language's table
+//   itself with XMLHttpRequest, the language chosen as the page chooses it,
+//   and writes the warning's texts as text. A request that fails leaves the
+//   English.
 //
 // The one name it adds to the page is window.massimoBrowser, {missing},
 // the names of what is missing, for the tests.
@@ -70,6 +74,16 @@
   need("replaceChildren", function () { return window.Element.prototype.replaceChildren; });
   need("getAnimations", function () { return window.Element.prototype.getAnimations; });
   need("WebAssembly", function () { return window.WebAssembly; });
+  // The page's Content-Security-Policy allows the password sign-in's
+  // WebAssembly with 'wasm-unsafe-eval', which an older browser ignores:
+  // building a module from its bytes, the empty one, then throws.
+  // (WebAssembly.validate does not ask the policy, and compile answers
+  // after the warning is written.)
+  if (window.WebAssembly) {
+    need("wasm-unsafe-eval", function () {
+      return new window.WebAssembly.Module(new window.Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+    });
+  }
   need(":has()", function () { return styles("selector(:has(*))"); });
   need("dialog:modal", function () { return styles("selector(dialog:modal)"); });
   need("inset", function () { return styles("inset", "0"); });
@@ -137,6 +151,24 @@
     request.send();
   }
 
+  // effects shows the list items of what is missing; where the page does not
+  // load, which the first item says, it shows that one alone.
+  function effects(frame) {
+    var items = frame.getElementsByTagName("li");
+    for (var i = 0; i < items.length; i++) {
+      var needs = items[i].getAttribute("data-need").split(" ");
+      for (var j = 0; j < needs.length; j++) {
+        if (missing.indexOf(needs[j]) >= 0) {
+          items[i].removeAttribute("hidden");
+          if (items[i].getAttribute("data-i18n") === "browser.effect.load") {
+            return;
+          }
+          break;
+        }
+      }
+    }
+  }
+
   function warn() {
     try {
       var frame = byId("browser-warning");
@@ -144,8 +176,9 @@
       byId("browser-close").addEventListener("click", function () {
         frame.setAttribute("hidden", ""); // until the next load
       });
+      effects(frame);
       frame.removeAttribute("hidden");
-      if (!syntax || !window.fetch || !window.Promise || !String.prototype.matchAll) translate(frame);
+      translate(frame);
     } catch (e) {
       // a warning that cannot be shown must not stop the page
     }

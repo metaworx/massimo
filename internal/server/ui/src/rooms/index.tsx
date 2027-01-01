@@ -11,7 +11,7 @@
  * and updated in place, in the user's order, with Home's row (Row.tsx;
  * Block 7). The plain code calls MassimoParts.rooms (rooms.js
  * renderRooms, showTileResult, roomUI and closePanels, app.js loadRooms
- * and selectCube, header.js somethingOpen, login.js); the tile's actions
+ * and seeCube, header.js somethingOpen, login.js); the tile's actions
  * stay plain and set the tile's live state, which the tile follows. A
  * room's forms are forgotten once a load no longer gives the room, or the
  * virtual thermostat whose settings they hold, and the settings asked to
@@ -137,10 +137,10 @@ const rooms = register("rooms", {
   /** loads takes a changed page.cubes_loaded (app.js takeCubesLoaded). */
   loads,
   /**
-   * showCard opens a Cube's card and brings it into view (the header's Cube
-   * choice, and an entry of Home's row, which gives its head the focus),
-   * its entry in the row filled from then on (Row.tsx); or shows the
-   * apartment's from its top.
+   * showCard opens a Cube's card and brings it into view (an entry of
+   * Home's row, which gives its head the focus), its entry in the row filled
+   * from then on (Row.tsx), an apartment shown left first (showCubes); or
+   * shows the apartment's from its top.
    */
   showCard(serial: string, focus?: boolean): void {
     if (serial.startsWith("apt:")) {
@@ -148,11 +148,13 @@ const rooms = register("rooms", {
       requestAnimationFrame(() => isShown("tiles") && window.scrollTo(0, 0));
       return;
     }
+    showCubes();
     const opens = !cardOpen(serial);
+    const seen = state.serial === serial;
     setCardOpen(serial, true);
-    // an entry of the row chooses no Cube, so it reads what it opens; under
+    // it reads what it opens; under
     // "one" opening reads the Cube itself (followCube)
-    if (focus && opens && state.cubesLoaded !== "one") void loadRooms(serial).catch(() => {});
+    if (focus && opens && seen && state.cubesLoaded !== "one") void loadRooms(serial).catch(() => {});
     askCard(serial);
     requestAnimationFrame(() => {
       const card = document.querySelector('.cube-card[data-cube="' + serial + '"]');

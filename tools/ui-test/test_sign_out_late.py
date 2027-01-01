@@ -32,8 +32,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import api_call
-from helpers import (answered, press_house, sign_in, sign_out_asked, choose_cube, choose_dots, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, config_tab,
-                     first_thermostat_room, in_tile, nothing_busy, unlisted_row, own_page, plan_of)
+from helpers import (press_house, choose_dots, frames, hold, reads_of, released, safe_route, show_view, wait_held,
+                     sign_off, config_tab, first_thermostat_room, in_tile, nothing_busy, unlisted_row, own_page,
+                     search_for_cubes, answered, sign_in, sign_out_asked, plan_of)
 
 SERIAL = "KEQ0000100"
 WAYS = ("sign-out", "expired")
@@ -57,13 +58,13 @@ def requests_of(page, method, end):
 
 @pytest.mark.parametrize("way", WAYS)
 def test_the_search_for_cubes(new_context, case, watch, guard, way):
-    """The header's search for Cubes (header/send.ts), answered in the next
+    """The search for Cubes (shared/discover.ts), answered in the next
     user's session, reads the Cubes no more and shows no toast. Fails on
     the page before: it read the Cubes and said "No new Cube found"."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
     held, sent = [], []
     hold(page, "**/api/v1/cubes/discover", "POST", held, sent)
-    choose_cube(page, "__discover")
+    search_for_cubes(page)
     assert wait_held(page, held), "the search is on its way"
     sign_off(page, way)
     cubes = requests_of(page, "GET", "/api/v1/cubes")
@@ -433,14 +434,14 @@ def test_refresh_now_after_a_late_poll(new_context, case, watch, guard, way):
 @pytest.mark.parametrize("way", WAYS)
 def test_the_search_for_cubes_reload(new_context, case, watch, guard, way):
     """The search for Cubes answered in the session, its reload of the
-    Cubes (app.js loadCubes) answered after it ended: the next user's Cube
-    choice does not stay "Searching…", and the search can run again."""
+    Cubes (app.js loadCubes) answered after it ended: the next user's search
+    button does not stay "Searching…", and the search can run again."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
     page.evaluate("clearInterval(state.pollTimer)")
     safe_route(page, "**/api/v1/cubes/discover", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"found": []})))
     held = []
     hold_first(page, "**/api/v1/cubes", "GET", held)
-    choose_cube(page, "__discover")
+    search_for_cubes(page)
     assert wait_held(page, held), "the search's reload is on its way"
     sign_off(page, way)
     let_go(page, held, [])

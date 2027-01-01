@@ -4,7 +4,7 @@
 /**
  * @file internal/server/ui/src/house/badges.tsx
  *
- * The badges of the page Settings (AP HouseSettings, Block 7): a value's
+ * The badges of the page Room settings (AP HouseSettings, Block 7): a value's
  * badge in a card's head, with Filter and Set all in its menu, and the entry
  * of a Cube, a room or a device, with Reset, Set others like this, the
  * values in use and another value. A choice only adds to the selection;

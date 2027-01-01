@@ -201,7 +201,7 @@ Units, plists, the Homebrew formula, the Windows service's arguments,
 the update helpers and `massimo update` itself start `massimo` by name,
 `update` and a rollback also a binary of another release.
 These names and flags are therefore part of the contract between releases:
-they are never renamed, they print no note,
+their old words are never dropped, they print no note,
 and a test (`cmd/massimo/frozen_test.go`) holds them.
 The flags `-env` and `-data` before the command are frozen too.
 
@@ -214,6 +214,10 @@ The flags `-env` and `-data` before the command are frozen too.
 | `install` | none |
 | `store info` | none; `this binary: N)`, or of a store too new for it the refusal's `this one is for version N`, is its schema version |
 | `store downgrade` | `-to` |
+
+`serve`, `install`, `update` and `restart` have a second name,
+`server run`, `service install`, `service update` and `service restart`;
+their callers keep the words of the table.
 
 Every other name may be renamed.
 A name that was renamed still works for two minor releases,

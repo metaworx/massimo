@@ -9,7 +9,7 @@
  * into a room, each its device's row (DeviceRow) with Put into a room… and
  * Remove from the Cube (capability structure) among the items of its menu ⋯
  * (AP Dropdowns v1.3, Block 13). The form that puts it into a room is
- * the shared PutForm, as the pairing has it, over the chosen Cube's rooms;
+ * the shared PutForm, as the pairing has it, over the Cube seen last's rooms;
  * Remove from the Cube asks first, under ⋯ (Question). Built once
  * per device and updated in place, so that the form keeps what is typed and
  * the focus when data comes in.
@@ -72,7 +72,7 @@ function sayOf(cube: string): (text: string, ok: boolean) => void {
 
 /**
  * Put is the form that puts the device into a room (the shared PutForm)
- * over the chosen Cube's rooms, the focus in its first field when it
+ * over the Cube seen last's rooms, the focus in its first field when it
  * opens; what is typed is kept while it is open. Its outcome is said
  * under the devices without a room, the row being gone after it, and so
  * is a refusal where the device went into its room all the same (a copy

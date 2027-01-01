@@ -24,7 +24,7 @@ import "./chrome";
 import type { ChromePart } from "./chrome";
 import { serverEvent as cubesEvent, signedOut as cubesSignedOut } from "./cubes";
 import type { CubesPart } from "./cubes";
-import { signedOut as headerSignedOut } from "./header";
+import { serverEvent as headerEvent, signedOut as headerSignedOut } from "./header";
 import { signedOut as houseSignedOut } from "./house";
 import type { HousePart } from "./house";
 import type { HeaderPart } from "./header";
@@ -184,7 +184,7 @@ export interface MassimoParts {
   chrome: ChromePart;
   /** System settings → Cubes and Cube settings (cubes/). */
   cubes: CubesPart;
-  /** The header: the Cube choice, the problems, the age, the server's sign, the certificate's line, the home notice (header/). */
+  /** The header: the problems, the age, the server's sign, the certificate's line, the home notice (header/). */
   header: HeaderPart;
   /** The house-wide settings: each Cube's run, its events and the dialog of its review and progress (house/). */
   house: HousePart;
@@ -307,6 +307,7 @@ register("serverEvent", (ev: ServerEvent) => {
   serverBackupsEvent(ev);
   sysinfoEvent(ev);
   backupsEvent(ev);
+  headerEvent(ev);
 });
 register("session", session);
 register("stillSession", stillSession);

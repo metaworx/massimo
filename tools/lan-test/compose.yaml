@@ -29,7 +29,7 @@ services:
         mac_address: "00:1a:22:00:00:01"
     volumes:
       - "${LAN_TEST_WORK:?run tools/lan-test/run.sh}:/m:ro"
-    command: [/m/massimo, fakecube, -greeting, /m/greeting.txt, -listen, "0.0.0.0:62910",
+    command: [/m/massimo, dev, fakecube, -greeting, /m/greeting.txt, -listen, "0.0.0.0:62910",
               -discovery, "0.0.0.0:23272", -discovery-serial, KEQ0000100]
 
   box:
@@ -87,7 +87,7 @@ services:
         mac_address: "00:1a:22:00:00:02"
     volumes:
       - "${LAN_TEST_WORK:?run tools/lan-test/run.sh}:/m:ro"
-    command: [/m/massimo, fakecube, -greeting, /m/greeting2.txt, -listen, "0.0.0.0:62910",
+    command: [/m/massimo, dev, fakecube, -greeting, /m/greeting2.txt, -listen, "0.0.0.0:62910",
               -discovery, "0.0.0.0:23272", -discovery-serial, KEQ0000101, -single-client,
               -control, "127.0.0.1:62911"]
 

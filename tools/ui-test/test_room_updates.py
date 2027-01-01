@@ -46,7 +46,7 @@ def state_event(page, rid):
     page.evaluate("""(rid) => {
       const r = state.rooms.find((x) => x.id === rid);
       const d = r.devices.find(isThermostat) || r.devices[0];
-      updateDevice(JSON.parse(JSON.stringify(d)));
+      updateDevice(JSON.parse(JSON.stringify(d)), state.serial);
     }""", rid)
     page.wait_for_timeout(50)
 
@@ -475,7 +475,7 @@ def test_config_says_a_name_stored_meanwhile(page, case, reads):
       const r = state.rooms.find((x) => x.id === rid);
       const d = JSON.parse(JSON.stringify(r.devices[0]));
       d.name = d.stored_name = "Named by an event";
-      updateDevice(d);
+      updateDevice(d, state.serial);
     }""", rid)
     head = page.locator(tile + " .config-body .cfg-device .device-main .device-name").first
     assert wait_until(page, "document.querySelector(%r).textContent === 'Named by an event'" % (tile + " .config-body .cfg-device .device-main .device-name"), 3), \
@@ -505,7 +505,7 @@ def test_new_setpoint_is_shown(page, case):
       const r = state.rooms.find((x) => x.id === rid);
       const d = JSON.parse(JSON.stringify(r.devices.find(isThermostat)));
       d.state.setpoint = 27.5;
-      updateDevice(d);
+      updateDevice(d, state.serial);
     }""", rid)
     assert wait_until(page, "document.querySelector(%r).textContent.includes('27')" % (tile + " .setpoint-big"), 3), \
         "the new setpoint: " + page.locator(tile + " .setpoint-big").inner_text()
@@ -824,7 +824,7 @@ def tell_vwt(page, reads, rid, stale=None, **fields):
       const v = JSON.parse(JSON.stringify(r.vwt));
       Object.assign(v.state, st);
       if (stale !== null) v.stale = stale;
-      updateDevice(v);
+      updateDevice(v, state.serial);
     }""", [rid, fields, stale])
 
 
@@ -919,7 +919,7 @@ def test_a_put_stays_with_its_cube_through_a_change_of_cube(page, case):
     held, sent = [], []
     hold(page, "**/api/v1/cubes", "GET", held, sent)
     try:
-        page.evaluate("selectCube('KEQ0000200')")
+        page.evaluate("seeCube('KEQ0000200')")
         assert wait_held(page, held), "the Cubes' read on its way"
         frames(page)
         assert page.evaluate("state.serial") == "KEQ0000200", "another Cube chosen"

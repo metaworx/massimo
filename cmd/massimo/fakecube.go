@@ -20,7 +20,7 @@ import (
 // runFakeCube serves a recorded greeting (a capture or the raw lines of a
 // backup) on a TCP port, so the other commands can be tried without a Cube.
 func runFakeCube(args []string) error {
-	fs := newFlagSet("fakecube")
+	fs := newFlagSet(cmdDevFakeCube)
 	listen := fs.String("listen", "127.0.0.1:62910", "`address` to listen on")
 	file := fs.String("greeting", "", "`file` with the protocol lines to send on connect (a capture, or a backup's lines)")
 	duty := fs.Int("duty", 0, "duty cycle `percent` to report in S replies")
@@ -37,7 +37,7 @@ func runFakeCube(args []string) error {
 	holdDead := fs.Duration("hold-dead", fakecube.DefaultHoldDead, "with -single-client, how long a session that ended while the fake was silent (the control's POST /silent) is held, as the Cube holds one whose end an outage lost; an R to -discovery frees it at once")
 	pair := fs.String("pair", "", "a `device` that joins pairing mode, <template rf>,<rf>,<serial>[,<delay>]: a copy of the greeting's <template rf>, which joins <delay> (default 2s) after n:")
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "usage: massimo fakecube -greeting <file> | -fixture <name> [-listen 127.0.0.1:62910]\n\nBehave like a Cube's LAN interface, using recorded data.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo dev fakecube -greeting <file> | -fixture <name> [-listen 127.0.0.1:62910]\n\nBehave like a Cube's LAN interface, using recorded data.\n\n")
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
@@ -50,7 +50,7 @@ func runFakeCube(args []string) error {
 	var err error
 	switch {
 	case (*file == "") == (*fixture == ""):
-		return fmt.Errorf("fakecube: one of -greeting and -fixture is required")
+		return fmt.Errorf("dev fakecube: one of -greeting and -fixture is required")
 	case *fixture != "":
 		greeting, err = fakecube.LoadFixture(*fixture)
 	default:
@@ -67,7 +67,7 @@ func runFakeCube(args []string) error {
 	}
 	if *pair != "" {
 		if srv.Pair, err = parsePair(greeting, *pair); err != nil {
-			return fmt.Errorf("fakecube: -pair: %w", err)
+			return fmt.Errorf("dev fakecube: -pair: %w", err)
 		}
 	}
 	addr, err := srv.Start(*listen)
@@ -86,7 +86,7 @@ func runFakeCube(args []string) error {
 	if *discovery != "" {
 		d, err := fakecube.StartDiscovery(*discovery, *discoverySerial, 0x0a0b0c)
 		if err != nil {
-			return fmt.Errorf("fakecube: -discovery: %w", err)
+			return fmt.Errorf("dev fakecube: -discovery: %w", err)
 		}
 		defer d.Close()
 		d.SetOnRestart(srv.Restart) // an R ends the TCP sessions too

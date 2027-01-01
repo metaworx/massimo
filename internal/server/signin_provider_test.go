@@ -703,12 +703,73 @@ func TestProviderFailedStart(t *testing.T) {
 	}
 }
 
-// The provider's error text is cut for the log at a character's edge.
-func TestCutBytes(t *testing.T) {
+// A provider's answer may be of any size: the log of a link refused at
+// the sign-in takes of it what it takes of every error of the flow.
+func TestProviderRefusedAtTheStepIsLoggedCut(t *testing.T) {
 	t.Parallel()
-	for in, want := range map[string]string{"short": "short", "abcdef": "abcde", "abcdä": "abcd", "ää ä": "ää "} {
-		if got := cutBytes(in, 5); got != want {
-			t.Errorf("%q: %q, not %q", in, got, want)
-		}
+	r := newProviderRig(t)
+	_, code := r.newCodeUser(t, "anna", store.RoleViewer)
+	started := r.start(t, r.passwordStepWith(t, "anna", code))
+	// the callback reads the provider's discovery again
+	r.s.oidc.mu.Lock()
+	r.s.oidc.discovery = nil
+	r.s.oidc.mu.Unlock()
+	r.idp.issuer = "http://example.invalid/" + strings.Repeat("a", 100<<10)
+	r.idp.grant(t, r.ts, started, map[string]any{"sub": "a1"})
+	var cur testkit.Cursor
+	line, _ := r.logs.Await(t, cur, "the refusal", testkit.Msg("api: OpenID Connect link at the sign-in refused"))
+	if why := line.Attrs["error"]; len(why) == 0 || len(why) > oidcLogError {
+		t.Errorf("an error of %d bytes in the log", len(why))
+	}
+}
+
+// The answer of a provider not reached, at the start of a sign-in and so
+// to who follows an invitation, takes no more of its error than the log.
+func TestProviderNotReachedIsAnsweredCut(t *testing.T) {
+	t.Parallel()
+	r := newProviderRig(t)
+	_, code := r.newCodeUser(t, "anna", store.RoleViewer)
+	step := r.passwordStepWith(t, "anna", code)
+	r.idp.issuer = "http://example.invalid/" + strings.Repeat("a", 100<<10)
+	a := r.choose(t, step, map[string]any{"provider": "cloud", "redirect": r.ts.URL + "/"})
+	wantRefused(t, "not reached", a, 502, "provider_unreached")
+	if len(a.text) > 4*oidcLogError {
+		t.Errorf("an answer of %d bytes", len(a.text))
+	}
+}
+
+// A sign-in through a provider that is refused keeps the account's name
+// whole up to the longest a user may have, as every failed sign-in does.
+func TestProviderSignInRefusedKeepsALongName(t *testing.T) {
+	t.Parallel()
+	r := newProviderRig(t)
+	email := strings.Repeat("a", store.MaxUserName-len("@example.invalid")) + "@example.invalid"
+	r.idp.signIn(t, r.ts, "cloud", map[string]any{"sub": "x1", "email": email, "email_verified": true})
+	var lines []struct{ Summary struct{ User string } }
+	if code := getJSON(t, r.ts, r.owner, "/api/v1/log?kind=login_failed", &lines); code != 200 || len(lines) != 1 || lines[0].Summary.User != email {
+		t.Errorf("the log: %d %v", code, lines)
+	}
+}
+
+// An address of any size that a provider verified, and no user is created
+// for, is logged cut.
+func TestProviderUserNotCreatedIsLoggedCut(t *testing.T) {
+	t.Parallel()
+	r := newProviderRig(t)
+	if _, err := r.st.UpdateProvider(t.Context(), "cloud", func(p *store.AuthProvider) error {
+		p.AutoCreate, p.AutoRole, p.AutoDomains = true, store.RoleGuest, []string{"example.invalid"}
+		return nil
+	}, 0); err != nil {
+		t.Fatal(err)
+	}
+	// where a name must be an e-mail address, the address is the name
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/settings", r.owner, `{"auth.user_names":"email"}`); code != 200 {
+		t.Fatalf("the setting: %d %s", code, text)
+	}
+	r.idp.signIn(t, r.ts, "cloud", map[string]any{"sub": "x1", "email": strings.Repeat("a", 100<<10) + "@example.invalid", "email_verified": true})
+	var cur testkit.Cursor
+	line, _ := r.logs.Await(t, cur, "the refusal", testkit.Msg("api: a provider's user not created"))
+	if why := line.Attrs["error"]; len(why) == 0 || len(why) > oidcLogError {
+		t.Errorf("an error of %d bytes in the log", len(why))
 	}
 }

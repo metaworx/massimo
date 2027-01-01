@@ -355,7 +355,7 @@ func Install(o Options) error {
 // drop-in, unless -no-update-helper turns it off.
 func configure(o Options, m Manager) error {
 	if !m.Configurable() {
-		return fmt.Errorf("%s; massimo install is for a box without the package", m)
+		return fmt.Errorf("%s; massimo service install is for a box without the package", m)
 	}
 	if err := Check(o); err != nil {
 		return err

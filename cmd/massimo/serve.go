@@ -35,7 +35,7 @@ import (
 
 // runServe starts the HTTP API over every configured Cube.
 func runServe(args []string) error {
-	fs := newFlagSet("serve")
+	fs := newFlagSet(cmdServerRun)
 	listenDefault := os.Getenv("MASSIMO_LISTEN")
 	if listenDefault == "" {
 		listenDefault = "127.0.0.1:8099"
@@ -96,7 +96,7 @@ func runServe(args []string) error {
 	// A switch's variable that it does not take is the start's checks'
 	// to refuse (startchecks.go), unless the flag is given.
 	allowReboot, _ := newSwitchFlag("allow-reboot", rebootVar, os.Getenv(rebootVar))
-	fs.Var(allowReboot, "allow-reboot", "let the owner reboot the computer from the API and the web UI: under systemd or launchd with the root helper of massimo install -reboot-helper, and as the Windows service (default "+rebootVar+", "+switchHelp("allow-reboot")+"; else off)")
+	fs.Var(allowReboot, "allow-reboot", "let the owner reboot the computer from the API and the web UI: under systemd or launchd with the root helper of massimo service install -reboot-helper, and as the Windows service (default "+rebootVar+", "+switchHelp("allow-reboot")+"; else off)")
 	announceOn, _ := newSwitchFlag("announce", env.Announce, os.Getenv(env.Announce))
 	fs.Var(announceOn, "announce", "announce the server on the LAN by mDNS as "+announce.ServiceType+", with its node, version and certificate, for massimo discover and the apps (default "+env.Announce+", "+switchHelp("announce")+"; else the setting announce of the store, ☰ → Maintenance, whose auto is on when -listen is reachable from the LAN, off on a loopback address)")
 	// On unless the flag or the variable says off.
@@ -115,7 +115,7 @@ func runServe(args []string) error {
 	hstsFlag := fs.String("hsts", os.Getenv(hstsVar), "with a public certificate, tell browsers to use https:// for its host for this number of `days` (Strict-Transport-Security; default "+hstsVar+", else 365); 0 sends max-age=0, which clears it, and is the way before going back to plain HTTP")
 	snFlag(fs)
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "usage: massimo [-data <dir>] serve [-listen 127.0.0.1:8099] [-addr <ip>] [-proxy <addr>[:<port>]] [-log <file>] [-log-level debug] [-log-format json|plain] [-tls files -tls-cert <pem> -tls-key <pem> | -tls self-signed | -tls acme -tls-names <name> [-tls-http :80 | -acme-dns-hook <script>]] [-local-names <list>] [-plain-http <list>|all] [-proxy-certs <files>]\n\nKeep every configured Cube connected, serve the JSON API (see internal/server\nfor the routes) and answer as a Cube on the LAN (port 62910 and UDP\ndiscovery), so that other programs and the original software connect to the\nserver instead of the Cube, which serves only one client at a time.\n\nOn an address the LAN reaches, the server announces itself by mDNS as\n_massimo._tcp (-announce), so that massimo discover and the apps find it.\n\nThe Cubes and the server's settings are kept in massimo.db in the data\ndirectory (-data, MASSIMO_DATA, else the current directory). At every start\na Cube of the settings file (MASSIMO_CUBE_<SN>_ADDRESS, _NAME, _PROXY) that\nthe store does not know is added to it; afterwards the store wins, and a\nline of the file that differs is logged.\n\nThe port always speaks TLS. It presents the box's own certificate, which the\nserver's own CA signs for the box's names and -local-names, and which browsers\nwarn about once per device until the CA is installed (massimo tls ca):\ncompare the fingerprint the log shows. With -tls files or -tls acme the names\nof a public certificate get that one instead: from the certificate and key\nfiles, re-read when they change, so a renewal needs no restart; or from\nLet's Encrypt for a DNS name that resolves to this box, validated on port\n443 (TLS-ALPN-01), or on port 80 too with -tls-http :80 (HTTP-01), or with\n-acme-dns-hook through a script that sets the DNS record (DNS-01: no port,\nwildcards), kept and renewed in the data directory's tls/acme/. Browsers are\nthen told to use https:// for those names for a year (-hsts). Plain HTTP on\nthe same port is answered to this computer, to the trusted proxies\n(-trusted-proxies) and to the callers of -plain-http alone.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo [-data <dir>] server run [-listen 127.0.0.1:8099] [-addr <ip>] [-proxy <addr>[:<port>]] [-log <file>] [-log-level debug] [-log-format json|plain] [-tls files -tls-cert <pem> -tls-key <pem> | -tls self-signed | -tls acme -tls-names <name> [-tls-http :80 | -acme-dns-hook <script>]] [-local-names <list>] [-plain-http <list>|all] [-proxy-certs <files>]\n\nKeep every configured Cube connected, serve the JSON API (see internal/server\nfor the routes) and answer as a Cube on the LAN (port 62910 and UDP\ndiscovery), so that other programs and the original software connect to the\nserver instead of the Cube, which serves only one client at a time.\n\nOn an address the LAN reaches, the server announces itself by mDNS as\n_massimo._tcp (-announce), so that massimo discover and the apps find it.\n\nThe Cubes and the server's settings are kept in massimo.db in the data\ndirectory (-data, MASSIMO_DATA, else the current directory). At every start\na Cube of the settings file (MASSIMO_CUBE_<SN>_ADDRESS, _NAME, _PROXY) that\nthe store does not know is added to it; afterwards the store wins, and a\nline of the file that differs is logged.\n\nThe port always speaks TLS. It presents the box's own certificate, which the\nserver's own CA signs for the box's names and -local-names, and which browsers\nwarn about once per device until the CA is installed (massimo tls ca):\ncompare the fingerprint the log shows. With -tls files or -tls acme the names\nof a public certificate get that one instead: from the certificate and key\nfiles, re-read when they change, so a renewal needs no restart; or from\nLet's Encrypt for a DNS name that resolves to this box, validated on port\n443 (TLS-ALPN-01), or on port 80 too with -tls-http :80 (HTTP-01), or with\n-acme-dns-hook through a script that sets the DNS record (DNS-01: no port,\nwildcards), kept and renewed in the data directory's tls/acme/. Browsers are\nthen told to use https:// for those names for a year (-hsts). Plain HTTP on\nthe same port is answered to this computer, to the trusted proxies\n(-trusted-proxies) and to the callers of -plain-http alone.\n\n")
 		printDefaultsBut(fs, "app-contract-min")
 	}
 	if err := parseFlags(fs, args); err != nil {
@@ -337,7 +337,7 @@ func runServe(args []string) error {
 		checkpointStore(rctx, inst.Store(), logger)
 	}))
 	srv.SetSettingsRead(settingsRead)
-	// GET /api/v1/config: the settings in effect, as massimo config shows
+	// GET /api/v1/config: the settings in effect, as massimo server settings shows
 	srv.SetConfigView(func() server.ConfigView { return configView(*listen, tlsInEffect) })
 	if hups != nil {
 		hups.ready(func() {

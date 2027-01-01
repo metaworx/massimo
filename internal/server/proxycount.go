@@ -12,6 +12,13 @@ package server
 // equal where their kind, error, details and client address without the
 // port are. A Cube counts for itself, and what is counted is kept from
 // all three of the log, the stream and the server's own log.
+//
+// The failed steps of the commands these clients pass on are counted the
+// same way, by a counter of their own (AP AlertsStored v1.17, Block 4,
+// D14-A): two are equal where their device, their key and their room are,
+// whatever the client's address, the error and the state, which a client
+// can vary at will. The room keeps one room's failures out of another's
+// line: a passed-on room command has no device.
 
 import (
 	"encoding/json"
@@ -41,11 +48,79 @@ func timerAfter(d time.Duration, f func()) func() {
 	return func() { t.Stop() }
 }
 
-// proxyCounter counts a Cube's proxy lines. write writes a line into the
-// log, the stream and the server's own log; it is called under mu, so
-// that the lines keep their order, and must not come back to the
-// counter.
+// countRules say what a proxyCounter counts together, and as what.
+type countRules struct {
+	// equal is what makes two lines equal, and the line that counts those
+	// like ev, without its more and its like.
+	equal func(ev event) (key string, count event)
+	// ends, where set, reports whether ev also ends the counting of count,
+	// a line not equal to it (ended).
+	ends func(count, ev event) bool
+	// rest is the line that counts those beyond proxyDiffering.
+	rest func(ev event) event
+	// counted, where set, is told of each line counted, to take from its
+	// count line what the lines do not share.
+	counted func(count *event, ev event)
+	// related, where set, reports whether a line of one kind settles one
+	// of the other: the pending counts of a kind are then written before a
+	// line of a related one (before). Unset, a line ends the counting of
+	// the lines equal to it alone (ended).
+	related func(a, b string) bool
+}
+
+// proxyLineRules count the proxy's own lines.
+var proxyLineRules = countRules{
+	equal: func(ev event) (string, event) {
+		key, summary := proxyKey(ev)
+		return key, event{Kind: ev.Kind, Source: "proxy", Level: ev.Level, Summary: summary}
+	},
+	rest:    func(ev event) event { return event{Kind: ev.Kind, Source: "proxy", Level: ev.Level} },
+	related: proxyRelated,
+}
+
+// commandLineRules count the lines at warn of the commands that a proxy's
+// clients pass on, marked by markProxyCommand, by device, key and room.
+// The line that counts the further devices' has rest and no device.
+var commandLineRules = countRules{
+	equal: func(ev event) (string, event) {
+		summary := map[string]any{}
+		for _, k := range []string{"asked", "remote", "key", "state"} {
+			if v, ok := ev.Summary[k]; ok {
+				summary[k] = v
+			}
+		}
+		key, _ := json.Marshal([]any{ev.Device, summaryText(&ev, "key"), ev.room})
+		return string(key), event{Kind: ev.Kind, Source: ev.Source, Level: ev.Level, Device: ev.Device, Serial: ev.Serial, room: ev.room, Summary: summary}
+	},
+	// A device's command ends its counting in every room it was in.
+	ends: func(count, ev event) bool {
+		return ev.Device != "" && count.Device == ev.Device && summaryText(&count, "key") == summaryText(&ev, "key")
+	},
+	rest: func(ev event) event {
+		return event{Kind: ev.Kind, Source: ev.Source, Level: ev.Level, Summary: map[string]any{"asked": setByProxy, "rest": true}}
+	},
+	counted: func(count *event, ev event) {
+		if count.Summary["remote"] != ev.Summary["remote"] {
+			delete(count.Summary, "remote")
+		}
+	},
+}
+
+// markProxyCommand marks a line of a command as a proxy client's, whose
+// failures are counted, with the client's address without its port.
+func markProxyCommand(ev *event, remote string) {
+	ev.Summary["asked"] = setByProxy
+	if remote != "" {
+		ev.Summary["remote"] = peerIP(remote)
+	}
+}
+
+// proxyCounter counts a Cube's lines of the proxy's clients, by rules.
+// write writes a line into the log, the stream and the server's own log;
+// it is called under mu, so that the lines keep their order, and must
+// not come back to the counter.
 type proxyCounter struct {
+	rules countRules
 	write func(event)
 	after afterFunc
 
@@ -66,23 +141,25 @@ type proxyCountWindow struct {
 // proxyTally counts the lines like one that was written.
 type proxyTally struct {
 	n     int
-	last  time.Time // of the last line counted
-	kind  string
-	level string
-	// summary is the written line's, the address without the port; nil
-	// for the rest, whose lines differ.
-	summary map[string]any
-	like    *store.LogRef // the written line's place in the log
+	last  time.Time     // of the last line counted
+	count event         // the line that counts them, but for its more, its like and its time
+	like  *store.LogRef // the written line's place in the log
 }
 
+// newProxyCounter counts the proxy's own lines.
 func newProxyCounter(write func(event), after afterFunc) *proxyCounter {
+	return newLineCounter(proxyLineRules, write, after)
+}
+
+// newLineCounter counts lines by rules.
+func newLineCounter(rules countRules, write func(event), after afterFunc) *proxyCounter {
 	if after == nil {
 		after = timerAfter
 	}
-	return &proxyCounter{write: write, after: after, windows: map[string]*proxyCountWindow{}}
+	return &proxyCounter{rules: rules, write: write, after: after, windows: map[string]*proxyCountWindow{}}
 }
 
-// add takes a line of the proxy's: it writes it or counts it.
+// add takes a line the counter is for: it writes it or counts it.
 func (c *proxyCounter) add(ev event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -90,14 +167,17 @@ func (c *proxyCounter) add(ev event) {
 		c.write(ev)
 		return
 	}
-	key, summary := proxyKey(ev)
+	key, count := c.rules.equal(ev)
 	if w := c.windows[ev.Kind]; w != nil {
 		if t := w.lines[key]; t != nil {
 			t.n, t.last = t.n+1, ev.Time
+			if c.rules.counted != nil {
+				c.rules.counted(&t.count, ev)
+			}
 			return
 		}
 		if len(w.lines) >= proxyDiffering {
-			w.rest.n, w.rest.last, w.rest.level = w.rest.n+1, ev.Time, ev.Level
+			w.rest.n, w.rest.last, w.rest.count.Level = w.rest.n+1, ev.Time, ev.Level
 			return
 		}
 	}
@@ -107,12 +187,12 @@ func (c *proxyCounter) add(ev event) {
 	ev.ref = ref
 	w := c.windows[ev.Kind]
 	if w == nil {
-		w = &proxyCountWindow{lines: map[string]*proxyTally{}, rest: proxyTally{kind: ev.Kind, like: ref}}
+		w = &proxyCountWindow{lines: map[string]*proxyTally{}, rest: proxyTally{count: c.rules.rest(ev), like: ref}}
 		kind, win := ev.Kind, w
 		w.stop = c.after(proxyWindow, func() { c.expire(kind, win) })
 		c.windows[kind] = w
 	}
-	w.lines[key] = &proxyTally{kind: ev.Kind, level: ev.Level, summary: summary, like: ref}
+	w.lines[key] = &proxyTally{count: count, like: ref}
 	c.write(ev)
 }
 
@@ -151,11 +231,54 @@ func (c *proxyCounter) before(kind string) {
 	c.beforeLocked(kind)
 }
 
+// ended ends the counting of the lines equal to a line that settles
+// them, writing what is pending of them, so that the line comes after it
+// and the next one like them is written at once; called before the line
+// is written.
+func (c *proxyCounter) ended(ev event) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	w := c.windows[ev.Kind]
+	if w == nil {
+		return
+	}
+	key, _ := c.rules.equal(ev)
+	var keys []string
+	var due []*proxyTally
+	for _, k := range slices.Sorted(maps.Keys(w.lines)) {
+		t := w.lines[k]
+		if k != key && (c.rules.ends == nil || !c.rules.ends(t.count, ev)) {
+			continue
+		}
+		keys = append(keys, k)
+		if t.n > 0 {
+			due = append(due, t)
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+	c.writeLocked(due)
+	for _, k := range keys {
+		delete(w.lines, k)
+	}
+	if len(w.lines) == 0 && w.rest.n == 0 {
+		w.stop()
+		delete(c.windows, ev.Kind)
+	}
+}
+
 func (c *proxyCounter) beforeLocked(kind string) {
+	if c.rules.related == nil {
+		return
+	}
 	var due []*proxyTally
 	var settled []string
 	for _, k := range slices.Sorted(maps.Keys(c.windows)) {
-		if !proxyRelated(k, kind) {
+		if !c.rules.related(k, kind) {
 			continue
 		}
 		due = append(due, c.windows[k].tallies()...)
@@ -194,9 +317,9 @@ func (c *proxyCounter) writeLocked(due []*proxyTally) {
 	for _, t := range due {
 		seen[t] = true
 	}
-	for i := 0; i < len(due); i++ {
+	for i := 0; i < len(due) && c.rules.related != nil; i++ {
 		for _, k := range slices.Sorted(maps.Keys(c.windows)) {
-			if !proxyRelated(k, due[i].kind) {
+			if !c.rules.related(k, due[i].count.Kind) {
 				continue
 			}
 			for _, t := range c.windows[k].tallies() {
@@ -208,7 +331,8 @@ func (c *proxyCounter) writeLocked(due []*proxyTally) {
 	}
 	slices.SortStableFunc(due, func(a, b *proxyTally) int { return a.last.Compare(b.last) })
 	for _, t := range due {
-		summary := maps.Clone(t.summary)
+		ev := t.count
+		summary := maps.Clone(ev.Summary)
 		if summary == nil {
 			summary = map[string]any{}
 		}
@@ -219,7 +343,8 @@ func (c *proxyCounter) writeLocked(due []*proxyTally) {
 			summary["like"] = id
 		}
 		t.n = 0
-		c.write(event{Kind: t.kind, Source: "proxy", Level: t.level, Time: time.Now(), Summary: summary, like: t.like})
+		ev.Time, ev.Summary, ev.like = time.Now(), summary, t.like
+		c.write(ev)
 	}
 }
 

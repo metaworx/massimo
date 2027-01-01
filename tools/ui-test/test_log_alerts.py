@@ -409,7 +409,7 @@ def test_this_cube_points_to_the_others(page, case, after_pages):
         assert wait_until(page, "state.cubes.length === 2", 5), "two Cubes"
         choose_open(page)
         choice = page.locator("#log-cubes")
-        assert choice.is_visible() and choice.input_value() == "", "this Cube chosen"
+        assert wait_until(page, "document.getElementById('log-cubes').value === state.serial", 5) and choice.is_visible(), "this Cube chosen"
         assert wait_until(page, "!!document.querySelector('#log-lines .log-check-all')", 5), "the empty view"
         assert page.locator("#log-lines .log-line").count() == 0, "none of this Cube's"
         view = page.locator("#log-lines .log-check-all")

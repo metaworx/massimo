@@ -1,5 +1,5 @@
 > **Fragment** — inlined by `tools/sync-docs.sh`; not a standalone document.
-# {{project_name}} — Project Contract (v1.42.4)
+# {{project_name}} — Project Contract (v1.42.5)
 <!-- TEMPLATE: installed as {{guidelines_root}}/project/_CONTRACT.md. Replace
      every {{TODO: …}}, delete rows that do not apply. Shared documents
      never name a project or carry a project path - they reference this file. -->
@@ -130,7 +130,7 @@ the ones an agent trips over most come first:
   `.env`, backups and logs are gitignored.
   The checkout's `.env` points at real hardware,
   so tests and manual runs use `MASSIMO_ENV_FILE=/dev/null` or the fake Cube
-  (`massimo fakecube`).
+  (`massimo dev fakecube`).
 - **The Cube.**
   Protocol bytes are built only in `internal/protocol/cube` and tested against
   captured lines byte for byte;

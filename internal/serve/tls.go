@@ -241,7 +241,7 @@ func Supplied(o TLS, dataDir string) (certs.Supplied, error) {
 }
 
 // PublicHosts are the host names of o's public certificate as it can be
-// read now, for a command beside the server (massimo link); none where o
+// read now, for a command beside the server (massimo server link); none where o
 // names no public certificate.
 func PublicHosts(o TLS, dataDir string) ([]string, error) {
 	src, err := publicSource(o, dataDir, slog.New(slog.DiscardHandler))

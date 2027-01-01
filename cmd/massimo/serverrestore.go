@@ -3,7 +3,7 @@
 
 package main
 
-// massimo store restore <file|id> -scope <list> -key <file> [-identity]
+// massimo server restore <file|id> -scope <list> -key <file> [-identity]
 // [-identity-key <file>] [-env] [-tls] [-plan]: a server backup restored by scope (AP
 // ServerBackup v1.0, Block 5; docs/store.md, "Restore by scope"). Through
 // a running serve, its API with MASSIMO_API_TOKEN, where one answers, a
@@ -43,7 +43,7 @@ import (
 // maxKeyFile bounds the key file a restore reads.
 const maxKeyFile = 1 << 20
 
-// restoreArgs are store restore's options.
+// restoreArgs are server restore's options.
 type restoreArgs struct {
 	scopes   []string
 	keyFile  string
@@ -141,19 +141,19 @@ func readIdentityKeyFile(path string) ([]byte, error) {
 	return b, nil
 }
 
-// restore is massimo store restore: ref a backup file, or a backup's id
-// as massimo store backups lists it.
+// restore is massimo server restore: ref a backup file, or a backup's id
+// as massimo server backups lists it.
 func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) error {
 	key, err := readKeyFile(a.keyFile)
 	if err != nil {
-		return fmt.Errorf("store restore: %w", err)
+		return fmt.Errorf("server restore: %w", err)
 	}
 	idKey, err := readIdentityKeyFile(a.identityKeyFile)
 	if err != nil {
-		return fmt.Errorf("store restore: %w", err)
+		return fmt.Errorf("server restore: %w", err)
 	}
 	if _, err := serverbackup.ParseScopes(a.scopes); err != nil {
-		return fmt.Errorf("store restore: %w", err)
+		return fmt.Errorf("server restore: %w", err)
 	}
 	file := ""
 	if fi, err := os.Stat(ref); err == nil && fi.Mode().IsRegular() {
@@ -165,10 +165,10 @@ func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) erro
 	uuid := ""
 	if file == "" {
 		if uuid, err = c.resolve(ctx, ref); err != nil {
-			return fmt.Errorf("store restore: %w", err)
+			return fmt.Errorf("server restore: %w", err)
 		}
 	}
-	unlock, err := c.lockJobs(ctx, "restore")
+	unlock, err := c.lockJobs(ctx, cmdServerRestore)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) erro
 	if a.plan {
 		st, err = c.open(true)
 	} else if st, err = store.OpenAlone(c.dir, store.Options{Version: versionString(), Logger: c.log}); errors.Is(err, store.ErrInUse) {
-		return fmt.Errorf("store restore: %w; where serve runs, the restore goes through it: check that it answers and that %s names this store, "+
+		return fmt.Errorf("server restore: %w; where serve runs, the restore goes through it: check that it answers and that %s names this store, "+
 			"or stop it and restore on the store", err, tokenVar)
 	} else if err != nil {
 		err = storeError(c.dir, err)
@@ -194,14 +194,14 @@ func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) erro
 	if a.plan {
 		p, err := cat.Plan(ctx, o)
 		if err != nil {
-			return fmt.Errorf("store restore: %w", err)
+			return fmt.Errorf("server restore: %w", err)
 		}
 		c.printRestore(planOf(p, st), true)
 		return nil
 	}
 	fresh, err := freshStore(ctx, st, cat)
 	if err != nil {
-		return fmt.Errorf("store restore: %w", err)
+		return fmt.Errorf("server restore: %w", err)
 	}
 	if fresh {
 		o.NoBackupFirst, o.NoUsers, o.NoData = true, true, true
@@ -210,11 +210,11 @@ func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) erro
 	if sel, _ := serverbackup.ParseScopes(o.Scopes); sel.Has(serverbackup.ScopeUsers) || sel.Has(serverbackup.ScopeIntegrations) {
 		p, err := cat.Plan(ctx, o)
 		if err != nil {
-			return fmt.Errorf("store restore: %w", err)
+			return fmt.Errorf("server restore: %w", err)
 		}
 		if p.Restricted && p.Refused == "" && p.Report.AccountsOnly != nil {
 			if o.AccountsConfirm, err = c.confirmAccounts(*p.Report.AccountsOnly, a.force); err != nil {
-				return fmt.Errorf("store restore: %w", err)
+				return fmt.Errorf("server restore: %w", err)
 			}
 		}
 	}
@@ -223,7 +223,7 @@ func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) erro
 		c.printMissing(res.Report)
 	}
 	if !res.Committed {
-		return fmt.Errorf("store restore: %w", err)
+		return fmt.Errorf("server restore: %w", err)
 	}
 	r := cliRestore{Scopes: res.Selection.Scopes, Serials: res.Selection.Serials, Files: res.Files, Report: res.Report, Before: res.Before.UUID}
 	for _, cb := range res.Report.Cubes {
@@ -232,13 +232,13 @@ func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) erro
 	r.Restart.Blocked = "no serve runs; start it"
 	c.printRestore(r, false)
 	if err != nil {
-		return fmt.Errorf("store restore: %w", err)
+		return fmt.Errorf("server restore: %w", err)
 	}
 	return nil
 }
 
-// newBoxNote is what store restore says on standard error of a new box.
-const newBoxNote = "store restore: a new box, without a regular user, a key, a Cube, a room or an integration: no backup of it is taken first"
+// newBoxNote is what server restore says on standard error of a new box.
+const newBoxNote = "server restore: a new box, without a regular user, a key, a Cube, a room or an integration: no backup of it is taken first"
 
 // freshStore reports whether st is a new box's: no regular user
 // (store.CountUsers), no configured Cube, room or integration
@@ -312,7 +312,7 @@ func (c *backupCLI) restoreThroughServe(ctx context.Context, ref, file string, k
 				Backups []cliBackup `json:"backups"`
 			}
 			if err := c.api.do(ctx, http.MethodGet, "/api/v1/server-backups", nil, &ans); err != nil {
-				return fmt.Errorf("store restore: %w", err)
+				return fmt.Errorf("server restore: %w", err)
 			}
 			for _, b := range ans.Backups {
 				held[b.UUID] = true
@@ -320,7 +320,7 @@ func (c *backupCLI) restoreThroughServe(ctx context.Context, ref, file string, k
 		}
 		var targets []string
 		if uuid, targets, err = c.api.upload(ctx, "/api/v1/server-backups/upload", file); err != nil {
-			return fmt.Errorf("store restore: the upload: %w", err)
+			return fmt.Errorf("server restore: the upload: %w", err)
 		}
 		fmt.Fprintf(c.out, "uploaded %s as %s\n", file, shortBackupID(uuid))
 		if a.plan && !held[uuid] {
@@ -336,7 +336,7 @@ func (c *backupCLI) restoreThroughServe(ctx context.Context, ref, file string, k
 			}()
 		}
 	} else if uuid, err = c.resolve(ctx, ref); err != nil {
-		return fmt.Errorf("store restore: %w", err)
+		return fmt.Errorf("server restore: %w", err)
 	}
 	body := map[string]any{"key_file": string(key), "scopes": a.scopes, "take_identity": a.identity, "env": a.env, "tls": a.tls}
 	if idKey != nil {
@@ -354,14 +354,14 @@ func (c *backupCLI) restoreThroughServe(ctx context.Context, ref, file string, k
 	// plan's list, ask for it, and send the restore again with it.
 	var p cliRestore
 	if err := c.api.do(ctx, http.MethodPost, path+"/plan", body, &p); err != nil {
-		return fmt.Errorf("store restore: %w", err)
+		return fmt.Errorf("server restore: %w", err)
 	}
 	if p.Report.AccountsOnly == nil {
 		return err
 	}
 	hash, err := c.confirmAccounts(*p.Report.AccountsOnly, a.force)
 	if err != nil {
-		return fmt.Errorf("store restore: %w", err)
+		return fmt.Errorf("server restore: %w", err)
 	}
 	body["accounts_confirm"] = hash
 	return c.sendRestore(ctx, path, body, false)
@@ -493,14 +493,14 @@ func (c *backupCLI) restoreNewBox(ctx context.Context, file string, key, idKey [
 	sel, _ := serverbackup.ParseScopes(a.scopes)
 	switch {
 	case file == "":
-		return errors.New("store restore: this server is a new box, without a regular user or a key: it starts from a backup file; give the file")
+		return errors.New("server restore: this server is a new box, without a regular user or a key: it starts from a backup file; give the file")
 	case len(sel.Scopes) != len(serverbackup.Scopes) || len(sel.Serials) > 0:
-		return errors.New("store restore: this server is a new box, without a regular user or a key: it starts from every scope of the backup; give -scope all")
+		return errors.New("server restore: this server is a new box, without a regular user or a key: it starts from every scope of the backup; give -scope all")
 	}
 	fmt.Fprintln(c.notes(), newBoxNote)
 	uuid, _, err := c.api.upload(ctx, "/api/v1/setup/backup", file)
 	if err != nil {
-		return fmt.Errorf("store restore: the upload: %w", err)
+		return fmt.Errorf("server restore: the upload: %w", err)
 	}
 	fmt.Fprintf(c.out, "handed %s to the new box as %s, which holds it for an hour\n", file, shortBackupID(uuid))
 	// the backup handed, by its uuid: one another client handed since is refused
@@ -537,7 +537,7 @@ func (c *backupCLI) sendRestore(ctx context.Context, path string, body map[strin
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("store restore: %w", err)
+		return fmt.Errorf("server restore: %w", err)
 	}
 	c.printRestore(r, plan)
 	return nil

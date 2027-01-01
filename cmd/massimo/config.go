@@ -30,10 +30,10 @@ import (
 // settings file follow the settings, as they name lines by their numbers
 // and never a value.
 func runConfig(args []string) error {
-	fs := newFlagSet("config")
+	fs := newFlagSet(cmdServerSettings)
 	snFlag(fs)
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "usage: massimo config\n\nShow the settings in effect (env file, selected Cube, variables), with\nsecrets redacted.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo server settings\n\nShow the settings in effect (env file, selected Cube, variables), with\nsecrets redacted.\n\n")
 		fs.PrintDefaults()
 	}
 	if err := parseFlags(fs, args); err != nil {
@@ -101,7 +101,7 @@ func printNotes(w io.Writer, notes []env.Note) {
 	}
 }
 
-// hidden reports whether massimo config and GET /api/v1/config hide a
+// hidden reports whether massimo server settings and GET /api/v1/config hide a
 // variable's value: a secret's (server.SecretVariable, a name in any
 // case), and that of a name Massimo does not know, which the rule by
 // name misses where it holds a secret, MASSIMO_API_TOKEN_OLD (AP
@@ -125,7 +125,7 @@ func massimoNames() []string {
 	return names
 }
 
-// configView is what massimo config shows, for GET /api/v1/config
+// configView is what massimo server settings shows, for GET /api/v1/config
 // (☰ → System info): the settings file, the data
 // directory, the address serve listens on, its TLS mode, the log level
 // and every MASSIMO_* variable with where it came from, a hidden value
@@ -211,7 +211,7 @@ func storeState() string {
 	return fmt.Sprintf("%s, schema version %d, node %s", store.FileName, v, st.NodeID())
 }
 
-// plainLookup looks up the hosts of massimo config's tie of the plain
+// plainLookup looks up the hosts of massimo server settings's tie of the plain
 // lines (serve.PlainRow): nil, the system's resolver, as serve's; the
 // tests' own, which answers without the network.
 var plainLookup serve.HostLookup

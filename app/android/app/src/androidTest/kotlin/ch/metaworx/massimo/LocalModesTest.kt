@@ -68,9 +68,7 @@ class LocalModesTest : LocalTest() {
 
         // the app leaves the front: the add-on is told so, and the Cube is freed
         Local.home()
-        closed("the port closed after the app left the front")
-        // the port closes a moment before the core's Stop returns, which the status says
-        Wait.until("the status says the core stopped") { !Local.status().getBoolean("running") }
+        stopped("the port closed after the app left the front")
         assertFalse("a service was started", Local.serviceUp())
         assertEquals("the mode is still kept", "foreground", Local.keptMode())
 
@@ -138,7 +136,7 @@ class LocalModesTest : LocalTest() {
         assertEquals("the app holds the session", token, page.run("return await massimo.token();", "the session the app holds"))
         toConnect()
         core("setMode", "off")
-        closed()
+        stopped()
         Impostor().use { other ->
             onSaved("await massimo.session(s.id, url);", "the held session checked")
             onSaved("try { await massimo.signOut(s.id, url); } catch (e) { }", "the held session signed out")

@@ -47,7 +47,7 @@ Massimo's data is names of rooms and devices, addresses, week programmes,
 and a history of temperatures, valve positions and open windows:
 who is at home and when, personal data in the sense of design.md section 6.
 "At rest" means the store file, the backups in it, the exports,
-and the log file (`serve -log`, `MASSIMO_LOG`),
+and the log file (`server run -log`, `MASSIMO_LOG`),
 which carries the same device names and state changes as `events`;
 an encrypted store beside a plaintext log protects nothing,
 so the file log either stays off, or is redacted, or is encrypted with the rest.
@@ -189,7 +189,7 @@ Afterwards:
   On the page the owner confirms the list;
   on the box it takes `-force` and the words `restore accounts`,
   typed at a terminal:
-  `massimo store restore <backup> -scope users -key <file> -force`.
+  `massimo server restore <backup> -scope users -key <file> -force`.
   Read the list: a forged backup can list accounts of the thief's,
   which have no password until you give one.
   Cubes and history of such a backup restore as they are, a Cube's address too.
@@ -263,7 +263,8 @@ Two ways in stay:
   and ends the sessions of the one before.
   A server without any user has no key.
 - **The settings file's `MASSIMO_API_TOKEN`, from the box itself:**
-  for `store backup`, `push`, `pull` and a running restore.
+  for `server backup`, `server backups push`, `server backups pull`
+  and a running restore.
   The request must come from a loopback address
   and carry no header a proxy adds.
   A reverse proxy on the same machine that adds no forwarding header
@@ -281,6 +282,9 @@ and check that `GET /healthz` says `maintenance: true`.
 Within a few seconds of the switch the running server also
 
 - ends every event stream but those of the maintenance key's sessions;
+- closes every factory reset window of the proxy, with `-proxies keep`
+  too: while the mode is on, no client's `a:` passes
+  (docs/proxy.md, "Factory reset");
 - closes its Cube proxies (docs/proxy.md):
   their clients are dropped, the ports refuse new ones,
   and they no longer answer discovery.
@@ -461,7 +465,7 @@ The running server reads the file within seconds,
 `sudo systemctl reload massimo` does it at once,
 and a server started with `-token` needs a restart with another one.
 The old key then ends, with the keys it made.
-Whatever used it, a script for `store backup` or `push` among them,
+Whatever used it, a script for `server backup` or `server backups push` among them,
 needs the new one.
 
 ### 5. Hand out one-time codes
@@ -503,7 +507,7 @@ The proxies and discovery open again.
 - Provider links, second factors and recovery codes stay through every step.
   Who may have a factor's secret sets it up again.
 - A restore onto a box that never knew of the invalidation,
-  and files put back by hand after `massimo store decrypt`,
+  and files put back by hand after `massimo server backups decrypt`,
   bring old passwords back.
 - The phone's own server has no maintenance mode:
   neither the command nor the page's switch is there.

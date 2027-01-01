@@ -6,7 +6,7 @@ its API, its log, restarts, the Cubes it keeps and the one it stands in for.
 ## The API and who may use it
 
 ```bash
-massimo serve -listen 127.0.0.1:8099
+massimo server run -listen 127.0.0.1:8099
 ```
 
 keeps every Cube from the environment connected (one connection and one command
@@ -35,7 +35,7 @@ the audit (`GET /api/v1/audit`) records every request that changes something
 and the commands (`GET /api/v1/commands/{id}`) its steps on the Cube's queue,
 with `Idempotency-Key` answering a retry without a second radio command.
 `MASSIMO_API_TOKEN` (or `-token`) becomes the owner's key at the first start,
-and is the one token without a store (`serve -addr`);
+and is the one token without a store (`server run -addr`);
 while there are no users the API is open to the local network only,
 an integration's users not counting,
 and the first owner is created with `massimo user add` or by the web UI from
@@ -92,14 +92,14 @@ which stops and starts the service through the service manager.
 `exit` always, exiting 75 for whatever runs `serve`,
 such as Docker's `--restart`;
 `off` never.
-`sudo massimo restart` restarts the installed server from a prompt as well.
+`sudo massimo service restart` restarts the installed server from a prompt as well.
 `-allow-reboot` (or `MASSIMO_REBOOT=on`; `-allow-reboot=off` to say no)
 lets the owner reboot the computer
 `serve` runs on from the API and the web UI (`POST /api/v1/reboot`,
 for the capability `reboot`, which only `owner` has),
 60 seconds after the request or after the delay it names, 0 to 3600:
 under systemd and launchd through the root helper
-that `sudo massimo install -reboot-helper` installs
+that `sudo massimo service install -reboot-helper` installs
 (and `-no-reboot-helper` takes out again),
 as the Windows service by itself,
 and never in a terminal, in Docker or as Homebrew's service

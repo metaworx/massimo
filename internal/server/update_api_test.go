@@ -183,7 +183,7 @@ func TestUpdateBlockedCauses(t *testing.T) {
 		text, code, params string
 	}
 	causes := []blockedCause{{"a job object", ErrUpdateJobObject,
-		"the server runs in a job object that would end the update helper with it; update from an administrator prompt (massimo update -restart massimo)", "update_job_object", "null"}}
+		"the server runs in a job object that would end the update helper with it; update from an administrator prompt (massimo service update -restart massimo)", "update_job_object", "null"}}
 	const (
 		badPort = `{"code":"listen_port_bad","error":"bad port"}`
 		noPort  = `{"code":"address_port_missing","error":"address localhost: missing port in address (want host:port or :port)",` +

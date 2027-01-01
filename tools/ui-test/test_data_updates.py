@@ -11,7 +11,7 @@ Block 14, an export of it, 2026-11-21: the same in 1100-en and 390-de).
 
 A forward guard: the page before passes it, from which TABLE was taken.
 A row that a decision changes says so beside it. What it does not cover:
-the test's server has one Cube, so a change of Cube (selectCube, which
+the test's server has one Cube, so a change of Cube (seeCube, which
 opens the stream anew) is no source of it, nor is a sign-out's
 clearCubeData, which ends the data, nor the clock of an open window's
 warning; each page is shown as it opens, its panels and folds closed,

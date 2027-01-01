@@ -420,7 +420,7 @@ function holidayLine(ended: Holiday[]): string {
  * where the view is not the user's any more (lostView). A Cube is read by
  * loadRooms, and so is the apartment chosen. An apartment left is read by its
  * own read (fetchApartmentRooms), which keeps nothing: an apartment's rooms
- * are held only while it is chosen. A view chosen again while it reads is read
+ * are held only while it is chosen. A view looked at again while it reads is read
  * once more: its rooms may have changed since the read was asked for.
  */
 async function readAnew(view: string): Promise<PageRoom[]> {

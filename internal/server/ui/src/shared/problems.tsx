@@ -13,7 +13,7 @@
  */
 
 import { Fragment, type ComponentChildren, type TargetedMouseEvent } from "preact";
-import { Age, Badge, Since } from "./badge";
+import { Age, Badge, CubeOfAge, Since } from "./badge";
 import { Icon, Sign } from "./icon";
 import { Dropdown } from "./menu";
 
@@ -61,6 +61,8 @@ export interface Entry {
   subs?: Entry[];
   info?: boolean;
   summary?: ComponentChildren;
+  /** The Cube the entry's times are of, its own and those under it (CubeOfAge). */
+  cube?: string;
 }
 
 /** entryItems are an entry's items and those of the entries under it. */
@@ -122,7 +124,7 @@ function KindIcon({ k, who }: { k: Kind; who: string }) {
  * KindIcons are the icons of the kinds of problems among entries, one per
  * kind in its worst tone, without the list:
  * the summary of Problems, and where a place shows the icons alone (the
- * Cube choice's items); skip leaves kinds out.
+ * items of a choice among the Cubes); skip leaves kinds out.
  */
 export function KindIcons({ entries, skip }: { entries: Entry[]; skip?: string[] }) {
   const who = whoOf(entries);
@@ -152,7 +154,7 @@ function ProblemEntry({ e, info }: { e: Entry; info?: boolean }) {
   else if (e.icon) icon = <Icon symbol={e.icon} cls="ni problem-icon" />;
   else icon = <span class="problem-icon" />;
   const subs = (e.subs || []).filter((x) => entryItems(x).length || shown);
-  return (
+  const entry = (
     <div class="problem-entry">
       {icon}
       <div class="problem-who">
@@ -184,6 +186,7 @@ function ProblemEntry({ e, info }: { e: Entry; info?: boolean }) {
       )}
     </div>
   );
+  return e.cube ? <CubeOfAge.Provider value={e.cube}>{entry}</CubeOfAge.Provider> : entry;
 }
 
 /**

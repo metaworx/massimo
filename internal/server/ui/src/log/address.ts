@@ -18,7 +18,7 @@ import { USER_NAME } from "../shared/username";
 /**
  * logHash is the log's address: its page, then All Cubes, the range, the
  * kind and the device chosen (by its S/N), in that order, each left out
- * at its default, so that a plain #log is the header's Cube's last 20
+ * at its default, so that a plain #log is the last 20 of the Cube seen last,
  * events of every kind and device.
  */
 export function logHash(): string {

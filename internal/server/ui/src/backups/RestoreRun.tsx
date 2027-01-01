@@ -25,7 +25,7 @@ import { BusyButton, Question, useAsk } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import { abortRestore, of, planBefore, readRestore, retryRestore, stepDone, stillGoing } from "./store";
 
-/** How often a restore that goes is read again: the stream says its steps of the chosen Cube alone, and no change of its budget. */
+/** How often a restore that goes is read again: the stream says its steps of the Cube seen last alone, and no change of its budget. */
 const POLL_MS = 5000;
 
 /** The page of each place's boxes. */

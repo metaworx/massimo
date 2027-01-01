@@ -276,7 +276,7 @@ function showTileResult(at, text, ok, waiting) {
   if (lostView(at.view)) return; // app.js: it would name what the user has lost
   if (MassimoParts.rooms.result(at, text, ok, waiting)) return;
   if (cubeShown(at.view)) {
-    showMessage(text, ok, waiting);
+    showMessage(named(at, text), ok, waiting);
     return;
   }
   if (waiting) return;
@@ -284,6 +284,13 @@ function showTileResult(at, text, ok, waiting) {
   if (ui) ui.result = null;
   const key = at.name ? "result.elsewhere" : "result.elsewhereCube";
   sayElsewhere(t(key, { cube: at.cubeName, room: at.name, text }), ok);
+}
+
+// named is what the page's message line says of a room or device of the
+// Cube of at: with the Cube's name where the page has several, since the
+// line stands above every card. An apartment shown has its card alone.
+function named(at, text) {
+  return state.cubes.length > 1 && !at.view.startsWith("apt:") ? t("result.elsewhereCube", { cube: at.cubeName, text }) : text;
 }
 
 // --- outcomes for a Cube not shown ------------------------------------
@@ -323,7 +330,7 @@ function elsewhereOnLine() {
 // drawElsewhere writes the line only where its text differs. A success has
 // one clock: alone, that of its line (showResult), which stands while the
 // line is not seen or is under the pointer; beside what stays, this one. A
-// failed read alone is a state, as refresh says it for the chosen Cube.
+// failed read alone is a state, as refresh says it for the Cube seen last.
 function drawElsewhere() {
   const { failures, success, read } = elsewhere;
   if (!success || (!failures.length && !read)) stopSuccessClock();
@@ -687,7 +694,7 @@ async function deleteRoom(room) {
   const n = MassimoParts.session();
   const at = tileAt(room);
   const say = (text, ok) => {
-    if (cubeShown(at.view)) showMessage(text, ok);
+    if (cubeShown(at.view)) showMessage(named(at, text), ok);
     else sayElsewhere(t("result.elsewhereCube", { cube: at.cubeName, text }), ok);
   };
   try {

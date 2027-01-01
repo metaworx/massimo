@@ -105,14 +105,72 @@ func (s *Store) SetPreference(ctx context.Context, userID int64, key string, val
 	if len(value) == 0 || !json.Valid(value) {
 		return Preference{}, ErrBadValue
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO preferences (uuid, user_id, key, value, updated_at, origin) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, origin = excluded.origin,
-			version = preferences.version + 1, deleted_at = NULL`,
-		newUUID(), userID, key, string(value), s.nowText(), s.nodeID); err != nil {
-		return Preference{}, fmt.Errorf("store: preference %s: %w", key, err)
+	if err := s.writePreference(ctx, s.db, userID, key, value); err != nil {
+		return Preference{}, err
 	}
 	p, _, err := s.Preference(ctx, userID, key)
 	return p, err
+}
+
+// ChangePreference writes what change makes of a user's preference, nil
+// where it is not set, in the one transaction that read it, so that of two
+// changes at once neither is lost. The checks of SetPreference apply to
+// what change returns; an error of change is returned as it is, and
+// nothing is written.
+func (s *Store) ChangePreference(ctx context.Context, userID int64, key string, change func(old json.RawMessage) (json.RawMessage, error)) (Preference, error) {
+	if err := s.writable(); err != nil {
+		return Preference{}, err
+	}
+	if !ValidPreferenceKey(key) {
+		return Preference{}, fmt.Errorf("%w: %q", ErrBadKey, key)
+	}
+	tx, err := s.db.BeginTx(ctx, nil) // immediate (Open): no other write in between
+	if err != nil {
+		return Preference{}, fmt.Errorf("store: preference %s: %w", key, err)
+	}
+	defer tx.Rollback()
+	var old sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT value FROM preferences WHERE user_id = ? AND key = ? AND deleted_at IS NULL`, userID, key).Scan(&old)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Preference{}, fmt.Errorf("store: preference %s: %w", key, err)
+	}
+	var was json.RawMessage
+	if old.Valid {
+		was = json.RawMessage(old.String)
+	}
+	value, err := change(was)
+	if err != nil {
+		return Preference{}, err
+	}
+	if len(value) > MaxPreferenceBytes {
+		return Preference{}, ErrValueTooLarge
+	}
+	if len(value) == 0 || !json.Valid(value) {
+		return Preference{}, ErrBadValue
+	}
+	if err := s.writePreference(ctx, tx, userID, key, value); err != nil {
+		return Preference{}, err
+	}
+	p, err := scanPreference(tx.QueryRowContext(ctx, `SELECT `+preferenceColumns+` FROM preferences WHERE user_id = ? AND key = ?`, userID, key))
+	if err != nil {
+		return Preference{}, fmt.Errorf("store: preference %s: %w", key, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Preference{}, fmt.Errorf("store: preference %s: %w", key, err)
+	}
+	return p, nil
+}
+
+// writePreference writes a checked value through db, the store's or a
+// transaction's (SetPreference, ChangePreference).
+func (s *Store) writePreference(ctx context.Context, db execer, userID int64, key string, value json.RawMessage) error {
+	if _, err := db.ExecContext(ctx, `INSERT INTO preferences (uuid, user_id, key, value, updated_at, origin) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, origin = excluded.origin,
+			version = preferences.version + 1, deleted_at = NULL`,
+		newUUID(), userID, key, string(value), s.nowText(), s.nodeID); err != nil {
+		return fmt.Errorf("store: preference %s: %w", key, err)
+	}
+	return nil
 }
 
 // DeletePreference removes a user's preference, leaving a tombstone; a

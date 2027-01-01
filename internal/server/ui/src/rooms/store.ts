@@ -111,19 +111,21 @@ function viewNow(): string {
 }
 
 /**
- * openRoom shows a form of a room from any page: its Cube, or its
- * apartment, chosen where another view is shown, a Cube's card opened, Home
- * shown, then, once that view's rooms are there, then(room) opens it. What the
- * choice drops of an earlier request is dropped before this one is noted.
+ * openRoom shows a form of a room from any page: its Cube's card or its
+ * apartment shown, the Cube seen from now on and its card opened, Home shown,
+ * then, once that view's rooms are there, then(room) opens it. What leaving a
+ * view drops of an earlier request is dropped before this one is noted.
  */
 export function openRoom(view: string, key: string, then: (room: PageRoom) => void): void {
   const apartment = view.startsWith("apt:");
-  if (viewNow() !== view) {
-    if (apartment) selectApartment(view.slice(4), "") // its name from the choice's list (app.js), never the apartment shown now's;
-    else selectCube(view);
-  }
+  if (apartment) {
+    if (viewNow() !== view) selectApartment(view.slice(4), ""); // its name from the choice's list (app.js), never the apartment shown now's
+  } else showCubes();
   opening = { view, key, then };
-  if (!apartment) setCardOpen(view, true);
+  if (!apartment) {
+    seeCube(view);
+    setCardOpen(view, true);
+  }
   if (!isShown("tiles")) showView("tiles");
   takeOpening();
 }
@@ -144,13 +146,13 @@ export function openSettings(serial: string, id: number): void {
 /**
  * takeOpening carries out the opening asked for where the rooms loaded are
  * its Cube's (openRoom), at once or after the load (loaded); a request
- * for a Cube no longer chosen is dropped, and so is one for a room gone.
+ * for a Cube another was seen after is dropped, and so is one for a room gone.
  */
 export function takeOpening(): void {
   const o = opening;
   if (!o) return;
   if (viewNow() !== o.view) {
-    opening = null; // a view no longer chosen (a Cube's, once an apartment is)
+    opening = null; // a view no longer shown (a Cube's another was seen after, or once an apartment is)
     return;
   }
   if (!cubeLoaded(o.view) || state.data[o.view]?.old) return; // its rooms not read yet

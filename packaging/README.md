@@ -9,7 +9,7 @@ The "Moved to" lines below stay for one release.
 
 `massimo serve` is meant to run all the time on a small always-on Linux box next
 to the Cubes, such as a Raspberry Pi.
-`massimo install` sets it up as a systemd service with the files of this directory,
+`massimo service install` sets it up as a systemd service with the files of this directory,
 which are compiled into the binary;
 [Install by hand](../docs/install/linux.md#install-by-hand) lists the same steps.
 On Windows it installs a Windows service instead
@@ -20,14 +20,14 @@ on a Mac LaunchDaemons (see [macOS](../docs/install/macos.md#the-service-in-deta
   the unit.
   Runs as the user `_massimo`, reads its settings from `/etc/massimo/env`,
   listens on port 8099 on every interface (API and web UI;
-  `install -listen` changes it),
+  `service install -listen` changes it),
   logs to `/var/log/massimo/serve.log` (JSON, 0640) and the journal (plain),
   and restarts on failure and after a restart from the API,
   which exits with 75 (`RestartForceExitStatus`, not counted as a failure).
   `systemctl reload massimo` sends SIGHUP (`ExecReload`):
   the settings file read again and the store checkpointed.
   `/var/log/massimo` is `_massimo:adm` 2750, made by the postinst and by
-  `massimo install` rather than by `LogsDirectory=`,
+  `massimo service install` rather than by `LogsDirectory=`,
   which would give it back to the service's group at every start:
   the files serve makes there take the group `adm`, whose members read them
   (the service's own group where there is no `adm`).
@@ -61,7 +61,7 @@ on a Mac LaunchDaemons (see [macOS](../docs/install/macos.md#the-service-in-deta
   and "The F-Droid repository").
 
 `env.template` does not carry `MASSIMO_LOG_LEVEL`:
-the package and `install` start a stopped service only when the settings
+the package and `service install` start a stopped service only when the settings
 set more than the template does, comments and blank lines aside,
 so a new setting there would make an untouched file look filled in after an upgrade.
 

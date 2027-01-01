@@ -26,7 +26,7 @@ def three_cubes(cubes):
     Cube with its own warning (its connection held) and, under it, a
     device of its with a failure; a Cube that is fine, its device with a
     warning; a Cube without any problem, not listed. The first is the
-    page's own Cube, so that the Cube chosen stays one of the list."""
+    page's own Cube, so that the Cube seen last stays one of the list."""
     own = configured_only(cubes)[0]
     until = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     return [

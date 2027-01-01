@@ -9,7 +9,7 @@ import json
 import pytest
 
 from conftest import api_call
-from helpers import USED, apartment_with_rooms, choose_apartment, frames, wait_held, wait_until
+from helpers import (USED, apartment_with_rooms, choose_apartment, show_cubes, wait_held, wait_until, answered)
 
 SERIAL = "KEQ0000100"
 # A second Cube the test adds to the server, which never connects.
@@ -50,17 +50,8 @@ def test_stream_handlers_catch_their_reloads(page, watch):
     assert not uncaught, f"the reloads' failures are caught: {uncaught}"
 
 
-def after_the_refresh(page):
-    """Waits for the refresh a choice starts, after which the page sees to
-    the stream (app.js selectCube), and for what it does then: a held Cube
-    is drawn at once, long before that."""
-    page.evaluate("async () => { await refreshRun; }")
-    assert wait_until(page, "state.eventsOpen && eventsFor === (streamOf() || '*') && !eventsTimer", 10), "no stream on its way"
-    frames(page)
-
-
 def test_one_stream_across_a_cube_switch(page, watch, after_pages):
-    """One stream brings every Cube's events: a Cube chosen in the header
+    """One stream brings every Cube's events: another Cube seen
     asks for no ticket and opens no stream (AP HomePage v1.1, Block 6a)."""
     added = False
     try:
@@ -71,13 +62,13 @@ def test_one_stream_across_a_cube_switch(page, watch, after_pages):
         assert wait_until(page, "state.eventsOpen && cubeFresh(%s)" % json.dumps(SECOND), 15), "the second Cube's rooms read and followed"
         since = len(watch.streams)
         for serial in (SECOND, SERIAL):
-            page.evaluate("(s) => { selectCube(s); }", serial)
+            page.evaluate("(s) => { seeCube(s); }", serial)
             assert wait_until(page, "state.roomsOf === %s && state.eventsOpen" % json.dumps(serial), 10), "the Cube shown"
-            after_the_refresh(page)
+        answered(page)  # a ticket asked for by the look would be out by now
         assert watch.streams[since:] == [], f"no other stream: {watch.streams[since:]}"
         assert "api/v1/events?" in page.evaluate("state.events.url"), "the stream of every Cube"
     finally:
-        page.evaluate("(s) => { if (state.serial !== s) selectCube(s); }", SERIAL)
+        page.evaluate("(s) => { if (state.serial !== s) seeCube(s); }", SERIAL)
         wait_until(page, "state.roomsOf === %s" % json.dumps(SERIAL), 10)
         if added:
             after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
@@ -85,7 +76,7 @@ def test_one_stream_across_a_cube_switch(page, watch, after_pages):
 
 def test_one_stream_goes_on_across_a_cube_an_apartment_and_back(page, watch, case, after_pages):
     """The stream of all Cubes goes on as an apartment is chosen, beside the
-    apartment's, and as the Cube is chosen again: no second ticket, and no
+    apartment's, and as the Cubes are shown again: no second ticket, and no
     other stream of the Cubes."""
     _, uid, _ = apartment_with_rooms(case, after_pages, "st", "Stream")
     assert wait_until(page, "state.eventsOpen", 10), "the stream of all Cubes"
@@ -93,10 +84,10 @@ def test_one_stream_goes_on_across_a_cube_an_apartment_and_back(page, watch, cas
     page.on("request", lambda r: tickets.append(r.url) if r.url.endswith("/api/v1/events/ticket") else None)
     choose_apartment(page, uid)
     assert wait_until(page, "state.aptEventsOpen && state.eventsOpen", 10), "both streams"
-    after_the_refresh(page)
-    page.evaluate("(s) => { selectCube(s); }", SERIAL)
+    answered(page)
+    show_cubes(page, SERIAL)
     assert wait_until(page, "!state.apt && state.roomsOf === %s && state.eventsOpen && !state.aptEvents" % json.dumps(SERIAL), 10), "the Cube again"
-    after_the_refresh(page)
+    answered(page)
     assert page.evaluate("state.events.url") == url, "the same stream"
     assert tickets == [], f"no second ticket: {tickets}"
     assert not [u for u in watch.streams[since:] if "/api/v1/events?" in u], watch.streams[since:]
