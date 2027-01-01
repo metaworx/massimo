@@ -31,12 +31,23 @@ import (
 type noticeRig struct {
 	*addressRig
 	sec secondRig
+	// began is the wall clock at the rig's start: the store, which no test
+	// clock drives, dates a step of an invalidation after it.
+	began time.Time
+}
+
+// serverTime is at as a mail says a time: in the server's zone of st.
+func serverTime(t *testing.T, st *store.Store, at time.Time) string {
+	t.Helper()
+	zone, _ := st.ServerZone(t.Context())
+	return at.In(zone).Format("2006-01-02 15:04 MST")
 }
 
 func startNotices(t *testing.T, change ...func(*Options)) *noticeRig {
 	t.Helper()
+	began := time.Now()
 	a := startAddress(t, change...)
-	n := &noticeRig{addressRig: a, sec: secondRig{rig: a.rig, st: a.st, opts: a.o, clock: &askClock{at: a.askAt}}}
+	n := &noticeRig{addressRig: a, began: began, sec: secondRig{rig: a.rig, st: a.st, opts: a.o, clock: &askClock{at: a.askAt}}}
 	n.confirmed(t, a.ann, "ann@example.org")
 	return n
 }
@@ -171,7 +182,7 @@ func (n *noticeRig) want(t *testing.T, got []noticed, to, by string, secrets []s
 		if m.to != to {
 			t.Errorf("to %s, want %s", m.to, to)
 		}
-		lines := []string{"The account's login name: “ann”\r\n", "When: 2026-", "From the address: 127.0.0.1\r\n",
+		lines := []string{"The account's login name: “ann”\r\n", "When: " + serverTime(t, n.st, n.clock.Now()) + "\r\n", "From the address: 127.0.0.1\r\n",
 			"Massimo never asks you by mail"}
 		switch by {
 		case "":
@@ -394,7 +405,11 @@ func TestMailNoticeKey(t *testing.T) {
 		json.Unmarshal([]byte(n.ok(t, 201, "POST", "/api/v1/me/profile/tokens", n.annSession, `{"label":"heating script"}`, n.annProof(t))), &key)
 	})
 	n.want(t, got, "ann@example.org", "ann", []string{key.Token, "heating script"}, noticeKeyMade)
-	if len(got) == 1 && !strings.Contains(got[0].body, "Key: ID "+strconv.FormatInt(key.ID, 10)+", created 2026-") {
+	stored, ok, err := n.st.Token(t.Context(), key.ID)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if len(got) == 1 && !strings.Contains(got[0].body, "Key: ID "+strconv.FormatInt(key.ID, 10)+", created "+serverTime(t, n.st, stored.CreatedAt)) {
 		t.Errorf("no label: %q", got[0].body)
 	}
 	got = n.told(t, func() {
