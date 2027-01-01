@@ -417,7 +417,8 @@ func (r *driftRig) wantResendOf(sent testkit.Cursor, master cube.RFAddress, room
 
 // Without a recent setpoint of Massimo's, the state more than half of
 // the room's thermostats show is sent once more, before the wall
-// thermostat's (D188); in a room without a wall thermostat too.
+// thermostat's (RadioHealth.D188); in a room without a wall
+// thermostat too.
 func TestDisagreeResendsTheMajoritys(t *testing.T) {
 	t.Parallel()
 	t.Run("over the wall thermostat's", func(t *testing.T) {
@@ -507,8 +508,8 @@ func TestDisagreeResendsTheNewestChange(t *testing.T) {
 	r.wantResend(sent, 0x0a0204, 2, 23, cube.ModeManual, "newest")
 }
 
-// The newest change as D7-C counts it: in auto a setpoint set by hand
-// holds only until the programme's next switch point, so a member
+// The newest change as RoomMajority.D7-C counts it: in auto a setpoint set
+// by hand holds only until the programme's next switch point, so a member
 // whose setpoint a switch point changed later wins over one set by
 // hand in auto, and its programme is sent; against a member in manual
 // a member on its programme counts its mode's time alone, so the
@@ -628,8 +629,8 @@ func TestDisagreeResendsTheStateBeforeAChange(t *testing.T) {
 
 // Massimo's setpoint in auto with a temperature is sent again as it was
 // while no switch point of the programme has passed since; past one,
-// auto on the programme, which takes its value now (D188). The fixture's
-// programme: 21 °C from 18:20, 17 °C from 20:15.
+// auto on the programme, which takes its value now (RadioHealth.D188). The
+// fixture's programme: 21 °C from 18:20, 17 °C from 20:15.
 func TestDisagreeResendsMassimosAuto(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -956,8 +957,8 @@ func TestRoomCheckRules(t *testing.T) {
 	if drifting([]roomMember{a, c, c2}) != nil || drifting([]roomMember{a, m, c}) != nil || drifting([]roomMember{c}) != nil {
 		t.Error("an odd one where not every other member follows")
 	}
-	// The majority (D188): more than half, two on their own programmes
-	// as one, auto on the programme; none of two that differ.
+	// The majority (RadioHealth.D188): more than half, two on their own
+	// programmes as one, auto on the programme; none of two that differ.
 	m2 := member(6, cube.ModeManual, 21, false, false)
 	for _, c := range []struct {
 		ms   []roomMember
