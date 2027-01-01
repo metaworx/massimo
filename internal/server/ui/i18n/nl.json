@@ -1197,6 +1197,7 @@
   "forAll.resetAsk": "Herstel per e-mail: {choice}. Accounts zonder wachtwoord die ervoor in aanmerking komen: {admitted}.",
   "forAll.resetNotOn": "Herstel per e-mail staat op deze server niet aan; tot dan wordt er geen link verzonden.",
   "forAll.resetDone": "Accounts die in aanmerking komen voor herstel per e-mail: {admitted}.",
+  "forAll.setBack": "Sinds {date} bevestigde adressen die opnieuw bevestigd moeten worden: {count}.",
   "forAll.codesText": "Eenmalige codes van de andere eigenaren, alleen deze keer getoond: geef elke code aan zijn eigenaar.",
   "forAll.codesMaint": "Zij kunnen zich aanmelden zodra de onderhoudsmodus uit is.",
   "forAll.codeCopy": "Code van {name} kopiëren",

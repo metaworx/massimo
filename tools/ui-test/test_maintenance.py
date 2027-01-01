@@ -191,7 +191,8 @@ def test_the_owners_steps_for_all_users(new_context, case, watch, guard, after_p
     reads, sessions, passwords, addresses = [], [], [], []
     page.on("request", lambda r: reads.append(r.url) if "/api/v1/auth/invalidation" in r.url else None)
     stub_step(page, "end-sessions", name, {"sessions": 3, "passwords": 0, "codes": 0, "owners": []}, sessions)
-    stub_step(page, "remove-passwords", name, {"sessions": 0, "passwords": 4, "codes": 0, "reset_admitted": 2, "owners": [
+    stub_step(page, "remove-passwords", name, {"sessions": 0, "passwords": 4, "codes": 0, "reset_admitted": 2,
+        "addresses_set_back": 3, "addresses_set_back_from": "2026-01-02T12:00:00Z", "owners": [
         {"name": "other-owner", "code": "abcde-fghjk", "expires_at": "2030-01-02T12:00:00Z"}]}, passwords)
     stub_step(page, "confirm-addresses", name, {"sessions": 0, "passwords": 0, "codes": 0, "addresses": 2, "owners": []}, addresses)
     watch.expected += [("/api/v1/auth/end-sessions", 403), ("/api/v1/auth/remove-passwords", 403),  # the asks
@@ -238,6 +239,11 @@ def test_the_owners_steps_for_all_users(new_context, case, watch, guard, after_p
     plan = api_call("GET", "api/v1/auth/invalidation?step=passwords&addresses_before=2026-01-02")
     asked = page.evaluate("n => t('forAll.resetAsk', { choice: t('forAll.resetBefore') + ' 2026-01-02', admitted: n })", plan["reset_admitted"])
     assert asked in box.inner_text(), "the question says the choice and how many it admits"
+    # the date as the page writes one (shared/time.ts fmtDate)
+    set_back = ("([n, at]) => t('forAll.setBack', { count: n, date: new Intl.DateTimeFormat(document.documentElement.lang,"
+                " { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at)) })")
+    assert page.evaluate(set_back, [plan["addresses_set_back"], plan["addresses_set_back_from"]]) in box.inner_text(), \
+        "the question says which addresses are to be confirmed again"
     assert not passwords, "it asks before it sends"
     page.locator(".confirm-yes").click()
     answer_ask(page, name, password)
@@ -252,6 +258,8 @@ def test_the_owners_steps_for_all_users(new_context, case, watch, guard, after_p
     assert body["addresses_before"] == "2026-01-02", body
     said = page.evaluate("t('forAll.resetDone', { admitted: 2 })")
     assert said in page.locator("#remove-passwords-msg").inner_text(), "the row says how many the reset admits"
+    assert page.evaluate(set_back, [3, "2026-01-02T12:00:00Z"]) in page.locator("#remove-passwords-msg").inner_text(), \
+        "the row says how many are to be confirmed again"
     assert "abcde-fghjk" not in page.evaluate("JSON.stringify([localStorage, sessionStorage])"), "the code is kept in no storage"
     page.locator(".owners-codes-kept").click()
     assert page.locator(".owners-codes").count() == 0, "gone once kept"

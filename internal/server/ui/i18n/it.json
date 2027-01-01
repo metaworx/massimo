@@ -1198,6 +1198,7 @@
   "forAll.resetAsk": "Ripristino via e-mail: {choice}. Account senza password ammessi: {admitted}.",
   "forAll.resetNotOn": "Il ripristino via e-mail non è attivo su questo server: finché non lo è, non viene inviato alcun link.",
   "forAll.resetDone": "Account ammessi al ripristino via e-mail: {admitted}.",
+  "forAll.setBack": "Indirizzi confermati dal {date} da confermare di nuovo: {count}.",
   "forAll.codesText": "Codici monouso degli altri proprietari, mostrati solo questa volta: consegnate ciascuno al suo proprietario.",
   "forAll.codesMaint": "Potranno accedere quando la modalità di manutenzione sarà disattivata.",
   "forAll.codeCopy": "Copiare il codice di {name}",

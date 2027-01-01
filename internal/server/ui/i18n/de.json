@@ -1196,6 +1196,7 @@
   "forAll.resetAsk": "Zurücksetzen per E-Mail: {choice}. Konten ohne Passwort, die dafür zugelassen sind: {admitted}.",
   "forAll.resetNotOn": "Das Zurücksetzen per E-Mail ist auf diesem Server nicht eingeschaltet; bis dahin wird kein Link gesendet.",
   "forAll.resetDone": "Für das Zurücksetzen per E-Mail zugelassene Konten: {admitted}.",
+  "forAll.setBack": "Seit {date} bestätigte Adressen, die erneut bestätigt werden müssen: {count}.",
   "forAll.codesText": "Einmalcodes der anderen Eigentümer, nur dieses eine Mal angezeigt: Geben Sie jeden seinem Eigentümer.",
   "forAll.codesMaint": "Sie können sich anmelden, sobald der Wartungsmodus ausgeschaltet ist.",
   "forAll.codeCopy": "Code von {name} kopieren",

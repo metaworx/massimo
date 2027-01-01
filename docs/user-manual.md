@@ -697,6 +697,8 @@ in the card **Maintenance**, **For all users**:
   those whose address was confirmed more than 30 days ago,
   or before a date you give, or nobody.
   The page says how many accounts that admits before you confirm.
+  Addresses confirmed since that date, or in the last 30 days,
+  must be confirmed again, yours too; the page says how many.
 - **Confirm addresses again…**:
   everybody's e-mail address, yours too, must be confirmed again
   ("Your e-mail address").

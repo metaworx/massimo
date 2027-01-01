@@ -29,7 +29,7 @@ import { me, ownerOf } from "../shared/me";
 import { NewPassword, newPasswordProblem, useListWait } from "../shared/password";
 import { busyProps, Question, useAsk } from "../shared/question";
 import { session, stillSession } from "../shared/session";
-import { fmtShortTime } from "../shared/time";
+import { fmtDate, fmtShortTime } from "../shared/time";
 
 /** The other owners' one-time codes just answered, none for no list. */
 const codes = signal<Invalidated["owners"]>([]);
@@ -67,6 +67,11 @@ function resetAsked(reset: Reset, plan: InvalidationPlan): string {
   const choice = reset.kind === "before" ? t("forAll.resetBefore") + " " + reset.date
     : t(reset.kind === "off" ? "forAll.resetOff" : "forAll.resetUsual");
   return t("forAll.resetAsk", { choice, admitted: plan.reset_admitted ?? 0 }) + (plan.reset_on ? "" : " " + t("forAll.resetNotOn"));
+}
+
+/** setBackSaid is how many addresses the step sets back to be confirmed again, and since when. */
+function setBackSaid(got: { addresses_set_back?: number; addresses_set_back_from?: string }): string {
+  return t("forAll.setBack", { date: fmtDate(got.addresses_set_back_from ?? ""), count: got.addresses_set_back ?? 0 });
 }
 
 /**
@@ -172,7 +177,7 @@ function NewOwnPassword({ name, display, step, reset, setReset, close }: {
   const { asking, plan } = step;
   const send = async () => api<Invalidated>("POST", "api/v1/auth/remove-passwords", { ...await registerPassword(name, password), ...resetFields(reset) });
   const done = (got: Invalidated) => t("forAll.passwordsDone", { passwords: got.passwords, sessions: got.sessions }) + " " +
-    t("forAll.resetDone", { admitted: got.reset_admitted ?? 0 });
+    t("forAll.resetDone", { admitted: got.reset_admitted ?? 0 }) + " " + setBackSaid(got);
   const choice = (kind: Reset["kind"], label: string) => (
     <label>
       <input type="radio" name="for-all-reset" value={kind} checked={reset.kind === kind} disabled={asking.asking || step.busy}
@@ -205,7 +210,7 @@ function NewOwnPassword({ name, display, step, reset, setReset, close }: {
         <Question ask={asking} kind="warning" yes={t("forAll.passwordsTitle")}
           text={t("forAll.passwordsAsk", { sessions: plan.sessions, passwords: plan.passwords, codes: plan.codes }) + " " +
             t("forAll.ways", { users: plan.ways.users, provider: plan.ways.provider, code: plan.ways.code, box: plan.ways.box }) + " " +
-            resetAsked(reset, plan)}
+            resetAsked(reset, plan) + " " + setBackSaid(plan)}
           onYes={async () => {
             if (!(await step.run(send, done))) return;
             close();

@@ -1221,6 +1221,7 @@
   "forAll.resetAsk": "Resetowanie pocztą: {choice}. Konta bez hasła, które są do niego dopuszczone: {admitted}.",
   "forAll.resetNotOn": "Resetowanie pocztą nie jest włączone na tym serwerze; dopóki nie jest, link nie zostanie wysłany.",
   "forAll.resetDone": "Konta dopuszczone do resetowania pocztą: {admitted}.",
+  "forAll.setBack": "Adresy potwierdzone od {date}, które trzeba potwierdzić ponownie: {count}.",
   "forAll.codesText": "Kody jednorazowe pozostałych właścicieli, pokazywane tylko ten jeden raz: każdy należy przekazać jego właścicielowi.",
   "forAll.codesMaint": "Zalogują się po wyłączeniu trybu konserwacji.",
   "forAll.codeCopy": "Kopiuj kod użytkownika {name}",

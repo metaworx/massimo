@@ -6004,8 +6004,9 @@ Below the fields, **Reset by mail afterwards** (Block 13)
 offers three choices: for addresses confirmed more than 30 days ago,
 the one chosen at the start; confirmed before a date; and no reset by mail.
 The question says the choice and how many accounts it admits,
+how many addresses confirmed since which date must be confirmed again,
 and, where reset by mail is not on, that no link is sent until it is;
-the row's line says the number after the step.
+the row's line says both numbers after the step.
 **Confirm addresses again…** (Block 9) reads how many verified addresses
 it would set back (`?step=addresses`),
 says in the question what the address still receives

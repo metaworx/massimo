@@ -1198,6 +1198,7 @@
   "forAll.resetAsk": "Réinitialisation par e-mail : {choice}. Comptes sans mot de passe qui y sont admis : {admitted}.",
   "forAll.resetNotOn": "La réinitialisation par e-mail n’est pas activée sur ce serveur : aucun lien n’est envoyé tant qu’elle ne l’est pas.",
   "forAll.resetDone": "Comptes admis à la réinitialisation par e-mail : {admitted}.",
+  "forAll.setBack": "Adresses confirmées depuis le {date} à confirmer de nouveau : {count}.",
   "forAll.codesText": "Codes à usage unique des autres propriétaires, affichés cette seule fois : remettez chacun à son propriétaire.",
   "forAll.codesMaint": "Ils pourront se connecter une fois le mode maintenance désactivé.",
   "forAll.codeCopy": "Copier le code de {name}",
