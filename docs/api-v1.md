@@ -2177,7 +2177,9 @@ absent for a reset on the server's command line:
 "factor_resets": [{"id": 4780, "time": "…", "by": "olga"}]
 ```
 
-They are the log's `second_factor_reset` lines of the user's name.
+They are the log's `second_factor_reset` lines whose `user_uuid` is the user's,
+or, of those without one, written before the server kept it,
+the lines of the user's name.
 The user does not settle them, and setting a factor up does not either:
 the finding is the audit's, settled by a holder of `audit` alone,
 and, while `auth.reset_settle_by_other` is on, by an owner alone
@@ -7774,9 +7776,10 @@ are not among the user's alerts but in `GET /api/v1/me` (`failed_sign_ins`).
 A reset of a user's second factor (`second_factor_reset`) is the audit's line,
 and a holder of `audit` alone has it among the alerts and settles it (AP
 SecondFactor v1.20, Block 32, Dropdowns.D59-A): not `users` or `guests`
-without `audit`, not the user of that name, and not the user's setting a
-factor up.
-Nor does the user the line names, whoever the caller is.
+without `audit`, and not the user's setting a factor up.
+Nor does the user the line names, whoever the caller is
+and whatever login name they have now: the one in its `user_uuid`,
+or, for a line without one, the one of its name.
 A reset that a user made (the line's own user) an owner alone settles,
 their own among them, while `auth.reset_settle_by_other` is on,
 as it is by default:
@@ -8127,7 +8130,8 @@ nothing toward the lockout), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`);
 and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor
-(`user`, and `by`, the name of who reset it, with `remote`,
+(`user`, the login name then, with the user's uuid in `user_uuid`,
+and `by`, the name of who reset it, with `remote`,
 or `via`: `cli`).
 A `login_failed` has in `user` the name its sign-in gave, cut to 200 bytes,
 which need be no user's:

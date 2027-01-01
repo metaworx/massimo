@@ -414,7 +414,7 @@ func factorResetSettles(p *principal, line *event, byOther bool) bool {
 	switch {
 	case !p.has("audit"), p.throughIntegration():
 		return false
-	case p.named() && signInName(line) == store.NormalName(p.user.Name):
+	case p.named() && namesUser(p.user, line):
 		return false
 	case !byOther || line.userID == 0 || !p.named():
 		return true
@@ -545,26 +545,31 @@ func (s *Server) namedLines(ctx context.Context, st *store.Store, since time.Tim
 // store keeps names: of a sign-in the one typed or a provider's.
 func signInName(line *event) string { return store.NormalName(summaryText(line, "user")) }
 
-// lineUser is the uuid of the user whose name a failed sign-in gave, ""
-// for a name that was no user's (sayWhoseName), and whether the line says
-// so: one written before Massimo kept it does not, nor does a reset of a
-// second factor, and goes by its name (signInName). A login name may be
-// changed, and taken by another user, and the uuid may not.
+// lineUser is the uuid of the user a line of namedKinds names, "" for a
+// failed sign-in's name that was no user's (sayWhoseName), and whether the
+// line says so: one written before Massimo kept it does not, and goes by
+// its name (signInName). A login name may be changed, and taken by another
+// user, and the uuid may not.
 func lineUser(line *event) (uuid string, said bool) {
 	_, said = line.Summary["user_uuid"]
 	return summaryText(line, "user_uuid"), said
 }
 
-// ownLine reports whether a line of namedKinds is p's own: of the user
-// (lineUser), or else of its name and not before the account was made, so
-// that a name taken again inherits nothing of a removed user's (AP
-// FailedSignIns v1.0, D11-A). The rights of an own name are a regular
-// user's alone, never a call's through an integration (selfOf).
-func ownLine(p *principal, line *event) bool {
+// namesUser reports whether a line of namedKinds names the user u.
+func namesUser(u store.User, line *event) bool {
 	if uuid, said := lineUser(line); said {
-		return p.named() && uuid == p.user.UUID && selfOf(p, p.user.Name)
+		return uuid == u.UUID
 	}
-	return selfOf(p, signInName(line)) && !line.Time.Before(p.user.CreatedAt)
+	return signInName(line) == store.NormalName(u.Name)
+}
+
+// ownLine reports whether a line of namedKinds is p's own: of the user,
+// the rights of an own name being a regular user's alone, never a call's
+// through an integration (selfOf), and not before the account was made, so
+// that a name taken again inherits nothing of a removed user's (AP
+// FailedSignIns v1.0, D11-A).
+func ownLine(p *principal, line *event) bool {
+	return p.named() && selfOf(p, p.user.Name) && namesUser(p.user, line) && !line.Time.Before(p.user.CreatedAt)
 }
 
 // signInRights are what a principal may settle of the lines of
@@ -644,7 +649,7 @@ func (s *Server) openAmong(ctx context.Context, st *store.Store, lines []event) 
 // factorResetsOf are the resets of u's second factor since u last set one
 // up, settled or not, newest first (GET /api/v1/me, the sign-in's step that
 // sets a factor up; AP SecondFactor v1.20, Block 32, D126-A, D127-A): the
-// lines of the log with u's name from when the account was made, and, where
+// lines of the log that name u from when the account was made, and, where
 // u has a factor, after it was made. A log that cannot be read says none.
 func (s *Server) factorResetsOf(ctx context.Context, u store.User) []factorResetNotice {
 	st := s.opts.Store
@@ -664,7 +669,7 @@ func (s *Server) factorResetsOf(ctx context.Context, u store.User) []factorReset
 	var out []factorResetNotice
 	for i := len(lines) - 1; i >= 0; i-- {
 		ev := lines[i]
-		if signInName(&ev) != u.Name || ev.Time.Before(u.CreatedAt) || !since.IsZero() && !ev.Time.After(since) {
+		if !namesUser(u, &ev) || ev.Time.Before(u.CreatedAt) || !since.IsZero() && !ev.Time.After(since) {
 			continue
 		}
 		out = append(out, factorResetNotice{ID: ev.ID, Time: ev.Time, By: summaryText(&ev, "by")})
@@ -683,7 +688,7 @@ func (s *Server) lastFactorResetOf(ctx context.Context, u store.User) *factorRes
 	lines, err := s.namedLines(ctx, st, u.CreatedAt, kindFactorReset)
 	var open []logAlert
 	if err == nil {
-		lines = slices.DeleteFunc(lines, func(ev event) bool { return signInName(&ev) != u.Name || ev.Time.Before(u.CreatedAt) })
+		lines = slices.DeleteFunc(lines, func(ev event) bool { return !namesUser(u, &ev) || ev.Time.Before(u.CreatedAt) })
 		open, err = s.openAmong(ctx, st, lines)
 	}
 	if err != nil {
