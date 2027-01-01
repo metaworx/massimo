@@ -112,7 +112,7 @@ func eventMessage(ev event) string {
 			text = "1 more failed command of proxy clients"
 		}
 		if ev.Summary["rest"] == true {
-			return text + ", for other devices"
+			return text + ", for other devices or rooms"
 		}
 		if like, ok := ev.Summary["like"].(int64); ok {
 			text += fmt.Sprintf(" like #%d", like)

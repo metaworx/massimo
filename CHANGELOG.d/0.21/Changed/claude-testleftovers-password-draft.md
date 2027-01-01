@@ -1,1 +1,0 @@
-- The web UI's types refuse a draft for a password field.

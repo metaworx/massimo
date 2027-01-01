@@ -10555,6 +10555,11 @@ that fit under the ceiling now;
 the costs are estimates, a wakeup about 3 % and a radiogram 1.25 %.
 `backup` says whether the run takes a backup first
 (a Cube with a row in the store).
+`stuck`, with `held_slots` and `max_slots`, is there
+where the Cube may send nothing on of what it takes:
+10 or more of its memory slots held at a duty cycle of 0 %
+with nothing sent to it for 15 minutes, or the run it holds found so.
+`POST …/reboot` frees it.
 `warnings` holds `silent` for a room with a member the Cube holds no state for.
 A request with nothing that differs answers `400 config_nothing_to_send`,
 one that would put a minimum above the maximum `400 config_min_above_max`.
@@ -10648,12 +10653,28 @@ and where the stored run cannot be read the writes are refused.
 
 The run sends one room at a time, its commands one after another
 through the queue at low priority.
-All Cubes send on one frequency, so the runs of all Cubes take turns:
+All Cubes send on one frequency, so what sends settings takes turns:
 the next room, of any Cube, begins once the last one sent is confirmed
 or has failed, or 60 seconds after its last command without either.
 Runs in line go by who asked first, and a run asks again for each room;
 one that waits for anything else (`budget`, `cube`, …) holds nobody up.
-A restore takes no turn.
+A restore takes the turn for each step,
+but does not wait for its own last one.
+A single write of settings or of a week programme
+(`PUT …/config`, `PUT …/program`, `POST …/repair/config`)
+waits for what another Cube has on the air, before the runs in line,
+and is answered once its Cube took it;
+where its time limit ends first it answers `502 command_timed_out`
+and nothing is sent.
+Temperatures, modes, the boost and the key lock go at once;
+the next turn of another Cube begins five seconds after them at the earliest.
+Moving, pairing and removing devices take no turn.
+
+A Cube can accept every command and send none of them on, until it is rebooted:
+its memory slots stay held and its duty cycle at 0 %.
+Where a run's Cube still says so at a greeting
+two minutes or more after a room was sent, the run sends it no more
+(`why` `stuck`) and goes on by itself once the slots are free.
 At a room's turn its commands are built again:
 a value the thermostat has by now is not sent,
 one that is no longer the plan's `old` is skipped.
@@ -10731,9 +10752,10 @@ after a restart too where it is stored:
 `aborted` or `interrupted`;
 `why` is `cube`, `budget`, `queue` (other commands held the queue),
 `reading` (a cut-off command waits for its device to be read), `silent`,
-`restart`, `update`, `store` (the run could not be stored, so nothing is sent)
-or `turn` (a room of another Cube has its turn; a run that waits
-for its own last room to be confirmed stays `running`),
+`restart`, `update`, `store` (the run could not be stored, so nothing is sent),
+`turn` (another Cube has its turn; a run that waits
+for its own last room to be confirmed stays `running`)
+or `stuck` (the Cube sends nothing on of what it takes),
 and of an interrupted run `idle`, `stopped`, `away` or `starter`.
 The state of a room, a thermostat and a change is `waiting`, `sending`,
 `sent`, `confirmed`, `unconfirmed`, `partial`, `failed`, `skipped`
@@ -11422,7 +11444,7 @@ A restore of a Cube with a row in the store is read back after a restart.
 
 `state` is `running`, `done` or `failed`;
 `waiting`, while nothing is sent, is `cube`, `budget`, `queue`, `reading`, `restart`,
-`update` or `store`.
+`update`, `store`, `turn` or `stuck`.
 A failed restore has `error` and `code`:
 `restore_aborted`, `restore_interrupted` or the first failed step's.
 A step's `state` is `waiting`, `sending`, `sent`, `confirmed`, `unconfirmed`,
@@ -11965,7 +11987,7 @@ of the same Cube, or of the server for the server's own:
 | Kind | Settled by |
 |------|------------|
 | `disconnected`, also one the link held | the next `connected` |
-| `command` retried, failed or dropped | the same command key acknowledged for the same device, or a person's settle; a LAN proxy client's (`asked` `proxy`) also by the next one of these clients for the same device and key, written or counting more, but not by the line that counts more of it (`like`), so that the newest and its count are the alert; the line for further devices (`rest`) by the next such line or a person's settle alone |
+| `command` retried, failed or dropped | the same command key acknowledged for the same device, for a command with no device also of the same room (below), or a person's settle; a LAN proxy client's (`asked` `proxy`) also by the next one of these clients for the same device and key (with no device, of the same room too), written or counting more, but not by the line that counts more of it (`like`), so that the newest and its count are the alert; the line for further devices and rooms (`rest`) by the next such line or a person's settle alone |
 | `hold` | its end: the duty cycle's reset, or the wait for free slots |
 | `backup`, `restore_done`, `update_result`, `log_rotated` failed | the next one of its kind below warn |
 | `settings_read` with a value the next start would refuse, a file that does not parse or is there but cannot be read, or a note on the file | the next `settings_read`, also one at `warn`, whose line holds all that its read found, so that the newest is the alert; or `server_started` (a start's own notes follow it, as a `settings_read` of their own) |
@@ -11989,6 +12011,15 @@ of the same Cube, or of the server for the server's own:
 | `proxy_apartments`, a Cube proxy listening while an apartment has a user | the server's own `settled` line once either ends, or a holder of `settings` by hand (below, "The shared-LAN alert") |
 | `mail`, account mail failing, refused or paused | the next `mail` whose `state` is `ok`, once a mail goes out again, or a person's settle |
 | `device_returned`, a replaced device back with a new life | a `metadata` line that puts the same device into a room other than its `room` (`device_moved`, `device_added`) or takes it out of the list (`device_left`), a `device_forgotten` of the same device, or a person's settle ("Device lives") |
+
+A command with no `device` is of the same room as another
+where both lines name the same `room` in their `summary`,
+except where the two are logged with different rooms,
+as a new room is that took a deleted one's number.
+Where one of them names none, as a user's command does
+or a line from before the summary held it,
+the room the two lines are logged with decides,
+and a line logged with no room is of no named one.
 
 Any other, such as `proxy_discarded`, `proxy_delete_refused`,
 `proxy_reset_refused`, `proxy_command_refused`, `open_setup`
@@ -12550,20 +12581,27 @@ at the server's stop and at the Cube's removal.
 A count line is a line of its kind: it settles and is settled as one.
 The `failed` and `dropped` lines of the commands these clients pass on
 (`command`, source `queue`, below) are counted in the same way, for each Cube:
-two are equal where their `device` and their `key` are,
+two are equal where their `device`, their `key` and their room are,
+a device's room being the one its line is logged with,
 whatever the client's address, the `error`, the `state` and the `step`.
 Such a line has `asked` `proxy` in its `summary`,
 with `remote`, the client's address without its port.
+A line of a proxy client's command that names no `device`,
+as a room's command whose header has radio address 000000,
+has `room`, the Cube's number of the room, at every level.
 The first is written at once, with its `command`;
-the count line has the first's `device`, `serial`, `key` and `state`, `asked`,
-`more` and `like`,
+the count line has the first's `device`, `serial`, `key`, `room` and `state`,
+`asked`, `more` and `like`,
 `remote` where every line counted had the first's,
 and no `step`, `error` or `command`.
-Ten devices have lines of their own in five minutes, no device counting as one;
+Ten have lines of their own in five minutes:
+a device in each room its lines are of,
+each room of the commands with no device,
+and those with neither;
 the lines of the further ones are counted in one with `asked`, `rest` `true`,
-`more` and `like`, and no `device`.
-A command of the same `device` and `key` acknowledged writes their count
-before its own line and ends their counting,
+`more` and `like`, and no `device` or `room`.
+A command of the same `device` and `key`, with no device of the same `room` too,
+acknowledged writes their count before its own line and ends their counting,
 so that the next failure is written at once.
 Such a line, written or counting, settles the older ones like it (see "Alerts").
 A counted command has no line of its outcome in the log:

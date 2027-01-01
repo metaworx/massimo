@@ -58,6 +58,7 @@ import re
 import shutil
 import subprocess
 import sys
+from urllib.parse import unquote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIST = 'docs/fragments/_documents.md'
@@ -649,7 +650,7 @@ def check(a):
                     left += 1
                 elif not os.path.isfile(target):
                     broken.append('%s: %s: no such file' % (rel, link))
-                elif frag and target.endswith('.html') and frag not in ids_of(target):
+                elif frag and target.endswith('.html') and unquote(frag) not in ids_of(target):
                     broken.append('%s: %s: no such id' % (rel, link))
     for b in broken:
         print('site.py: %s' % b, file=sys.stderr)

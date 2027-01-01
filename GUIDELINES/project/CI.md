@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.131.0)
+# Massimo — CI Conventions (v1.132.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -2039,7 +2039,10 @@ Its step Documents runs three scripts of the project's own,
 Python's standard library alone,
 each first with `--self-test`:
 `tools/doccheck/links.py` holds every relative link and anchor
-of the tracked documents and the site's pages to a file and a heading,
+of the tracked documents and the site's pages to a file and a heading
+(on a site page written in HTML, an id),
+where an id or name in a document's raw HTML is no anchor,
+since the site's pages show raw HTML as text,
 refuses a link out of the channel in the landing page and `docs/fragments/`
 (a branch on GitHub, another channel's `/docs/` on the site),
 and refuses a "(since x.y)" above the release line of `packaging/line`,
@@ -2064,7 +2067,10 @@ but for the names it excepts, each with its reason.
 Each script's description says what it does not read.
 All read tracked files alone;
 the first two take their anchors from `GUIDELINES/shared`'s `md_html.py`,
-as the site's pages do.
+as the site's pages do;
+`links.py` parses each target with that converter,
+after `packaging/site/site.py`'s removal of comments,
+and needs the submodule and Python 3.10 (exit 2 without).
 They are scripts and not Go tests,
 so that a change of documents alone stays a cheap run
 (AP ReaderDocs, Blocks 7 and 9).

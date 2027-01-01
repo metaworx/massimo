@@ -22,10 +22,11 @@ import (
 
 // settleVersion is the version of what settles what: raise it with every
 // change of settleRules or of a function it names, so that the backfill
-// runs again over the alerts still open (TestSettleVersion). 4: main and
-// the heating units' line had each taken 3 for other rules, main for the
-// room in sameCommand and a proxy client's counted commands, the line for
-// the units' lines; a store from either is to run all of these once.
+// runs again over the alerts still open (TestSettleVersion). 5: main and
+// the heating units' line had each taken 4 for other rules, main for the
+// room in a line's summary (sameCommand), the line for the units' lines,
+// and mail brought its rule for its own warnings; a store from either is
+// to run all of these once.
 const settleVersion = 5
 
 // alertBackfillRetry is how long the server waits after a backfill that

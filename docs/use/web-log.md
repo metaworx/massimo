@@ -138,7 +138,7 @@ A line that counts a proxy client's repeated ones reads
 "3 more events like #4711" (`docs/api-v1.md`, "GET /api/v1/cubes/{sn}/events"),
 and one that counts such clients' failed commands
 "3 more failed commands of proxy clients like #4711",
-or "7 more failed commands of proxy clients, for other devices".
+or "7 more failed commands of proxy clients, for other devices or rooms".
 A removed device reads "Removed radiator thermostat MEQ0000101 (Window)",
 with its name as it was.
 A device's state line says what changed ("window opened", "set 18.0 → 21.0",

@@ -29,6 +29,7 @@ import { Changes } from "./changes";
 import { CEILING, type RunRequest, usedPct, usePlan } from "../shared/runcost";
 import { changedSince } from "../shared/runselection";
 import { abort, closeView, isLive, liveSerials, read, runOf, runs, send, type View } from "../shared/runs";
+import { Stuck } from "./stuck";
 import { lines, STATE_KIND } from "./words";
 
 /** How often the runs shown are read again: no event says a change of the budget alone. */
@@ -266,6 +267,7 @@ function CubePart({ serial, shown }: { serial: string; shown: string[] }) {
         <Again serial={serial} stamp={stamp} cls="house-retry-all" request={{ of: run.id, action: "retry" }} label={(cost) => t("house.retryAll", { n: again.length, cost })} sent={headFocus} />
       )}
       {aborting && <Notice text={t("house.aborting")} />}
+      {live && !aborting && run.why === "stuck" && <Stuck serial={serial} text={t("house.stuck.run")} />}
       {live && run.state === "waiting" && run.why === "budget" && <p class="muted small">{t("house.budgetReturns")}</p>}
       <StateLine text={error} ok={false} cls="small" role="alert" />
       {live && manage && !aborting && (

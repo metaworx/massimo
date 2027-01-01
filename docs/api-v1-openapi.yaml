@@ -8155,7 +8155,7 @@ paths:
                     error: {type: string, description: "What failed, in the server's English words"}
                     code: {type: string, description: "The error's code where it has one (docs/api-v1.md, \"Error codes\"); absent for an event kept before the codes"}
                     params: {type: object, additionalProperties: true, description: "The error's params, by name"}
-                    summary: {type: object, description: "What a line holds in short: a connection's devices, rooms, firmware, duty_cycle_pct, free_memory_slots, cause and down_for_s; a hello's budget; a list's rooms and devices; a configuration's main values; on a proxy's line that counts repeated ones, more (how many) and like (the id of the line written that they are like); on a proxy client's failed command, and the line that counts more of them, asked (proxy) and remote, rest where they were for further devices; a linked setpoint change's partner, the other device's radio address"}
+                    summary: {type: object, description: "What a line holds in short: a connection's devices, rooms, firmware, duty_cycle_pct, free_memory_slots, cause and down_for_s; a hello's budget; a list's rooms and devices; a configuration's main values; on a proxy's line that counts repeated ones, more (how many) and like (the id of the line written that they are like); on a proxy client's failed command, and the line that counts more of them, asked (proxy) and remote, rest where they were for further devices or rooms, and room (the room's number) where its command names no device; a linked setpoint change's partner, the other device's radio address"}
                     list_changes:
                       type: array
                       description: A metadata event's differences of the room and device list
@@ -12096,7 +12096,7 @@ components:
         id: {type: string}
         state: {type: string, enum: [none, running, done, failed]}
         plan: {type: string, description: The hash of the plan sent}
-        waiting: {type: string, enum: [cube, budget, queue, reading, restart, update, store], description: Why a running restore sends nothing now}
+        waiting: {type: string, enum: [cube, budget, queue, reading, restart, update, store, turn, stuck], description: Why a running restore sends nothing now}
         why: {type: string, description: "Why an aborted or interrupted restore ended: aborted, or the reason of the interruption, as GET …/config/run has it"}
         by: {type: string}
         counted_pct: {type: integer, description: "What a restore waiting for the budget counts it at, where that may be more than duty_cycle_pct"}
@@ -13252,6 +13252,13 @@ components:
         ceiling_pct: {type: integer}
         rooms_now: {type: integer}
         backup: {type: boolean}
+        stuck:
+          type: object
+          description: "The Cube may send nothing on of what it takes: many memory slots held at a duty cycle of 0 %, or the run held found so; absent otherwise"
+          required: [held_slots, max_slots]
+          properties:
+            held_slots: {type: integer}
+            max_slots: {type: integer}
         rooms:
           type: array
           items:
@@ -13303,7 +13310,7 @@ components:
         id: {type: string}
         kind: {type: string, enum: [send, undo, restore]}
         state: {type: string, enum: [none, running, waiting, done, aborted, interrupted]}
-        why: {type: string, enum: [cube, budget, queue, reading, silent, restart, update, store, turn, idle, stopped, away, starter]}
+        why: {type: string, enum: [cube, budget, queue, reading, silent, restart, update, store, turn, stuck, idle, stopped, away, starter]}
         by: {type: string}
         started: {type: string, format: date-time}
         ceiling_pct: {type: integer}

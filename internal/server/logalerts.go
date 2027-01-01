@@ -380,10 +380,11 @@ func commandSettles(later *event) bool {
 }
 
 // commandSettled: a later command, acknowledged, settles the failed ones
-// of its device and key (sameCommand); a proxy client's failed one, or a count of them,
-// the proxy clients' alone, but for the line it counts more of. The line
-// that counts further devices' (rest) stands for none of them: only the
-// next such line, or a person, settles it.
+// of its device and key, of no device those of its room (sameCommand); a
+// proxy client's failed one, or a count of them, the proxy clients'
+// alone, but for the line it counts more of. The line that counts further
+// devices' and rooms' (rest) stands for none of them: only the next such
+// line, or a person, settles it.
 func commandSettled(alert, later *event) bool {
 	if !sameCommand(alert, later) || (alert.Summary["rest"] == true) != (later.Summary["rest"] == true) {
 		return false
@@ -404,13 +405,26 @@ func countedCommand(ev *event) bool {
 
 // sameCommand: a command for the same device and key; without a device,
 // as a room's command that was passed on, for the same room too. A
-// device that has moved is still the same device. A stored line has its
-// room's row (roomRow), one of the ring its room's number (room).
+// device that has moved is still the same device. A proxy client's line
+// names its room by the Cube's number (room in the summary), which holds
+// where a row is missing; two rows that differ are two rooms. Where one of the two lines has no such number,
+// as a person's command or a line from before it, they are of one room by
+// the row (roomRow) or, of the ring, by the line's room, and only where
+// that says which: no row and no number is no room.
 func sameCommand(alert, later *event) bool {
 	if later.Device != alert.Device || summaryText(later, "key") != summaryText(alert, "key") {
 		return false
 	}
-	return later.Device != "" || later.roomRow == alert.roomRow && later.room == alert.room
+	if later.Device != "" {
+		return true
+	}
+	of, by := summaryText(alert, "room"), summaryText(later, "room")
+	if of != "" && by != "" {
+		// A new room may take a deleted one's number, not its row.
+		return of == by && (alert.roomRow == 0 || later.roomRow == 0 || alert.roomRow == later.roomRow)
+	}
+	known := later.roomRow != 0 || later.room != 0
+	return later.roomRow == alert.roomRow && later.room == alert.room && (known || of == by)
 }
 
 // pairingSettles: a pairing not stopped settles at its end, one not

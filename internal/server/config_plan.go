@@ -687,6 +687,8 @@ type configPlanView struct {
 	// Changed are the fields a Retry or an Undo leaves alone, something
 	// else having changed them since.
 	Changed []equalField `json:"changed,omitempty"`
+	// Stuck is there where the Cube may send nothing on of what it takes.
+	Stuck *stuckView `json:"stuck,omitempty"`
 }
 
 type planRoomView struct {
@@ -713,7 +715,7 @@ type planChangeView struct {
 func (s *Server) planView(rt *runtime, p runPlan) (configPlanView, error) {
 	b := rt.client.Budget()
 	v := configPlanView{Plan: p.hash, DutyCyclePct: b.DutyCyclePct, CeilingPct: int(runCeilingPct),
-		Backup: rt.store != nil && rt.storeID.Load() != 0, Rooms: []planRoomView{}, Equal: p.equal}
+		Backup: rt.store != nil && rt.storeID.Load() != 0, Rooms: []planRoomView{}, Equal: p.equal, Stuck: s.mayBeStuck(rt)}
 	total, fits := 0.0, !b.UpdatedAt.IsZero()
 	for _, r := range p.rooms {
 		order, want := r.wants()

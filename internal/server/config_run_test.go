@@ -24,7 +24,7 @@ const runPath = confirmBase + "/config/run"
 // a room waits only shortly for the one before it to be confirmed.
 func runTimesFor(f func(*runTimes)) startOpt {
 	return editOptions(func(o *Options) {
-		o.run.tick, o.run.turn = 10*time.Millisecond, 20*time.Millisecond
+		o.run.tick, o.run.turn, o.run.gap = 10*time.Millisecond, 20*time.Millisecond, time.Millisecond
 		if f != nil {
 			f(&o.run)
 		}

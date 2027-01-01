@@ -401,7 +401,8 @@ func TestConfigRunAndFewSlots(t *testing.T) {
 	week := changes([3]string{"2", "", `{"program":{` + strings.Join(days, ",") + `}}`})
 
 	// Seven radiograms to three members take 21 slots.
-	r := startServer(t, rooms(), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetFreeSlots(25) }))
+	// A duty cycle above 0 %: this Cube sends, so it is not stuck.
+	r := startServer(t, rooms(), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetDuty(1); fc.SetFreeSlots(25) }))
 	from := r.lines.Mark()
 	r.startRun(week)
 	r.awaitRun(runDone, "", unitConfirmed)
@@ -432,7 +433,7 @@ func TestConfigRunAndFewSlots(t *testing.T) {
 		t.Errorf("%d wakeups: %v", n, got)
 	}
 
-	r = startServer(t, rooms(), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetFreeSlots(7) }))
+	r = startServer(t, rooms(), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetDuty(1); fc.SetFreeSlots(7) }))
 	r.startRun(week)
 	r.awaitRun(runWaiting, whyBudget, unitWaiting)
 	r.fc.SetFreeSlots(50)
