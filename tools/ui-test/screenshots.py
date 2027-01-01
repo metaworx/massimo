@@ -37,7 +37,7 @@ byte for byte on one machine, on every run:
   System info's machine, a Cube found on the LAN and the server's
   backups with their targets and keys are fixed answers of the routes
   below;
-  the found Cube is listed from the Cube choice's shot on;
+  the found Cube is listed from the found Cube's shot on;
 - reduced motion, one device pixel per CSS pixel, and the screenshots
   taken with animations stopped and the caret hidden;
 - every tile rastered whole (CHROMIUM_ARGS): by default Chromium
@@ -169,17 +169,16 @@ PAGES = {
     "house": ".house-panel",
     "log": None,                                    # its lines run the full width
     "me": None,                                     # the personal page, ☰'s, at its top
-    "cube-choice": None,                            # the Cube choice open over the rooms
     "pile-list": None,                              # the pile's list open: Refresh now with the reads' times, the problems
     "profile": "#profile",                          # My profile, the owner's, with its password (run.sh)
     "prefs": "#prefs",                              # My settings
     "notify": "#notify",                            # Notifications, this browser not notified
     "appearance": "#prefs .appearance",
-    "cube-settings": "#cube-page",                  # Cube settings, the chosen Cube's panel
+    "cube-settings": "#cube-page",                  # Cube settings, the panel of the Cube seen last
     "system": "#system",                            # System settings
     "maintenance": "#maint-page",                   # Maintenance: Software update, its card, Server backups and Cube backups
     "system-info": "#info-page",                    # System info, a page of its own
-    "cube-found": "header.top",                     # the Cube choice, the found Cubes' sign in its pill
+    "cube-found": "header.top",                     # the header, the found Cubes' sign in its pile
     "cubes": "#system .cubes-settings",
     "nav-menu": None,                               # ☰ open over the rooms: every page
     "header": HEADER,                               # the header alone, at the page's top
@@ -195,7 +194,7 @@ WIDE = [p for p in PAGES if not p.startswith("header")]
 SETS = [
     (1100, "light", "en", WIDE),
     (1100, "dark", "en", WIDE),
-    (390, "light", "en", ["rooms", "nav-menu", "cube-choice", "pile-list", "prefs", "cube-settings", "system", "maintenance", "system-info"]),
+    (390, "light", "en", ["rooms", "nav-menu", "pile-list", "prefs", "cube-settings", "system", "maintenance", "system-info"]),
     (1100, "light", "de", ["rooms"]),
     # the header at each width: wide, wide compacted, medium, phone and
     # very narrow compacted (AP GlobalMenu, Block 12)
@@ -333,7 +332,7 @@ def load(page, url):
         d.stale = true;
         d.last_seen = iso;
         for (const k of Object.keys(d.received || {})) d.received[k] = iso;
-        updateDevice(d);
+        updateDevice(d, state.serial);
       }
     }""", STALE_TIME)
 
@@ -442,9 +441,6 @@ def step(page, which):
     elif which == "nav-menu":
         page.locator("#nav-menu summary").click()
         page.locator("#nav-menu .menu-items").wait_for(state="visible")
-    elif which == "cube-choice":
-        page.locator("#cube-choice").click()
-        page.locator("#cube-menu .menu-items").wait_for(state="visible")
     elif which == "cube-settings":
         show_view(page, "cube")
         page.locator("#cube-page-body .cube-panel form.cube-form").wait_for(state="visible")
@@ -503,7 +499,7 @@ def shoot(browser, url, token, width, theme, lang, pages, problems):
     page.clock.set_fixed_time(NOW)
     for which in pages:
         file = name(which, width, theme, lang)
-        # From the Cube choice's shot on, the server lists a found Cube
+        # From the found Cube's shot on, the server lists a found Cube
         # from the page's load.
         answers.found = answers.found or which == "cube-found"
         try:

@@ -115,11 +115,10 @@ body:not(.expert) .expert-only { display: none !important; }
 /* The row on its lower edge, where the logo's letters stand (the
    drawing's bottom edge is their baseline) and the buttons end: the logo
    at the left; the pile (every Cube's problems, led by the server's sign;
-   ui/src/header/Pile.tsx), the Cube choice and the pages ↑ ⌂ ☰ at the
-   right. Where it is short it folds, step by step, as
-   ui/src/header/fold.ts measures it (data-fold): "logo" the M in the
-   logo's place, "cube" the Cube choice a cube button, "pile" the pile on
-   the next row, at the left; "measure" the items at their whole widths,
+   ui/src/header/Pile.tsx) and the pages ⌂ ☰ at the right. Where it is
+   short it folds, step by step, as ui/src/header/fold.ts measures it
+   (data-fold): "logo" the M in the logo's place, "pile" the pile on the
+   next row, at the left; "measure" the items at their whole widths,
    for the measure alone. The measure is clipped to the row's width: at
    its whole width the row is wider than a phone's page, which would
    become as wide for that layout, and the browser would zoom out to show
@@ -134,13 +133,8 @@ body:not(.expert) .expert-only { display: none !important; }
 }
 .top-line > .brand { flex: 0 1 auto; margin-right: auto; }
 .top-line .pile, .top-line > .nav { flex: none; }
-.top-line > .cube { flex: 0 1 auto; min-width: 0; }
-/* the Cube choice one of the pages' group, as far from ↑ ⌂ ☰ as they
-   are from each other (4 px, .nav's gap): the row's 16 px less 12;
-   fold.ts measures the distance as it is */
-.top-line > .cube { margin-right: -12px; }
 .top-line[data-fold="measure"] { overflow-x: clip; }
-.top-line[data-fold="measure"] > .brand, .top-line[data-fold="measure"] > .cube { flex: none; }
+.top-line[data-fold="measure"] > .brand { flex: none; }
 .top-line[data-fold~="logo"] .brand-name { min-width: calc(var(--brand-h) * var(--brand-mark-ratio, 1.09)); }
 .top-line[data-fold~="logo"] .brand-name .brand-logo { display: none; }
 .top-line[data-fold~="logo"] .brand-name .brand-mark { display: block; }
@@ -152,8 +146,6 @@ body:not(.expert) .expert-only { display: none !important; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.top-line[data-fold~="cube"] .cube-choice > :not(.picker-icon) { display: none; }
-.top-line[data-fold~="cube"] .menu.cube-menu > summary { width: 40px; padding: 0; justify-content: center; }
 .top-line[data-fold~="pile"] { flex-wrap: wrap; }
 .top-line[data-fold~="pile"] .pile { order: 1; flex: 0 0 100%; }
 .pile { display: inline-flex; min-width: 0; }
@@ -191,7 +183,6 @@ body.server-down .pile .problems-sum > :not(.server-icon) { filter: grayscale(1)
    alone, which holds the logo and the version; nothing of the page or of
    the last session. */
 body.signed-out .top-line .pile,
-body.signed-out .top-line > .cube,
 body.signed-out .top-line > .nav,
 body.signed-out header.top > :not(.top-line),
 body.signed-out:has(#login-dialog[open]) header.top,
@@ -269,6 +260,7 @@ body:not(.loading) #boot { display: none; }
 }
 #browser-warning[hidden] { display: none; }
 #browser-warning p { margin: 0 0 6px; }
+#browser-warning ul { margin: 0 0 6px; padding-left: 20px; }
 #browser-warning .browser-title { font-weight: 600; }
 
 /* A part's place inside plain markup (AP UiParts): the element a part is
@@ -391,38 +383,68 @@ button.copy-icon .ni { width: 16px; height: 16px; }
 .brand-name svg { height: var(--brand-h); overflow: visible; }
 .brand-name .brand-mark { display: none; }
 .brand-big { --brand-h: 3rem; --brand-cover: var(--card); display: grid; justify-content: center; margin: 2px 0 14px; font-size: 2.6rem; }
-.cube { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
-/* The Cube choice, a menu of the page (ui/src/header/Choice.tsx): closed
-   the cube in the link's colour and the chosen Cube's name, open as wide
-   as its entries need, each the cube, the name, its sign and its problems' icons
-   and under it the serial and the address. */
-.cube-menu { position: relative; min-width: 0; }
-.menu.cube-menu > summary {
+.picker-icon { display: inline-flex; flex: none; }
+.picker-icon:empty { display: none; }
+.picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a choice among the Cubes by name (ui/src/model/cube.tsx CubeChoice), in
+   the title row of Cube settings: the
+   cube and the Cube seen last's name, open as wide as its entries need, each
+   with its sign and under it the serial and the address; below 600 px the
+   cube alone */
+.cube-pick { position: relative; flex: 0 1 auto; min-width: 0; }
+.menu.cube-pick > summary {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 36px;
-  max-width: min(100%, 320px);
+  max-width: min(100%, 260px);
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--card);
   color: var(--fg);
-  font-size: 1rem;
+  font-size: 0.9rem;
   line-height: 1.2;
 }
-.menu.cube-menu > summary:hover, .menu.cube-menu[open] > summary { border-color: var(--accent); }
-.picker-icon { display: inline-flex; flex: none; }
-.picker-icon:empty { display: none; }
-.picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cube-menu .caret { width: 16px; height: 16px; flex: none; margin-left: auto; color: var(--muted); }
-.cube-menu .menu-items { left: 0; right: auto; width: max-content; min-width: 100%; max-width: min(440px, calc(100vw - 32px)); }
+.menu.cube-pick > summary:hover, .menu.cube-pick[open] > summary { border-color: var(--accent); }
+.cube-pick .caret { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.cube-pick .menu-items { width: max-content; min-width: 100%; max-width: min(440px, calc(100vw - 32px)); }
+.page-bar > .cube-pick { margin-left: auto; }
+.page-bar > .cube-pick ~ .sec-menu { margin-left: 0; }
+/* in the title row the choice gives way first: its name is shortened, and no
+   page button beside it is ever cut */
+.page-bar > .cube-pick { min-width: 116px; }
+.page-bar:has(> .cube-pick) > .page-switch { flex-shrink: 0; }
+/* where the names are all shown and the row is narrowest, their buttons
+   give up padding, so that the sections menu stays in the row in every
+   language */
+@media (min-width: 900px) and (max-width: 949px) {
+  .page-bar:has(> .cube-pick) .page-link { padding: 0 6px; }
+}
+@media (max-width: 1049px) {
+  .page-bar > .menu.cube-pick > summary { max-width: min(100%, 180px); }
+}
+@media (max-width: 899px) {
+  .page-bar:has(> .cube-pick) > .page-switch { max-width: calc(100% - 172px); }
+}
+@media (max-width: 599px) {
+  /* a phone's row holds the choice too, as its cube alone, and the page
+     shown is its icon alone, filled, its name kept for a screen reader,
+     rather than cut off */
+  .page-bar > .cube-pick { min-width: 0; }
+  .menu.cube-pick > summary { width: 52px; padding: 0; gap: 2px; justify-content: center; }
+  /* the caret stays: the page shown has the same cube as its icon */
+  .cube-pick > summary > :not(.picker-icon):not(.caret) { display: none; }
+  .page-bar:has(> .cube-pick) > .page-switch { max-width: calc(100% - 108px); }
+  .page-bar:has(> .cube-pick) .page-link.current { flex: none; width: 40px; padding: 0; justify-content: center; }
+  .page-bar:has(> .cube-pick) .page-link.current > .page-link-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 /* a Cube's network sign (header.js cubeSignEl): its link's state, the colour
    of its tone */
 .ni.conn-sign { width: 18px; height: 18px; }
-.ni.conn-sign.tone-ok, .ni.cube-icon.tone-ok { color: var(--ok); }
-.ni.conn-sign.tone-warn, .ni.cube-icon.tone-warn { color: var(--warn-mark); }
-.ni.conn-sign.tone-bad, .ni.cube-icon.tone-bad { color: var(--bad); }
+.ni.conn-sign.tone-ok { color: var(--ok); }
+.ni.conn-sign.tone-warn { color: var(--warn-mark); }
+.ni.conn-sign.tone-bad { color: var(--bad); }
 /* a menu item of two lines (components.js menuItem), a group's heading,
    a separator, the item chosen */
 .menu-item-text { display: flex; flex-direction: column; min-width: 0; }
@@ -556,19 +578,6 @@ body.scrolled #tls-notice { display: none !important; }
 .switch input:checked + .slider { background: var(--accent); }
 .switch input:checked + .slider::after { left: 21px; }
 .switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* expert mode: the chosen Cube's name and radio budget on one line under
-   the header's first, kept while the header is compacted */
-.cube-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-  margin: 0;
-  width: 100%;
-  font-size: 0.9rem;
-  font-variant-numeric: tabular-nums;
-}
-.cube-stats .stats-cube { font-weight: 600; }
-.cube-stats .stat > span:first-child { color: var(--muted); }
 /* a table of facts, a name and its value a row (☰ → System info,
    a Cube's facts in System settings → Cubes); a long value wraps */
 .info-table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
@@ -956,7 +965,7 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .cube-panel[open] > summary > .panel-badges { display: none; } /* the source is on the top line then */
 .cube-cols > .cube-form { grid-area: settings; display: grid; gap: 4px; align-content: start; min-width: 0; }
 /* Cube settings (cubes.js renderCubePage): under the page's row the
-   chosen Cube's panel, open, its head its first row, without the fold's
+   panel of the Cube seen last, open, its head its first row, without the fold's
    chevron */
 .cube-page .panel.cube-panel > summary {
   grid-template-columns: minmax(0, 1fr) auto;
@@ -2060,7 +2069,12 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 .card-fold { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
 .card-fold .fold-i { flex: none; width: 16px; height: 16px; transition: transform 0.15s; }
 .card-fold[aria-expanded="true"] .fold-i { transform: rotate(90deg); }
-.card-fold .cube-icon { flex: none; }
+/* The disk of unsaved changes on the cube's lower right corner: laid over, so that the head is the same with and without it, cut out of the
+   cube by the head's own background; its colour is its tone's (AP HomePage v1.2, D20-A). */
+.card-cube { position: relative; display: inline-flex; flex: none; }
+.ni.card-disk { position: absolute; right: -6px; bottom: -6px; width: 15px; height: 15px; padding: 1px; box-sizing: border-box; border-radius: 4px; background: var(--card-head); stroke-width: 2.4; }
+/* the server gone: greyed by its colour, not as the other signs, whose opacity would let the cube's lines through its background */
+body.server-down main .ni.sign.card-disk { filter: none; opacity: 1; color: var(--muted); }
 .card-name { min-width: 0; overflow-wrap: anywhere; }
 .card-signs { gap: 6px; }
 .cube-card-head .head-end { gap: 6px; }
@@ -2360,6 +2374,10 @@ dialog {
   width: min(92vw, 380px);
 }
 dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+/* the page behind a dialog does not scroll (shared/pagehold.ts); on the body, whose overflow is the window's: on the root it would make the body a
+   scroller of its own, and what is sticky in it would leave its place */
+html.page-held > body { overflow: hidden; }
+html.bar-kept { scrollbar-gutter: stable; }
 /* A dialog that is modal without the browser's top layer (dialog.tsx
    PageModal: the password asked again, whose form a password manager
    fills with nodes its extension adds to the body, which the top layer
@@ -3730,8 +3748,27 @@ dialog .actions.house-foot { position: sticky; bottom: -20px; z-index: 1; margin
 .house-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
 .house-filter { display: flex; align-items: center; gap: 6px; }
 .budget-strip { position: sticky; top: calc(var(--top-h, 0px) + var(--bar-h, 0px)); z-index: 4; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
-.budget-strip p { margin: 0 0 4px; }
+/* the Cubes' names, bars and words in three columns, each as wide as its longest */
+.budget-strip, .budget-quiet { display: grid; grid-template-columns: fit-content(35%) minmax(60px, 1fr) fit-content(45%); align-items: center; gap: 6px 10px; }
+.budget-strip p, .budget-quiet p { grid-column: 1 / -1; margin: 0; }
+:is(.budget-strip, .budget-quiet) .budget-line { display: contents; }
+:is(.budget-strip, .budget-quiet) .budget-bar { width: 100%; min-width: 0; }
+:is(.budget-strip, .budget-quiet) .budget-words { text-align: right; }
 .house-tray { position: sticky; bottom: 0; z-index: 2; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+/* the runs' Cubes, words, starts and buttons in columns, in a wide window */
+.house-jobs.in-columns { display: grid; grid-template-columns: fit-content(25%) minmax(0, max-content) repeat(4, max-content); align-items: center; gap: 8px 10px; padding: 4px 0; }
+.in-columns .house-job, .in-columns .house-job-said { display: contents; }
+.in-columns .house-job-name { grid-column: 1; }
+.in-columns .house-job-words { grid-column: 2; }
+.in-columns .house-job-started { grid-column: 3; }
+.in-columns .house-show { grid-column: 4; }
+.in-columns :is(.house-tray-undo, .house-abort) { grid-column: 5; }
+.in-columns .house-dismiss { grid-column: 6; }
+.in-columns .house-job > [role="alert"] { grid-column: 1 / -1; }
+.house-job-name { font-weight: 600; overflow-wrap: anywhere; }
+.house-job-name + .house-job-words { margin-left: 6px; }
+.in-columns .house-job-words { margin-left: 0; }
+.house-left-time { font-variant-numeric: tabular-nums; }
 .house-job, .house-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 0; }
 
 /* the page Week programmes (ui/src/house/): a row per room, a day per
@@ -3741,7 +3778,6 @@ dialog .actions.house-foot { position: sticky; bottom: -20px; z-index: 1; margin
 .programmes-page .week-title p, .roomsettings-page .week-title p { margin: 0; }
 .programmes-page .budget-strip, .roomsettings-page .budget-strip { top: var(--top-h, 0px); margin: 0 0 8px; }
 .budget-quiet { padding: 0 12px; }
-.budget-quiet p { margin: 0 0 4px; }
 .programmes-page .house-tray, .roomsettings-page .house-tray { margin-top: 8px; max-height: 45vh; overflow: auto; }
 /* the page Settings (ui/src/house/): a card per setting, its values as
    badges, its Cubes, rooms and devices as entries, each a menu */

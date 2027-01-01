@@ -15,6 +15,8 @@ import { StateLine } from "../shared/badge";
 import { Island } from "../shared/island";
 import { useLook } from "../shared/look";
 import { useLock } from "../shared/runlock";
+import { oneCube } from "../shared/runs";
+import { shownCube } from "./view";
 import { type DayKey, days, type Row, setDays } from "./weeks";
 
 /** useEditor is an editor on the model made of week, the day given open. */
@@ -67,7 +69,9 @@ export function WeekEditor({ row, day, close }: { row: () => Row | undefined; da
     const changed = MassimoWeekProgram.dirtyDays(model).filter((d) => days().includes(d as DayKey)) as DayKey[];
     const wrong = checked(model, changed);
     if (wrong) return setError(wrong);
-    const now = row();
+    // under "one" another Cube shown meanwhile takes its rooms from the page: the edit is still of its own room
+    const other = oneCube.peek() && first && first.serial !== shownCube() && state.cubes.some((c) => c.serial === first.serial);
+    const now = row() || (other ? first : undefined);
     // the edit stays where its room is gone
     if (!now) return setError(t("programmes.roomGone", { room: first?.name || "" }));
     setDays(now, now.devices, model.days as never, changed);

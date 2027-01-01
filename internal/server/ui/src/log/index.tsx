@@ -30,7 +30,7 @@ import { completeEntries, foldSetpoints, readSetpoints, setpointRow, setpointSou
 import { leaveSetpoints } from "./setpointsStore";
 import {
   appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logCubeChanged, logCubesPolled, logLineMatches, logLoadUsers, logOfChoices,
-  logPollSet, logWhoChanged, pollLog, pruneLogRange, renderLog,
+  logPollSet, logWhoChanged, pollLog, pruneLogRange, renderLog, serverEvent,
 } from "./store";
 
 export { serverEvent } from "./store";
@@ -100,6 +100,14 @@ const log = register("log", {
   prune: pruneLogRange,
   cubesPolled: logCubesPolled,
   cubeChanged: logCubeChanged,
+  /** cubeKnown loads the log shown before the page knew a Cube (app.js loadCubes): nothing of its choices is reset. */
+  cubeKnown(): void {
+    if (logState.open) void loadLog();
+  },
+  /** streamOpened reads on where a stream opened with nothing to say what was written before (app.js connectEvents). */
+  streamOpened(): void {
+    serverEvent({ kind: "resync" });
+  },
   selects: fillLogSelects,
   choicesChanged: logChoicesChanged,
   loadAlerts: loadLogAlerts,

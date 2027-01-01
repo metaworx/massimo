@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useEffect, useState } from "preact/hooks";
+import { cubeUI } from "./store";
 import { ResultLine, StateLine } from "../shared/badge";
 import { NumberField } from "../shared/field";
 import { useLook } from "../shared/look";
@@ -39,7 +40,12 @@ function windowOk(v: string): boolean {
 export function ResetWindow({ serial, shown }: { serial: string; shown: boolean }) {
   useLook();
   const may = can("factory.reset");
-  const [seconds, setSeconds] = useState("60");
+  // the time typed, kept by the Cube's serial
+  const ui = cubeUI.of(serial);
+  const seconds = ui.window;
+  const setSeconds = (v: string) => {
+    ui.window = v;
+  };
   const [left, setLeft] = useState(0);
   const [failed, setFailed] = useState("");
   const [sending, setSending] = useState(false);

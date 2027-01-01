@@ -223,7 +223,7 @@ async function readDevices(serial: string): Promise<void> {
 
 /** readRestore reads a Cube's restore, none of a Cube that is not served; a read that fails leaves what was shown. */
 export async function readRestore(serial: string): Promise<void> {
-  // on a load onto the page the chosen Cube is read before the page knows its Cubes: only one known as not served is left out
+  // on a load onto the page the Cube seen last is read before the page knows its Cubes: only one known as not served is left out
   if (!serial || !can("read") || unserved().some((c) => c.serial === serial)) return;
   const n = session();
   const seq = ++readsOf(serial).asked;
@@ -463,12 +463,14 @@ export async function abortRestore(place: string, serial: string): Promise<boole
 export interface RestoreEvent {
   kind?: string;
   cube?: string;
+  /** The stream's name of the event's Cube. */
+  cube_serial?: string;
   summary?: Record<string, unknown>;
 }
 
-/** restoreEvent reads the restore of the event's Cube again, the stream's Cube where the event names none. */
+/** restoreEvent reads the restore of the event's Cube again. */
 export function restoreEvent(ev: RestoreEvent): void {
-  const serial = ev?.cube || state.serial;
+  const serial = ev?.cube || ev?.cube_serial;
   if (serial && known.has(serial)) void readRestore(serial);
 }
 

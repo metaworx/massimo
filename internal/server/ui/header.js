@@ -3,21 +3,20 @@
 
 // The Massimo web UI, the header: the plain names of the region, which
 // call its parts (ui/src/header/, MassimoParts.header, AP UiParts Block
-// 6), and what stays plain: the chosen Cube's radio budget, the server's
-// clock and the time of its last answer, a Cube's link's sign and word for
-// the plain regions, the version in ☰ (and in the sign-in card) and the
+// 6), and what stays plain: a Cube's radio budget for its card and its
+// panel, the server's clock, a Cube's link's sign and word for the plain
+// regions, the version in ☰ (and in the sign-in card) and the
 // certificate's text, and the server's state, which follows
-// its version and its updates. The parts draw the pile (the chosen Cube's
-// age, the server's sign, every Cube's problems, Refresh now), the Cube
-// choice and the certificate's line, built once and updated in place,
-// so that what is open in the header stays open and follows the data
-// (docs/use/web-basics.md, "Header").
+// its version and its updates. The parts draw the pile (the server's
+// sign, every Cube's problems, Refresh now) and the certificate's line,
+// built once and updated in place, so that what is open in the header
+// stays open and follows the data (docs/use/web-basics.md, "Header").
 "use strict";
 
 // --- header -----------------------------------------------------------
 
-// budgetFacts is a Cube's radio budget as the page shows it, in the
-// header and in its panel (ui/src/cubes/): the duty cycle, the free memory
+// budgetFacts is a Cube's radio budget as the page shows it, in its card
+// (ui/src/rooms/Card.tsx) and in its panel (ui/src/cubes/): the duty cycle, the free memory
 // slots, the radiograms pending and the commands queued, "–" while unknown.
 function budgetFacts(cube) {
   const b = cube.budget || {};
@@ -27,21 +26,6 @@ function budgetFacts(cube) {
     pending: String(cube.pending_radiograms || 0),
     queued: cube.queued === undefined ? "–" : String(cube.queued),
   };
-}
-
-// renderHeader shows the chosen Cube in the header: its connection in
-// the Cube choice, and in expert mode its name with its radio budget,
-// queued only while commands wait. Its clock is in its facts (ui/src/cubes/Facts.tsx).
-function renderHeader(cube) {
-  MassimoParts.header.render(); // the chosen Cube's connection, its plug
-  const f = budgetFacts(cube);
-  $("stats-cube").textContent = cube.name || cube.serial;
-  $("duty").textContent = f.duty;
-  $("slots").textContent = f.slots;
-  $("queued").textContent = f.queued;
-  $("stat-queued").classList.toggle("hidden", !(cube.queued > 0));
-  $("pending-n").textContent = f.pending;
-  MassimoParts.header.render(); // how long ago the Cube was read, from now (ui/src/header/Times.tsx)
 }
 
 // serverSkew is the server's clock less the browser's, in ms, from the

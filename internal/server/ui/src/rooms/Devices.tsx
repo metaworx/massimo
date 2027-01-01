@@ -309,8 +309,8 @@ function roomNames(cube: string, id: number): string[] {
  * room's virtual wall thermostat; children follow the row (a form, a question).
  * A row that goes with the focus in it gives it to the next row's ⋯, else the
  * one before's, else a tile's device the tile's own ⋯, and the last device
- * without a room, which has no tile, the Cube choice of the header,
- * `#cube-choice` (ListRow's useHandover); a repairs box that closes with the focus
+ * without a room, which has no tile, the name of its Cube's card (ListRow's
+ * useHandover); a repairs box that closes with the focus
  * last in the row, its Close pressed, gives the focus to ⋯ (its useFocusReturn).
  */
 export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }: {
@@ -359,7 +359,8 @@ export function DeviceRow({ d, ui, room, cube, items, menuRef, busy, children }:
   const name = deviceName(d);
   return (
     <ListRow cls={virtual ? "device virtual" + (expert ? " expert-only" : "") : "device"} rootRef={row} rootProps={{ "data-rf": d.rf_address }}
-      fallback={() => [row.current?.closest(".tile")?.querySelector<HTMLElement>(".tile-head details.dots > summary"), document.getElementById("cube-choice")]}
+      fallback={() => [row.current?.closest(".tile")?.querySelector<HTMLElement>(".tile-head details.dots > summary"),
+        document.querySelector<HTMLElement>('.cube-card[data-cube="' + serial + '"] .card-fold')]}
       focusBack={repairing} headCls="device-head head-row" icon={virtual ? "icon-room" : deviceIcon(d)} iconCls="device-type-icon" iconLabel={type}
       whoCls="device-who"
       title={<span class="device-name">{d.name || t("device.unnamed") + " · " + (d.serial || d.rf_address)}</span>}

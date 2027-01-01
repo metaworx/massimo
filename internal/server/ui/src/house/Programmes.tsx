@@ -12,12 +12,12 @@
  * (overview.ts); nothing is read while the page is not shown.
  */
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Foldable } from "../shared/fold";
 import { useLook } from "../shared/look";
 import { page } from "../shared/pages";
 import { useLock } from "../shared/runlock";
-import { lockOf } from "../shared/runs";
+import { lockOf, oneCube } from "../shared/runs";
 import type { Choice } from "../shared/runselection";
 import { Modal } from "../shared/dialog";
 import { BudgetStrip } from "./budget";
@@ -28,7 +28,7 @@ import { overviewOf, Reader, VIEW } from "./overview";
 import { CopyWeek, Days, SetAll } from "./sheets";
 import { Room, type Shared } from "./Room";
 import { Tray } from "./tray";
-import { filter, narrow, type Sheet, sheet, shownDay, useCubeAddress, whole } from "./view";
+import { filter, narrow, type Sheet, setByHand, sheet, shownDay, useCubeAddress, whole } from "./view";
 import { type DayKey, days, differing, keyOfWeek, lettersOf, type Row, rowsOf } from "./weeks";
 
 /** How many rooms with the same week are named before the rest is counted. */
@@ -136,6 +136,15 @@ function Page() {
   useGrid(grid, loaded);
 
   useCubeAddress(VIEW, filter);
+  // a week for all the rooms shown is chosen for the Cubes it was opened over: others close it; under "one" Copy to…
+  // is of the Cube it was opened on as well. The week editor keeps its room's edit. Closed in the same drawing, so that
+  // no press reaches the dialog over the other Cubes' rooms
+  const of = [...shown].sort().join(); // the Cubes, not their order: another tab may bring another
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as the Cube shown changes
+  useLayoutEffect(() => {
+    const kind = sheet.peek()?.kind;
+    if (kind === "all" || (kind === "copy" && oneCube.peek())) sheet.value = null;
+  }, [of]);
   // the page left, its dialog is gone
   useEffect(() => () => {
     sheet.value = null;
@@ -166,9 +175,7 @@ function Page() {
           </p>
         )}
       </div>
-      <FilterBar filter={f} set={(next) => {
-        filter.value = next;
-      }} />
+      <FilterBar filter={f} only={t("programmes.onlyDiffering")} set={(next) => setByHand(filter, next)} />
       <BudgetStrip shown={shown} narrow={narrow.value} />
       <SetAllButton rows={visible} />
       {narrow.value && <DayChoice day={day} />}

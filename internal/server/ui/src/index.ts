@@ -174,7 +174,7 @@ export interface MassimoParts {
   chrome: ChromePart;
   /** System settings → Cubes and Cube settings (cubes/). */
   cubes: CubesPart;
-  /** The header: the Cube choice, the problems, the age, the server's sign, the certificate's line, the home notice (header/). */
+  /** The header: the problems, the age, the server's sign, the certificate's line, the home notice (header/). */
   header: HeaderPart;
   /** The house-wide settings: each Cube's run, its events and the dialog of its review and progress (house/). */
   house: HousePart;

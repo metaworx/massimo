@@ -37,7 +37,7 @@ export interface MenuPage {
   group: "rooms" | "settings" | "own";
 }
 
-/** The pages of ☰, in its order: the log with Week programmes and Settings (the rooms of every Cube), the settings pages, Personal settings. */
+/** The pages of ☰, in its order: the log with Week programmes and Room settings (the rooms of every Cube), the settings pages, Personal settings. */
 export const MENU_ENTRIES: MenuPage[] = [
   { view: "log", hash: "#log", id: "menu-log", icon: "icon-log", key: "nav.logTitle", needs: "", forms: [], may: () => true, group: "rooms" },
   { view: "programmes", hash: "#programmes", id: "menu-programmes", icon: "icon-week", key: "programmes.title", needs: "needs-configure", forms: [], may: (m) => can("configure", m), group: "rooms" },

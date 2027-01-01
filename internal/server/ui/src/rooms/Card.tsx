@@ -6,12 +6,14 @@
  *
  * A Cube's card on Home (AP HomePage v1.1, Block 6). Its head, on the
  * shared head row: the button that opens and closes it, with the cube and
- * the name; the Cube's sign and the icons of its problems; the mode in
+ * the name, with a small disk laid on the cube's corner while a form of
+ * the Cube or of its rooms is unsaved (AP HomePage v1.2, D20-A); the
+ * Cube's sign and the icons of its other problems; the mode in
  * effect, below 900 px a badge with a menu, from 900 px five buttons, each
  * of which opens the Cube's panel (House.tsx) and sends nothing; and ⋯
  * with the last update, Cube settings, while the Cube is not connected
  * Search again, once the Cube has a serial number Week programmes and
- * Settings at its rooms (AP HouseSettings, Block 9), and, with several Cubes, Move up and Move down
+ * Room settings at its rooms (AP HouseSettings, Block 9), and, with several Cubes, Move up and Move down
  * (Block 7). Closed, a line per room: flame, measured and set
  * temperature, name. Open: the notice of a Cube not connected, the note of
  * writes pending, the figures of expert mode, the summary of the Cube
@@ -178,11 +180,11 @@ function CardMenu({ c, name }: { c: Cube; name: string }) {
   const cards = orderedCubes();
   const at = cards.findIndex((x) => x.serial === c.serial);
   return (
-    <Dots cls="card-dots" label={t("card.menu", { name })}>
+    <Dots cls="card-dots" label={t("card.menu", { name })} onOpen={() => markSeen(c.serial)}>
       <p class="card-updated muted small">{t("header.cubeRead")} <Age at={onBrowserClock(c.updated)} plain /></p>
       {settings && (
         <MenuItem cls="card-settings" label={t("nav.cubeTitle")} onClick={() => {
-          selectCube(c.serial);
+          seeCube(c.serial); // Cube settings shows this one
           showView("cube");
         }} />
       )}
@@ -229,6 +231,9 @@ export function Card({ c }: { c: Cube }) {
   if (open) drawn.current = true;
   const rooms = roomsOfCube(cube);
   const entries = [cubeEntry(c, { settings: can("settings"), windows: true })];
+  // the disk is not among the signs, which would make the head's line longer: it lies on the cube's corner and takes no room
+  const unsaved = problemKinds(entries).find((k) => k.kind === "unsaved")?.tone;
+  const signsSkip = ["net", "unsaved"];
   const body = "cube-body-" + cube;
   const fold = useRef<HTMLButtonElement>(null);
   const head = useRef<HTMLElement>(null);
@@ -247,18 +252,22 @@ export function Card({ c }: { c: Cube }) {
         <header ref={head} class="tile-head cube-card-head head-row">
           <h3 class="card-title">
             <button ref={fold} type="button" class="card-fold" aria-expanded={open} aria-controls={body} onClick={() => {
+              const seen = state.serial === cube;
               setCardOpen(cube, !open);
               // under "one" opening reads the Cube itself (followCube)
-              if (!open && state.cubesLoaded !== "one") void loadRooms(cube).catch(() => {});
+              if (!open && seen && state.cubesLoaded !== "one") void loadRooms(cube).catch(() => {});
             }}>
               <Icon symbol="icon-chevron" cls="fold-i" />
-              <CubeIcon />
+              <span class="card-cube">
+                <CubeIcon />
+                {unsaved && <Icon symbol="icon-disk" cls={"ni sign card-disk tone-" + unsaved} />}
+              </span>
               <span class="card-name">{name}</span>
             </button>
           </h3>
           <span class="card-signs">
             <CubeSign c={c} />
-            {problemKinds(entries, ["net"]).length > 0 && <KindIcons entries={entries} skip={["net"]} />}
+            {problemKinds(entries, signsSkip).length > 0 && <KindIcons entries={entries} skip={signsSkip} />}
           </span>
           <div class="head-end needs-read">
             {current && <Mode cube={cube} connected={!!c.connected} />}

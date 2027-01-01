@@ -42,9 +42,9 @@ language once, since a width changes what is shown and a language
 changes no element. In the other two its tests are deselected as the
 suite is collected (the mark cases, conftest.py), so that none loads a
 page only to be skipped (AP TestSpeed, D9-A). In CI that is in the jobs
-of 1100-en and 390-de, its tests dealt to the case's two halves one by
-one, even regions to the first (conftest.py, HALVES_BY_TEST; AP
-SteadyTests, Block 22), each half's on a worker beside the other files.
+of 1100-en and 390-de, its tests dealt to the case's three shards one by
+one, by the region's index modulo 3 (conftest.py, SHARDED_BY_TEST; AP
+SteadyTests, Block 22), each shard's on a worker beside the other files.
 """
 import json
 import os
@@ -54,7 +54,7 @@ from typing import Callable
 
 import pytest
 
-from helpers import (card_dots, LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, dots_button, log_lines,
+from helpers import (CUBES, answer_invented_cube, configured_only, card_dots, LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, dots_button, log_lines,
                      open_fold, open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
                      IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house)
 
@@ -315,19 +315,19 @@ def house_panel(page):
 
 
 def cube_choice(page):
-    on_rooms(page)
-    page.locator("#cube-choice").click()
-    page.locator("#cube-menu .menu-items").wait_for(state="visible")
-
-
-def cube_choice_found(page):
-    """The Cube choice open, the Cube with problems and the Cubes found
-    listed (stub_cubes)."""
-    stub_cubes(page)
-    on_rooms(page)
-    if page.locator("#cube-menu").get_attribute("open") is None:
-        page.locator("#cube-choice").click()
-    page.locator("#cube-menu .menu-items button[data-value^='found:']").first.wait_for(state="visible")
+    """Cube settings' choice of the Cube open: a second Cube listed in the
+    page's reads, the choice being there with several."""
+    if not getattr(page, "_guard_two", False):
+        answer_invented_cube(page, "KEQ0000200")
+        reads_of(page).change(CUBES, lambda cubes: cubes + [dict(configured_only(cubes)[0], serial="KEQ0000200", name="Second")])
+        page._guard_two = True
+        page.evaluate("loadCubes()")
+    if not page.locator("#cube-page").is_visible():
+        show_view(page, "cube")
+    answered(page)
+    if page.locator(".page-cube").get_attribute("open") is None:
+        page.locator(".page-cube > summary").click()
+    page.locator(".page-cube .menu-items").wait_for(state="visible")
 
 
 def header_problems(page):
@@ -637,7 +637,7 @@ def cube_page_problems(page):
 
 
 def cube_page_menu(page):
-    """The chosen Cube's ⋯ in its head open on Cube settings."""
+    """The Cube seen last's ⋯ in its head open on Cube settings."""
     cube_page(page)
     page.keyboard.press("Escape")
     dots_button(page.locator("#cube-page-body .cube-panel"), own=True).click()
@@ -673,7 +673,7 @@ JOINED_STUB = {"type": "radiator_thermostat", "rf_address": "0a0f02", "serial": 
 
 
 def pairing_running(page):
-    """The chosen Cube pairing on Cube settings, GET …/pairing answered as
+    """The Cube seen last pairing on Cube settings, GET …/pairing answered as
     running for ten minutes more with JOINED_STUB at every load, its form
     there with a room chosen; the name the guard types."""
     until = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
@@ -1245,9 +1245,8 @@ def card_menu(page):
 # views run one after the other in one page, each from where the one
 # before left it.
 REGIONS = (
-    Region("cube-choice", ("#cube-menu",), (
-        View("the Cube choice open", cube_choice),
-        View("the Cube choice open with the Cubes found", cube_choice_found),
+    Region("cube-choice", (".page-cube",), (
+        View("Cube settings' Cube choice open", cube_choice),
     )),
     Region("pile", (".pile",), (
         View("every Cube's problem list open", header_problems),
@@ -1335,7 +1334,7 @@ REGIONS = (
         View("a Cube's Remove asking from ⋯", cubes_remove),
     ), exclude=".cube-pairing"),
     Region("cube-settings", ("#cube-page-body", "#cube-page-msg"), (
-        View("the chosen Cube's panel", cube_page),
+        View("the Cube seen last's panel", cube_page),
         View("its problem list open", cube_page_problems),
         # Passed on the page before the move as well: repair.js drew a box
         # again at its own reads alone, and the islands around it at a

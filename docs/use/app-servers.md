@@ -169,7 +169,7 @@ It sets the list, and every server's page whose own appearance
 ## Moving between servers
 
 **Select server**, last in the sign-in form's ☰,
-at the end of the Cube choice in the header, and in the ☰ after
+and in the ☰ after
 **App settings** and **This server's settings**, just before Sign out,
 and **Cancel**, left of the sign-in form's **Sign in**,
 take you back to the app's list of servers.

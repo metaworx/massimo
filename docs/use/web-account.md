@@ -327,6 +327,7 @@ and every browser you sign in on takes them at sign-in,
 the first one handing over what it had.
 Once the server has your schemes, its list is the list:
 a scheme deleted in one browser goes from the others when they next load the page.
+The tabs of one browser that are signed in as the same user show at once what is changed in one of them.
 A setting is saved as it is chosen, Poll every as its field is left,
 and a poll being typed stays when your settings arrive from the server.
 A browser tab saves only what you changed in it, a setting or a scheme,

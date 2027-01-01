@@ -92,7 +92,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 
 | Region | Directory | Where it draws | What the plain code calls (`MassimoParts.…`) |
 |---|---|---|---|
-| the header | `header/` | `#header-pile`, `#header-cube`, `#header-times`, `#tls-slot`, `#home-notice`, `#app-old-slot` (the notice that the app is older than the server needs, `AppOld.tsx`) | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
+| the header | `header/` | `#header-pile`, `#tls-slot`, `#home-notice`, `#app-old-slot` (the notice that the app is older than the server needs, `AppOld.tsx`) | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
 | the page's chrome | `chrome/` | ☰ in `#nav`, each page's `[data-bar]` row, the cards' heads, ↑ | `chrome.version`, `chrome.reveal` and `chrome.appMin` (header.js), `chrome.showCard` (components.js), `chrome.log` (the log's part) |
 | the rooms | `rooms/` | `#rooms` | `rooms.render`, `rooms.loaded`, `rooms.result`, `rooms.ui`, `rooms.houseOpen`, `rooms.closeHouse` (app.js, rooms.js, header.js, login.js) |
 | the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
@@ -428,7 +428,7 @@ each of them (the table is of the web page's; `conn`'s are in `connect/`):
 | Field | Written by | A part reads it as |
 |---|---|---|
 | `state.cubes`, `state.found` | `loadCubes`, `addFound` (home.js, the stream's `cube_found`), `clearCubeData` | a signal: the header, the Cubes, Cube backups' folds, the log's choices, the cards |
-| `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `selectCube`; `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known, the chosen Cube's asked at each load until it has them, another card's connected Cube whose read failed asked again a minute later at the earliest and at once as it reconnects (`readZone`); `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
+| `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `seeCube` (the Cube seen last); `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known, that Cube's asked at each load until it has them, another card's connected Cube whose read failed asked again a minute later at the earliest and at once as it reconnects (`readZone`); `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
 | `state.data`, a record per Cube | `loadRooms` (`setCubeData`), `loadCubes` (a Cube gone), `clearCubeData`; a record's `rooms`, a room's `devices`, `vwt`, `ready`, `stale` and `unlisted` also by `updateDevice` (rooms.js) | the map a signal, and each record's `rooms`, `unlisted` and `loaded` their own; each room a `live` item, so that a state event draws its tile alone; a part reads it by `roomsOfCube` and its neighbours; a reader across all rooms (a card's panel, a room's copy, the log's names, `rfLabel`) reads the devices `untracked` and follows the list; a card's lowest and highest read each room's `vwt`, in a part of their own |
 | `state.settings` | `loadSettings` (at the start and at every applying of the settings), `setSetting` | a `live` object, a signal per setting |
 | `state.device` | `loadSettings` (as this browser keeps them), `storeDeviceOverrides` | the settings kept for this device alone, a signal |
@@ -496,12 +496,42 @@ in the order the page loads them:
 - `browser-check.js`, next, on both pages, in ES5 so that an old browser
   runs it: it asks by presence for what the page needs
   (the probe's flag, the library, the page's and the elements' calls,
-  `WebAssembly`, the style sheet's `:has()`, `dialog:modal` and `inset`;
+  `WebAssembly` and, where it is there, that the page's policy lets it
+  build a module (`'wasm-unsafe-eval'`, which an older browser ignores),
+  the style sheet's `:has()`, `dialog:modal` and `inset`;
   nothing cosmetic, no list of versions), and where something is missing
-  shows the skeleton's warning (`#browser-warning`) with its names;
-  where the page cannot translate it (no probe flag, `fetch`, `Promise`
-  or `String.prototype.matchAll`), it reads the language's JSON itself;
+  shows the skeleton's warning (`#browser-warning`): for each need missing,
+  a line of what will not work without it (`#browser-effects`, an item
+  for the needs that share an effect), and the names of the needs;
+  where the page does not load, the warning shows that line alone;
+  the connect page's items are its own where a lack does something else
+  to it;
+  `TestUIBrowserCheck` holds the items of both pages to the needs tested,
+  but for `Object.fromEntries`, which the connect page names without a line;
+  a reverse proxy that sends a stricter `Content-Security-Policy`
+  makes `'wasm-unsafe-eval'` count as missing in a current browser too:
+  the line about the password sign-in is then true,
+  the title "too old" is not;
+  it reads the language's JSON itself, since a browser that lacks a
+  need may not get as far as the page's translation;
   its one name on the page is `window.massimoBrowser`, `{missing}`;
+  nothing is built to do a missing need's work:
+  the page warns and stays as it is.
+  The oldest browser the pages are known to work in is Chromium 105
+  (105.0.5195, run headless on Linux against a fake Cube,
+  at 1100 and 390 px, in English, with the pages of the 0.20 line:
+  no warning; the password sign-in, the room tiles, a setpoint change,
+  the pages from ☰, the menus closing by Escape and by a click outside,
+  the password asked again, a message over that dialog,
+  the **Copy** button's bubble and the week programme editor
+  worked as in a current Chromium,
+  but for some borders and fills, which `color-mix()` draws
+  and Chromium 105 does not have;
+  no Android WebView, phone or installed app was run).
+  Safari's and Firefox's minimum is not stated:
+  neither was run so far, but that in Firefox 115
+  (IceCat 115.24.0 on Windows, a build of `main`, no Cube connected)
+  the warning named `:has()` and the password sign-in worked.
 - `boot.js`, loaded in `<head>`: the stored Light or Dark choice on `<html>`
   before the first paint, and the error of the loading state after 15 s.
   Until `login.js` knows who is in (`endLoading`) the body is `loading`
@@ -534,7 +564,7 @@ in the order the page loads them:
   the event stream's connection and its kinds, each handed to its part,
   the language and `init`;
 - `header.js`, what stays plain of the header:
-  the chosen Cube's radio budget line, the server's clock and its last answer,
+  the server's clock and its last answer,
   a Cube's link's sign and word, the version check, the certificate's text,
   the server's state, the address at home and the session's handover token
   (`loadHomeAddress`, `keepHandover`, `homeLink`);
@@ -598,12 +628,12 @@ no script uses `innerHTML`.
 `app.js` follows one stream of every Cube (`GET /api/v1/events`),
 opened with a ticket, none while a card the user opened holds a running page still
 (`connectEvents`, AP FirstOwner D35);
-a Cube chosen opens no other stream.
+another Cube seen opens no other stream.
 Under `one` (`state.cubesLoaded`, above) it follows one Cube alone,
 `GET /api/v1/cubes/{sn}/events` with that route's ticket (`state.eventsCube`),
 opened anew where another Cube is chosen;
-`pageCubes` is then the chosen Cube while its card is open or the log,
-Cube settings or Week programmes is shown, else none,
+`pageCubes` is then the Cube seen last while its card is open or the log,
+Cube settings, Week programmes or Room settings is shown, else none,
 `cubeFresh` holds only for the Cube followed,
 and what was held of a Cube not followed is marked old (`state.data[sn].old`)
 and drawn by no card until read anew.
@@ -617,32 +647,31 @@ under its serial (`state.data`; `roomsOfCube`, `unlistedOfCube`, `cubeLoaded`,
 `roomOfCube`), and shows each Cube's in its card.
 A read of a Cube's rooms keeps the events of that Cube that come meanwhile
 (`duringRead`) and applies them to the answer.
-A load opens the stream where none serves the Cube chosen (`openStream`)
+A load opens the stream where none serves the Cube seen last (`openStream`)
 and waits for it, 1 s at most (`STREAM_WAIT_MS`), or until it fails,
 and not again after a wait in vain until a stream has opened (`streamSilent`),
-then reads the chosen Cube's rooms, first and alone,
+then reads that Cube's rooms, first and alone,
 and the other Cubes' (`pageCubes`) in turn.
 A stream that resumes nothing says nothing of what changed before it,
 so as it opens every Cube read by then is read again,
-the chosen one among them, but where a load waits for that opening to read it.
+the one seen last among them, but where a load waits for that opening to read it.
 A Cube the stream's cursor lacks, as one added, is read at its `resync`.
 A ticket asked for one stream opens no other:
 where another is due once it comes, it is dropped,
 and the poll moves a stream that follows another than the page does.
 The other Cubes are read in turn (`readCubes`), one after another,
-each after a read of the chosen Cube under way;
-a Cube a person chooses does not wait for the others,
+each after a read of the Cube seen last under way;
+a Cube a person looks at does not wait for the others,
 only for a read of its own under way.
 A `resync` or `connected` of another Cube has the Cubes' list read before its rooms;
 where that read fails, no rooms are read and the poll takes them up.
-A Cube chosen in the header has its card opened, which shows what is held,
-and is read again,
+A Cube looked at (`seeCube`) shows what is held and is read again,
 since a device's out of date is worked out as the server answers,
 and no event tells it (D5-A).
-The poll reads every card's rooms, one after another, the chosen Cube's first,
+The poll reads every card's rooms, one after another, the Cube seen last's first,
 while the stream is not open and at **Refresh now**,
 and as ⌂ is shown from another page;
-it reads the chosen Cube's while what is held of it may be behind (a read failed),
+it reads that Cube's while what is held of it may be behind (a read failed),
 and while the stream is open the other Cubes not read or behind
 (`readMissing`), one whose read failed after a wait that doubles each time,
 up to ten minutes.
@@ -652,12 +681,13 @@ Its `state`, `config` and `battery` change that Cube's data (`updateDevice`,
 and `metadata`, `paired`, `device_forgotten`, `unconfirmed`, `mismatch`, `clock`
 and a `state` that reports a thermostat anew read its rooms again;
 `hello`, `disconnected`, `slots` and `cube_clock` are `loadCubes`,
-and `connected` reads the chosen Cube by `refresh`, another in turn, the list first.
-The log, the pairing, a restore and `MassimoParts.serverEvent`
-take the events of the chosen Cube and the server's own alone,
+and `connected` reads the Cube seen last by `refresh`, another in turn, the list first.
+The pairing, a restore and `MassimoParts.serverEvent` take every Cube's events,
+each by its own serial;
+the log takes those of the Cube seen last and the server's own,
 an event without `cube_serial` only of a kind the server writes itself
 (`SERVER_KINDS`), since a Cube whose serial is not known yet sends its own without;
-`resync` of the chosen Cube is `refresh`
+`resync` of the Cube seen last is `refresh`
 with `MassimoParts.backups.resynced` and `MassimoParts.serverEvent`,
 and of another reads first the Cubes' list and then, in turn, its rooms:
 a Cube the server has not greeted yet answers no rooms,
@@ -696,11 +726,17 @@ A choice for a device that has left its room is not sent:
 the foot and the review name it and offer to remove it.
 A room whose choice changed since a run offers no **Retry** for it.
 The **head** (`filterbar.tsx`) chooses all Cubes or one,
-no choice where `cubes_loaded` is `one`, and only what differs.
+which under `cubes_loaded` `one` is the Cube shown, with no all Cubes,
+and only what differs,
+in the words each page gives it.
 The **budget strip** (`budget.tsx`) stays under the header and the page's row,
-a line per Cube shown, with a choice or with a run.
+a line per Cube shown, with a choice or with a run,
+the names, the bars and the words in three columns.
 The **foot** (`tray.tsx`) holds the runs,
 with **Abort**, **Undo…** and **Dismiss** for a result, in this browser,
+in columns in a wide window
+(a result with every room confirmed leaves 10 minutes
+after this browser first saw it so, `dismissed.ts`),
 and the selection with its share of the budget,
 how many devices the filter hides, **Reset** and **Review…**.
 The share is planned again once a run of the Cube ends
@@ -716,7 +752,7 @@ the page reads it as it does at a reload or at back and forward,
 so that the card calls nothing of `house/` and chooses no Cube itself.
 From a card (`openAddress` of `shared/pages.ts`),
 and at an address that names another Cube than the page's,
-**Only differences** is turned off (and Settings' value filters),
+the filter of the differences is turned off (and Room settings' value filters),
 so that the Cube's rooms show;
 back, forward and ☰ to what the page showed keep them.
 A Cube nobody has is dropped once every Cube listed has its serial number:
@@ -735,7 +771,7 @@ choosing into the selection, `sheets.tsx` Copy to… and Set for all,
 `grid.ts` the one stop of Tab and the arrow keys,
 and `view.ts` what the user chose to see, forgotten at a sign-out.
 
-The second is **Settings** (`Settings.tsx`, `#roomsettings`, `?cube=`).
+The second is **Room settings** (`Settings.tsx`, `#roomsettings`, `?cube=`).
 It reads through `overview.ts` as Week programmes does,
 and shares its selection, head, strip and foot.
 `values.ts` says what each setting is, what a thermostat has and will have,
@@ -745,6 +781,8 @@ refusing what `shared/configrules.ts` or a minimum above the maximum rules out
 `badges.tsx` draws the value badges and the entries,
 `menubox.tsx` their menus, drawn while open.
 `view.ts` alone reads and chooses the Cube of a page that follows one.
+There another Cube shown draws the cards anew, so that no menu acts on it,
+and closes Week programmes' Set for all.
 
 The page reads each Cube's run when it knows the Cube,
 again at its events `config_run` and `config_run_room`, of any Cube,
@@ -831,8 +869,10 @@ A user who is gone takes back every line the plain scripts wrote
 (`forgetLines`, called by `forgetSession`), so that the next user sees nothing
 of what the page said to the one before, a success's time included,
 which runs only while its line is seen;
-a Cube chosen (`selectCube`) takes back the message line alone,
-since it is about the Cube left, but for the outcomes that name their Cube;
+a Cube chosen on Cube settings or in the log, or, under `cubes_loaded` `one`,
+on Week programmes or Room settings (`chooseCube`) takes back the message line,
+since it is about the Cube left, but for the outcomes that name their Cube,
+and a Cube merely looked at (`seeCube`) takes back a failed read's text;
 a read that works and a reconnect of the stream leave it.
 A server's settings let go of their line as they close (`dropResult`,
 `MassimoParts.resultOut`).
@@ -896,7 +936,7 @@ the error `apiRequest` and `apiRaw` throw (`refusalError`)
 has as its message the text of the answer's `code` in the page's tables (`err.<code>`),
 with its `params` filled in,
 a room and a device by the names the page has for them
-where the request was for the chosen Cube
+where the request was for the Cube seen last
 (a room so for a parameter whose name ends in `_room` too),
 a duration as the page's lists name it, "15 min" for the API's "15m",
 where the code's params are durations (`REFUSAL_DURATIONS`:
@@ -971,7 +1011,7 @@ Such a part knows the API's data and sends its own requests,
 and still knows no region:
 it imports none, its texts are keys of its own (`put.…`, `repair.…`, `name.…`),
 and it reads no id or class of a region's markup it does not draw itself.
-`cube.tsx` holds the Cube chosen in the header (`chosenCube`),
+`cube.tsx` holds the choice of a Cube (`CubeChoice`),
 a Cube's address split into host and port (`hostPort`),
 the cube before its name (`CubeIcon`), its network sign (`CubeSign`),
 its link's row in its own pill's list (`CubeLink`) and its problems as an entry
@@ -1208,6 +1248,7 @@ caption inside takes the caption's look.
 | `BusyButton` | `question.tsx` | a button that sends a request and turns until its answer (`useBusy`, `busyProps`), a click meanwhile sending nothing | `id`, `cls`, `label`, `run`, `aria` (its name where the text is not enough), `off` (kept off: a request that may not be sent now), `data` (its `data-` attributes: a Link button's provider), `epoch` (`useBusy`'s: the sign-in card's opening) |
 | `PageModal` | `dialog.tsx` | `Modal`'s twin for a form a password manager fills (the password asked again), modal in look and behaviour but not in the browser's top layer, which would hide and block the icon and the entries its extension adds to the body: a `<dialog>` opened with `show()` (`dialog.page-modal`, fixed in the middle of the window, scrolling inside where it is taller, z-index 1001), a backdrop element under it (`.page-backdrop`, the dim of `dialog::backdrop`, z-index 1000, which a click leaves alone and which takes no focus), the page's own content (`#page-root`, never the body) inert while it shows, `role="dialog"` and `aria-modal`; what `Modal` does it does: on the stack of Back (`joinDialog`), the focus on `focusRef`'s element and given back to where it was, `held` (Escape and Back leave it open), `onClose` once, a late close event unheard; Escape is heard on the page (a `show()` dialog gets no `cancel` event for it), from the box or from no field at all, never from a node an extension added to the body, for the topmost box alone (`onTopPopup`, and none while a modal dialog of the top layer is open over it), and every Escape so answered is kept from being a close request too; the browser's own close requests, the Back of a phone's browser among them, it takes by `closedby="closerequest"`, as `cancel` and `close`; a click on the backdrop is one on the box for the boxes under it (`joinDialog`'s `backdrop`); where a modal dialog of the top layer is open already, or the page has no `#page-root` or the browser no `inert`, it is opened as `Modal` is, in the top layer | as `Modal` |
 | `Modal` | `dialog.tsx` | a modal `<dialog>` whose content is its caller's, open while `shown` and on `popup.ts`'s stack then (`joinDialog`), so that the app's Back closes it as Escape does, a `held` one staying, the focus on `focusRef`'s element as it opens, else where the browser puts it, given back where it was when it closes; a close of the browser's, Escape among it, runs `onClose`, and while `held` (a request under way) Escape leaves it open and a close all the same opens it again (a server backup's restore) | `shown`, `title` (its heading, which names it), `cls`, `held`, `focusRef`, `onClose` |
+| `usePageHold` | `pagehold.ts` | the page behind a dialog held still while it is shown: a wheel, a finger or a key scrolls the dialog, where it has more than it shows, or nothing; the scroll bar's room is kept. `Modal`, `PageModal`, `FormsDialog` and the sheets of the apps' connect page (`connect/sheets.tsx`) ask for it; a dialog of another make has to as well | `shown` |
 | `askPassword`, `closeAsk` | `passwordask.tsx` | the password asked again (AP KeyLife v1.3, Block 9): for a refusal `403 password_needed` that `api()` and `apiRaw()` of `app.js` meet, a `PageModal` (`dialog.password-ask`) drawn into `#password-ask` at the first ask, by the refusal's `way`, the bodies of `password`, `provider` and `none` leading with one line of their own, `p.password-ask-lead`, "This change requires your authorization." (`passwordAsk.lead`), outside the `p.password-ask-text` under it, which holds its one key's text alone, and the bodies of `first` and `code` and the second step's form drawing none (AP Dropdowns v1.4, Block 16): `password`, the user's password (`PasswordField`), a wrong one said in the dialog (`login.wrong`; with the password sign-in off, `passwordAsk.wrongOrOld`, that one of the old kind is changed in My profile first), kept in the field, masked by the submit's capture listener and selected (a wrong password, or the one whose code's step ended; AP AppPages v1.4, Block 16), whose proof (`signIn` with the purpose proof) sends the change once more with `X-Massimo-Password-Proof`; `first`, the server's first password (`NewPassword` with its suggestion), set by `PUT …/users/{own}` and then proved, a failed sign-in after a set password tried again alone; `provider`, a sign-in through each provider the user has an account at, which leaves the page and comes back signed in anew, the change to be made again, in the app the line to sign out and in again; `none`, who can give the user a password, a manager or `massimo user passwd` on the box; the focus on the field of `password`, `first` and `code` as the box is drawn (a layout effect, not a frame later); Cancel, Escape and a sign-out (`closeAsk`, `MassimoParts.signedOut`) answer none, and the change fails with the refusal's text; one ask at a time, a second waiting for the first; what it asks of its page goes through a host (`host.ts`, "How the page is built"); `MassimoParts.askPassword`, on the web page and, with the page's own host, on the apps' connect page | `params` (`{ user, way }`), `host` (the connect page's) |
 | `askCode` | `passwordask.tsx` | the code of a second factor asked in the same dialog (`dialog.password-ask`, AP SecondFactor v1.4, Block 6), for a sign-in with no place of its own for it, the current password of one's own change (`currentPassword` of `login.js`): `MassimoParts.askCode`, answering what the code gave, null for Cancel, Escape and a sign-out | `step` (the pending step) |
 | `SignInForm` | `signinform.tsx` | the password way's form of the sign-in card (AP AppPages v2.2, Block 31): `form#login-form` with the name and the password with its eye, the line that says how it went, a state or what went wrong, and Sign in, its ids `login-user`, `login-password` and `login-error`; fields not controlled, read at the submit (the name trimmed), a submit while busy or off doing nothing, as last drawn, the caller's `useBusy` stopping a second one in the same task; the buttons given in its slots are `type="button"`; it knows nothing of sessions and reaches no state of its page: its caller empties the fields through the refs it holds and gives the focus | `hidden`, `busy`, `off`, `said`, `reset` (hides the eye), `userRef`, `passRef`, `onSubmit(user, password)`; `lead`, `cancel`, `after`, the children |
@@ -1439,28 +1480,26 @@ groups (`Work`): the pairing and the shared `RepairBox`,
 which `repairOpen(scope)` of `shared/repair.tsx` says is open;
 `Form.tsx` a Cube's settings as a `useForm` of the key `cubeFormKey(serial)`
 (`model/cube.tsx`, which lists its `unsavedItems` in `cubeEntry`,
-so in the panel head's pill and in the header's entry of the Cube),
+so in the panel head's pill and in the header's problem list),
 and `index.tsx` forgets a Cube's form when the list no longer gives the Cube.
 The header (`ui/src/header/`) is the second:
 `index.tsx` draws the pile in `#header-pile` (`Pile.tsx`: every Cube's problems,
 `CubeProblems.tsx`, led by the server's sign, `ServerSign.tsx`,
 with Refresh now and the reads' times, `Times.tsx`),
-the Cube choice in `#header-cube`,
-the reads' times of expert mode's line in `#header-times`,
 the certificate's line in `#tls-slot` and the home notice inside `#home-notice`,
 and registers `render` and `tls`,
 which the plain code calls where a plain field the header shows changed (`app.js`' loads,
 `header.js`' `renderHeader`, `renderServerSign` and `renderTLS`,
 `home.js`' `renderHomeNotice` and `addFound`,
 a change of language or of the icons);
-`store.ts` holds the search under way and the certificate, `send.ts` the search,
+`store.ts` holds the certificate,
 and `clock.ts` the header's one clock, a signal that moves on each second,
 which every time the header shows reads, and `fmtAgo`,
 how long ago in the page's language;
 `fold.ts` measures the row and folds it where it is short (`data-fold` on `.top-line`),
 and after each measure places an open list of the row in the window again
 (`placePopups` of `shared/popup.ts`).
-The choice is a `Picker`, the problems a `Problems` with `lead`,
+The problems are a `Problems` with `lead`,
 `always` and `head`,
 Refresh now a `MenuItem` with `keepOpen` and its times as `sub`,
 the certificate's line a `Notice`.
@@ -1556,7 +1595,7 @@ the room's opened from its tile's ⋯ by `toggleRepair`,
 a device's from the Repair… item of its row's ⋯, its box under its row,
 its listing offering the name its room's devices leave free;
 the form that puts a device without a room into one is the shared `PutForm`,
-over the chosen Cube's rooms, what it holds kept while it is open.
+over its own Cube's rooms, what it holds kept while it is open.
 The menus are `Dropdown`s, their items `MenuItem`s, the problems a `Problems`,
 the info and the cog `IconButton`s,
 the holiday form's temperature a `Stepper` and its end a `DateTime`,
@@ -1854,7 +1893,7 @@ The Cubes' backups (`ui/src/backups/`) draw Maintenance's folds, Cube backups,
 into `#backups-cubes`, when Maintenance is shown, and Cube settings' box,
 Backup and restore, into `#cube-backup-body`, a box per Cube and place,
 and registers `cubeChanged`, `restoreEvent` and `resynced`,
-which `app.js` calls at a change of the Cube chosen,
+which `app.js` calls at a change of the Cube seen,
 at the stream's restore events and at its resync;
 `store.ts` keeps what a Cube has by its serial, live,
 so that its boxes on both pages show the same: its list,
@@ -1902,7 +1941,7 @@ After a 401, the sign-in of `askLogin` forgets every form (`settleSignIn` of `lo
 which calls `forgetSession`, the page's part of `logout`,
 and with it `MassimoParts.signedOut`) where the user who signs in is not the one who was,
 by `/me`'s user or mode, before the reads that waited for it are sent again.
-Moving inside the page (the pages' store, the Cube choice) unloads nothing,
+Moving inside the page (the pages' store, a choice of a Cube) unloads nothing,
 so nothing asks there.
 The sign-in is a region of its own (`ui/src/signin/`, AP UiParts' Block 14),
 drawn once as `parts.js` loads and from then on by its signals:

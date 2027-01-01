@@ -4,7 +4,7 @@
 /**
  * @file internal/server/ui/src/house/menubox.tsx
  *
- * The menu of a badge or an entry of the page Settings (AP HouseSettings,
+ * The menu of a badge or an entry of the page Room settings (AP HouseSettings,
  * Block 7): a menu of shared/menu.tsx whose list is drawn while it is open,
  * whose items keep it open until they close it (a refusal is said in it),
  * and whose keys are the arrows, Home and End; Escape is popup.ts'. A choice

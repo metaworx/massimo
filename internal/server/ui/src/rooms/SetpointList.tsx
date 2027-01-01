@@ -123,7 +123,7 @@ function showHelp(ev: Event, grew: () => void) {
 
 /** openView opens the log's view of the room or device, the focus on its title, as a link of the page would. */
 function openView(cube: string, query: string) {
-  if (state.serial !== cube) selectCube(cube); // the view is the header's Cube's
+  seeCube(cube); // the view is of the Cube seen
   setAddress("#log?setpoints=all&" + query);
   showAddress();
   window.MassimoParts.log.focusHead(); // another region's title, through its part
