@@ -41,7 +41,7 @@ from conftest import URL, api_call
 from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, look_at_cube, describe_event, focus_in_turn, found_only, held_poll,
                      held_stream, frames, held_timers, hold, settled, open_cube_panel, open_personal_page, show_view, sign_out, unhold, wait_held, wait_until,
                      sign_in, expire, expert, LEAVING_DIALOG, config_tab, first_thermostat_room, in_tile, save_state, wait_save, own_page,
-                     open_vwt, vwt_room, plan_of)
+                     open_vwt, vwt_room, plan_of, boxes, css_colour)
 
 pytestmark = pytest.mark.clock
 
@@ -1407,11 +1407,148 @@ def typed_in_a_tile(page):
     return room, tile
 
 
+# the disk of unsaved changes on the corner of the cube in a Cube card's head
+HEAD_DISK = "!!document.querySelector('.cube-card header .card-cube .card-disk')"
+
+
+def head_drawing(page, serial="KEQ0000100"):
+    """What of a Cube card's head and of what follows it the disk must not
+    move, and what the head draws: the head's height, the signs' symbols
+    and width, and, with an open card, the first room tile's distance from
+    the head's top."""
+    return page.evaluate("""(serial) => {
+      const card = document.querySelector(`.cube-card[data-cube="${serial}"]`);
+      const head = card.querySelector(':scope > header').getBoundingClientRect();
+      const signs = card.querySelector('.card-signs');
+      const room = card.classList.contains('open') ? card.querySelector('.card-rooms .room') : null;
+      return {
+        head: head.height,
+        room: room ? room.getBoundingClientRect().top - head.top : null,
+        signs: [...signs.querySelectorAll('use')].map((u) => u.getAttribute('href')),
+        width: signs.getBoundingClientRect().width,
+      };
+    }""", serial)
+
+
+def disk_on_the_cube(page, tone):
+    """The card's disk, in the tone, lies over the lower right corner of the
+    cube's icon, drawn over no other part of the head's layout, and is not
+    among the signs; hidden from a screen reader as the signs are."""
+    disk = page.locator(".cube-card header .card-cube .card-disk")
+    assert wait_until(page, "!!document.querySelector('.cube-card header .card-cube .card-disk.tone-%s')" % tone, 5), "the disk, " + tone
+    assert disk.count() == 1 and disk.get_attribute("aria-hidden") == "true"
+    assert disk.locator("use").get_attribute("href") == "#icon-disk"
+    assert disk.evaluate("(e) => getComputedStyle(e).position") == "absolute", "takes no room"
+    icon, over = boxes(page, ".cube-card header .card-cube .cube-icon", disk)
+    right, bottom = icon["x"] + icon["width"], icon["y"] + icon["height"]
+    assert over["x"] < right < over["x"] + over["width"] and over["y"] < bottom < over["y"] + over["height"], f"on the corner: {icon} {over}"
+    assert page.locator(".cube-card .card-signs use[href^='#icon-disk']").count() == 0, "not among the signs"
+
+
+@pytest.mark.cases("390-de", "1100-en")
+def test_the_disk_in_a_cards_head_moves_nothing(page, case):
+    """A name typed on a tile and left: the disk comes onto the cube's
+    corner, amber; the head is as high as before, the first room tile where
+    it was and the signs as they were; Reset takes the disk away."""
+    assert wait_until(page, "!!document.querySelector('.cube-card.open .card-rooms .room')", 10), "the card open"
+    assert wait_until(page, "!!document.querySelector('.cube-card header .mode-sign, .cube-card header .mode-badge')", 10), "the mode"
+    _, tile = typed_in_a_tile(page)
+    before = head_drawing(page)
+    assert not page.evaluate(HEAD_DISK), "no disk while the user is in the form"
+    page.evaluate("document.activeElement.blur()")
+    assert wait_until(page, "!!document.querySelector('.room .tile-head use[href=\\'#icon-disk-small\\']')", 5), "unsaved: the tile's disk"
+    frames(page)
+    after = head_drawing(page)
+    assert (after["head"], after["room"]) == (before["head"], before["room"]), f"the head's height and the first tile's place: {before} {after}"
+    assert after == before, f"the signs as they were: {before} {after}"
+    disk_on_the_cube(page, "warn")
+    tile.locator(".config-body form .form-reset:visible").click()
+    assert wait_until(page, "!" + HEAD_DISK, 5), "reset: gone"
+    assert head_drawing(page) == before
+
+
+@pytest.mark.cases("390-de", "1100-en")
+def test_the_disk_on_a_closed_cards_cube(page, case, watch):
+    """With the card closed, Cube settings left unsaved: amber on the cube,
+    red after a failed save, gone once saved; the head as high and its signs
+    as they were all along."""
+    assert wait_until(page, "!!document.querySelector('.cube-card.open .card-rooms .room')", 10), "the card open"
+    page.locator(".cube-card[data-cube='KEQ0000100'] .card-fold").click()
+    assert wait_until(page, "!!document.querySelector('.cube-card:not(.open) .cube-lines li')", 10), "closed"
+    assert wait_until(page, "!!document.querySelector('.cube-card header .mode-sign, .cube-card header .mode-badge')", 10), "the mode"
+    before = head_drawing(page)
+
+    def closed_with(tone):
+        show_view(page, "tiles")
+        disk_on_the_cube(page, tone)
+        assert head_drawing(page) == before, "the head is drawn as without the disk, " + tone
+
+    panel, form = open_cube_panel(page)
+    form.locator("input[name=name]").fill("Typed name")
+    leave(page)
+    wait_save(page, form, [False, True, False, "warn"], "left")
+    closed_with("warn")
+
+    failing = [True]
+
+    def answer(route):
+        if route.request.method != "PUT":
+            route.continue_()
+        elif failing[0]:
+            route.fulfill(status=400, content_type="application/json", body=json.dumps({"error": REFUSED}))
+        else:
+            route.fulfill(status=200, content_type="application/json", body="{}")
+
+    safe_route(page, CUBE_PATH, answer)
+    try:
+        panel, form = open_cube_panel(page)
+        watch.expected.append(("/cubes/KEQ0000100", 400))
+        form.locator("button[type=submit]").click()
+        wait_save(page, form, [False, True, False, "bad"], "refused")
+        closed_with("bad")
+        failing[0] = False
+        panel, form = open_cube_panel(page)
+        form.locator("button[type=submit]").click()
+        wait_save(page, form, [True, False, False, "ok"], "saved")
+        show_view(page, "tiles")
+        assert wait_until(page, "!" + HEAD_DISK, 5), "saved: gone"
+        assert head_drawing(page) == before
+    finally:
+        page.unroute(CUBE_PATH)
+
+
+@pytest.mark.cases("390-de", "1100-en")
+def test_the_cards_disk_while_the_server_is_gone(page, case, watch):
+    """The server gone: the card's disk is greyed by its colour and stays
+    opaque, so that the cube does not show through its background."""
+    assert wait_until(page, "!!document.querySelector('.cube-card.open .card-rooms .room')", 10), "the card open"
+    typed_in_a_tile(page)
+    page.evaluate("document.activeElement.blur()")
+    assert wait_until(page, HEAD_DISK, 5), "unsaved"
+    drawn = """(() => { const s = getComputedStyle(document.querySelector('.cube-card header .card-disk'));
+      return [s.color, s.opacity, s.filter, s.backgroundColor]; })()"""
+    head = css_colour(page, "--card-head")
+    assert page.evaluate(drawn) == [css_colour(page, "--warn-mark"), "1", "none", head], "amber"
+    watch.expected.append(("/healthz", 503))
+    safe_route(page, "**/healthz", lambda route: route.fulfill(status=503, body="gone"))
+    try:
+        page.evaluate("checkVersion()")
+        assert wait_until(page, "document.body.classList.contains('server-down')", 5), "gone"
+        assert page.evaluate(drawn) == [css_colour(page, "--muted"), "1", "none", head], "greyed, opaque"
+    finally:
+        page.unroute("**/healthz")
+
+
 @pytest.mark.cases("390-de")
 def test_the_press_that_leaves_a_form_is_not_lost(page, case):
     """A name typed on a tile, then a press on the tile's plus button: the
-    button stays under the pointer until it is let go, though the unsaved
-    form's disk wraps the card's head, and the temperature is sent."""
+    button stays under the pointer until it is let go, and the temperature
+    is sent. The card's disk takes no room (D20-A), so the test's own rule
+    makes the card's head grow where its disk comes, as a sign that wraps it
+    would."""
+    # on style.css's sheet: the page's security policy refuses a <style> element
+    page.evaluate("""() => { const sheet = [...document.styleSheets].find((s) => s.href && s.href.includes('style.css'));
+      sheet.insertRule('.cube-card-head:has(.card-disk) { padding-bottom: 48px; }', sheet.cssRules.length); }""")
     room, tile = typed_in_a_tile(page)
     sent = []
     safe_route(page, f"**/api/v1/cubes/KEQ0000100/rooms/{room}/setpoint", lambda route: (sent.append(1), route.fulfill(status=200, content_type="application/json", body="{}")))
@@ -1420,11 +1557,14 @@ def test_the_press_that_leaves_a_form_is_not_lost(page, case):
     box = plus.bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.down()
+    # two frames, in which a form left at once would be drawn with its disks
+    frames(page)
     held = plus.bounding_box()
     page.mouse.up()
     assert held["y"] == box["y"], "the button stays where it was pressed"
     page.clock.run_for(2500)
-    assert wait_until(page, "document.querySelector('.cube-card header .card-signs use[href=\"#icon-disk-small\"]')", 5), "then the form is unsaved"
+    assert wait_until(page, HEAD_DISK, 5), "then the form is unsaved"
+    assert plus.bounding_box()["y"] > box["y"], "the rule moves the button once the disk has come"
     assert settled(page, lambda: len(sent), lambda n: n > 0, 5)[0], "the temperature is sent"
 
 
@@ -1436,8 +1576,7 @@ def test_a_form_left_is_unsaved_however_it_is_left(page, case, how):
     is held, which gets neither a mouseup nor a click; and by a script,
     with no press."""
     room, tile = typed_in_a_tile(page)
-    disk = "!!document.querySelector('.cube-card header .card-signs use[href=\"#icon-disk-small\"]')"
-    assert not page.evaluate(disk), "no disk while the user is in the form"
+    assert not page.evaluate(HEAD_DISK), "no disk while the user is in the form"
     if how == "tab":
         for _ in range(12):
             page.keyboard.press("Tab")
@@ -1459,7 +1598,7 @@ def test_a_form_left_is_unsaved_however_it_is_left(page, case, how):
         plus.evaluate("(b) => { b.disabled = true; }")
         page.mouse.up()
     page.clock.run_for(100)
-    assert wait_until(page, disk, 5), "unsaved"
+    assert wait_until(page, HEAD_DISK, 5), "unsaved"
 
 
 @pytest.mark.parametrize("how", ["link", "sign out"])

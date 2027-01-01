@@ -100,6 +100,11 @@ with the cube and the Cube's name, then the Cube's signs,
 the **mode in effect**, and **⋯**, on the shared head row (below).
 The signs are the Cube's own and those of the problems of its devices,
 as the pile draws them, and an open window from the moment it opens.
+The disk of unsaved changes is not among them:
+while a form of the Cube's settings or of its rooms' is unsaved,
+a small disk lies on the lower right corner of the cube,
+amber, red after a failed save.
+It takes no room, so that nothing on the page moves when it comes or goes.
 Where the head is narrow, the signs and the mode take a second line,
 the signs under the name.
 A long name takes a second line and is not cut.

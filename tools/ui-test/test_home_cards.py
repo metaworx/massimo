@@ -265,6 +265,20 @@ def test_the_signs_of_a_cube_beside_its_name(page, cubes, reads):
     assert not any(word in others for word in ("window", "battery", "radio")), f"of its own Cube alone: {others}"
 
 
+def test_the_disk_is_on_its_own_cubes_card(page, cubes):
+    """A room's form of the first Cube left unsaved: one disk, on the cube
+    of its own card, none on the other's (AP HomePage, D20-A)."""
+    open_card(page, FIRST)
+    tile = tile_of(page, FIRST, room_of(cubes))
+    tile.locator(".tile-cog").click()
+    field = tile.locator(".config-body form input:visible").first
+    field.fill("19.5" if field.get_attribute("type") == "number" else "Typed")
+    page.evaluate("document.activeElement.blur()")
+    assert wait_until(page, f"!!document.querySelector('.cube-card[data-cube=\"{FIRST}\"] header .card-disk')", 5), "its disk"
+    assert card(page, FIRST).locator("header .card-disk").count() == 1
+    assert card(page, SECOND).locator("header .card-disk").count() == 0, "none on the other Cube's card"
+
+
 def test_a_cube_not_connected_shows_what_was_last_read_greyed(page, cubes, case, reads, watch):
     reads.cube(SECOND, updated="2026-12-28T17:42:00Z")
     page.evaluate("loadCubes()")
