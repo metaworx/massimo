@@ -186,7 +186,7 @@ func (s *Store) confirmAddresses(ctx context.Context, plan bool, record []StepRe
 	if plan {
 		return r, nil
 	}
-	if err := s.putLatch(ctx, tx, AddressesInvalidatedKey); err != nil {
+	if _, err := s.putLatch(ctx, tx, AddressesInvalidatedKey); err != nil {
 		return failed(err)
 	}
 	for _, rec := range record {

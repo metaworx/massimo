@@ -150,6 +150,28 @@ func (r *restorer) wouldTake(ctx context.Context, id int64) (bool, error) {
 	return n > 0, err
 }
 
+// resetMarks is the temporary table of the marks of a removal of all
+// passwords (reset_after_removal.go) as the restore began.
+const resetMarks = "restore_reset_marks"
+
+// keepResetMarks leaves no backup's mark in the users taken from it, and
+// gives each that was live and marked before the restore its mark again,
+// unless the restore gave it a password.
+func (r *restorer) keepResetMarks(ctx context.Context) error {
+	if !slices.Contains(r.order, "users") {
+		return nil
+	}
+	if _, err := r.exec(ctx, `UPDATE main.users SET reset_removed_at = NULL, reset_before = NULL WHERE `+r.fromBackup("users")); err != nil {
+		return fmt.Errorf("store: restore: the marks of a removal: %w", err)
+	}
+	if _, err := r.exec(ctx, `UPDATE main.users SET (reset_removed_at, reset_before) =
+			(SELECT reset_removed_at, reset_before FROM temp.`+resetMarks+` k WHERE k.uuid = users.uuid)
+		WHERE password_hash = '' AND opaque_record IS NULL AND uuid IN (SELECT uuid FROM temp.`+resetMarks+`) AND `+r.fromBackup("users")); err != nil {
+		return fmt.Errorf("store: restore: the marks of a removal: %w", err)
+	}
+	return nil
+}
+
 // withhold takes from the rows restored what the latches keep out: the
 // backup's password records, a user live before the restore keeping its
 // own (the one-time codes of every restore are expired, expireCodes, a

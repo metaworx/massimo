@@ -40,10 +40,10 @@ import (
 
 const (
 	// kindFactorAsk is the kind of the mail to a manager (mailKinds).
-	kindFactorAsk = "factor_ask"
+	kindFactorAsk = store.KindFactorAsk
 	// kindFactorAskMore is the kind of the mail that says that more asked
 	// than a manager is mailed about.
-	kindFactorAskMore = "factor_ask_more"
+	kindFactorAskMore = store.KindFactorAskMore
 	// factorAsksPerAsk is the most managers one ask is mailed to.
 	factorAsksPerAsk = 10
 	// factorAskWindow is the time between two requests of one user.

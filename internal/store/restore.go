@@ -977,6 +977,11 @@ func (r *restorer) run(ctx context.Context) error {
 			return err
 		}
 	}
+	if r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations] {
+		if err := r.temp(ctx, resetMarks, `AS SELECT uuid, reset_removed_at, reset_before FROM main.users WHERE reset_removed_at IS NOT NULL AND deleted_at IS NULL`); err != nil {
+			return err
+		}
+	}
 	if err := r.temp(ctx, "restore_map", `(tbl TEXT NOT NULL, old INTEGER NOT NULL, new INTEGER NOT NULL, mine INTEGER NOT NULL, matched INTEGER NOT NULL, PRIMARY KEY (tbl, old))`); err != nil {
 		return err
 	}
@@ -1056,6 +1061,9 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.withhold(ctx); err != nil {
+		return err
+	}
+	if err := r.keepResetMarks(ctx); err != nil {
 		return err
 	}
 	if err := r.cancelMail(ctx); err != nil {
