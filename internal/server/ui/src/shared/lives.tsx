@@ -495,6 +495,29 @@ function LifePreview({ box, p }: { box: Box; p: RepairPlan }) {
   );
 }
 
+/** How often the Cube's device list is read for a device that joined before the card gives up: about two minutes. */
+const LISTED_TRIES = 60;
+
+/**
+ * whenListed waits until the Cube's device list names the device, and says
+ * whether it did while still() holds. The server says `paired` before it
+ * has read the device's configuration, and answers a read of the device
+ * 404 until then. The list is read here rather than taken from the page's:
+ * the page keeps none current for a Cube its stream does not follow.
+ */
+async function whenListed(serial: string, rf: string, still: () => boolean): Promise<boolean> {
+  for (let i = 1; i <= LISTED_TRIES && still(); i++) {
+    try {
+      const list = (await api<Device[] | null>("GET", cubePath(serial) + "/devices?devices=real")) || [];
+      if (list.some((d) => d.rf_address === rf)) return still();
+    } catch {
+      // read again, as where it does not name the device yet
+    }
+    await new Promise((done) => setTimeout(done, Math.min(500 * i, 2000)));
+  }
+  return false;
+}
+
 /**
  * LifePrompts are the two questions a device that has just been paired is
  * asked (the pairing's card; AP Apartments v1.4, Block 3, item 2), each
@@ -505,7 +528,8 @@ function LifePreview({ box, p }: { box: Box; p: RepairPlan }) {
  * server offers a life this device may replace. The life is read from the
  * device's detail when the card is drawn and again once an answer has
  * gone through or the device has been put into a room (placed), when the
- * store may have its life only now.
+ * store may have its life only now; each time once the Cube lists the
+ * device (whenListed).
  */
 export function LifePrompts({ serial, dev, placed }: { serial: string; dev: Device; placed?: boolean }) {
   useLang(); // its texts follow the page's language
@@ -519,10 +543,14 @@ export function LifePrompts({ serial, dev, placed }: { serial: string; dev: Devi
   useEffect(() => {
     let gone = false;
     const n = session();
-    api<DeviceDetail>("GET", deviceApi(serial, dev)).then((d) => {
-      if (!gone && stillSession(n)) setLife(d.life || null);
-    }, () => {
-      if (!gone && stillSession(n)) setLife(null);
+    const still = () => !gone && stillSession(n);
+    whenListed(serial, dev.rf_address, still).then((listed) => {
+      if (!listed) return;
+      api<DeviceDetail>("GET", deviceApi(serial, dev)).then((d) => {
+        if (still()) setLife(d.life || null);
+      }, () => {
+        if (still()) setLife(null);
+      });
     });
     return () => {
       gone = true;

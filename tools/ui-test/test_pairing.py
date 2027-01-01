@@ -24,7 +24,7 @@ import pytest
 
 from conftest import CONTROL, api_open, reset_cube, writes_shown
 from helpers import (ROOMS, answered, boxes, choose_dots, cleanup, config_tab, dots_button, first_thermostat_room, frames, has_focus, head_problem_icons, in_tile, named_buttons, question_box,
-                     reads_of, scaled_ms, scroll_width, sent_requests, settled, show_view, stub_me, unlisted_row, wait_rooms, wait_until)
+                     reads_of, safe_route, scaled_ms, scroll_width, sent_requests, settled, show_view, stub_me, unlisted_row, wait_rooms, wait_until)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/").rstrip("/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -343,6 +343,61 @@ def test_remove_from_devices_without_a_room(page, case, pairing_clean, watch):
     assert wait_until(page, GONE, 15), "the device is gone"
     assert api("GET", CUBE + "/devices/" + DEV)[0] == 404, "the server forgot it"
     assert page.locator(".unlisted").is_hidden(), "no devices without a room left"
+
+
+def test_the_card_asks_of_a_joined_device_once_the_cube_lists_it(page, case, pairing_clean):
+    """The server says `paired` before it has read the device's
+    configuration, and answers a read of the device 404 until then: the
+    card reads it, and asks its questions, once the Cube's device list
+    names it; the form is there meanwhile. The list is held back here, and
+    the device answered 404 as long."""
+    held, lists, asked = [True], [], []
+    life = {"state": "provisional", "uuid": "00000000-0000-8000-8000-0000000000aa", "life": 2, "provisional": True,
+            "revivable": {"life": 1, "name": "Radiator Büro", "ended_at": "2026-12-01T10:00:00Z"}}
+
+    def listing(route):
+        res = route.fetch()
+        body = res.json()
+        if held[0]:
+            lists.append(1)
+            body = [d for d in body if d["rf_address"] != DEV]
+        route.fulfill(response=res, json=body)
+
+    def device(route):
+        if route.request.method != "GET":
+            route.fallback()
+            return
+        asked.append(held[0])
+        if held[0]:
+            route.fulfill(status=404, content_type="application/json", body="{}")
+            return
+        res = route.fetch()
+        route.fulfill(response=res, json=dict(res.json(), life=life))
+
+    devices, one = "**%s/devices?devices=real" % CUBE, "**%s/devices/TEQ0000001" % CUBE
+    routed_list = safe_route(page, devices, listing)
+    routed_device = safe_route(page, one, device)
+    try:
+        show_view(page, "system")
+        panel = page.locator(PANEL)
+        panel.locator(":scope > summary .cube-head-who").click()
+        pairing = panel.locator(".cube-pairing")
+        choose_dots(panel, ".pair-open", own=True)
+        pairing.locator("input[name=seconds]").fill("5")
+        pairing.locator(".pairing-form button[type=submit]").click()
+        row = pairing.locator(".pair-device[data-rf='%s']" % DEV)
+        row.wait_for(timeout=scaled_ms(10))
+        seen = len(lists)
+        settled(page, lambda: len(lists), lambda n: n >= seen + 3, 15)
+        assert asked == [], f"the device not asked for before the Cube lists it: {asked}"
+        assert row.locator(".life-before").count() == 0, "no question yet"
+        assert row.locator("form select[name=room]").is_enabled() and row.locator("form button[type=submit]").is_enabled(), "the form is usable"
+        held[0] = False
+        row.locator(".life-before").wait_for(timeout=scaled_ms(10))
+        assert asked == [False], f"asked once, after: {asked}"
+    finally:
+        page.unroute(devices, routed_list)
+        page.unroute(one, routed_device)
 
 
 def test_pairing_without_the_capability_cubes(page, case):

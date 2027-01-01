@@ -241,7 +241,7 @@ const plainLookupTime = 2 * time.Second
 
 // PlainRow returns the configured row whose address is the plain
 // MASSIMO_CUBE_ADDRESS's, the plain lines' Cube that serve ties them to
-// at its start (and massimo config shows as tied): the same host,
+// at its start (and massimo server settings shows as tied): the same host,
 // whatever its case and brackets, and the same port, the Cube's where
 // an address gives none. Where no row's address is the plain one as
 // written, the plain host and the hosts of the rows at its port are

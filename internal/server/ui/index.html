@@ -35,6 +35,23 @@
 <div id="browser-warning" role="alert" hidden>
   <p class="browser-title" data-i18n="browser.old">This browser is too old for Massimo</p>
   <p data-i18n="browser.hint">Parts of the page may not work. Update the browser; on Android, update the app "Android System WebView".</p>
+  <ul id="browser-effects">
+    <li data-need="syntax String.matchAll Object.fromEntries ResizeObserver MutationObserver queueMicrotask" data-i18n="browser.effect.load" hidden>The page does not load.</li>
+    <li data-need="fetch AbortController" data-i18n="browser.effect.server" hidden>Nothing is read from the server: no sign-in, no rooms.</li>
+    <li data-need="Array.at dialog:modal" data-i18n="browser.effect.pages" hidden>Changing pages, closing menus and the password asked again do not work.</li>
+    <li data-need="crypto.getRandomValues" data-i18n="browser.effect.save" hidden>Changes cannot be saved, and the password sign-in does not work.</li>
+    <li data-need="WebAssembly wasm-unsafe-eval" data-i18n="browser.effect.password" hidden>The password sign-in does not work; an API key does.</li>
+    <li data-need="TextEncoder" data-i18n="browser.effect.names" hidden>The password sign-in does not work, an API key does; changing names does not work, and Week programmes and Room settings send nothing.</li>
+    <li data-need="EventSource" data-i18n="browser.effect.live" hidden>Changes made elsewhere show some seconds late, and the log does not go on by itself.</li>
+    <li data-need="customElements" data-i18n="browser.effect.week" hidden>The week programme cannot be edited.</li>
+    <li data-need="replaceChildren" data-i18n="browser.effect.lines" hidden>The week programme cannot be edited, Cube settings shows no Cube, and some lines stay empty.</li>
+    <li data-need="URLSearchParams" data-i18n="browser.effect.address" hidden>The log does not open, nor do addresses with a “?”, and after a reload on Week programmes or Room settings the page stays empty.</li>
+    <li data-need="dialog.showModal" data-i18n="browser.effect.dialogs" hidden>Some dialogs do not open, such as the one about unsaved changes, and Week programmes and Room settings send nothing.</li>
+    <li data-need="getAnimations" data-i18n="browser.effect.pile" hidden>The pile of messages does not open.</li>
+    <li data-need="Promise.allSettled" data-i18n="browser.effect.settled" hidden>Signing out of all servers in the app does not work, and the list of server backups is not read again after an action.</li>
+    <li data-need=":has()" data-i18n="browser.effect.layout" hidden>The layout is wrong in places: the header shows behind the sign-in, a chosen option is not marked.</li>
+    <li data-need="inset" data-i18n="browser.effect.place" hidden>Some dialogs and messages are misplaced, some out of view.</li>
+  </ul>
   <p><span data-i18n="browser.missing">Missing:</span> <span id="browser-missing"></span></p>
   <button type="button" id="browser-close" data-i18n="browser.close">Close</button>
 </div>
@@ -78,6 +95,8 @@
   <symbol id="icon-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17h.01"/></symbol>
   <!-- navigation -->
   <symbol id="icon-house" viewBox="0 0 24 24"><path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-6h4v6"/></symbol>
+  <!-- Week programmes in ☰: a calendar with its days -->
+  <symbol id="icon-week" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M7.5 14h2M11 14h2M14.5 14h2M7.5 17h2M11 17h2"/></symbol>
   <!-- the log: a sheet with a folded corner and its lines, so that it
        does not read as a menu (three lines alone) -->
   <symbol id="icon-log" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/><path d="M8.5 12h7M8.5 15h7M8.5 18h4.5"/></symbol>

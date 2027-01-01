@@ -20,7 +20,7 @@ import (
 // (SetState), leaves its room and comes back (Remove, Restore); the
 // connections drop (Drop); the fake goes back to the Cube it started as
 // (Reset). The same is offered over HTTP on loopback (Control), for
-// tests in another language that run `massimo fakecube`.
+// tests in another language that run `massimo dev fakecube`.
 
 // State is a change of a device's reported state; nil fields stay.
 type State struct {

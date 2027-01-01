@@ -275,7 +275,8 @@ export type PickEntry =
  * click on an item calls onPick with its value; the arrow keys move
  * between the items that can be chosen, ArrowDown, Alt+ArrowDown,
  * Alt+ArrowUp and F4 open it closed, and opening puts the focus on the
- * chosen one. id, cls, summaryId and summaryCls are the Dropdown's.
+ * chosen one; a choice puts the focus back on the summary. id, cls,
+ * summaryId and summaryCls are the Dropdown's.
  */
 export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick, onOpen, shown }: {
   id?: string;
@@ -292,7 +293,7 @@ export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick,
   const blank = entries.some((e) => "value" in e && !!e.icon);
   return (
     <Dropdown id={id} cls={cls} summaryId={summaryId} summaryCls={summaryCls} label={shown.aria || shown.label} title={shown.title || shown.label}
-      icon arrows={MENU_BUTTONS} focusCurrent onOpen={onOpen} summary={
+      icon arrows={MENU_BUTTONS} focusCurrent focusBack onOpen={onOpen} summary={
         <>
           <span class="picker-icon">{shown.icon}</span>
           <span class="picker-label">{shown.label}</span>

@@ -17,7 +17,7 @@ its test gate and its lint command.
 ## The suites
 
 No suite but the plans on hardware reaches a real Cube:
-the fake Cube (`massimo fakecube`) stands in for one, with placeholders,
+the fake Cube (`massimo dev fakecube`) stands in for one, with placeholders,
 and a run on the machine sets `MASSIMO_ENV_FILE=/dev/null`:
 the checkout's `.env` points at real hardware,
 as the contract says ("Secrets and identities").
@@ -1921,6 +1921,14 @@ It never closes a listener to learn a free port,
 nor closes one and opens another on its port:
 between the two, another program can take it,
 such as another package's tests under `make race`.
+A test that needs several ports holds them all before the first is closed,
+by the test or by the product it handed the listener to.
+The system can give the port of a listener closed to the next one that asks,
+as Windows has done,
+so that a `Hold`, `Taken`, `Keep` or `Listen` after the close gets that port,
+and `Closed` of `testkit.Ports`, which answers by address,
+then names the listener of the port's earlier use.
+`TestPortsClosed` takes its four ports first.
 
 - **`testkit.Listen(t)`, `testkit.ListenPacket(t)`**:
   a TCP listener, a UDP socket, on the loopback at a port the system chose,
@@ -2014,7 +2022,7 @@ such as another package's tests under `make race`.
   A fake that is never paused is unchanged,
   but for a `SingleClient` fake on a listener that is not TCP's,
   which refuses a second client by a close;
-  `massimo fakecube` has no pause, and listens on TCP.
+  `massimo dev fakecube` has no pause, and listens on TCP.
   For the moment of a `Resume`, another listener can take the port,
   as in the race of a port freed and taken again; `Resume` then fails.
 - **An address where no Cube is** is a paused fake

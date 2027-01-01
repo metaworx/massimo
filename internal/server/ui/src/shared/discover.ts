@@ -4,7 +4,7 @@
 /**
  * @file internal/server/ui/src/shared/discover.ts
  *
- * The search for Cubes on the LAN, which the header's Cube choice and
+ * The search for Cubes on the LAN, which the panels and
  * System settings → Cubes both start.
  */
 

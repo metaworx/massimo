@@ -2548,7 +2548,7 @@ export interface UpdateInfo {
   suite?: string;
   /**
    * The package manager that owns the binary (apt, brew); absent on a box
-   * massimo install set up
+   * massimo service install set up
    */
   manager?: string;
   /**
@@ -4010,7 +4010,7 @@ export interface ConfigRun {
   id?: string;
   kind?: "send" | "undo" | "restore";
   state: "none" | "running" | "waiting" | "done" | "aborted" | "interrupted";
-  why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "idle" | "stopped" | "away" | "starter";
+  why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "turn" | "idle" | "stopped" | "away" | "starter";
   by?: string;
   /** @format date-time */
   started?: string;

@@ -50,7 +50,7 @@ class LocalOwnerTest : LocalTest() {
 
         // and while it is off, as the card sets it in the mode off: the server takes it at its next start
         core("setMode", "off")
-        closed()
+        stopped()
         // another app may listen at the port now: the saved entry is not opened
         ServerSocket(Local.PORT, 1, InetAddress.getByName("127.0.0.1")).use {
             assertEquals("the phone's server opened while it is off", Rig.app.getString(R.string.err_core_not_running), openSaved())

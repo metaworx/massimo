@@ -57,7 +57,7 @@ type DiscoveryResponder struct {
 
 // SetOnRestart sets what a restart (R, or a C that turns DHCP on) does
 // beside the responder's own silence: a Cube's restart ends its TCP
-// sessions too, so massimo fakecube and the tests pass the TCP fake's
+// sessions too, so massimo dev fakecube and the tests pass the TCP fake's
 // Restart.
 func (d *DiscoveryResponder) SetOnRestart(f func()) {
 	d.mu.Lock()

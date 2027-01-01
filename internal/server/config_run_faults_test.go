@@ -295,9 +295,7 @@ func TestConfigRunAndTheServersStop(t *testing.T) {
 			if sending {
 				r.muteAt('z')
 			} else {
-				r.fc.SetDuty(69)
-				r.fc.Drop()
-				testkit.Eventually(t, "the budget read", func() bool { return r.rt.client.Budget().DutyCyclePct == 69 })
+				r.duty(69)
 			}
 			r.startRun(body)
 			run := r.rt.runs.current()

@@ -4,9 +4,14 @@ Cube settings, restoring a Cube's backup, and System info.
 
 ## Cube settings
 
-☰ → **Cube settings** shows the panel of the Cube chosen in the header,
+☰ → **Cube settings** shows the panel of one Cube,
 as System settings → Cubes draws it, for a role with `cubes` or with `pair`
-(the pairing alone for `pair`).
+(the pairing alone for `pair`): of the Cube seen last,
+and with several Cubes the page's title row has a choice of the Cube,
+closed the Cube's icon and name (icon and caret alone on a narrow screen,
+and on a phone the page shown in that row is its icon alone too),
+open every Cube in the order of the cards with its sign and serial.
+A card's ⋯ → **Cube settings** opens the page for that card's Cube.
 The page's row, **Cube settings** filled among the settings pages,
 stays under the header as the page scrolls, as every page's does,
 with **Sections** at its right end: the Cube and Backup and restore.
@@ -17,7 +22,7 @@ is its first row, and a click on it folds nothing.
 Where the pill does not fit beside the name, serial and radio budget
 it goes under ⋯ and ends where ⋯ does (see
 [The head row](../ui-internals.md#the-head-row)).
-The page follows the Cube choice and every poll, as the card does,
+The page follows its Cube choice and every poll, as the card does,
 and what it saves shows in System settings.
 The panel is built once and follows every poll in place:
 its problem list stays open and follows the data,
@@ -67,6 +72,8 @@ A time, 60 s to begin with and 300 at most, and **Allow factory reset**;
 while it is allowed, the countdown and **Stop allowing**.
 While a factory reset is on its way to the Cube the row says so,
 as **Stop allowing** is too late for it.
+The maintenance mode closes the window,
+and while it is on the row's **Allow factory reset** is refused.
 The row follows the server each second, so that it goes back
 when the Cube has answered a reset or the time is over.
 The panel is shown only with `cubes` or `pair`,
@@ -109,7 +116,7 @@ with the viewer's title in it, the one settings page that role has.
 The facts are the server's,
 a Cube's in its panel under System settings → **Cubes**.
 Where the server accepts common passwords
-(`serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`),
+(`server run -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`),
 a warning above the table says so and names both,
 and the page's row carries an amber badge, **common passwords accepted**.
 Where the server runs in strict FIPS mode (`GODEBUG=fips140=only`,
@@ -225,12 +232,12 @@ the fold says to set `MASSIMO_PUBLIC_URL` or to listen on the network,
 and, where the proxy's certificate names several hosts
 or only a wildcard, that this is why;
 a read that fails says why, with **Try again**.
-`massimo link` prints the same on the box.
+`massimo server link` prints the same on the box.
 At its end, for a holder of `settings`,
 **Store** opens to what `massimo store info` shows: the file,
 the schema version, the node and tenant and the rows per table,
 its head the file, the schema and the rows in all;
-**Settings in effect** to what `massimo config` shows: the version,
+**Settings in effect** to what `massimo server settings` shows: the version,
 the settings file, the data directory, the listen address, TLS,
 the log level and every `MASSIMO_*` variable with where it came from, a key,
 an IV, a token or a password as "set, not shown",

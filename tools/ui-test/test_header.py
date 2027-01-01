@@ -3,11 +3,14 @@
 """The header: its order, its fold where it is short, the log button's
 symbol, its baseline, the pile's list and the reads' times, the personal
 page 👤 opens, the page shown in the address, each page's own scroll
-position, and expert mode's line of the chosen Cube's radio budget."""
+position, and expert mode's line of the Cube seen last's radio budget."""
 import json
 
-from helpers import (ax_name, safe_route, CUBES, OPERATOR_PASSWORD, VIEWER, own_page, sign_in, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled_ms, scroll_settled, scroll_width, scrolled_to,
-                     settled, show_view, wait_held, wait_rooms, wait_until)
+import pytest
+
+from conftest import api_call
+from helpers import (apartment_with_rooms, choose_apartment, show_cubes, make_apartment, ax_name, safe_route, CUBES, OPERATOR_PASSWORD, VIEWER, own_page, sign_in, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled_ms, scroll_settled, scroll_width, scrolled_to,
+                     settled, show_view, frames, wait_held, wait_rooms, wait_until)
 
 # The symbol a page button shows, drawn in an svg of its own outside the
 # header, so that its size does not depend on whether the button is shown;
@@ -131,16 +134,17 @@ def test_personal_page_on_an_open_server(page, case):
 
 
 def test_room_menus_one_at_a_time(page, case):
-    """A room's ⋯ and the Cube choice are one open at a time."""
+    """A room's ⋯ and ☰ are one open at a time."""
     room_menu = page.locator(".room details.menu:not(.hidden)").first
-    cube_menu = page.locator("#cube-menu")
+    main_menu = page.locator("#nav-menu")
     room_menu.locator("summary").click()
     assert room_menu.get_attribute("open") is not None, "the room's menu opens"
-    cube_menu.locator("summary").click()
-    assert cube_menu.get_attribute("open") is not None and room_menu.get_attribute("open") is None, \
-        "the Cube choice opening closes the room's menu"
+    main_menu.locator(":scope > summary").click()
+    assert main_menu.get_attribute("open") is not None and room_menu.get_attribute("open") is None, \
+        "☰ opening closes the room's menu"
+    page.keyboard.press("Escape")
     room_menu.locator("summary").click()
-    assert cube_menu.get_attribute("open") is None, "and the other way round"
+    assert main_menu.get_attribute("open") is None, "and the other way round"
     page.keyboard.press("Escape")
 
 
@@ -211,17 +215,14 @@ def active(page, selector):
 def test_header_order(page, case):
     """The header's row: the logo at the left (its M where the row is
     short); at the right the pile (every Cube's problems, the server's
-    sign first), the Cube choice, its cube in its link's colour, then 🏠
-    and ☰ alone, all on one lower edge, the Cube choice as near to 🏠 as
-    the pages are to each other (AP GlobalMenu, D199-A to D201-A)."""
-    order = ["h1", ".pile", "#cube-choice", "#view-tiles", "#nav-menu > summary"]
+    sign first), then 🏠 and ☰ alone, all on one lower edge (AP GlobalMenu,
+    D199-A); no choice of a Cube."""
+    order = ["h1", ".pile", "#view-tiles", "#nav-menu > summary"]
     *at_once, row = boxes(page, *order, ".top-line")  # at one moment: the page may draw between two reads
     b = dict(zip(order, at_once))
-    assert page.locator("#cube-choice .picker-icon .cube-icon.tone-ok use[href='#icon-cube3d']").count() == 1, \
-        "the cube before the Cube's name, green while connected"
-    assert page.locator("#cube-choice .conn-sign").count() == 0, "no network sign in the closed choice"
+    assert page.locator(".top-line .picker-label, .top-line .cube-icon").count() == 0, "no Cube in the row"
     shown = page.locator(".nav > *").evaluate_all("(es) => es.filter((e) => e.offsetParent).map((e) => e.id)")
-    assert shown == ["view-tiles", "nav-menu"], f"🏠 and ☰ alone in the header: {shown}"
+    assert shown == ["view-tiles", "nav-menu"], f"🏠 and ☰ alone among the pages: {shown}"
     assert abs(b["h1"]["x"] - row["x"]) <= 1, f"the logo at the left: {b['h1']} vs {row}"
     menu = b["#nav-menu > summary"]
     assert abs(menu["x"] + menu["width"] - (row["x"] + row["width"])) <= 1, f"☰ at the right: {b}"
@@ -230,28 +231,50 @@ def test_header_order(page, case):
     bottom = b["#view-tiles"]["y"] + b["#view-tiles"]["height"]
     assert all(abs(b[sel]["y"] + b[sel]["height"] - bottom) <= 1 for sel in order[1:]), f"on one lower edge: {b}"
     assert b[".pile"]["x"] - (b["h1"]["x"] + b["h1"]["width"]) > 16, f"the pile away from the logo, at the right: {b}"
-    pages = b["#nav-menu > summary"]["x"] - (b["#view-tiles"]["x"] + b["#view-tiles"]["width"])
-    choice = b["#view-tiles"]["x"] - (b["#cube-choice"]["x"] + b["#cube-choice"]["width"])
-    assert abs(choice - pages) <= 1, f"the Cube choice as near to 🏠 as the pages to each other: {choice} vs {pages}"
+
+
+def test_header_is_one_row_at_320(page, case):
+    """At 320 px, the narrowest, the header is one row: the logo's M, the
+    pile and the pages, nothing outside the window."""
+    size = page.viewport_size
+    try:
+        page.set_viewport_size({"width": 320, "height": size["height"]})
+        assert wait_until(page, "document.querySelector('.top-line').dataset.fold !== 'measure'", 2), "measured"
+        frames(page)
+        brand, pile, home = boxes(page, page.locator(BRAND_SVG).first, ".pile", "#view-tiles")
+        bottom = home["y"] + home["height"]
+        assert all(abs(x["y"] + x["height"] - bottom) <= 1 for x in (brand, pile)), f"one lower edge: {brand}, {pile}, {home}"
+        assert scroll_width(page) <= 320, "nothing outside the window"
+    finally:
+        page.set_viewport_size(size)
 
 
 # The header's fold at the window's width, the row's height and whether
 # anything sticks out of the window.
 FOLD = """() => ({fold: document.querySelector('.top-line').dataset.fold || '',
   wide: document.querySelector('header.top').scrollWidth, row: document.querySelector('.top-line').clientWidth})"""
-STEPS = ["", "logo", "logo cube", "logo cube pile"]
+# The steps as header/fold.ts takes them, without and with an apartment.
+STEPS = {False: ["", "logo", "logo pile"], True: ["", "logo", "logo apartment", "logo apartment pile"]}
 
 
-def test_header_folds_step_by_step(page, case):
+@pytest.mark.parametrize("apartment", [False, True], ids=["plain", "apartment"])
+def test_header_folds_step_by_step(page, case, after_pages, apartment):
     """Where the row is short it folds, step by step, the first that fits:
-    the logo becomes the M, then the Cube choice a cube button, then the
-    pile goes to the next row, at the left; the M always there; compacted
-    the same, ↑ among the pages; nothing outside the window. The cube
-    button names the chosen Cube in its tooltip and opens the list."""
+    the logo becomes the M, then the apartments' choice, where drawn, the
+    house alone, then the pile goes to the next row, at the left;
+    the M always there; compacted the same, ↑ among the pages; nothing
+    outside the window."""
     size = page.viewport_size
+    if apartment:
+        make_apartment(case, after_pages)
+    else:
+        safe_route(page, "**/api/v1/apartments", lambda route: route.fulfill(status=200, content_type="application/json", body="[]"))
+        page.evaluate("MassimoParts.header.loadApartments()")
+    assert wait_until(page, "!!document.getElementById('apartment-menu') === %s" % str(apartment).lower(), 10), "the choice as the case says"
+    steps = STEPS[apartment]
     try:
         last = 0
-        for w in (1100, 900, 700, 600, 500, 450, 400, 390, 360, 340, 320):
+        for w in (1100, 900, 700, 600, 500, 450, 400, 390, 360, 340, 320, 260):
             page.set_viewport_size({"width": w, "height": size["height"]})
             folds = []
             for scrolled in (False, True):
@@ -259,30 +282,25 @@ def test_header_folds_step_by_step(page, case):
                 assert wait_until(page, "document.querySelector('.top-line').dataset.fold !== 'measure'", 2), "measured"
                 page.wait_for_timeout(100)
                 f = page.evaluate(FOLD)
-                assert f["wide"] <= f["row"] + 1, f"at {w} px, compacted {scrolled}: nothing outside the window: {f}"
+                if w >= 320:
+                    assert f["wide"] <= f["row"] + 1, f"at {w} px, compacted {scrolled}: nothing outside the window: {f}"
                 assert page.locator(".top-line > .brand").is_visible(), f"at {w} px the logo or its M always there"
                 folds.append(f["fold"])
             assert folds[0] == folds[1], f"at {w} px the same fold compacted: {folds}"
-            step = STEPS.index(folds[0])
-            assert step >= last, f"at {w} px the steps in their order: {folds[0]!r} after {STEPS[last]!r}"
+            step = steps.index(folds[0])
+            assert step >= last, f"at {w} px the steps in their order: {folds[0]!r} after {steps[last]!r}"
             last = step
             logo, mark = page.locator(".top .brand-name .brand-logo"), page.locator(".top .brand-name .brand-mark")
             assert (mark if step else logo).is_visible() and (logo if step else mark).is_hidden(), f"at {w} px the logo or the M"
-            label = page.locator("#cube-choice .picker-label")
-            assert label.is_hidden() == (step >= 2), f"at {w} px the Cube choice a cube button: {step >= 2}"
-            assert page.locator("#cube-choice .cube-icon").is_visible(), f"at {w} px the cube always"
             pile, home, problems, row = boxes(page, ".pile", "#view-tiles", "#cube-problems .problems-sum", ".top-line")
             on_next = pile["y"] >= home["y"] + home["height"] - 1
-            assert on_next == (step == 3), f"at {w} px the pile on the next row: {step == 3}"
-            if step == 3:
+            wrapped = step == len(steps) - 1
+            assert on_next == wrapped, f"at {w} px the pile on the next row: {wrapped}"
+            # with the choice drawn, one button more, the narrowest widths do not hold everything in one row
+            assert apartment or w < 320 or not on_next, f"at {w} px the header is one row"
+            if wrapped:
                 assert abs(problems["x"] - row["x"]) <= 1, f"at the left: {problems} in {row}"
-        assert last == 3, "every step at 320 px"
-        page.evaluate("document.body.classList.remove('scrolled')")
-        name = page.evaluate("(() => { const c = state.cubes.find((x) => x.serial === state.serial); return c.name || c.serial; })()")
-        assert page.locator("#cube-choice").get_attribute("data-tip").startswith(name), "the cube button's tooltip names the chosen Cube"
-        page.locator("#cube-choice").click()
-        page.locator("#cube-menu .menu-items").wait_for(state="visible")
-        page.keyboard.press("Escape")
+        assert last == len(steps) - 1, "every step at 260 px"
     finally:
         page.evaluate("document.body.classList.remove('scrolled')")
         page.set_viewport_size(size)
@@ -331,12 +349,12 @@ def test_version_in_the_menu(page, case, reads):
 def test_header_on_one_baseline(page, case):
     """The row stands on one line: the logo's drawing (the M where the row
     is short) with its bottom edge, the letters' baseline, the pill of the
-    pile, the Cube choice and the page buttons end there; the M is as tall
-    as the page buttons."""
-    brand, button, pill, cube = boxes(page, page.locator(BRAND_SVG).first, "#view-tiles", "#cube-problems .problems-sum", "#cube-choice")
+    pile and the page buttons end there; the M is as tall as the page
+    buttons."""
+    brand, button, pill = boxes(page, page.locator(BRAND_SVG).first, "#view-tiles", "#cube-problems .problems-sum")
     assert abs(brand["height"] - button["height"]) <= 1, f"the M as tall as the page buttons: {brand} vs {button}"
     bottom = button["y"] + button["height"]
-    ends = {name: b["y"] + b["height"] for name, b in (("logo", brand), ("pill", pill), ("cube", cube))}
+    ends = {name: b["y"] + b["height"] for name, b in (("logo", brand), ("pill", pill))}
     assert all(abs(y - bottom) <= 1 for y in ends.values()), f"on the buttons' lower edge {bottom}: {ends}"
 
 
@@ -375,39 +393,23 @@ DUTY = {"en": "Duty cycle", "de": "Duty Cycle"}
 QUEUED = {"en": "Queued", "de": "Warteschlange"}
 
 
-def test_expert_line_of_the_cube(page, case, reads):
-    """In expert mode a line under the header's first: the chosen Cube's
-    name, how long ago it was read and the server replied, duty cycle,
-    free slots and pending, queued only while commands wait; it stays when the header compacts, on every page, and is gone
-    outside expert mode."""
-    line = page.locator("#cube-stats")
-    assert line.is_hidden(), "no line outside expert mode"
+def test_the_header_in_expert_mode(page, case, reads):
+    """In expert mode the header has no line of a Cube: its card holds the
+    radio budget, queued only while commands wait."""
+    height = page.locator("header.top").evaluate("(e) => e.offsetHeight")
     page.evaluate("() => { state.settings.expert = true; applySettings(); }")
-    assert line.is_visible(), "the line in expert mode"
-    name = page.evaluate("(() => { const c = state.cubes.find((x) => x.serial === state.serial); return c.name || c.serial; })()")
-    assert page.locator("#stats-cube").inner_text() == name, "the chosen Cube's name first"
-    times = page.locator("#cube-stats .read-time")
-    assert times.count() == 2, "how long ago the Cube was read and the server replied"
-    labels = [times.nth(i).locator("span").first.inner_text() for i in range(2)]
-    assert labels == page.evaluate("[t('header.cubeRead'), t('header.serverReplied')]"), f"named so: {labels}"
-    cube, read = boxes(page, "#stats-cube", times.first)
-    assert cube["x"] < read["x"], f"after the Cube's name: {cube}, {read}"
-    text = line.inner_text()
+    assert page.locator("#cube-stats").count() == 0, "no line of a Cube in the header"
+    assert page.locator("header.top").evaluate("(e) => e.offsetHeight") == height, "the header as high as before"
+    figures = page.locator(".cube-card .card-figures").first
+    assert figures.is_visible(), "the radio budget in the card"
+    text = figures.inner_text()
     assert DUTY[case.lang] in text and "%" in text, f"the duty cycle ({text!r})"
-    assert page.locator("#stat-queued").is_hidden(), "queued only while commands wait"
+    assert QUEUED[case.lang] not in text, "queued only while commands wait"
     reads.cube(page.evaluate("state.serial"), queued=2)
     page.evaluate("loadCubes()")
-    assert page.locator("#stat-queued").is_visible() and QUEUED[case.lang] + " 2" in line.inner_text(), "queued while commands wait"
-    page.evaluate("document.body.classList.add('scrolled')")
-    assert line.is_visible(), "the line stays when the header compacts"
-    page.evaluate("document.body.classList.remove('scrolled')")
-    show_view(page, "log")
-    assert line.is_visible(), "on every page"
-    assert scroll_width(page) <= case.width, "no horizontal scroll with the line"
-    show_view(page, "tiles")
-    reads.clear(CUBES)
+    assert wait_until(page, "document.querySelector('.cube-card .card-figures').innerText.includes(%r)" % (QUEUED[case.lang] + " 2"), 5), \
+        "queued while commands wait"
     page.evaluate("() => { state.settings.expert = false; applySettings(); }")
-    assert line.is_hidden(), "gone outside expert mode"
 
 
 def test_no_buttons_before_the_session_is_known(page, case, watch):
@@ -420,14 +422,14 @@ def test_no_buttons_before_the_session_is_known(page, case, watch):
     hold(page, "**/api/v1/me", "GET", held, sent)
     page.reload()
     assert wait_held(page, held), "the page asks who is in"
-    for part in (".top-line > .nav", ".top-line .cube"):
+    for part in (".top-line > .nav", ".top-line .pile"):
         assert page.locator(part).is_hidden(), f"{part} hidden before the answer"
     assert page.locator(".top").is_hidden(), "no header before the answer"
     assert page.locator("#boot .brand-mark").is_visible(), "the mark shows"
     held[0].continue_()
     page.unroute("**/api/v1/me")
     assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "shown once the server has answered"
-    assert page.locator(".top-line > .nav").is_visible() and page.locator(".top-line .cube").is_visible(), "the buttons once signed in"
+    assert page.locator(".top-line > .nav").is_visible() and page.locator(".top-line .pile").is_visible(), "the buttons once signed in"
     watch.expected.append(("/api/v1/me", 500))
     safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error":"test"}'))
     page.reload()
@@ -503,71 +505,41 @@ def test_versions_copy(page, case):
 
 
 AGES = ((5, 5, "second"), (125, 2, "minute"), (3 * 3600 + 5, 3, "hour"), (3 * 86400, 3, "day"))
-# The chosen Cube read ago seconds before now on a server's clock skew ms
-# ahead: what the list says of it, its tooltip, and what it should say.
-# The Cube's entry is written whole into state.cubes, as the page's loads
-# write it, so that the parts that follow the Cubes draw it. Written in
-# place, it was drawn only where the render's clock (nowAgain) moved on,
-# which it does not where the header's tick came in the same millisecond:
-# the list then still said what it said at the tick.
-SET_READ = """async ([ago, skew]) => {
-  serverSkew = skew;
-  const updated = new Date(Date.now() + skew - ago * 1000).toISOString();
-  state.cubes = state.cubes.map((c) => (c.serial === state.serial ? { ...c, updated } : c));
+# The server's last answer put ago seconds back: what the list says of it,
+# its tooltip, and the time of day it should name.
+SET_REPLIED = """async (ago) => {
+  state.repliedAt = Date.now() - ago * 1000;
   MassimoParts.header.render();
   await new Promise((done) => setTimeout(done)); // the part draws after the call
-  const v = document.querySelector('#cube-stats .cube-read > span:last-child');
-  return [v.textContent, v.parentElement.title, fmtTimeOfDay(new Date(Date.parse(updated) - skew))];
+  const v = document.querySelector('#cube-problems .read-times > :nth-child(2)');
+  return [v.textContent, v.title, fmtTimeOfDay(new Date(state.repliedAt))];
 }"""
 # How long ago, in the page's language, as the header says it.
 AGO = "([n, unit]) => new Intl.RelativeTimeFormat(i18n.lang, {numeric: 'always', style: 'short'}).format(-n, unit)"
-# The seconds from start up to a minute, as the header says each: a list that
-# counts on may show any of them at a look. One second alone shows for a
-# second only, which a browser that stalls on a busy runner skips.
-SECONDS_FROM = "(start) => Array.from({length: 60 - start}, (_, i) => (%s)([start + i, 'second']))" % AGO
-# What the expert line says of the Cube's read, its tooltip the read's time of day,
-# and whether it is open: for a failure's words, since the test closes the
-# list before the screenshot is taken.
-SAID = """() => {
-  const v = document.querySelector('#cube-stats .cube-read > span:last-child');
-  return {says: v.textContent, readAt: v.parentElement.title, open: document.querySelector('#cube-problems details').open};
-}"""
-# The values of the list's times and of the expert line's, as they show.
-TIMES = """() => [
-  [...document.querySelectorAll('#cube-problems .read-times > :nth-child(even)')].map((e) => e.textContent),
-  [...document.querySelectorAll('#cube-stats .read-time > span:last-child')].map((e) => e.textContent),
-]"""
+# The current time in the pile's list, which the header's clock moves on: the
+# server's last reply may be moved on by any answer of the server meanwhile.
+TIME_NOW = "#cube-problems .read-times > :nth-child(4)"
 
 
 def test_reads_times_ago(page, case):
-    """How long ago the chosen Cube was read (its updated, on the server's
-    clock) and the server last replied, relative in the page's language:
-    seconds under a minute, then minutes, hours, days; the time of day the
-    tooltip; counting on by one clock, the list's and the expert line's the
-    same. The server's clock is taken from its answers. The page's poll is
-    held meanwhile (held_poll), so that it does not bring the Cube's own
-    time back over the one SET_READ writes."""
-    assert wait_until(page, "Math.abs(serverSkew) < 3000", 5), "the server's clock from its answers: this machine's"
+    """How long ago the server last replied, relative in the page's
+    language: seconds under a minute, then minutes, hours, days; the time of
+    day the tooltip; the list counting on while it is open. The page's poll is
+    held meanwhile (held_poll), so that no answer of the server moves the
+    time SET_REPLIED writes."""
     assert page.locator(".pile-age").count() == 0, "no age above the pile"
-    page.evaluate("() => { state.settings.expert = true; applySettings(); }")  # before the hold: applySettings restarts the running poll
     page.locator("#cube-problems .problems-sum").click()  # open, the list's times move on
     try:
         with held_poll(page):
             for ago, n, unit in AGES:
-                text, title, clock = page.evaluate(SET_READ, [ago, 0])
+                text, title, clock = page.evaluate(SET_REPLIED, ago)
                 assert text == page.evaluate(AGO, [n, unit]), f"{ago} s ago: {text!r}"
                 assert title == clock, f"its time of day the tooltip: {title!r} vs {clock!r}"
-            text, _, _ = page.evaluate(SET_READ, [90, 60000])
-            assert text == page.evaluate(AGO, [1, "minute"]), f"on the server's clock, a minute ahead: {text!r}"
-            _, written, _ = page.evaluate(SET_READ, [3, 0])
-            later = json.dumps(page.evaluate(SECONDS_FROM, 5))
-            assert wait_until(page, "%s.includes(document.querySelector('#cube-stats .cube-read > span:last-child').textContent)" % later, 4), \
-                f"it counts on from the read written at {written}: {page.evaluate(SAID)}"
-            listed, expert = page.evaluate(TIMES)
-            assert expert[1] == listed[0], f"the expert line's time of the reply is the list's: {expert} vs {listed}"
+            before = page.locator(TIME_NOW).inner_text()
+            assert wait_until(page, "document.querySelector(%r).textContent !== %r" % (TIME_NOW, before), 4), "it counts on"
     finally:
         page.keyboard.press("Escape")
-        page.evaluate("() => { state.settings.expert = false; applySettings(); poll(true); }")  # the Cube's own time back
+        page.evaluate("poll(true)")
 
 
 # The list's times as they are drawn, and again after a timer of the
@@ -581,7 +553,7 @@ TIMES_STILL = """async () => {
   return [still, text()];
 }"""
 
-# A read of the chosen Cube's rooms, which Refresh now's poll makes
+# A read of the Cube seen last's rooms, which Refresh now's poll makes
 # (poll(true)) and the page's own poll does not while the stream is open.
 ROOMS_READ = "/rooms?devices=all"
 
@@ -658,34 +630,36 @@ def test_pile_list_as_wide_as_its_content(page, case):
     page.keyboard.press("Escape")
 
 
-def test_cube_choice_list_shows_problems(page, case, reads):
-    """Open, the Cube choice's list shows after each Cube's name its link's
-    sign, first and always, then its problems as icons, its worst tone
-    each, its link not again: here its settings file differing, the cog,
-    for the owner (AP GlobalMenu, D190-A). The problems are in the page's reads of the Cubes
-    (helpers.Reads)."""
-    reads.cube("KEQ0000100", file_differs=["MASSIMO_CUBE_KEQ0000100_NAME"], connected=False)
-    try:
-        page.evaluate("loadCubes()")
-        page.locator("#cube-choice").click()
-        item = page.locator("#cube-menu .menu-items button[data-value='KEQ0000100']")
-        item.wait_for(state="visible")
-        icons = item.locator(".menu-item-icons > svg")
-        hrefs = icons.evaluate_all("(es) => es.map((e) => [...e.querySelectorAll('use')].map((u) => u.getAttribute('href')).join(' '))")
-        assert any("cog" in h for h in hrefs), f"the settings' cog after the name: {hrefs}"
-        assert "#icon-net" in hrefs[0], f"its link's sign first after the name: {hrefs}"
-        assert sum("#icon-net" in h for h in hrefs) == 1, f"its link once, its sign: {hrefs}"
-        # Both boxes at once, once the list is placed: the floating box
-        # (ui/src/shared/popup.ts) places it again on the frame after it
-        # opens, and two reads apart could straddle a move.
-        name, line = item.evaluate("""(e) => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
-            const box = (el) => { const b = el.getBoundingClientRect(); return {x: b.x, y: b.y, width: b.width, height: b.height}; };
-            done([box(e.querySelector('.menu-item-label')), box(e.querySelector('.menu-item-icons > svg'))]);
-        })))""")
-        assert line["x"] >= name["x"] + name["width"] and abs((line["y"] + line["height"] / 2) - (name["y"] + name["height"] / 2)) <= 6, \
-            f"after the name, on its line: {name} {line}"
-        page.keyboard.press("Escape")
-    finally:
-        reads.clear(CUBES)
-        page.evaluate("loadCubes()")
+def test_an_apartment_made_elsewhere_brings_the_choice_and_its_removal_takes_it(page, case, after_pages):
+    """Without an apartment the header has no choice. One made elsewhere
+    brings it without a reload; the last one removed, with the focus on the
+    choice, takes it and gives the focus to Home's title or ⌂."""
+    assert wait_until(page, "state.eventsOpen", 10), "the page follows the server"
+    assert page.locator("#apartment-menu").count() == 0, "no apartment, no choice"
+    key, _ = make_apartment(case, after_pages)
+    page.locator("#apartment-choice").wait_for(state="visible", timeout=scaled_ms(10))
+    page.locator("#apartment-choice").focus()
+    api_call("DELETE", "api/v1/apartments/" + key)
+    assert wait_until(page, "!document.getElementById('apartment-menu')", 10), "the choice goes"
+    assert wait_until(page, "['rooms-title', 'view-tiles'].includes(document.activeElement.id)", 5), "the focus stays on the page"
 
+
+def test_the_cubes_chosen_are_shown_from_their_top(page, case, after_pages):
+    """"Cubes", chosen in the apartments' choice while the page is scrolled
+    down, shows the Cubes' cards from the top, as an apartment chosen does."""
+    _, uid, _ = apartment_with_rooms(case, after_pages)
+    choose_apartment(page, uid)
+    page.evaluate("""() => { const d = document.createElement('div'); d.className = 'test-spacer'; d.style.height = '3000px';
+      document.querySelector('main').appendChild(d); }""")
+    try:
+        scrolled_to(page, 900)
+        show_cubes(page)
+        assert wait_until(page, "window.scrollY === 0", 5), "at the top"
+    finally:
+        page.evaluate("document.querySelectorAll('.test-spacer').forEach((e) => e.remove())")
+
+
+def test_no_text_is_left_of_the_search_group(page):
+    """The header's choice lists no found Cube any more: its group's word is
+    in no language."""
+    assert page.evaluate("t('discover.group')") == "discover.group"

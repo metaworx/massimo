@@ -7,8 +7,7 @@
  * A Cube's path in the API, relative to the page, which every part that
  * sends a request about a Cube builds its request's path from, Backup and
  * restore's too. The plain code's are roomPath and devicePath of app.js,
- * for a write to a room or a device, which name its Cube too; base() there
- * is the chosen Cube's, for what is of that one, such as the log.
+ * for a write to a room or a device, which name its Cube too.
  */
 
 /** cubePath is the API path of the Cube serial. */

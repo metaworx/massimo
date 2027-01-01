@@ -473,8 +473,16 @@ func TestHelpCreatesNoStore(t *testing.T) {
 	// one that answers nowhere
 	t.Setenv("MASSIMO_LISTEN", "127.0.0.1:1")
 	run := map[string]func([]string) error{
-		"user":  func(args []string) error { _, err := runUserWith(t, "", args...); return err },
-		"store": runStore,
+		"user": func(args []string) error { _, err := runUserWith(t, "", args...); return err },
+		// The server's backups, under their older names here, are the
+		// table's to run.
+		"store": func(args []string) error {
+			cmd, rest, _, ok := resolve(append([]string{"store"}, args...))
+			if !ok {
+				t.Fatalf("store %v: no command", args)
+			}
+			return cmd.run(rest)
+		},
 	}
 	for _, c := range []struct {
 		help bool

@@ -15,7 +15,7 @@
 
 import { effect, untracked } from "@preact/signals";
 import { minuteNow } from "../shared/clock";
-import { me } from "../shared/me";
+import { me, cubelessOf } from "../shared/me";
 import { ownAddress } from "../shared/pages";
 import { mounter, register } from "../shared/region";
 import { logRangeStart, upperFirst } from "./text";
@@ -30,7 +30,7 @@ import { completeEntries, foldSetpoints, readSetpoints, setpointRow, setpointSou
 import { leaveSetpoints } from "./setpointsStore";
 import {
   apartmentEvent, apartmentResumed, appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logApartmentChosen, logApartmentGone, logCubeChanged, logCubesPolled, logLineMatches, logLoadUsers, logOfChoices,
-  logPollSet, logWhoChanged, pollLog, pruneLogRange, renderLog,
+  logPollSet, logWhoChanged, pollLog, pruneLogRange, renderLog, serverEvent,
 } from "./store";
 
 export { serverEvent } from "./store";
@@ -114,6 +114,14 @@ const log = register("log", {
     forgetLogAlerts(); // an answer that the alerts are being worked out would keep those read before
     logApartmentGone();
     void loadLogAlerts();
+  },
+  /** cubeKnown loads the log shown before the page knew a Cube (app.js loadCubes): nothing of its choices is reset. Nothing for a user limited to apartments. */
+  cubeKnown(): void {
+    if (!cubelessOf() && logState.open) void loadLog();
+  },
+  /** streamOpened reads on where a Cube's stream opened with nothing to say what was written before (app.js connectEvents); nothing for a user limited to apartments. */
+  streamOpened(): void {
+    if (!cubelessOf()) serverEvent({ kind: "resync" });
   },
   selects: fillLogSelects,
   choicesChanged: logChoicesChanged,

@@ -619,15 +619,17 @@ def test_the_next_user_sees_none_of_the_lines_of_the_one_before(new_context, cas
 
 def test_a_cube_chosen_takes_the_message_line_back_a_read_does_not(page, case):
     """What the message line says is about the Cube it was about: choosing
-    a Cube (selectCube) takes it back, as it did when the page read the
-    rooms of the next Cube; a read that works, which a reconnect of the
-    stream and a resync make (refresh), leaves an error that is still
-    there until its × takes it away."""
+    a Cube on Cube settings or in the log (chooseCube) takes it back; a
+    read that works, which a reconnect of the stream and a resync make
+    (refresh), leaves an error that is still there until its × takes it
+    away, and so does a Cube only looked at (seeCube: a card opened)."""
     page.evaluate("() => { showMessage('Marking failed: disk full', false); }")
     assert drawn(page, MESSAGE), "an error said"
     page.evaluate("async () => { await refresh(); }")
     assert drawn(page, MESSAGE) and says(page, MESSAGE) == "Marking failed: disk full", "a read that works leaves it"
-    page.evaluate("() => { selectCube(state.serial); }")
+    page.evaluate("() => { seeCube('KEQ0000999'); }")
+    assert drawn(page, MESSAGE), "a Cube looked at leaves it"
+    page.evaluate("() => { seeCube('KEQ0000100'); chooseCube('KEQ0000999'); }")
     assert gone(page, MESSAGE), "a Cube chosen takes it back"
     assert not listed(page, MESSAGE), "and the page lists it no more"
     answered(page)

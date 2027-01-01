@@ -51,7 +51,7 @@ def ok(route):
 
 def settings_pushes(page):
     """The page's pushes of its settings, a list that grows (sent_requests)."""
-    return sent_requests(page, "PUT", "**/api/v1/me/preferences/ui")
+    return sent_requests(page, "PATCH", "**/api/v1/me/preferences/ui")
 
 
 def shows_not_sent(page, case):
@@ -214,7 +214,7 @@ def test_message_line_after_the_sign_in(page, case, watch, holds):
     the settings again (AP SteadyTests v1.4, Block 23)."""
     watch.expected.append(("/me/preferences/ui", 401))
     pushes = settings_pushes(page)
-    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
+    refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     # the page's start pushes the browser's settings to a server without them a second after it read them: gone before
     # the change, so that the change is a push of its own
     assert start_pushed(page), "the page's start has pushed its settings"
@@ -263,12 +263,12 @@ def test_a_refused_scheme_goes_back(page, case, watch, tmp_path, holds):
     the sign-in handed it over."""
     name = f"Refused {case.width}-{case.lang}"
     watch.expected.extend([("/me/preferences/schemes", 401), ("/me/preferences/ui", 401)])
-    pushes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+    pushes = sent_requests(page, "PATCH", "**/api/v1/me/preferences/schemes")
 
     def carries(r):
-        return any(s.get("name") == name for s in (r.post_data_json or {}).get("schemes") or [])
+        return name in ((r.post_data_json or {}).get("schemes") or {})  # what changed, by name
 
-    refusal = Refusal(page, "**/api/v1/me/preferences/schemes", "PUT", match=carries)
+    refusal = Refusal(page, "**/api/v1/me/preferences/schemes", "PATCH", match=carries)
     # the page's start pushes the browser's settings to a server without them a second after it read them: gone before
     # the change, so that the change is a push of its own
     assert start_pushed(page), "the page's start has pushed its settings"
@@ -345,7 +345,7 @@ def test_another_user_gets_nothing_of_the_first(new_context, case, watch, guard)
     register = Refusal(page, "**/api/v1/me/profile/register", "POST")
     record = Refusal(page, "**/api/v1/me/profile", "PUT", armed=0, answer=ok)
     pushes = settings_pushes(page)
-    prefs = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
+    prefs = Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     page.locator(AUTO_TILE).first.locator(".mode-auto").click()
     assert wait_until(page, DIALOG_OPEN, 5), "the setpoint's 401 opens the sign-in"
     page.evaluate("setSetting('poll', 37)")
@@ -533,7 +533,7 @@ def test_dismissed_then_a_later_sign_in(page, case, watch, holds):
     page before where the server holds none."""
     watch.expected.extend([("/me/preferences/ui", 401), ("/me?again=1", 401)])
     pushes = settings_pushes(page)
-    Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
+    Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     reads = Refusal(page, "**/api/v1/me?again=1", "GET")
     show_view(page, "prefs")
     commit_field(page.locator("#poll-input"), "37")
@@ -687,7 +687,7 @@ def test_a_change_said_not_sent_is_not_kept(new_context, case, watch, guard):
         pushes = []
 
         def refuse(route):
-            if route.request.method != "PUT":
+            if route.request.method != "PATCH":
                 route.continue_()
                 return
             pushes.append(route.request.post_data_json)
@@ -772,7 +772,9 @@ def test_a_kept_change_gives_way(new_context, case, watch, guard, how, why):
         if why == "superseded":
             assert wait_held(page, puts), "the rule nobody changed meanwhile is sent"
             assert puts[-1][1]["device_stale"]["on"] is flipped, f"the rule as flipped: {puts[-1][1]}"
-            assert puts[-1][1]["frost"]["below_c"] == 5, f"the rule changed on another device stays: {puts[-1][1]}"
+            assert "frost" not in puts[-1][1], f"only the changed rule is sent: {puts[-1][1]}"
+            rules = api_call("GET", "api/v1/me/preferences/notify")
+            assert rules["frost"]["below_c"] == 5, f"the rule changed on another device stays: {rules}"
             assert lines == [["setting", "poll", "superseded", poll_line]], f"the notice: {lines}"
             assert page.evaluate("state.settings.poll") == 23, "the page shows the newer poll"
             assert (server_ui() or {}).get("poll") == 23, "the newer poll stays on the server"
@@ -835,7 +837,7 @@ def test_a_change_held_from_a_read_is_judged_by_its_age(new_context, case, watch
         ok, lines = settled(page, lambda: told_lines(page), lambda got: [line[1:3] for line in got] == [["poll", "dropped"]])
         assert ok, f"the change told as dropped: {lines}"
         assert page.evaluate("state.settings.poll === 10 && !prefsSync.timer"), "the server's value, and nothing waits to be sent"
-        assert [p.post_data_json.get("poll") for p in pushes if p.post_data_json.get("poll") != 10] == [], "no push carries the change"
+        assert [p.post_data_json["poll"] for p in pushes if p.post_data_json.get("poll", 10) != 10] == [], "no push carries the change"
         assert (server_ui() or {}).get("poll") == 10, "the server's poll as it was"
     finally:
         page.context.close()
@@ -867,7 +869,7 @@ def test_a_change_the_card_holds_survives_a_read_answered_meanwhile(new_context,
         held, sent = [], []
         hold(page, "**/api/v1/me/preferences", "GET", held, sent)
         pushes = settings_pushes(page)
-        schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+        schemes = sent_requests(page, "PATCH", "**/api/v1/me/preferences/schemes")
 
         def kept_here(what):
             assert page.evaluate("themeState.custom.map((c) => c.name)") == [name], f"{what}: the scheme"
@@ -924,7 +926,7 @@ def test_a_change_the_card_holds_survives_a_read_answered_meanwhile(new_context,
             released(page, held[0], **answer)
         assert wait_held(page, pushes) and wait_held(page, schemes), "both changes sent once the card is dismissed"
         assert pushes[0].post_data_json["poll"] == 41, f"the browser's poll: {pushes[0].post_data_json}"
-        assert [s["name"] for s in schemes[0].post_data_json["schemes"]] == [name], f"the browser's scheme: {schemes[0].post_data_json}"
+        assert list(schemes[0].post_data_json["schemes"]) == [name], f"the browser's scheme: {schemes[0].post_data_json}"
         said = f"document.getElementById('message').textContent.includes(t('prefs.saveFailed', {{ error: '' }}))"
         assert wait_until(page, said, 5), f"the page says it was not saved: {message_line(page)!r}"
     finally:
@@ -976,8 +978,8 @@ def test_a_scheme_waiting_behind_a_refused_save_stays_with_the_card(new_context,
     try:
         assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
         assert start_pushed(page), "the page's start has pushed its settings"
-        Refusal(page, "**/api/v1/me/preferences/ui", "PUT", watch=watch)
-        schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+        Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", watch=watch)
+        schemes = sent_requests(page, "PATCH", "**/api/v1/me/preferences/schemes")
         page.evaluate("""(n) => { setSetting('poll', 41); const d = schemeDoc(schemeById('massimo'));
           putCustomScheme(n, d.light, d.dark); }""", name)
         assert wait_until(page, DIALOG_OPEN, 5), "the settings' 401 opens the sign-in"
@@ -1019,8 +1021,8 @@ def test_a_waiting_scheme_does_not_go_to_the_next_user(new_context, case, watch,
         doc = page.evaluate("(n) => Object.assign(schemeDoc(schemeById('massimo')), { name: n })", mine)
         server_holds_settings(True, schemes=[doc])  # the owner's
         held, sent = [], []
-        hold(page, "**/api/v1/me/preferences/ui", "PUT", held, sent)
-        schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+        hold(page, "**/api/v1/me/preferences/ui", "PATCH", held, sent)
+        schemes = sent_requests(page, "PATCH", "**/api/v1/me/preferences/schemes")
         page.evaluate("""(n) => { setSetting('poll', 41); const d = schemeDoc(schemeById('massimo'));
           putCustomScheme(n, d.light, d.dark); }""", theirs)
         assert wait_held(page, held), "the operator's settings' save is out, the scheme's waiting behind it"
@@ -1056,7 +1058,7 @@ def flush_held(page, name):
     the scheme's save, sent as the page is hidden, held on its way; the held
     routes."""
     held, sent = [], []
-    hold(page, "**/api/v1/me/preferences/schemes", "PUT", held, sent)
+    hold(page, "**/api/v1/me/preferences/schemes", "PATCH", held, sent)
     page.evaluate(PUT_SCHEME, name)
     page.evaluate(HIDE_PAGE)
     assert wait_held(page, held), "the scheme sent as the page is hidden"
@@ -1080,7 +1082,7 @@ def test_a_save_of_a_hidden_page_failing_under_the_card_stays_with_it(new_contex
         assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
         assert start_pushed(page), "the page's start has pushed its settings"
         saves = flush_held(page, name)
-        schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+        schemes = sent_requests(page, "PATCH", "**/api/v1/me/preferences/schemes")
         watch.expected.append(("/api/v1/me/preferences/schemes", 500))
         expire(page)  # another request's 401
         pause_clock(page)
@@ -1153,7 +1155,7 @@ def test_a_log_out_past_a_failing_save_empties_nothing_on_the_server(new_context
             assert line, "what the Log out leaves behind is said not saved"
             assert not page.evaluate(said), "the owner does not read of the operator's change"
             return
-        schemes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
+        schemes = sent_requests(page, "PATCH", "**/api/v1/me/preferences/schemes")
         reads, sent = [], []
         hold(page, "**/api/v1/me/preferences", "GET", reads, sent)
         sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)

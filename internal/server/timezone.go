@@ -241,7 +241,7 @@ func (s *Server) initTimeZoneFrom(ctx context.Context, was string, by int64) {
 		return
 	}
 	if ok {
-		// A change the running server did not see (massimo store restore,
+		// A change the running server did not see (massimo server restore,
 		// an edit while it was stopped) is told now, from the value the
 		// warning was last told; a store with no record yet only gets one.
 		var cur string

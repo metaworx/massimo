@@ -2,14 +2,14 @@
 # Copyright (C) 2026 The Massimo Authors
 """Cube settings, the page of ⚙ (AP PageMenu, Block 3): its title row
 kept under the header (AP GlobalMenu, Block 1), then the panel of the
-Cube chosen in the header, open, its head folding nothing; drawn there alone while the page is shown, and in System
+Cube seen last, open, its head folding nothing; drawn there alone while the page is shown, and in System
 settings' list again after; a change saved there shows in System
 settings; another Cube chosen, the page follows; a role with pair alone
 sees the pairing."""
 import json
 
 from conftest import api_call
-from helpers import VIEWER, boxes, choose_cube, dots_button, safe_route, scroll_width, show_view, wait_until
+from helpers import VIEWER, boxes, dots_button, pick_page_cube, safe_route, scroll_width, show_view, wait_until
 
 PAGE_PANEL = "#cube-page .cube-panel"
 SECOND = "KEQ0000200"
@@ -17,14 +17,14 @@ SECOND = "KEQ0000200"
 
 def test_cube_page_shows_the_chosen_cube(page, case):
     """The page's title row, kept under the header as the page scrolls;
-    the chosen Cube's facts, settings and its menu ⋯ of actions, its panel open; a
+    the Cube seen last's facts, settings and its menu ⋯ of actions, its panel open; a
     click on its head folds nothing, and the head scrolls with the panel;
     System settings' list without it meanwhile, with it again once System
     settings is shown."""
     show_view(page, "cube")
     panel = page.locator(PAGE_PANEL)
     assert wait_until(page, "!!document.querySelector('#cube-page .cube-panel')", 5), "the Cube's panel on the page"
-    assert panel.count() == 1 and panel.get_attribute("data-serial") == page.evaluate("state.serial"), "the chosen Cube's, alone"
+    assert panel.count() == 1 and panel.get_attribute("data-serial") == page.evaluate("state.serial"), "the Cube seen last's, alone"
     assert panel.get_attribute("open") is not None, "open"
     for part in (".cube-info", ".cube-form", ":scope > summary > details.dots"):
         assert panel.locator(part).is_visible(), f"{part} shown"
@@ -96,8 +96,8 @@ def test_cube_page_saves_as_system_settings_shows(page, case):
     assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000100' && c.name === 'Fake Cube')", 5), "the file's name back"
 
 
-def test_cube_page_follows_the_choice(page, case, after_pages):
-    """Another Cube chosen in the header, the page shows its panel; the
+def test_cube_page_follows_its_choice(page, case, after_pages):
+    """Another Cube chosen in the title row, the page shows its panel; the
     first chosen again, the page follows back. The second Cube never
     connects."""
     api_call("POST", "api/v1/cubes", {"serial": SECOND, "address": "127.0.0.1:9", "name": "Second"})
@@ -105,14 +105,14 @@ def test_cube_page_follows_the_choice(page, case, after_pages):
         page.evaluate("loadCubes()")
         show_view(page, "cube")
         assert wait_until(page, "!!document.querySelector(\"#cube-page .cube-panel[data-serial='KEQ0000100']\")", 5), "the first Cube"
-        choose_cube(page, SECOND)
+        pick_page_cube(page, SECOND)
         assert wait_until(page, "!!document.querySelector(\"#cube-page .cube-panel[data-serial='%s']\")" % SECOND, 5), \
             "the page follows the choice"
         assert page.locator(PAGE_PANEL).count() == 1, "one panel"
-        choose_cube(page, "KEQ0000100")
+        pick_page_cube(page, "KEQ0000100")
         assert wait_until(page, "!!document.querySelector(\"#cube-page .cube-panel[data-serial='KEQ0000100']\")", 5), "and back"
     finally:
-        page.evaluate("selectCube('KEQ0000100')")
+        page.evaluate("seeCube('KEQ0000100')")
         after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
 
 

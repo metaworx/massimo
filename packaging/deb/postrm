@@ -1,7 +1,7 @@
 #!/bin/sh
 # The massimo package's postrm: a removal leaves the settings, the store,
-# the logs and the user, as `massimo install -remove` does; a purge takes
-# them too, as `-remove -purge` does.
+# the logs and the user, as `massimo service remove` does; a purge takes
+# them too, as `service remove -purge` does.
 set -e
 
 # logrotate's file of the releases before 0.14.0~alpha.2: serve rotates its

@@ -15,7 +15,7 @@ Plain HTTP is answered to this computer itself
 (its loopback, or the address the connection reached),
 to the trusted proxies (`-trusted-proxies`),
 and to the callers `-plain-http` names (`MASSIMO_PLAIN_HTTP`,
-`massimo install -plain-http`): addresses and CIDRs, or `all`.
+`massimo service install -plain-http`): addresses and CIDRs, or `all`.
 Only `all` means everyone:
 `0.0.0.0/0` covers every IPv4 caller and no other,
 `::/0` no IPv4 caller.
@@ -56,7 +56,7 @@ the chain after the server's certificate as every ACME client writes it;
 the files are re-read when they change,
 so a renewal by certbot or acme.sh needs no restart,
 only a deploy hook that copies the files where the service user can read them
-(`massimo install -tls-cert … -tls-key …` does that once,
+(`massimo service install -tls-cert … -tls-key …` does that once,
 see [docs/install/linux.md](../install/linux.md#install-with-massimo-install)).
 
 ## The box's certificate and its CA
@@ -77,7 +77,7 @@ and the names you add),
 is kept in the data directory's `tls/`,
 is valid 825 days and is renewed 30 days before the end.
 `-local-names <list>` (`MASSIMO_LOCAL_NAMES` in the settings,
-which `massimo install -local-names` writes and `off` takes out)
+which `massimo service install -local-names` writes and `off` takes out)
 names further names and addresses of the box's own certificate,
 in every mode of `-tls`, a public domain among them;
 with `off` and `self-signed`, `-tls-names` (`MASSIMO_TLS_NAMES`) does the same;
@@ -134,7 +134,7 @@ in the log or by the command that made it:
 get such a name a certificate from a public CA.
 Every browser warns once per device:
 compare the fingerprint in its certificate details with the one in the log,
-in `massimo config` or in `massimo tls show` on the box,
+in `massimo server settings` or in `massimo tls show` on the box,
 before signing in, as the page asks (`/healthz` carries it too,
 but over the connection in question).
 A browser that has the CA installed warns no more,
@@ -197,9 +197,9 @@ gets the box's own certificate.
 Let's Encrypt allows five failed orders an hour per name,
 so experiments use its staging directory
 (`-acme-directory https://acme-staging-v02.api.letsencrypt.org/directory`,
-which `massimo install` takes too and writes into the settings).
+which `massimo service install` takes too and writes into the settings).
 `-acme-dns-hook <script>` takes the DNS-01 challenge instead,
-the script by its absolute path (`massimo install` refuses a relative one):
+the script by its absolute path (`massimo service install` refuses a relative one):
 the server asks the script to set and clear a TXT record under `_acme-challenge.<name>`,
 so no port has to be open, the name may point at the box's LAN address,
 and wildcards (`-tls-names '*.example.net,example.net'`) work;

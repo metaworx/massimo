@@ -1,10 +1,10 @@
 <!-- GENERATED FILE - DO NOT EDIT.
      Source: project/_README.md + project/_CONTRACT.md + shared/_README.md
      Regenerate: GUIDELINES/shared/tools/sync-docs.sh
-     Contract version: v1.1.2 -->
+     Contract version: v1.1.3 -->
 
 
-# Massimo (v1.1.2)
+# Massimo (v1.1.3)
 
 Massimo is open-source successor software for eQ-3 MAX! heating systems (the MAX!
 Cube LAN gateway, radiator and wall thermostats, window contacts,
@@ -27,9 +27,9 @@ make cross-check  # every target built, none kept
 ```
 
 Go 1.26 is the toolchain (`go.mod` says the minimum, CI pins 1.26).
-Everything runs against the fake Cube: `./massimo fakecube -listen
+Everything runs against the fake Cube: `./massimo dev fakecube -listen
 127.0.0.1:62910 -greeting internal/protocol/cube/testdata/cube-fw0113-greeting.txt`
-in one terminal, `MASSIMO_ENV_FILE=/dev/null ./massimo serve -addr
+in one terminal, `MASSIMO_ENV_FILE=/dev/null ./massimo server run -addr
 127.0.0.1:62910 -proxy off` in another, the web UI at
 <http://127.0.0.1:8099/>. The UI smoke test needs Python with Playwright
 once (`tools/ui-test/README.md`), then `make ui-test`.
@@ -57,7 +57,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.42.4)
+# Massimo — Project Contract (v1.42.5)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -203,7 +203,7 @@ the ones an agent trips over most come first:
   `.env`, backups and logs are gitignored.
   The checkout's `.env` points at real hardware,
   so tests and manual runs use `MASSIMO_ENV_FILE=/dev/null` or the fake Cube
-  (`massimo fakecube`).
+  (`massimo dev fakecube`).
 - **The Cube.**
   Protocol bytes are built only in `internal/protocol/cube` and tested against
   captured lines byte for byte;

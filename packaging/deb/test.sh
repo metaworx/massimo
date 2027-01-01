@@ -88,8 +88,8 @@ out=$(massimo install -reboot-helper -dry-run 2>&1) || fail "install -reboot-hel
 grep -q 'would run systemctl enable --now massimo-reboot.path' <<<"$out" || fail "install -reboot-helper -dry-run: $out"
 out=$(massimo install -no-update-helper -dry-run 2>&1) || fail "install -no-update-helper -dry-run failed: $out"
 grep -q 'would run systemctl disable --now massimo-update.path' <<<"$out" || fail "install -no-update-helper -dry-run: $out"
-if massimo install -remove 2>/tmp/err; then fail "install -remove did not refuse"; fi
-grep -q 'apt remove massimo' /tmp/err || fail "install -remove: $(cat /tmp/err)"
+if massimo service remove 2>/tmp/err; then fail "service remove did not refuse"; fi
+grep -q 'apt remove massimo' /tmp/err || fail "service remove: $(cat /tmp/err)"
 # And the updater run by hand leaves the binary to apt, before any
 # network; the helper's run through apt is packaging/apt/test.sh's.
 if massimo update 2>/tmp/err; then fail "update did not refuse"; fi
@@ -205,7 +205,7 @@ if getent passwd _massimo >/dev/null; then fail "the user is left after purge"; 
 mkdir -p /etc/systemd/system
 touch /etc/systemd/system/massimo.service
 if apt-get -qq install -y "$deb" >/tmp/out 2>&1; then fail "installed over a hand install"; fi
-grep -q 'massimo install -remove' /tmp/out || fail "the guard's message: $(cat /tmp/out)"
+grep -q -F 'sudo massimo service remove' /tmp/out || fail "the guard's message: $(cat /tmp/out)"
 rm /etc/systemd/system/massimo.service
 
 # An older package's account massimo, made as it made it, with a store

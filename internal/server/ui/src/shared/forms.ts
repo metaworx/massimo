@@ -201,8 +201,7 @@ window.addEventListener("blur", release);
 /**
  * leftByFocus is left as the focus leaves a form. Where a press takes it,
  * the form is left once the press ends: the disks an unsaved form brings up
- * can move what is pressed from under the pointer (a card's head that
- * wraps), and the press would be lost.
+ * can move what is pressed from under the pointer (a head that wraps), and the press would be lost.
  */
 function leftByFocus(r: FormRecord): void {
   if (pressing) leaving.add(r);

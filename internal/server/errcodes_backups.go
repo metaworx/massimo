@@ -129,7 +129,7 @@ var (
 	codeServerBackupKeyWrong      = errorCode("server_backup_key_wrong", "none of the keys given opens this backup")
 	codeServerBackupNewerSchema   = errorCode("server_backup_newer_schema", "the backup's store is newer than this server's; update first")
 	codeServerRestoreNeedsRestart = errorCode("server_restore_needs_restart",
-		"this server cannot restart itself (%s), and a restore of users and sign-in or of the identity needs it: stop the server and run massimo store restore on the box", "reason")
+		"this server cannot restart itself (%s), and a restore of users and sign-in or of the identity needs it: stop the server and run massimo server restore on the box", "reason")
 	codeServerRestoreMissing = errorCode("server_restore_missing", "the backup's rows name rows of other scopes that this store lacks; restore those scopes too")
 	codeServerRestoreNoOwner = errorCode("server_restore_no_owner", "the backup holds no owner; restoring users and sign-in would leave this server without one")
 )

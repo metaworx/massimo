@@ -63,6 +63,19 @@ func randomLine(rnd *rand.Rand, cube, id int64, now time.Time) store.Event {
 		ev.Source = "proxy"
 		ev.Summary["more"], ev.Summary["like"] = 1+rnd.IntN(9), max(1, id-1-rnd.Int64N(12))
 	}
+	// Half the failed commands are a proxy client's, and of these some
+	// count more like an earlier one or for further devices (AP
+	// AlertsStored, Block 4).
+	if ev.Kind == "command" && ev.Level == "warn" && rnd.IntN(2) == 0 {
+		ev.Summary["asked"] = setByProxy
+		switch rnd.IntN(3) {
+		case 0:
+			ev.Summary["more"], ev.Summary["like"] = 1+rnd.IntN(9), max(1, id-1-rnd.Int64N(12))
+		case 1:
+			ev.Device, ev.Summary["more"], ev.Summary["rest"] = "", 1+rnd.IntN(9), true
+			delete(ev.Summary, "key")
+		}
+	}
 	return storedEvent(cube, ev)
 }
 
@@ -327,9 +340,9 @@ func settleSource(t *testing.T) (string, []string) {
 // and writes the new sum here.
 func TestSettleVersion(t *testing.T) {
 	t.Parallel()
-	const version, sum = 3, "e376047d942fc7f3"
+	const version, sum = 4, "f7a253dd32c3472c"
 	source, names := settleSource(t)
-	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
+	for _, name := range []string{"settleRules", "settledBy", "bySettle", "belowWarn", "canSettle", "says", "commandSettles", "commandSettled", "acknowledged", "countedCommand", "sameCommand", "sameMismatch", "holdEnds", "summaryText"} {
 		if !slices.Contains(names, name) {
 			t.Errorf("the rules' source lacks %s: %v", name, names)
 		}
@@ -377,6 +390,9 @@ func TestLinesThatCannotSettleAskForNoAlert(t *testing.T) {
 		{"command", "info", "state", "sent", nil, false},
 		{"command", "info", "state", "retry", nil, false},
 		{"command", "warn", "state", "failed", nil, false},
+		{"command", "warn", "state", "acknowledged", nil, false},
+		{"command", "warn", "asked", setByProxy, []string{"command"}, true},
+		{"command", "info", "asked", setByProxy, nil, false},
 		{"command", "info", "state", "acknowledged", []string{"command"}, true},
 		{"mismatch", "info", "state", "found", nil, false},
 		{"mismatch", "info", "state", "cleared", []string{"mismatch"}, false},
@@ -433,7 +449,7 @@ func TestOldAlertsAnybodyCausesArePruned(t *testing.T) {
 		}
 	}
 	insertLine(t, r.st, 0, event{Kind: "login_failed", Source: "server", Level: "warn", audit: true, Summary: map[string]any{"user": "gast"}})
-	for _, kind := range []string{"proxy_discarded", "proxy_delete_refused", "proxy_reset_refused", "command", "unconfirmed"} {
+	for _, kind := range []string{"proxy_discarded", "proxy_delete_refused", "proxy_reset_refused", "proxy_command_refused", "command", "unconfirmed"} {
 		if !slices.Contains(aged, kind) {
 			t.Errorf("%s is not settled by a person", kind)
 		}

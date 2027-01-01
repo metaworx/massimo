@@ -575,7 +575,7 @@ def pairing_clean():
     pairing_settled()
 
 
-# The fake Cube's control of the worker's set (massimo fakecube -control),
+# The fake Cube's control of the worker's set (massimo dev fakecube -control),
 # which run.sh hands over in UI_TEST_CONTROL_URL; "" for a server started
 # by hand, whose fake Cube is not reset.
 CONTROL = os.environ.get("UI_TEST_CONTROL_URL", "")
@@ -1218,7 +1218,12 @@ def provider(case):
 
 def server_ui():
     """The owner's ui preference on the server, None when there is none."""
-    return (api_call("GET", "api/v1/me/preferences") or {}).get("ui")
+    return server_pref("ui")
+
+
+def server_pref(key):
+    """The owner's preference of a key on the server, None when there is none."""
+    return (api_call("GET", "api/v1/me/preferences") or {}).get(key)
 
 
 def wait_server(page, check, seconds=5):
@@ -1334,7 +1339,7 @@ def cubes(page, after_pages):
         while two.first_held:
             two.release_first()
         two.release_reads()
-        page.evaluate(f"() => {{ if (state.serial !== '{TWO_FIRST}') selectCube('{TWO_FIRST}'); }}")
+        page.evaluate(f"() => {{ if (state.serial !== '{TWO_FIRST}') seeCube('{TWO_FIRST}'); }}")
         wait_until(page, f"state.roomsOf === '{TWO_FIRST}'", 5)
         page.unroute("**/api/v1/cubes/**", routed)
         expert(page, False)

@@ -80,6 +80,19 @@ export function tellKept(who: string, list: KeptChange[]): void {
   store(NOTICE_KEY, JSON.stringify({ who, list: kept.list }));
 }
 
+/**
+ * forgetKeptOrder takes the order of the cards, a list of Cube serials,
+ * out of who's notice and the browser, as who is in is limited to
+ * apartments (login.js forgetOrder).
+ */
+export function forgetKeptOrder(who: string): void {
+  const isOrder = (c: KeptChange) => c.what === "setting" && c.name === "order";
+  if (kept.who !== who || !kept.list.some(isOrder)) return;
+  kept.list = kept.list.filter((c) => !isOrder(c));
+  if (kept.list.length) store(NOTICE_KEY, JSON.stringify({ who, list: kept.list }));
+  else forgetKept();
+}
+
 /** forgetKept is the notice's Hide, and a sign-out's forgetting (MassimoParts.signedOut): the changes gone from the page and the browser. */
 export function forgetKept(): void {
   kept.list = [];

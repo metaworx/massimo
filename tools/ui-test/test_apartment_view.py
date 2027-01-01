@@ -9,7 +9,7 @@ room uid, a device's lock by its uid, configuration and programme by room
 uid); what has no route there is not offered (Delete, Wake up, Repair…,
 the device rows' batteries, repairs and lives, the Devices, Room and Copy
 tabs, the devices without a room); its stream is the apartment's own,
-open beside the stream of all Cubes (of which the header's Cube serves
+open beside the stream of all Cubes (of which the Cube seen last serves
 the log, a pairing, the notifications and the Cube-level events, and whose
 room events change no tile of an apartment), each dropping the
 events of a view no longer shown; the apartment's events find the tile by
@@ -32,10 +32,10 @@ from urllib.parse import parse_qsl, urlsplit
 import pytest
 
 from conftest import CUBE, api_call
-from helpers import (LEAVING_DIALOG, OPERATOR_PASSWORD, TOAST, TWO_FIRST, TWO_SECOND, answered, apartment_item, apartment_tile, apartment_with_rooms, choose_apartment,
-                     choose_cube, choose_dots, close_toasts, config_tab, cube_card, cube_item, days_ahead, expert, first_thermostat_room, frames, held_poll,
-                     held_stream, hold, in_tile, log_event, make_apartment, named_buttons, open_by_key, own_page, page_text, pause_clock, press_house,
-                     safe_route, scroll_width, sent_requests, settled, show_toast, show_view, sign_in, sign_out_asked, stub_me, toast_cards, undo, unhold,
+from helpers import (CUBES_ITEM, GUEST_PASSWORD, GuestSet, open_vwt, vwt_room, loads_one, pick_page_cube, LEAVING_DIALOG, OPERATOR_PASSWORD, TOAST, TWO_FIRST, TWO_SECOND, answered, apartment_item, apartment_tile, apartment_with_rooms, choose_apartment,
+                     choose_dots, close_toasts, config_tab, cube_card, days_ahead, expert, first_thermostat_room, frames, held_poll,
+                     held_stream, hold, in_tile, log_event, look_at_cube, make_apartment, named_buttons, open_by_key, own_page, page_text, pause_clock, press_house,
+                     safe_route, scroll_width, sent_requests, settled, show_cubes, show_toast, show_view, sign_in, sign_out_asked, stub_me, toast_cards, undo, unhold,
                      wait_held, wait_log_live, wait_until, scaled_ms, stream_tickets)
 
 JSON = "application/json"
@@ -118,40 +118,37 @@ class View:
 
 
 def test_the_choice_lists_apartments_for_a_holder_of_apartments(page, case, after_pages):
-    """The choice lists the apartments after the Cubes, under a group of
-    their own, each with the house and its name and its key under it; the
-    apartment chosen is what the closed choice shows; a user without the
-    capability apartments is offered none."""
+    """The apartments' choice lists the entry that leads back to the Cubes and
+    then the apartments, each with the house, its name and its key under it,
+    and no Cube; the apartment chosen is what the closed choice shows; a user
+    without the capability apartments is offered no choice."""
     key, uid, _ = apartment_with_rooms(case, after_pages)
+    page.evaluate("MassimoParts.header.loadApartments()")
     item = apartment_item(page, uid)
-    assert item.count() == 0, "the choice has not read the apartments yet: the poll does not"
-    page.locator("#cube-menu summary").click()  # the choice reads them as it opens
     item.wait_for(state="attached")
-    order = page.evaluate("""() => [...document.querySelectorAll('#cube-menu .menu-items > *')].map((e) =>
-      e.classList.contains('menu-group') ? 'group:' + e.textContent : e.dataset.value || e.tagName)""")
-    group = f"group:{page_text(page, 'header.apartments')}"
-    assert group in order, f"the group of the apartments: {order}"
-    cubes = [v for v in order[:order.index(group)] if not v.startswith("group:")]
-    assert CUBE in cubes, f"the Cubes first: {order}"
-    assert f"apt:{uid}" in order[order.index(group):], f"the apartment after the Cubes: {order}"
+    entries = page.evaluate("[...document.querySelectorAll('#apartment-menu .menu-items button[data-value]')].map((b) => b.dataset.value)")
+    assert not entries[0].startswith("apt:") and page.locator(CUBES_ITEM).count() == 1, f"one entry for the Cubes, the first: {entries}"
+    assert page.locator(CUBES_ITEM).text_content().strip() == page_text(page, "home.title")
+    assert all(v.startswith("apt:") for v in entries[1:]) and f"apt:{uid}" in entries, f"then the apartments: {entries}"
+    assert CUBE not in entries, "no Cube"
+    assert page.locator("#apartment-choice .picker-label").inner_text() == page_text(page, "header.apartments"), "while the Cubes show"
+    page.locator("#apartment-menu > summary").click()
+    assert page.locator(CUBES_ITEM).inner_text().strip() == page_text(page, "home.title"), "read as it shows"
     assert item.inner_text().splitlines()[0] == "Casa" and key in item.inner_text(), "its name, its key under it"
     item.click()
     assert wait_until(page, f"state.apt && state.apt.uid === '{uid}' && state.apt.name === 'Casa'", 5), "chosen"
-    assert page.locator("#cube-choice .picker-label").inner_text() == "Casa", "the closed choice shows the apartment"
-    assert page.locator("#cube-choice").get_attribute("aria-label") == page_text(page, "header.apartmentChoice", name="Casa"), "named for a screen reader"
+    assert page.locator("#apartment-choice .picker-label").inner_text() == "Casa", "the closed choice shows the apartment"
+    assert page.locator("#apartment-choice").get_attribute("aria-label") == page_text(page, "header.apartmentChoice", name="Casa"), "named for a screen reader"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
-    named_buttons(page, "the Cube choice with an apartment")
-    choose_cube(page, CUBE)
-    assert wait_until(page, "state.apt === null && state.roomsOf === state.serial", 5), "a Cube chosen again"
-    # without the capability the choice lists none and asks for none: the server refuses a viewer the list (403, a line in the console), which the page never asks for
+    named_buttons(page, "the apartments' choice with an apartment")
+    show_cubes(page, CUBE)
+    # without the capability there is no choice and no read of the list: the server refuses a viewer the list (403, a line in the console), which the page never asks for
     asked = sent_requests(page, "GET", "**/api/v1/apartments")
     try:
         stub_me(page, ["read"])
         assert wait_until(page, "document.body.classList.contains('no-apartments')", 5), "without apartments"
         page.evaluate("MassimoParts.header.loadApartments()")
-        assert wait_until(page, "document.querySelectorAll(\"#cube-menu .menu-items button[data-value^='apt:']\").length === 0 && "
-                                "![...document.querySelectorAll('#cube-menu .menu-group')].some((g) => g.textContent === %s)" % json.dumps(page_text(page, "header.apartments")),
-                          5), "no apartment is listed"
+        assert wait_until(page, "!document.querySelector('#apartment-menu')", 5), "no choice"
         assert not asked, f"a user without apartments does not ask for the list: {[r.url for r in asked]}"
     finally:
         page.unroute("**/api/v1/me")
@@ -159,12 +156,13 @@ def test_the_choice_lists_apartments_for_a_holder_of_apartments(page, case, afte
 
 
 def test_the_choice_is_used_by_keyboard(page, case, after_pages):
-    """ArrowDown on the closed choice opens it with the focus on the Cube
-    chosen, the arrow keys move down to the apartment, Enter chooses it."""
+    """ArrowDown on the closed choice opens it with the focus on the entry of
+    what is shown, the arrow keys move down to the apartment, Enter chooses
+    it."""
     _, uid, _ = apartment_with_rooms(case, after_pages)
     page.evaluate("MassimoParts.header.loadApartments()")
     apartment_item(page, uid).wait_for(state="attached")
-    open_by_key(page, "#cube-menu", "ArrowDown", f"#cube-menu .menu-items button[data-value='{CUBE}']")
+    open_by_key(page, "#apartment-menu", "ArrowDown", CUBES_ITEM)
     for _ in range(30):
         at = page.evaluate("document.activeElement.dataset.value")
         if at == "apt:" + uid:
@@ -174,7 +172,7 @@ def test_the_choice_is_used_by_keyboard(page, case, after_pages):
     assert page.evaluate("document.activeElement.dataset.value") == "apt:" + uid, "the arrow keys reach the apartment"
     page.keyboard.press("Enter")
     assert wait_until(page, f"state.apt && state.apt.uid === '{uid}' && state.roomsOf === 'apt:{uid}' && state.rooms.length > 0", 10), "Enter chooses it"
-    assert page.evaluate("document.querySelector('#cube-menu').open") is False, "the choice closes"
+    assert page.evaluate("document.querySelector('#apartment-menu').open") is False, "the choice closes"
 
 
 def test_an_apartment_shows_a_tile_per_room_by_its_uid(page, case, after_pages):
@@ -219,7 +217,7 @@ def test_an_apartment_shows_a_tile_per_room_by_its_uid(page, case, after_pages):
     named_buttons(page, "an apartment's tiles")
     loft.locator(".config-tabs .close").click()
     # a Cube's view has them all again
-    choose_cube(page, CUBE)
+    show_cubes(page, CUBE)
     assert wait_until(page, "state.apt === null && state.roomsOf === state.serial && state.rooms.every((r) => !r.cube)", 10), "the Cube's rooms"
     tile = page.locator("#rooms .cube-card:not(.hidden) .room").first
     tile.locator("details.dots > summary").first.click()
@@ -367,7 +365,7 @@ def real_device(page):
 
 def test_the_cube_stream_serves_the_cube_while_an_apartment_is_shown(page, case, after_pages, watch):
     """The stream of all Cubes goes on beside the apartment's: a notification
-    shows a toast, a live line of the header's Cube goes to the log, its
+    shows a toast, a live line of the Cube seen last goes to the log, its
     pairing events are followed; its room and device events change what is
     held of the Cube, never the apartment's tiles (which take theirs from
     the apartment's stream alone), and nothing of the apartment's stream
@@ -381,7 +379,7 @@ def test_the_cube_stream_serves_the_cube_while_an_apartment_is_shown(page, case,
         # the poll and the server's own events are held: neither a poll's room read nor a server line is counted with the dispatched ones
         with held_poll(page), held_stream(page):
             dev = real_device(page)
-            # a room's event of the header's Cube: its line for the log and what is held of the Cube, nothing of the apartment's tiles
+            # a room's event of the Cube seen last: its line for the log and what is held of the Cube, nothing of the apartment's tiles
             tiles, n = page.evaluate("JSON.stringify(state.rooms)"), view.reads
             calls = page.evaluate(SEND, ["cube", "state", {"device": dev["rf_address"], "state": dev, "time": "2026-12-17T10:00:00Z"}])
             assert calls["lines"] == ["state"], f"the live line goes to the log: {calls}"
@@ -390,7 +388,7 @@ def test_the_cube_stream_serves_the_cube_while_an_apartment_is_shown(page, case,
             for kind, data in (("metadata", {}), ("battery", {"device": dev["rf_address"], "battery": "low"}), ("config", {"device": dev["rf_address"], "state": dev,
                                "changed": ["temps"]}), ("device_forgotten", {}), ("unconfirmed", {}), ("mismatch", {}), ("clock", {})):
                 page.evaluate(SEND, ["cube", kind, data])
-                assert page.evaluate("JSON.stringify(state.rooms)") == tiles, f"{kind} of the header's Cube changes no tile of the apartment"
+                assert page.evaluate("JSON.stringify(state.rooms)") == tiles, f"{kind} of the Cube seen last changes no tile of the apartment"
             assert view.reads == n, "and none reads the apartment"
             # the Cube's own: a notification's toast, a pairing followed
             pairing = sent_requests(page, "GET", f"**/api/v1/cubes/{CUBE}/pairing")
@@ -426,7 +424,7 @@ def test_an_event_of_the_view_left_is_dropped(page, case, after_pages):
             page.evaluate("() => { window.__old = state.aptEvents; }")
             # the switch and an event of the old stream at once (it is closed by the choice's first step)
             calls = page.evaluate("""([dev, cube]) => {
-              selectCube(state.serial);
+              showCubes();
               window.__old.dispatchEvent(new MessageEvent("state", { data: JSON.stringify({ kind: "state", device: dev.rf_address, state: dev, changes: { reported: true }, cube }) }));
               return JSON.parse(JSON.stringify(window.__spy.calls));
             }""", [dev, SECOND_PART])
@@ -463,7 +461,7 @@ def test_the_log_names_the_devices_of_its_cube_not_the_apartments(page, case, af
 
 def test_a_reload_in_an_apartment_without_the_stream_still_names_the_cubes_devices(page, case, after_pages, watch):
     """A reload in an apartment with the Cubes' stream refused a ticket:
-    nothing reads the header's Cube behind the apartment, so the log reads
+    nothing reads the Cube seen last behind the apartment, so the log reads
     it for its device choice."""
     view = View(page, case, after_pages)
     options = "[...document.querySelectorAll('#log-device option')].map((o) => o.value).sort()"
@@ -516,7 +514,7 @@ def other_cube(page, after_pages, like_room):
         [{"id": like_room["id"], "name": "Elsewhere", "room_uid": "01a9b000-0000-7000-8000-0000000000e1", "ready": True, "devices": []}])))
     route(page, f"**/api/v1/cubes/{OTHER}/devices?devices=real", lambda r: r.fulfill(status=200, content_type=JSON, body="[]"))
     page.evaluate("loadCubes()")
-    cube_item(page, OTHER).wait_for(state="attached")
+    assert wait_until(page, f"state.cubes.some((c) => c.serial === '{OTHER}')", 10), "the second Cube is listed"
 
 
 OTHER = "KEQ0000800"
@@ -548,7 +546,7 @@ def test_a_forms_disk_opens_it_in_the_view_it_was_drawn_in(page, case, after_pag
     room = first_thermostat_room(page)
     other_cube(page, after_pages, room)
     unsaved_form(page, in_tile(room))
-    choose_cube(page, OTHER)
+    look_at_cube(page, OTHER)
     assert wait_until(page, f"state.serial === '{OTHER}' && state.roomsOf === '{OTHER}'", 10), "Cube B is shown"
     open_by_dialog(page)
     assert wait_until(page, f"state.serial === '{CUBE}' && state.roomsOf === '{CUBE}' && state.apt === null", 10), "Cube A is shown again"
@@ -562,7 +560,7 @@ def test_a_forms_disk_opens_it_in_the_view_it_was_drawn_in(page, case, after_pag
     tile = in_tile({"id": view.real[0]["room_uid"]})
     field = unsaved_form(page, tile)
     assert field.input_value()
-    choose_cube(page, CUBE)
+    show_cubes(page, CUBE)
     assert wait_until(page, "state.apt === null && state.roomsOf === state.serial", 10), "the Cube's view"
     open_by_dialog(page)
     assert wait_until(page, f"state.apt && state.apt.uid === '{view.uid}' && state.roomsOf === 'apt:{view.uid}'", 10), "the apartment chosen again"
@@ -570,18 +568,19 @@ def test_a_forms_disk_opens_it_in_the_view_it_was_drawn_in(page, case, after_pag
     assert page.evaluate("localStorage.getItem('massimo.apt')") == view.uid, "the apartment is the choice stored"
     sel = json.dumps(tile + " .config-body form input[name=comfort_temp]")
     assert wait_until(page, "document.activeElement === document.querySelector(%s)" % sel, 10), "its form is open, the focus in it"
-    assert wait_until(page, "document.querySelector('#cube-choice .picker-label').textContent === 'Casa'", 10), "named by the list, not by its uid"
+    assert wait_until(page, "document.querySelector('#apartment-choice .picker-label').textContent === 'Casa'", 10), "named by the list, not by its uid"
     assert wait_until(page, "localStorage.getItem('massimo.aptName') === 'Casa'", 5), "and so stored"
     # the same from another apartment: the name is the form's apartment's, not the one shown now's
     _, uid_b = make_apartment(case, after_pages, "b", "Beta")
     page.evaluate("MassimoParts.header.loadApartments()")
     apartment_item(page, uid_b).wait_for(state="attached")
-    choose_cube(page, "apt:" + uid_b)
+    page.locator("#apartment-menu > summary").click()  # an apartment without a room: choose_apartment waits for one
+    apartment_item(page, uid_b).click()
     assert wait_until(page, f"state.apt && state.apt.uid === '{uid_b}' && state.roomsOf === 'apt:{uid_b}'", 10), "the other apartment is shown"
-    assert wait_until(page, "document.querySelector('#cube-choice .picker-label').textContent === 'Beta'", 5), "named"
+    assert wait_until(page, "document.querySelector('#apartment-choice .picker-label').textContent === 'Beta'", 5), "named"
     open_by_dialog(page)
     assert wait_until(page, f"state.apt && state.apt.uid === '{view.uid}' && state.roomsOf === 'apt:{view.uid}'", 10), "the form's apartment chosen again"
-    assert wait_until(page, "document.querySelector('#cube-choice .picker-label').textContent === 'Casa'", 10), "with its own name, not Beta"
+    assert wait_until(page, "document.querySelector('#apartment-choice .picker-label').textContent === 'Casa'", 10), "with its own name, not Beta"
     assert wait_until(page, "localStorage.getItem('massimo.aptName') === 'Casa'", 5), "and its name stored under its uid"
     assert page.evaluate("document.querySelector('#rooms .apt-card .card-title .card-name').textContent") == "Casa", "its card names it"
     page.locator(tile + " .config-body form .form-reset").click()
@@ -620,8 +619,7 @@ def test_a_reload_restores_the_apartment_and_a_gone_one_leaves(page, case, after
         "the Cube's rooms again"
     assert page.evaluate("localStorage.getItem('massimo.apt')") is None, "the choice is forgotten"
     assert wait_until(page, "state.eventsOpen", 10), "the Cube's stream opened"
-    assert page.locator("#cube-choice .picker-label").inner_text() != "Casa", "the choice shows the Cube"
-    cube_item(page, CUBE).wait_for(state="attached")
+    assert page.locator("#apartment-choice .picker-label").inner_text() != "Casa", "the choice shows the Cube"
 
 
 def test_the_apartment_takes_the_name_the_list_has_now(page, case, after_pages):
@@ -659,20 +657,19 @@ def test_the_apartment_is_settled_by_a_sign_in_and_a_sign_out(new_context, case,
     sign_in(page, "operator", OPERATOR_PASSWORD)
     assert page.evaluate("state.apt") is None, "a user without apartments has none"
     assert page.evaluate("localStorage.getItem('massimo.apt')") == view.uid, "the choice stays stored for the next"
-    assert page.locator("#cube-menu .menu-items button[data-value^='apt:']").count() == 0, "and the choice lists none"
+    assert page.locator("#apartment-menu").count() == 0, "and there is no choice"
 
 
 def test_the_choice_lists_no_apartment_without_read(page, case, after_pages):
     """The capability apartments without read: the routes need both, so the
-    group is not drawn, though the list was read before."""
+    choice is not drawn, though the list was read before."""
     _, uid, _ = apartment_with_rooms(case, after_pages)
     page.evaluate("MassimoParts.header.loadApartments()")
     apartment_item(page, uid).wait_for(state="attached")
     try:
         stub_me(page, ["apartments"])
         assert wait_until(page, "!state.me.capabilities.includes('read')", 5), "who is in has no read"
-        assert wait_until(page, "document.querySelectorAll(\"#cube-menu .menu-items button[data-value^='apt:']\").length === 0", 5), "no apartment is listed"
-        assert page.evaluate("![...document.querySelectorAll('#cube-menu .menu-group')].some((g) => g.textContent === t('header.apartments'))"), "no group"
+        assert wait_until(page, "!document.querySelector('#apartment-menu')", 5), "no choice"
     finally:
         page.unroute("**/api/v1/me")
         page.evaluate("loadMe()")
@@ -718,7 +715,7 @@ def test_the_home_notice_of_the_cube_is_not_shown_above_an_apartment(page, case,
         choose_apartment(page, view.uid)
         assert not page.locator(notice).filter(visible=True).count() and page.evaluate(hidden), "nothing of it above or on the apartment's card"
         assert not apartment_card(page).locator(notice).count() and "offline" not in apartment_card(page).get_attribute("class")
-        choose_cube(page, CUBE)
+        show_cubes(page, CUBE)
         said.wait_for(state="visible")
         assert page.evaluate(hidden), "nor there"
     finally:
@@ -740,7 +737,7 @@ def test_the_setpoint_view_stays_where_an_apartment_is_shown(page, case, after_p
     assert any("&room=" + view.real[0]["room_uid"] in r.url for r in reads), [r.url for r in reads]
     page.reload()
     assert wait_until(page, "typeof state !== 'undefined' && %s" % shown, 15), "and after a reload"
-    choose_cube(page, CUBE)
+    show_cubes(page, CUBE)
     assert wait_until(page, "location.hash === '#log' && !MassimoParts.log.state.setpoints", 10), "the Cube's plain log"
 
 
@@ -873,7 +870,7 @@ def test_an_apartments_tile_reads_its_own_log_whatever_is_chosen(page, case, aft
     try:
         if chosen == "cube":
             page.evaluate("(sn) => { forgetCubeData(sn); }", CUBE)  # else the Cube held current is drawn at once
-            page.evaluate("(sn) => { selectCube(sn); }", CUBE)
+            page.evaluate("(sn) => { showCubes(); seeCube(sn); }", CUBE)
         else:
             page.evaluate("(uid) => { selectApartment(uid, 'Baita'); }", second)
         assert wait_until(page, "!document.querySelector('.sp-box:not(.hidden)')", 5), "the list goes with the view"
@@ -902,7 +899,7 @@ def test_a_cubes_tile_opens_its_cubes_view_after_an_apartment_is_chosen(page, ca
         assert not tile.is_visible(), "the Cube's tile is not shown beside the apartment"
     finally:
         unhold(page, url, held)
-    choose_cube(page, CUBE)
+    show_cubes(page, CUBE)
     if not page.locator(".sp-box:not(.hidden) .sp-more").is_visible():  # the Cube's card keeps what was open on it
         choose_dots(tile.locator(".tile-head"), ".menu-setpoints")
     page.locator(".sp-box:not(.hidden) .sp-more").click()
@@ -1051,25 +1048,21 @@ def test_a_linked_change_of_an_apartments_room_names_its_partner(page, case, aft
     assert page_text(page, "setpoints.by.linked", device=kind + other["name"]) in said[1], said
 
 
-def test_an_apartment_offers_no_factory_reset(page, case, after_pages):
-    """A factory reset is a Cube's: with an apartment chosen neither
-    Maintenance's reset nor the Cube panel's window is drawn, and a Cube
-    chosen has both again."""
+def test_a_factory_reset_is_no_apartments(page, case, after_pages):
+    """A factory reset is a Cube's: with an apartment shown, Cube settings
+    and System maintenance, which have their own Cube, offer it for who reads
+    Cubes, and the apartment's card does not."""
     view = View(page, case, after_pages)
     view.open()
-    row, window = "#sys-maint .factory-reset", "#cube-page .cube-reset"
     try:
-        show_view(page, "maint")
-        page.locator("#sys-maint-body .action-title").first.wait_for()
-        assert page.locator(row).count() == 0, "no reset on Maintenance"
         expert(page)
         show_view(page, "cube")
         page.locator("#cube-page .cube-panel").wait_for(state="visible")
-        assert page.locator(window).count() == 0, "no window on the Cube's panel"
-        choose_cube(page, CUBE)
-        page.locator(window).wait_for(state="attached")
+        page.locator("#cube-page .cube-reset").wait_for(state="attached")
         show_view(page, "maint")
-        page.locator(row).wait_for(state="attached")
+        page.locator("#sys-maint .factory-reset").wait_for(state="attached")
+        show_view(page, "tiles")
+        assert page.locator("#rooms .cube-reset, #rooms .factory-reset").count() == 0, "none on the apartment's card"
     finally:
         expert(page, False)
 
@@ -1131,7 +1124,7 @@ def test_an_apartment_shows_its_card_alone_and_the_cubes_cards_come_back(page, c
     frames(page)
     assert len(written) == len(wanted), written
     assert not cubes.writes, f"nothing to a Cube's route: {cubes.writes}"
-    choose_cube(page, TWO_FIRST)
+    show_cubes(page, TWO_FIRST)
     tile.wait_for()
     assert apartment_card(page).count() == 0, "the apartment's card is gone"
     assert page.locator("#rooms section.cube-card[data-cube]").count() == 2, "a card per Cube again"
@@ -1205,7 +1198,7 @@ def test_an_open_holiday_form_keeps_what_was_typed_over_an_apartment_and_back(pa
     until.fill(days_ahead(page, 3, "11:30"))
     typed = (temp.input_value(), until.input_value())
     view.open()
-    choose_cube(page, CUBE)
+    show_cubes(page, CUBE)
     assert wait_until(page, "state.apt === null && state.roomsOf === state.serial", 10), "the Cube's view"
     tile.locator(".vacation-panel").wait_for()
     assert (temp.input_value(), until.input_value()) == typed, "what was typed is there"
@@ -1275,7 +1268,7 @@ def test_a_send_in_an_apartments_panel_left_for_a_cube_is_never_silent(page, cas
     view.open()
     written = stub_house_answers(page)
     release = send_until_switch(page, apartment_card(page), f"**/api/v1/apartments/{view.uid}/rooms/*/program")
-    choose_cube(page, CUBE)
+    show_cubes(page, CUBE)
     assert wait_until(page, "state.apt === null && state.roomsOf === state.serial", 10), "the Cube's view"
     release()
     want = {f"apartments/{view.uid}/rooms/{uid}/setpoint" for uid in heated(view.real) | {LOFT}}
@@ -1323,7 +1316,7 @@ def test_leaving_an_apartment_opens_no_second_stream_of_the_cube(page, case, aft
     assert wait_until(page, "state.eventsOpen && state.aptEventsOpen", 20), "both streams"
     answered(page)
     tickets = stream_tickets(page)
-    choose_cube(page, CUBE)
+    show_cubes(page, CUBE)
     assert wait_until(page, "state.apt === null && state.roomsOf === state.serial && state.eventsOpen", 10), "the Cube's view"
     answered(page)
     frames(page)
@@ -1377,7 +1370,135 @@ def test_an_apartment_has_the_title_alone_and_the_cubes_row_comes_back(page, cas
     assert settled(page, lambda: title.inner_text(), lambda got: got == page_text(page, "apartments.title"))[0], title.inner_text()
     assert page.locator("#rooms-bar .cube-entry, #rooms-bar .sec-menu").count() == 0, "no entry, no list"
     assert page.locator("#rooms-bar .page-bar").evaluate("(b) => getComputedStyle(b).position") == "static", "not kept at the top"
-    choose_cube(page, TWO_FIRST)
+    show_cubes(page, TWO_FIRST)
     ok, after = settled(page, lambda: the_row(page), lambda r: r == before)
     assert ok, f"as before: {before} {after}"
     assert title.inner_text() == page_text(page, "home.title")
+
+
+def choice_values(page):
+    """The values of the apartments' choice's entries, in order."""
+    return page.evaluate("[...document.querySelectorAll('#apartment-menu .menu-items button[data-value]')].map((b) => b.dataset.value)")
+
+
+def test_a_limited_users_choice_holds_its_apartments_and_no_cube(new_context, guard, watch, case, after_pages):
+    """A guest with two current stays is offered its two apartments and no
+    other entry: no Cube, no way to the Cubes, no search and no server."""
+    s = GuestSet(case, after_pages)
+    s.stay(0)
+    s.stay(1)
+    page = s.page(new_context, guard, watch)
+    page.locator("#stay-choice").wait_for()
+    asked = sent_requests(page, "GET", "**/api/v1/apartments")
+    page.reload()
+    page.locator("#stay-choice").wait_for()
+    apartment_item(page, s.uid(1)).wait_for(state="attached")
+    sign_out_asked(page)
+    sign_in(page, s.name, GUEST_PASSWORD, wait="scoped")
+    apartment_item(page, s.uid(1)).wait_for(state="attached")
+    expert(page)
+    assert page.locator(".cube-reset, .factory-reset").count() == 0, "no factory reset for a limited user"
+    expert(page, False)
+    assert sorted(choice_values(page)) == sorted("apt:" + s.uid(i) for i in (0, 1)), choice_values(page)
+    assert page.locator("#apartment-menu .menu-items button").count() == 2, "nothing else to press"
+    choose_apartment(page, s.uid(1))
+    assert page.locator("#apartment-choice .picker-label").inner_text() == "Stay1"
+    assert not asked, f"a limited user asks for no list of apartments: {[r.url for r in asked]}"
+
+
+def test_there_is_no_choice_without_an_apartment(page, case):
+    """A holder of apartments with none in the list has no choice in the
+    header."""
+    safe_route(page, "**/api/v1/apartments", lambda route: route.fulfill(status=200, content_type=JSON, body="[]"))
+    with page.expect_response(lambda r: r.url.endswith("/api/v1/apartments")):
+        page.evaluate("MassimoParts.header.loadApartments()")
+    frames(page)
+    assert page.locator("#apartment-menu").count() == 0
+
+
+@pytest.mark.parametrize("loads", ["all", "one"])
+def test_a_cubes_pages_left_show_the_apartment_again(page, case, after_pages, cubes, loads):
+    """With an apartment shown, Cube settings, the log with a Cube chosen and
+    the page Room settings of a Cube are opened and left: Home shows the
+    apartment again, its stream open, and no Cube's card."""
+    view = View(page, case, after_pages)
+    if loads == "one":
+        loads_one(page)
+    view.open()
+
+    def shown(after):
+        show_view(page, "tiles")
+        apartment_tile(page, LOFT).wait_for()
+        assert wait_until(page, f"state.apt && state.apt.uid === '{view.uid}' && state.roomsOf === 'apt:{view.uid}' && state.aptEventsOpen", 10), after
+        assert page.locator("#rooms .cube-card[data-cube]:not(.hidden)").count() == 0, f"{after}: no Cube's card"
+        assert page.locator("#apartment-choice .picker-label").inner_text() == "Casa", after
+
+    show_view(page, "cube")
+    pick_page_cube(page, TWO_SECOND)
+    assert wait_until(page, f"state.serial === '{TWO_SECOND}'", 10), "Cube settings has that Cube"
+    shown("after Cube settings")
+    show_view(page, "log")
+    page.evaluate("(s) => { chooseCube(s); }", TWO_FIRST)
+    assert wait_until(page, f"state.serial === '{TWO_FIRST}'", 10), "chosen on the log"
+    shown("after the log's choice")
+    page.evaluate(f"location.hash = '#roomsettings?cube={TWO_FIRST}'")
+    page.locator("#roomsettings [data-card]").first.wait_for()
+    shown("after Room settings")
+
+
+def test_a_cubes_card_asked_for_leaves_the_apartment(page, case, after_pages, cubes):
+    """A Cube's card asked for with an apartment shown, as the problem list, a
+    room opened from the log or a message does: the Cubes' cards are back,
+    that card in view."""
+    view = View(page, case, after_pages)
+    view.open()
+    page.evaluate("(s) => { MassimoParts.rooms.showCard(s); }", TWO_SECOND)
+    assert wait_until(page, "!state.apt && state.roomsOf === state.serial", 10), "the apartment is left"
+    card = page.locator(f".cube-card[data-cube='{TWO_SECOND}']")
+    card.wait_for(state="visible")
+    assert apartment_card(page).count() == 0
+    assert wait_until(page, f"(() => {{ const b = document.querySelector('.cube-card[data-cube=\"{TWO_SECOND}\"]').getBoundingClientRect(); "
+                            "return b.top < innerHeight && b.bottom > 0; })()", 10), "that card in view"
+
+
+def test_a_rooms_disk_in_the_problem_list_leaves_the_apartment(page, case, after_pages):
+    """A problem chosen in the header's list with an apartment shown, here the
+    disk of a Cube's room with an unsaved form: the Cubes' cards are back and
+    the focus is in that form, with what was typed."""
+    view = View(page, case, after_pages)
+    expert(page)
+    try:
+        room = vwt_room(page)
+        form = open_vwt(page, room)
+        assert wait_until(page, "!!state.details[devicePath(state.roomsOf, state.rooms.find((x) => x.vwt).vwt)]", 5), "the virtual thermostat's detail loads"
+        frames(page)
+        form.locator("input[name=rf_address]").fill("0a0101")
+        page.locator(in_tile(room, ".temp-block")).first.click()
+        view.open()
+        page.locator("#cube-problems .problems-sum").click()
+        disk = page.locator("#cube-problems .problems-list .problem-action")
+        assert disk.count() == 1, f"the room's disk: {disk.all_text_contents()}"
+        disk.click()
+        assert wait_until(page, "!state.apt && state.roomsOf === state.serial", 10), "the apartment is left"
+        field = json.dumps(in_tile(room, ".device.virtual form.vwt-settings input[name=rf_address]"))
+        assert wait_until(page, f"document.activeElement?.closest('form.vwt-settings') === document.querySelector({field})?.closest('form') "
+                                f"&& !!document.activeElement.closest('form.vwt-settings')", 5), "the focus in that form"
+        assert page.evaluate(f"document.querySelector({field}).value") == "0a0101", "with what was typed"
+        assert page.locator(in_tile(room)).is_visible() and apartment_card(page).count() == 0
+        open_vwt(page, room).locator(".form-reset").click()
+    finally:
+        expert(page, False)
+
+
+def test_a_holder_of_apartments_has_the_choice_from_the_start(page, case, watch, after_pages):
+    """The apartments' list is read at a start of the page and at a sign-in,
+    without the choice having been opened."""
+    View(page, case, after_pages)
+    watch.expected.append(("/api/v1/me", 401))
+    with page.expect_request("**/api/v1/apartments"):
+        page.reload()
+    page.locator("#apartment-menu").wait_for(state="attached")
+    sign_out_asked(page)
+    with page.expect_request("**/api/v1/apartments"):
+        sign_in(page, key=True)
+    page.locator("#apartment-menu").wait_for(state="attached")

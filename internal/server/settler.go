@@ -22,8 +22,11 @@ import (
 
 // settleVersion is the version of what settles what: raise it with every
 // change of settleRules or of a function it names, so that the backfill
-// runs again over the alerts still open (TestSettleVersion).
-const settleVersion = 3
+// runs again over the alerts still open (TestSettleVersion). 4: main and
+// the heating units' line had each taken 3 for other rules, main for the
+// room in sameCommand and a proxy client's counted commands, the line for
+// the units' lines; a store from either is to run all of these once.
+const settleVersion = 4
 
 // alertBackfillRetry is how long the server waits after a backfill that
 // failed before it tries again.
@@ -117,14 +120,15 @@ func SettleAlertsIn(ctx context.Context, st *store.Store) error {
 	return st.SetSettler(ctx, alertSettler())
 }
 
-// rowEvent is the event of a row, for settleRules: its id, its kind and
-// its level the row's, its Cube told by the row's id.
+// rowEvent is the event of a row, for settleRules: its id, its kind, its
+// level and its room the row's, its Cube told by the row's id.
 func rowEvent(row store.Event) (event, error) {
 	var ev event
 	if err := json.Unmarshal(row.Data, &ev); err != nil {
 		return ev, err
 	}
 	ev.ID, ev.Kind, ev.Level, ev.CubeSerial = row.ID, row.Kind, store.LevelName(row.Level), ""
+	ev.roomRow = row.RoomID
 	if row.CubeID != 0 {
 		ev.CubeSerial = strconv.FormatInt(row.CubeID, 10)
 	}

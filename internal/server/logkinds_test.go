@@ -82,7 +82,7 @@ var cubeKinds = []string{
 	"address_changed", "backup", "backup_deleted", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset",
 	"error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch",
 	"proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused",
-	"proxy_pairing", "proxy_warning", "proxy_reset_refused",
+	"proxy_pairing", "proxy_warning", "proxy_reset_refused", "proxy_command_refused",
 }
 
 // The page takes an event without a cube_serial as the server's only where

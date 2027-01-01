@@ -4,11 +4,11 @@
 /**
  * @file internal/server/ui/src/header/Pile.tsx
  *
- * The header's pile, before the Cube choice at the row's right: every
+ * The header's pile, before ⌂ and ☰ at the row's right: every
  * Cube's problem list, which the server's sign leads and which is a list
  * whatever is wrong or not. Its list starts with Refresh now, which polls
- * without closing it and shows how long ago the chosen Cube was read and
- * the server last replied, and the current time (Times.tsx, on the
+ * without closing it and shows how long ago the server last replied, and
+ * the current time (Times.tsx, on the
  * header's one clock); then what the server's sign offers
  * (ServerSign.tsx); then the problems, first among them the person's own
  * second factor where their role requires one and they have none (AP

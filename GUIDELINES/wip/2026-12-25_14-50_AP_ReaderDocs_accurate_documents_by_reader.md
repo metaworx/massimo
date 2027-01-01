@@ -1,4 +1,4 @@
-# AP ReaderDocs v1.5: Accurate documents by reader
+# AP ReaderDocs v1.6: Accurate documents by reader
 
 ## TL;DR
 
@@ -21,7 +21,9 @@ and orders the names of the commands they describe.
   the server's backups → `massimo server …`
 - home page → what Massimo is, from the README's opening;
   install text in the install pages only (2026-12-30)
-- Blocks 1 to 18 merged; next: Block 20; Block 19 waits for 0.22
+- step two → built on `feat/apartments`, the 0.22 line;
+  the plan retires after Block 19 (2026-12-31)
+- Blocks 1 to 18 and 20 merged; next: Block 19
 - open: none of the decisions since v1.0
 
 ### Blocks
@@ -52,7 +54,7 @@ and orders the names of the commands they describe.
 ### Decisions
 
 Numbers up to D11 are those of the evaluation of 2026-12-25;
-D12 to D32 are this plan's.
+D12 to D34 are this plan's.
 The options of D17 to D21, and D23, are set out in the analysis of the names
 (Analysis, "The command names").
 
@@ -197,6 +199,15 @@ The options of D17 to D21, and D23, are set out in the analysis of the names
   It replaces what Block 14 took of D5-A for the landing page's install blocks.
   Not taken: A, the same without the shared fragment;
   C, keep the home page as it is.
+- **D33-A. The plan retires after Block 19** (the owner, 2026-12-31),
+  which D34-A settles.
+  Not taken: B, Block 19 goes into a plan of its own
+  and this plan retires now;
+  C, Block 19 goes into a roadmap item and this plan retires now.
+- **D34-A. Block 19 is built on `feat/apartments`, the 0.22 line,**
+  and comes as a pull request into it (the owner, 2026-12-31).
+  Not taken: B, it waits until `make freeze 0.21` has moved `main` to 0.22,
+  as the plan said.
 
 ### Open points
 
@@ -214,6 +225,20 @@ adding the F-Droid repository on a phone;
 app links opening on Android;
 I4 and I7 as run commands;
 S9 and S10 as run.
+
+### Left open by Block 19
+
+- **For the roadmap item of the 0.24 removal (D28-A):**
+  `tools/store-fixture/make.sh` runs `fakecube` and `store backup`
+  on `HEAD` too, so the removal changes it.
+- **The owner's, at publishing the app host:**
+  `packaging/app-host/` serves apps of every server version,
+  and servers up to 0.21 know only `massimo link`:
+  publish late, or name both.
+- **The owner's, in the workflows:** six lines of
+  `.github/workflows/platforms.yml` run `fakecube` (four)
+  and `install -remove` (two),
+  which become `dev fakecube` and `service remove` before 0.24.
 
 ### Left open by Blocks 11 to 18
 
@@ -570,7 +595,8 @@ Read again for this revision, on `main`:
   Block 5 has a second pull request into `maint/0.20`.
 - The first step of each reads its findings again on the target line.
   Each pull request says which lines were checked.
-- Blocks 7 to 16 and 18 to 20 are pull requests into `main`;
+- Blocks 7 to 16, 18 and 20 are pull requests into `main`,
+  Block 19 into `feat/apartments` (D34-A);
   Block 17 goes into release lines and is merged up.
   Block 8 starts when Blocks 1 to 6 have reached `main`.
 - The order of the open blocks:
@@ -582,7 +608,7 @@ Read again for this revision, on `main`:
   | 3 | Block 18, renaming step one, for 0.21 | Block 17 in `main`; Block 11, so that moved text is changed once |
   | 4 | Block 16, the command reference | Blocks 11 and 18 |
   | 5 | Block 15, the checks | Block 16 |
-  | 6 | Block 19, renaming step two, for 0.22 | `main` on 0.22, Block 16 |
+  | 6 | Block 19, renaming step two, for 0.22 | `feat/apartments`, Block 16 |
   | - | Block 20, the home page | Block 14; not Block 19 |
 
   Blocks 12 to 14 run in that order among themselves,
@@ -1361,9 +1387,8 @@ the draft pull request's CI is green.
 
 ### Block 19: Renaming, step two: noun first
 
-Into `main`, for 0.22 (D17-E, D24-D).
-It waits until `make freeze 0.21` has moved `main` to 0.22,
-so that no 0.21 release carries half of it.
+Into `feat/apartments`, the 0.22 line (D34-A), for 0.22 (D17-E, D24-D).
+The line is 0.22, so that no 0.21 release carries half of it.
 
 | Old | New | Old name |
 |---|---|---|
@@ -1431,7 +1456,8 @@ Steps:
    A name that is called is frozen as `store info` is (D19-A):
    it works for good, prints no notice,
    and its callers keep the old words.
-2. Read the places again on `main`, and add the names to the table.
+2. Read the places again on `feat/apartments`,
+   and add the names to the table.
 3. Change the texts by the classes above, `make cli-docs` among them.
 4. Move what names `install -remove` to `service remove`:
    the CI workflows, `packaging/deb/` and its tests;
@@ -1498,16 +1524,19 @@ a comparison of what left the home page with where it now stands.
 For this revision:
 
 ```
-chore(aps): +ReaderDocs v1.5
+chore(aps): +ReaderDocs v1.6
 
-The owner took D31-B and D32-B, so the plan takes in a block for the home page and folds in the NOTEs on Blocks 11 to 18.
+The owner took D34-A, so Block 19 is built on the 0.22 line at once instead of waiting for main to move to 0.22.
 
 Key changes:
-- D30-A, D31-B and D32-B recorded.
-- Block 20: the home page says what Massimo is, and the install pages alone hold the install text.
-- What Blocks 11 to 18 left open is listed, and both NOTEs are removed.
+- D33-A and D34-A recorded; the plan retires after Block 19.
+- Block 19 goes into feat/apartments.
+- What building Block 19 leaves to the retirement and to the owner is listed.
+- The TL;DR says that Block 20 is merged and Block 19 is next.
+- How the plan runs, its order table and Block 19's step 2 name feat/apartments.
+- What building Block 19 leaves to the retirement and to the owner is listed.
 
-File-revision-v1: GUIDELINES/wip/2026-12-25_14-50_AP_ReaderDocs_accurate_documents_by_reader.md::v1.5::2026-12-30::TL;DR, Discussion, Block 20::D30 to D32 and Block 20
+File-revision-v1: GUIDELINES/wip/2026-12-25_14-50_AP_ReaderDocs_accurate_documents_by_reader.md::v1.6::2026-12-31::TL;DR, Discussion, Implementation Plan::D33-A, D34-A and what Block 19 leaves open
 Assisted-by: claude-code:claude-sonnet-5-6
 ```
 
@@ -1549,3 +1578,6 @@ Assisted-by: claude-code:claude-sonnet-5-6
   Folded in: "NOTE ReaderDocs v1.4: blocks 11, 16, 17 and 18 as run"
   and "NOTE ReaderDocs v1.4: blocks 12 to 15 as run":
   the decisions and what is left open.
+- **v1.6** (2026-12-31): the owner's D33-A and D34-A:
+  Block 19 is built on `feat/apartments`, the 0.22 line,
+  and the plan retires after it.

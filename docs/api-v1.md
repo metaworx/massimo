@@ -193,26 +193,25 @@ the page icons a navigation with the current page marked,
 every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
 At its right end the header has the server's sign with every Cube's problems,
-the Cube choice, the home button (a house) and ☰.
-☰ holds the pages the role may open: the log, Cube settings, System settings,
+the home button (a house) and ☰.
+☰ holds the pages the role may open: the log, Week programmes and Room settings
+(every Cube's rooms, `#programmes` and `#roomsettings`), Cube settings, System settings,
 Maintenance, System info and Personal settings;
 its first row is the server's version.
 The log lists the Cube's recent events from `GET …/log` and then the live ones,
 one line each with the local time, kind, device and a short state text,
 with a filter box and a clear that only empties the view;
 the tiles keep their state meanwhile.
-The Cube choice shows the Cube's name when one is configured.
+A Cube's card and its choice of the log and Cube settings show its name when one is configured.
 My settings, on the personal page ☰'s Personal settings opens,
 has the poll interval (10 s by default;
 the header is refreshed on it,
 and the rooms as well while the event stream is down;
 **Refresh now**, in the list of the server's sign, runs the same refresh
 at once, rooms included,
-and shows how long ago the chosen Cube was read and the server last replied),
+and shows how long ago the server last replied),
 the Expert mode switch (off by default; on,
-a line under the header shows the Cube's name, those two times,
-the duty cycle, free slots, pending radiograms and queued commands,
-and the tiles show radio addresses and device types;
+the tiles show radio addresses and device types;
 the Cube's firmware, addresses and clock are in its facts),
 and whether the Cube clock is shown in the browser's time zone or the Cube's own;
 that page says who is signed in and signs out.
@@ -229,7 +228,7 @@ otherwise the server's sign turns amber
 and its list offers "Reload the page for the new version".
 The Cube clock is converted from the Cube's time zone rules (`config.tz_winter`
 and `tz_summer` of the cube detail); hovering it shows the same instant as UTC.
-The selected Cube and the settings are kept in the browser;
+The Cube seen last and the settings are kept in the browser;
 the settings of a signed-in user with the capability `preferences`
 follow the user too.
 Results of every action appear in the tile,
@@ -331,7 +330,7 @@ those that are not an integration's, disabled ones included:
   it changes nothing about who is let in:
   the local network, under the server's own names only (above),
   and goes with the first regular user (GET and PUT /api/v1/settings).
-- **Token**, no store (`serve -addr`):
+- **Token**, no store (`server run -addr`):
   `MASSIMO_API_TOKEN` (or `-token`) is the one token, as before the store;
   without it the API is open as in open mode.
 
@@ -408,8 +407,8 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | Capability | Allows | Routes |
 |---|---|---|
 | `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the heat-demand summary, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/config`, `GET …/config/run`, `GET …/proxy/reset-window`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET /api/v1/events`, `POST /api/v1/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
-| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
-| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
+| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
+| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons; of an apartment's devices beside `apartments` | `PUT …/devices/{rf}/lock`, `PUT …/apartments/{id}/devices/{device_uid}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `POST …/config/plan`, `POST`/`DELETE …/config/run`, `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/apartments/{id}/rooms/{room_uid}/config`, `PUT …/apartments/{id}/rooms/{room_uid}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
@@ -1492,6 +1491,7 @@ and a change of a Cube that has not said its serial:
 | `cube_refresh_failed` | 502 | `cube`, `reason` | the refresh's reconnect failed, for `reason`, with the link's state where it is down |
 | `cube_reboot_failed` | 502 | `cube`, `reason` | the R was not sent, for `reason` |
 | `reset_window_seconds_invalid` | 400 | `max` | `POST …/proxy/reset-window`: `seconds` outside 1 to `max` |
+| `reset_window_in_maintenance` | 409 | – | `POST …/proxy/reset-window` while the maintenance mode is on |
 | `cube_reset_running` | 409 | – | `POST …/factory-reset`: another `a:` is under way |
 | `cube_reset_wrong_cube` | 409 | `found`, `serial` | `POST …/factory-reset`: the Cube connected reports the serial `found`, not `serial`; nothing was sent |
 | `cube_reset_not_sent` | 502 | `reason` | the `a:` was not sent, for `reason` |
@@ -1542,7 +1542,7 @@ is refused with `503` and `structure_change_running` (Rooms and devices, above).
 | `reboot_delay_bad` | 400 | `max` | `delay` is not 0 to `max` seconds |
 | `restart_switched_off` | 409 | – | the restart is switched off (`-restart off`, `MASSIMO_RESTART=off`) |
 | `restart_no_service_manager` | 409 | – | no service manager would start the server again: `serve` runs in a terminal, or under one it does not know (`-restart exit` trusts that one to start it again) |
-| `restart_job_object` | 409 | – | on Windows, the server runs in a job object that would end `massimo restart` with it |
+| `restart_job_object` | 409 | – | on Windows, the server runs in a job object that would end `massimo service restart` with it |
 | `restart_unavailable` | 409 | – | nobody would start the server again, for a cause `serve` does not name; `error` says it where `serve` gives one |
 | `restart_under_way` | 409 | – | a restart is under way, which a second restart and a reboot wait for |
 | `restart_open` | 403 | – | the server is open, and the request does not come from the box itself |
@@ -2121,7 +2121,7 @@ under `/api/v1` the major stays 1.
 A name never changes meaning: a feature that goes is taken out of the map.
 A server without the field, older than these names, has none of them.
 The map is the running server's, not its build's:
-without a store (`serve -addr`) the features that need one are left out.
+without a store (`server run -addr`) the features that need one are left out.
 
 | Name | What it says the server has | Needs the store | First in |
 |------|-----------------------------|-----------------|----------|
@@ -2159,13 +2159,13 @@ the page reads it at its start and at each poll;
 where the field is missing, as on an older server, the page loads all.
 `common_passwords` is whether a new password that is one of the commonest
 is to be refused (see "Users"):
-`false` where `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
+`false` where `server run -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off;
 the web UI's check follows it.
 `app_contract` is `{"min": n}`, the lowest contract version of the Massimo app
 (`massimo.version`, docs/app.md) at which this server's page works as it is
 meant to, from the one constant `AppContractMin` of `internal/server`
-(the hidden `serve -app-contract-min`, or `MASSIMO_APP_CONTRACT_MIN`, sets
+(the hidden `server run -app-contract-min`, or `MASSIMO_APP_CONTRACT_MIN`, sets
 another for a test server).
 The app's list and the server's page in the app compare it with their number
 and say "Update the app" below it.
@@ -2441,7 +2441,7 @@ and none did within the last seven days;
 and `429` `server_proof_too_many`, with `Retry-After`,
 after 30 requests within a minute of one IPv4 address
 or one IPv6 `/64`.
-A server without a store (`serve -addr`) signs no answer.
+A server without a store (`server run -addr`) signs no answer.
 Test vectors are in
 [`internal/server/testdata/server_proof_vector.json`](../internal/server/testdata/server_proof_vector.json).
 
@@ -2567,7 +2567,7 @@ is audited as `failed` with "the client went away before the answer",
 a `503` no client reads, and never as a password check that waited.
 `409` on a server without users, where the first owner is created with
 `POST /api/v1/users` or `massimo user add`,
-and on one without a store (`serve -addr`), which takes the API token.
+and on one without a store (`server run -addr`), which takes the API token.
 `login` names a sign-in by OPAQUE for the name, started from the same address,
 that the client could not finish (below):
 the password sign-in takes it over, so the attempt, counted at its start,
@@ -3884,7 +3884,7 @@ the 10,000 seen most often in Have I Been Pwned's
 but those known to be shorter than 8 characters,
 compared whole, as sent and lower-cased.
 Such a password is `400` with `password: a common password`,
-unless `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
+unless `server run -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off (`common_passwords` of `/healthz`);
 `massimo user` follows the variable.
 It is refused under `GODEBUG=fips140=only` too
@@ -5934,8 +5934,8 @@ A key in use is `409`, an unknown one `404`.
 ### Preferences: /api/v1/me/preferences
 
 `GET /api/v1/me/preferences`; `GET`,
-`PUT` and `DELETE /api/v1/me/preferences/{key}`;
-`GET`, `PUT` and `DELETE /api/v1/me/preferences/notify`.
+`PUT`, `PATCH` and `DELETE /api/v1/me/preferences/{key}`;
+`GET`, `PUT`, `PATCH` and `DELETE /api/v1/me/preferences/notify`.
 
 The signed-in user's preferences (docs/store.md section 9 (c)):
 a JSON document per key, which the web UI uses so that its settings follow
@@ -5955,9 +5955,7 @@ The page keeps these keys, and `notify` (below):
 `ui` holds the page's settings; `order` among them is the order of the
 Cubes' cards on the home page, a list of Cube serials,
 of which the page passes over those it does not serve.
-The page of a user limited to apartments does not use `order`,
-and sends back what the server holds of it unchanged
-where it saves another setting of `ui`.
+The page of a user limited to apartments neither reads nor sends `order`.
 
 `log.seen` is the user's marks of the log's alerts (`GET /api/v1/log/alerts`):
 `all` marks every line up to that id seen, **Mark all as seen**,
@@ -5986,12 +5984,39 @@ the key's and answers how it was stored:
 ```
 
 `version` counts the writes of the key;
-between two browsers the later write wins.
+between two writes of the whole document the later one wins.
+
+`PATCH …/{key}` changes part of the document:
+the body is a JSON merge patch ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396))
+laid over the stored one, in one transaction,
+so that of two changes at the same moment both hold.
+Objects are merged field by field, `null` removes a field,
+and anything else, a list included, replaces what was there;
+a key that is not set starts empty.
+The answer is the merged document,
+and the 64 KiB limit and the checks of `notify` and `log.seen` apply to it
+as well as the limit to the body.
+The web UI writes `ui`, `schemes` and `notify` this way,
+and sends only what was changed in that browser tab.
+A server from before this route answers `405` and changes nothing.
+The body is `application/merge-patch+json` or `application/json`;
+the header is not checked.
+
+A merge patch cannot reach into a list, so for `schemes` there is one rule more:
+where the patch's `schemes` is an object, it is taken by name.
+Each name's scheme replaces the one of that name whole, or is added,
+and `null` removes it:
+
+```json
+{"schemes": {"Mine": {"format": "massimo-scheme/1", "name": "Mine", "light": {…}, "dark": {…}}, "Old": null}}
+```
+
+A scheme under another name than its own is `400`.
 `DELETE …/{key}` removes it,
 `{"ok": true, "key": "ui"}` also when it was not set.
 A key is 1 to 32 of lower-case letters, digits, `_`, `.` and `-`,
 starting with a letter; a bad key or a body that is not JSON is `400`,
-a body over 64 KiB `413`.
+a body over 64 KiB, or a merged document over it, `413`.
 
 Reading needs a signed-in user only; writing needs `preferences`,
 which manager, operator, viewer and the role integration have and guest not:
@@ -5999,12 +6024,13 @@ a guest's settings stay in its browser.
 Writing `notify`, the rules of what notifies one (Notifications, below),
 needs `notifications` in its place, which the same roles have:
 being told and choosing what go together (AP IntegrationLeftovers, D14-A),
-through routes of its own, `PUT` and `DELETE …/me/preferences/notify`,
+through routes of its own, `PUT`, `PATCH` and `DELETE …/me/preferences/notify`,
 beside its `GET`, which reads it as for any key.
 Without a signed-in user (an open server,
 or the API token) the routes answer `409`, and without a store `503`;
 the page then keeps its settings in the browser as before.
-A write is an audit row (`preference.set`, `preference.delete`,
+A write is an audit row (`preference.set` for a `PUT`,
+`preference.change` for a `PATCH`, `preference.delete`,
 the target `preference:<key>`) but no command, since nothing goes to a Cube,
 and takes no `Idempotency-Key`.
 
@@ -7252,7 +7278,7 @@ it all the same (the log's `hold` with `memory_slots`).
 A reboot of the Cube (`POST …/reboot`, below) drops the radiograms it holds.
 The server reads no budget of its own for it: the readings are those its writes,
 its proxy's clients and its reconnects bring,
-the periodic refresh (`serve -refresh`,
+the periodic refresh (`server run -refresh`,
 or `refresh_interval` in the settings) among them.
 
 ```json
@@ -7372,7 +7398,7 @@ with `since` and for a hold `until` where they apply:
 - `held`:
   the Cube is lost, its connection held open since the loss,
   until `until` at the latest,
-  so that it resumes once the network is back (`serve -cube-hold`,
+  so that it resumes once the network is back (`server run -cube-hold`,
   docs/admin/server.md);
 - `stale`:
   the Cube answers discovery from its address,
@@ -7470,7 +7496,7 @@ so `budget` and `pending_radiograms` do not change on their own while devices ac
 After radio writes through the API,
 once the devices had two minutes and the re-reads below are done,
 the server reconnects to the Cube for a fresh report if radiograms were still pending,
-at most every 15 minutes and only while the periodic refresh (`serve -refresh`) is on;
+at most every 15 minutes and only while the periodic refresh (`server run -refresh`) is on;
 the stream then sends `hello` and `connected`,
 and `connected` is false for the moment of the reconnect.
 Likewise the Cube changes a device's configuration only once the device has
@@ -7547,7 +7573,7 @@ Discovery lists the Cube as found while it answers, with that row in `removed`;
 a line in the settings file does not bring it back by itself.
 
 A Cube served by serial for this run only (`-sn` without a row)
-is not in the store and answers `409` to `PUT` and `DELETE`; `serve -addr`
+is not in the store and answers `409` to `PUT` and `DELETE`; `server run -addr`
 runs without a store, so these routes answer `503` there.
 
 ### GET and PUT /api/v1/settings
@@ -7589,7 +7615,7 @@ and leaves `in_effect` the flag's:
 a start without the flag takes the stored value.
 `applies` stays the setting's own, `now` for a stale threshold,
 and `fixed_by` wins over it for the run.
-`serve -poll 0` asks the Cubes for their device lists never,
+`server run -poll 0` asks the Cubes for their device lists never,
 `in_effect` `"0"` and `fixed_by` `-poll`, while the setting keeps its range.
 `poll_interval` is how often the server asks each Cube for its device list,
 10 seconds by default, which costs no radio time;
@@ -7982,7 +8008,7 @@ such as the original software, a run waits for it,
 up to 30 seconds (docs/proxy.md, "Discovery"),
 and a run it interrupts lists only what it heard before.
 `503` when the server cannot have the discovery port (UDP 23272,
-the only one the Cubes answer to, or the address of `serve -discover-listen`),
+the only one the Cubes answer to, or the address of `server run -discover-listen`),
 for example because another program holds it.
 `serve` also runs discovery at the start and every 30 minutes (`-discover-interval`,
 `0` for on request only),
@@ -9784,6 +9810,12 @@ and where the stored run cannot be read the writes are refused.
 
 The run sends one room at a time, its commands one after another
 through the queue at low priority.
+All Cubes send on one frequency, so the runs of all Cubes take turns:
+the next room, of any Cube, begins once the last one sent is confirmed
+or has failed, or 60 seconds after its last command without either.
+Runs in line go by who asked first, and a run asks again for each room;
+one that waits for anything else (`budget`, `cube`, …) holds nobody up.
+A restore takes no turn.
 At a room's turn its commands are built again:
 a value the thermostat has by now is not sent,
 one that is no longer the plan's `old` is skipped.
@@ -9861,7 +9893,9 @@ after a restart too where it is stored:
 `aborted` or `interrupted`;
 `why` is `cube`, `budget`, `queue` (other commands held the queue),
 `reading` (a cut-off command waits for its device to be read), `silent`,
-`restart`, `update` or `store` (the run could not be stored, so nothing is sent),
+`restart`, `update`, `store` (the run could not be stored, so nothing is sent)
+or `turn` (a room of another Cube has its turn; a run that waits
+for its own last room to be confirmed stays `running`),
 and of an interrupted run `idle`, `stopped`, `away` or `starter`.
 The state of a room, a thermostat and a change is `waiting`, `sending`,
 `sent`, `confirmed`, `unconfirmed`, `partial`, `failed`, `skipped`
@@ -10138,6 +10172,12 @@ The window closes when the Cube answers a passed `a:` with `A:`;
 one the Cube does not answer leaves it open until it ends.
 While one `a:` is under way, however long its answer takes, another is refused.
 The window is kept in memory, so that a restart of the server closes it.
+The maintenance mode closes it too: switching the mode on closes every
+window, the change line `cube.reset_window.close` with who switched it on
+from the page, without a user for the command line or an app.
+While the mode is on no client's `a:` passes,
+and `POST` is `409` `reset_window_in_maintenance`
+for the requests the mode lets in.
 Opening and closing it are lines of the log with the user,
 and so is what became of a passed `a:`
 (a `change` with `action` `cube.reset_window.accepted` or `cube.reset_window.unanswered`,
@@ -10231,7 +10271,7 @@ The settings of the section Settings decide how long they are kept:
 a Cube's newest `backups.keep_newest` whatever their age,
 of the others an automatic one for `backups.keep_days_auto` days and the rest for
 `backups.keep_days_manual`.
-A Cube without a row in the store (`serve -addr`) has no history:
+A Cube without a row in the store (`server run -addr`) has no history:
 these routes answer `503`, and `GET …/backup` works as before.
 
 A Cube the store keeps a row of and no runtime serves keeps its backups in reach:
@@ -10837,7 +10877,8 @@ The `state` rows of the RTs and WTs whose setpoint that user changed
 are among them (`set_by`, below).
 `command` keeps the events of one command,
 by its id (`GET /api/v1/commands/{id}`): its attempt, a discard and a retry,
-its outcome.
+its outcome, unless that is a proxy client's failure counted with others
+("GET /api/v1/cubes/{sn}/events").
 An event of a command names it in `command`,
 until `commands.keep_days` prunes the command.
 `setpoints=all` keeps the setpoint changes alone,
@@ -11001,7 +11042,7 @@ gets no sign: the page starts at the oldest event kept.
 The stored copy of a `state` event leaves out `state.received`,
 the per-value times the tiles' ages read (`GET …/devices/{rf}` has them);
 the event's own `time` is the log's.
-A Cube served for this run only, without a row in the store (`serve -addr`,
+A Cube served for this run only, without a row in the store (`server run -addr`,
 or `-sn` before discovery noted it), keeps its last 500 events in memory,
 as before the store.
 Each of them has an `id` too, from a counter of the server's
@@ -11086,7 +11127,7 @@ of the same Cube, or of the server for the server's own:
 | Kind | Settled by |
 |------|------------|
 | `disconnected`, also one the link held | the next `connected` |
-| `command` retried, failed or dropped | the same command key acknowledged for the same device, or a person's settle |
+| `command` retried, failed or dropped | the same command key acknowledged for the same device, or a person's settle; a LAN proxy client's (`asked` `proxy`) also by the next one of these clients for the same device and key, written or counting more, but not by the line that counts more of it (`like`), so that the newest and its count are the alert; the line for further devices (`rest`) by the next such line or a person's settle alone |
 | `hold` | its end: the duty cycle's reset, or the wait for free slots |
 | `backup`, `restore_done`, `update_result`, `log_rotated` failed | the next one of its kind below warn |
 | `settings_read` with a value the next start would refuse, a file that does not parse or is there but cannot be read, or a note on the file | the next `settings_read`, also one at `warn`, whose line holds all that its read found, so that the newest is the alert; or `server_started` (a start's own notes follow it, as a `settings_read` of their own) |
@@ -11111,7 +11152,7 @@ of the same Cube, or of the server for the server's own:
 | `device_returned`, a replaced device back with a new life | a `metadata` line that puts the same device into a room other than its `room` (`device_moved`, `device_added`) or takes it out of the list (`device_left`), a `device_forgotten` of the same device, or a person's settle ("Device lives") |
 
 Any other, such as `proxy_discarded`, `proxy_delete_refused`,
-`proxy_reset_refused`, `open_setup`
+`proxy_reset_refused`, `proxy_command_refused`, `open_setup`
 and `structure`, is settled by a person's settle, for everyone:
 its alert carries `"settle": true`,
 and `POST /api/v1/log/alerts/{id}/settle` (below) writes the `settled` line
@@ -11166,7 +11207,8 @@ and a new line comes once the condition has ended and formed again.
 An open alert that a person settles stays in the log past `log.keep_days`,
 until somebody settles it, except
 `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
-`proxy_reset_refused`, `command`, `unconfirmed` and `unit_unanswered`:
+`proxy_reset_refused`, `proxy_command_refused`, `command`, `unconfirmed`
+and `unit_unanswered`:
 whoever reaches the server or its proxy can cause any number of them,
 so that they leave the log by their age, settled or not.
 Within that time a failed sign-in stays open until someone who may settles it:
@@ -11431,6 +11473,8 @@ see POST /restore),
 `failed`, `skipped`, `unsent`, `unknown`, `duty_pct`, `free_slots`,
 `ceiling_pct`;
 `state` also `paused` at the server's stop and `resumed` after its start;
+at `debug` where it begins or ends to wait for its `turn`;
+of a restore's run `kind` and `steps` in place of `rooms`;
 `warn` where a run ends with a room failed, partial or unknown,
 which raises no alert) and `config_run_room`
 (a room of it: `id`, `room`, `state`, `why`, `duty_pct`, `free_slots`),
@@ -11617,7 +11661,7 @@ and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor
 (`user`, and `by`, the name of who reset it, with `remote`,
 or `via`: `cli`).
-A `login_failed` has in `user` the name its sign-in gave,
+A `login_failed` has in `user` the name its sign-in gave, cut to 200 bytes,
 which need be no user's:
 the name typed, or, through a provider, the user's name,
 else the account's e-mail or `<provider>:<subject>`,
@@ -11640,6 +11684,9 @@ no window is open, or `why`: `waiting`, another one is under way;
 `cube`, the Cube connected is not the listener's;
 `offline`, the Cube is not connected;
 `dropped`, it was not sent when its turn came),
+`proxy_command_refused` at `warn` (a client's command, its letter in `line`,
+that addresses radio address 000000 as a device, `why`: `zero_address`:
+not sent to the Cube, without a reply and without a row of the commands),
 `proxy_pairing` (`seconds`,
 with `asked` where a client asked for more,
 or `joined`) and `proxy_warning` at `warn` (`what`: `pairing_not_started`,
@@ -11662,6 +11709,27 @@ A count is written before the five minutes end
 where a line settles it or is settled by it (see "Alerts"),
 at the server's stop and at the Cube's removal.
 A count line is a line of its kind: it settles and is settled as one.
+The `failed` and `dropped` lines of the commands these clients pass on
+(`command`, source `queue`, below) are counted in the same way, for each Cube:
+two are equal where their `device` and their `key` are,
+whatever the client's address, the `error`, the `state` and the `step`.
+Such a line has `asked` `proxy` in its `summary`,
+with `remote`, the client's address without its port.
+The first is written at once, with its `command`;
+the count line has the first's `device`, `serial`, `key` and `state`, `asked`,
+`more` and `like`,
+`remote` where every line counted had the first's,
+and no `step`, `error` or `command`.
+Ten devices have lines of their own in five minutes, no device counting as one;
+the lines of the further ones are counted in one with `asked`, `rest` `true`,
+`more` and `like`, and no `device`.
+A command of the same `device` and `key` acknowledged writes their count
+before its own line and ends their counting,
+so that the next failure is written at once.
+Such a line, written or counting, settles the older ones like it (see "Alerts").
+A counted command has no line of its outcome in the log:
+its row says it (`GET /api/v1/commands/{id}`).
+The failed commands of users, of keys and of the server's own are written each.
 A line a proxy client passes on to the Cube is a command
 (`GET /api/v1/commands/{id}`) with no user, its `action` `proxy.radio`,
 `proxy.delete`, `proxy.metadata`, … and its `request` the client's `remote`
@@ -11779,7 +11847,7 @@ which has no `changes`; a reconnect compares with the state before it.
 `GET …/log` keeps `changes` as well.
 A change shows when the Cube's device list has it:
 when the Cube sends the list on its own, or at the server's next poll,
-at most 10 seconds later by default (`serve -poll`);
+at most 10 seconds later by default (`server run -poll`);
 a thermostat reports some values only later than others,
 for example its window-open temperature after the contact.
 
@@ -11888,7 +11956,7 @@ and a cursor longer than 8192 bytes resumes nothing.
 The link that adds the server to the Android app (capability `read`,
 a scoped user's too: "A scoped user"),
 which System info and the app's Server info show
-and `massimo link` prints on the box:
+and `massimo server link` prints on the box:
 
 ```json
 {
@@ -12018,7 +12086,7 @@ and what `/healthz` does not tell anyone:
 how the server was installed, the computer it runs on, its clock
 and whether that is synchronised, its full name, the interfaces it listens on,
 the caller's address as the server sees it,
-the client a trusted proxy names (`serve -trusted-proxies`),
+the client a trusted proxy names (`server run -trusted-proxies`),
 that proxy, where the request came through one,
 whether common passwords are refused,
 how many processors it uses and how many password checks it runs at once
@@ -12068,7 +12136,7 @@ and whether it runs under `GODEBUG=fips140=only` (`fips_only`).
 
 `install` is the package manager that owns the binary, `apt` or `brew`,
 else what runs the server: `windows-service`, `systemd` or `launchd`,
-the units of `massimo install` or others;
+the units of `massimo service install` or others;
 `other` for a terminal, a container or a supervisor massimo does not know.
 `os` and `arch` are as Go names them (`linux`, `darwin`, `windows`;
 `amd64`, `arm64`, `arm`);
@@ -12197,7 +12265,7 @@ a channel set later is checked within a minute.
 `latest` is the version an update would install,
 never newer than the newest release whose manifest verifies against the key
 compiled into the server (see `internal/update`).
-On a box `massimo install` set up it is that release.
+On a box `massimo service install` set up it is that release.
 Where apt or brew owns the binary,
 a release is offered only once the box's package source has it,
 since GitHub's release is out before the apt index and the tap have it:
@@ -12229,7 +12297,7 @@ with a token the `403` of a rate limit is `http_status` too,
 told by its `X-RateLimit-Remaining: 0` or `Retry-After`.
 `manager` is the package manager that owns the binary, `apt`,
 where the Debian package installed it, or `brew` under Homebrew's service;
-absent on a box `massimo install` set up.
+absent on a box `massimo service install` set up.
 `can_update` is true when POST would start an update;
 otherwise `blocked` says why it cannot be started from here (a package
 manager owning the binary without a helper of its own, which then upgrades it;
@@ -12397,7 +12465,7 @@ Once there are users, it needs the capability `update`;
 a `MASSIMO_API_TOKEN` is then an owner's key and holds it.
 A server without a store takes its one API token,
 and answers `403` where it has none.
-`403` also when no helper is configured (`serve -update-request`),
+`403` also when no helper is configured (`server run -update-request`),
 and with GET's `blocked` as the error wherever that names a reason;
 `409` when already up to date,
 when the channel has no release, while an update is running (on Windows also
@@ -12499,7 +12567,7 @@ and so are an update and a reboot.
 A holder of `update` or of `reboot` reads it as one of `restart` does,
 since each includes `restart` ("Authentication").
 `by` is `systemd`, `launchd` (also Homebrew's job), `windows`
-(the Windows service manager) or `exit` (`serve -restart exit`:
+(the Windows service manager) or `exit` (`server run -restart exit`:
 whatever runs the server, told by the exit status).
 
 `POST` restarts the server.
@@ -12524,7 +12592,7 @@ A new box started from a backup restarts after its restore all the same ("Server
 `403` also without the capability `restart`;
 `409` when no service manager would start the server again (`serve` in a terminal,
 `-restart off`,
-or on Windows a job object that would end `massimo restart` with it),
+or on Windows a job object that would end `massimo service restart` with it),
 while a restart is under way,
 or while an update runs, which restarts the server itself;
 `500` when the restart could not be started (on Windows, the helper).
@@ -12580,9 +12648,9 @@ The reboot of the computer the server runs on, for the capability `reboot`,
 which no default role but `owner` has:
 restarting the server is not rebooting a computer that may run other services.
 It needs the owner's switch, `MASSIMO_REBOOT=on` in the settings file
-or `serve -allow-reboot` (docs/admin/server.md,
+or `server run -allow-reboot` (docs/admin/server.md,
 "Restart, reboot and reload"),
-and on Linux and macOS the root helper that `massimo install -reboot-helper`
+and on Linux and macOS the root helper that `massimo service install -reboot-helper`
 installs (docs/admin/updates.md, "Rebooting from the web UI");
 the Windows service reboots by itself.
 `serve` in a terminal, in Docker, as Homebrew's service
@@ -12640,7 +12708,7 @@ Both are audit rows, `server.reboot` and `server.reboot.cancel`.
 
 ### GET /api/v1/store, GET /api/v1/config
 
-What `massimo store info` and `massimo config` show, for the capability
+What `massimo store info` and `massimo server settings` show, for the capability
 `settings` (☰ → System info in the web UI).
 `GET /api/v1/store` answers the store's file, its schema version, the
 oldest that still reads it, the version this server is built for, the node
@@ -13167,7 +13235,7 @@ may hold them; `GET /api/v1/me` says `new_box` where they answer.
   though an open server otherwise restarts only from the box itself
   (`POST /api/v1/restart`);
   a server that cannot restart itself is refused with `409` before anything is done:
-  stop it and run `massimo store restore` on the box.
+  stop it and run `massimo server restore` on the box.
 
 The key is held in memory for the request alone, never written,
 and kept by no audit row, nor is a target's secret.

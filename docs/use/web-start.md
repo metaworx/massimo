@@ -1,10 +1,10 @@
 # Signing in to the web UI
 
-The web UI in brief, signing in, the first owner,
+The web UI in brief, the browser it needs, signing in, the first owner,
 and what becomes of a session.
 
 `massimo serve` serves the web UI at its listen address, by default
-<http://127.0.0.1:8099/>. A box installed with `massimo install` serves it
+<http://127.0.0.1:8099/>. A box installed with `massimo service install` serves it
 on the address its `-listen` names.
 The page works on a phone as well as on a desktop,
 and follows the system's light or dark mode.
@@ -29,7 +29,8 @@ offsets and locks, live updates plus polling with **Refresh now**,
 the Cube clock in the browser's or the Cube's time zone,
 an Expert mode switch for the technical details in My settings,
 a home button (a house) and ☰ at the right of the header,
-☰ holding the log, Cube settings, System settings, Maintenance,
+☰ holding the log, Week programmes, Room settings,
+Cube settings, System settings, Maintenance,
 System info and Personal settings,
 a per-room configuration area (name, temperatures, boost and descaling,
 device names and offsets, moves,
@@ -47,6 +48,21 @@ How to use it is on this page and in
 [web-apartments.md](web-apartments.md)
 and [web-devices.md](web-devices.md).
 It is meant for the LAN.
+
+## Which browser
+
+Massimo's pages need a current browser.
+The oldest one they are known to work in is Chromium 105 (Google Chrome,
+Edge and other browsers built on it):
+it was tried with the pages of the 0.20 line on a computer, not on a phone.
+In an older browser a warning at the top of the page
+says what will not work and what is missing.
+It can be closed, and the page stays as it is:
+there is nothing that does the missing work instead.
+Update the browser; on Android, update the app "Android System WebView".
+For Safari and Firefox no oldest version is stated.
+In Firefox 115 (IceCat 115.24.0 on Windows) the warning shows, naming `:has()`,
+and the password sign-in works.
 
 ## Signing in
 
@@ -887,7 +903,7 @@ event it read, so what happened meanwhile still arrives;
 where the server no longer holds it, the page reloads the rooms (docs/api-v1.md,
 "GET /api/v1/events").
 It is one stream of every Cube, and the page holds every Cube's rooms,
-so that a Cube chosen in the header is drawn at once
+so that a Cube looked at is drawn at once
 from what the page holds where that is current
 ([The stream](../ui-internals.md#the-stream)).
 A room's tile whose configuration has the focus is not drawn again under a click
@@ -897,7 +913,7 @@ it is drawn once the focus has left the configuration.
 ## Settings not saved yet
 
 Settings typed and not saved (Cube settings, a room's virtual thermostat)
-stay while the page is loaded, across its pages and the Cube chosen;
+stay while the page is loaded, across its pages and the Cube seen;
 moving to another page or choosing another Cube asks nothing,
 since the disks of the problem lists say where they are.
 Closing the tab, reloading it or going to another site while such settings have changes,

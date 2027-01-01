@@ -120,8 +120,8 @@ type settleRule struct {
 // settleRules are the kinds the server writes at warn or error, with
 // what settles each; one with neither by nor ends, or missing, is
 // settled by a person (bySettle), as proxy_discarded,
-// proxy_delete_refused and proxy_reset_refused are, which say what was
-// refused once, and those of namedKinds, by who may (signInRights), and one with hand by a
+// proxy_delete_refused, proxy_reset_refused and proxy_command_refused
+// are, which say what was refused once, and those of namedKinds, by who may (signInRights), and one with hand by a
 // person too, beside its counterpart. TestSettleRulesKnowTheirKinds
 // holds them to eventKinds.
 var settleRules = map[string]settleRule{
@@ -129,8 +129,10 @@ var settleRules = map[string]settleRule{
 	"disconnected": {by: []string{"connected"}},
 	// a command retried, failed or dropped: the same command key
 	// acknowledged for the same device later, or a person, since a
-	// command may never be sent again (D15-A)
-	"command": {by: []string{"command"}, when: says("state", "acknowledged"), match: sameCommand, device: true, hand: true, byAge: true},
+	// command may never be sent again (D15-A); of a proxy client's, which
+	// are counted, also the next one written or counted, so that the newest
+	// line and its count are the alert (AP AlertsStored, D15-B)
+	"command": {by: []string{"command"}, when: commandSettles, match: commandSettled, device: true, hand: true, byAge: true, any: true},
 	// a heating unit's command without an answer (unit_log.go; AP
 	// HeatSource v1.3, D36-C): a later success of the same unit and item,
 	// its own late confirmation among them, or a person
@@ -172,6 +174,9 @@ var settleRules = map[string]settleRule{
 	// a client's factory reset not passed on: until a person settles it,
 	// or its age
 	"proxy_reset_refused": {byAge: true},
+	// a client's command to radio address 000000, not passed on (AP
+	// AlertsStored, D16-B): the same
+	"proxy_command_refused": {byAge: true},
 	// what an open server left to its first regular user, said once
 	// (opensetup.go): until a person settles it
 	"open_setup": {},
@@ -361,9 +366,44 @@ func settledBy(alert, later *event) bool {
 	return (later.Kind == "settled" || later.Kind == "unit_settled") && later.ID > alert.ID && later.CubeSerial == alert.CubeSerial && summaryID(later, "line") == alert.ID
 }
 
-// sameCommand: a later command, acknowledged, for the same device and key.
+// commandSettles: a command acknowledged, or a proxy client's failed one,
+// or a count of these.
+func commandSettles(later *event) bool {
+	return acknowledged(later) || countedCommand(later)
+}
+
+// commandSettled: a later command, acknowledged, settles the failed ones
+// of its device and key (sameCommand); a proxy client's failed one, or a count of them,
+// the proxy clients' alone, but for the line it counts more of. The line
+// that counts further devices' (rest) stands for none of them: only the
+// next such line, or a person, settles it.
+func commandSettled(alert, later *event) bool {
+	if !sameCommand(alert, later) || (alert.Summary["rest"] == true) != (later.Summary["rest"] == true) {
+		return false
+	}
+	return acknowledged(later) || countedCommand(alert) && summaryID(later, "like") != alert.ID
+}
+
+// acknowledged reports whether a command's line says the Cube took it.
+func acknowledged(ev *event) bool {
+	return belowWarn(ev) && summaryText(ev, "state") == "acknowledged"
+}
+
+// countedCommand reports whether a command's line at warn is a proxy
+// client's, written or counting more (markProxyCommand).
+func countedCommand(ev *event) bool {
+	return !belowWarn(ev) && summaryText(ev, "asked") == setByProxy
+}
+
+// sameCommand: a command for the same device and key; without a device,
+// as a room's command that was passed on, for the same room too. A
+// device that has moved is still the same device. A stored line has its
+// room's row (roomRow), one of the ring its room's number (room).
 func sameCommand(alert, later *event) bool {
-	return later.Device == alert.Device && summaryText(later, "key") == summaryText(alert, "key")
+	if later.Device != alert.Device || summaryText(later, "key") != summaryText(alert, "key") {
+		return false
+	}
+	return later.Device != "" || later.roomRow == alert.roomRow && later.room == alert.room
 }
 
 // pairingSettles: a pairing not stopped settles at its end, one not

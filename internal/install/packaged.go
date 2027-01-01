@@ -89,12 +89,12 @@ func (m Manager) String() string {
 	return "managed by " + m.Name + ": " + m.Command
 }
 
-// Configurable reports whether `massimo install` may still write the
+// Configurable reports whether `massimo service install` may still write the
 // settings and the listen drop-ins on this box: the Linux package
 // managers, whose layout is the one install knows; brew's prefix is not.
 func (m Manager) Configurable() bool { return m.Name == "apt" || m.Name == "dnf" }
 
-// RemoveHint says how the package is removed, for `install -remove`.
+// RemoveHint says how the package is removed, for `service remove`.
 func (m Manager) RemoveHint() string {
 	if m.Remove == "" {
 		return "remove it with " + m.Name

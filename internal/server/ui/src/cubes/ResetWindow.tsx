@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useEffect, useState } from "preact/hooks";
+import { cubeUI } from "./store";
 import { ResultLine, StateLine } from "../shared/badge";
 import { NumberField } from "../shared/field";
 import { useLook } from "../shared/look";
@@ -38,9 +39,14 @@ function windowOk(v: string): boolean {
 /** ResetWindow is the row of a Cube's factory reset window; shown says that the panel is open, so that its state is read. */
 export function ResetWindow({ serial, shown }: { serial: string; shown: boolean }) {
   useLook();
-  // a Cube's own: not for a user limited to apartments, and not with one chosen, when its state is not read either
-  const may = can("factory.reset") && !cubelessOf() && !state.apt;
-  const [seconds, setSeconds] = useState("60");
+  // a Cube's own: not for a user limited to apartments, when its state is not read either
+  const may = can("factory.reset") && !cubelessOf();
+  // the time typed, kept by the Cube's serial
+  const ui = cubeUI.of(serial);
+  const seconds = ui.window;
+  const setSeconds = (v: string) => {
+    ui.window = v;
+  };
   const [left, setLeft] = useState(0);
   const [failed, setFailed] = useState("");
   const [sending, setSending] = useState(false);

@@ -61,7 +61,7 @@ export function useLock(serial: string): Lock {
           setAsked(false);
           // a restore is shown where it was started, on that Cube's settings
           if (restore) {
-            if (state.serial !== serial || state.apt) selectCube(serial); // an apartment chosen is left too
+            chooseCube(serial);
             pagesPart.showView("cube");
           } else {
             show([serial], () => button.current?.focus());

@@ -116,7 +116,7 @@ server() {
 # another rig or suite that took the PID, never gets this rig's signal.
 is_ours() {
 	case "$1" in
-	cube) [[ "$2" == *"$dir/massimo fakecube "* && "$2" == *"-listen 127.0.0.1:$cube_port "* ]] ;;
+	cube) [[ "$2" == *"$dir/massimo dev fakecube "* && "$2" == *"-listen 127.0.0.1:$cube_port "* ]] ;;
 	adb) [[ "$2" == *"-dir $dir _adb-loop "* ]] ;;
 	*) [[ "$2" == *"-data $dir/$1 "* ]] ;;
 	esac
@@ -206,7 +206,7 @@ start_cube() {
 	[ -x "$dir/massimo" ] || die "no $dir/massimo: run build first"
 	off=$(size_of "$log")
 	spawn cube "$dir" "$log" env -i PATH="$PATH" HOME="$HOME" MASSIMO_ENV_FILE=/dev/null \
-		"$dir/massimo" fakecube -greeting "$root/tools/ui-test/greeting.txt" \
+		"$dir/massimo" dev fakecube -greeting "$root/tools/ui-test/greeting.txt" \
 		-listen "127.0.0.1:$cube_port" -discovery "127.0.0.1:$disc_port" -pair 0a010d,0abcde,TEQ0000001
 	pid=$(<"$dir/cube.pid")
 	wait_line "$pid" "$log" "$off" "fake cube listening on 127.0.0.1:$cube_port " "the fake Cube"

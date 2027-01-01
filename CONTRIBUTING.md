@@ -18,7 +18,7 @@ make
 
 `make` runs the tests and builds `./massimo`.
 The other targets are in [Building from source](docs/install/source.md).
-Everything runs against the fake Cube (`massimo fakecube`), without hardware
+Everything runs against the fake Cube (`massimo dev fakecube`), without hardware
 ([Working on it](GUIDELINES/README.md#working-on-it)).
 
 ## Testing

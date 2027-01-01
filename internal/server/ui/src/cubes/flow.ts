@@ -92,8 +92,9 @@ export const cubeRooms = signal<Record<string, Room[]>>({});
  */
 export async function loadCubeRooms(serial: string): Promise<void> {
   if (cubeLoaded(serial)) {
-    // the page holds them (app.js), UiParts D216; read again where what it holds may be behind
-    if (serial !== state.serial && !cubeFresh(serial)) await loadRooms(serial).catch(() => {});
+    // the page holds them (app.js), UiParts D216; read again where what it holds may be behind, but for the
+    // Cube seen last where the page reads it anyway (pageCubes)
+    if (!cubeFresh(serial) && !(serial === state.serial && pageCubes().includes(serial))) await loadRooms(serial).catch(() => {});
     return;
   }
   const n = session();
@@ -248,7 +249,8 @@ function startTick(serial: string): void {
     n++;
     const f = flowOf(serial);
     f.left = leftOf(f.until);
-    const watched = serial === state.serial && state.eventsOpen && Date.now() < f.until;
+    // the open stream tells of it: the one of all Cubes, or its own
+    const watched = state.eventsOpen && (!state.eventsCube || state.eventsCube === serial) && Date.now() < f.until;
     if (!watched && n % 3 === 0) loadPairing(serial);
   }, 1000));
 }
@@ -260,12 +262,12 @@ function stopTick(serial: string): void {
   ticks.delete(serial);
 }
 
-/** pairingEvent takes the shown Cube's pairing_started and pairing_ended events (app.js connectEvents): the state is asked for. */
+/** pairingEvent takes a Cube's pairing_started and pairing_ended events (app.js connectEvents): its state is asked for. */
 export function pairingEvent(serial: string): void {
   loadPairing(serial);
 }
 
-/** pairingJoined takes a paired event of the shown Cube: the device is listed at once, or, with no pairing known to run, the state is asked for. */
+/** pairingJoined takes a paired event of a Cube: the device is listed at once, or, with no pairing known to run, the state is asked for. */
 export function pairingJoined(serial: string, dev: NewDevice | undefined): void {
   const f = flowOf(serial);
   if (!f.active) {

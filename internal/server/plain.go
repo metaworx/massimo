@@ -131,7 +131,7 @@ func (s *Server) refusePlain(w http.ResponseWriter, r *http.Request) {
 	viaProxy := proxied(r)
 	redirect := ok && !viaProxy && (r.Method == http.MethodGet || r.Method == http.MethodHead)
 	if s.plainRefusals.due(peer, time.Now()) {
-		answer, setting := "refused", "name the caller in "+env.PlainHTTP+" (massimo install -plain-http), or call https://"
+		answer, setting := "refused", "name the caller in "+env.PlainHTTP+" (massimo service install -plain-http), or call https://"
 		if redirect {
 			answer = "redirected to https://"
 		}

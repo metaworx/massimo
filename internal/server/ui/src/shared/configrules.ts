@@ -6,7 +6,7 @@
  *
  * The range and step of each number setting of a thermostat, as the server
  * checks them (configRequest.validate, internal/server/config_api.go), for
- * the room's configuration (rooms/) and the page Settings (house/). The
+ * the room's configuration (rooms/) and the page Room settings (house/). The
  * minimum may not be above the maximum: the server's one rule between
  * settings (config_min_above_max).
  */

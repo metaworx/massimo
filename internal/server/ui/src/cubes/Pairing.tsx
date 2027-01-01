@@ -42,7 +42,7 @@ function Joined({ serial, d }: { serial: string; d: NewDevice }) {
   const held = cubeLoaded(serial);
   const rooms = held ? roomsOfCube(serial) : cubeRooms.value[serial]; // undefined until a read of them succeeded
   // The rooms are read again; where the page holds the Cube's, its tiles and devices without a room too.
-  const reload = () => (held || serial === state.serial ? loadRooms(serial) : loadCubeRooms(serial));
+  const reload = () => (held || pageCubes().includes(serial) ? loadRooms(serial) : loadCubeRooms(serial));
   return (
     <div class="pair-device" data-rf={d.rf_address}>
       <div class="pair-device-head">

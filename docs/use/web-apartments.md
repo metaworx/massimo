@@ -49,7 +49,7 @@ an apartment that has it already keeps it.
 ## Looking at an apartment's rooms
 
 A user with the capability `apartments` (and `read`) sees the apartments
-in the Cube choice in the header, in a group **Apartments** after the Cubes.
+in the header's **Apartments** menu, after its entry **Cubes**.
 Choose one, and the page, then titled **Apartments**,
 shows that apartment's card alone in place of the Cubes' cards,
 with the rooms of every Cube it holds side by side as tiles.
@@ -67,19 +67,24 @@ setting a temperature and choosing a mode stay free.
 The page remembers your choice, an apartment or a Cube,
 and shows it again when you reload.
 If the apartment is removed, or you are no longer allowed to see it,
-the page goes back to the Cube you chose before.
+the page goes back to the Cubes' cards.
+**Cubes** in the menu leads back to them at any time.
 
 Some things stay on the Cube's card,
-which you reach by choosing the Cube in the header:
+which you reach with **Cubes** in the menu:
 deleting a room, **Wake up**, **Repair…**, renaming a room,
 a device's New batteries, its replacement, its settings restore and its history,
 the **Devices**, **Room** and **Copy** tabs of a tile's cog,
 and the devices that are in no room.
-The header's Cube information (its clock, its radio budget and its problems)
-still shows the Cube you chose last, and the log follows it too:
-its live lines, a pairing you start on it and its notifications
-reach you while an apartment is shown, as they do in its own view,
+The header's pile still shows every Cube's problems,
+and the log still follows the Cube you looked at last:
+its live lines and its notifications reach you while an apartment is shown,
 and the log's device choice lists that Cube's devices.
+Choosing a problem, or opening a room of a Cube from the log or a message,
+leaves the apartment for that Cube's card.
+A look at a Cube on Cube settings, in the log's **Cubes** choice,
+on Week programmes or on Room settings does not:
+⌂ shows the apartment again.
 A Cube whose link dropped keeps what the server last had of it,
 and its rooms are listed;
 only a Cube that is not served, or that the server has not read since it started,
@@ -201,16 +206,17 @@ and shows the card of an apartment alone, never a Cube's;
 **Cubes loaded at once** (System settings) changes nothing for it.
 Such a user has no order of cards to set
 and neither of the two pages for all rooms,
-[Week programmes](web-programmes.md) and [Settings](web-roomsettings.md).
+[Week programmes](web-programmes.md) and [Room settings](web-roomsettings.md).
 The page never offers it the list of all apartments: it is shown its own.
 
 - **One apartment.**
   A guest with one current stay lands in that apartment when the page opens,
   and sees its rooms as in [Looking at an apartment's rooms](#looking-at-an-apartments-rooms).
-  The Cube choice lists that apartment alone, under **Apartments**.
+  The header then has no menu, there being nothing else to choose.
 - **Several apartments.**
   A guest with stays in more than one apartment at once
-  is asked **Choose your apartment**, with a button for each.
+  is asked **Choose your apartment**, with a button for each;
+  the header's menu lists them, and no Cube.
   The page shows the one it chose last, and again after a reload,
   as long as it is still the guest's.
 - **No current stay.**

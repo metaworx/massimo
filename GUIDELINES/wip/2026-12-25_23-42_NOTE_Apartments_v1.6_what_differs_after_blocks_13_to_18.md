@@ -125,17 +125,45 @@ D73-A and D74-A on 2026-12-26.
   where an apartment is shown and for someone limited to apartments:
   no Cube in it, no list of the cards, and it is not kept at the top.
 - **The order of the cards is a list of Cube serials,**
-  so the page of someone limited to apartments neither shows nor uses it.
-  It does send it: a save of one setting replaces them all,
-  so the page sends back the order the server holds, unchanged, and never the browser's.
+  so the page of someone limited to apartments neither reads, shows nor sends it,
+  and takes it from no answer of the server and from no other tab.
+  Main's page sends only the settings that changed, so the server's order stays as it is,
+  and is read again once the limit ends.
   A card moved in the same second in which the limit comes goes back to its place.
-  A sign-out takes the order out of the browser for everyone,
-  so that it does not pass to the next user.
+  A sign-out, or another user in the same browser,
+  takes the order out of it with the other settings.
+- **The header chooses no Cube any more (AP HomePage, Block 8),
+  and keeps a choice of apartments alone** until Block 9 of that plan:
+  **Cubes** first, for who reads Cubes, which leads back to the Cubes' cards,
+  then the apartments.
+  It is not drawn without an apartment,
+  nor for someone limited to one apartment that is shown.
+  Where it is drawn, the header takes a second row on a screen of 340 px or less,
+  as it did with the Cube choice at 320 px.
+  A problem chosen, or a room of a Cube opened from the log or a message,
+  leaves the apartment.
+  A Cube looked at on Cube settings, in the log, on Week programmes
+  or on Room settings does not.
+- **A factory reset is offered with an apartment shown too,** for who reads Cubes:
+  Cube settings and System maintenance have a Cube choice of their own.
+  Nobody limited to apartments is offered one.
+- **Repeated failed commands that the proxy passes on are counted for each room**
+  and settle the alerts of their own room alone.
+  AP AlertsStored, Block 4, counts a room command of any room as one,
+  as it names no device.
+  A line that counts more of them is in no scoped log, alert list or stream:
+  its first line stands for it.
+  Where a stay begins within the five minutes of a count,
+  its guest reads none of these failures until they are over,
+  nor does a guest read those beyond the tenth different one in them.
+  The rules' version is 3,
+  so that a store of any earlier one is settled once more.
 - **An apartment's room says whether its Cube is connected** (`connected`),
   for the flame and for the modes that cannot be sent: `false` only while the Cube is lost,
   so that a guest does not see a reconnect made on purpose. It is new to a guest that a short loss shows at once.
-- **The pages Week programmes and Settings of all rooms and a room's reviewed Copy
-  are not for who is limited to apartments,** whatever its role allows:
+- **The pages Week programmes and Room settings and a room's reviewed Copy
+  are not for who is limited to apartments,** whatever its role allows,
+  and neither the menu ☰ nor a card offers them:
   `#programmes` and `#roomsettings` show the rooms, and the page asks for no run and no overview
   (D73-A: AP HouseSettings Block 10 builds the settings of all rooms for a resident).
   Who becomes limited while one of them is open loses it at once,
@@ -162,9 +190,6 @@ D73-A and D74-A on 2026-12-26.
   no code in the device's log on Android 8 to 12; the camera's scan;
   "Open in the browser" on an iPhone, its certificate warning included.
 - **D50-D's hardware test** waits for the owner's word.
-- **The error text of a provider is logged uncut** at an ordinary sign-in and link
-  (`internal/server/oidc.go`), on every line from v0.17 on:
-  a fix belongs on the lowest one. The sign-in of an invitation cuts it.
 - **`test_cube_save_after_the_sign_in`** (`tools/ui-test/test_sign_in_resend.py`)
   can fail on a host under heavy load, on main too:
   the page's own refresh, on its way as the session ends, meets a `401`

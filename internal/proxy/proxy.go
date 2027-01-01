@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -140,15 +141,16 @@ type Event struct {
 
 // The kinds of an Event.
 const (
-	EventConnected     = "proxy_connected"      // a client connected
-	EventDisconnected  = "proxy_disconnected"   // a client went
-	EventRefused       = "proxy_refused"        // a client turned away: the Cube is not connected, or its address has too many connections
-	EventDiscarded     = "proxy_discarded"      // a client's radio command answered as discarded, not sent: the duty cycle, too many a minute, or locked settings
-	EventDeleted       = "proxy_deleted"        // devices a client deleted
-	EventDeleteRefused = "proxy_delete_refused" // a client's delete of hidden devices refused
-	EventPairing       = "proxy_pairing"        // pairing for a client, or a client joining it
-	EventWarning       = "proxy_warning"        // a warning of the proxy's: a pairing not started, a metadata write passed unchanged
-	EventResetRefused  = "proxy_reset_refused"  // a client's a:, a factory reset, not passed on
+	EventConnected      = "proxy_connected"       // a client connected
+	EventDisconnected   = "proxy_disconnected"    // a client went
+	EventRefused        = "proxy_refused"         // a client turned away: the Cube is not connected, or its address has too many connections
+	EventDiscarded      = "proxy_discarded"       // a client's radio command answered as discarded, not sent: the duty cycle, too many a minute, or locked settings
+	EventDeleted        = "proxy_deleted"         // devices a client deleted
+	EventDeleteRefused  = "proxy_delete_refused"  // a client's delete of hidden devices refused
+	EventPairing        = "proxy_pairing"         // pairing for a client, or a client joining it
+	EventWarning        = "proxy_warning"         // a warning of the proxy's: a pairing not started, a metadata write passed unchanged
+	EventResetRefused   = "proxy_reset_refused"   // a client's a:, a factory reset, not passed on
+	EventCommandRefused = "proxy_command_refused" // a client's command that addresses radio address 000000 as a device, not passed on
 )
 
 // Why a factory reset is refused beyond that no window is open.
@@ -802,6 +804,16 @@ func (p *Proxy) passthrough(ctx context.Context, m cube.Message, remote string) 
 		if ok {
 			lines = merged
 		}
+	}
+	// What the Cube client would refuse is refused here, by the same
+	// function, on the lines as they would go: no command is made of it,
+	// so that a client cannot fail commands for devices of its choosing at
+	// no cost (AP AlertsStored, D16-B). It gets no reply, as for any
+	// command that fails.
+	if slices.ContainsFunc(lines, func(l cube.Message) bool { return cube.CheckZero(l) != nil }) {
+		p.note(Event{Kind: EventCommandRefused, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"line": string(m.Type), "why": "zero_address"}},
+			"proxy: a command to radio address 000000 refused", "remote", remote, "command", m.String())
+		return nil
 	}
 	p.log.Debug("proxy: passing command to the cube", "remote", remote, "command", m.String())
 	wctx, cancel := context.WithTimeout(ctx, p.opts.ReplyTimeout)

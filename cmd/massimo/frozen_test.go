@@ -91,12 +91,24 @@ func updateLines(t *testing.T) map[string][]string {
 	return lines
 }
 
-// The table's frozen names are those of the list, and none has an older
-// name, so that none ever says a note.
+// frozenCommand is the command a frozen name means: its own name where it
+// is frozen, or an older name kept for good.
+func frozenCommand(name string) (command, bool) {
+	for _, c := range commands() {
+		if c.frozen && c.name == name || slices.Contains(c.kept, name) {
+			return c, true
+		}
+	}
+	return command{}, false
+}
+
+// The table's frozen names are those of the list, and no frozen name has
+// an older name, so that none ever says a note.
 func TestFrozenNamesOfTheTable(t *testing.T) {
 	t.Parallel()
 	var frozen []string
 	for _, c := range commands() {
+		frozen = append(frozen, c.kept...)
 		if !c.frozen {
 			continue
 		}
@@ -125,14 +137,13 @@ func TestProgramsCallFrozenNamesAlone(t *testing.T) {
 		if len(words) > 1 && words[0] == "store" {
 			words = append([]string{words[0] + " " + words[1]}, words[2:]...)
 		}
-		c, ok := lookup(words[0])
-		if !ok || !c.frozen {
+		if _, ok := frozenCommand(words[0]); !ok {
 			t.Errorf("%s: %q calls no frozen name", name, line)
 			continue
 		}
 		for _, w := range words[1:] {
-			if flag, is := strings.CutPrefix(w, "-"); is && !slices.Contains(frozenFlags[c.name], flag) {
-				t.Errorf("%s: %q passes -%s, which is not listed for %s", name, line, flag, c.name)
+			if flag, is := strings.CutPrefix(w, "-"); is && !slices.Contains(frozenFlags[words[0]], flag) {
+				t.Errorf("%s: %q passes -%s, which is not listed for %s", name, line, flag, words[0])
 			}
 		}
 	}
