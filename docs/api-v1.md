@@ -7358,6 +7358,12 @@ and where the stored run cannot be read the writes are refused.
 
 The run sends one room at a time, its commands one after another
 through the queue at low priority.
+All Cubes send on one frequency, so the runs of all Cubes take turns:
+the next room, of any Cube, begins once the last one sent is confirmed
+or has failed, or 60 seconds after its last command without either.
+Runs in line go by who asked first, and a run asks again for each room;
+one that waits for anything else (`budget`, `cube`, …) holds nobody up.
+A restore takes no turn.
 At a room's turn its commands are built again:
 a value the thermostat has by now is not sent,
 one that is no longer the plan's `old` is skipped.
@@ -7435,7 +7441,9 @@ after a restart too where it is stored:
 `aborted` or `interrupted`;
 `why` is `cube`, `budget`, `queue` (other commands held the queue),
 `reading` (a cut-off command waits for its device to be read), `silent`,
-`restart`, `update` or `store` (the run could not be stored, so nothing is sent),
+`restart`, `update`, `store` (the run could not be stored, so nothing is sent)
+or `turn` (a room of another Cube has its turn; a run that waits
+for its own last room to be confirmed stays `running`),
 and of an interrupted run `idle`, `stopped`, `away` or `starter`.
 The state of a room, a thermostat and a change is `waiting`, `sending`,
 `sent`, `confirmed`, `unconfirmed`, `partial`, `failed`, `skipped`
@@ -8891,6 +8899,7 @@ see POST /restore),
 `failed`, `skipped`, `unsent`, `unknown`, `duty_pct`, `free_slots`,
 `ceiling_pct`;
 `state` also `paused` at the server's stop and `resumed` after its start;
+at `debug` where it begins or ends to wait for its `turn`;
 of a restore's run `kind` and `steps` in place of `rooms`;
 `warn` where a run ends with a room failed, partial or unknown,
 which raises no alert) and `config_run_room`

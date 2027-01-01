@@ -11,7 +11,7 @@ import time
 import pytest
 
 from conftest import CONTROL, TOKEN, api_call
-from helpers import (budget_of, focus_awaited, choose_dots, config_tab, control, first_thermostat_room, in_tile, own_page, plan_of, safe_route,
+from helpers import (answered, budget_of, focus_awaited, choose_dots, config_tab, control, first_thermostat_room, in_tile, own_page, plan_of, safe_route,
                      run_over, settled, stream_event, wait_until)
 
 SERIAL = "KEQ0000100"
@@ -236,6 +236,7 @@ def test_a_run_is_finished_only_once_every_room_is_confirmed(page, case, kind, s
     stub.run = stubbed_run("done", *zip(rooms_of_server(), states), kind=kind)
     page.evaluate("MassimoParts.pages.showView('programmes')")
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)  # not the line of the run the test before left
     line = page.locator("#programmes .house-job [role=status]")
     line.wait_for()
     said = line.inner_text()
@@ -257,6 +258,7 @@ def test_the_result_stays_in_reach_and_the_focus_is_kept(page, case, watch):
     stub.refuse_plans = 10
     watch.expected.append(("/config/plan", 503))
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
     button = copy_tab(page, source).locator(".copy-result")
     button.click()
     dialog = page.locator(DIALOG)
@@ -290,6 +292,7 @@ def test_the_result_stays_in_reach_and_the_focus_is_kept(page, case, watch):
 
     stub.run = stubbed_run("done", (one, "unsent"))
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
     retry = dialog.locator(".house-retry")
     retry.wait_for()
     assert retry.inner_text().startswith("Retry") or case.lang == "de", retry.inner_text()
@@ -320,6 +323,7 @@ def test_nothing_sent_offers_no_undo(page, case, watch):
     watch.expected.append(("/config/plan", 400))
     stub.run = stubbed_run("aborted", (one, "unsent"))
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
     copy_tab(page, source).locator(".copy-result").click()
     page.locator(DIALOG + " .house-retry").wait_for()
     held, last = settled(page, lambda: [p.get("action") for p in stub.plans], lambda got: "undo" in got, 5)
@@ -337,6 +341,7 @@ def test_an_aborted_retry_can_be_undone(page, case):
     stub.plan = plan_of(one)
     stub.run = stubbed_run("aborted", (one, "unsent"))
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
     copy_tab(page, source).locator(".copy-result").click()
     page.locator(DIALOG + " .house-undo").click()
     held, last = settled(page, lambda: len(stub.starts), lambda n: n == 1, 5)
@@ -360,6 +365,7 @@ def test_retry_lists_only_what_it_sends(page, case, watch):
     stub.run["rooms"][0]["devices"][0]["changes"] += [{"field": f, "old": 1, "new": 2, "state": "confirmed"}
                                                       for f in ("comfort_temp", "min_temp", "max_temp", "window_open_temp", "temp_offset")]
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
     copy_tab(page, source).locator(".copy-result").click()
     dialog = page.locator(DIALOG)
     row = dialog.locator(f".house-rooms > li[data-room='{one['id']}']")
@@ -382,6 +388,7 @@ def test_a_retry_answered_late_is_read_again(page, case):
     stub.plan = plan_of(one)
     stub.run = stubbed_run("done", (one, "failed"))
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
     copy_tab(page, source).locator(".copy-result").click()
     stub.hold_starts = True
     page.locator(DIALOG + " .house-retry").click()
@@ -444,6 +451,7 @@ def test_a_late_abort_answer_does_not_bring_the_lock_back(page, case, watch):
     stub = Stub(page)
     stub.run = stubbed_run("running", (one, "sending"))
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
     copy_tab(page, source).locator(".copy-result").click()
     page.locator(DIALOG + " .house-abort").click()
     page.locator(".float.confirm-box .confirm-yes").click()
@@ -551,6 +559,7 @@ def test_a_held_cube_holds_the_key_lock_and_the_configuration_again(page, case):
     preview = {"plan": "stubbed", "cost_pct": 1, "notes": [], "steps": [], "warnings": []}
     safe_route(page, "**/repair/config*", lambda route: answer(route, 200, preview))
     stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
     tile = page.locator(in_tile(one))
     tile.locator(".tile-info").click()
     row = tile.locator(".devices .device:not(.virtual)").filter(has=page.locator(".device-lock")).first
@@ -589,3 +598,60 @@ def test_the_tabs_choices_are_their_users(page, case):
     kept_for(user)
     page.evaluate("MassimoParts.signedOut()")
     assert page.evaluate(f"!{kept}"), "a sign-out drops them"
+
+
+def test_the_page_behind_the_result_does_not_scroll(page, case):
+    """A wheel over the dialog, at its end too, and over the dim beside it
+    leaves the page where it is; what is sticky keeps its place, and closed,
+    the page scrolls again."""
+    run_over(page, SERIAL)
+    stub = Stub(page)
+    stub.plan = plan_of(rooms_of_server()[0])
+    stub.run = stubbed_run("done", *((room, "unconfirmed") for room in rooms_of_server()[:4]))
+    page.evaluate("MassimoParts.pages.showView('programmes')")
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
+    show = page.locator("#programmes .house-job .house-show")
+    show.wait_for()
+    # as tall as a house of many rooms makes it
+    page.evaluate("document.querySelector('#programmes').style.minHeight = '300vh'; window.scrollTo(0, 200)")
+    show.click()
+    dialog = page.locator(DIALOG)
+    dialog.locator(".house-close").wait_for()
+    where = page.evaluate("[window.scrollY, document.querySelector('.top').getBoundingClientRect().top]")
+    box = dialog.bounding_box()
+    for x, y in ((box["x"] + box["width"] / 2, box["y"] + box["height"] / 2), (3, 3)):
+        page.mouse.move(x, y)
+        for delta in (2000, 2000, -4000, 2000):
+            page.mouse.wheel(0, delta)
+            page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    assert page.evaluate("[window.scrollY, document.querySelector('.top').getBoundingClientRect().top]") == where, "the page held still"
+    dialog.locator(".house-close").click()
+    before = page.evaluate("window.scrollY")
+    page.mouse.move(150, 300)
+    page.mouse.wheel(0, 150)
+    assert wait_until(page, f"window.scrollY !== {before}", 5), "closed, it scrolls again"
+
+
+def test_retry_sends_every_room_not_confirmed_at_once(page, case):
+    """One button for all of a Cube's rooms that can be retried, none where
+    there is one alone."""
+    run_over(page, SERIAL)
+    source, one, two, three = rooms_of_server()[:4]
+    stub = Stub(page)
+    stub.plan = plan_of(one)
+    stub.run = stubbed_run("done", (one, "unconfirmed"), (two, "failed"), (three, "confirmed"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    answered(page)
+    copy_tab(page, source).locator(".copy-result").click()
+    dialog = page.locator(DIALOG)
+    button = dialog.locator(".house-retry-all")
+    button.wait_for()
+    assert " 2 " in " " + button.inner_text(), button.inner_text()
+    assert {"of": "stubbed", "action": "retry"} in stub.plans, f"planned for all rooms: {stub.plans}"
+    button.click()
+    assert focus_awaited(page, ".house-head"), "the focus is on the run's line"
+    stub.run = stubbed_run("done", (one, "unconfirmed"), (three, "confirmed"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    button.wait_for(state="detached")
+    dialog.locator(".house-retry").wait_for()

@@ -228,6 +228,7 @@ function CubePart({ serial, shown }: { serial: string; shown: string[] }) {
     );
   }
   const rooms = run.rooms || [];
+  const again = rooms.filter((r) => RETRY.has(r.state));
   const why = whyLine(run);
   const manage = can("configure");
   // the plans of Retry and Undo are of the rooms as they are: asked again where one's state changes
@@ -260,6 +261,10 @@ function CubePart({ serial, shown }: { serial: string; shown: string[] }) {
           );
         })}
       </ul>
+      {/* the rooms' own Retry each, in one: not where a choice made since would be sent the run's value instead */}
+      {!live && manage && run.id && again.length > 1 && !again.some((r) => changedSince(serial, r)) && (
+        <Again serial={serial} stamp={stamp} cls="house-retry-all" request={{ of: run.id, action: "retry" }} label={(cost) => t("house.retryAll", { n: again.length, cost })} sent={headFocus} />
+      )}
       {aborting && <Notice text={t("house.aborting")} />}
       {live && run.state === "waiting" && run.why === "budget" && <p class="muted small">{t("house.budgetReturns")}</p>}
       <StateLine text={error} ok={false} cls="small" role="alert" />

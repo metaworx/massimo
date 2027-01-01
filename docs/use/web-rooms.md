@@ -1138,13 +1138,17 @@ and how much of the hour's radio budget it takes.
 
 The server sends the rooms one after another and goes on
 when you close the page.
+It sends one room at a time, also where several Cubes are being sent to,
+because the Cubes disturb each other on the air:
+the next room follows once the last one is confirmed or has failed,
+or after a minute.
 It uses at most 70 % of the budget of an hour;
 beyond that it waits and goes on by itself.
 The progress shows each room.
 *Confirmed* means that the device's configuration shows the new value;
 a room that is *not confirmed* may still have taken the change.
 **Abort** stops before the next room,
-**Retry** sends one room again
+**Retry** sends one room again, or all that are not confirmed at once,
 and **Undo** sends the old values back.
 The Copy tab opens the progress or the result again.
 
@@ -1176,6 +1180,8 @@ each room with its state,
 **Abort**, which asks first and says what stays,
 and once it is over **Retry** per room, above it what its plan sends
 (under each device where they differ, folded past four lines),
+**Retry** for all of the Cube's rooms not confirmed where there are several
+(not while one of them has a newer choice not sent yet),
 and **Undo**, each with its cost.
 Neither shows where the server plans nothing to send.
 Undo is asked for every ended run of **Send**:
