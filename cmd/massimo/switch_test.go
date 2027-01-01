@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,50 @@ func TestServeRefusesAStrayArgument(t *testing.T) {
 		}
 		if err != nil && c.args[len(c.args)-1] == "extra" && strings.Contains(err.Error(), "write -") {
 			t.Errorf("%v: a hint for no switch: %v", c.args, err)
+		}
+	}
+}
+
+// What follows an empty -token may be the token, typed after a space:
+// serve refuses it without showing it, in the error or on stderr. An
+// argument after another flag is quoted as any stray one.
+func TestServeKeepsWhatFollowsAnEmptyToken(t *testing.T) {
+	clearCubeEnv(t)
+	resetLogLevel(t)
+	const made = "made-up-token"
+	const hidden = "serve: -token got no value, and what followed it is not shown: write -token=<value>, without a space"
+	base := []string{"-addr", "127.0.0.1:1", "-listen", "127.0.0.1:0"}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-token=", made}, hidden},
+		{[]string{"--token=", made, "-proxy", "off"}, hidden},
+		{[]string{"-token", "", made}, hidden},
+		{[]string{"-token=", "-" + made}, hidden},
+		{[]string{"-token=", "--" + made + "=x"}, hidden},
+		{[]string{"-token=", "---" + made}, hidden},
+		{[]string{"-token=", "-proxy", "off", "extra"}, `serve: unexpected argument "extra"`},
+		{[]string{"extra", "-token=", made}, `serve: unexpected argument "extra"`},
+	} {
+		out, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stderr := os.Stderr
+		os.Stderr = out
+		err = runServe(append(append([]string{}, base...), c.args...))
+		os.Stderr = stderr
+		out.Close()
+		printed, readErr := os.ReadFile(out.Name())
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%q: %v, want %s", c.args, err, c.want)
+		}
+		if strings.Contains(string(printed), made) {
+			t.Errorf("%q: stderr shows the value: %s", c.args, printed)
 		}
 	}
 }
