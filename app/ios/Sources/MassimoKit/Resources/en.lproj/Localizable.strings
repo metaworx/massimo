@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 The Massimo Authors */
+/* Android's texts of the same names (app/android, strings.xml). */
+"err_not_allowed" = "This page may not ask the app for that.";
+"err_bad_call" = "The page asked the app for something it does not know.";
+"err_no_server" = "There is no such server in the app.";
+"err_no_address" = "A server needs an address on the LAN or one from elsewhere.";
+"err_bad_address" = "Not the address of a server: %1$@";
+"err_take_saved" = "The server saved answers at one of its addresses again: there is nothing to take on.";
+"err_take_gone" = "No server answers at the server's addresses with that id now. Check again, then try again.";
+"err_bad_fp" = "That is not a SHA-256 fingerprint.";
+"err_internal" = "Something went wrong in the app: %1$@";
+"probe_unreachable" = "Not reachable: %1$@";
+"probe_no_name" = "The server's name cannot be looked up: check the phone's internet connection.";
+"probe_timeout" = "No answer within four seconds.";
+"probe_not_massimo" = "This is not a Massimo server.";
+"probe_status" = "The server answered with status %1$ld.";
+"err_unproven" = "This address did not show that it is the server, so nothing was sent to it.";
+"err_unproven_learned" = "This address did not show that it is the server the app knows, so nothing was sent to it. If the server is the right one, remove it here and add it again.";
+"err_ca_kept" = "The app holds the key of a certificate authority (CA) for this server, so nothing of what it trusts of the server is changed here. If your administrator has told you that the server was reinstalled, remove it and add it again; if not, get in touch with them.";
+"err_cert_dates" = "The server's certificate is valid from %1$@ to %2$@, and this phone's clock says %3$@. Check the date and time of the phone; where they are right, the certificate on the server needs renewing.";
+"probe_ca_plain" = "This server has a certificate authority (CA), so the app does not use plain HTTP for it. Use its https:// address.";
+"probe_redirect_plain" = "This address redirects to one without encryption, which Massimo does not follow.";
+"probe_redirect_loop" = "This address redirects more than five times in a row.";
+"probe_redirect_bad" = "This address redirects to something that is not a Massimo server.";

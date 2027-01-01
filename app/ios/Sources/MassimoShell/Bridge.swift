@@ -29,9 +29,14 @@ final class BridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
             opened: opened()
         )
         let body = message.body as? String ?? ""
-        let reply = bridge.reply(to: body, from: caller)
-        log.notice("bridge: \(Bridge.logName(of: body), privacy: .public) from \(String(describing: caller), privacy: .public): \(reply.hasPrefix("{\"result\"") ? "answered" : "refused", privacy: .public)")
-        replyHandler(reply, nil)
+        let bridge = self.bridge
+        // the caller is taken as the message comes; the answer is made off the
+        // main thread, and handed back on it
+        Task.detached {
+            let reply = await bridge.reply(to: body, from: caller)
+            log.notice("bridge: \(Bridge.logName(of: body), privacy: .public) from \(String(describing: caller), privacy: .public): \(reply.hasPrefix("{\"result\"") ? "answered" : "refused", privacy: .public)")
+            DispatchQueue.main.async { replyHandler(reply, nil) }
+        }
     }
 }
 #endif

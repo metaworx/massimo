@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 The Massimo Authors */
+/* Android's texts of the same names (app/android, strings.xml). */
+"err_not_allowed" = "Ta strona nie może prosić aplikacji o to.";
+"err_bad_call" = "Strona poprosiła aplikację o coś, czego ona nie zna.";
+"err_no_server" = "Tego serwera nie ma w aplikacji.";
+"err_no_address" = "Serwer potrzebuje adresu w sieci lokalnej albo adresu z zewnątrz.";
+"err_bad_address" = "To nie jest adres serwera: %1$@";
+"err_take_saved" = "Zapisany serwer znów odpowiada pod jednym ze swoich adresów: nie ma czego przejmować.";
+"err_take_gone" = "Pod adresami serwera nie odpowiada teraz żaden serwer z tym identyfikatorem. Sprawdź ponownie, a potem spróbuj jeszcze raz.";
+"err_bad_fp" = "To nie jest odcisk SHA-256.";
+"err_internal" = "Coś poszło nie tak w aplikacji: %1$@";
+"probe_unreachable" = "Nieosiągalny: %1$@";
+"probe_no_name" = "Nie można znaleźć serwera po nazwie: sprawdź połączenie telefonu z internetem.";
+"probe_timeout" = "Brak odpowiedzi w ciągu czterech sekund.";
+"probe_not_massimo" = "To nie jest serwer Massimo.";
+"probe_status" = "Serwer odpowiedział statusem %1$ld.";
+"err_unproven" = "Ten adres nie wykazał, że jest serwerem, więc nic do niego nie wysłano.";
+"err_unproven_learned" = "Ten adres nie wykazał, że jest serwerem, który zna aplikacja, więc nic do niego nie wysłano. Jeśli to właściwy serwer, usuń go tutaj i dodaj ponownie.";
+"err_ca_kept" = "Aplikacja zna dla tego serwera klucz urzędu certyfikacji (CA), więc nic z tego, czemu ufa, nie jest tu zmieniane. Jeśli administrator powiedział ci, że serwer zainstalowano ponownie, usuń go i dodaj ponownie; jeśli nie, skontaktuj się z nim.";
+"err_cert_dates" = "Certyfikat serwera jest ważny od %1$@ do %2$@, a zegar tego telefonu wskazuje %3$@. Sprawdź datę i godzinę telefonu; jeśli są poprawne, trzeba odnowić certyfikat na serwerze.";
+"probe_ca_plain" = "Ten serwer ma urząd certyfikacji (CA), więc aplikacja nie używa dla niego zwykłego HTTP. Użyj jego adresu https://.";
+"probe_redirect_plain" = "Ten adres przekierowuje na adres bez szyfrowania, za czym Massimo nie podąża.";
+"probe_redirect_loop" = "Ten adres przekierowuje więcej niż pięć razy z rzędu.";
+"probe_redirect_bad" = "Ten adres przekierowuje na coś, co nie jest serwerem Massimo.";

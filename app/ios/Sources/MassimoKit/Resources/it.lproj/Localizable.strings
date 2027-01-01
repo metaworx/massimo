@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 The Massimo Authors */
+/* Android's texts of the same names (app/android, strings.xml). */
+"err_not_allowed" = "Questa pagina non può chiedere questo all'app.";
+"err_bad_call" = "La pagina ha chiesto all'app qualcosa che non conosce.";
+"err_no_server" = "Questo server non esiste nell'app.";
+"err_no_address" = "Un server ha bisogno di un indirizzo nella rete locale o di uno dall'esterno.";
+"err_bad_address" = "Non è l'indirizzo di un server: %1$@";
+"err_take_saved" = "Il server salvato risponde di nuovo a uno dei suoi indirizzi: non c'è nulla da rilevare.";
+"err_take_gone" = "Nessun server risponde ora agli indirizzi del server con questo ID. Controlla di nuovo, poi riprova.";
+"err_bad_fp" = "Non è un'impronta SHA-256.";
+"err_internal" = "Qualcosa è andato storto nell'app: %1$@";
+"probe_unreachable" = "Non raggiungibile: %1$@";
+"probe_no_name" = "Il nome del server non si riesce a risolvere: controlla la connessione a internet del telefono.";
+"probe_timeout" = "Nessuna risposta entro quattro secondi.";
+"probe_not_massimo" = "Questo non è un server Massimo.";
+"probe_status" = "Il server ha risposto con lo stato %1$ld.";
+"err_unproven" = "Questo indirizzo non ha dimostrato di essere il server, quindi non gli è stato inviato nulla.";
+"err_unproven_learned" = "Questo indirizzo non ha dimostrato di essere il server che l'app conosce, quindi non gli è stato inviato nulla. Se il server è quello giusto, rimuovilo qui e aggiungilo di nuovo.";
+"err_ca_kept" = "L'app conosce la chiave di un'autorità di certificazione (CA) per questo server, quindi qui non viene modificato nulla di ciò di cui si fida. Se il tuo amministratore ti ha detto che il server è stato reinstallato, rimuovilo e aggiungilo di nuovo; altrimenti mettiti in contatto con lui.";
+"err_cert_dates" = "Il certificato del server è valido dal %1$@ al %2$@, e l'orologio di questo telefono segna %3$@. Controlla data e ora del telefono; se sono giuste, il certificato del server va rinnovato.";
+"probe_ca_plain" = "Questo server ha un'autorità di certificazione (CA), quindi l'app non usa il semplice HTTP per esso. Usa il suo indirizzo https://.";
+"probe_redirect_plain" = "Questo indirizzo reindirizza a uno senza cifratura, che Massimo non segue.";
+"probe_redirect_loop" = "Questo indirizzo reindirizza più di cinque volte di seguito.";
+"probe_redirect_bad" = "Questo indirizzo reindirizza a qualcosa che non è un server Massimo.";

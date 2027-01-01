@@ -26,7 +26,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #if DEBUG
         let shell = DebugHook.shell(version: version)
         #else
-        let shell = ShellViewController(store: NoServers(), version: version)
+        let shell = ShellViewController(version: version)
         #endif
         let window = UIWindow(windowScene: windows)
         window.rootViewController = shell

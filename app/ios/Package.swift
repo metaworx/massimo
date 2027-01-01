@@ -12,12 +12,13 @@ import PackageDescription
 
 let package = Package(
     name: "MassimoApp",
+    defaultLocalization: "en",
     platforms: [.iOS(.v15), .macOS(.v12)],
     products: [
         .library(name: "MassimoShell", targets: ["MassimoShell"])
     ],
     targets: [
-        .target(name: "MassimoKit", resources: [.copy("bridge.js")]),
+        .target(name: "MassimoKit", resources: [.copy("bridge.js"), .process("Resources")]),
         .target(name: "MassimoShell", dependencies: ["MassimoKit"]),
         .testTarget(name: "MassimoKitTests", dependencies: ["MassimoKit"])
     ]

@@ -7,24 +7,97 @@ import XCTest
 
 /// The bridge's messages, and who may send which, as OriginsTest.kt's.
 final class BridgeTests: XCTestCase {
-    private let bridge = Bridge(store: NoServers(), version: "0.0.0-test")
+    private var directory: URL!
+    private var bridge: Bridge!
     private let opened = "https://192.0.2.1:8099"
+    private let notAllowed = Texts.app.get("err_not_allowed")
+    private let badCall = Texts.app.get("err_bad_call")
 
-    private func ask(_ call: String, from caller: Caller) throws -> [String: Any] {
-        let reply = bridge.reply(to: #"{"call":"\#(call)","args":[]}"#, from: caller)
+    override func setUpWithError() throws {
+        directory = try TestCerts.directory()
+        bridge = Bridge(
+            store: ServerStore(file: directory.appendingPathComponent("servers.json")),
+            settings: AppSettings(file: directory.appendingPathComponent("settings.json")),
+            version: "0.0.0-test", userAgent: "Massimo/test", discovery: NoSearch()
+        )
+    }
+
+    override func tearDownWithError() throws {
+        try FileManager.default.removeItem(at: directory)
+    }
+
+    private func ask(_ call: String, from caller: Caller) async throws -> [String: Any] {
+        let reply = await bridge.reply(to: #"{"call":"\#(call)","args":[]}"#, from: caller)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any])
     }
 
-    func testWhatTheAppAnswers() throws {
-        XCTAssertEqual(bridge.reply(to: #"{"call":"servers","args":[]}"#, from: .connect), #"{"result":[]}"#)
-        XCTAssertEqual(bridge.reply(to: #"{"call":"settings"}"#, from: .connect), #"{"result":{"appearance":"system"}}"#)
-        XCTAssertEqual(bridge.reply(to: #"{"call":"about"}"#, from: .connect), #"{"result":{"can":false,"version":"0.0.0-test"}}"#)
-        XCTAssertEqual(bridge.reply(to: #"{"call":"takeLink"}"#, from: .connect), #"{"result":null}"#)
+    private func reply(_ message: String) async -> String {
+        await bridge.reply(to: message, from: .connect)
     }
 
-    func testACallNotBuiltSaysSoWithItsCode() throws {
-        for (call, caller) in [("probe", Caller.connect), ("token", .server), ("login.status", .server)] {
-            let reply = try ask(call, from: caller)
+    func testWhatTheAppAnswers() async throws {
+        let servers = await reply(#"{"call":"servers","args":[]}"#)
+        XCTAssertEqual(servers, #"{"result":[]}"#)
+        let settings = await reply(#"{"call":"settings"}"#)
+        XCTAssertEqual(settings, #"{"result":{"appearance":"system"}}"#)
+        let about = await reply(#"{"call":"about"}"#)
+        XCTAssertEqual(about, #"{"result":{"can":false,"version":"0.0.0-test"}}"#)
+        let link = await reply(#"{"call":"takeLink"}"#)
+        XCTAssertEqual(link, #"{"result":null}"#)
+    }
+
+    func testTheCallsOfTheList() async throws {
+        var applied: [String] = []
+        bridge.appearance = { applied.append($0) }
+        let saved = await reply(#"{"call":"save","args":[{"name":"Home","node":"n","lan":"https://192.0.2.1:8099/","push":false}]}"#)
+        let server = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(saved.utf8)) as? [String: Any])["result"] as? [String: Any]
+        let id = try XCTUnwrap(server?["id"] as? String)
+        XCTAssertEqual(server?["opening"] as? String, "open")
+        XCTAssertEqual(server?["login"] as? String, "")
+        XCTAssertTrue(server?["session"] is NSNull)
+        XCTAssertEqual(server?["start"] as? Bool, true)
+        let fp = "SHA256:" + Array(repeating: "AB", count: 32).joined(separator: ":")
+        let trusted = await reply(#"{"call":"trust","args":["\#(id)","\#(fp)",true]}"#)
+        XCTAssertEqual(trusted, #"{"result":null}"#)
+        let listed = await reply(#"{"call":"servers"}"#)
+        XCTAssertTrue(listed.contains(#""fp":"\#(fp)""#), listed)
+        let mode = await reply(#"{"call":"saveSettings","args":[{"appearance":"dark"}]}"#)
+        XCTAssertEqual(mode, #"{"result":{"appearance":"dark"}}"#)
+        XCTAssertEqual(applied, ["dark"])
+        let removed = await reply(#"{"call":"remove","args":["\#(id)",""]}"#)
+        XCTAssertEqual(
+            removed,
+            #"{"result":{"keys":[],"local":false,"pending":false,"refused":[],"refusedUnknown":false,"revoked":false,"sessions":[]}}"#
+        )
+        let none = await reply(#"{"call":"servers"}"#)
+        XCTAssertEqual(none, #"{"result":[]}"#)
+        let searched = await reply(#"{"call":"discover","args":[10]}"#)
+        XCTAssertEqual(searched, #"{"result":null}"#)
+    }
+
+    func testARefusedSaveSaysItsWords() async throws {
+        let empty = await reply(#"{"call":"save","args":[{}]}"#)
+        XCTAssertEqual(empty, #"{"error":"\#(Texts.app.get("err_no_address"))"}"#)
+        for message in [
+            #"{"call":"save","args":[]}"#, #"{"call":"save","args":[{"link_ca":"x"}]}"#, #"{"call":"saveSettings","args":[{"appearance":"blue"}]}"#,
+            #"{"call":"probe","args":[[1]]}"#, #"{"call":"probe","args":[["a","b","c","d","e","f","g","h","i","j","k","l","m","n","o","p","q"]]}"#,
+            #"{"call":"trust","args":["x"]}"#
+        ] {
+            let got = await reply(message)
+            XCTAssertEqual(got, #"{"error":"\#(badCall)"}"#, message)
+        }
+    }
+
+    func testAnEventIsTheContractsCustomEvent() {
+        XCTAssertEqual(
+            Bridge.eventScript(["type": "network"]),
+            #"window.dispatchEvent(new CustomEvent("massimo", { detail: {"type":"network"} }));"#
+        )
+    }
+
+    func testACallNotBuiltSaysSoWithItsCode() async throws {
+        for (call, caller) in [("readLink", Caller.connect), ("token", .server), ("login.status", .server)] {
+            let reply = try await ask(call, from: caller)
             XCTAssertNil(reply["result"], call)
             XCTAssertEqual(reply["error"] as? String, Bridge.notBuilt, call)
             XCTAssertEqual(reply["code"] as? String, "not_built", call)
@@ -32,15 +105,16 @@ final class BridgeTests: XCTestCase {
         }
     }
 
-    func testARefusalHasNoCode() throws {
+    func testARefusalHasNoCode() async throws {
         for (call, caller) in [("servers", Caller.server), ("token", .connect), ("servers", .none), ("anything", .connect)] {
-            let reply = try ask(call, from: caller)
-            XCTAssertEqual(reply["error"] as? String, Bridge.notAllowed, call)
+            let reply = try await ask(call, from: caller)
+            XCTAssertEqual(reply["error"] as? String, notAllowed, call)
             XCTAssertNil(reply["code"], call)
             XCTAssertNil(reply["result"], call)
         }
         for message in ["", "[]", "{}", #"{"call":1}"#] {
-            XCTAssertEqual(bridge.reply(to: message, from: .connect), #"{"error":"\#(Bridge.badCall)"}"#, message)
+            let got = await reply(message)
+            XCTAssertEqual(got, #"{"error":"\#(badCall)"}"#, message)
         }
     }
 
@@ -180,4 +254,8 @@ final class BridgeTests: XCTestCase {
         XCTAssertTrue(Bridge.script(opened: nil).hasSuffix(#"(...["massimo-app:\/\/appassets","",13]);"#))
         XCTAssertTrue(Bridge.script(opened: opened).hasSuffix(#"(...["massimo-app:\/\/appassets","https:\/\/192.0.2.1:8099",13]);"#))
     }
+}
+
+private struct NoSearch: Discovering {
+    func search(ms: Int, found: @escaping ([String: Any]) -> Void) async throws {}
 }

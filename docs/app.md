@@ -3,9 +3,10 @@
 The app for Android is the web UI in a thin native shell
 (roadmap item 16); one for iOS is being built (item 17, AP IosApp;
 `app/README.md`, "The iOS app").
-The iOS app shows the connect page, judges a server's certificate and answers
-the bridge's version and little else ("**On iOS**", below);
-what this document says of the adapter without naming a system
+The iOS app keeps the list of servers, searches, probes and trusts them
+and judges their certificates, and does not yet sign in or open them
+("**On iOS**", below);
+what this document says of the adapter beyond that without naming a system
 is, until then, the Android app's.
 The shell shows one page of the project's own, the connect page,
 and then the page of the server the user chose, as a browser would.
@@ -1016,7 +1017,7 @@ the page sees only what follows.
   which the document-start scripts define for the connect page and the opened
   server's origin alone.
 
-  **On iOS** (AP IosApp v1.0, Block 1).
+  **On iOS** (AP IosApp v1.0, Blocks 1 and 2).
   The connect page is the app's `ui/`,
   served by a `WKURLSchemeHandler` under a scheme of the app's own,
   at `massimo-app://appassets/ui/connect.html`:
@@ -1052,16 +1053,59 @@ the page sees only what follows.
   and a page whose process has ended give way to the list.
   What the iOS app answers so far:
   `version`; `about()`, with `can` `false`;
-  `servers()`, an empty list; `settings()`, the defaults; `takeLink()`, `null`.
+  `servers()`, `save`, `remove`, `discover`, `probe`, `trust` and `takeNode`,
+  as the table below says,
+  with the differences named here;
+  `settings()` and `saveSettings`, the appearance applied to the app's window;
+  `takeLink()`, `null`.
   Every other call of the two pages rejects with
   "Not built yet in the iOS app.", the `code` `not_built`
-  and `params` `{call}`,
-  so that the connect page says that its search failed.
+  and `params` `{call}`.
+  No sign-in is built, so a server's `login` is empty, its `session` `null`
+  and its `opening` `"open"`,
+  `remove` revokes nothing and answers `revoked` and `local` `false`
+  with empty lists,
+  `takeNode` forgets no login and no session,
+  `save` takes no `link_ca` (no link is read yet),
+  and `open` is not built: the list opens no server yet.
+  The servers and the app's settings are kept as `servers.json`
+  and `settings.json` in `massimo/` in the app's Application Support,
+  that directory out of the backups;
+  a servers' file that does not read is kept aside as `.bad`.
+  Nothing secret is in them.
+  An address is taken where its host has one spelling:
+  a name of ASCII letters, digits, `-` and `.`,
+  four decimal numbers, or an IPv6 address without a zone,
+  which the app writes as RFC 5952 does when it compares origins.
+  `discover` browses with `NWBrowser`
+  and resolves each service by DNS-SD
+  (`DNSServiceResolve`, `DNSServiceGetAddrInfo`),
+  which connects to no server.
+  A service is resolved once its TXT record is there,
+  or near the search's end without one.
+  Where `NWBrowser` fails, at the start or later, the search ends
+  with the `code` `err_internal`.
+  iOS asks the user once for the local network
+  (`NSLocalNetworkUsageDescription`, `NSBonjourServices`);
+  while the user has not allowed it, a search finds nothing
+  and ends as any other, with no error.
+  The `network` event comes of `NWPathMonitor`'s changes.
+  App Transport Security is off for the app's connections
+  (`NSAllowsArbitraryLoads`):
+  the rules above need plain HTTP to a server that never showed a CA
+  and certificates that only the app accepts,
+  at whatever name or address the user types,
+  which a list of exceptions cannot name;
+  what is accepted is the app's rules' to say ("The server's CA").
   `exit`, `backOpen` and `core` are not defined,
   and the page, which tests for them, offers none:
   an iPhone's app does not end itself and has no Back,
   and the server on the phone is a later block's.
-  No event is sent yet.
+  The events sent so far are `found` and `network`,
+  to the connect page once its document is the one committed.
+  The web view sets no `Massimo/<version> (…)` user-agent name yet,
+  by which a session is named ("The login by fingerprint");
+  it comes with the sign-in (AP IosApp v1.0, Block 3).
 
 ### The calls of the connect page
 
@@ -1962,28 +2006,49 @@ and no trust of the user's replaces the CA for it.
   At a first contact the same holds, on the same host alone
   ("How the page uses it").
 
-**On iOS** (AP IosApp v1.0, Block 1).
+**On iOS** (AP IosApp v1.0, Blocks 1 and 2).
 The web view asks the app about the certificate of **every** new TLS
 connection, the page's, its scripts', `fetch`'s, XHR's and the event stream's,
 whether or not the system trusts it, and keeps no earlier answer
 (tried in the Simulator at `127.0.0.1`, iOS 26.3),
-so the adapter judges every connection, not the page's load alone
-(`PageTrust.swift`, `CaTrust.swift`).
+so the adapter judges every connection, not the page's load alone.
+One rule (`TrustRule.swift`) judges the web view's connections
+(`PageTrust.swift`) and the probe's own (`URLSession`, `Prober.swift`),
+so that the two cannot differ; each of the probe's requests has a session
+of its own, and follows no redirect by itself.
 Where a server has a CA, its leaf certificate is accepted
-(signed by the CA's key, within its dates, not the signed answer's)
+(signed by the CA's key, within its dates, not the signed answer's),
+or a certificate that the signed answer proved in this run of the app,
 and any other is refused,
 one the system's authorities trust among them:
 default handling would let that one through.
+A server whose CA is learned is accepted at a certificate
+that the system trusts and an answer proved:
+on Android a certificate the system trusts is not asked about,
+so the page there loads it.
 The refusal rejects the protection space;
 cancelling the challenge would leave an event stream without an `error` event.
 The adapter remembers by origin that it refused, and why,
 for the page's message.
-A server without a CA is left to the system's authorities.
-Not built yet: the store of servers, and with it where the CA comes from
-(a Debug build takes it from a launch argument, `app/README.md`),
-the probe, the pinned fingerprint, the signed answer, the hand-over,
-a new key, the redirect and the page's messages of a refusal:
-a page that fails to load gives way to the list, which says nothing of it yet.
+The opened server's origin is judged by that server's record,
+whatever other saved server has the same address;
+another origin by what the app keeps of it.
+An origin that is no saved server's is left to the system's authorities,
+as is, at a server without a CA, every certificate
+but the pinned and the followed ones.
+On iOS the system's trust includes the authorities
+that a user installed and enabled,
+and the app cannot tell them from Apple's;
+Android's app trusts none of them.
+So the rule "the system's authorities, never one a user added" (D37-A)
+does **not** hold on iOS for a learned CA:
+an authority the user enabled can vouch for the address it is learned at.
+Nothing learns a CA on iOS yet.
+Not built yet: the learning of a CA
+(it comes with the first request that carries something held),
+the page's messages of a refusal at an open server
+(`open` is not built), and the way at home.
+A page that fails to load gives way to the list, which says nothing of it yet.
 
 The signed answer and the statements are asked with no `Origin` header,
 so that the server's cross-origin protection refuses neither behind a proxy that

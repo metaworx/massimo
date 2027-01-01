@@ -5,7 +5,7 @@ import Foundation
 import Security
 
 /// Certificate is what the rules of a box's CA read of a certificate's DER.
-public struct Certificate {
+public struct Certificate: Equatable {
     /// tbs is the signed part as it is in the DER, its tag and length included.
     public let tbs: Data
     /// signatureAlgorithm is the OID the certificate is signed with, in DER, its value alone.
@@ -13,13 +13,38 @@ public struct Certificate {
     public let signature: Data
     public let notBefore: Date
     public let notAfter: Date
+    /// subject and issuer are the names' parts, as the DER orders them.
+    public let subject: [[Attribute]]
+    public let issuer: [[Attribute]]
+    /// spki is the SubjectPublicKeyInfo.
+    public let spki: Data
+    /// isAuthority is basicConstraints' cA.
+    public let isAuthority: Bool
+    /// nameConstraints is the extension's value, nil where there is none.
+    public let nameConstraints: Data?
+    /// names are the subject's alternative names that are DNS names and IP addresses.
+    public let names: [String]
+
     /// commonNames are the subject's common names.
-    public let commonNames: [String]
+    public var commonNames: [String] {
+        subject.joined().filter { $0.type == Data([0x55, 0x04, 0x03]) }.compactMap(\.text)
+    }
+
+    /// Attribute is one pair of a Name: the type's OID value, the value's
+    /// text where it is a string, and its DER.
+    public struct Attribute: Equatable {
+        public let type: Data
+        public let text: String?
+        public let der: Data
+    }
 }
 
 /// Refusal is why a certificate is not the server's under its CA.
-public enum Refusal: String, Equatable {
+public enum Refusal: String, Error, Equatable {
     case unreadable
+    /// untrusted is a certificate that is not the pinned one, or that the
+    /// phone's authorities do not vouch for, or not for the name asked.
+    case untrusted
     /// proofCertificate is the signed answer's certificate, which is never a server's.
     case proofCertificate
     case notOfTheCa
@@ -44,8 +69,12 @@ public enum CaTrust {
         (oid([0x2B, 0x81, 0x04, 0x00, 0x22]), 384, 97),
         (oid([0x2B, 0x81, 0x04, 0x00, 0x23]), 521, 133)
     ]
-    // ecdsa-with-SHA256, -SHA384 and -SHA512
+    // ecdsa-with-SHA256, -SHA384 and -SHA512,
+    // and sha256-, sha384- and sha512WithRSAEncryption, which a certificate of a server's own may carry
     private static let algorithms: [(oid: Data, algorithm: SecKeyAlgorithm)] = [
+        (oid([0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B]), .rsaSignatureMessagePKCS1v15SHA256),
+        (oid([0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0C]), .rsaSignatureMessagePKCS1v15SHA384),
+        (oid([0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0D]), .rsaSignatureMessagePKCS1v15SHA512),
         (oid([0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02]), .ecdsaSignatureMessageX962SHA256),
         (oid([0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x03]), .ecdsaSignatureMessageX962SHA384),
         (oid([0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x04]), .ecdsaSignatureMessageX962SHA512)
@@ -83,43 +112,83 @@ public enum CaTrust {
         else { return nil }
         if fields.first?.tag == 0xA0 { fields.removeFirst() } // the version
         // serial, signature, issuer, validity, subject, the key
-        guard fields.count >= 6, fields[1].body == outer[1].body, fields[3].tag == 0x30, fields[4].tag == 0x30,
+        guard fields.count >= 6, fields[1].body == outer[1].body, fields[2].tag == 0x30, fields[3].tag == 0x30,
+              fields[4].tag == 0x30, fields[5].tag == 0x30,
               let validity = Der.children(fields[3].body), validity.count == 2,
               let notBefore = Der.time(validity[0]), let notAfter = Der.time(validity[1]),
-              let names = commonNames(fields[4])
+              let issuer = name(fields[2]), let subject = name(fields[4])
         else { return nil }
+        var isAuthority = false
+        var constraints: Data?
+        var names: [String] = []
+        if let wrapped = fields.dropFirst(6).first(where: { $0.tag == 0xA3 }),
+           let list = Der.only(wrapped.body), let extensions = Der.children(list.body) {
+            for e in extensions {
+                guard let parts = Der.children(e.body), parts.count >= 2, parts[0].tag == 0x06, let value = parts.last, value.tag == 0x04 else { continue }
+                switch parts[0].body {
+                case Data([0x55, 0x1D, 0x13]):
+                    isAuthority = Der.only(value.body).flatMap { Der.children($0.body) }?.first.map { $0.tag == 0x01 && $0.body != Data([0]) } ?? false
+                case Data([0x55, 0x1D, 0x1E]):
+                    constraints = value.body
+                case Data([0x55, 0x1D, 0x11]):
+                    names = alternativeNames(value.body)
+                default:
+                    break
+                }
+            }
+        }
         return Certificate(
             tbs: outer[0].whole,
             signatureAlgorithm: algorithmID.body,
             signature: Data(outer[2].body.dropFirst()),
             notBefore: notBefore,
             notAfter: notAfter,
-            commonNames: names
+            subject: subject,
+            issuer: issuer,
+            spki: fields[5].whole,
+            isAuthority: isAuthority,
+            nameConstraints: constraints,
+            names: names
         )
     }
 
-    // commonNames are the common names (2.5.4.3) of a Name: a SEQUENCE of
-    // SETs of pairs. A name that cannot be read makes the certificate none,
-    // so that the signed answer's is not passed by an unknown string form.
-    private static func commonNames(_ name: Der.Value) -> [String]? {
+    private static func alternativeNames(_ value: Data) -> [String] {
+        guard let list = Der.only(value), let all = Der.children(list.body) else { return [] }
+        return all.compactMap { n in
+            if n.tag == 0x82 { return String(decoding: n.body, as: UTF8.self) }
+            if n.tag != 0x87 { return nil }
+            let b = [UInt8](n.body)
+            if b.count == 4 { return b.map(String.init).joined(separator: ".") }
+            // as Java writes it: eight parts, none left out
+            if b.count == 16 { return (0..<8).map { String(Int(b[2 * $0]) << 8 | Int(b[2 * $0 + 1]), radix: 16) }.joined(separator: ":") }
+            return nil
+        }
+    }
+
+    // name are the parts of a Name: a SEQUENCE of SETs of pairs. A name that
+    // cannot be read makes the certificate none, so that the signed answer's
+    // is not passed by an unknown string form.
+    private static func name(_ name: Der.Value) -> [[Certificate.Attribute]]? {
         guard let sets = Der.children(name.body) else { return nil }
-        var out: [String] = []
+        var out: [[Certificate.Attribute]] = []
         for set in sets {
             guard let pairs = Der.children(set.body) else { return nil }
+            var part: [Certificate.Attribute] = []
             for pair in pairs {
                 guard let kv = Der.children(pair.body), kv.count == 2, kv[0].tag == 0x06 else { return nil }
-                if kv[0].body != Data([0x55, 0x04, 0x03]) { continue }
-                let encoding: String.Encoding
+                let encoding: String.Encoding?
                 switch kv[1].tag {
                 case 0x0C, 0x13, 0x16: encoding = .utf8 // UTF8String, PrintableString, IA5String
                 case 0x14: encoding = .isoLatin1 // TeletexString
                 case 0x1E: encoding = .utf16BigEndian // BMPString
                 case 0x1C: encoding = .utf32BigEndian // UniversalString
-                default: return nil
+                default: encoding = nil
                 }
-                guard let text = String(data: kv[1].body, encoding: encoding) else { return nil }
-                out.append(text)
+                let text = encoding.flatMap { String(data: kv[1].body, encoding: $0) }
+                if text == nil && (encoding != nil || kv[0].body == Data([0x55, 0x04, 0x03])) { return nil }
+                part.append(Certificate.Attribute(type: kv[0].body, text: text, der: kv[1].whole))
             }
+            out.append(part)
         }
         return out
     }
@@ -164,7 +233,7 @@ public enum CaTrust {
 
 // Der reads the few DER values of a certificate and of a key: a tag of one
 // byte and a definite length, nothing else.
-private enum Der {
+enum Der {
     struct Value {
         let tag: UInt8
         let body: Data

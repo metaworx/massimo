@@ -18,6 +18,22 @@ public enum Navigation: Equatable {
     case drop
 }
 
+/// ListDocument says whether the document committed in the web view is the
+/// connect page's, which alone is sent events: the web view's address is the
+/// one being loaded, and says the list's while a server's page is still shown,
+/// and the other way round.
+public struct ListDocument {
+    public private(set) var committed = false
+
+    public init() {}
+
+    /// commit is a navigation committed, to `origin`.
+    public mutating func commit(origin: String?) { committed = origin == Origins.app }
+
+    /// leave is the list's document given up: another is loaded in its place, or its process has ended.
+    public mutating func leave() { committed = false }
+}
+
 /// Origins of the pages the shell shows, and what each may ask of the bridge,
 /// as Origins.kt's.
 public enum Origins {
@@ -46,24 +62,156 @@ public enum Origins {
     ]
 
     /// of is the origin of an http or https URL or of one of the shell's own,
-    /// `scheme://host[:port]` with the scheme's own port left out and an IPv6
-    /// address in brackets, as the web view writes one; nil for any other URL.
+    /// `scheme://host[:port]` with the scheme's own port left out, in the one
+    /// spelling a WKSecurityOrigin and an authentication challenge give:
+    /// lower case, an IPv6 address as RFC 5952 writes it, in brackets. nil for
+    /// any other URL, and for a spelling Android's java.net.URI gives no host
+    /// of: a name with letters beyond ASCII (it is typed as punycode), with an
+    /// underscore, or a number that is not four decimal parts (`0x7f.1`,
+    /// `127.1`, `010.0.0.1`), which a web view would take for another.
     public static func of(_ url: String) -> String? {
-        guard let parts = URLComponents(string: url.trimmingCharacters(in: .whitespaces)),
-              let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https" || scheme == appScheme,
-              let host = parts.host?.lowercased(), !host.isEmpty
-        else { return nil }
-        return of(scheme: scheme, host: host, port: parts.port ?? 0)
+        guard let parts = split(url) else { return nil }
+        return "\(parts.scheme)://\(parts.host)" + suffix(parts.scheme, parts.port)
     }
 
     /// of is the origin of a scheme, a host and a port, 0 for the scheme's own,
-    /// as a WKSecurityOrigin gives them.
+    /// as a WKSecurityOrigin and a challenge's protection space give them.
     public static func of(scheme: String, host: String, port: Int) -> String {
         var h = host.lowercased()
-        if h.contains(":") && !h.hasPrefix("[") { h = "[" + h + "]" }
+        if h.hasPrefix("[") && h.hasSuffix("]") { h = String(h.dropFirst().dropLast()) }
+        if h.contains(":") { h = "[" + (ipv6(h) ?? h) + "]" }
         let s = scheme.lowercased()
-        let usual = s == "https" ? 443 : s == "http" ? 80 : 0
-        return port == 0 || port == usual ? "\(s)://\(h)" : "\(s)://\(h):\(port)"
+        return "\(s)://\(h)" + suffix(s, port)
+    }
+
+    private static func suffix(_ scheme: String, _ port: Int) -> String {
+        let usual = scheme == "https" ? 443 : scheme == "http" ? 80 : 0
+        return port == 0 || port == usual ? "" : ":\(port)"
+    }
+
+    /// Parts are an address taken apart; `host` is canonical, without brackets
+    /// only where it is no IPv6 address.
+    public struct Parts {
+        public let scheme: String
+        public let host: String
+        public let port: Int
+        public let userInfo: String?
+        public let path: String
+        public let query: String?
+        public let fragment: String?
+        /// bare is the host without an IPv6 address's brackets.
+        public var bare: String {
+            host.hasPrefix("[") ? String(host.dropFirst().dropLast()) : host
+        }
+    }
+
+    // what java.net.URI refuses anywhere in an address
+    private static let illegal = CharacterSet(charactersIn: " \"<>\\^`{|}").union(.controlCharacters).union(.whitespacesAndNewlines)
+
+    public static func split(_ url: String) -> Parts? {
+        let text = url.trimmingCharacters(in: .whitespaces)
+        guard text.unicodeScalars.allSatisfy({ !illegal.contains($0) }), let colon = text.range(of: "://") else { return nil }
+        let scheme = text[..<colon.lowerBound].lowercased()
+        guard scheme == "http" || scheme == "https" || scheme == appScheme else { return nil }
+        var rest = text[colon.upperBound...]
+        var fragment: String?
+        var query: String?
+        if let at = rest.firstIndex(of: "#") {
+            fragment = String(rest[rest.index(after: at)...])
+            rest = rest[..<at]
+        }
+        if let at = rest.firstIndex(of: "?") {
+            query = String(rest[rest.index(after: at)...])
+            rest = rest[..<at]
+        }
+        let slash = rest.firstIndex(of: "/") ?? rest.endIndex
+        var authority = rest[..<slash]
+        let path = String(rest[slash...])
+        var userInfo: String?
+        if let at = authority.lastIndex(of: "@") {
+            userInfo = String(authority[..<at])
+            authority = authority[authority.index(after: at)...]
+        }
+        let host: String
+        var after: Substring
+        if authority.hasPrefix("[") {
+            guard let end = authority.firstIndex(of: "]"),
+                  let six = ipv6(String(authority[authority.index(after: authority.startIndex)..<end]))
+            else { return nil }
+            host = "[" + six + "]"
+            after = authority[authority.index(after: end)...]
+        } else {
+            let end = authority.firstIndex(of: ":") ?? authority.endIndex
+            guard let name = name(String(authority[..<end])) else { return nil }
+            host = name
+            after = authority[end...]
+        }
+        var port = 0
+        if !after.isEmpty {
+            guard after.first == ":" else { return nil }
+            after = after.dropFirst()
+            if !after.isEmpty {
+                guard after.allSatisfy({ $0.isASCII && $0.isNumber }), let n = Int(after), n >= 1, n <= 65535 else { return nil }
+                port = n
+            }
+        }
+        return Parts(scheme: scheme, host: host, port: port, userInfo: userInfo, path: path, query: query, fragment: fragment)
+    }
+
+    // name is a host's name or IPv4 address in lower case, nil for another spelling.
+    private static func name(_ host: String) -> String? {
+        let h = host.lowercased()
+        guard !h.isEmpty, h.unicodeScalars.allSatisfy({ $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == ".") })
+        else { return nil }
+        var labels = h.split(separator: ".", omittingEmptySubsequences: false)
+        if labels.count > 1 && labels.last == "" { labels.removeLast() }
+        guard !labels.contains(""), let last = labels.last else { return nil }
+        if last.first?.isNumber != true { return h }
+        // a number: four decimal parts, written one way alone
+        let parts = h.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4, parts.allSatisfy({ p in Int(p).map { $0 >= 0 && $0 <= 255 && String($0) == p } == true }) else { return nil }
+        return h
+    }
+
+    // ipv6 is an IPv6 address as RFC 5952 writes it, in hex alone; nil for
+    // another text, and for one with a zone, which names no server.
+    private static func ipv6(_ text: String) -> String? {
+        var address = in6_addr()
+        guard !text.contains("%"), inet_pton(AF_INET6, text, &address) == 1 else { return nil }
+        let b = withUnsafeBytes(of: &address) { [UInt8]($0) }
+        return ipv6(bytes: b)
+    }
+
+    /// ipv6 writes the 16 bytes of an address as RFC 5952 does.
+    static func ipv6(bytes b: [UInt8]) -> String {
+        let g = (0..<8).map { Int(b[2 * $0]) << 8 | Int(b[2 * $0 + 1]) }
+        var best = -1
+        var length = 1
+        var i = 0
+        while i < 8 {
+            var j = i
+            while j < 8 && g[j] == 0 { j += 1 }
+            if j - i > length {
+                best = i
+                length = j - i
+            }
+            i = j == i ? i + 1 : j
+        }
+        func hex(_ from: Int, _ to: Int) -> String { g[from..<to].map { String($0, radix: 16) }.joined(separator: ":") }
+        return best < 0 ? hex(0, 8) : hex(0, best) + "::" + hex(best + length, 8)
+    }
+
+    /// plain reports whether `url` is reached without TLS, or is no address.
+    public static func plain(_ url: String) -> Bool {
+        of(url)?.hasPrefix("http://") ?? true
+    }
+
+    /// numbered reports whether `url` names its server by a number, or not at all.
+    public static func numbered(_ url: String) -> Bool {
+        guard var host = split(url)?.host else { return true }
+        if host.hasSuffix(".") { host.removeLast() }
+        if host.isEmpty || host.contains(":") { return true }
+        return host.split(separator: ".").last?.first?.isNumber != false
     }
 
     /// byPage is where a page's own navigation to `url` on the shell's origin

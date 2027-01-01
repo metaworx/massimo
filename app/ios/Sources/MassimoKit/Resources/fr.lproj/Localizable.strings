@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 The Massimo Authors */
+/* Android's texts of the same names (app/android, strings.xml). */
+"err_not_allowed" = "Cette page ne peut pas demander cela à l'application.";
+"err_bad_call" = "La page a demandé à l'application quelque chose qu'elle ne connaît pas.";
+"err_no_server" = "Ce serveur n'existe pas dans l'application.";
+"err_no_address" = "Un serveur a besoin d'une adresse sur le réseau local ou d'une adresse depuis l'extérieur.";
+"err_bad_address" = "Ce n'est pas l'adresse d'un serveur : %1$@";
+"err_take_saved" = "Le serveur enregistré répond de nouveau à l'une de ses adresses : il n'y a rien à reprendre.";
+"err_take_gone" = "Aucun serveur ne répond maintenant aux adresses du serveur avec cet identifiant. Vérifiez de nouveau, puis réessayez.";
+"err_bad_fp" = "Ce n'est pas une empreinte SHA-256.";
+"err_internal" = "Une erreur s'est produite dans l'application : %1$@";
+"probe_unreachable" = "Injoignable : %1$@";
+"probe_no_name" = "Le nom du serveur est introuvable : vérifiez la connexion internet du téléphone.";
+"probe_timeout" = "Aucune réponse en quatre secondes.";
+"probe_not_massimo" = "Ce n'est pas un serveur Massimo.";
+"probe_status" = "Le serveur a répondu avec le statut %1$ld.";
+"err_unproven" = "Cette adresse n'a pas montré qu'elle est le serveur, rien ne lui a donc été envoyé.";
+"err_unproven_learned" = "Cette adresse n'a pas montré qu'elle est le serveur que l'application connaît, rien ne lui a donc été envoyé. S'il s'agit du bon serveur, retirez-le ici puis ajoutez-le de nouveau.";
+"err_ca_kept" = "L'application connaît la clé d'une autorité de certification (CA) pour ce serveur, rien de ce qu'elle lui accorde n'est donc modifié ici. Si votre administrateur vous a dit que le serveur a été réinstallé, retirez-le puis ajoutez-le de nouveau ; sinon, contactez-le.";
+"err_cert_dates" = "Le certificat du serveur est valable du %1$@ au %2$@, et l'horloge de ce téléphone indique %3$@. Vérifiez la date et l'heure du téléphone ; si elles sont justes, le certificat du serveur doit être renouvelé.";
+"probe_ca_plain" = "Ce serveur a une autorité de certification, l'application n'utilise donc pas le HTTP simple pour lui. Utilisez son adresse https://.";
+"probe_redirect_plain" = "Cette adresse redirige vers une adresse sans chiffrement, ce que Massimo ne suit pas.";
+"probe_redirect_loop" = "Cette adresse redirige plus de cinq fois de suite.";
+"probe_redirect_bad" = "Cette adresse redirige vers autre chose qu'un serveur Massimo.";
