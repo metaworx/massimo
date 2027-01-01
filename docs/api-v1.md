@@ -6392,7 +6392,7 @@ who made or signed the backup plays no part.
 
 Two restores start no wait at all:
 
-- **`massimo store restore` on the box, into the store itself**,
+- **`massimo server restore` on the box, into the store itself**,
   with the server stopped: who reaches the box is trusted with everything.
   The same command through a running server is a restore over the API,
   and so is every route of the server: they wait.
@@ -6483,7 +6483,7 @@ of state `notices_waiting`, which `notices_waiting_over` settles
 once mail is on again or none waits.
 
 **After a restore of the users** (the route, a new box's and
-`massimo store restore`; not a plan), and after one of the settings
+`massimo server restore`; not a plan), and after one of the settings
 that brings another smarthost, port, mode, user or CA certificate,
 another `from`, `from_name` or `reply_to`, mail switched off
 where it was on, or another `security_notices`, mail is held off:
