@@ -201,6 +201,21 @@ def test_back_keeps_the_filters_and_a_cards_menu_clears_them(page, loaded, view)
     assert filtered(page, view) == [False] * len(on), "an address of another Cube"
 
 
+@pytest.mark.cases("1100-en")
+@pytest.mark.parametrize("loaded", ("one",), indirect=True)
+@pytest.mark.parametrize("view", list(PAGES))
+def test_an_address_naming_no_cube_but_an_objects_own_name(page, loaded, view):
+    """Under "one" an address that names __proto__ shows the Cube seen last and
+    marks nothing on every object. It holds the behaviour: only a listed
+    Cube's serial was ever taken from the address."""
+    page.evaluate(f"chooseCube('{SECOND}')")
+    page.evaluate(f"history.replaceState(null, '', location.pathname + '#{view}?cube=__proto__')")
+    page.reload()
+    shown_cubes(page, view, {SECOND})
+    assert page.evaluate("state.serial") == SECOND
+    assert page.evaluate("({}).stale === undefined")
+
+
 def unanswered(page):
     """The Cubes' list with the second Cube as one configured by its address
     that has not answered yet, without a serial number; returns the call
