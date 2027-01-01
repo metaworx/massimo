@@ -8,6 +8,215 @@ the next minor, a fix counts the suffix up.
 
 ## [Unreleased]
 
+## [0.21.0-alpha.1] - 2027-01-01
+
+### Added
+
+- `GET /api/v1/cubes/{sn}/config`: the settings and week programmes of
+  all rooms of a Cube in one answer.
+
+- A settings run: `…/config/plan` and `…/config/run` send changes to
+  many rooms of a Cube, one at a time under the radio budget, waiting
+  by themselves; `DELETE` aborts.
+
+- A settings run goes on after a restart or a crash of the server, ends
+  where its starter may no longer send, and gives an automatic update
+  its turn.
+
+- A setpoint change of an RT or WT in the log now says who asked for
+  it, and the user choice of the log finds it.
+
+- API: one event stream for all Cubes, `GET /api/v1/events`.
+
+- A settings run locks the settings of its Cube, and can be retried and
+  undone, also after a restart.
+
+- The log also says when a setpoint was changed by the week programme,
+  a window, a boost or holiday that ran out, or at the device,
+  and names the linked device whose week programme it follows.
+
+- The log's API filters for setpoint changes (`setpoints=all` or
+  `no_program`) and for one room (`room=<uid>`), a deleted room's too.
+
+- The log has a view of the setpoint changes of one room or device,
+  each with from, to and who or what made it.
+
+- "Setpoint changes" in the ⋯ of a room, an RT and a WT lists the last
+  changes with who or what made them, and "More …" opens them all.
+
+- Maintenance mode: `massimo maintenance on|off|status` shuts the
+  API and keeps the Cubes; a maintenance key and, from the box itself,
+  the settings file's key still get in.
+
+- Maintenance mode closes the Cube proxies and discovery
+  (`-proxies keep` leaves them) and ends the event streams but a
+  maintenance key's; the Cubes stay connected.
+
+- The page shows maintenance mode on one card that takes the
+  maintenance key, with a banner and a switch-off for its session.
+
+- `massimo user end-sessions|remove-passwords|end-keys -all` ends
+  everybody's sessions, passwords and keys, with one-time codes for
+  the owners; `user added -since` lists what was added.
+
+- A restore from a backup made before all passwords or API keys were
+  removed brings none back and keeps those set since; it says so.
+
+- The House tile's ECO and COMFORT can be kept until each room's next
+  switch point, then Auto; the panel names the rooms on holiday before
+  a send ends their holiday.
+
+- The app's connect page says that a server is in maintenance mode, and
+  after all passwords were removed, the server backups' card warns that
+  a backup made before restores none.
+
+- An owner switches maintenance mode on from the page, with the password,
+  optionally keeping the Cube proxies open; the maintenance key is
+  shown once, with a button that enters with it.
+
+- Maintenance can factory-reset a Cube: choose it, type its serial, and
+  the page says whether the Cube accepted it (capability factory.reset).
+
+- A restore of a Cube waits for the radio budget, goes on after a restart
+  and can be aborted and retried. The page shows its progress to whoever
+  may see it, and offers the backup from before.
+
+- "Cubes loaded at once" on the Maintenance page: a page may read and
+  follow one Cube at a time, one card open, which saves work on a small
+  box such as a Raspberry Pi 1. Automatic picks that there, else all.
+
+- The server on a phone gets maintenance mode, switched on and off
+  on the app's card of it in App settings.
+
+- ⌂ has a row with a button for each Cube's card and a list of all, and
+  the cards can be put in your own order, on a card or in My settings.
+
+- A page Week programmes (in ☰ and a Cube's ⋯) shows every room's week,
+  and chooses days for one or many rooms, sent together after review.
+
+- A page Room settings (in ☰ and a Cube's ⋯) shows all rooms' settings,
+  and chooses values for one or many rooms, sent together after review.
+
+### Changed
+
+- The log in the store keeps the room of each line.
+
+- The log keeps if a warning is settled. One a person settles stays past
+  `log.keep_days`, but no failed sign-in, failed or unconfirmed command
+  or proxy refusal. An older massimo needs `massimo store downgrade`.
+
+- Badges in the head of a Cube, a device or a panel that do not fit
+  beside the name go under ⋯ and end where it does.
+
+- Mode (on the sign-in card too), Reading speed and "Shown in full"
+  are sliding switches instead of lists: every option visible, one tap
+  to choose.
+
+- "Search again" in a lost Cube's ⋯ searches and connects at once.
+  Whoever may add Cubes may also search for them; System settings → Cubes
+  has the button.
+
+- The web UI's types refuse a draft for a password field.
+
+- More source comments name the plan of the toast, repair and clock
+  decisions they cite.
+
+- The install steps have pages of their own under docs/install/, one per
+  platform, and the home page of the site links them there.
+
+- The README is a short front page: the server, command line, settings
+  and release pages are under docs/, and the settings texts name them.
+
+- The LAN proxy limits each client address (radio up to 80 % duty cycle
+  and 30 commands a minute, other lines delayed past a burst, at most 8
+  connections), and Massimo sends its own radio commands no faster.
+
+- A client of the LAN proxy can no longer factory-reset a Cube with a:
+  unless a holder of the new factory.reset allows it for a short time,
+  which the maintenance mode ends.
+
+- Dependencies updated: age 1.4.0, x/crypto 0.62.0, sqlite 1.64.0,
+  TypeScript 7.1.2, Biome 2.6.12, pages artifact 5.0.1, Gradle 9.9.4,
+  biometric 1.4.0, core 1.20.0, fragment 1.9.2 and json 20261213.
+
+- A guest no longer changes week programmes or settings, nor marks new
+  batteries: the role `guest` loses `configure` if its set is unchanged.
+  Who should keep it needs the role `operator` or one of your own.
+
+- `massimo cube restore` restores through the server running on this
+  computer and watches it. Without one, or for a Cube it does not manage,
+  it needs `-direct`; `-dry-run` works without.
+
+- Installing, the Debian package and updating have their own pages under
+  `docs/`; `packaging/README.md` is now the maintainer's document.
+
+- Messages of the web UI and of `install` and `update` that named
+  `packaging/README.md` now name the page under `docs/` with the text.
+
+- `massimo status`, `watch`, `backup`, `restore` and `netconfig` are now
+  `massimo cube …` (`netconfig`: `cube network`), with `cube send`; the
+  old names say so on standard error and are removed in 0.23.
+
+- The command line page groups its commands and has flag tables made
+  from the program; `-h` names every flag's value and shows `-addr` as
+  optional.
+
+- A Cube's card opened shows the rooms the page holds at once, and
+  another Cube's problems are known at once too.
+
+- ⌂ shows a card per Cube, with a line per room while closed, its mode
+  and its own commands.
+
+- A room's **Copy** shows a review with the radio cost first, then the
+  server sends it: progress, Abort, Retry and Undo. While a Cube is sent
+  to, its settings are locked in the page.
+
+- Every documentation page of the site has a header and the documents
+  beside or after its text; the new landing page says that eco buttons
+  are shown and kept, not operated.
+
+- The home page of the site says what Massimo is, in the README's words,
+  and links each platform's install page; its old anchors still answer.
+
+- A LAN proxy client's repeated failed commands are counted in one line
+  of the log. The proxy itself now refuses its commands to radio address
+  000000, which never reached the Cube, and logs that in its own line.
+
+- Settings sent to several Cubes go one room at a time over all Cubes,
+  so that the Cubes no longer disturb each other on the air.
+
+- A Cube's card shows the disk of unsaved changes on the corner of the
+  cube, where it takes no room.
+
+### Removed
+
+- The header chooses no Cube any more: Cube settings and the log choose
+  their own, and everything else names the Cube of its card.
+
+### Fixed
+
+- An open alert stays in the list however much is logged after it, and a
+  settled one leaves it: neither is looked for in the newest thousand
+  lines any more. The list pages (`limit`, `before`, `more`) (API)
+
+- A sign-in step begun before maintenance mode and answered from a
+  maintenance session is refused before it sets a password
+  or spends a code.
+
+- `-h`, `--help` and `massimo help <command>` print each command's and
+  subcommand's own usage on standard output and end with 0, `version -h`,
+  `tls -h` and `maintenance off -h` among them.
+
+- A setting or colour scheme changed in one tab of a browser shows in its
+  other tabs of the same user at once, without loading them anew.
+
+- The page behind an open dialog no longer scrolls.
+
+### Security
+
+- A password removed for everybody, or left out by a restore, no longer
+  lets its user set a second factor up without the one-time code.
+
 ## [0.20.0-alpha.2] - 2026-12-26
 
 ### Added
