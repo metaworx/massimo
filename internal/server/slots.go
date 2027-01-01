@@ -125,6 +125,7 @@ func (s *Server) slotsSent(rt *runtime, m cube.Message, r *cube.SendResult) {
 		rt.slots.mu.Lock()
 		rt.slots.lastRadio = now
 		rt.slots.mu.Unlock()
+		s.turn.heard(rt, time.Now())
 	}
 	s.slotsRead(rt, r.FreeMemorySlots, now)
 }

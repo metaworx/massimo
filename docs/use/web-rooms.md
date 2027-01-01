@@ -1142,6 +1142,8 @@ It sends one room at a time, also where several Cubes are being sent to,
 because the Cubes disturb each other on the air:
 the next room follows once the last one is confirmed or has failed,
 or after a minute.
+Settings saved for a single room or device wait for other Cubes in the same way;
+temperature, mode, boost and the key lock go at once.
 It uses at most 70 % of the budget of an hour;
 beyond that it waits and goes on by itself.
 The progress shows each room.
@@ -1170,6 +1172,9 @@ their times as "17 °C until 06:30", present and new on lines of their own;
 what is left out as already equal,
 silent and out-of-date devices, the backup and the cost of an Undo,
 and that past the run's ceiling it waits.
+A Cube that may be stuck, its memory slots held with nothing sent for an hour,
+is said so, with **Reboot the Cube** for a role that may, which asks first;
+**Send** works all the same.
 **Send** starts it; a plan that changed meanwhile is made and shown again.
 **Cancel** and **Send** stay in view over a long list.
 A request past what the server reads (64 KB) says to send less at once;
@@ -1188,6 +1193,8 @@ Undo is asked for every ended run of **Send**:
 a room not sent after an aborted **Retry** may have got the first send.
 A plan that cannot be made says why, with **Ask again**.
 A room not confirmed is never said to have failed or to have been sent.
+A run whose Cube takes the changes but sends nothing on waits and says so,
+with **Reboot the Cube** again, and goes on by itself after it.
 Closed, the run goes on;
 the Copy tab opens it again (**Show progress**, then **Result**)
 while the server holds it.

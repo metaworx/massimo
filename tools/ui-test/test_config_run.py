@@ -644,3 +644,45 @@ def test_retry_sends_every_room_not_confirmed_at_once(page, case):
     stream_event(page, "config_run", {"cube_serial": SERIAL})
     button.wait_for(state="detached")
     dialog.locator(".house-retry").wait_for()
+
+
+def test_a_stuck_cube_is_said_and_rebooted(page, case):
+    """The review says that the Cube may send nothing on and offers its
+    reboot, which asks first with the radiograms it drops; a run that waits
+    for it says so and offers it too."""
+    run_over(page, SERIAL)
+    asked = []
+
+    def reboot(route):
+        asked.append(route.request.post_data_json)
+        answer(route, 202, {"sent": True, "answered": True, "status": 0})
+
+    safe_route(page, f"**/api/v1/cubes/{SERIAL}/reboot", reboot)
+    source, one = rooms_of_server()[:2]
+    stub = Stub(page)
+    stub.plan = {**plan_of(one), "duty_cycle_pct": 0, "stuck": {"held_slots": 32, "max_slots": 50}}
+    form = choose_copy(page, source, (one,))
+    form.locator("button[type=submit]").click()
+    dialog = page.locator(DIALOG)
+    notice = dialog.locator(".house-stuck")
+    notice.wait_for()
+    assert "32" in notice.inner_text(), notice.inner_text()
+    assert dialog.evaluate("(d) => d.scrollWidth <= d.clientWidth"), "the dialog does not scroll sideways"
+    notice.locator(".house-reboot").click()
+    box = page.locator(".float.confirm-box")
+    box.wait_for()
+    assert not asked, "it asks first"
+    assert "32" in box.inner_text(), f"what the reboot drops: {box.inner_text()}"
+    box.locator(".confirm-yes").click()
+    assert wait_until(page, "!document.querySelector('.house-stuck .house-reboot')", 10), notice.inner_text()
+    assert asked == [{"pending": 32}], asked
+    assert dialog.locator(".house-send").get_attribute("aria-disabled") != "true", "it can be sent all the same"
+    dialog.locator(".house-cancel").click()
+
+    stub.run = {**stubbed_run("waiting", (one, "waiting")), "why": "stuck"}
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    copy_tab(page, source).locator(".copy-result").click()
+    dialog.locator(".house-stuck .house-reboot").wait_for()
+    stub.run = stubbed_run("running", (one, "sending"))
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    dialog.locator(".house-stuck").wait_for(state="detached")

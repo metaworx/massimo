@@ -1,4 +1,4 @@
-# AP HouseSettings v1.26: Programmes and settings of all rooms
+# AP HouseSettings v1.27: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -21,9 +21,9 @@ Block 10 is for 0.22.
 Radio figures are estimates.
 On real Cubes the owner tried runs on 2026-12-30 (one Cube, all confirmed)
 and 2026-12-31 (five Cubes at once, most rooms not confirmed).
-Since then the Cubes take turns (D21-A); not yet tried on real Cubes.
-Open: D22, a Cube that sends nothing on,
-and D23, whether the API's other writes take turns too.
+Since then the Cubes take turns (D21-A), single settings writes too (D23-A),
+and a Cube that sends nothing on is told (D22-A);
+none of it tried on real Cubes yet.
 Block 10 waits for the owner's go.
 
 ### Blocks
@@ -99,24 +99,40 @@ so the Cubes alternate.
 A run that waits for budget, its Cube or an update steps out of the line,
 and what it has on the air still counts for the 60 seconds.
 The wait is no idle time; `why` is `turn` while another Cube's room is sent.
-A restore and the API's other writes take no turn.
+Restores and single writes: D23.
 
-**D22: What does a run do with a Cube that sends nothing on?** Open.
+**D22: What does a run do with a Cube that sends nothing on?**
+D22-A, the owner, 2027-01-01.
 
-- D22-A (recommended): the review says so and offers **Reboot the Cube**;
+- D22-A (taken): the review says so and offers **Reboot the Cube**;
   a run that meets it waits and says why.
 - D22-B: the review says so; the run sends all the same.
 
-**D23: Do the API's other writes take turns too?** Open;
+As built: held slots do not prove it,
+since a radiogram for a device that does not answer holds one as well.
+So the review says "may be stuck" from 10 held slots
+at 0 % duty cycle with nothing sent for 15 minutes.
+The run sends its first room all the same:
+where a greeting at least two minutes later still says 0 % with slots held,
+it sends no more (`why` `stuck`) until the slots are free.
+
+**D23: Do the API's other writes take turns too?** D23-A, 2027-01-01;
 the owner asked on 2027-01-01 whether D21-A can be a general rule.
 A write of the API is answered once the Cube took it, within 2 to 5 minutes.
 
-- D23-A (recommended): settings, week programmes and restores take the turn,
+- D23-A (taken): settings, week programmes and restores take the turn,
   a single write before the runs in line;
   temperature, mode, boost and key lock go at once,
   and the next room waits a few seconds after them.
 - D23-B: every write takes the turn, a temperature too.
-- D23-C: the runs alone, as built.
+- D23-C: the runs alone.
+
+As built: a single write waits for other Cubes only, not for its own,
+and gives up when its time limit ends, with nothing sent.
+A restore takes the turn for each step;
+where nobody else waits it goes on as fast as before.
+The pause after a temperature on another Cube is 5 seconds.
+Moving, pairing and removing devices take no turn.
 
 Also taken: a result says **Finished** only once every room is confirmed,
 **Sent** while one is not yet, **Ended** where one failed or was left out;
@@ -1115,7 +1131,7 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.26, one room at a time over all Cubes (D21-A)
+    chore(aps): HouseSettings v1.27, a stuck Cube and turns for all settings (D22-A, D23-A)
 
     Five Cubes sending at once left most rooms not confirmed.
 
@@ -1187,3 +1203,4 @@ a scoped resident sends to its rooms and finds no other room anywhere.
   the page behind a dialog does not scroll.
 - **v1.26** (2027-01-01): D21-A taken and built:
   one room at a time over all Cubes; D23 opened.
+- **v1.27** (2027-01-01): D22-A and D23-A taken and built.
