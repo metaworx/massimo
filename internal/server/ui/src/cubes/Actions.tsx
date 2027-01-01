@@ -32,12 +32,12 @@ import { can } from "../shared/me";
 import { MenuItem } from "../shared/menu";
 import { cubePath } from "../shared/path";
 import { type AskWhat, Question, useAskWhat, useBusy } from "../shared/question";
+import { rebootQuestion } from "../shared/reboot";
 import { RepairBox, repairOpen, repairScope, toggleRepair } from "../shared/repair";
 import { flowOf, openPairing } from "./flow";
 import { Pairing } from "./Pairing";
 import { rebootCube, refreshCube, removeCube, searchCube, setClocks } from "./send";
 import { cubeUI, openPanel } from "./store";
-import { fmtShortTime } from "../shared/time";
 import { useLook } from "../shared/look";
 
 /** Which question the Cube's ⋯ asks. */
@@ -75,23 +75,6 @@ function clockQuestion(c: Cube): string {
   const counts = `${tn("cubes.clockAnswering", answering)}, ${tn("cubes.clockSilent", silent)}.`;
   const parts = [tn("cubes.clockConfirm", n, { serial: c.serial, estimate }), counts, t("cubes.clockRoom", { room })];
   if (estimate > 0 && estimate >= room) parts.push(t("cubes.clockUsesUp"));
-  return parts.join(" ");
-}
-
-/**
- * rebootQuestion is Reboot's question: what a restart costs, the Cube gone
- * for a minute and its rooms refusing commands for a while, the radiograms
- * pending now and as of when, and for a Cube busy with another client that
- * the client may take it back.
- */
-function rebootQuestion(c: Cube): string {
-  const n = c.pending_radiograms || 0;
-  const parts = [t("cubes.rebootConfirm", { serial: c.serial })];
-  if (n > 0) {
-    const at = Date.parse(c.budget?.updated_at || "");
-    parts.push(tn("cubes.rebootPending", n, { time: isNaN(at) ? "–" : fmtShortTime(at) }));
-  }
-  if (linkState(c) === "busy") parts.push(t("cubes.rebootBusy"));
   return parts.join(" ");
 }
 

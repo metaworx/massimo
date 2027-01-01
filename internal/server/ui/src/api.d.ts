@@ -2053,7 +2053,7 @@ export interface RestoreState {
   /** The hash of the plan sent */
   plan?: string;
   /** Why a running restore sends nothing now */
-  waiting?: "cube" | "budget" | "queue" | "reading" | "restart" | "update" | "store";
+  waiting?: "cube" | "budget" | "queue" | "reading" | "restart" | "update" | "store" | "turn" | "stuck";
   /**
    * Why an aborted or interrupted restore ended: aborted, or the reason of the
    * interruption, as GET …/config/run has it
@@ -3792,6 +3792,14 @@ export interface ConfigPlan {
   ceiling_pct: number;
   rooms_now: number;
   backup: boolean;
+  /**
+   * The Cube may send nothing on of what it takes: many memory slots held at a
+   * duty cycle of 0 %, or the run held found so; absent otherwise
+   */
+  stuck?: {
+    held_slots: number;
+    max_slots: number;
+  };
   rooms: {
     room_id: number;
     wakeups: number;
@@ -3823,7 +3831,7 @@ export interface ConfigRun {
   id?: string;
   kind?: "send" | "undo" | "restore";
   state: "none" | "running" | "waiting" | "done" | "aborted" | "interrupted";
-  why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "turn" | "idle" | "stopped" | "away" | "starter";
+  why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "turn" | "stuck" | "idle" | "stopped" | "away" | "starter";
   by?: string;
   /** @format date-time */
   started?: string;

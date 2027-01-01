@@ -26,7 +26,7 @@ func TestRunTurn(t *testing.T) {
 	now := time.Now()
 	take := func(what string, run *configRun, u turnUnit, ok, own bool) {
 		t.Helper()
-		if gotOK, gotOwn := turn.take(run, u, now, time.Minute); gotOK != ok || gotOwn != own {
+		if gotOK, gotOwn := turn.take(turnAsk{owner: run, unit: u, limit: time.Minute}, now); gotOK != ok || gotOwn != own {
 			t.Errorf("%s: %v %v, want %v %v", what, gotOK, gotOwn, ok, own)
 		}
 	}
@@ -152,5 +152,84 @@ func TestConfigRunWaitsForItsLastRoom(t *testing.T) {
 		if strings.HasSuffix(to, "0a0202") {
 			t.Errorf("the second room was sent: %s", to)
 		}
+	}
+}
+
+// A single write waits for another Cube's room, before the runs in line,
+// and not for its own Cube's; one that took no turn holds the next back for
+// the gap.
+func TestTurnOfAWrite(t *testing.T) {
+	t.Parallel()
+	var turn runTurn
+	one, two := &runtime{}, &runtime{}
+	now := time.Now()
+	take := func(what string, a turnAsk, want bool) {
+		t.Helper()
+		a.limit, a.gap = time.Minute, 5*time.Second
+		if ok, _ := turn.take(a, now); ok != want {
+			t.Errorf("%s: %v, want %v", what, ok, want)
+		}
+	}
+	room, later := &fakeUnit{open: true}, &fakeUnit{open: true}
+	run := turnAsk{owner: &configRun{id: "a"}, rt: one, unit: room}
+	other := turnAsk{owner: &configRun{id: "b"}, rt: two, unit: later}
+	w := &fakeUnit{open: true}
+	write := turnAsk{owner: w, rt: two, unit: w, first: true, ownFree: true}
+	next := &fakeUnit{open: true}
+	again := turnAsk{owner: next, rt: two, unit: next, first: true, ownFree: true}
+	take("a run's room", run, true)
+	take("another run", other, false)
+	take("a write", write, false)
+	room.open = false
+	take("the run, a write before it in line", other, false)
+	take("the write", write, true)
+	w.open, w.air = false, true
+	take("the run, the write on the air", other, false)
+	turn.leave(other.owner)
+	take("a write of the same Cube", again, true)
+
+	next.open = false
+	turn.heard(one, now)
+	take("within the gap", other, false)
+	now = now.Add(5 * time.Second)
+	take("after the gap", other, true)
+}
+
+// A write of settings waits until a room of another Cube is confirmed, a
+// temperature does not.
+func TestConfigWriteTakesTheTurn(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, confirming(time.Hour, 0), runTimesFor(func(o *runTimes) { o.turn = time.Hour }))
+	elsewhere, unit := &runtime{}, &fakeUnit{open: true}
+	r.s.turn.take(turnAsk{owner: unit, rt: elsewhere, unit: unit, limit: time.Hour}, time.Now())
+	from := r.lines.Mark()
+	done := make(chan int, 1)
+	go func() {
+		resp, _, err := testkit.TryRequest(r.ts.URL, "PUT", confirmBase+"/rooms/2/config", "", `{"eco_temp":17}`)
+		if err != nil {
+			done <- 0
+			return
+		}
+		done <- resp.StatusCode
+	}()
+	testkit.Eventually(t, "the write in line", func() bool {
+		r.s.turn.mu.Lock()
+		defer r.s.turn.mu.Unlock()
+		return len(r.s.turn.line) == 1
+	})
+	if code, text := callAPI(t, r.ts, "PUT", confirmBase+"/rooms/1/setpoint", "", `{"temp":21,"mode":"manual"}`); code != 200 {
+		t.Errorf("a temperature: %d %s", code, text)
+	}
+	if got := r.sentTo(from); len(got) != 1 {
+		t.Errorf("sent while the write waits: %v", got)
+	}
+	r.s.turn.leave(unit)
+	select {
+	case code := <-done:
+		if code != 200 {
+			t.Errorf("the write: %d", code)
+		}
+	case <-time.After(testkit.Scale(10 * time.Second)):
+		t.Error("the write has no answer")
 	}
 }
