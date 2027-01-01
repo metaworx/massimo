@@ -41,6 +41,8 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 	set := flag.NewFlagSet("user "+cmd, flag.ContinueOnError)
 	all := set.Bool("all", false, "for every user")
 	yes := set.Bool("yes", false, "do not ask before the change")
+	before := set.String("addresses-before", "", "remove-passwords, end-keys: reset by mail for addresses confirmed before this RFC 3339 time or date, instead of 30 days ago")
+	noReset := set.Bool("no-reset-by-mail", false, "remove-passwords, end-keys: no reset by mail for the accounts whose password goes")
 	names, err := u.flags(cmd, args, set)
 	if err != nil {
 		return err
@@ -51,6 +53,13 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 	if !*all {
 		return fmt.Errorf("user %s: give -all: it is for every user", cmd)
 	}
+	if step == store.StepSessions && (*before != "" || *noReset) {
+		return fmt.Errorf("user %s: -addresses-before and -no-reset-by-mail go with remove-passwords and end-keys alone", cmd)
+	}
+	choice, err := server.ParseResetChoice(*before, *noReset, time.Local, time.Now())
+	if err != nil {
+		return fmt.Errorf("user %s: %w", cmd, err)
+	}
 	if err := u.open(); err != nil {
 		return err
 	}
@@ -60,13 +69,17 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 		file = abs
 	}
 	failed := func(err error) error { return fmt.Errorf("user %s: %w", cmd, err) }
-	plan, err := u.st.InvalidationPlan(u.ctx, step, token)
+	plan, err := u.st.InvalidationPlanChoosing(u.ctx, step, token, choice)
 	if err != nil {
 		return failed(err)
 	}
 	printInvalidation(stdout, u.file(), plan)
 	if step == store.StepKeys && !plan.SettingsKey {
 		printNoSettingsKey(stdout, file, plan)
+	}
+	if step != store.StepSessions {
+		printResetByMail(stdout, plan, "will be", time.Now())
+		fmt.Fprintln(stdout)
 	}
 	if !*yes {
 		fmt.Fprint(stdout, "Do it now? [y/N] ")
@@ -81,18 +94,23 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 		detail := map[string]any{"step": step, "sessions": done.Sessions, "passwords": done.Passwords, "codes": done.Codes,
 			"keys": done.Keys, "integration_requests": done.Requests, "subscriptions": done.Subscriptions, "owner_codes": len(done.Owners),
 			"settings_key_spared": done.SettingsKey}
+		admitted := 0
+		if step != store.StepSessions {
+			admitted = server.ResetAdmitted(done.Reset, time.Now())
+			detail["reset_before"], detail["reset_admitted"] = server.ResetCutOffText(done.ResetBefore), admitted
+		}
 		raw, _ := json.Marshal(detail)
 		return store.AuditEntry{Remote: store.RemoteCLI, Action: action, Target: "server", Detail: raw, Result: store.ResultOK},
-			[]store.Event{server.CommandLineChange(action, "server", detail), server.CommandLineInvalidated(step, done.Sessions, done.Passwords, done.Keys)}
+			[]store.Event{server.CommandLineChange(action, "server", detail), server.CommandLineInvalidated(done, admitted)}
 	}
 	var done store.Invalidation
 	switch step {
 	case store.StepSessions:
 		done, err = u.st.EndAllSessions(u.ctx, record)
 	case store.StepPasswords:
-		done, err = u.st.RemoveAllPasswords(u.ctx, record)
+		done, err = u.st.RemoveAllPasswordsChoosing(u.ctx, choice, record)
 	default:
-		done, err = u.st.EndAllKeys(u.ctx, token, record)
+		done, err = u.st.EndAllKeysChoosing(u.ctx, token, choice, record)
 	}
 	if err != nil {
 		u.audit(action, "server", map[string]any{"step": step}, err)
@@ -112,6 +130,9 @@ func (u *userCmd) invalidate(cmd string, args []string) error {
 		} else {
 			printNoSettingsKey(stdout, file, done)
 		}
+	}
+	if step != store.StepSessions {
+		printResetByMail(stdout, done, "are", time.Now())
 	}
 	u.printSurvivors(done)
 	if step != store.StepSessions {
@@ -171,6 +192,21 @@ func (u *userCmd) confirmAddresses(args []string) error {
 	}
 	fmt.Fprintf(stdout, "done%s: %d address(es) to be confirmed again\n", u.where(), done.Addresses)
 	return nil
+}
+
+// printResetByMail says what a step that removes passwords leaves of reset by
+// mail: the cut-off, how many of the accounts without a password the reset
+// admits, and whether the reset is on at all.
+func printResetByMail(w io.Writer, p store.Invalidation, are string, now time.Time) {
+	if p.ResetBefore.IsZero() {
+		fmt.Fprint(w, "reset by mail: off for the accounts whose password goes\n")
+	} else {
+		fmt.Fprintf(w, "reset by mail: for addresses confirmed before %s\n", server.ResetCutOffText(p.ResetBefore))
+	}
+	fmt.Fprintf(w, "accounts without a password that %s admitted to it: %d\n", are, server.ResetAdmitted(p.Reset, now))
+	if !p.ResetOn {
+		fmt.Fprint(w, "reset by mail is not on at this server: nobody gets a link until it is\n")
+	}
 }
 
 // printNoSettingsKey says why the keys' step spares no key.

@@ -443,10 +443,13 @@ func CommandLineMaintenanceOff() store.Event {
 // remove-passwords, end-keys), at warn and an alert until a person settles
 // it (logalerts.go): counts, no names. The command writes it into the
 // store.
-func CommandLineInvalidated(step string, sessions, passwords, keys int) store.Event {
+func CommandLineInvalidated(done store.Invalidation, admitted int) store.Event {
 	// the kind as a literal, which TestWrittenKindsAreListed reads
 	ev := event{Kind: "invalidated", Source: "server", Level: "warn", Time: time.Now(), audit: true,
-		Summary: map[string]any{"step": step, "via": "cli", "sessions": sessions, "passwords": passwords, "keys": keys}}
+		Summary: map[string]any{"step": done.Step, "via": "cli", "sessions": done.Sessions, "passwords": done.Passwords, "keys": done.Keys}}
+	if done.Step != store.StepSessions {
+		ev.Summary["reset_before"], ev.Summary["reset_admitted"] = ResetCutOffText(done.ResetBefore), admitted
+	}
 	return storedEvent(0, ev)
 }
 
