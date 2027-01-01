@@ -33,6 +33,9 @@ Every release is a pre-release so far.
 Supported are Linux amd64, Raspberry Pi (32 and 64 bit),
 Windows 10/11 64-bit and macOS 12 or newer on Apple silicon.
 For an Intel Mac Massimo is built, not tested.
+An Android phone with a 64-bit ARM processor can be the host too,
+with the app's add-on Massimo Server
+([the server on the phone](use/app-phone-server.md)).
 
 Several Cubes are served.
 
@@ -67,7 +70,7 @@ it reads what the Cube holds and then asks for the device list.
    After ten minutes the log warns;
    after ten more, one state is sent to the whole room.
    A room with an open window is left out.
-4. **A settings run that a restart cut off** (since 0.21).
+4. **A settings run that a restart cut off.**
    A settings run sends settings to several rooms, one room at a time.
    It is started through the API; the web UI has no screen for it.
    Where `serve` stops or is killed during one,
