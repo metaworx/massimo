@@ -22,10 +22,10 @@ import (
 
 // settleVersion is the version of what settles what: raise it with every
 // change of settleRules or of a function it names, so that the backfill
-// runs again over the alerts still open (TestSettleVersion). 3, not 2:
-// releases from 1 may have taken 2 for the room in sameCommand, and a
-// store that comes from there is to run these rules once more.
-const settleVersion = 3
+// runs again over the alerts still open (TestSettleVersion). 4: the room
+// in a line's summary (sameCommand) came to a store that may have run 2,
+// of 0.21's releases, or 3, and is to run these rules once more.
+const settleVersion = 4
 
 // alertBackfillRetry is how long the server waits after a backfill that
 // failed before it tries again.

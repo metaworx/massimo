@@ -53,11 +53,13 @@ func cubeTimeHex(at time.Time) string {
 
 // startClockCube starts a server with a store whose Cube's clock is
 // checked against clock from at on, and waits for the first greeting's
-// check.
+// check. The store counts its own times on the same clock (storeOn): a
+// row a test seeds is dated by it, and the real day, more than
+// log.keep_days past it, would find that row too old and prune it.
 func startClockCube(t *testing.T, at time.Time, opts ...startOpt) (*rig, *testkit.Clock) {
 	t.Helper()
 	clock := testkit.NewClock(at)
-	r := startServer(t, append([]startOpt{stored(), clockChecked(clock.Now)}, opts...)...)
+	r := startServer(t, append([]startOpt{stored(), storeOn(clock), clockChecked(clock.Now)}, opts...)...)
 	waitClockChecks(t, r, 1)
 	return r, clock
 }
@@ -211,9 +213,10 @@ func TestCubeClockSeededFromTheLog(t *testing.T) {
 	t.Parallel()
 	since := clockGreeting.Add(-24 * time.Hour)
 	// The seed is dated more than log.keep_days before the real day, and
-	// the store keeps it: it is the log's newest row where the writer
-	// starts and prunes, and the prune leaves that row (storeOn, which
-	// the slots' seed takes, is not needed).
+	// the store keeps it: it counts its times on the test's clock
+	// (startClockCube gives it storeOn), so that the prune, which runs
+	// once the alerts are settled, before the server's own lines are
+	// written or after them, finds the seed within log.keep_days.
 	seed := seedStore(func(st *store.Store, cubeID int64) {
 		seedEvent(t, st, cubeID, event{Kind: "cube_clock", Source: "cube", Level: "warn", Time: since,
 			Summary: map[string]any{"state": clockStateOff, "offset_s": 390, "cube_time": "2026-11-02 19:51", "server_time": "2026-11-02 19:45:00", "since": since.Format(time.RFC3339)}})
