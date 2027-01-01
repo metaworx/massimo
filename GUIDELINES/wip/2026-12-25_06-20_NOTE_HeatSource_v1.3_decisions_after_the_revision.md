@@ -200,7 +200,10 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   Rejected: B, `read` stays required.
 - **Fixed by the build of Block 5, without a decision:**
   a unit's log lines have kinds of their own;
-  `settleVersion` is 4;
+  Block 5 set `settleVersion` to 3,
+  and the merge of main made it 4 on this line;
+  main holds 4 with other rules,
+  so the next merge of main sets 5;
   a unit has 8 open commands at most;
   an accepted unit command replays its `202`;
   the lines a source alone can cause, of its unit's mode, description and delete,
