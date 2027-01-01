@@ -33,6 +33,27 @@ func runCube(args []string) error {
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return err
 	}
+	// Every line is read before the Cube is looked for or dialled, so that
+	// a refused one, an unknown flag among them, leaves nothing sent.
+	lines := fs.Args()
+	switch *portal {
+	case "":
+	case "on":
+		lines = append(lines, cube.CmdSetPortalInterval(0).String())
+	case "off":
+		lines = append(lines, cube.CmdSetPortalInterval(-1).String())
+	default:
+		n, err := strconv.ParseInt(*portal, 10, 32)
+		if err != nil || n < 0 {
+			return fmt.Errorf("cube: -portal must be 'on', 'off' or a number of seconds")
+		}
+		lines = append(lines, cube.CmdSetPortalInterval(int32(n)).String())
+	}
+	for _, l := range lines {
+		if _, err := cube.ParseLine(l); err != nil {
+			return err
+		}
+	}
 	if err := defaultAddr(addr, "cube"); err != nil {
 		return err
 	}
@@ -60,24 +81,7 @@ func runCube(args []string) error {
 	}
 	drain(!*quiet)
 
-	lines := fs.Args()
-	switch *portal {
-	case "":
-	case "on":
-		lines = append(lines, cube.CmdSetPortalInterval(0).String())
-	case "off":
-		lines = append(lines, cube.CmdSetPortalInterval(-1).String())
-	default:
-		n, err := strconv.ParseInt(*portal, 10, 32)
-		if err != nil || n < 0 {
-			return fmt.Errorf("cube: -portal must be 'on', 'off' or a number of seconds")
-		}
-		lines = append(lines, cube.CmdSetPortalInterval(int32(n)).String())
-	}
 	for _, l := range lines {
-		if _, err := cube.ParseLine(l); err != nil {
-			return err
-		}
 		fmt.Println("> " + l)
 		conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		if _, err := conn.Write([]byte(l + "\r\n")); err != nil {
