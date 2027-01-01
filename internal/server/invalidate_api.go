@@ -10,7 +10,9 @@ package server
 //	GET  /api/v1/auth/invalidation?step=…  what a step would end
 //	POST /api/v1/auth/end-sessions         every session but the caller's
 //	POST /api/v1/auth/remove-passwords     and every password, the caller's
-//	                                       replaced by a new one
+//	                                       replaced by a new one; who may
+//	                                       reset theirs by mail afterwards
+//	                                       (reset_after_removal.go)
 //	POST /api/v1/auth/confirm-addresses    every address is to be confirmed
 //	                                       again, the caller's too
 //
@@ -30,6 +32,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
@@ -51,6 +54,16 @@ type invalidationView struct {
 	Addresses int             `json:"addresses"`
 	Waiting   int             `json:"waiting"`
 	Ways      invalidatedWays `json:"ways"`
+	// ResetAdmitted are, at the passwords' step, the accounts a reset by mail
+	// would admit after it with the choice asked for, and ResetOn says that
+	// reset by mail is on at all.
+	ResetAdmitted *int  `json:"reset_admitted,omitempty"`
+	ResetOn       *bool `json:"reset_on,omitempty"`
+	// AddressesSetBack are, at the passwords' step, the users whose address,
+	// set or confirmed at or after AddressesSetBackFrom, is to be confirmed
+	// again.
+	AddressesSetBack     *int       `json:"addresses_set_back,omitempty"`
+	AddressesSetBackFrom *time.Time `json:"addresses_set_back_from,omitempty"`
 }
 
 // invalidatedWays are store.WaysBack.
@@ -67,6 +80,13 @@ type invalidatedView struct {
 	Passwords int `json:"passwords"`
 	Codes     int `json:"codes"`
 	Addresses int `json:"addresses"`
+	// ResetAdmitted are, after the passwords' step, the accounts a reset by
+	// mail admits.
+	ResetAdmitted *int `json:"reset_admitted,omitempty"`
+	// AddressesSetBack and AddressesSetBackFrom are invalidationView's, after
+	// the passwords' step.
+	AddressesSetBack     *int       `json:"addresses_set_back,omitempty"`
+	AddressesSetBackFrom *time.Time `json:"addresses_set_back_from,omitempty"`
 	// Owners are the other enabled owners' one-time codes, shown this once.
 	Owners []invalidatedOwner `json:"owners"`
 }
@@ -80,11 +100,21 @@ type invalidatedOwner struct {
 
 // removePasswordsRequest is the body of POST
 // /api/v1/auth/remove-passwords: the caller's new password, a record of
-// POST /api/v1/me/profile/register with its ksf, or typed.
+// POST /api/v1/me/profile/register with its ksf, or typed; and the choice
+// for reset by mail: the cut-off another than the usual, or none.
 type removePasswordsRequest struct {
-	Record   string `json:"record"`
-	KSF      string `json:"ksf"`
-	Password string `json:"password"`
+	Record          string `json:"record"`
+	KSF             string `json:"ksf"`
+	Password        string `json:"password"`
+	AddressesBefore string `json:"addresses_before"`
+	NoResetByMail   bool   `json:"no_reset_by_mail"`
+}
+
+// resetChoice is the choice for reset by mail of a request's two fields, a
+// date of it counted in the server's zone.
+func (s *Server) resetChoice(ctx context.Context, before string, off bool) (store.ResetChoice, error) {
+	zone, _ := s.opts.Store.ServerZone(ctx)
+	return ParseResetChoice(before, off, zone, s.mailClock().Now())
 }
 
 // invalidator is the principal of an invalidation's route and the store: a
@@ -110,12 +140,25 @@ func (s *Server) getInvalidation(w http.ResponseWriter, r *http.Request) error {
 	if p.token.Kind == store.TokenSession {
 		spare.Session = p.token.ID
 	}
+	q := r.URL.Query()
+	before, off := q.Get("addresses_before"), false
+	if v := q.Get("no_reset_by_mail"); v != "" {
+		if off, err = strconv.ParseBool(v); err != nil {
+			return fail(http.StatusBadRequest, "no_reset_by_mail is true or false")
+		}
+	}
+	if step != store.StepPasswords && (before != "" || off) {
+		return refuse(http.StatusBadRequest, codeResetStep)
+	}
 	var plan store.Invalidation
 	switch step {
 	case store.StepSessions:
 		plan, err = st.InvalidationPlanSparing(r.Context(), step, spare)
 	case store.StepPasswords:
 		spare.User = p.user.ID
+		if spare.Reset, err = s.resetChoice(r.Context(), before, off); err != nil {
+			return err
+		}
 		plan, err = st.InvalidationPlanSparing(r.Context(), step, spare)
 	case store.StepAddresses:
 		plan, err = st.ConfirmAddressesPlan(r.Context())
@@ -125,8 +168,14 @@ func (s *Server) getInvalidation(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return invalidationFail(err)
 	}
-	writeJSON(w, http.StatusOK, invalidationView{Step: step, Sessions: plan.Sessions, Subscriptions: plan.Subscriptions,
-		Passwords: plan.Passwords, Codes: plan.Codes, Addresses: plan.Addresses, Waiting: plan.Waiting, Ways: invalidatedWays(plan.Ways)})
+	view := invalidationView{Step: step, Sessions: plan.Sessions, Subscriptions: plan.Subscriptions,
+		Passwords: plan.Passwords, Codes: plan.Codes, Addresses: plan.Addresses, Waiting: plan.Waiting, Ways: invalidatedWays(plan.Ways)}
+	if step == store.StepPasswords {
+		admitted, on := ResetAdmitted(plan.Reset, s.mailClock().Now()), plan.ResetOn
+		view.ResetAdmitted, view.ResetOn = &admitted, &on
+		view.AddressesSetBack, view.AddressesSetBackFrom = &plan.AddressesSetBack, &plan.SetBackFrom
+	}
+	writeJSON(w, http.StatusOK, view)
 	return nil
 }
 
@@ -193,6 +242,10 @@ func (s *Server) postRemovePasswords(w http.ResponseWriter, r *http.Request) err
 	if err := decodeBody(r, &req); err != nil {
 		return err
 	}
+	choice, err := s.resetChoice(r.Context(), req.AddressesBefore, req.NoResetByMail)
+	if err != nil {
+		return err
+	}
 	pw, err := s.resetPassword(r, p.user, linkRedeemRequest{Record: req.Record, KSF: req.KSF, Password: req.Password})
 	if err != nil {
 		return err
@@ -204,7 +257,7 @@ func (s *Server) postRemovePasswords(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	return s.invalidateStep(w, r, store.StepPasswords, func(ctx context.Context, record store.StepRecord) (store.Invalidation, error) {
-		return st.RemoveAllPasswordsSparing(ctx, store.Spare{Session: p.token.ID, User: p.user.ID, Password: &pw, Expect: had}, record)
+		return st.RemoveAllPasswordsSparing(ctx, store.Spare{Session: p.token.ID, User: p.user.ID, Password: &pw, Expect: had, Reset: choice}, record)
 	})
 }
 
@@ -235,6 +288,7 @@ func (s *Server) invalidateStep(w http.ResponseWriter, r *http.Request, step str
 		action = "auth.confirm_addresses"
 	}
 	var lines []event
+	var admitted *int
 	record := func(done store.Invalidation) (store.AuditEntry, []store.Event) {
 		counts := map[string]any{"step": step, "sessions": done.Sessions, "passwords": done.Passwords, "codes": done.Codes,
 			"subscriptions": done.Subscriptions, "owner_codes": len(done.Owners)}
@@ -243,6 +297,14 @@ func (s *Server) invalidateStep(w http.ResponseWriter, r *http.Request, step str
 		if step == store.StepAddresses {
 			counts = map[string]any{"step": step, "addresses": done.Addresses, "waiting": done.Waiting}
 			ended = map[string]any{"step": step, "by": p.user.Name, "remote": remote, "addresses": done.Addresses}
+		}
+		if step == store.StepPasswords {
+			n := ResetAdmitted(done.Reset, s.mailClock().Now())
+			admitted = &n
+			before := ResetCutOffText(done.ResetBefore)
+			counts["reset_before"], counts["reset_admitted"] = before, n
+			ended["reset_before"], ended["reset_admitted"] = before, n
+			counts["addresses_set_back"], ended["addresses_set_back"] = done.AddressesSetBack, done.AddressesSetBack
 		}
 		detail := map[string]any{"method": r.Method, "path": r.URL.Path, "status": http.StatusOK}
 		for k, v := range counts {
@@ -296,7 +358,10 @@ func (s *Server) invalidateStep(w http.ResponseWriter, r *http.Request, step str
 	if step == store.StepPasswords {
 		s.tellPassword(p.user.ID, p.user.HasPassword, true, toldBy{cause: causeSession, from: remote, actor: actorName(p)})
 	}
-	out := invalidatedView{Sessions: done.Sessions, Passwords: done.Passwords, Codes: done.Codes, Addresses: done.Addresses, Owners: []invalidatedOwner{}}
+	out := invalidatedView{Sessions: done.Sessions, Passwords: done.Passwords, Codes: done.Codes, Addresses: done.Addresses, ResetAdmitted: admitted, Owners: []invalidatedOwner{}}
+	if step == store.StepPasswords {
+		out.AddressesSetBack, out.AddressesSetBackFrom = &done.AddressesSetBack, &done.SetBackFrom
+	}
 	for _, o := range done.Owners {
 		out.Owners = append(out.Owners, invalidatedOwner{Name: o.Name, Code: o.Code, ExpiresAt: o.SetupCode.ExpiresAt})
 	}

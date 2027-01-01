@@ -850,6 +850,9 @@ func (s *Store) SetKeyOnly(ctx context.Context, name string, by int64, check fun
 	if err := endHandovers(ctx, tx, id); err != nil {
 		return failed(err)
 	}
+	if err := endResetMark(ctx, tx, `id = ?`, id); err != nil {
+		return failed(err)
+	}
 	if err := s.passwordReplaced(ctx, tx, id); err != nil {
 		return failed(err)
 	}
@@ -1166,6 +1169,11 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
 	if err := endHandovers(ctx, tx, u.ID); err != nil {
+		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
+	}
+	// under the new name a password is a new one, or it is gone: both end the
+	// mark of a removal of all
+	if err := endResetMark(ctx, tx, `id = ?`, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
 	if err := s.passwordReplaced(ctx, tx, u.ID); err != nil {

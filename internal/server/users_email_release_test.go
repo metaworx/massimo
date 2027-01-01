@@ -357,3 +357,24 @@ func TestEmailReleaseWithTheClockSetBack(t *testing.T) {
 		t.Errorf("the link: %d %s", code, body)
 	}
 }
+
+// An address before with no end gets no link: nothing is queued, and nothing
+// fails.
+func TestReleaseOfAnOpenEntrySendsNothing(t *testing.T) {
+	t.Parallel()
+	r := startMailReset(t)
+	if _, err := r.st.ConfirmAddressesAgain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e, ok, err := r.st.UserEmail(t.Context(), r.ann.ID)
+	if err != nil || !ok || !e.OldOpen() {
+		t.Fatalf("%v %v %+v", ok, err, e)
+	}
+	had := len(r.rows(t))
+	if err := r.s.sendRelease(t.Context(), r.ann.ID, e); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(r.rows(t)); n != had {
+		t.Errorf("%d mails queued", n-had)
+	}
+}

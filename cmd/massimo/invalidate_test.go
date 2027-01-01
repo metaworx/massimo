@@ -234,3 +234,104 @@ func TestEndKeysWithAnUnmatchedToken(t *testing.T) {
 		t.Error("the key lives")
 	}
 }
+
+// The two steps that remove passwords say the cut-off of the reset by mail, or
+// that it is off, and how many it admits, before they ask and after; the two
+// flags are refused together, for a time to come and with end-sessions.
+func TestInvalidateCommandsResetByMail(t *testing.T) {
+	clearCubeEnv(t)
+	dir := t.TempDir()
+	t.Setenv(env.DataVar, dir)
+	ctx := context.Background()
+	st, err := store.Open(dir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	vic, err := st.AddUser(ctx, store.User{Name: "vic", Role: store.RoleViewer}, "placeholder-pass-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the server's zone, not the process's, is the one a date counts in
+	if err := st.SetSetting(ctx, store.TimeZoneKey, "Asia/Tokyo"); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(-40 * 24 * time.Hour)
+	if _, err := st.SetEmail(ctx, vic.ID, "vic@example.org", at, 0); err != nil {
+		t.Fatal(err)
+	}
+	hash := store.LinkHash("vic")
+	if err := st.NewMailLink(ctx, hash, store.LinkVerify, vic.ID, "vic@example.org", at.Add(time.Hour), at); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.RedeemMailLink(ctx, hash, store.LinkVerify, at, func(tx *sql.Tx, l store.MailLink) error {
+		return st.VerifyEmail(ctx, tx, l, at)
+	}); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+
+	for _, args := range [][]string{
+		{"end-sessions", "-all", "-no-reset-by-mail"},
+		{"end-sessions", "-all", "-addresses-before", "2026-01-02"},
+		{"remove-passwords", "-all", "-addresses-before", "2026-01-02", "-no-reset-by-mail"},
+		{"end-keys", "-all", "-addresses-before", "2999-01-02"},
+		{"remove-passwords", "-all", "-addresses-before", "soon"},
+		{"remove-passwords", "-all", "-addresses-before", "0001-01-01"},
+	} {
+		if out, err := runUserWith(t, "y\n", args...); err == nil {
+			t.Errorf("%v accepted: %s", args, out)
+		}
+	}
+	if u, _, err := st.User(ctx, "vic"); err != nil || !u.HasPassword {
+		t.Fatalf("a refused command changed something: %v", err)
+	}
+	for _, c := range []struct {
+		flags []string
+		want  []string
+	}{
+		{nil, []string{"reset by mail: for addresses confirmed before ", "will be admitted to it: 1", "reset by mail is not on at this server"}},
+		{[]string{"-addresses-before", "2000-01-02"}, []string{"confirmed before 2000-01-02T00:00:00+09:00 (time zone Asia/Tokyo)", "will be admitted to it: 0",
+			"since 2000-01-02T00:00:00+09:00 that will be set back to be confirmed again: 1"}},
+		{[]string{"-no-reset-by-mail"}, []string{"reset by mail: off", "will be admitted to it: 0"}},
+	} {
+		out, _ := runUserWith(t, "n\n", append([]string{"remove-passwords", "-all"}, c.flags...)...)
+		for _, want := range c.want {
+			if !strings.Contains(out, want) {
+				t.Errorf("%v: no %q in %s", c.flags, want, out)
+			}
+		}
+	}
+	out, err := runUserWith(t, "", "remove-passwords", "-all", "-yes")
+	if err != nil || !strings.Contains(out, "will be admitted to it: 1") || !strings.Contains(out, "are admitted to it: 1") {
+		t.Fatalf("remove-passwords: %q %v", out, err)
+	}
+	// vic has no password left and keeps the mark; off is the stricter choice
+	out, err = runUserWith(t, "", "end-keys", "-all", "-yes", "-no-reset-by-mail")
+	if err != nil || !strings.Contains(out, "are admitted to it: 0") {
+		t.Fatalf("end-keys: %q %v", out, err)
+	}
+	audit, err := st.AuditList(ctx, time.Time{}, 100, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	details := map[string]string{}
+	for _, e := range audit {
+		details[e.Action] = string(e.Detail)
+	}
+	// what a reader of the log alone sees says nothing of the reset by mail
+	lines, err := st.Events(ctx, store.EventQuery{Server: true, Limit: 100})
+	if err != nil || len(lines) == 0 {
+		t.Fatal(len(lines), err)
+	}
+	for _, line := range lines {
+		if strings.Contains(string(line.Data), "reset_") || strings.Contains(string(line.Data), "set_back") {
+			t.Errorf("a reader's line: %s %s", line.Kind, line.Data)
+		}
+	}
+	if d := details["auth.remove_passwords"]; !strings.Contains(d, `"reset_admitted":1`) || !strings.Contains(d, `"reset_before":"`) || strings.Contains(d, "example.org") {
+		t.Errorf("remove-passwords' row: %s", d)
+	}
+	if d := details["auth.end_keys"]; !strings.Contains(d, `"reset_before":"off"`) || !strings.Contains(d, `"reset_admitted":0`) {
+		t.Errorf("end-keys' row: %s", d)
+	}
+}

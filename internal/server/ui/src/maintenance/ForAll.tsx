@@ -12,7 +12,10 @@
  * a key and not on a server without users. Nothing is read until a row is
  * used: the counts are read then and stand in the question, and the server
  * asks for the password. Remove all passwords takes the new password of
- * who presses first. The other owners' one-time codes it answers are shown
+ * who presses first, and who of the others may reset theirs by mail
+ * afterwards (Block 13, D11-A): the usual cut-off, a date or none; the
+ * question says how many accounts that admits. The other owners' one-time
+ * codes it answers are shown
  * until "I have kept them" or a sign-out, and live in this page alone,
  * never in its storage.
  */
@@ -26,7 +29,7 @@ import { me, ownerOf } from "../shared/me";
 import { NewPassword, newPasswordProblem, useListWait } from "../shared/password";
 import { busyProps, Question, useAsk } from "../shared/question";
 import { session, stillSession } from "../shared/session";
-import { fmtShortTime } from "../shared/time";
+import { fmtDate, fmtShortTime } from "../shared/time";
 
 /** The other owners' one-time codes just answered, none for no list. */
 const codes = signal<Invalidated["owners"]>([]);
@@ -38,16 +41,44 @@ export function forgetForAll(): void {
 
 type Said = { text: string; ok: boolean } | null;
 
-/** planOf reads what a step would end. */
-function planOf(step: InvalidationPlan["step"]): Promise<InvalidationPlan> {
-  return api<InvalidationPlan>("GET", "api/v1/auth/invalidation?step=" + step);
+/** planOf reads what a step would end, with the choice of it in query. */
+function planOf(step: InvalidationPlan["step"], query: string): Promise<InvalidationPlan> {
+  return api<InvalidationPlan>("GET", "api/v1/auth/invalidation?step=" + step + query);
+}
+
+/** Who may reset a password by mail after all were removed: the usual cut-off, a date or none. */
+type Reset = { kind: "usual" | "before" | "off"; date: string };
+
+/** resetFields are the choice as the request's fields. */
+function resetFields(reset: Reset): { addresses_before?: string; no_reset_by_mail?: boolean } {
+  if (reset.kind === "before") return { addresses_before: reset.date };
+  return reset.kind === "off" ? { no_reset_by_mail: true } : {};
+}
+
+/** resetQuery is the choice as the plan's parameters. */
+function resetQuery(reset: Reset): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(resetFields(reset))) q.set(k, String(v));
+  return q.size ? "&" + q.toString() : "";
+}
+
+/** resetAsked is what the question says of the choice and of who it admits. */
+function resetAsked(reset: Reset, plan: InvalidationPlan): string {
+  const choice = reset.kind === "before" ? t("forAll.resetBefore") + " " + reset.date
+    : t(reset.kind === "off" ? "forAll.resetOff" : "forAll.resetUsual");
+  return t("forAll.resetAsk", { choice, admitted: plan.reset_admitted ?? 0 }) + (plan.reset_on ? "" : " " + t("forAll.resetNotOn"));
+}
+
+/** setBackSaid is how many addresses the step sets back to be confirmed again, and since when. */
+function setBackSaid(got: { addresses_set_back?: number; addresses_set_back_from?: string }): string {
+  return t("forAll.setBack", { date: fmtDate(got.addresses_set_back_from ?? ""), count: got.addresses_set_back ?? 0 });
 }
 
 /**
  * useStep is one row's question: open reads the plan and asks with it, run
  * sends the step and says how it went. The row's button is off meanwhile.
  */
-function useStep(step: InvalidationPlan["step"]) {
+function useStep(step: InvalidationPlan["step"], query = "") {
   const asking = useAsk<HTMLButtonElement>();
   const [plan, setPlan] = useState<InvalidationPlan | null>(null);
   const [said, setSaid] = useState<Said>(null);
@@ -58,7 +89,7 @@ function useStep(step: InvalidationPlan["step"]) {
     setSaid(null);
     setReading(true);
     try {
-      const read = await planOf(step);
+      const read = await planOf(step, query);
       if (!stillSession(n)) return;
       setPlan(read);
       asking.ask();
@@ -112,7 +143,9 @@ function EndSessions() {
 }
 
 /** NewOwnPassword is the fields of the new password of who presses, and what sends them. */
-function NewOwnPassword({ name, display, step, close }: { name: string; display: string; step: ReturnType<typeof useStep>; close: () => void }) {
+function NewOwnPassword({ name, display, step, reset, setReset, close }: {
+  name: string; display: string; step: ReturnType<typeof useStep>; reset: Reset; setReset: (r: Reset) => void; close: () => void;
+}) {
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [refused, setRefused] = useState(0);
@@ -125,6 +158,10 @@ function NewOwnPassword({ name, display, step, close }: { name: string; display:
     if (step.busy) return;
     const refuses = () => {
       step.setSaid(null);
+      if (reset.kind === "before" && !reset.date) {
+        step.setSaid({ text: t("forAll.resetNoDate"), ok: false });
+        return true;
+      }
       const problem = newPasswordProblem(password, again, context());
       if (!problem) return false;
       if (problem.rule) {
@@ -138,8 +175,15 @@ function NewOwnPassword({ name, display, step, close }: { name: string; display:
     step.open();
   };
   const { asking, plan } = step;
-  const send = async () => api<Invalidated>("POST", "api/v1/auth/remove-passwords", await registerPassword(name, password));
-  const done = (got: Invalidated) => t("forAll.passwordsDone", { passwords: got.passwords, sessions: got.sessions });
+  const send = async () => api<Invalidated>("POST", "api/v1/auth/remove-passwords", { ...await registerPassword(name, password), ...resetFields(reset) });
+  const done = (got: Invalidated) => t("forAll.passwordsDone", { passwords: got.passwords, sessions: got.sessions }) + " " +
+    t("forAll.resetDone", { admitted: got.reset_admitted ?? 0 }) + " " + setBackSaid(got);
+  const choice = (kind: Reset["kind"], label: string) => (
+    <label>
+      <input type="radio" name="for-all-reset" value={kind} checked={reset.kind === kind} disabled={asking.asking || step.busy}
+        onChange={() => setReset({ ...reset, kind })} /> <span>{label}</span>
+    </label>
+  );
   return (
     <>
       <form id="remove-passwords-form" onSubmit={submit} novalidate>
@@ -149,6 +193,14 @@ function NewOwnPassword({ name, display, step, close }: { name: string; display:
           value={password} set={setPassword} again={again} setAgain={setAgain} inputRef={newRef} againRef={againRef} context={context}
           refused={refused} suggest />
         {listWait.question}
+        <p class="small" id="for-all-reset-title">{t("forAll.resetTitle")}</p>
+        <div class="checks for-all-reset" role="radiogroup" aria-labelledby="for-all-reset-title">
+          {choice("usual", t("forAll.resetUsual"))}
+          {choice("before", t("forAll.resetBefore"))}
+          <input type="date" id="for-all-reset-date" aria-label={t("forAll.resetDate")} value={reset.date} disabled={asking.asking || step.busy}
+            onInput={(ev) => setReset({ kind: "before", date: ev.currentTarget.value })} />
+          {choice("off", t("forAll.resetOff"))}
+        </div>
         <div class="actions">
           <button ref={asking.ref} type="submit" id="remove-passwords-go" {...busyProps("primary", step.busy)}>{t("forAll.passwordsTitle")}</button>
           <button type="button" id="remove-passwords-cancel" disabled={step.busy} onClick={close}>{t("action.cancel")}</button>
@@ -157,7 +209,8 @@ function NewOwnPassword({ name, display, step, close }: { name: string; display:
       {asking.asking && plan && (
         <Question ask={asking} kind="warning" yes={t("forAll.passwordsTitle")}
           text={t("forAll.passwordsAsk", { sessions: plan.sessions, passwords: plan.passwords, codes: plan.codes }) + " " +
-            t("forAll.ways", { users: plan.ways.users, provider: plan.ways.provider, code: plan.ways.code, box: plan.ways.box })}
+            t("forAll.ways", { users: plan.ways.users, provider: plan.ways.provider, code: plan.ways.code, box: plan.ways.box }) + " " +
+            resetAsked(reset, plan) + " " + setBackSaid(plan)}
           onYes={async () => {
             if (!(await step.run(send, done))) return;
             close();
@@ -170,7 +223,8 @@ function NewOwnPassword({ name, display, step, close }: { name: string; display:
 
 /** RemovePasswords is the row that removes every password but gives who presses a new one, and the other owners' codes it answers. */
 function RemovePasswords() {
-  const step = useStep("passwords");
+  const [reset, setReset] = useState<Reset>({ kind: "usual", date: "" });
+  const step = useStep("passwords", resetQuery(reset));
   const [open, setOpen] = useState(false);
   const who = me.value?.user;
   // the codes are kept from the answer before the row's form closes
@@ -185,7 +239,7 @@ function RemovePasswords() {
       <div>
         <p class="action-title">{t("forAll.passwordsTitle")}</p>
         <p class="muted small">{t("forAll.passwordsText")}</p>
-        {open && who && <NewOwnPassword name={who.name} display={who.display_name || ""} step={{ ...step, run }} close={() => { setOpen(false); }} />}
+        {open && who && <NewOwnPassword name={who.name} display={who.display_name || ""} step={{ ...step, run }} reset={reset} setReset={setReset} close={() => { setOpen(false); setReset({ kind: "usual", date: "" }); }} />}
         <ResultLine id="remove-passwords-msg" cls="small cubes-msg" role="status" res={step.said} />
         <OwnersCodes />
       </div>

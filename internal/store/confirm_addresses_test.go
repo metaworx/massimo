@@ -593,3 +593,100 @@ func TestConfirmAddressesAgainThenReleased(t *testing.T) {
 		t.Errorf("confirmed: %+v", e)
 	}
 }
+
+// A manager's write of another address for the account, 8 days after, and its
+// drop again leave the entry with no end as it was: only the account's own
+// confirmation or removal starts the days.
+func TestConfirmAddressesAgainOpenEntryStays(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newConfirmBox(t)
+	s := b.s
+	const old, other = "ann@example.org", "new@example.org"
+	ann, manager := b.users["ann"].ID, b.users["bob"].ID
+	if _, err := s.ConfirmAddressesAgain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	later := s.Now().Add(8 * 24 * time.Hour)
+	open := func(what, pending string) {
+		t.Helper()
+		if e := b.email(t, "ann"); e.Old != old || !e.OldOpen() || e.Pending != pending || e.ReleaseDue || !e.Receiving(old, later) {
+			t.Errorf("%s: %+v", what, e)
+		}
+	}
+	if _, err := s.SetEmail(ctx, ann, other, later, manager); err != nil {
+		t.Fatal(err)
+	}
+	open("a manager's other address", other)
+	if _, err := s.DropPendingEmail(ctx, ann, other, later, manager, nil); err != nil {
+		t.Fatal(err)
+	}
+	if e := b.email(t, "ann"); e.Pending != "" {
+		t.Errorf("the other one waits still: %+v", e)
+	}
+}
+
+// The prune takes nothing from a store whose only address before has no end.
+func TestPruneOverAnOpenEntryAlone(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	ann := annUser(t, s)
+	verified(t, s, ann.ID, "ann@example.org")
+	if _, err := s.ConfirmAddressesAgain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PruneEmailOld(ctx, s.Now().Add(10*365*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if e := addressNow(t, s, ann.ID); e.Old != "ann@example.org" || !e.OldOpen() {
+		t.Errorf("%+v", e)
+	}
+}
+
+// A backup made after the step brings its entry with no end into another
+// store, and it has none there either.
+func TestRestoreBringsAnOpenEntry(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newConfirmBox(t)
+	if _, err := b.s.ConfirmAddressesAgain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, b.s)
+	fresh := open(t, t.TempDir())
+	restoreScopes(t, fresh, from, ScopeUsers)
+	if err := fresh.PruneEmailOld(ctx, fresh.Now().Add(30*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	u, ok, err := fresh.User(ctx, "ann")
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if e := addressNow(t, fresh, u.ID); e.Old != "ann@example.org" || !e.OldOpen() || e.Verified() != "" {
+		t.Errorf("%+v", e)
+	}
+}
+
+// Untying the provider that confirmed an address set back takes the entry's
+// tie alone, as of one with days: the entry stays, with no end.
+func TestUntieOfAProviderWithAnOpenEntry(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := newConfirmBox(t)
+	s := b.s
+	fay := b.users["fay"].ID
+	identity := mailIdentityOf(t, s, fay)
+	if _, err := s.ConfirmAddressesAgain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if e := b.email(t, "fay"); e.Old != "fay@example.org" || !e.OldOpen() || e.OldIdentity != identity {
+		t.Fatalf("before: %+v", e)
+	}
+	if err := s.DeleteIdentity(ctx, fay, identity); err != nil {
+		t.Fatal(err)
+	}
+	if e := b.email(t, "fay"); e.Old != "fay@example.org" || !e.OldOpen() || e.OldIdentity != 0 || e.ReleaseDue {
+		t.Errorf("after: %+v", e)
+	}
+}

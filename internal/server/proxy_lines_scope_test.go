@@ -76,7 +76,7 @@ func TestMaintenanceAndInvalidationLinesReachNoScopedUser(t *testing.T) {
 	}
 	walt, warden := v.guest(t, "walt", "warden", 0)
 	v.stayNow(t, v.s.now(), "casa", walt.Name)
-	for _, ev := range []store.Event{CommandLineMaintenanceOff(), CommandLineInvalidated(store.StepSessions, 3, 0, 0)} {
+	for _, ev := range []store.Event{CommandLineMaintenanceOff(), CommandLineInvalidated(store.Invalidation{Step: store.StepSessions, Sessions: 3}, 0)} {
 		if err := v.st.InsertEvent(t.Context(), ev); err != nil {
 			t.Fatal(err)
 		}

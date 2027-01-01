@@ -97,6 +97,11 @@ func (s *Server) sendRelease(ctx context.Context, userID int64, e store.UserEmai
 	if err != nil || !ok || old == "" || u.Disabled || u.Expired(now) {
 		return err
 	}
+	// an address before with no end is mailed no link: the one it gets once
+	// its days start says until when it lasts
+	if e.OldOpen() {
+		return nil
+	}
 	if s.mailPublicURL() == "" {
 		return errReleaseOff
 	}

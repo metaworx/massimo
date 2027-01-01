@@ -115,6 +115,9 @@ func (s *Store) writePassword(ctx context.Context, tx *sql.Tx, userID int64, p N
 			return err
 		}
 	}
+	if err := endResetMark(ctx, tx, `id = ?`, userID); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
 		WHERE id = ? AND deleted_at IS NULL`, p.c.hash, p.c.record, p.c.ksf, p.c.authVersion(), p.c.changedAt(now), now, nullID(by), s.nodeID, userID)
 	if err != nil {
@@ -276,6 +279,10 @@ func (s *Store) setCredential(ctx context.Context, name string, expect *Password
 			return failed(err)
 		}
 		if err := endHandovers(ctx, tx, id); err != nil {
+			return failed(err)
+		}
+		// a new password, or its removal on purpose
+		if err := endResetMark(ctx, tx, `id = ?`, id); err != nil {
 			return failed(err)
 		}
 		if err := s.passwordReplaced(ctx, tx, id); err != nil {

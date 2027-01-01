@@ -56,6 +56,7 @@ var serialTests = map[string]string{
 	"TestMaintenanceCommands":               "sets MASSIMO_DATA, swaps stdin and stdout (runMaintenanceWith)",
 	"TestMaintenanceRefusesAScopedUser":     "sets MASSIMO_DATA, swaps stdin and stdout (runMaintenanceWith)",
 	"TestInvalidateCommands":                "sets MASSIMO_DATA and MASSIMO_API_TOKEN, swaps stdin and stdout (runUserWith, runMaintenanceWith)",
+	"TestInvalidateCommandsResetByMail":     "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestEndKeysWithAnUnmatchedToken":       "sets MASSIMO_DATA and MASSIMO_API_TOKEN, swaps stdin and stdout (runUserWith)",
 	"TestConfirmAddressesCommand":           "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserCommands":                      "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",

@@ -63,6 +63,9 @@ type Spare struct {
 	// Expect, where given, is the state the password of User must still
 	// have when the step writes (ErrPasswordChanged).
 	Expect *PasswordState
+	// Reset is what the passwords' step leaves of reset by mail to the
+	// accounts it takes the password from.
+	Reset ResetChoice
 }
 
 // ErrSpareGone says that the session or the user a step was to spare is
@@ -114,13 +117,32 @@ type Invalidation struct {
 	// Owners are the enabled owners' one-time codes, made by the steps
 	// that remove passwords; none in a plan.
 	Owners []OwnerCode
+	// Reset are, of the steps that remove passwords, the accounts marked
+	// for reset by mail that are without a password after the step, as the
+	// reset judges them; ResetOn says that reset by mail is on at all.
+	Reset   []ResetFacts
+	ResetOn bool
+	// ResetBefore is the cut-off those steps mark with, zero where they
+	// leave reset by mail off.
+	ResetBefore time.Time
+	// AddressesSetBack are the users, the removed ones aside, whose address,
+	// set or confirmed at or after SetBackFrom, those steps set back to be
+	// confirmed again (D30-A).
+	AddressesSetBack int
+	SetBackFrom      time.Time
 }
 
 // InvalidationPlan is what the step would end, and changes nothing.
 // settingsToken is the settings file's MASSIMO_API_TOKEN as the caller
 // read it, "" for none; only the keys' step reads it.
 func (s *Store) InvalidationPlan(ctx context.Context, step, settingsToken string) (Invalidation, error) {
-	return s.invalidate(ctx, step, settingsToken, Spare{}, true, nil)
+	return s.InvalidationPlanChoosing(ctx, step, settingsToken, ResetChoice{})
+}
+
+// InvalidationPlanChoosing is InvalidationPlan with the choice for reset by
+// mail that the step would be given.
+func (s *Store) InvalidationPlanChoosing(ctx context.Context, step, settingsToken string, choice ResetChoice) (Invalidation, error) {
+	return s.invalidate(ctx, step, settingsToken, Spare{Reset: choice}, true, nil)
 }
 
 // InvalidationPlanSparing is InvalidationPlan of the sessions' or the
@@ -151,6 +173,12 @@ func (s *Store) RemoveAllPasswords(ctx context.Context, record ...StepRecord) (I
 	return s.invalidate(ctx, StepPasswords, "", Spare{}, false, record)
 }
 
+// RemoveAllPasswordsChoosing is RemoveAllPasswords with the choice for reset
+// by mail.
+func (s *Store) RemoveAllPasswordsChoosing(ctx context.Context, choice ResetChoice, record ...StepRecord) (Invalidation, error) {
+	return s.invalidate(ctx, StepPasswords, "", Spare{Reset: choice}, false, record)
+}
+
 // RemoveAllPasswordsSparing is RemoveAllPasswords that leaves the session
 // and the user of spare, and writes spare.Password for that user as the
 // user's own change of it would, in the step's transaction. A spare that
@@ -167,6 +195,11 @@ func (s *Store) RemoveAllPasswordsSparing(ctx context.Context, spare Spare, reco
 // labels say.
 func (s *Store) EndAllKeys(ctx context.Context, settingsToken string, record ...StepRecord) (Invalidation, error) {
 	return s.invalidate(ctx, StepKeys, settingsToken, Spare{}, false, record)
+}
+
+// EndAllKeysChoosing is EndAllKeys with the choice for reset by mail.
+func (s *Store) EndAllKeysChoosing(ctx context.Context, settingsToken string, choice ResetChoice, record ...StepRecord) (Invalidation, error) {
+	return s.invalidate(ctx, StepKeys, settingsToken, Spare{Reset: choice}, false, record)
 }
 
 // PasswordsRemovedWithin is when every password was last removed, where
@@ -261,14 +294,35 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, sp S
 		if err := count(&r.Passwords, `SELECT count(*) FROM users WHERE (password_hash <> '' OR opaque_record IS NOT NULL) AND deleted_at IS NULL AND id <> ?`, sp.User); err != nil {
 			return failed(err)
 		}
+		before, err := latchIn(ctx, tx, "main")
+		if err != nil {
+			return failed(err)
+		}
+		at, err := s.putLatch(ctx, tx, AuthInvalidatedKey)
+		if err != nil {
+			return failed(err)
+		}
+		r.ResetBefore = sp.Reset.cutOff(at)
+		if err := s.markResetByMail(ctx, tx, at, r.ResetBefore, sp.User); err != nil {
+			return failed(err)
+		}
+		if err := s.voidRemovedMail(ctx, tx); err != nil {
+			return failed(err)
+		}
+		// after the mails are voided, and before the marked accounts are
+		// judged
+		r.SetBackFrom = sp.Reset.setBackFrom(at)
+		if r.AddressesSetBack, err = s.setAddressesBack(ctx, tx, r.SetBackFrom); err != nil {
+			return failed(err)
+		}
+		if err := s.keepSetBack(ctx, tx, before, at, r.SetBackFrom); err != nil {
+			return failed(err)
+		}
 		if err := run(nil, `UPDATE users SET `+noPasswordSet+`
 			WHERE (password_hash <> '' OR opaque_record IS NOT NULL) AND id <> ?`, s.nodeID, sp.User); err != nil {
 			return failed(err)
 		}
 		if err := run(&r.Codes, `UPDATE setup_codes SET expires_at = ? WHERE expires_at > ? AND user_id <> ?`, now, now, sp.User); err != nil {
-			return failed(err)
-		}
-		if err := s.putLatch(ctx, tx, AuthInvalidatedKey); err != nil {
 			return failed(err)
 		}
 		if !plan {
@@ -304,7 +358,12 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, sp S
 		if err := run(&r.Requests, `UPDATE integrations SET request_expires_at = ?, updated_at = ?, origin = ?, version = version + 1 WHERE request_expires_at > ? AND deleted_at IS NULL`, now, now, s.nodeID, now); err != nil {
 			return failed(err)
 		}
-		if err := s.putLatch(ctx, tx, KeysInvalidatedKey); err != nil {
+		if _, err := s.putLatch(ctx, tx, KeysInvalidatedKey); err != nil {
+			return failed(err)
+		}
+	}
+	if step != StepSessions {
+		if r.Reset, r.ResetOn, err = s.markedResets(ctx, tx); err != nil {
 			return failed(err)
 		}
 	}
@@ -322,7 +381,7 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, sp S
 			}
 		}
 	}
-	if err := s.putUntold(ctx, tx, step); err != nil {
+	if err := s.putUntold(ctx, tx, step, step != StepSessions && !sp.Reset.Off); err != nil {
 		return failed(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -335,19 +394,19 @@ func (s *Store) invalidate(ctx context.Context, step, settingsToken string, sp S
 // and always later than the one before, also with a clock that went
 // backwards, since a restore tells a backup of before the step by the
 // time not being the very one (restore_invalidated.go).
-func (s *Store) putLatch(ctx context.Context, tx *sql.Tx, key string) error {
+func (s *Store) putLatch(ctx context.Context, tx *sql.Tx, key string) (time.Time, error) {
 	at := s.now().UTC().Truncate(time.Second)
 	var raw string
 	err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&raw)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("setting %s: %w", key, err)
+		return at, fmt.Errorf("setting %s: %w", key, err)
 	}
 	var before time.Time
 	// one that does not read is replaced
 	if err == nil && json.Unmarshal([]byte(raw), &before) == nil && !at.After(before) {
 		at = before.UTC().Truncate(time.Second).Add(time.Second)
 	}
-	return s.putSetting(ctx, tx, key, at)
+	return at, s.putSetting(ctx, tx, key, at)
 }
 
 // settingsKeyIn is the hash of the live API key that is token, the settings

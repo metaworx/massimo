@@ -28,6 +28,7 @@ var mailMigrations = []struct {
 	{609, "0609_users_email_old_identity", ""},
 	{610, "0610_users_factor_asked", ""},
 	{611, "0611_users_password_mail_from", ""},
+	{612, "0612_users_reset_after_removal", ""},
 }
 
 // Each of mail's migrations is additive: a binary for 405 reads the file,
@@ -56,7 +57,7 @@ func TestMigrationsOfMailDownLeaveNoMailData(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
-	migrateOnly(t, dir, migrationsUpTo(t, 611), fixedClock())
+	migrateOnly(t, dir, migrationsUpTo(t, 612), fixedClock())
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(dir)))
 	if err != nil {
 		t.Fatal(err)

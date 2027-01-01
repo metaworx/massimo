@@ -46,6 +46,11 @@ type ResetFacts struct {
 	// Marked are the capabilities that need a second factor.
 	Marked []string
 	Email  UserEmail
+	// ResetBefore is, for an account a removal of all passwords marked, the
+	// cut-off before which its address must have been confirmed for a reset
+	// while it has no password; zero for no mark, and for one that leaves
+	// reset by mail off.
+	ResetBefore time.Time
 }
 
 // ResetFactsIn reads the facts of a regular user within tx; false for no
@@ -79,11 +84,20 @@ func (s *Store) ResetFactsIn(ctx context.Context, tx *sql.Tx, userID int64) (Res
 		return failed(err)
 	}
 	f.Restored = restored.Off
+	var before sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT reset_before FROM users WHERE id = ? AND reset_removed_at IS NOT NULL`, userID).Scan(&before); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return failed(err)
+	}
+	f.ResetBefore = parseTime(before)
 	if f.Marked, err = strings1(ctx, tx, `SELECT capability FROM capabilities_second_factor`); err != nil {
 		return failed(err)
 	}
 	return f, true, nil
 }
+
+// On says that reset by mail is on at all: mail and the reset, and no
+// restore's hold.
+func (f ResetFacts) On() bool { return f.Mail.Enabled() && f.Mail.Reset && !f.Restored }
 
 // strings1 reads the one text column of a query.
 func strings1(ctx context.Context, tx *sql.Tx, query string) ([]string, error) {

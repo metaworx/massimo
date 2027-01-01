@@ -76,10 +76,12 @@ func userUsage() {
                      with the keys a revoked key made, and theirs
   end-sessions -all [-yes]
                      end every user's sessions
-  remove-passwords -all [-yes]
+  remove-passwords -all [-addresses-before <date> | -no-reset-by-mail] [-yes]
                      end every session, remove every user's password and open one-time codes,
-                     and print a one-time code for each enabled owner
-  end-keys -all [-yes]
+                     and print a one-time code for each enabled owner; who lost a password can
+                     reset it by mail with an address confirmed more than 30 days before, or
+                     before the date given, or not at all
+  end-keys -all [-addresses-before <date> | -no-reset-by-mail] [-yes]
                      both, and end every API key but the settings file's (MASSIMO_API_TOKEN)
   confirm-addresses -all [-yes]
                      every user's verified e-mail address is to be confirmed again

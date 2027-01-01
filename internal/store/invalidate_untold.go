@@ -27,6 +27,9 @@ const InvalidationUntoldKey = "auth.invalidation_untold"
 type UntoldInvalidation struct {
 	Step string    `json:"step"`
 	At   time.Time `json:"at"`
+	// Reset says that no removal of passwords that waits to be told left
+	// reset by mail off.
+	Reset bool `json:"reset,omitempty"`
 }
 
 // stepRank orders the steps, each with the one before; 0 for none.
@@ -35,8 +38,10 @@ func stepRank(step string) int {
 }
 
 // putUntold records in tx that step is to be told. A larger step that waits
-// stays, with its time: it says all that this one ended.
-func (s *Store) putUntold(ctx context.Context, tx *sql.Tx, step string) error {
+// stays, with its time: it says all that this one ended. reset says that this
+// step left reset by mail on; of two removals that wait, either leaving it off
+// leaves it off.
+func (s *Store) putUntold(ctx context.Context, tx *sql.Tx, step string, reset bool) error {
 	var raw string
 	err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ? AND deleted_at IS NULL`, InvalidationUntoldKey).Scan(&raw)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -44,10 +49,20 @@ func (s *Store) putUntold(ctx context.Context, tx *sql.Tx, step string) error {
 	}
 	var held UntoldInvalidation
 	// one that does not read is replaced
-	if err == nil && json.Unmarshal([]byte(raw), &held) == nil && stepRank(held.Step) > stepRank(step) {
-		return nil
+	at := s.now().UTC().Truncate(time.Second)
+	if err == nil && json.Unmarshal([]byte(raw), &held) == nil {
+		if step != StepSessions && stepRank(held.Step) >= stepRank(StepPasswords) {
+			reset = reset && held.Reset
+		}
+		if stepRank(held.Step) > stepRank(step) {
+			// written again only where it says another thing
+			if step == StepSessions || reset == held.Reset {
+				return nil
+			}
+			step, at = held.Step, held.At
+		}
 	}
-	return s.putSetting(ctx, tx, InvalidationUntoldKey, UntoldInvalidation{Step: step, At: s.now().UTC().Truncate(time.Second)})
+	return s.putSetting(ctx, tx, InvalidationUntoldKey, UntoldInvalidation{Step: step, At: at, Reset: reset})
 }
 
 // InvalidationUntold is the step that is to be told, with the version of

@@ -692,6 +692,13 @@ in the card **Maintenance**, **For all users**:
   The page then shows a one-time code for each other owner, **once**:
   copy each and give it to that owner.
   Everybody else asks an owner or a manager for a one-time code.
+  Under **Reset by mail afterwards** you choose who may set a new password
+  by a mailed link instead ("Resetting a forgotten password by mail"):
+  those whose address was confirmed more than 30 days ago,
+  or before a date you give, or nobody.
+  The page says how many accounts that admits before you confirm.
+  Addresses confirmed since that date, or in the last 30 days,
+  must be confirmed again, yours too; the page says how many.
 - **Confirm addresses again…**:
   everybody's e-mail address, yours too, must be confirmed again
   ("Your e-mail address").
@@ -1218,6 +1225,10 @@ The sign-in card's **Forgot password?** then asks for a login name or address
 and always answers the same, so it tells nobody who has an account.
 A link is mailed, valid for 30 minutes and once, only to an account that
 has a password and an address confirmed for at least 24 hours.
+After all passwords were removed, an account that lost its password
+is mailed too, where the owner left that on
+and its address was confirmed before the date that counts
+("Ending everybody's sign-ins").
 An address a sign-in provider's account confirmed, kept when that account
 stops vouching for it, waits those 24 hours anew.
 An account whose role needs a second factor is mailed nothing

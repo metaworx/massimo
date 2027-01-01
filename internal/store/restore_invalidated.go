@@ -150,6 +150,28 @@ func (r *restorer) wouldTake(ctx context.Context, id int64) (bool, error) {
 	return n > 0, err
 }
 
+// resetMarks is the temporary table of the marks of a removal of all
+// passwords (reset_after_removal.go) as the restore began.
+const resetMarks = "restore_reset_marks"
+
+// keepResetMarks leaves no backup's mark in the users taken from it, and
+// gives each that was live and marked before the restore its mark again,
+// unless the restore gave it a password.
+func (r *restorer) keepResetMarks(ctx context.Context) error {
+	if !slices.Contains(r.order, "users") {
+		return nil
+	}
+	if _, err := r.exec(ctx, `UPDATE main.users SET reset_removed_at = NULL, reset_before = NULL WHERE `+r.fromBackup("users")); err != nil {
+		return fmt.Errorf("store: restore: the marks of a removal: %w", err)
+	}
+	if _, err := r.exec(ctx, `UPDATE main.users SET (reset_removed_at, reset_before) =
+			(SELECT reset_removed_at, reset_before FROM temp.`+resetMarks+` k WHERE k.uuid = users.uuid)
+		WHERE password_hash = '' AND opaque_record IS NULL AND uuid IN (SELECT uuid FROM temp.`+resetMarks+`) AND `+r.fromBackup("users")); err != nil {
+		return fmt.Errorf("store: restore: the marks of a removal: %w", err)
+	}
+	return nil
+}
+
 // withhold takes from the rows restored what the latches keep out: the
 // backup's password records, a user live before the restore keeping its
 // own (the one-time codes of every restore are expired, expireCodes, a
@@ -164,6 +186,18 @@ func (r *restorer) withhold(ctx context.Context) error {
 	if r.rep.Invalidated.Addresses != nil && slices.Contains(r.order, "users") {
 		if _, err := r.s.unconfirmAddresses(ctx, r.tx, r.fromBackup("users")); err != nil {
 			return fmt.Errorf("store: restore: the backup's addresses: %w", err)
+		}
+	}
+	// the addresses a removal of all passwords set back, which the backup
+	// holds as confirmed (D30-A); a restricted restore brings none
+	if r.passwordsLatched() && slices.Contains(r.order, "users") && !r.sel.Restricted {
+		from, ok, err := r.s.setBackSince(ctx, r.tx)
+		if err == nil && ok {
+			text := formatTime(from)
+			_, err = r.s.unconfirmAddresses(ctx, r.tx, settledSince+` AND `+r.fromBackup("users"), text, text)
+		}
+		if err != nil {
+			return fmt.Errorf("store: restore: the addresses of before a removal: %w", err)
 		}
 	}
 	if r.passwordsLatched() && slices.Contains(r.order, "users") {
@@ -236,6 +270,31 @@ func (r *restorer) adoptLatches(ctx context.Context) error {
 		if err := r.s.putSetting(ctx, r.tx, key, at); err != nil {
 			return fmt.Errorf("store: restore: %w", err)
 		}
+	}
+	return r.adoptSetBack(ctx)
+}
+
+// adoptSetBack is adoptLatches for the removals' entries of
+// AddressesSetBackKey, which go with their latch.
+func (r *restorer) adoptSetBack(ctx context.Context) error {
+	n, err := r.count(ctx, `SELECT count(*) FROM main.settings WHERE key = ? AND deleted_at IS NULL`, AddressesSetBackKey)
+	if err != nil || n > 0 {
+		return err
+	}
+	var raw string
+	err = r.tx.QueryRowContext(ctx, `SELECT value FROM bk.settings WHERE key = ? AND deleted_at IS NULL`, AddressesSetBackKey).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("store: restore: the backup's setting %s: %w", AddressesSetBackKey, err)
+	}
+	var held []setBack
+	if json.Unmarshal([]byte(raw), &held) != nil {
+		return nil
+	}
+	if err := r.s.putSetting(ctx, r.tx, AddressesSetBackKey, held); err != nil {
+		return fmt.Errorf("store: restore: %w", err)
 	}
 	return nil
 }

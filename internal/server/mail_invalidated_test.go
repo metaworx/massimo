@@ -95,8 +95,10 @@ func (n *noticeRig) invalidated(t *testing.T, got []noticed, step string, secret
 	}
 }
 
-// One notice goes to each verified address and to a live old one, none to an
-// unverified one or a disabled user; a command's step is told once.
+// One notice goes to a verified address or to a live old one, none to an
+// unverified one or a disabled user; a command's step is told once. The
+// removal sets ann's new address back to be confirmed, and the older one
+// before, which still lasts, keeps its place (D28-D, D30-A).
 func TestMailInvalidatedRecipients(t *testing.T) {
 	t.Parallel()
 	n := startUntold(t)
@@ -123,7 +125,7 @@ func TestMailInvalidatedRecipients(t *testing.T) {
 		}
 		n.s.tellInvalidated(t.Context())
 	})
-	n.invalidated(t, got, store.StepPasswords, secrets, "ann@example.org", "new@example.org")
+	n.invalidated(t, got, store.StepPasswords, secrets, "ann@example.org")
 	if n.waiting(t) {
 		t.Error("the step still waits")
 	}

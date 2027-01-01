@@ -357,6 +357,8 @@ func (s *Store) newKeyRows(ctx context.Context, old, next *KeySet) (rep NewKeyRe
 		// every row, a removed user's too, whose record a removal keeps
 		{`UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = NULL, updated_at = ?, updated_by = NULL, origin = ?, version = version + 1
 			WHERE password_hash <> '' OR opaque_record IS NOT NULL`, []any{now, s.nodeID}},
+		// and with them what a removal of all had marked for a reset by mail
+		{`UPDATE users SET reset_removed_at = NULL, reset_before = NULL WHERE reset_removed_at IS NOT NULL`, nil},
 		// as a restore ends a code: what the sign-in asks of it stays
 		{`UPDATE setup_codes SET expires_at = ? WHERE expires_at > ?`, []any{now, now}},
 		{`UPDATE tokens SET deleted_at = ?, origin = ?, version = version + 1 WHERE kind = ? AND deleted_at IS NULL`, []any{now, s.nodeID, TokenSession}},

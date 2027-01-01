@@ -433,7 +433,9 @@ CREATE TABLE users (
     email_release_due INTEGER NOT NULL DEFAULT 0, -- migration 0608: 1, email_old is still to be mailed its release link
     email_old_identity INTEGER,                  -- migration 0609: the identity that verified email_old; NULL for a link
     factor_asked_at TEXT,                        -- migration 0610: when a reset of the factor was last asked for
-    password_mail_from TEXT                      -- migration 0611: from when the password counts for the sensitive mail settings
+    password_mail_from TEXT,                     -- migration 0611: from when the password counts for the sensitive mail settings
+    reset_removed_at TEXT,                       -- migration 0612: when a removal of all passwords marked the account; NULL for no mark
+    reset_before  TEXT                           -- migration 0612: the mark's cut-off for a reset by mail; NULL for no reset
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -2663,6 +2665,27 @@ A value that cannot be read refuses what waits for it.
 It keeps `min_reader` 405: a binary for 405 writes users without it.
 Its down part drops the column.
 
+`0612_users_reset_after_removal.sql` (AP IncidentTools v1.4, Block 13) adds
+`users.reset_removed_at` and `users.reset_before`,
+the mark of a removal of all passwords for a reset by mail
+(docs/server.md, "Invalidating for all";
+`internal/store/reset_after_removal.go`).
+The passwords' and the keys' steps write it in their transaction,
+the removal's time the one of `auth.invalidated_at`.
+It goes, in the writing transaction, with every new password
+with a removal of that one user's password on purpose,
+with a rename and with `massimo store new-key`.
+The trigger `users_password_ends_reset_mark` ends it with every password
+written into a row, also by a binary that knows nothing of the mark.
+A restore takes neither column from a backup:
+a user live before it keeps theirs, unless the restore gives it a password.
+The same steps set back, as "confirm the addresses again" does,
+every verified address settled at or after the cut-off,
+and add the step's time and that cut-off to `auth.addresses_set_back`,
+a setting that no API takes and no restore brings or removes
+(a store that holds none takes the backup's).
+It keeps `min_reader` 405; its down part drops the two columns.
+
 #### Two lines of releases
 
 A release may come from a fix line, `maint/<x.y>`, while `main` goes on,
@@ -3744,7 +3767,8 @@ which no API takes and no restore brings or removes.
 Each is later than the one before, by a second at least,
 also with a clock that went backwards.
 A step also writes in its transaction `auth.invalidation_untold`,
-`{"step": …, "at": …}` (AP IncidentTools v1.3, Block 8;
+`{"step": …, "at": …}`, with `"reset": true` where no removal of passwords
+that waits there left reset by mail off (AP IncidentTools v1.3, Block 8;
 `internal/store/invalidate_untold.go`):
 the step whose notices by mail are not queued yet.
 A larger step that waits there stays, with its time;
@@ -5239,6 +5263,15 @@ A restricted restore (below) brings no credential anyway.
   ("Confirm the addresses again"), before the restore decides what mail stays,
   and becomes the address before as at the step,
   and its count of unverified mails starts anew as there.
+
+- **Older than a removal of all passwords, for the addresses**
+  (users and sign-in; `auth.addresses_set_back`, D30-A):
+  of the backup's users, each verified address set or confirmed
+  at or after a cut-off of a removal the backup does not know of,
+  the earliest of them, comes back as one to be confirmed.
+  The removal of the latch that has no entry counts
+  with the usual cut-off of 30 days before its time,
+  and a setting that does not read counts as none.
 
 **A store that holds no such time**, a new box's among them,
 takes the backup's where the backup has one,

@@ -8,7 +8,9 @@ package store
 // verified address is set back to one that waits for its verification, by
 // massimo user confirm-addresses -all or an owner's button, and by a restore
 // of the users from a backup older than that (restore_invalidated.go). It is
-// no part of the three steps of invalidate.go and tells nobody by mail.
+// no part of the three steps of invalidate.go and tells nobody by mail. The
+// steps that remove passwords do the same to the addresses set or confirmed
+// since their cut-off (reset_after_removal.go).
 
 import (
 	"context"
@@ -80,8 +82,8 @@ type unconfirmed struct {
 // mails it got as the verified one do not count against the share of an
 // unverified address (D31-D), which would hold back its new link
 // (countAnew).
-func (s *Store) unconfirmAddresses(ctx context.Context, tx *sql.Tx, where string) ([]unconfirmed, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT `+emailColumns+`, id, deleted_at IS NOT NULL FROM users WHERE email_verified_at IS NOT NULL AND (`+where+`) ORDER BY id`)
+func (s *Store) unconfirmAddresses(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]unconfirmed, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT `+emailColumns+`, id, deleted_at IS NOT NULL FROM users WHERE email_verified_at IS NOT NULL AND (`+where+`) ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +123,24 @@ func (s *Store) unconfirmAddresses(ctx context.Context, tx *sql.Tx, where string
 	return out, nil
 }
 
+// endMailToUnconfirmed ends in tx, of a user whose address unconfirm set
+// back, the reset links and the mails that wait for the address that was
+// verified; the security notices among them stay where that address goes on
+// receiving them as the one before (Mail.D49-A). The link that waits for the
+// address that waits rests on no verified address.
+func (s *Store) endMailToUnconfirmed(ctx context.Context, tx *sql.Tx, u unconfirmed) error {
+	notices := strings.EqualFold(u.was, u.is.OldAt(s.Now()))
+	if err := s.dropResetLinks(ctx, tx, u.id); err != nil {
+		return err
+	}
+	if err := s.cancelMailWhere(ctx, tx, u.id, func(m OutboxMail) bool {
+		return strings.EqualFold(m.Recipient, u.was) && m.Kind != LinkVerify && !(notices && m.Class == MailNotice)
+	}); err != nil {
+		return err
+	}
+	return s.forgetRecipients(ctx, tx, u.id, u.is.mailed()...)
+}
+
 // ConfirmAddressesPlan is what ConfirmAddressesAgain would do, and changes
 // nothing: Addresses and Waiting.
 func (s *Store) ConfirmAddressesPlan(ctx context.Context) (Invalidation, error) {
@@ -156,7 +176,6 @@ func (s *Store) confirmAddresses(ctx context.Context, plan bool, record []StepRe
 	if err != nil {
 		return failed(err)
 	}
-	now := s.Now()
 	for _, u := range users {
 		if !u.removed {
 			r.Addresses++
@@ -167,26 +186,14 @@ func (s *Store) confirmAddresses(ctx context.Context, plan bool, record []StepRe
 		if plan {
 			continue
 		}
-		if err := s.dropResetLinks(ctx, tx, u.id); err != nil {
-			return failed(err)
-		}
-		// the link that waits for the address that waits rests on no verified
-		// address, and the security notices go on to the address before
-		// (Mail.D49-A)
-		receives := strings.EqualFold(u.was, u.is.OldAt(now))
-		if err := s.cancelMailWhere(ctx, tx, u.id, func(m OutboxMail) bool {
-			return strings.EqualFold(m.Recipient, u.was) && m.Kind != LinkVerify && !(receives && m.Class == MailNotice)
-		}); err != nil {
-			return failed(err)
-		}
-		if err := s.forgetRecipients(ctx, tx, u.id, u.is.mailed()...); err != nil {
+		if err := s.endMailToUnconfirmed(ctx, tx, u); err != nil {
 			return failed(err)
 		}
 	}
 	if plan {
 		return r, nil
 	}
-	if err := s.putLatch(ctx, tx, AddressesInvalidatedKey); err != nil {
+	if _, err := s.putLatch(ctx, tx, AddressesInvalidatedKey); err != nil {
 		return failed(err)
 	}
 	for _, rec := range record {
