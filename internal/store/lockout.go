@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 )
 
 // Lockout counts failures on a store with one set of limits.
@@ -34,8 +35,24 @@ func (s *Store) Lockout(max int, window, lockout time.Duration) *Lockout {
 // LockoutAddr is the key of a client's address.
 func LockoutAddr(ip string) string { return "addr:" + ip }
 
-// LockoutUser is the key of a login name.
-func LockoutUser(name string) string { return "user:" + NormalName(name) }
+// maxLockoutName is how many bytes of a login name its key takes: anyone
+// who can reach the server writes the name. It is more than a user's name
+// has (userName, integrationName), so that a name cut is no user's.
+const maxLockoutName = 200
+
+// LockoutUser is the key of a login name, a long one cut where a character
+// starts: the names that begin alike count together then.
+func LockoutUser(name string) string {
+	name = NormalName(name)
+	if len(name) > maxLockoutName {
+		n := maxLockoutName
+		for n > 0 && !utf8.RuneStart(name[n]) {
+			n--
+		}
+		name = name[:n]
+	}
+	return "user:" + name
+}
 
 // LockedFor reports how long the key is still locked out, 0 if not.
 func (l *Lockout) LockedFor(ctx context.Context, key string) (time.Duration, error) {
