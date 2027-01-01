@@ -192,3 +192,33 @@ func TestTLSSelfSignedKeepsTheCertificateOnALeftover(t *testing.T) {
 		t.Error("the certificate pair changed")
 	}
 }
+
+// cube reads every line before it dials: with one refused, an unknown
+// flag among them, the lines before it are not sent either.
+func TestCubeSendsNothingWhereALineIsRefused(t *testing.T) {
+	t.Parallel()
+	skipBuilt(t)
+	for _, c := range []struct {
+		what string
+		args []string
+		want string
+	}{
+		{"unknown flag", []string{"l:", "-unknown"}, `"-unknown"`},
+		{"unreadable line", []string{"l:", "nonsense"}, `"nonsense"`},
+		{"portal value", []string{"l:", "-portal", "maybe"}, "cube: -portal must be"},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			ln := testkit.Listen(t)
+			args := append([]string{"cube", "-addr", ln.Addr().String()}, c.args...)
+			code, stdout, stderr := runLeftover(t, t.TempDir(), t.TempDir(), nil, args...)
+			if code != 1 || !strings.Contains(stderr, c.want) {
+				t.Errorf("exit %d, stderr %q; want 1 and %q", code, stderr, c.want)
+			}
+			if stdout != "" {
+				t.Errorf("stdout %q", stdout)
+			}
+			nobodyDialled(t, ln)
+		})
+	}
+}

@@ -2806,7 +2806,7 @@
   "cap.preferences": "keep the settings on the server",
   "cap.notifications": "be notified, by push and on the page",
   "cap.setpoint": "set temperatures and modes",
-  "cap.lock": "lock and unlock thermostats",
+  "cap.lock": "lock and unlock radiator and wall thermostats",
   "cap.configure": "temperatures, device settings, week programmes",
   "cap.rename": "rename rooms and devices",
   "cap.structure": "move and remove devices, delete rooms",
