@@ -439,7 +439,8 @@ def test_a_resync_reads_on(page, watch):
     assert len(log.asked) == 1 and "after=%d" % rows[-1]["id"] in log.asked[0], log.asked
 
     log.all = rows
-    open_view(page, "setpoints=all&range=month&room=" + room["uid"])
+    # Another address loads the view anew, with no calendar range (the month's starts on the 1st, past rows of two days back).
+    open_view(page, "setpoints=no_program&range=all&room=" + room["uid"])
     entries(page, 199)
     log.all, log.gone = [row(400, a, 400 * 600, 14.0, "user")], True  # another log, which ends before the newest line read
     watch.expected.append(("after=%d" % rows[-1]["id"], 409))

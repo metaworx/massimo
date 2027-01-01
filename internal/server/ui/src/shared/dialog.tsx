@@ -18,13 +18,15 @@
  * (lateClose). Beside it, a modal <dialog> whose content is its caller's
  * (Modal): a server backup's restore and its check with the key; and the
  * same for a form that a password manager fills, which is modal without
- * the browser's top layer (PageModal): the password asked again.
+ * the browser's top layer (PageModal): the password asked again. While
+ * any of them is shown the page behind it does not scroll (pagehold.ts).
  */
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Sign } from "./icon";
 import { useOwnId } from "./ownid";
+import { usePageHold } from "./pagehold";
 import { joinDialog, onTopPopup } from "./popup";
 import type { Item } from "./problems";
 
@@ -61,6 +63,7 @@ export function FormsDialog({ shown, title, text, forms, stay, onStay, go }: {
   const after = useRef<(() => void) | null>(null);
   const titleId = useOwnId();
   const textId = useOwnId();
+  usePageHold(shown);
   // opened and closed as shown says, Stay taking the focus in the drawing that opens it; a button closes it itself (end)
   useLayoutEffect(() => {
     const el = ref.current;
@@ -138,6 +141,7 @@ export interface ModalProps {
 export function Modal({ shown, title, cls, held, focusRef, onClose, children }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useOwnId();
+  usePageHold(shown);
   const keep = useRef(held);
   keep.current = held;
   // opened and closed as shown says, the focus given in the drawing that opens it
@@ -214,6 +218,7 @@ export const PAGE_ROOT = "page-root";
 export function PageModal({ shown, title, cls, held, focusRef, onClose, children }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useOwnId();
+  usePageHold(shown);
   const keep = useRef(held);
   keep.current = held;
   const close = useRef(onClose);

@@ -63,6 +63,7 @@ const (
 	whyStarter = "starter" // the user or the key may not send any more
 	whyUpdate  = "update"  // a software update has its turn
 	whyStore   = "store"   // the store did not take the run
+	whyTurn    = "turn"    // a room of another Cube has its turn
 )
 
 // runKindSend is the kind of a run of settings sent.
@@ -124,6 +125,9 @@ type runTimes struct {
 	// confirm is how long a restore's step the Cube accepted may take to
 	// show before it is not confirmed.
 	confirm time.Duration
+	// turn is how long after its last send a room that is not confirmed
+	// keeps the next one, of any Cube, from being sent.
+	turn time.Duration
 	// crash is a test's: called at each point between two writes of the
 	// run, "kept", "sending", "replied", "saved", where the test ends the
 	// run's goroutine as a killed process would, and at "settled", the end
@@ -157,6 +161,7 @@ func (t runTimes) withDefaults() runTimes {
 	def(&t.yield, 2*time.Minute)
 	def(&t.yieldMax, 15*time.Minute)
 	def(&t.confirm, 10*time.Minute)
+	def(&t.turn, time.Minute)
 	return t
 }
 
@@ -580,8 +585,13 @@ func (s *Server) report(rt *runtime, run *configRun, last *runReport) {
 	if state == last.state && why == last.why {
 		return
 	}
+	ev := s.runEvent(rt, run, state, why)
+	// The turn passes at every room: no line of its own at info.
+	if why == whyTurn || last.why == whyTurn && state == runRunning {
+		ev.Level = "debug"
+	}
 	last.state, last.why = state, why
-	s.emitBy(rt, s.runEvent(rt, run, state, why))
+	s.emitBy(rt, ev)
 }
 
 // runEvent is the config_run line of the run in state, for why.
@@ -645,10 +655,15 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 	// try says nothing until it does, or something else changes.
 	stalled := false
 	unread := false // the starter could not be read, said once
+	// turned is the unit to be sent that took the turn, nil where none is
+	// needed.
+	var turned turnUnit
 	gate := func(next runNext) bool {
 		why, _ := rt.runBlocked(run, next, times.lag)
-		return abort.Err() == nil && server.Err() == nil && !s.holdsRuns() && why == ""
+		return abort.Err() == nil && server.Err() == nil && !s.holdsRuns() && why == "" &&
+			(turned == nil || s.turn.keeps(run, turned, time.Now()))
 	}
+	defer s.turn.leave(run)
 	// pause waits a tick, or until the run is aborted or stopped.
 	pause := func(ctx context.Context) {
 		select {
@@ -657,6 +672,9 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		}
 	}
 	waiting := func(why string) {
+		if why != whyTurn {
+			s.turn.leave(run)
+		}
 		run.set(runWaiting, why)
 		report()
 	}
@@ -772,6 +790,24 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			pause(abort)
 			continue
 		}
+		turned = nil
+		if u, ok := pick.(turnUnit); ok && next.cost > 0 {
+			began := time.Now()
+			mine, own := s.turn.take(run, u, began, times.turn)
+			if !mine {
+				run.setSending(false)
+				pick.wait("")
+				if own {
+					report() // its last room is still to be confirmed
+				} else {
+					waiting(whyTurn)
+				}
+				pause(abort)
+				run.leaveOut(time.Since(began))
+				continue
+			}
+			turned = u
+		}
 		var gone bool
 		var err error
 		if run.restore == nil { // a restore goes on without its starter
@@ -852,8 +888,13 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			slotWait, dutyWait = times.slots, min(times.fresh, times.reread)
 		}
 		run.mu.Unlock()
-		if sent.held != "" && s.holdsRuns() {
+		kept := turned == nil || s.turn.keeps(run, turned, now)
+		switch {
+		case sent.held == "":
+		case s.holdsRuns():
 			sent.held = whyUpdate
+		case !kept:
+			sent.held = whyTurn // it went to another while this one waited
 		}
 		stalled = sent.unanswered || sent.held != ""
 		if !stalled {
@@ -871,6 +912,7 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			pause(abort)
 		}
 	}
+	s.turn.leave(run)
 	run.mu.Lock()
 	aborted, endFor := run.aborted, run.endFor
 	run.mu.Unlock()
