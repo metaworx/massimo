@@ -7271,6 +7271,11 @@ that fit under the ceiling now;
 the costs are estimates, a wakeup about 3 % and a radiogram 1.25 %.
 `backup` says whether the run takes a backup first
 (a Cube with a row in the store).
+`stuck`, with `held_slots` and `max_slots`, is there
+where the Cube may send nothing on of what it takes:
+10 or more of its memory slots held at a duty cycle of 0 %
+with nothing sent to it for 15 minutes, or the run it holds found so.
+`POST …/reboot` frees it.
 `warnings` holds `silent` for a room with a member the Cube holds no state for.
 A request with nothing that differs answers `400 config_nothing_to_send`,
 one that would put a minimum above the maximum `400 config_min_above_max`.
@@ -7358,12 +7363,28 @@ and where the stored run cannot be read the writes are refused.
 
 The run sends one room at a time, its commands one after another
 through the queue at low priority.
-All Cubes send on one frequency, so the runs of all Cubes take turns:
+All Cubes send on one frequency, so what sends settings takes turns:
 the next room, of any Cube, begins once the last one sent is confirmed
 or has failed, or 60 seconds after its last command without either.
 Runs in line go by who asked first, and a run asks again for each room;
 one that waits for anything else (`budget`, `cube`, …) holds nobody up.
-A restore takes no turn.
+A restore takes the turn for each step,
+but does not wait for its own last one.
+A single write of settings or of a week programme
+(`PUT …/config`, `PUT …/program`, `POST …/repair/config`)
+waits for what another Cube has on the air, before the runs in line,
+and is answered once its Cube took it;
+where its time limit ends first it answers `502 command_timed_out`
+and nothing is sent.
+Temperatures, modes, the boost and the key lock go at once;
+the next turn of another Cube begins five seconds after them at the earliest.
+Moving, pairing and removing devices take no turn.
+
+A Cube can accept every command and send none of them on, until it is rebooted:
+its memory slots stay held and its duty cycle at 0 %.
+Where a run's Cube still says so at a greeting
+two minutes or more after a room was sent, the run sends it no more
+(`why` `stuck`) and goes on by itself once the slots are free.
 At a room's turn its commands are built again:
 a value the thermostat has by now is not sent,
 one that is no longer the plan's `old` is skipped.
@@ -7441,9 +7462,10 @@ after a restart too where it is stored:
 `aborted` or `interrupted`;
 `why` is `cube`, `budget`, `queue` (other commands held the queue),
 `reading` (a cut-off command waits for its device to be read), `silent`,
-`restart`, `update`, `store` (the run could not be stored, so nothing is sent)
-or `turn` (a room of another Cube has its turn; a run that waits
-for its own last room to be confirmed stays `running`),
+`restart`, `update`, `store` (the run could not be stored, so nothing is sent),
+`turn` (another Cube has its turn; a run that waits
+for its own last room to be confirmed stays `running`)
+or `stuck` (the Cube sends nothing on of what it takes),
 and of an interrupted run `idle`, `stopped`, `away` or `starter`.
 The state of a room, a thermostat and a change is `waiting`, `sending`,
 `sent`, `confirmed`, `unconfirmed`, `partial`, `failed`, `skipped`
@@ -8125,7 +8147,7 @@ A restore of a Cube with a row in the store is read back after a restart.
 
 `state` is `running`, `done` or `failed`;
 `waiting`, while nothing is sent, is `cube`, `budget`, `queue`, `reading`, `restart`,
-`update` or `store`.
+`update`, `store`, `turn` or `stuck`.
 A failed restore has `error` and `code`:
 `restore_aborted`, `restore_interrupted` or the first failed step's.
 A step's `state` is `waiting`, `sending`, `sent`, `confirmed`, `unconfirmed`,

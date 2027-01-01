@@ -614,6 +614,10 @@ func waitingFor(r apiRestore) string {
 		return "for a software update of the server"
 	case "store":
 		return "for the server's store, which did not take the restore"
+	case "turn":
+		return "for its turn: another Cube is sending"
+	case "stuck":
+		return "for the Cube, which takes commands and sends nothing on: reboot it"
 	}
 	return "(" + r.Waiting + ")"
 }

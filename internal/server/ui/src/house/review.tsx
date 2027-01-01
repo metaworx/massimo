@@ -23,6 +23,7 @@ import { busyProps } from "../shared/question";
 import { session, stillSession } from "../shared/session";
 import { BudgetLine } from "./budget";
 import { Changes } from "./changes";
+import { Stuck } from "./stuck";
 import { planRun, usedPct } from "../shared/runcost";
 import { lockWords } from "../shared/runlock";
 import { type Choice, discard, gone } from "../shared/runselection";
@@ -133,6 +134,7 @@ function CubePart({ serial, r, chosen, left }: { serial: string; r: Read | undef
         {r.replanned && <Notice role="alert" text={t("house.review.replanned")} />}
         {r.error && <StateLine text={r.error} ok={false} cls="small" role="alert" />}
         <BudgetLine used={known} added={plan.cost_pct} ceiling={plan.ceiling_pct} />
+        {plan.stuck && <Stuck serial={serial} held={plan.stuck.held_slots} text={t("house.stuck.may", { held: plan.stuck.held_slots, max: plan.stuck.max_slots })} />}
         {losses(serial, plan, overview, chosen).map((l) => <Notice key={l.key} cls="house-loses" text={t("house.review.loses", { device: l.device, what: l.what })} />)}
         {plan.rooms.map((x) => {
           const n = namesOf(serial, overview, x.room_id);

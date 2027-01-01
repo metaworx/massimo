@@ -381,7 +381,7 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 	// The one repair that writes settings is the re-send of a configuration,
 	// which a settings run locks.
 	if a.config {
-		unlock, err := s.lockSettings(ctx, rt)
+		unlock, err := s.lockSettingsInTurn(ctx, rt)
 		if err != nil {
 			return err
 		}

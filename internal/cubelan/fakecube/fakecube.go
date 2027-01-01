@@ -928,7 +928,10 @@ func (s *Server) serve(conn net.Conn) {
 			if d == 0 && m.Type == 'r' {
 				s.resetErrors(m.Data)
 			}
-			reply = fmt.Sprintf("S:%02x,%d,%s\r\n", s.Duty, d, s.freeSlots())
+			s.mu.Lock()
+			duty := s.Duty // SetDuty may change it meanwhile
+			s.mu.Unlock()
+			reply = fmt.Sprintf("S:%02x,%d,%s\r\n", duty, d, s.freeSlots())
 		case 'f':
 			reply = s.ntp(m.Data)
 		case 't':
