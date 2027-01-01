@@ -79,6 +79,8 @@ when the Cube has answered a reset or the time is over.
 The panel is shown only with `cubes` or `pair`,
 so that a role with `factory.reset` and neither of them
 has no such row and allows the reset through the API.
+A user limited to apartments has no such row, and with an apartment
+chosen neither is it drawn.
 
 Under the panel the Cube's **Backup and restore** (with `backup`),
 as Maintenance → Cube backups shows it for each Cube.
@@ -114,7 +116,7 @@ with the viewer's title in it, the one settings page that role has.
 The facts are the server's,
 a Cube's in its panel under System settings → **Cubes**.
 Where the server accepts common passwords
-(`serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`),
+(`server run -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`),
 a warning above the table says so and names both,
 and the page's row carries an amber badge, **common passwords accepted**.
 Where the server runs in strict FIPS mode (`GODEBUG=fips140=only`,
@@ -230,12 +232,12 @@ the fold says to set `MASSIMO_PUBLIC_URL` or to listen on the network,
 and, where the proxy's certificate names several hosts
 or only a wildcard, that this is why;
 a read that fails says why, with **Try again**.
-`massimo link` prints the same on the box.
+`massimo server link` prints the same on the box.
 At its end, for a holder of `settings`,
 **Store** opens to what `massimo store info` shows: the file,
 the schema version, the node and tenant and the rows per table,
 its head the file, the schema and the rows in all;
-**Settings in effect** to what `massimo config` shows: the version,
+**Settings in effect** to what `massimo server settings` shows: the version,
 the settings file, the data directory, the listen address, TLS,
 the log level and every `MASSIMO_*` variable with where it came from, a key,
 an IV, a token or a password as "set, not shown",

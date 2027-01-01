@@ -52,8 +52,8 @@ const (
 	// maxCursorBytes bounds the cursor a client names; a longer one
 	// resumes nothing.
 	maxCursorBytes = 8192
-	// allCubesTicket is what a ticket for the stream of all Cubes is bound
-	// to (ticketKey); no Cube is served under "*".
+	// allCubesTicket is the ticket target of the stream of all Cubes
+	// (streamTarget); a Cube's and an apartment's have a prefix of their own.
 	allCubesTicket = "*"
 )
 
@@ -474,22 +474,29 @@ func (s *Server) allEvents(w http.ResponseWriter, r *http.Request) error {
 	}
 	p := principalOf(r)
 	remote := s.clientIP(r)
+	// the names as each Cube's stream resolves them (labels.go)
+	ls := s.streamLabels(r, p)
+	ls.reset()
 	m := &mergedStream{p: p, kind: kind, resumes: true, ended: changed, log: []any{"cube", "all", "remote", remote},
 		write: func(c mergedCube, ev event, id string) (any, string, bool) {
+			ev = ls.labelEvent(c.rt, ev)
 			if ev.copy == 0 {
 				ev.CubeSerial = c.part
 			}
 			return ev, id, true
 		},
 		check: func() (*principal, bool) {
-			// as a Cube's stream asks (events)
-			q, ok := s.admittedNow(r.Context(), p)
-			if ok && s.keyFromRefused(r.Context(), q.token, s.fromOf(r)) != nil {
-				ok = false
-			}
+			// as a Cube's stream asks (events): a caller limited to
+			// apartments meanwhile is let go (sameScope)
+			q, ok := s.streamAdmitted(r, p)
 			if !ok {
 				s.log.Info("event stream ended: its caller is not let in any more", "cube", "all", "remote", remote)
+				return q, ok
 			}
+			// a language or a label changed meanwhile, as a Cube's stream
+			// reads them again
+			ls.refreshLanguage(q.userID())
+			ls.reset()
 			return q, ok
 		},
 	}
@@ -526,14 +533,5 @@ func (s *Server) issueAllTicket(w http.ResponseWriter, r *http.Request) error {
 	if len(s.runtimes()) == 0 {
 		return refuse(http.StatusNotFound, codeCubeNone)
 	}
-	return s.writeTicket(w, r, allCubesTicket)
-}
-
-// ticketKey is what a stream's ticket must be bound to for the request: the
-// Cube of the path, or the stream of all Cubes.
-func ticketKey(r *http.Request) string {
-	if r.Pattern == "GET /api/v1/events" {
-		return allCubesTicket
-	}
-	return strings.ToLower(r.PathValue("sn"))
+	return s.writeTicket(w, allCubesTicket, principalOf(r))
 }

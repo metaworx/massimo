@@ -309,12 +309,42 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `search_for_cubes`, `search_done`, `SEARCH_BUTTON`:
   System settings → Cubes' button **Search for new Cubes…** pressed,
   and the wait until the search is over.
+- `key_of`, `make_apartment`, `apartment_with_rooms`:
+  an apartment key of the case's own (the cases of a file share one server),
+  an apartment made by the API and removed once the pages are closed,
+  and one that holds every room of the set's Cube (its key, uid and those rooms).
+- `GuestSet`, `GuestSet.stay`, `GuestSet.uid`, `GuestSet.page`:
+  what a test of a user limited to apartments starts from:
+  apartments, each with a room of the set's Cube,
+  and a guest (or a user of the role given);
+  a stay of it in one of them, by its number, that apartment's uid,
+  and the user's own page, signed in, its start over.
+- `Stay`, `Stay.end`, `Stay.remove`, `Stay.run`:
+  a user's stay in an apartment, written to the set's store;
+  ended in the past, taken away again, and the statement that writes there.
+- `GUEST_PASSWORD`, `guest_session`:
+  the password of a guest the test makes, and a session of such a user by it.
+- `LONG_AGO`, `LONG_OVER`:
+  the start and the end of a stay long over, local times of an apartment.
+- `APARTMENT_ITEM`, `CUBES_ITEM`:
+  the selectors of the apartments' choice's entries,
+  an apartment's by its value and the one that leads back to the Cubes.
+- `apartment_item`, `choose_apartment`, `show_cubes`, `apartment_tile`:
+  the apartments' choice's entry of an apartment by its uid;
+  the apartment chosen, as a user does, once the choice lists it,
+  with the page showing its rooms;
+  the way back to the Cubes' cards by the choice's first entry;
+  a room's tile in the apartment's view by the room's uid (its `data-id` there).
 - `dots_button`:
   the button ⋯ of a row, or of what else has one such menu;
   with `own`, of the menu of the element itself, in its head or directly in it,
   where it holds others (a panel's head and its rows').
 - `choose_dots`:
   opens a ⋯ menu and chooses an item of it; with `own`, as `dots_button`'s.
+- `confirm_settled`:
+  answers a form's question Yes and waits until the question is gone,
+  which is when the form has taken what it sent as its own;
+  a choice made after the result line but before that is dropped.
 - `card_dots`:
   the button ⋯ in the head of a section card, by the card's id;
   with an item's selector, the menu opened first and the item chosen
@@ -498,6 +528,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 **helpers.py, the users and keys a test makes**
 
+- `password_user`:
+  a user made anew with a password and no second factor, of version 1 until
+  its first sign-in.
 - `remove_user`:
   a user the test made, gone again.
   ("The near-copies of helpers")
@@ -592,6 +625,35 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `RepairStub`:
   the repairs' routes.
   ("The repairs' routes")
+- `LifeStub`:
+  the device lives' radio routes, restore and replace,
+  answered as `RepairStub` answers a repair's.
+  ("The repairs' routes")
+- `life_candidate`:
+  a life a device may replace, as `GET …/predecessors` lists it, with its state.
+- `LivesStub`:
+  a device's lives and the lives it may replace, `GET …/lives` and `GET …/predecessors`,
+  answered from the test's lists, with the paths of the reads kept in `asked`.
+  It is no `RepairStub`: that one answers a radio route's preview and run
+  under one pattern, by the route's last part,
+  and these two are lists of a device that a test changes between its steps.
+- `LivesStub.answer`:
+  the route of the two reads.
+- `LivesStub.close`:
+  the route answered by the server again.
+- `stub_unstored_detail`:
+  GET of the detail of a device only a test's stub names,
+  answered 200 with no life, as for a device whose life the store does not keep yet;
+  the server's own 404 would be written to the console, which the guard fails,
+  and the card's life prompts and a row's menu read it.
+  No existing helper could be extended:
+  `stub_for_life` answers every method, and this one passes the others on.
+- `stub_life_detail`:
+  a device's detail answered with its life changed (`restorable`, a uuid)
+  or taken away (`lost`), the page reading it again.
+  `stub_for_life` could not be extended for it:
+  it answers a fixed text, and this keeps the rest of the server's own detail,
+  which it fetches and changes.
 
 **helpers.py, a state event per device**
 
@@ -703,6 +765,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `settings_change`:
   a match of `Stream.wait` for the change event of a PUT of the settings.
   ("The helpers the test files shared")
+- `switch_off_asks`:
+  a switch saved at once that asks before it turns off, from on to off and back:
+  the question and its text, Cancel, the keyboard (Space, Tab to Yes, Enter),
+  the PUT bodies and the lines of a save (the proxy's two switches,
+  `test_proxy_switch.py`).
+  ("The helpers the test files shared")
 
 **helpers.py, the log's open alerts' route**
 
@@ -754,6 +822,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `FakeProvider`:
   an OIDC provider that signs in whoever comes.
   ("The helpers the test files shared")
+- `back_at_page`:
+  whether a navigation is the page's again, back from a sign-in provider.
 
 **helpers.py, the password's eye and reopened card**
 
@@ -1037,6 +1107,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the fixture that forgets the failed checks of a context without the token.
 - `live_sessions`:
   the sessions the server holds.
+- `pairing_clean`, `pairing_settled`:
+  the fixture, and the helper behind it, that leave the fake Cube with no
+  pairing running and its pairing device (`0abcde`) not on the server,
+  before and after a test that pairs.
 - `ended_sessions`:
   the fixture that ends a test's sign-ins.
   ("A test's sessions ended")
@@ -1078,6 +1152,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 - `setting`:
   a setting as `GET /api/v1/settings` gives it.
+- `offer_languages`:
+  the label languages (`labels.languages`) listed for a test of the name fields,
+  set through the API and given to the page's `state.me` as the Maintenance row does;
+  it returns the step that puts them back, for `cleanup` or `after_pages`.
 - `days_ahead`:
   a day so many days from the page's today at a time, as a date and time field holds it.
 - `has_focus`:
@@ -1288,7 +1366,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `TAKEN_KIT`, `PAGE_KIT`:
   the page scripts of `taken` and of the stream's record.
 - `STATE_ACCESS`: the one place where a test reads or writes the rooms
-  of the Cube shown, `state.rooms`, `state.unlisted` and `state.roomsOf`;
+  of the Cube (or apartment) shown, `state.rooms`, `state.unlisted`
+  and `state.roomsOf`;
   the page keeps them per Cube (`roomsOfCube`).
   `page_defaults` gives it to every context.
   An event a test dispatches without a `cube_serial` is one of that Cube,
@@ -1821,6 +1900,9 @@ Block 7):
   a test's previews by repair, or a function of the query,
   and with `runs` the runs kept and answered;
   the guard's without, so that a run meets its refusal.
+  `LifeStub` is the same for a device's life restore and replacement
+  (`…/life/restore`, `…/life/replace`, AP Apartments v1.4, Block 3),
+  a subclass that changes the pattern alone, since those routes are not under `/repair/`.
   `state_events` sends a state event per device as the server does,
   the script the guard's round sends too (`STATE_EVENTS_JS`).
 - **What each source reads** (`test_data_updates.py`):
@@ -2645,6 +2727,9 @@ the server's and the test's, in order,
     the page a test goes on from;
   - `"started"`: the card closed and the start over, without the tiles,
     for a page the sign-in leaves on another view (the log, Notifications);
+  - `"scoped"`: the card closed and the start of a user bounded by a stay
+    over (`own_page`'s `ready="scoped"`), without tiles or a Cube stream,
+    for a guest with no stay;
   - `None`: the submit alone, for a sign-in that is refused,
     one whose request the test holds,
     or a wait of the test's own,
@@ -3289,7 +3374,7 @@ the server's and the test's, in order,
   AP SteadyTests, Block 5):
   before a file's first test the worker's fake Cube goes back to the greeting
   it started with (`greeting.txt`) through its control's `POST /reset`
-  (`massimo fakecube -control`, on a port of its own, `UI_TEST_CONTROL_PORT`):
+  (`massimo dev fakecube -control`, on a port of its own, `UI_TEST_CONTROL_PORT`):
   its devices, their states, its rooms and M lines,
   no device joined by pairing,
   and nothing an earlier file sent applied after the reset.
@@ -3518,7 +3603,7 @@ The file's table, `REGIONS`, cuts the page into its regions:
 the header's problems list and ☰ with the facts, Cube settings' choice of the Cube,
 the home notice, the room tiles, a tile's configuration, a card's summary,
 the devices without a room, the Cubes list, Cube settings, pairing,
-users, roles, capabilities, providers, integrations, backups, the log,
+users, roles, capabilities, providers, integrations, apartments, backups, the log,
 software update, maintenance, system info, my settings, appearance,
 notifications, my profile, the page's chrome, the sign-in dialog,
 the first owner's form in it with its step that keeps the server open,
@@ -4043,7 +4128,7 @@ in Cypress it needs `state.events`, which section 4 says how to reach.
 A truer test would have the server send the event:
 a control port on the fake Cube that changes a device's state,
 so that the server sends a real `state` event through the real stream.
-That is a change to `massimo fakecube`, open question 3.
+That is a change to `massimo dev fakecube`, open question 3.
 
 ### The work ahead
 

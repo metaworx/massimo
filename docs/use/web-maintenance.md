@@ -166,8 +166,29 @@ The server's sign, when it says an update is out, opens it at Software update.
 - **Maintenance** (with `restart`,
   which `update` and `reboot` include (docs/api-v1.md, "Authentication"),
   `reboot` for its reboot, or `settings` for its announcement,
-  its Cube intervals and its last two parts), in this order:
+  its time zone, its Cube intervals and its last two parts), in this order:
   **Announce on the LAN**, **Cubes loaded at once**,
+  **Time zone** (with `settings`; AP Apartments v1.4, Block 4, D51-E): a text field
+  (`#server-zone`) with the zone names the browser knows as its list,
+  saved when the field is left or Enter is pressed, its line saying "Saved: {zone}."
+  (emptied, it is sent as null and the server writes the system's own zone,
+  which the line names),
+  disabled until the setting is read; the line under it says what the zone is for,
+  and, where the zone names no place (UTC, an offset, GMT, `Etc/…`, CET),
+  a **warning** notice that the zone then names no place, so the server cannot know
+  the place's rules, summer time among them,
+  as the log's alert `time_zone` says (`docs/api-v1.md`, "GET and PUT /api/v1/settings");
+  a name Go does not load is refused in the page's language (`setting_zone_bad`);
+  **Languages for names** (with `settings`; AP Apartments v1.4, Block 6, D20-A):
+  a checkbox for each of the six languages (`#label-languages`), none chosen by default,
+  saved at once at each change,
+  its line saying "Saved: {languages}."
+  (the languages' own names, "none" for an empty list),
+  disabled until the setting is read;
+  the list is kept in the fixed order whichever box was chosen first,
+  and given to the page (`me.label_languages`) as it is saved,
+  so that the name fields show their translations at once;
+  taking a language off deletes no label (`labels.languages`, `docs/api-v1.md`);
   the Cube intervals with **Refresh the Cubes** after the refresh's,
   **Settings file**, **Restart** and **Reboot the computer**,
   each under a bold title:
@@ -298,6 +319,8 @@ The server's sign, when it says an update is out, opens it at Software update.
   The row says that the Cube answered that it accepts the reset,
   which it says only where the Cube answered `A:`,
   or why not (`docs/api-v1.md`, "Factory reset").
+  A user limited to apartments has no such row, and with an apartment
+  chosen neither is it drawn.
   The card is drawn in place each time Maintenance is shown and after each of its changes:
   the delay typed, a question and the focus stay.
   The announcement and the intervals are saved as they are chosen,
@@ -558,11 +581,12 @@ The server's sign, when it says an update is out, opens it at Software update.
     is refused with why.
     Then what the backup holds: when and by which version it was made,
     that another box made it, that its store is brought to this version's;
-    a switch per scope, System settings, Users and sign-in,
-    Integrations and History,
-    each with its rows from the backup and this server's that go,
-    and a switch per Cube by its name and serial,
-    saying whether this server has it, nothing ticked;
+    a switch per scope, System settings, Users and sign-in and
+    Integrations, then a switch per Cube by its name and serial,
+    saying whether this server has it, then Apartments and History
+    (the server's order, the Cubes between: `RestoreScopes`),
+    each scope with its rows from the backup and this server's that go,
+    nothing ticked;
     for a backup of another box **Take the backup's identity** with its warning,
     and that the other box still answers on the network;
     **The env file** and **The TLS files**,

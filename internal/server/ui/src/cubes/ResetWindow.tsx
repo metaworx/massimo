@@ -17,7 +17,7 @@ import { cubeUI } from "./store";
 import { ResultLine, StateLine } from "../shared/badge";
 import { NumberField } from "../shared/field";
 import { useLook } from "../shared/look";
-import { can } from "../shared/me";
+import { can, cubelessOf } from "../shared/me";
 import { cubePath } from "../shared/path";
 import { busyProps, useBusy } from "../shared/question";
 import { session, stillSession } from "../shared/session";
@@ -39,7 +39,8 @@ function windowOk(v: string): boolean {
 /** ResetWindow is the row of a Cube's factory reset window; shown says that the panel is open, so that its state is read. */
 export function ResetWindow({ serial, shown }: { serial: string; shown: boolean }) {
   useLook();
-  const may = can("factory.reset");
+  // a Cube's own: not for a user limited to apartments, when its state is not read either
+  const may = can("factory.reset") && !cubelessOf();
   // the time typed, kept by the Cube's serial
   const ui = cubeUI.of(serial);
   const seconds = ui.window;

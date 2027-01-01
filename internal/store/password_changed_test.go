@@ -22,7 +22,7 @@ func TestPasswordChangedAtMigration(t *testing.T) {
 			at, at, at); err != nil {
 			t.Fatal(err)
 		}
-	})
+	}, nil)
 	s := open(t, dir)
 	u, ok, err := s.User(t.Context(), "anna")
 	if err != nil || !ok || formatTime(u.PasswordChangedAt) != at {

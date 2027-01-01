@@ -1,6 +1,48 @@
 {
  "cases": [
   {
+   "password": "example-qvzk",
+   "context": ["anna@example.invalid"],
+   "answer": "ok",
+   "why": "an address gives the part before its @ alone: the domain's words are free"
+  },
+  {
+   "password": "xx-anna-qvzk",
+   "context": ["anna@example.invalid"],
+   "answer": "context",
+   "why": "the part before the @ of an address"
+  },
+  {
+   "password": "xx-example-qvzk",
+   "context": ["Anna at home@example"],
+   "answer": "context",
+   "why": "a name with a space is no address: all its words count"
+  },
+  {
+   "password": "jo@example.invalid",
+   "context": ["jo@example.invalid"],
+   "answer": "context",
+   "why": "the whole address is a word too, whose local part is too short to be one"
+  },
+  {
+   "password": "rosalinda-1",
+   "context": ["a@rosalinda"],
+   "answer": "context",
+   "why": "a domain without a dot makes no address"
+  },
+  {
+   "password": "rosalinda-1",
+   "context": ["@rosalinda"],
+   "answer": "context",
+   "why": "nothing before the @ makes no address"
+  },
+  {
+   "password": "rosalinda-1",
+   "context": ["@rosalinda.invalid"],
+   "answer": "context",
+   "why": "nothing before the @ makes no address, with a dot in what follows neither"
+  },
+  {
    "password": "",
    "context": [],
    "answer": "too_short",

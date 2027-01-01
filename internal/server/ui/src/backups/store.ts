@@ -32,7 +32,7 @@ import { cubePath } from "../shared/path";
 import { saveResponse } from "../shared/save";
 import { session, stillSession } from "../shared/session";
 import { fmtWhen } from "../shared/time";
-import { can } from "../shared/me";
+import { can, cubelessOf, me, stillCube } from "../shared/me";
 
 /** A restore shown: its title, the stored backup or the file's body and type, and its plan. */
 export interface Plan {
@@ -143,7 +143,8 @@ export function unserved(): UnservedCube[] {
 
 /** loadUnserved reads the Cubes not served that keep backups; a read that fails leaves their folds as they were. */
 export async function loadUnserved(): Promise<void> {
-  if (!can("backup")) return;
+  // the list names Cubes by their serials: not before who is in is known, nor for a user the page reads no Cube route for
+  if (!me.value || cubelessOf() || !can("backup")) return;
   const n = session();
   let r: UnservedCube[] | null;
   try {
@@ -167,7 +168,7 @@ async function loadBackups(serial: string): Promise<void> {
   const b = of(serial);
   try {
     const r = await api<BackupList>("GET", cubePath(serial) + "/backups");
-    if (!stillSession(n)) return; // signed out meanwhile: nothing of it is the next user's
+    if (!stillCube(n)) return; // signed out or limited meanwhile: nothing of it is kept
     b.history = true;
     b.list = r?.backups || [];
     b.changed = r?.changed || null;
@@ -215,7 +216,7 @@ async function readDevices(serial: string): Promise<void> {
   const n = session();
   try {
     const d = await api<Device[]>("GET", cubePath(serial) + "/devices");
-    if (stillSession(n)) of(serial).devices = d || [];
+    if (stillCube(n)) of(serial).devices = d || [];
   } catch {
     // the addresses stand for the names
   }
@@ -233,7 +234,7 @@ export async function readRestore(serial: string): Promise<void> {
   } catch {
     return; // the box's other reads say what fails
   }
-  if (!stillSession(n) || seq < readsOf(serial).taken) return;
+  if (!stillCube(n) || seq < readsOf(serial).taken) return;
   readsOf(serial).taken = seq;
   takeRestore(serial, r);
 }
@@ -315,7 +316,7 @@ export async function compareBackup(place: string, serial: string, b: StoredBack
   const n = session();
   try {
     const d = await api<{ steps?: { what?: string }[] }>("GET", cubePath(serial) + "/backups/" + b.id + "/diff?against=" + older.id);
-    if (!stillSession(n)) return;
+    if (!stillCube(n)) return;
     const c = of(serial);
     c.diff = { ...c.diff, [b.id]: d };
   } catch (e) {

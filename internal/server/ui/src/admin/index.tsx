@@ -35,6 +35,10 @@ const users = register("users", {
     await loadUsers();
     reads.value++;
   },
+  /** codeShown says whether an invitation's card is open: its one-time code is shown only there (header.js somethingOpen). */
+  codeShown(): boolean {
+    return !!document.getElementById("sys-users-body")?.querySelector(".invite-card");
+  },
 });
 
 /** MassimoParts.users, as index.ts declares it. */

@@ -138,7 +138,7 @@ func TestNewBoxFromBackup(t *testing.T) {
 	}
 	plan := post("/api/v1/setup/backup/plan", key, 200)
 	restart := plan["restart"].(map[string]any)
-	if plan["identity"].(map[string]any)["this_box"] != false || plan["refused"] != "" || len(plan["scopes"].([]any)) != 5 || restart["available"] != true {
+	if plan["identity"].(map[string]any)["this_box"] != false || plan["refused"] != "" || len(plan["scopes"].([]any)) != 6 || restart["available"] != true {
 		t.Fatalf("plan %v", plan)
 	}
 	keys, _ := plan["keys"].(map[string]any)
@@ -157,7 +157,7 @@ func TestNewBoxFromBackup(t *testing.T) {
 	release()
 	testkit.Eventually(t, "the backfill of the restored log through", st.AlertsSettled)
 	restart = v["restart"].(map[string]any)
-	if restart["started"] != true || restart["by"] != "systemd" || restarts.Load() != 1 || v["before_backup"] != nil || len(v["scopes"].([]any)) != 5 {
+	if restart["started"] != true || restart["by"] != "systemd" || restarts.Load() != 1 || v["before_backup"] != nil || len(v["scopes"].([]any)) != 6 {
 		t.Fatalf("restore %v", v)
 	}
 	if bs, _ := st.ServerBackups(ctx); len(bs) != 0 {

@@ -116,6 +116,10 @@ type stepUnit struct {
 	d                   stepData
 	askedAt             time.Time
 	reported            bool // its restore_step is out
+	// The wait for the store (roomsInStep): the pause between the tries,
+	// 0 for none waited, and when the next one is.
+	storeEvery time.Duration
+	storeNext  time.Time
 }
 
 func (u *stepUnit) phase() int {
@@ -209,6 +213,7 @@ func (u *stepUnit) moveRefusal(from uint8) error {
 }
 
 func (u *stepUnit) settle() {
+	u.storeOver("the restore ends")
 	u.stop()
 	b := u.rt.client.Budget()
 	u.run.mu.Lock()
@@ -697,6 +702,8 @@ func (u *stepUnit) next(now time.Time) runNext {
 		return runNext{blocked: whyCube}
 	case cut || again:
 		return runNext{blocked: whyReading}
+	case u.storeHolds(now):
+		return runNext{blocked: whyStore}
 	case !u.pending():
 		return runNext{}
 	}
@@ -816,7 +823,7 @@ func (u *stepUnit) send(ctx, after context.Context, gate func(runNext) bool, hoo
 	var sent runSent
 	switch u.kind {
 	case backup.StepMove:
-		sent = u.sendMove(ctx, after, p, wanted, hooks, back)
+		sent = u.sendMove(ctx, after, p, wanted, hooks, back, was.Begun || was.Linked)
 	case backup.StepDevice, backup.StepState:
 		sent = u.sendRadio(ctx, after, p.cmds[0], wanted, hooks, back)
 	default:
@@ -1002,6 +1009,13 @@ func (u *stepUnit) follow(ctx context.Context, cmd engine.Command, before *cube.
 
 // sendPlain sends a step without radio: the names, the clock, the portal.
 func (u *stepUnit) sendPlain(after context.Context, cmd engine.Command, back func(string) runSent) runSent {
+	// The names may make a room, so the store's rows of rooms are first in
+	// step with the Cube's list (vwt.go, roomsInStep): no new room takes
+	// over a deleted one's row, and with it its apartments. A store that
+	// does not answer makes the step wait, with nothing written.
+	if u.kind == backup.StepNames && u.roomsInStep(after, true) != nil {
+		return back(whyStore)
+	}
 	err := u.write(after, cmd)
 	switch {
 	case err == nil:
@@ -1020,6 +1034,54 @@ func (u *stepUnit) sendPlain(after context.Context, cmd engine.Command, back fun
 	}
 	u.done(unitFailed, "", asFailure(err))
 	return runSent{}
+}
+
+// storeWaitTicks is how many ticks of a run the pause between two tries of
+// the store grows to: 30 s.
+const storeWaitTicks = 30
+
+// roomsInStep is the server's, within a minute. Where the step waits at its
+// error (waits), the tries are further apart each time (storeHolds), and the
+// log says the wait once as it begins and once as it ends.
+func (u *stepUnit) roomsInStep(after context.Context, waits bool) error {
+	ctx, cancel := context.WithTimeout(after, time.Minute)
+	defer cancel()
+	err := u.s.roomsInStepUnsaid(ctx, u.rt)
+	switch {
+	case err == nil:
+		u.storeOver("the store answers again")
+	case !waits:
+		u.s.log.Error("restore: rooms not kept in step with the cube", "cube", u.rt.cubeSerial(), "id", u.run.id, "step", u.pos+1, "error", err)
+	default:
+		tick := u.s.opts.run.withDefaults().tick
+		u.run.mu.Lock()
+		first := u.storeEvery == 0
+		u.storeEvery = min(max(2*u.storeEvery, tick), storeWaitTicks*tick)
+		u.storeNext = time.Now().Add(u.storeEvery)
+		u.run.mu.Unlock()
+		if first {
+			u.s.log.Error("restore: rooms not kept in step with the cube; the step waits for the store", "cube", u.rt.cubeSerial(), "id", u.run.id, "step", u.pos+1, "error", err)
+		}
+	}
+	return err
+}
+
+// storeHolds reports whether the step's next try of the store is not due.
+func (u *stepUnit) storeHolds(now time.Time) bool {
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	return now.Before(u.storeNext)
+}
+
+// storeOver ends a wait for the store, and says why, where there was one.
+func (u *stepUnit) storeOver(why string) {
+	u.run.mu.Lock()
+	waited := u.storeEvery != 0
+	u.storeEvery, u.storeNext = 0, time.Time{}
+	u.run.mu.Unlock()
+	if waited {
+		u.s.log.Info("restore: the wait for the store is over", "cube", u.rt.cubeSerial(), "id", u.run.id, "step", u.pos+1, "why", why)
+	}
 }
 
 // write sends a command without radio and mirrors a metadata write.
@@ -1056,7 +1118,7 @@ func tookRadio(cmd engine.Command, res engine.Result) bool {
 // device in its new room. Once the leave was accepted the join goes
 // whatever happens to the run: it waits in the queue, past an abort and
 // the ceiling.
-func (u *stepUnit) sendMove(ctx, after context.Context, p stepPart, wanted func() bool, hooks runHooks, back func(string) runSent) runSent {
+func (u *stepUnit) sendMove(ctx, after context.Context, p stepPart, wanted func() bool, hooks runHooks, back func(string) runSent, begun bool) runSent {
 	rt := u.rt
 	var cost float64
 	// failed ends the move as failed: the Cube refused a line of it.
@@ -1079,6 +1141,27 @@ func (u *stepUnit) sendMove(ctx, after context.Context, p stepPart, wanted func(
 		u.run.mu.Lock()
 		u.state, u.d.CutAt = unitUnknown, time.Now()
 		u.run.mu.Unlock()
+	}
+	// The list written below may make a room, as the names may, so the
+	// store's rows are brought in step here, while nothing of the move has
+	// gone: after the join nothing may depend on the store until the list
+	// is written, or a device would stay listed in the room it left, and
+	// with it in that room's apartment. A move begun before this send,
+	// one whose leave was cut off too, waits.
+	if err := u.roomsInStep(after, begun); err != nil {
+		if begun {
+			return back(whyStore)
+		}
+		u.done(unitFailed, "", asFailure(err))
+		return runSent{}
+	}
+	// unlisted ends a move that failed after its join: the C line, which
+	// names the room the device is in, is asked for again.
+	unlisted := func(f failure) runSent {
+		u.done(unitFailed, "", f)
+		u.askConfig(time.Now())
+		rt.afterWrite(u.device)
+		return runSent{cost: cost}
 	}
 	u.run.mu.Lock()
 	linked, leftOnly := u.d.Linked, false
@@ -1158,14 +1241,12 @@ func (u *stepUnit) sendMove(ctx, after context.Context, p stepPart, wanted func(
 	if md, changed := backup.MovedList(u.run.restore.file, snap.Metadata(), u.device, u.room); changed {
 		cmd, err := cubeio.MetadataCommand(md)
 		if err != nil {
-			u.done(unitFailed, "", asFailure(passed(400, err, codeMetadataNotWritten)))
-			return runSent{cost: cost}
+			return unlisted(asFailure(passed(400, err, codeMetadataNotWritten)))
 		}
 		cmd.Key = "restore:list:" + u.deviceName()
 		if err := u.write(after, cmd); err != nil {
 			if !transportError(err) {
-				u.done(unitFailed, "", asFailure(err))
-				return runSent{cost: cost}
+				return unlisted(asFailure(err))
 			}
 			u.run.mu.Lock()
 			u.state = unitWaiting
@@ -1199,7 +1280,7 @@ func (u *stepUnit) finish(after context.Context) bool {
 	u.run.mu.Lock()
 	owed := u.owedLocked()
 	u.run.mu.Unlock()
-	if !owed || !u.rt.client.Connected() || !u.readAfterCut(time.Now()) {
+	if !owed || u.storeHolds(time.Now()) || !u.rt.client.Connected() || !u.readAfterCut(time.Now()) {
 		return false
 	}
 	u.listAloneIfNamed()
@@ -1230,7 +1311,7 @@ func (u *stepUnit) finish(after context.Context) bool {
 		u.attempts--
 		u.run.mu.Unlock()
 		return runSent{held: why}
-	})
+	}, true)
 	return sent.held == ""
 }
 

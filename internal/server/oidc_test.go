@@ -110,6 +110,7 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 type oidcRun struct {
 	status   int    // the callback's
 	fragment string // the fragment of its Location: oidc=… or oidc-error=…
+	cache    string // its Cache-Control
 }
 
 func (f *fakeIdP) signIn(t *testing.T, ts *httptest.Server, provider string, claims map[string]any) oidcRun {
@@ -124,6 +125,13 @@ func (f *fakeIdP) signIn(t *testing.T, ts *httptest.Server, provider string, cla
 // grant has the fake grant a code for the claims to a start's answer,
 // and calls the callback with it.
 func (f *fakeIdP) grant(t *testing.T, ts *httptest.Server, startAnswer string, claims map[string]any) oidcRun {
+	t.Helper()
+	return f.grantFrom(t, ts, startAnswer, claims, "")
+}
+
+// grantFrom is grant with a callback that names from in X-Forwarded-For,
+// for a server that trusts its peer as a proxy.
+func (f *fakeIdP) grantFrom(t *testing.T, ts *httptest.Server, startAnswer string, claims map[string]any, from string) oidcRun {
 	t.Helper()
 	var started struct{ URL string }
 	json.Unmarshal([]byte(startAnswer), &started)
@@ -148,22 +156,29 @@ func (f *fakeIdP) grant(t *testing.T, ts *httptest.Server, startAnswer string, c
 	f.mu.Lock()
 	f.grants[grant] = fakeGrant{claims: all, challenge: q.Get("code_challenge"), redirect: q.Get("redirect_uri")}
 	f.mu.Unlock()
-	return callback(t, ts, "code="+grant+"&state="+q.Get("state"))
+	return callback(t, ts, "code="+grant+"&state="+q.Get("state"), from)
 }
 
 // callback calls the callback with the query, without following its
 // redirect.
-func callback(t *testing.T, ts *httptest.Server, query string) oidcRun {
+func callback(t *testing.T, ts *httptest.Server, query string, from ...string) oidcRun {
 	t.Helper()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	// Built by hand, not through testkit.Request: its client must not follow the redirect,
 	// and the helper's client does.
-	resp, err := client.Get(ts.URL + "/api/v1/login/oidc/callback?" + query)
+	req, err := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/login/oidc/callback?"+query, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(from) == 1 && from[0] != "" {
+		req.Header.Set("X-Forwarded-For", from[0])
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	run := oidcRun{status: resp.StatusCode}
+	run := oidcRun{status: resp.StatusCode, cache: resp.Header.Get("Cache-Control")}
 	if loc := resp.Header.Get("Location"); loc != "" {
 		before, frag, _ := strings.Cut(loc, "#")
 		if !strings.HasPrefix(before, ts.URL+"/") || !strings.HasSuffix(before, "/") {
@@ -382,7 +397,7 @@ func TestNewUserName(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
 		"Carl Example": "carl-example", "  anna.b ": "anna.b", "__x__": "x", "Ünïcode": "n-code", "---": "",
-		strings.Repeat("a", 70): strings.Repeat("a", 60),
+		strings.Repeat("a", 300): strings.Repeat("a", store.MaxUserName), "+o'x+anna'": "o'x+anna",
 	} {
 		if got := newUserName(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)

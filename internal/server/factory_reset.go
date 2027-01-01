@@ -75,6 +75,9 @@ func (s *Server) factoryReset(w http.ResponseWriter, r *http.Request) error {
 		}
 		return refuse(http.StatusBadGateway, codeCubeResetNotSent, res.Err)
 	}
+	if accepted {
+		s.endCubeContents(rt)
+	}
 	rt.afterReset(release)
 	if !accepted {
 		var by, real int64

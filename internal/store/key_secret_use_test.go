@@ -33,7 +33,7 @@ func TestTokenSecretAtMigration(t *testing.T) {
 			newUUID(), HashToken("placeholder-old-binary"), "written as 105 writes it", at)
 		exec(`INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin, secret_at) SELECT ?, id, 'api', ?, ?, ?, '', ? FROM users WHERE name = 'anna'`,
 			newUUID(), HashToken("placeholder-new-secret"), "given a new secret", at, formatTime(secretAt))
-	}, 26)
+	}, nil, 26)
 	s, err := Open(dir, Options{Logger: quiet(), Now: clock})
 	if err != nil {
 		t.Fatal(err)

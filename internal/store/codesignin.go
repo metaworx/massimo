@@ -5,14 +5,16 @@ package store
 
 // The last step of a sign-in that sets a factor up or takes a code for
 // later (docs/store.md section 6, "The second factor"; AP SecondFactor
-// v1.12, Blocks 21 and 23): one transaction spends the one-time code the
-// sign-in was opened with, stores the factor and the password chosen, or
-// makes the next code, and makes the session, so that one code gives one
-// session however many sign-ins were opened with it, and a sign-in that
-// fails spends nothing.
+// v1.12, Blocks 21 and 23; AP Apartments v1.6, Block 18): one transaction
+// spends the one-time code the sign-in was opened with, stores the factor
+// and the password chosen, or links the provider's account, or makes the
+// next code, and makes the session, so that one code gives one session
+// however many sign-ins were opened with it, and a sign-in that fails spends
+// nothing.
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -39,10 +41,12 @@ type CodeSignIn struct {
 	Skip bool
 	// Password is the one chosen at a sign-in with a code in its place, and
 	// KeepCodes the choice to stay with codes instead: the new one then
-	// stands in the password's place as the used one did. Such a code takes
-	// one of the two, and any other neither.
+	// stands in the password's place as the used one did. Identity is the
+	// provider's account to link in place of both (AP Apartments v1.6,
+	// Block 18). Such a code takes one of the three, and any other none.
 	Password  *NewPassword
 	KeepCodes bool
+	Identity  *IdentityLink
 	// Expect, where not nil, is the state of the user's password the
 	// sign-in was begun with, none for one by a code in its place: nothing
 	// is written once it is another (ErrPasswordChanged).
@@ -66,12 +70,16 @@ type CodeSignedIn struct {
 	// Password is the state of the user's password as the step left it: the
 	// new one, where the step stored one.
 	Password PasswordState
+	// Linked is the provider's account linked, where the step linked one.
+	Linked Identity
 }
 
 // FinishCodeSignIn writes the last step of a sign-in in one transaction:
 // ErrCodeSpent where the code no longer serves, ErrPasswordChanged where
 // the password is not the one of in.Expect, ErrHasFactor where the user has
-// a factor by now, and in each case nothing is written.
+// a factor by now, ErrIdentityTaken where the account to link is another
+// user's and ErrNoProvider where its provider is gone or switched off, and
+// in each case nothing is written.
 func (s *Store) FinishCodeSignIn(ctx context.Context, in CodeSignIn) (CodeSignedIn, error) {
 	if err := s.writable(); err != nil {
 		return CodeSignedIn{}, err
@@ -120,14 +128,25 @@ func (s *Store) FinishCodeSignIn(ctx context.Context, in CodeSignIn) (CodeSigned
 			return CodeSignedIn{}, fmt.Errorf("%w: user %d", ErrPasswordChanged, in.UserID)
 		}
 	}
-	switch {
-	case in.Password != nil && in.KeepCodes, old.ReplacesPassword != (in.Password != nil || in.KeepCodes):
-		return failed(errors.New("a code in place of the password takes a password or the next code, and no other code either"))
+	ends := 0
+	for _, given := range []bool{in.Password != nil, in.KeepCodes, in.Identity != nil} {
+		if given {
+			ends++
+		}
+	}
+	if ends > 1 || old.ReplacesPassword != (ends == 1) {
+		return failed(errors.New("a code in place of the password takes a password, the next code or a provider's account, and no other code any of them"))
 	}
 	var out CodeSignedIn
 	use := old.SetupCodeUse
 	if in.Password != nil {
 		if err := s.writePassword(ctx, tx, in.UserID, *in.Password, in.UserID); err != nil {
+			return failed(err)
+		}
+		use.ReplacesPassword = false
+	}
+	if in.Identity != nil {
+		if out.Linked, err = s.linkAtSignIn(ctx, tx, in.UserID, *in.Identity); err != nil {
 			return failed(err)
 		}
 		use.ReplacesPassword = false
@@ -167,4 +186,24 @@ func (s *Store) FinishCodeSignIn(ctx context.Context, in CodeSignIn) (CodeSigned
 	}
 	out.Session = t
 	return out, nil
+}
+
+// linkAtSignIn links the account a sign-in ends with, within its
+// transaction, while the provider is still there and switched on.
+func (s *Store) linkAtSignIn(ctx context.Context, tx *sql.Tx, userID int64, link IdentityLink) (Identity, error) {
+	if err := noWayIn(ctx, tx, "id = ?", userID); err != nil {
+		return Identity{}, err
+	}
+	if link.Subject == "" {
+		return Identity{}, fmt.Errorf("%w: no subject", ErrBadProvider)
+	}
+	var on bool
+	err := tx.QueryRowContext(ctx, `SELECT enabled FROM auth_providers WHERE id = ? AND deleted_at IS NULL`, link.ProviderID).Scan(&on)
+	switch {
+	case errors.Is(err, sql.ErrNoRows), err == nil && !on:
+		return Identity{}, fmt.Errorf("%w: %d", ErrNoProvider, link.ProviderID)
+	case err != nil:
+		return Identity{}, err
+	}
+	return s.linkIdentity(ctx, tx, userID, link.ProviderID, link.Subject, link.Details)
 }

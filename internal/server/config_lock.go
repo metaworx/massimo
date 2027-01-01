@@ -66,12 +66,20 @@ func (s *Server) storedRun(ctx context.Context, rt *runtime) (store.ConfigRun, e
 }
 
 // checkUnlocked refuses a write of rt's settings while a run locks them.
+// A caller limited to apartments is told no more than that: the run is the
+// whole Cube's, so neither it nor what it writes is named.
 func (s *Server) checkUnlocked(ctx context.Context, rt *runtime) error {
 	id, err := s.lockedBy(ctx, rt)
 	switch {
 	case err != nil:
 		return storeFail(err)
 	case id != "":
+		if p, _ := ctx.Value(principalKey).(*principal); p.scoped() {
+			// The code without its parameter, the run.
+			he := codeConfigLocked.refusal(http.StatusConflict)
+			he.msg = "the settings cannot be changed at the moment: try again later"
+			return he
+		}
 		return refuse(http.StatusConflict, codeConfigLocked, id)
 	}
 	return nil
@@ -89,6 +97,11 @@ func (s *Server) structureRefusal(ctx context.Context, rt *runtime) error {
 	}
 	if id == "" {
 		return nil
+	}
+	// A caller limited to apartments is told no more than checkUnlocked
+	// tells it: neither the run nor who started it (D64-A).
+	if p, _ := ctx.Value(principalKey).(*principal); p.scoped() {
+		return s.checkUnlocked(ctx, rt)
 	}
 	if run := rt.runs.current(); run != nil {
 		// The run in memory says: one over, since lockedBy too, locks none.

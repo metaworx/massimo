@@ -11,11 +11,10 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, forget_rules, operator_key, server_holds_settings, wait_server
-from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line, notify_puts, notify_shown, pause_clock,
-                     Refusal, released, report_to, safe_route, pushes_done, shown_order, sent_requests, settled, show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page,
-                     TWO_FIRST, TWO_SECOND, choose_dots, dots_button, expert, has_focus, mark, replaced,
-                     fresh, unhold)
-
+from helpers import (DIALOG_OPEN, HIDE_PAGE, OPERATOR_PASSWORD, STALE_ROW, answered, commit_field, expire, flip_stale, frames, hold, message_line,
+                     notify_puts, notify_shown, pause_clock, Refusal, released, report_to, safe_route, pushes_done, shown_order, sent_requests, settled,
+                     show_view, sign_out, slide_choice, start_pushed, wait_held, wait_rooms, wait_until, sign_in, own_page, TWO_FIRST, TWO_SECOND,
+                     choose_dots, dots_button, expert, has_focus, mark, replaced, fresh, unhold, GUEST_PASSWORD, own_id, remove_role, remove_user)
 
 
 def test_settings_follow_the_user(page, new_context, case):
@@ -59,7 +58,7 @@ def test_guest_keeps_settings_in_the_browser(new_context, case, watch, guard):
     writes = []
     page.on("request", lambda r: writes.append(f"{r.method} {r.url}") if r.method != "GET" and "/me/preferences" in r.url else None)
     page.goto(URL)
-    sign_in(page, "guest1", "visit-pass")
+    sign_in(page, "guest1", "visit-pass", wait="scoped")  # no stay: no room tile (Apartments v1.5, Block 10, part 10a)
     assert page.evaluate("document.body.classList.contains('no-sync')"), "a guest's settings do not follow it"
     show_view(page, "prefs")
     assert not page.locator("input[data-device-only=poll]").is_visible(), "no switches for a guest"
@@ -1155,13 +1154,19 @@ def test_a_refused_push_of_the_order_is_taken_back(page, watch, cubes):
     assert wait_until(page, f"document.querySelector('.order-list li').dataset.cube === '{TWO_FIRST}'", 5)
 
 
-def test_a_guest_keeps_the_order_in_the_browser(new_context, case, watch, guard, cubes):
+def test_a_user_without_preferences_keeps_the_order_in_the_browser(new_context, case, watch, guard, cubes, after_pages):
+    """A user who reads the Cubes and has no preferences on the server (a
+    role of the test's own: a guest reads no Cube)."""
     clear_preferences()
+    name, role = "rdr-" + own_id()[:12], "reader-" + own_id()[:8]
+    api_call("POST", "api/v1/roles", {"key": role, "capabilities": ["read"]})
+    api_call("POST", "api/v1/users", {"name": name, "role": role, "password": GUEST_PASSWORD})
+    after_pages(lambda: (remove_user(name), remove_role(role)))
     page = own_page(new_context, guard, watch)
     writes = []
     page.on("request", lambda r: writes.append(r.url) if r.method != "GET" and "/me/preferences" in r.url else None)
     page.goto(URL)
-    sign_in(page, "guest1", "visit-pass", wait=None)
+    sign_in(page, name, GUEST_PASSWORD, wait=None)
     wait_rooms(page, selector=".cube-card", state="attached")
     assert wait_until(page, f"document.querySelectorAll('.cube-card').length === 2", 10)
     head = page.locator(f".cube-card[data-cube='{TWO_SECOND}'] .cube-card-head")
@@ -1177,7 +1182,7 @@ def test_a_guest_keeps_the_order_in_the_browser(new_context, case, watch, guard,
     head.locator(".card-down").click()
     assert wait_until(page, "document.querySelector('#rooms .order-moved').textContent !== ''", 5), "the move is said"
     sign_out(page)
-    sign_in(page, "guest1", "visit-pass", wait=None)
+    sign_in(page, name, GUEST_PASSWORD, wait=None)
     wait_rooms(page, selector=".cube-card", state="attached")
     assert wait_until(page, "document.querySelectorAll('.cube-card').length === 2", 10)
     assert page.locator("#rooms .order-moved").text_content() == "", "nothing of the last sign-in is said, a Cube's name neither"
@@ -1313,7 +1318,7 @@ def second_tab(page, watch, user=None, password=None, pushed=True, **how):
                         " sessionStorage.setItem('ui-test-tab', '1'); localStorage.setItem('massimo.token', 'expired-session'); }")
     watch.expected += [("/api/v1/me", 401)]
     tab.goto(URL)
-    sign_in(tab, user, password, wait="started", **how)
+    sign_in(tab, user, password, **{"wait": "started", **how})
     assert not pushed or start_pushed(tab), "the tab's start is through"  # a guest's pushes nothing
     return tab
 
@@ -1448,7 +1453,7 @@ def test_what_is_chosen_on_the_card_after_a_sign_out_stays(two_users, who):
     assert wait_until(page, DIALOG_OPEN, 5), "signed out"
     page.evaluate("() => { setSetting('lang', 'fr'); setSetting('theme', 'dark'); applySettings(); }")
     if who == "guest":
-        sign_in(page, "guest1", "visit-pass", wait="started")
+        sign_in(page, "guest1", "visit-pass", wait="scoped")
     else:
         sign_in(page, key=True, wait="started")
         ui_of(page, None, lang="fr", theme="dark")
@@ -1680,8 +1685,8 @@ def test_a_guests_other_tab_follows_until_it_signs_out(new_context, case, watch,
     tab; signing out there leaves the second tab as it is."""
     page = own_page(new_context, guard, watch)
     page.goto(URL)
-    sign_in(page, "guest1", "visit-pass")
-    other, writes = tab_beside(page, watch)
+    sign_in(page, "guest1", "visit-pass", wait="scoped")
+    other, writes = tab_beside(page, watch, "#stay-none")
     show_view(page, "prefs")
     commit_field(page.locator("#poll-input"), "45")
     page.locator("#lang-select").select_option("fr")
@@ -1776,10 +1781,10 @@ def test_what_comes_while_the_sign_in_card_is_open_shows_after_it(new_context, c
     report_to(other, watch.problems)
     other.goto(URL)
     assert wait_until(other, DIALOG_OPEN, 10), "the second tab starts with the card"
-    sign_in(page, "guest1", "visit-pass")
+    sign_in(page, "guest1", "visit-pass", wait="scoped")
     show_view(page, "prefs")
     commit_field(page.locator("#poll-input"), "45")
-    sign_in(other, "guest1", "visit-pass")
+    sign_in(other, "guest1", "visit-pass", wait="scoped")
     assert wait_until(other, "state.settings.poll === 45", 5), "what was stored behind the start's card"
 
     other.evaluate(AFTER_THE_TAKE)
@@ -1787,7 +1792,7 @@ def test_what_comes_while_the_sign_in_card_is_open_shows_after_it(new_context, c
     page.evaluate("localStorage.setItem('massimo.poll', '55')")
     taken_over(other)
     assert other.evaluate("state.settings.poll") == 45, "nothing while the card is open"
-    sign_in(other, "guest1", "visit-pass")
+    sign_in(other, "guest1", "visit-pass", wait="scoped")
     assert wait_until(other, "state.settings.poll === 55", 5), "it shows after the sign-in"
 
 
@@ -2029,7 +2034,7 @@ def test_a_tab_takes_nothing_of_another_users_tab(two_users, watch, who):
     sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")
     assert start_pushed(page)
     if who == "guest":
-        tab = second_tab(page, watch, "guest1", "visit-pass", pushed=False)
+        tab = second_tab(page, watch, "guest1", "visit-pass", pushed=False, wait="scoped")
         refusals, marks = [], [[], []]
     else:
         tab = second_tab(page, watch, key=True)

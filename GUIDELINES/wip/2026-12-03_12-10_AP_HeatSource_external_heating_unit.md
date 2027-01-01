@@ -500,7 +500,7 @@ integrations, and units in apartments. A NOTE on AP Apartments records
 that its scoped capability set gains the two unit capabilities.
 
 File-revision-v1: GUIDELINES/wip/2026-12-03_12-10_AP_HeatSource_external_heating_unit.md::v1.1::2026-12-03::All::Review and owner's answers folded in.
-File-revision-v1: GUIDELINES/wip/2026-12-03_14-30_NOTE_Apartments_v1.1_units_in_the_scoped_set.md::v1.1::2026-12-03::All::Units in the scoped set.
+File-revision-v1: NOTE Apartments v1.1: units in the scoped set::v1.1::2026-12-03::All::Units in the scoped set.
 Assisted-by: zoo-code:claude-opus-5-5
 ```
 

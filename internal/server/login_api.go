@@ -41,8 +41,11 @@ type userView struct {
 	// Display is how the user is shown: its chain, "<the integration's
 	// name> › <its display name>" for an integration's user, with ",
 	// as <login name>" where it acts as a Massimo user (names.go).
-	Display     string     `json:"display,omitempty"`
-	Role        string     `json:"role"`
+	Display string `json:"display,omitempty"`
+	Role    string `json:"role"`
+	// GuestRole says that the role carries the guest flag (AP Apartments
+	// v1.6, Block 13): the users whose holders of guests reach them.
+	GuestRole   bool       `json:"guest_role"`
 	Disabled    bool       `json:"disabled"`
 	HasPassword bool       `json:"has_password"`
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
@@ -80,6 +83,17 @@ type userView struct {
 	// linked to this one.
 	Integration *userIntegration `json:"integration,omitempty"`
 	Links       []userLink       `json:"links,omitempty"`
+	// BoundByMaker says that the user was made by a scoped user, whose scope
+	// bounds its own (P4); Scoped that the user held a stay, and stays scoped
+	// where none remains (D56-A). An unscoped holder of users clears either
+	// with false (PUT /api/v1/users/{name}); AP Apartments v1.4, Block 9.
+	BoundByMaker bool `json:"bound_by_maker"`
+	Scoped       bool `json:"scoped"`
+	// NameRefused says that the setting auth.user_names would refuse the
+	// user's name were it made now: its form alone. In the users routes'
+	// answers, for who may not read the settings (AP Apartments v1.6,
+	// Block 14).
+	NameRefused bool `json:"name_refused,omitempty"`
 }
 
 // userIntegration is what makes a user an integration's: the integration,
@@ -205,6 +219,12 @@ type meView struct {
 	// ServerBackup, Block 11; newbox.go): Setup, and a store that holds no
 	// configured Cube, room or integration. Only on an open server.
 	NewBox bool `json:"new_box,omitempty"`
+	// LabelLanguages are the languages the page offers a label in, the
+	// setting labels.languages (AP Apartments v1.4, Block 6, D20-A), in a
+	// fixed order; absent for none, and for a caller that holds none of
+	// rename, apartments and roles, the page's name fields being drawn for
+	// those alone.
+	LabelLanguages []string `json:"label_languages,omitempty"`
 	// Token is the one the caller presented.
 	Token *tokenView `json:"token,omitempty"`
 	// PasswordUntil is until when a change that gives access is not asked
@@ -253,6 +273,57 @@ type meView struct {
 	// LastFactorReset is the newest of them, which My profile keeps
 	// saying until the person sets a factor up (D123-A, D127-A).
 	LastFactorReset *factorResetNotice `json:"last_factor_reset,omitempty"`
+	// Scope is what a scoped caller reaches: the apartments of its stays
+	// that hold now, each with the rooms of its scope, as the apartment's
+	// view shows them (AP Apartments v1.4, Block 9, part 9d; D45-A); null
+	// for a caller that is not scoped, and the empty list for one with
+	// nothing current. ScopeUntil is the next instant its scope may change by
+	// the clock, a stay's start or end (its maker's too), null for none; HasStays says that
+	// the caller holds a stay of any date (me/stays lists them).
+	// TimeZone is the server's zone, the one a stay of an apartment that
+	// names none is read in.
+	Scope      *meScope   `json:"scope"`
+	ScopeUntil *time.Time `json:"scope_until"`
+	HasStays   bool       `json:"has_stays"`
+	TimeZone   string     `json:"time_zone,omitempty"`
+	// GuestRoles are the guest roles a holder of guests may give (AP
+	// Apartments v1.6, Block 13), by name, for it cannot read the roles
+	// list; absent for others, the empty list where it may give none. In
+	// GET /api/v1/me alone, not in a sign-in's answer.
+	GuestRoles []meGuestRole `json:"guest_roles,omitzero"`
+}
+
+// meGuestRole is a guest role as GET /api/v1/me offers it.
+type meGuestRole struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+// guestRoles are the guest roles p may give a new user, those a disabled one
+// is not among: nil where p holds no guests.
+func (s *Server) guestRoles(ctx context.Context, p *principal) ([]meGuestRole, error) {
+	a := s.accessOf(ctx, p, "")
+	if !a.guests {
+		return nil, nil
+	}
+	roles, err := s.opts.Store.Roles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, names := []meGuestRole{}, labelsOf(ctx)
+	// a user of p's own integration where it comes through one, which is all
+	// a holder of guests of one gives a role to
+	u := store.User{IntegrationID: a.integration}
+	for _, r := range roles {
+		if r.Guest && !r.Disabled && a.mayAssign(r, u, nil) {
+			name := names.role(r.Key, r.Name, r.Builtin)
+			if name == "" {
+				name = r.Key
+			}
+			out = append(out, meGuestRole{Key: r.Key, Name: name})
+		}
+	}
+	return out, nil
 }
 
 // failedSignIn is a failed sign-in on one's own name as GET /api/v1/me
@@ -286,8 +357,8 @@ func viewUser(u store.User, invitedBy string, needsFactor bool) userView {
 	if u.HasPassword {
 		changedAt = optTime(u.PasswordChangedAt)
 	}
-	return userView{Name: u.Name, DisplayName: u.DisplayName, Role: u.Role, Disabled: u.Disabled, HasPassword: u.HasPassword, ExpiresAt: optTime(u.ExpiresAt),
-		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, PasswordChangedAt: changedAt, SecondFactor: u.HasFactor, SecondFactorRequired: needsFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt)}
+	return userView{Name: u.Name, DisplayName: u.DisplayName, Role: u.Role, GuestRole: u.GuestRole, Disabled: u.Disabled, HasPassword: u.HasPassword, ExpiresAt: optTime(u.ExpiresAt),
+		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, PasswordChangedAt: changedAt, SecondFactor: u.HasFactor, SecondFactorRequired: needsFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt), BoundByMaker: u.BoundByMaker, Scoped: u.Scoped}
 }
 
 // viewToken is t as the API shows it, its life as the store gave it
@@ -527,6 +598,11 @@ type signIn struct {
 	// factorCode says that a code of the user's factor was entered in the
 	// sign-in.
 	factorCode bool
+	// scope is the scope of the user as the request's principal read it,
+	// for a sign-in made by a request that has one (byKey): the answer then
+	// reads none again, as scoped says.
+	scope  *store.Scope
+	scoped bool
 	// second is how the factor passed after a second step (code, recovery,
 	// setup or skip), for the line of the log; "" for none.
 	second string
@@ -759,7 +835,8 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		s.cleared(ctx, in.attempt)
 	}
 	s.logSignInWith("login", u.Name, u.ID, ip, "", in.second)
-	answer, err := s.sessionAnswer(r, u, tok, secret)
+	labelsOf(ctx).refreshLanguage(u.ID) // the role is named in the signed-in user's language
+	answer, err := s.sessionAnswer(r, u, tok, secret, in.scope, in.scoped)
 	if err != nil {
 		return err
 	}
@@ -769,9 +846,22 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 }
 
 // sessionAnswer is the answer of a new session of u, tok, with its secret,
-// as a sign-in answers it.
-func (s *Server) sessionAnswer(r *http.Request, u store.User, tok store.Token, secret string) (map[string]any, error) {
-	me, err := s.meOf(r, &principal{mode: modeUsers, user: u, token: tok})
+// as a sign-in answers it. The scope is the one the request's principal
+// would carry, read once for the answer (meBase takes it from the
+// principal): scope where the session takes it from a key (keyScope), else
+// read from the user's stays and bindings. The answer carries no scope
+// fields, so none are built.
+func (s *Server) sessionAnswer(r *http.Request, u store.User, tok store.Token, secret string, scope *store.Scope, keyScope bool) (map[string]any, error) {
+	sp := &principal{mode: modeUsers, user: u, token: tok}
+	if keyScope {
+		sp.scope = scope
+	} else if u.IntegrationID == 0 {
+		var err error
+		if sp.scope, err = s.scopeOf(r.Context(), u, s.now()); err != nil {
+			return nil, scopeFailure(err)
+		}
+	}
+	me, err := s.meBase(r, sp, false)
 	if err != nil {
 		return nil, err
 	}
@@ -823,7 +913,7 @@ func (s *Server) loginKey(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		return fail(http.StatusBadRequest, "bad body: %v", err)
 	}
-	return s.openSessionFrom(w, r, p.user, signIn{by: byKey, key: p.token, label: req.Label})
+	return s.openSessionFrom(w, r, p.user, signIn{by: byKey, key: p.token, label: req.Label, scope: p.scope, scoped: true})
 }
 
 // logout handles POST /api/v1/logout: the session that made the call
@@ -1000,6 +1090,19 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 
 // meOf builds the answer of GET /api/v1/me for a principal.
 func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
+	me, err := s.meBase(r, p, true)
+	// the label languages go to a caller that may write a label, the page's
+	// name fields being drawn for it alone (AP Apartments v1.4, Block 6)
+	if err == nil && slices.ContainsFunc(me.Capabilities, func(c string) bool { return c == "rename" || c == "apartments" || c == "roles" }) {
+		me.LabelLanguages = s.labelLanguages(r.Context())
+	}
+	return me, err
+}
+
+// meBase is meOf without the label languages.
+// withScope adds the fields of the scope (fillScope), which a sign-in's
+// answer does not carry.
+func (s *Server) meBase(r *http.Request, p *principal, withScope bool) (meView, error) {
 	me := meView{Mode: s.AuthMode(), Capabilities: append([]string(nil), capabilities...)}
 	if !p.named() {
 		me.Setup = p != nil && p.mode == modeOpen && localPeer(s.clientIP(r))
@@ -1054,6 +1157,17 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	// The role's set with what it includes, as every check takes it
 	// (principal.has), less what a limited session lacks (limit).
 	held := &principal{mode: modeUsers, user: p.user, token: cur, caps: setOf(caps), off: setOf(off)}
+	// A scoped user holds less of it (D4-A; AP Apartments v1.4, Block 9),
+	// before the limit as in principalFor. The principal carries the scope
+	// of its request, a sign-in's the one the sign-in read, so that none is
+	// read again here. A call through an integration, whose capabilities
+	// are the chain's (below), has had it dropped already.
+	held.scope = p.scope
+	if p.integration == nil && p.user.IntegrationID == 0 && p.scope != nil {
+		if held.caps, err = s.keepScopedFor(ctx, held.caps, p.user); err != nil {
+			return me, fail(http.StatusInternalServerError, "%v", err)
+		}
+	}
 	if err := s.limit(ctx, held); err != nil {
 		return me, fail(http.StatusInternalServerError, "%v", err)
 	}
@@ -1061,7 +1175,7 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	if err != nil {
 		return me, fail(http.StatusInternalServerError, "%v", err)
 	}
-	me.User, me.Role, me.Capabilities, me.Token = &u, &roleRef{Key: role.Key, Name: role.Name, Disabled: role.Disabled, SecondFactor: roleNeeds}, heldCaps(held.caps, held.off), &tok
+	me.User, me.Role, me.Capabilities, me.Token = &u, &roleRef{Key: role.Key, Name: labelsOf(ctx).role(role.Key, role.Name, role.Builtin), Disabled: role.Disabled, SecondFactor: roleNeeds}, heldCaps(held.caps, held.off), &tok
 	if len(held.withheld) > 0 {
 		me.Withheld = slices.Sorted(maps.Keys(held.withheld))
 	}
@@ -1106,6 +1220,14 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	me.FailedSignInsMore = more
 	for _, a := range own {
 		me.FailedSignIns = append(me.FailedSignIns, failedSignIn{ID: a.ID, Time: a.Time, Remote: summaryText(a.line, "remote")})
+	}
+	if withScope {
+		if err := s.fillScope(ctx, p, &me); err != nil {
+			return me, err
+		}
+		if me.GuestRoles, err = s.guestRoles(ctx, p); err != nil {
+			return me, fail(http.StatusInternalServerError, "%v", err)
+		}
 	}
 	if selfOf(p, p.user.Name) {
 		me.FactorResets = s.factorResetsOf(ctx, p.user)

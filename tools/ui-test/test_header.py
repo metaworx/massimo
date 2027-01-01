@@ -6,7 +6,10 @@ page 👤 opens, the page shown in the address, each page's own scroll
 position, and expert mode's line of the Cube seen last's radio budget."""
 import json
 
-from helpers import (ax_name, safe_route, CUBES, OPERATOR_PASSWORD, VIEWER, own_page, sign_in, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled_ms, scroll_settled, scroll_width, scrolled_to,
+import pytest
+
+from conftest import api_call
+from helpers import (apartment_with_rooms, choose_apartment, show_cubes, make_apartment, ax_name, safe_route, CUBES, OPERATOR_PASSWORD, VIEWER, own_page, sign_in, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled_ms, scroll_settled, scroll_width, scrolled_to,
                      settled, show_view, frames, wait_held, wait_rooms, wait_until)
 
 # The symbol a page button shows, drawn in an svg of its own outside the
@@ -59,7 +62,7 @@ def test_personal_page_says_who_is_in(page, case):
     assert out["x"] + out["width"] <= menu["x"] and abs(middle(out) - middle(menu)) <= 2, f"Forget key left of ☰, on its row: {out} {menu}"
     assert menu["x"] + menu["width"] <= case.width, "☰ at the right end"
     page.locator("#me .sec-menu > summary").click()
-    items = page.locator("#me .sec-menu .toc-link")
+    items = page.locator("#me .sec-menu .toc-link:visible")  # My stays is in it for a user with stays alone
     assert [items.nth(i).get_attribute("data-target") for i in range(items.count())] == CARDS, "☰ lists the three cards"
     for card in CARDS:
         item = page.locator(f"#me .sec-menu .toc-link[data-target='{card}'] svg use")
@@ -250,15 +253,25 @@ def test_header_is_one_row_at_320(page, case):
 # anything sticks out of the window.
 FOLD = """() => ({fold: document.querySelector('.top-line').dataset.fold || '',
   wide: document.querySelector('header.top').scrollWidth, row: document.querySelector('.top-line').clientWidth})"""
-STEPS = ["", "logo", "logo pile"]
+# The steps as header/fold.ts takes them, without and with an apartment.
+STEPS = {False: ["", "logo", "logo pile"], True: ["", "logo", "logo apartment", "logo apartment pile"]}
 
 
-def test_header_folds_step_by_step(page, case):
+@pytest.mark.parametrize("apartment", [False, True], ids=["plain", "apartment"])
+def test_header_folds_step_by_step(page, case, after_pages, apartment):
     """Where the row is short it folds, step by step, the first that fits:
-    the logo becomes the M, then the pile goes to the next row, at the left;
+    the logo becomes the M, then the apartments' choice, where drawn, the
+    house alone, then the pile goes to the next row, at the left;
     the M always there; compacted the same, ↑ among the pages; nothing
     outside the window."""
     size = page.viewport_size
+    if apartment:
+        make_apartment(case, after_pages)
+    else:
+        safe_route(page, "**/api/v1/apartments", lambda route: route.fulfill(status=200, content_type="application/json", body="[]"))
+        page.evaluate("MassimoParts.header.loadApartments()")
+    assert wait_until(page, "!!document.getElementById('apartment-menu') === %s" % str(apartment).lower(), 10), "the choice as the case says"
+    steps = STEPS[apartment]
     try:
         last = 0
         for w in (1100, 900, 700, 600, 500, 450, 400, 390, 360, 340, 320, 260):
@@ -274,18 +287,20 @@ def test_header_folds_step_by_step(page, case):
                 assert page.locator(".top-line > .brand").is_visible(), f"at {w} px the logo or its M always there"
                 folds.append(f["fold"])
             assert folds[0] == folds[1], f"at {w} px the same fold compacted: {folds}"
-            step = STEPS.index(folds[0])
-            assert step >= last, f"at {w} px the steps in their order: {folds[0]!r} after {STEPS[last]!r}"
+            step = steps.index(folds[0])
+            assert step >= last, f"at {w} px the steps in their order: {folds[0]!r} after {steps[last]!r}"
             last = step
             logo, mark = page.locator(".top .brand-name .brand-logo"), page.locator(".top .brand-name .brand-mark")
             assert (mark if step else logo).is_visible() and (logo if step else mark).is_hidden(), f"at {w} px the logo or the M"
             pile, home, problems, row = boxes(page, ".pile", "#view-tiles", "#cube-problems .problems-sum", ".top-line")
             on_next = pile["y"] >= home["y"] + home["height"] - 1
-            assert on_next == (step == 2), f"at {w} px the pile on the next row: {step == 2}"
-            assert w < 320 or not on_next, f"at {w} px the header is one row"
-            if step == 2:
+            wrapped = step == len(steps) - 1
+            assert on_next == wrapped, f"at {w} px the pile on the next row: {wrapped}"
+            # with the choice drawn, one button more, the narrowest widths do not hold everything in one row
+            assert apartment or w < 320 or not on_next, f"at {w} px the header is one row"
+            if wrapped:
                 assert abs(problems["x"] - row["x"]) <= 1, f"at the left: {problems} in {row}"
-        assert last == 2, "every step at 260 px"
+        assert last == len(steps) - 1, "every step at 260 px"
     finally:
         page.evaluate("document.body.classList.remove('scrolled')")
         page.set_viewport_size(size)
@@ -613,3 +628,38 @@ def test_pile_list_as_wide_as_its_content(page, case):
     assert lst.evaluate("(e) => e.scrollWidth <= e.clientWidth + 1"), "its entries inside it"
     assert b["x"] >= 0 and b["x"] + b["width"] <= case.width, f"inside the window: {b}"
     page.keyboard.press("Escape")
+
+
+def test_an_apartment_made_elsewhere_brings_the_choice_and_its_removal_takes_it(page, case, after_pages):
+    """Without an apartment the header has no choice. One made elsewhere
+    brings it without a reload; the last one removed, with the focus on the
+    choice, takes it and gives the focus to Home's title or ⌂."""
+    assert wait_until(page, "state.eventsOpen", 10), "the page follows the server"
+    assert page.locator("#apartment-menu").count() == 0, "no apartment, no choice"
+    key, _ = make_apartment(case, after_pages)
+    page.locator("#apartment-choice").wait_for(state="visible", timeout=scaled_ms(10))
+    page.locator("#apartment-choice").focus()
+    api_call("DELETE", "api/v1/apartments/" + key)
+    assert wait_until(page, "!document.getElementById('apartment-menu')", 10), "the choice goes"
+    assert wait_until(page, "['rooms-title', 'view-tiles'].includes(document.activeElement.id)", 5), "the focus stays on the page"
+
+
+def test_the_cubes_chosen_are_shown_from_their_top(page, case, after_pages):
+    """"Cubes", chosen in the apartments' choice while the page is scrolled
+    down, shows the Cubes' cards from the top, as an apartment chosen does."""
+    _, uid, _ = apartment_with_rooms(case, after_pages)
+    choose_apartment(page, uid)
+    page.evaluate("""() => { const d = document.createElement('div'); d.className = 'test-spacer'; d.style.height = '3000px';
+      document.querySelector('main').appendChild(d); }""")
+    try:
+        scrolled_to(page, 900)
+        show_cubes(page)
+        assert wait_until(page, "window.scrollY === 0", 5), "at the top"
+    finally:
+        page.evaluate("document.querySelectorAll('.test-spacer').forEach((e) => e.remove())")
+
+
+def test_no_text_is_left_of_the_search_group(page):
+    """The header's choice lists no found Cube any more: its group's word is
+    in no language."""
+    assert page.evaluate("t('discover.group')") == "discover.group"

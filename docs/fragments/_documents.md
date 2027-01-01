@@ -45,6 +45,10 @@ nor named in `packaging/site/site.py` as left unlisted.
   the week programmes of all rooms
 - [docs/use/web-roomsettings.md](docs/use/web-roomsettings.md):
   the settings of all rooms
+- [docs/use/web-apartments.md](docs/use/web-apartments.md):
+  apartments, inviting guests and what a guest sees
+- [docs/use/web-devices.md](docs/use/web-devices.md):
+  devices that move, return or are replaced
 - [docs/use/web-log.md](docs/use/web-log.md): the log page
 - [docs/use/web-account.md](docs/use/web-account.md):
   personal settings, the profile and notifications

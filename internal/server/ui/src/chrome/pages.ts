@@ -12,10 +12,11 @@
  * Maintenance with one of those or backup, update, restart, reboot,
  * settings, backup.server or backup.retry,
  * Software update being for all of them, the Cube's settings with cubes or with
- * pair, its pairing alone, System info with read); the personal page's
+ * pair, its pairing alone, System info with read; neither of these two for a
+ * user the page reads no Cube route for, cubelessOf); the personal page's
  * cards with addresses of their own (those of the pages they were), My
- * profile for a user alone (profileOf of shared/me.ts), Week programmes and
- * Room settings with configure; and the pages of
+ * profile for a user alone (profileOf of shared/me.ts), My stays for a user
+ * that holds stays, Week programmes and Room settings with configure; and the pages of
  * ☰ in its order, each with its entry's id, its icon, the key of its
  * name, the class that hides it from a role that may not open it
  * (login.js applyCaps, style.css), and the beginnings of the keys of the
@@ -37,7 +38,7 @@ function menu(view: string): { hash: string; may: () => boolean } {
 
 /** The pages, Rooms first: what each shows, hidden while another is. */
 export const PAGE_VIEWS: PageView[] = [
-  { view: "tiles", hash: "", shows: ["home-notice", "rooms-bar", "rooms"], hide: "view-hidden" },
+  { view: "tiles", hash: "", shows: ["home-notice", "rooms-bar", "stay-home", "rooms"], hide: "view-hidden" },
   { view: "log", hash: menu("log").hash, shows: ["logview"] },
   { view: "me", hash: menu("me").hash, shows: ["me"] },
   { view: "system", ...menu("system"), shows: ["system"] },
@@ -51,6 +52,7 @@ export const PAGE_VIEWS: PageView[] = [
 /** The personal page's cards with addresses of their own. */
 export const CARD_ADDRESSES: CardAddress[] = [
   { hash: "#profile", card: "profile", view: "me", may: () => profileOf(me.peek()) },
+  { hash: "#stays", card: "stays", view: "me", may: () => !!me.peek()?.has_stays },
   { hash: "#prefs", card: "prefs", view: "me" },
   { hash: "#notify", card: "notify", view: "me" },
 ];

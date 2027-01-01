@@ -1,9 +1,10 @@
-<!-- The header: Massimo's word with the version while signed out; the pile, the server's sign, every Cube's problems and the server's last reply, and the TLS notice, parts (ui/src/header/), each in its place here; the Rooms button and ☰ with the version, and back to top (ui/src/chrome/). -->
+<!-- The header: Massimo's word with the version while signed out; the pile, the server's sign, every Cube's problems and the server's last reply, the choice of apartments, and the TLS notice, parts (ui/src/header/), each in its place here; the Rooms button and ☰ with the version, and back to top (ui/src/chrome/). -->
 <header class="top">
   <!-- one row on its lower edge (style.css .top-line): the logo at the
-       left; the pile and the pages ↑ ⌂ ☰ at the right. Where it is short
-       it folds, measured (ui/src/header/fold.ts, data-fold): the logo the
-       M, then the pile on the next row -->
+       left; the pile, the choice of apartments and the pages ↑ ⌂ ☰ at the right.
+       Where it is short it folds, measured (ui/src/header/fold.ts,
+       data-fold): the logo the M, then the choice the house alone, then
+       the pile on the next row -->
   <div class="top-line">
     <div class="brand">
       <!-- the word, under Massimo's logo once its sprite has come (components.js brandMarks) -->
@@ -13,11 +14,18 @@
          span#cube-problems, led by the server's sign; its list Refresh now
          with the reads' times, and what the server's sign offers -->
     <div id="header-pile" class="part-slot"></div>
+    <!-- the choice of apartments (ui/src/header/Choice.tsx), empty without
+         apartments -->
+    <div id="header-apartment" class="apartment"></div>
     <!-- the pages: ↑ while the header is compacted, Rooms and ☰ with every
          page but Rooms, its first row Massimo's icon and the server's
          version, its entries each for the roles that may open it, a part
          (ui/src/chrome/Menu.tsx) -->
     <nav id="nav" class="nav" aria-label="pages" data-i18n-attr="aria-label:nav.pages"></nav>
+    <!-- the question of an invitation opened while someone is signed in,
+         under ☰ and, being in the header, over what follows it
+         (ui/src/signin/Invitation.tsx) -->
+    <div id="invitation-ask" class="part-slot"></div>
   </div>
   <!-- the TLS notice, p#tls-notice (ui/src/header/Tls.tsx) -->
   <div id="tls-slot" class="part-slot"></div>

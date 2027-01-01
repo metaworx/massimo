@@ -12,19 +12,20 @@
  */
 
 /** LOG_MAX_LINES is how many lines live events may grow the log to before the oldest go, beyond the pages Older fetched. */
+import { LOG_PAGE } from "../shared/roomlog";
+
 export const LOG_MAX_LINES = 2000;
 
-/** LOG_PAGE is how many events a page asks for; a shorter page is the log's beginning. */
-export const LOG_PAGE = 200;
+export { LOG_PAGE };
 
 // LOG_KINDS are the kinds of event the server sends, in its order
 // (eventKinds in internal/server/log.go, which TestLogKinds compares).
 export const LOG_KINDS = ["connected", "disconnected", "hello", "metadata", "config", "state", "pairing_started", "paired", "pairing_ended",
-  "device_forgotten", "cube_found", "restore_step", "restore_done", "config_run", "config_run_room", "disagree", "drift",
+  "device_forgotten", "device_revived", "device_replaces", "device_returned", "cube_found", "restore_step", "restore_done", "config_run", "config_run_room", "disagree", "drift",
   "cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
   "update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
-  "key_file", "key_file_ok", "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_pending", "login_failed", "second_factor_reset", "locked_out", "audit_pruned", "maintenance", "invalidated",
-  "proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning", "proxy_reset_refused", "proxy_command_refused"];
+  "key_file", "key_file_ok", "time_zone", "time_zone_ok", "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_pending", "login_failed", "second_factor_reset", "locked_out", "audit_pruned", "maintenance", "invalidated",
+  "proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning", "proxy_apartments", "proxy_reset_refused", "proxy_command_refused"];
 
 /**
  * LOG_RANGES are the choices of how far back the log goes: the newest
@@ -51,7 +52,7 @@ export const LOG_SOURCES = ["system", "config", "cube", "device", "queue", "serv
 
 /** LOG_KIND_SOURCE groups the kinds by the source they come from, for the kind choice; a kind of more than one (config) goes with the devices, and one it does not name is the system's, as the server's own lines and settled are. */
 export const LOG_KIND_SOURCE: Record<string, string> = {
-  state: "device", config: "device", paired: "device", device_forgotten: "device", battery: "device", wall_reset: "device",
+  state: "device", config: "device", paired: "device", device_forgotten: "device", device_revived: "device", device_replaces: "device", device_returned: "device", battery: "device", wall_reset: "device",
   error_reset: "device", error_watch: "device", unconfirmed: "device", clock: "device",
   connected: "cube", disconnected: "cube", hello: "cube", metadata: "cube", pairing_started: "cube", pairing_ended: "cube",
   cube_found: "cube", cube_gone: "cube", address_changed: "cube", cube_clock: "cube", clock_set: "cube",

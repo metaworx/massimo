@@ -13,7 +13,7 @@
  */
 
 import { effect, signal } from "@preact/signals";
-import { can, me } from "./me";
+import { can, me, cubelessOf } from "./me";
 import type { ConfigRun, RunState } from "../api";
 import type { RunChange, RunRequest } from "./runcost";
 import { isLive, runOf } from "./runs";
@@ -69,6 +69,12 @@ effect(() => {
   const who = me.value;
   if (!who) return;
   const user = who.user?.name || "";
+  // who is limited to apartments keeps none of them, not for when the limit is lifted either (AP Apartments D73-A)
+  if (cubelessOf(who)) {
+    owner = user;
+    keep([]);
+    return;
+  }
   if (owner === user) return;
   owner = user;
   const kept = stored();

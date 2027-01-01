@@ -192,6 +192,7 @@ A browser that shows the server at its public address may lose it,
 for one where the internet is down and you are at home.
 The sign in the header's pile then turns red,
 and its list offers **Open at home address**,
+to a guest as to anyone,
 where the server knows its address in your home network.
 It opens the server there in a new tab.
 

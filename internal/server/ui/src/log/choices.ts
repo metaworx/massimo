@@ -21,7 +21,8 @@ import type { Device } from "../api";
 import type { SelectOption } from "../shared/field";
 import { orderedCubes } from "../shared/order";
 import { LOG_KIND_SOURCE, LOG_KINDS, LOG_LEVEL_CHOICES, LOG_OPEN, LOG_RANGES, LOG_SOURCES } from "./kinds";
-import { logState } from "./state";
+import { cubelessOf } from "../shared/me";
+import { logAll, logState } from "./state";
 import { logDeviceKey, logDevicesOf, logKind, logRoomsOf } from "./text";
 
 /** cubesKey names the Cubes and their names as the choices were filled for them (logState.cubesSeen). */
@@ -31,7 +32,7 @@ export function cubesKey(): string {
 
 /** devGroups are the devices of the device choice: under All Cubes every Cube's, a group each, else the one chosen Cube's. */
 function devGroups(): { group: string; devs: Device[] }[] {
-  return logState.cubes === "all"
+  return logAll()
     ? state.cubes.map((c) => ({ group: c.name || c.serial, devs: logDevicesOf(logRoomsOf(c.serial)) }))
     : [{ group: t("log.devicesGroup"), devs: logDevicesOf({ rooms: roomsOfCube(state.serial || ""), unlisted: unlistedOfCube(state.serial || "") }) }];
 }
@@ -45,7 +46,7 @@ function devGroups(): { group: string; devs: Device[] }[] {
  */
 export function settleChoices(): boolean {
   logState.cubesSeen = cubesKey();
-  const all = logState.cubes === "all";
+  const all = logAll();
   const devs = devGroups().flatMap((g) => g.devs);
   const byRF = !all && devs.find((d) => d.rf_address === logState.device && d.serial);
   let changed = false;
@@ -77,14 +78,14 @@ export function cubeOptions(): SelectOption[] {
   ];
 }
 
-/** cubeValue is the Cubes choice's value: all, else the Cube seen last. */
+/** cubeValue is the Cubes choice's value: all, else the Cube seen last; all, and so no serial, for a user the page reads no Cube route for. */
 export function cubeValue(): string {
-  return logState.cubes || state.serial || "";
+  return logAll() ? "all" : state.serial || "";
 }
 
-/** cubesHidden says whether the Cubes choice is left out: one Cube, and not All Cubes. */
+/** cubesHidden says whether the Cubes choice is left out: one Cube and not All Cubes, and always for a user the page reads no Cube route for (cubelessOf). */
 export function cubesHidden(): boolean {
-  return state.cubes.length < 2 && logState.cubes !== "all";
+  return cubelessOf() || (state.cubes.length < 2 && logState.cubes !== "all");
 }
 
 /** kindOptions are every kind the server sends, a group per source. */

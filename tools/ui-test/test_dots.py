@@ -405,9 +405,9 @@ def test_a_linked_accounts_row_menu(page, case, reads):
     mine = [identity(9001, "cloud", "mine@example.org"), identity(9002, "second", long, bound=False, used=False), identity(9003, "retired", "old@example.org")]
     theirs = [identity(9101, "cloud", long, bound=False, used=False), identity(9102, "cloud", "used@example.org")]
     reads.change("**/api/v1/login/providers", lambda body: PROVIDERS)
-    reads.change("**/api/v1/users/owner/identities", lambda body: mine)
+    reads.change("**/api/v1/me/profile/identities", lambda body: mine)
     reads.change("**/api/v1/users/operator/identities", lambda body: theirs)
-    remove, link_url = "users.identityRemove", "**/api/v1/users/owner/identities/link/cloud"
+    remove, link_url = "users.identityRemove", "**/api/v1/me/profile/identities/link/cloud"
     held, sent = [], []
     try:
         page.evaluate("history.replaceState(null, '', location.pathname)")
@@ -490,7 +490,7 @@ def test_a_linked_accounts_row_menu(page, case, reads):
         assert has_focus(page, summary), "Cancel gives the focus back to ⋯"
     finally:
         unhold(page, link_url, held)
-        for pattern in ("**/api/v1/login/providers", "**/api/v1/users/owner/identities", "**/api/v1/users/operator/identities"):
+        for pattern in ("**/api/v1/login/providers", "**/api/v1/me/profile/identities", "**/api/v1/users/operator/identities"):
             reads.clear(pattern)
         page.evaluate("history.replaceState(null, '', location.pathname)")
         page.reload()
@@ -787,7 +787,7 @@ def test_appearances_menu_without_the_column(new_context, case, watch, guard):
     Dropdowns v1.3, D27-B)."""
     page = own_page(new_context, guard, watch)
     page.goto(URL)
-    sign_in(page, "guest1", "visit-pass")
+    sign_in(page, "guest1", "visit-pass", wait="scoped")  # no stay: no room tile (Apartments v1.5, Block 10, part 10a)
     assert page.evaluate("document.body.classList.contains('no-sync')"), "a guest's settings do not follow it"
     show_view(page, "prefs")
     row = page.locator("#appearance .dev-group")

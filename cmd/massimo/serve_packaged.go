@@ -49,7 +49,7 @@ func packagedUpdate(upd *server.UpdateOptions, m install.Manager, root string, g
 	}
 	upd.Helper = func() string {
 		if _, err := os.Lstat(filepath.Join(root, install.UpdatePathWant)); err != nil {
-			return "the update helper is off: sudo massimo install turns it on, or upgrade by hand with " + m.Command
+			return "the update helper is off: sudo massimo service install turns it on, or upgrade by hand with " + m.Command
 		}
 		return ""
 	}

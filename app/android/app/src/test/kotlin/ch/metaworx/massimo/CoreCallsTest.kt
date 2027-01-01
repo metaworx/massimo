@@ -150,6 +150,6 @@ class CoreCallsTest {
             assertTrue(call, connect.substringAfter("api.core =").contains("$call: (") && connect.contains("call(\"core.$call\""))
         }
         assertFalse("a server's page has no core", server.contains("core"))
-        assertTrue("version 13", script.contains("const api = { version: 13 };"))
+        assertTrue("version 14", script.contains("const api = { version: 14 };"))
     }
 }

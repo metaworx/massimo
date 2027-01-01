@@ -1881,3 +1881,23 @@ func TestLogKinds(t *testing.T) {
 		}
 	}
 }
+
+// TestRegionsReadTheRoomsOfACube holds that no part reads the rooms without
+// naming their view: after an await another Cube may be chosen, whose rooms
+// loadRooms() would read instead of the written one's.
+func TestRegionsReadTheRoomsOfACube(t *testing.T) {
+	t.Parallel()
+	err := fs.WalkDir(os.DirFS("ui/src"), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || strings.HasSuffix(name, ".d.ts") {
+			return err
+		}
+		src, err := os.ReadFile(filepath.Join("ui/src", name))
+		if err == nil && bytes.Contains(src, []byte("loadRooms()")) {
+			t.Errorf("ui/src/%s: loadRooms() names no view", name)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

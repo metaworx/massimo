@@ -16,6 +16,9 @@ and Massimo's LAN proxy answers it as a Cube ([proxy.md](proxy.md)):
 Home Assistant never holds the Cube,
 and every write it makes goes through Massimo's queue.
 
+It reads through the proxy only: turning the proxy off, with the setting
+`proxy.enabled` or the Cube's `proxy_enabled` ([proxy.md](proxy.md)), stops it.
+
 In Home Assistant's `configuration.yaml`, then restart Home Assistant:
 
 ```yaml
@@ -98,6 +101,15 @@ What Massimo provides for it, and for every other integration:
   (`internal/server/ui/week-program.js`; [ui-internals.md](ui-internals.md)),
   which builds its controls with a kit its host gives it,
   so that the card shows Massimo's editor in Home Assistant's look.
+
+A user of the integration that is linked to a Massimo user limited to
+apartments (a guest, say) is limited as that user is:
+the call reaches only what the integration and that user both may,
+and every route under `/api/v1/cubes` answers `404`,
+so such a user finds no Cube
+([api-v1.md](api-v1.md), "A scoped user").
+Its rooms are reached through its apartments' routes alone
+([api-v1.md](api-v1.md), "The apartment's view").
 
 Until it exists, the MAX! integration above covers daily control,
 and Massimo's own web UI the week programmes.

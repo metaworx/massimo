@@ -105,3 +105,64 @@ func TestFinishCodeSignInRefused(t *testing.T) {
 		t.Errorf("%d sessions of anna", n)
 	}
 }
+
+// A provider's account is a third end of a code in place of the password: it
+// is linked with the code spent and the session made, or nothing is.
+func TestFinishCodeSignInWithAnIdentity(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	p, err := s.AddProvider(ctx, AuthProvider{Key: "cloud", Issuer: "https://id.example.invalid", ClientID: "c", ClientSecret: "s", Enabled: true}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bert, err := s.AddUser(ctx, User{Name: "bert", Role: RoleViewer}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddSubjectIdentity(ctx, bert.ID, "cloud", "taken", 0); err != nil {
+		t.Fatal(err)
+	}
+	anna, code, c := codeUser(t, s, "anna", SetupCodeUse{ReplacesPassword: true})
+	link := func(subject string) CodeSignIn {
+		return CodeSignIn{UserID: anna.ID, Code: c.UUID, Identity: &IdentityLink{ProviderID: p.ID, Subject: subject}}
+	}
+	nothing := func(what string) {
+		t.Helper()
+		if n := sessionCount(t, s, anna.ID); n != 0 || !passes(t, s, anna.ID, code) {
+			t.Errorf("%s: %d sessions, or the code spent", what, n)
+		}
+	}
+	if _, err := finish(t, s, link("taken")); !errors.Is(err, ErrIdentityTaken) {
+		t.Errorf("taken: %v", err)
+	}
+	nothing("taken")
+	both := link("a1")
+	both.KeepCodes = true
+	if _, err := finish(t, s, both); err == nil {
+		t.Error("two ends taken")
+	}
+	nothing("two ends")
+	other := link("a1")
+	other.Identity.ProviderID = p.ID + 1
+	if _, err := finish(t, s, other); !errors.Is(err, ErrNoProvider) {
+		t.Errorf("no provider: %v", err)
+	}
+	nothing("no provider")
+	on := func(v bool) {
+		t.Helper()
+		if _, err := s.UpdateProvider(ctx, "cloud", func(p *AuthProvider) error { p.Enabled = v; return nil }, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	on(false)
+	if _, err := finish(t, s, link("a1")); !errors.Is(err, ErrNoProvider) {
+		t.Errorf("switched off: %v", err)
+	}
+	nothing("switched off")
+	on(true)
+	done, err := finish(t, s, link("a1"))
+	if err != nil || done.Linked.Subject != "a1" || done.Secret == "" || done.Code != "" || passes(t, s, anna.ID, code) {
+		t.Fatalf("linked: %+v %v", done, err)
+	}
+}

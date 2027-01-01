@@ -24,5 +24,8 @@ func TestMain(m *testing.M) {
 	ownHostNames = func() []string { return append(hostNames(), "example.com") }
 	// The box's search domains, not the machine's resolv.conf.
 	searchDomains = func() []string { return []string{testSearchDomain} }
+	// The setting server.time_zone starts from a named zone, whatever the
+	// machine's, so that no test meets its warning unasked (timezone.go).
+	systemZoneName = func() string { return "Europe/Zurich" }
 	os.Exit(m.Run())
 }

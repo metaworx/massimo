@@ -7,10 +7,9 @@ events."""
 import json
 
 import pytest
-from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import answered, USED, wait_held, wait_until
+from helpers import (USED, apartment_with_rooms, choose_apartment, show_cubes, wait_held, wait_until, answered)
 
 SERIAL = "KEQ0000100"
 # A second Cube the test adds to the server, which never connects.
@@ -73,3 +72,22 @@ def test_one_stream_across_a_cube_switch(page, watch, after_pages):
         wait_until(page, "state.roomsOf === %s" % json.dumps(SERIAL), 10)
         if added:
             after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
+
+
+def test_one_stream_goes_on_across_a_cube_an_apartment_and_back(page, watch, case, after_pages):
+    """The stream of all Cubes goes on as an apartment is chosen, beside the
+    apartment's, and as the Cubes are shown again: no second ticket, and no
+    other stream of the Cubes."""
+    _, uid, _ = apartment_with_rooms(case, after_pages, "st", "Stream")
+    assert wait_until(page, "state.eventsOpen", 10), "the stream of all Cubes"
+    url, since, tickets = page.evaluate("state.events.url"), len(watch.streams), []
+    page.on("request", lambda r: tickets.append(r.url) if r.url.endswith("/api/v1/events/ticket") else None)
+    choose_apartment(page, uid)
+    assert wait_until(page, "state.aptEventsOpen && state.eventsOpen", 10), "both streams"
+    answered(page)
+    show_cubes(page, SERIAL)
+    assert wait_until(page, "!state.apt && state.roomsOf === %s && state.eventsOpen && !state.aptEvents" % json.dumps(SERIAL), 10), "the Cube again"
+    answered(page)
+    assert page.evaluate("state.events.url") == url, "the same stream"
+    assert tickets == [], f"no second ticket: {tickets}"
+    assert not [u for u in watch.streams[since:] if "/api/v1/events?" in u], watch.streams[since:]

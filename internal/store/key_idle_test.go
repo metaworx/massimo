@@ -34,7 +34,7 @@ func TestTokenIdleMigration(t *testing.T) {
 			newUUID(), HashToken("placeholder-old-binary"), "written as 101 writes it", at)
 		exec(`INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin, idle_exempt) SELECT ?, id, 'api', ?, ?, ?, '', 1 FROM users WHERE name = 'anna'`,
 			newUUID(), HashToken("placeholder-kept"), "kept from the limit", at)
-	}, 26, 100)
+	}, nil, 26, 100)
 	s, err := Open(dir, Options{Logger: quiet(), Now: clock})
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,24 @@
+Unicode CLDR's table of Windows time zones: the notice of the data Massimo holds
+
+The data: the rows of the territory "001" of the file
+common/supplemental/windowsZones.xml of the Unicode Common Locale Data
+Repository (CLDR), https://github.com/unicode-org/cldr, mapTimezones
+otherVersion="7e11800" typeVersion="2021a". The file says of itself:
+
+  "Copyright © 1991-2013 Unicode, Inc.
+  CLDR data files are interpreted according to the LDML specification
+  (http://unicode.org/reports/tr35/)
+  For terms of use, see http://www.unicode.org/copyright.html"
+
+and the terms are the Unicode License v3, whose text is LICENSE beside this
+file (https://www.unicode.org/license.txt): "Permission is hereby granted,
+free of charge, to any person obtaining a copy of data files and any
+associated documentation (the "Data Files") or software and any associated
+documentation (the "Software") to deal in the Data Files or Software without
+restriction ... provided that either (a) this copyright and permission notice
+appear with all copies of the Data Files or Software, or (b) this copyright and
+permission notice appear in associated Documentation."
+
+Massimo holds the rows as a Go table, internal/server/windowszones.go, one
+entry for a row; the licence and this notice are its documentation, and its
+header names both. The table is used and not changed in content.

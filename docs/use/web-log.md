@@ -301,6 +301,7 @@ the Cubes by name, in the order of their cards, the Cube seen last chosen,
 each with the server's own lines (a choice marks that Cube seen),
 or **all Cubes**,
 every Cube's lines with the server's own once (`GET /api/v1/log`).
+A user who is limited to apartments has no **Cubes** choice.
 Under all Cubes a line names its Cube first ("Upstairs › Kitchen › Window"),
 a Cube's own line, such as its connection, the Cube alone,
 and the server's own lines no Cube;
@@ -351,12 +352,21 @@ The filter's text is not in the address.
 
 The log has a second view, of the setpoint changes of one room
 or one device, of the Cube seen last,
-which with several Cubes a choice in the view's head changes,
+which with several Cubes a choice in the view's head changes
+(a user limited to apartments has no such choice),
 shown in the log's place at its own address:
 `#log?setpoints=all&room=<room uid>` or `…&device=<serial number>`,
 `setpoints=no_program` without the week programme's changes,
 its own and those a linked device passes on,
 and `range=` as the log's, so that a reload and back show the same view.
+Where an apartment is shown it lists the changes of the apartment's rooms,
+of every Cube that holds some, read room by room, with the apartment's stream
+bringing the new ones;
+a user limited to an apartment gets it too.
+A change it may not name, another user's or a proxy client's,
+reads **Someone else**.
+Its room or device that is not in the apartment says that it is not there.
+Another apartment chosen ends the view, as another Cube does.
 The title names the room or the device.
 An entry is one line, newest first:
 the time, from → to (the setpoint alone where it did not change),
@@ -366,6 +376,7 @@ the mode where it changed, and who or what changed it:
 |--------|-------|
 | a request of a user | their name; **By Massimo** where it names nobody, as in a house without users |
 | a client of the LAN proxy | **Proxy** and its address |
+| another user's request, or a proxy client, to a user limited to an apartment | **Someone else** |
 | the room check | **Room check** |
 | a boost or holiday that ran out | **Boost or holiday ended** |
 | a window contact | **Window** |
@@ -403,14 +414,15 @@ New changes come in on top as they happen.
 A holiday's end set says **holiday until** and the time.
 A live line folds with the room its device was in as it came.
 A room or device without a change says **No setpoint changes**,
-one that is not on that Cube, or is no uid or serial number at all,
+one that is not on that Cube (or not in the apartment shown),
+or is no uid or serial number at all,
 says that it is not there; a deleted room's lines still show.
 A load that fails says so as the log does, live lines still coming in,
 and at the stream's resync the view reads on from its newest line,
 as the log does, what Older fetched kept.
 **Whole log** goes back to the log with its own choices,
 as does opening the log from another page;
-another Cube seen ends the view too.
+another Cube seen, or another apartment chosen, ends the view too.
 
 ### A reset of one's second factor
 
@@ -441,6 +453,13 @@ someone else closed the notice or set the factor up (D123-A, D129-A).
 System settings → Users has the switch **Only an owner settles a second
 factor's reset made by a user** (`auth.reset_settle_by_other`,
 on by default), which only an owner can use; others see it greyed.
+
+Below it, for a holder of `settings`, the choice **Login names of new users**
+(`auth.user_names`): **Any name**, **An e-mail address** or
+**An e-mail address whose domain takes mail**, saved at once, with a line that
+says when it is checked and that existing names stay.
+A user's panel whose name the setting would refuse today carries the badge
+**no e-mail address**, for every holder of `users`; nothing is looked up.
 
 ### The second factor's warning and its dialog
 

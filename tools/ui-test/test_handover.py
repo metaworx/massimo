@@ -19,8 +19,9 @@ import urllib.parse
 
 import pytest
 
-from conftest import URL, api_call, fresh_session, token_user
-from helpers import OPERATOR_PASSWORD, answered, own_page, safe_route, settled, show_view, sign_in, wait_held, wait_until
+from conftest import CUBE, URL, api_call, fresh_session, token_user
+from helpers import (OPERATOR_PASSWORD, answered, apartment_tile, make_apartment, own_id, own_page, remove_user, safe_route, settled, show_view, sign_in,
+                     wait_held, wait_until)
 
 HOME = "https://box.example.invalid:62910/"
 ITEM = "#cube-problems .problems-list .server-item"
@@ -471,3 +472,59 @@ def test_a_moved_session_says_so_by_every_request(new_context, case, watch, guar
     page.locator("#login-dialog[open]").wait_for()
     assert page.locator(SAID).is_hidden(), "nothing said again"
     page.unroute(ME)
+
+
+def test_a_guest_takes_its_session_home(new_context, case, watch, guard, after_pages):
+    """A guest's page reads where the box is at home and holds a handover
+    token as anyone's does (AP Apartments v1.5, D67-C): while the server is
+    gone its pile offers Open at home address, the page at home asks
+    "Continue as <name>?" and shows the guest's apartment, and the old page's
+    sign-in card says that the session was taken over."""
+    key, uid = make_apartment(case, after_pages)
+    room = next(r["room_uid"] for r in api_call("GET", f"api/v1/cubes/{CUBE}/rooms") if r.get("room_uid"))
+    api_call("PUT", f"api/v1/apartments/{key}/rooms/{room}")
+    name, password = "gst-" + own_id()[:12], "quiet-harbour-attempt"
+    api_call("POST", "api/v1/users", {"name": name, "role": "guest", "password": password})
+    after_pages(lambda: remove_user(name))
+    api_call("POST", f"api/v1/apartments/{key}/users/{name}/stays", {"ends_local": "2099-07-19T11:00"})  # from now on
+    # the session the stubbed exchange answers, had first: the page's own sign-in stores the password anew, which api/v1/login does not take
+    made = api_call("POST", "api/v1/login", {"user": name, "password": password, "label": "ui-test"})["token"]
+    old = own_page(new_context, guard, watch)
+    old.goto(URL)
+    sign_in(old, name, password, wait="scoped")
+    safe_route(old, "**/api/v1/app-link", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(LAN)))
+    old.evaluate("() => { window.__opened = []; window.open = (...a) => { window.__opened.push(a); return null; }; }")
+    old.evaluate("serverReached(false); serverReached(true)")  # the address read anew, as once back
+    assert wait_until(old, TOKEN_KEPT + " !== null", 5), "the guest's session has a token"
+    token = old.evaluate(TOKEN_KEPT + ".token")
+    watch.expected.append(("/healthz", 503))  # the server gone is the test's
+    safe_route(old, "**/healthz", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error": "gone"}'))
+    old.evaluate("checkVersion()")
+    assert wait_until(old, "document.querySelector('.pile').dataset.server === 'down'", 5), "gone"
+    old.evaluate("window.scrollTo({top: 0, behavior: 'instant'})")
+    old.locator("#cube-problems .problems-sum").click()
+    old.locator(ITEM).click()
+    url = old.evaluate("window.__opened[0][0]")
+    assert url == f"{HOME}#handover={token}&user={name}", "the guest's token and name after the #"
+    # the page at home, the server's own in the home address's place
+    page = opened(new_context, guard, watch)
+    sent, checked = [], checks(page)
+    answered_with(page, {"token": made, "user": {"name": name}}, sent)
+    page.goto(URL + url[len(HOME):])
+    page.locator(ASK).wait_for()
+    assert page.locator(ASK + " h3").inner_text() == dialog_title(page, name)
+    page.locator(ASK + " .handover-continue").click()
+    page.locator(ASK).wait_for(state="hidden")
+    assert wait_until(page, f"state.apt && state.apt.uid === {uid!r} && state.roomsOf === 'apt:' + state.apt.uid", 15), "the guest is in its apartment"
+    apartment_tile(page, room).wait_for()
+    assert checked == sent == [{"token": token}]
+    # the old page, once the server answers again, learns that its session was taken over
+    old.unroute("**/healthz")
+    old.evaluate("checkVersion()")
+    watch.expected.append(("/api/v1/me", 401))
+    refused_with(old, "session_moved")
+    asked_again(old)
+    old.locator("#login-dialog[open]").wait_for()
+    old.locator(SAID).wait_for()
+    assert old.locator(SAID).inner_text() == old.evaluate("t('err.session_moved')"), "said on the card"
+    assert old.evaluate("state.token") is None, "the token dropped"

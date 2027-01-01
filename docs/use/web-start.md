@@ -4,7 +4,7 @@ The web UI in brief, the browser it needs, signing in, the first owner,
 and what becomes of a session.
 
 `massimo serve` serves the web UI at its listen address, by default
-<http://127.0.0.1:8099/>. A box installed with `massimo install` serves it
+<http://127.0.0.1:8099/>. A box installed with `massimo service install` serves it
 on the address its `-listen` names.
 The page works on a phone as well as on a desktop,
 and follows the system's light or dark mode.
@@ -43,8 +43,10 @@ from the translation files in `internal/server/ui/i18n/`, one per language.
 How to use it is on this page and in
 [web-basics.md](web-basics.md), [web-rooms.md](web-rooms.md),
 [web-log.md](web-log.md), [web-account.md](web-account.md),
-[web-system.md](web-system.md), [web-settings.md](web-settings.md)
-and [web-maintenance.md](web-maintenance.md).
+[web-system.md](web-system.md), [web-settings.md](web-settings.md),
+[web-maintenance.md](web-maintenance.md),
+[web-apartments.md](web-apartments.md)
+and [web-devices.md](web-devices.md).
 It is meant for the LAN.
 
 ## Which browser
@@ -486,18 +488,23 @@ The server may ask other steps in the same place (docs/api-v1.md,
 "The second step"), the card's title saying which:
 
 - **After a reset** of the second factor the password is followed by the
-  one-time code, with the hint to ask the administrator for a new one;
+  one-time code, with the hint to ask for a new one (whoever invited, or the
+  administrator);
   then by the setup, which says who reset the factor and when, and
   "If you did not ask for it, tell your administrator."
 - **OTP**, a way beside **Password** and **API key** (AP SecondFactor v1.17,
   Block 27), takes the name and the one-time code of a user who has one in
-  place of a password: "Enter the one-time code your administrator gave you.
-  You'll then choose a password, or keep using one-time codes." and "Don't
-  have one? Ask your administrator."
+  place of a password: "Enter the one-time code you were given. You'll then
+  choose a password, or keep using one-time codes." and "Don't have one? Ask
+  the person who invited you, or your administrator, for a new code."
   **Forgot password?**, under the password's **Sign in**, opens it with the
   name typed.
   After the code (and the factor's code, where the user has one) the card asks
   a new password, twice, or **Use one-time codes instead**.
+  Where the server says who invited the user (below), the step says it first:
+  "Olga invited you to:" and the apartments, or "Olga invited you." where the
+  list is empty.
+  An account at a provider may take the password's place (below).
 - **The setup** of a factor, for a user who needs one and has none:
   why, the new secret as My profile shows it,
   the app's first code with **End my other sessions and keys**,
@@ -516,6 +523,79 @@ Where the server turned the factor on and could not sign the user in,
 the card returns to the password and says so.
 A sign-in through a provider shows the same steps in the card
 where the server asks them.
+
+**A provider at the password step.** The password step offers
+**Sign in with Nextcloud**, one button for each enabled provider,
+above **Use one-time codes instead**
+(AP Apartments v1.6, Block 18; docs/api-v1.md, "A provider at the password step").
+Pressing one leaves for the provider and comes back to the card.
+Back, the card asks
+**Link anna@example.com at Nextcloud to the user anna?**, with the e-mail
+and the name the provider says, and the account it would replace;
+**Link** stores it and signs in, **Cancel** returns to the password.
+Nothing is stored before **Link**, and every value of the provider is shown as
+text.
+After the way back the step names the user it signs in, and the question does
+too.
+Where it failed, the step says why (refused at the provider, not in the
+admitted groups, the account another user's, the provider gone, or the sign-in
+did not work), that coming back does not use up the one-time code, and offers
+the providers' buttons, **Choose a password**, **New code**
+and **Back**. A single provider's button says **Retry** where it is known to
+be the one that failed (the groups, the account another user's); after a
+refusal at the provider or a sign-in that did not work it shows the name,
+since that provider may be gone. Who invited the user stays on the card.
+Where the server or the network fails at the way back, the step is kept in
+memory and **Retry** reads it again.
+
+**Where the step's id is.** The server's way back carries the account's confirm
+code, never the step's id (D72-A), so that a leaked address of the provider's
+is worth nothing: who follows it has no step. The page keeps the id in the
+tab's `sessionStorage`, under the one key `massimo-invite-step`, with no code,
+password or name, written right before it leaves, and read and removed at the
+next load of the page (also where the browser shows it again from its
+back-forward cache), after which it is in memory only. A sign-in, a sign-out
+and **Back** leave none behind. The `#invite-back` fragment is taken out of the
+address and the history at once.
+
+- Back pressed at the provider: the step is read again; a step that is gone
+  says to start again with the code, which coming back does not use up.
+- A way back in another tab or browser, or a leaked link: nothing is sent, and
+  the card says the same.
+- An invitation's link opened in the tab wins over a step kept, which is
+  dropped.
+- A tab closed on the way: the code is entered again.
+- A browser that keeps no `sessionStorage` shows one sentence in place of the
+  buttons. In the app there are none, since the provider would send the way
+  back to the phone's browser: one sentence says to open the server in a
+  browser to use one.
+
+## An invitation's link
+
+A link ending in `#invite=<code>&user=<name>` opens the sign-in card on **OTP**
+with the name and the one-time code filled in
+(AP Apartments v1.6, Block 15; `#invite=&user=<name>` fills the name alone).
+`#user=<name>`, for a guest who has a password already, opens it on
+**Password** with the name filled in.
+The name is filled in every way of the card.
+Nothing is sent until **Sign in** is pressed, so that a link preview cannot
+redeem the code.
+The page reads the fragment before anything else, both as it loads and where a
+link is opened on a page that runs already,
+and rewrites the address at once, so that the code stays neither in the address
+bar nor in the history.
+It keeps the code in memory and in the field alone, never in storage or a log.
+Other keys are ignored, and a name or code of no such form too, without a word.
+A link opened on a running page leaves the page shown as it is.
+
+Where someone is signed in already, the page asks under ☰
+"You are signed in as Olga. Sign out and accept the invitation?",
+**Cancel** focused.
+**Sign out and accept** signs out, showing the card with the link's values, in the
+app too; anything else keeps the session and forgets the code.
+Where the invited user is the one signed in, the link is forgotten without a
+question, as is one still held at a sign-out.
+On a server without users, or one that asks for no sign-in, the link does nothing.
 
 ## When all passwords were removed
 
@@ -575,6 +655,20 @@ A wrong key or a lockout is said in the server's words.
 The page reads nothing behind the card but `/healthz`, every 5 s,
 and loads itself again once the mode has ended:
 the session it kept, or the sign-in card.
+Where it holds an invitation or a way back from a provider,
+in memory alone with the address already stripped,
+it first puts the link's fragment back into the address,
+in the same history entry,
+which the load reads and strips at once as when the link is opened
+(`keepForReload`; nothing of it goes into storage, a request or a log):
+the sign-in card shows again, filled as the link opened it,
+or a user signed in is asked again.
+A way back from a provider reads its step again;
+where its confirm code had been sent already,
+the page shows what a load shows,
+and the person starts again with the code of the invitation.
+Signing in with the maintenance key loads the page as the key's user:
+an invitation is not kept then, and the link is opened again.
 A sign-in card that is open and untouched when the mode goes on
 turns into this card at its next request.
 

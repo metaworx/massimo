@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
+	"net/http"
+	"net/http/httptest"
 )
 
 // The providers through the API (AP Oidc v1.0, Block 3): the capability
@@ -198,5 +201,31 @@ func TestProviderIssuerAtSaving(t *testing.T) {
 	var p providerView
 	if json.Unmarshal([]byte(text), &p); code != 200 || p.Issuer != "https://cloud.example.com" || !p.Enabled {
 		t.Fatalf("enabled with a good issuer: %d %s", code, text)
+	}
+}
+
+// What a provider answers at saving it, its status or the issuer its
+// document names, is of any size, and an administrator is answered with
+// it cut.
+func TestProviderIssuerAnswersCut(t *testing.T) {
+	testkit.Swapping(t)
+	old := oidcClient
+	t.Cleanup(func() { oidcClient = old })
+	big := strings.Repeat("a", 100<<10)
+	oidcClient = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		rec := httptest.NewRecorder()
+		writeJSON(rec, 200, map[string]any{"issuer": "https://" + big, "authorization_endpoint": "https://x.example.invalid/a", "token_endpoint": "https://x.example.invalid/t"})
+		res := rec.Result()
+		if r.URL.Host == "status.example.invalid" {
+			res.StatusCode, res.Status = 500, "500 "+big
+		}
+		return res, nil
+	})}
+	ts := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret"))).ts
+	for host, codeWord := range map[string]string{"status.example.invalid": "provider_issuer_unreached", "issuer.example.invalid": "provider_issuer_other"} {
+		code, text := callAPI(t, ts, "POST", "/api/v1/providers", "secret", `{"key": "a", "issuer": "https://`+host+`", "client_id": "m"}`)
+		if code != 400 || !strings.Contains(text, codeWord) || len(text) > 4*oidcLogError {
+			t.Errorf("%s: %d, an answer of %d bytes: %.200s", host, code, len(text), text)
+		}
 	}
 }

@@ -20,6 +20,7 @@
 async function presetTemps(room) {
   const p = roomPresets(room);
   if (p.eco !== undefined && p.comfort !== undefined) return p;
+  if (room.cube) return p; // an apartment's room has no device detail to ask: what its entry gives is all
   const th = roomThermostat(room);
   if (!th) return {};
   const detail = await deviceDetail(room.cubeSerial, th);

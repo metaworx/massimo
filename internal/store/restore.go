@@ -70,6 +70,12 @@ const (
 	// ScopeCubes is Cubes by their serials, each with its rooms, its Cube
 	// backups and its commands.
 	ScopeCubes = "cubes"
+	// ScopeApartments is the apartments with their rooms and their stays
+	// (AP Apartments v1.4, Block 4): the rooms and the users are held by
+	// uuid, so a restore of cubes or users leaves them, and one whose
+	// target is gone is shown as lost; a restore of this scope carries
+	// the stays' dates.
+	ScopeApartments = "apartments"
 	// ScopeHistory is the audit, the log and the commands of no Cube.
 	ScopeHistory = "history"
 	// ScopeIdentity is the box's identifiers, node.id and tenant.id, and
@@ -79,7 +85,7 @@ const (
 )
 
 // RestoreScopes are the scopes, in the order a restore names them.
-var RestoreScopes = []string{ScopeSettings, ScopeUsers, ScopeIntegrations, ScopeCubes, ScopeHistory, ScopeIdentity}
+var RestoreScopes = []string{ScopeSettings, ScopeUsers, ScopeIntegrations, ScopeCubes, ScopeApartments, ScopeHistory, ScopeIdentity}
 
 // The errors of a restore refused.
 var (
@@ -207,15 +213,17 @@ const keptPushKey = `key = '` + VAPIDKey + `' AND NOT EXISTS (SELECT 1 FROM bk.s
 // or among the rows never restored. A table added later is placed here
 // (TestEveryTableInAScope), or a restore would leave it out.
 var scopeTables = []scopeTable{
-	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `', '` + MaintenanceKey + `', '` + AuthInvalidatedKey + `', '` + KeysInvalidatedKey + `', '` + SettledKey + `')`, keep: keptPushKey},
+	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `', '` + MaintenanceKey + `', '` + AuthInvalidatedKey + `', '` + KeysInvalidatedKey + `', '` + SettledKey + `')`, keep: keptPushKey},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
 	{table: "roles", scope: ScopeUsers, match: []string{"key"}},
+	{table: "role_labels", scope: ScopeUsers},
 	{table: "role_capabilities", scope: ScopeUsers},
 	{table: "capabilities_disabled", scope: ScopeUsers},
 	{table: "capabilities_second_factor", scope: ScopeUsers},
 	{table: "users", scope: ScopeUsers, where: `integration_id IS NULL`},
+	{table: "user_bounds", scope: ScopeUsers, where: `user_id IN (` + regularIDs + `)`},
 	{table: "user_factors", scope: ScopeUsers},
 	{table: "recovery_codes", scope: ScopeUsers},
 	{table: "setup_codes", scope: ScopeUsers},
@@ -234,9 +242,17 @@ var scopeTables = []scopeTable{
 
 	{table: "cubes", scope: ScopeCubes, where: cubeSerials, match: []string{"serial"}},
 	{table: "rooms", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `)`},
+	{table: "devices", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `)`},
+	{table: "room_labels", scope: ScopeCubes, where: `target_id IN (SELECT id FROM {db}.rooms WHERE cube_id IN (` + cubeIDs + `))`},
+	{table: "device_labels", scope: ScopeCubes, where: `target_id IN (SELECT id FROM {db}.devices WHERE cube_id IN (` + cubeIDs + `))`},
 	{table: "backups", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `)`},
 	{table: "backup_data", scope: ScopeCubes, where: `id IN (SELECT id FROM {db}.backups WHERE cube_id IN (` + cubeIDs + `))`},
 	{table: "commands", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `) OR parent_id IN (SELECT id FROM {db}.commands WHERE cube_id IN (` + cubeIDs + `))`},
+
+	{table: "apartments", scope: ScopeApartments, match: []string{"key"}},
+	{table: "apartment_rooms", scope: ScopeApartments},
+	{table: "apartment_users", scope: ScopeApartments},
+	{table: "apartment_labels", scope: ScopeApartments},
 
 	{table: "commands", scope: ScopeHistory, where: `cube_id IS NULL AND (parent_id IS NULL OR parent_id IN (SELECT id FROM {db}.commands WHERE cube_id IS NULL))`},
 	{table: "audit", scope: ScopeHistory},
@@ -250,7 +266,7 @@ var scopeTables = []scopeTable{
 	{table: "tokens", where: `kind = 'session'`},
 	// the box's own record of its keys and the state of the warning about
 	// the key file (identitykey.go, keywarning.go)
-	{table: "settings", where: `key IN ('` + KeyRecordKey + `', '` + KeyWarningKey + `')`},
+	{table: "settings", where: `key IN ('` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `')`},
 	// the push key a new key retired, and the browsers that may subscribe
 	// again (push_retired.go): no restore brings them back
 	{table: "settings", where: `key IN ('` + RetiredPushKey + `', '` + PushRenewalsKey + `', '` + SettledKey + `')`},
@@ -905,7 +921,34 @@ func (r *restorer) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// A user flagged scoped stays so (D56-A), whichever scope the restore
+	// replaces: its stay rows are in one scope and its flag in another.
+	if r.scopes[ScopeUsers] || r.scopes[ScopeApartments] || r.scopes[ScopeIntegrations] {
+		if err := r.temp(ctx, "restore_scoped", `AS SELECT uuid FROM main.users WHERE scoped = 1`); err != nil {
+			return err
+		}
+	}
+	// The users and the roles of a guest role now, and the users who are
+	// here: the restore brings the backup's flags and roles, and keepScoped
+	// keeps who would lose a guest role's limit by them limited.
+	if r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations] {
+		if err := r.temp(ctx, "restore_users_here", `AS SELECT uuid FROM main.users WHERE deleted_at IS NULL`); err != nil {
+			return err
+		}
+		if err := r.temp(ctx, "restore_guest_users", `AS SELECT u.uuid FROM main.users u JOIN main.roles r ON r.id = u.role_id WHERE r.guest = 1`); err != nil {
+			return err
+		}
+		if err := r.temp(ctx, "restore_guest_roles", `AS SELECT key FROM main.roles WHERE guest = 1 AND deleted_at IS NULL`); err != nil {
+			return err
+		}
+	}
 	if err := r.replace(ctx); err != nil {
+		return err
+	}
+	if err := r.keepScoped(ctx); err != nil {
+		return err
+	}
+	if err := r.stripGuestCapabilities(ctx); err != nil {
 		return err
 	}
 	if err := r.logNames(ctx); err != nil {
@@ -1453,6 +1496,80 @@ func (r *restorer) replace(ctx context.Context) error {
 				return fmt.Errorf("%w (the log's counts)", err)
 			}
 		}
+	}
+	return nil
+}
+
+// keepScoped raises users.scoped (D56-A) for every user that was flagged
+// before the restore and is still there, and, where the users or the
+// apartments are restored, every user that holds a stay row after it: a
+// restore of the users brings the backup's flag, which may be older than a
+// stay row the apartments hold, and a restore of the apartments brings stay
+// rows for users whose flag it does not carry. The flag is never lowered by
+// a restore, so none widens a scope by accident.
+// A guest role's flag limits its users without theirs: who was of such a
+// role before, or comes back into one that was such before, and is of none
+// after, the owner excepted, is flagged too, and one line says how many. The
+// users of integrations are restored with their scope, under the same rule.
+func (r *restorer) keepScoped(ctx context.Context) error {
+	users := r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations]
+	if !users && !r.scopes[ScopeApartments] {
+		return nil
+	}
+	if _, err := r.exec(ctx, `UPDATE main.users SET scoped = 1 WHERE scoped = 0 AND uuid IN (SELECT uuid FROM temp.restore_scoped)`); err != nil {
+		return err
+	}
+	// The integrations bring neither a stay row nor a regular user, whose
+	// flag an administrator may have cleared.
+	if r.scopes[ScopeUsers] || r.scopes[ScopeApartments] {
+		if _, err := r.exec(ctx, `UPDATE main.users SET scoped = 1 WHERE scoped = 0
+			AND uuid IN (SELECT user_uuid FROM main.apartment_users WHERE deleted_at IS NULL)`); err != nil {
+			return err
+		}
+	}
+	if !users {
+		return nil
+	}
+	n, err := r.exec(ctx, `UPDATE main.users SET scoped = 1 WHERE scoped = 0
+		AND role_id IN (SELECT id FROM main.roles WHERE guest = 0 AND key <> ?)
+		AND (uuid IN (SELECT uuid FROM temp.restore_guest_users)
+			OR uuid NOT IN (SELECT uuid FROM temp.restore_users_here)
+				AND role_id IN (SELECT id FROM main.roles WHERE key IN (SELECT key FROM temp.restore_guest_roles)))`, RoleOwner)
+	if err != nil {
+		return err
+	}
+	r.keptGuests(n)
+	return nil
+}
+
+// keptGuests logs the users a restore flagged because their guest role's
+// flag did not come with it.
+func (r *restorer) keptGuests(n int) {
+	if n > 0 && !r.sel.DryRun {
+		r.s.log.Warn("store: restore: users whose role is a guest role no longer stay limited to their apartments", "users", n)
+	}
+}
+
+// stripGuestCapabilities takes from every guest-flagged role the
+// capabilities a guest role may not hold (D59-A, D60-B): a backup from a
+// build before the rule has them, the built-in guest's configure among them.
+// A restore never fails on it; it logs one line with the count.
+func (r *restorer) stripGuestCapabilities(ctx context.Context) error {
+	if !r.scopes[ScopeUsers] {
+		return nil
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?, ", len(guestCapabilities)), ", ")
+	args := make([]any, len(guestCapabilities))
+	for i, c := range guestCapabilities {
+		args[i] = c
+	}
+	n, err := r.exec(ctx, `DELETE FROM main.role_capabilities WHERE capability NOT IN (`+marks+`)
+		AND role_id IN (SELECT id FROM main.roles WHERE guest = 1)`, args...)
+	if err != nil {
+		return err
+	}
+	if n > 0 && !r.sel.DryRun {
+		r.s.log.Warn("store: restore: capabilities a guest role may not hold were taken from the restored guest roles", "capabilities", n)
 	}
 	return nil
 }

@@ -26,18 +26,20 @@
  */
 
 import { Fragment, type Ref } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Refusal, Setting } from "../api";
 import { Notice, ResultLine, StateLine } from "../shared/badge";
 import { durationLabel, parseGoDuration } from "../shared/duration";
 import { MaintenanceSwitch } from "./Switch";
 import { BY_APP } from "../shared/fixedby";
 import { NumberField, Select } from "../shared/field";
+import { Choices } from "../shared/choices";
 import { BusyButton, busyProps, Question, useAsk, useSetRow } from "../shared/question";
 import { StepSelect } from "../shared/steps";
+import { ZoneList, zoneNamed } from "../shared/zones";
 import { FactoryReset } from "./FactoryReset";
 import {
-  announceLine, cancelReboot, cubesLine, setCubesLoaded, INTERVALS, type Interval, intervalLine, intervalWaits, announceWaits, reboot, REBOOT_DELAY_MAX, rebootAsk, rebootDelay, refreshNow, reloadSettings, restart, restartAsk, runReboot, runRefreshNow, runRestart, saveInterval, setAnnounce, settings, waiting,
+  announceLine, cancelReboot, cubesLine, setCubesLoaded, languagesLine, setLanguages, zoneLine, setZone, INTERVALS, type Interval, intervalLine, intervalWaits, announceWaits, reboot, REBOOT_DELAY_MAX, rebootAsk, rebootDelay, refreshNow, reloadSettings, restart, restartAsk, runReboot, runRefreshNow, runRestart, saveInterval, setAnnounce, settings, waiting,
 } from "./store";
 import { type BadgeSpec, cardBadges } from "../shared/card";
 import { useLook } from "../shared/look";
@@ -73,6 +75,76 @@ function Announce() {
       <Select label={t("maint.announce")} id="announce-mode" labelCls="action-title" value={row.value} disabled={row.unread || !!v?.fixed_by}
         options={options} hint={text} hintId="announce-text" onChange={row.change} />
       <ResultLine id="announce-msg" cls="small cubes-msg" role="status" res={row.line} kept />
+    </div>
+  );
+}
+
+/**
+ * ZoneRow is the server's time zone (AP Apartments v1.4, Block 4, D51-E):
+ * a name or a fixed offset, typed or taken from the list the browser offers,
+ * saved when the field is left or Enter is pressed (emptied, it is sent as
+ * null and the server writes the system's own zone, which the line names), its line naming it
+ * (useSetRow), disabled until read (with settings). The line under it says
+ * what the zone is for, and, where the zone is one that names no place
+ * (UTC, an offset, GMT, Etc/*, CET), that stays then do not follow summer
+ * time, as the log's warning says.
+ */
+function ZoneRow() {
+  useLook();
+  const v = settings.zone;
+  const row = useSetRow<string, HTMLInputElement>(v ? v.value : null, setZone, {
+    blank: "",
+    line: zoneLine,
+    named: (x) => x || v?.default || "",
+    failed: (error) => t("maint.zoneFailed", { error }),
+  });
+  const [typed, setTyped] = useState<string | null>(null);
+  const commit = () => {
+    const x = (typed ?? row.value).trim();
+    setTyped(null);
+    if (x !== row.value) row.change(x); // an emptied field is sent as null: the server writes the system's zone
+  };
+  const shown = typed ?? row.value;
+  const warn = v && !zoneNamed(v.value);
+  return (
+    <div class="zone-row needs-settings">
+      <label class="action-title" for="server-zone">{t("maint.zone")}</label>
+      <input id="server-zone" type="text" class="mono" list="server-zone-names" autocomplete="off" spellcheck={false} maxLength={64} disabled={row.unread}
+        aria-describedby="server-zone-text" value={shown} ref={row.ref as Ref<HTMLInputElement>} onInput={(ev) => setTyped(ev.currentTarget.value)} onChange={commit} />
+      <ZoneList id="server-zone-names" />
+      <p id="server-zone-text" class="muted small">{t("maint.zoneHint")}</p>
+      {warn && <p class="notice small" id="server-zone-warn" role="note">{t("maint.zoneUnnamed")}</p>}
+      <ResultLine id="server-zone-msg" cls="small cubes-msg" role="status" res={row.line} kept />
+    </div>
+  );
+}
+
+/**
+ * LanguagesRow is the languages a name is offered in (labels.languages; AP
+ * Apartments v1.4, Block 6, D20-A): a checkbox per UI language, none by
+ * default, the list saved at once with each change and its line naming it
+ * (useSetRow), disabled until read (with settings). A narrowing deletes no
+ * label: the name fields show no row for a language left out, and its
+ * labels stay.
+ */
+function LanguagesRow() {
+  useLook();
+  const v = settings.languages;
+  const row = useSetRow<string, HTMLInputElement>(v ? v.value : null, setLanguages, {
+    blank: "",
+    line: languagesLine,
+    named: (x) => (x ? x.split(",").map((l) => LANGUAGE_NAMES[l] || l).join(", ") : t("maint.languagesNone")),
+    failed: (error) => t("maint.languagesFailed", { error }),
+  });
+  const chosen = row.value === "" ? [] : row.value.split(",");
+  const options: [string, string, boolean?][] = Object.keys(LANGUAGE_NAMES).sort().map((l) => [l, LANGUAGE_NAMES[l], row.unread]);
+  return (
+    <div class="languages-row needs-settings">
+      <p class="action-title" id="label-languages-title">{t("maint.languages")}</p>
+      <Choices id="label-languages" look="check" label={t("maint.languages")} options={options} chosen={chosen}
+        set={(l) => row.change(["de", "en", "fr", "it", "nl", "pl"].filter((x) => l.includes(x)).join(","))} />
+      <p id="label-languages-text" class="muted small">{t("maint.languagesHint")}</p>
+      <ResultLine id="label-languages-msg" cls="small cubes-msg" role="status" res={row.line} kept />
     </div>
   );
 }
@@ -142,7 +214,7 @@ function RefreshNow() {
   const cubes = state.cubes;
   const said = refreshNow.said;
   return (
-    <div class="action-row refresh-now needs-restart">
+    <div class="action-row refresh-now needs-restart needs-cube-route">
       <div>
         <p class="action-title">{t("maint.refreshNowTitle")}</p>
         <p class="muted small">{t("maint.refreshNowText")}</p>
@@ -288,6 +360,8 @@ export function Maintenance() {
     <>
       <Announce />
       <CubesLoaded />
+      <ZoneRow />
+      <LanguagesRow />
       {INTERVALS.map((iv) => (
         <Fragment key={iv.key}>
           <IntervalRow iv={iv} />

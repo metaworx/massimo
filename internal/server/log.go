@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -38,11 +39,11 @@ import (
 // same; TestLogKinds holds the three together.
 var eventKinds = []string{
 	"connected", "disconnected", "hello", "metadata", "config", "state", "pairing_started", "paired", "pairing_ended",
-	"device_forgotten", "cube_found", "restore_step", "restore_done", "config_run", "config_run_room", "disagree", "drift",
+	"device_forgotten", "device_revived", "device_replaces", "device_returned", "cube_found", "restore_step", "restore_done", "config_run", "config_run_room", "disagree", "drift",
 	"cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
 	"update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
-	"key_file", "key_file_ok", "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_pending", "login_failed", "second_factor_reset", "locked_out", "audit_pruned", "maintenance", "invalidated",
-	"proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning", "proxy_reset_refused", "proxy_command_refused",
+	"key_file", "key_file_ok", "time_zone", "time_zone_ok", "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_pending", "login_failed", "second_factor_reset", "locked_out", "audit_pruned", "maintenance", "invalidated",
+	"proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning", "proxy_apartments", "proxy_reset_refused", "proxy_command_refused",
 }
 
 // Limits of a page of the log.
@@ -73,17 +74,21 @@ func storedEvent(cubeID int64, ev event) store.Event {
 
 // learnStoreID finds the row of a runtime that has none yet, at its
 // connection: the plain settings-file Cube once seeded, or a Cube of this
-// run that discovery has noted.
-func (s *Server) learnStoreID(ctx context.Context, rt *runtime) {
+// run that discovery has noted. It returns why the row could not be read;
+// a Cube the store has no row of is no error.
+func (s *Server) learnStoreID(ctx context.Context, rt *runtime) error {
 	st := s.opts.Store
 	if st == nil || rt.storeID.Load() != 0 || rt.cubeSerial() == "" {
-		return
+		return nil
 	}
 	row, ok, err := st.Cube(ctx, rt.cubeSerial())
-	if err != nil || !ok {
-		return
+	if err != nil {
+		return fmt.Errorf("the cube's row not read: %w", err)
 	}
-	rt.storeID.Store(row.ID)
+	if ok {
+		rt.storeID.Store(row.ID)
+	}
+	return nil
 }
 
 // logSources are the sources an event comes from (event.settle).
@@ -113,7 +118,14 @@ type logQuery struct {
 	setpoints, noProgram bool
 	room                 string // a room's uid
 	audit                bool   // the rows of the audit visibility too: the caller holds audit
-	open                 bool   // the store's alone: the warnings and errors nothing has settled
+	// windows, where not nil, hold the page to the rows of a room within a
+	// window (store.EventQuery.Windows): a scoped principal's log (AP
+	// Apartments v1.5, Block 12).
+	windows []store.LogWindow
+	// setpointUsers are the users whose setpoint changes command= finds in a
+	// page of windows.
+	setpointUsers []int64
+	open          bool // the store's alone: the warnings and errors nothing has settled
 	// auditKinds, without audit, are kinds whose audit rows are read too.
 	auditKinds []string
 	minLevel   int
@@ -276,8 +288,34 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	lq.audit = principalOf(r).has("audit")
+	var names nameRule
+	if p := principalOf(r); p.scoped() {
+		// What a filter would tell, as a row would, is refused (checkParams;
+		// AP Apartments v1.5, Block 12, D64-A). No code of the log route
+		// names a parameter it does not take: it answers 400 as for a bad one.
+		var err error
+		if names, err = s.scopedNames(r.Context(), s.opts.Store, p); err != nil {
+			return err
+		}
+		if err := names.checkParams(r.URL.Query(), lq); err != nil {
+			return err
+		}
+		if err := s.checkUser(r.Context(), s.opts.Store, names, lq); err != nil {
+			return err
+		}
+	}
 	if err := s.logUser(r.Context(), &lq); err != nil {
 		return err
+	}
+	if p := principalOf(r); p.scoped() {
+		// AP Apartments v1.5, Blocks 10d and 12: its own account's lines and
+		// the rows of its rooms inside its stays' windows, no others.
+		evs, err := s.scopedLog(r.Context(), p, lq, names)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, evs)
+		return nil
 	}
 	rts := s.runtimes()
 	if st := s.opts.Store; st != nil {
@@ -300,6 +338,117 @@ func (s *Server) getAllLog(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, http.StatusOK, evs)
 	return nil
+}
+
+// scopedWindows are the windows of the log rows a scoped principal reads:
+// its stays' (store.LogWindows), of the rooms its scope reaches now; none for
+// a call through an integration. An error
+// refuses: a window that cannot be read is never an open one.
+func (s *Server) scopedWindows(ctx context.Context, st *store.Store, p *principal) ([]store.LogWindow, error) {
+	if p.integration != nil || p.user.IntegrationID != 0 {
+		// A call through an integration gets none of a room's rows, as it
+		// gets none of the own account's (ownAlerts): its scope is the
+		// intersection of several users', and no one user's stays say when
+		// (AP Apartments v1.5, Block 12, D65-A).
+		return []store.LogWindow{}, nil
+	}
+	ws, err := st.LogWindows(ctx, p.user, st.Now(), p.scope.Rooms)
+	if err != nil {
+		return nil, fail(http.StatusInternalServerError, "the log's windows are not read: %v", err)
+	}
+	return ws, nil
+}
+
+// scopedLog is the page of the log a scoped principal gets (AP Apartments
+// v1.5, Block 12): the rows of the rooms of its scope that lie in one of its
+// stays' windows, read by the store's query (store.EventQuery.Windows), with
+// the lines of its own account's alerts and, for a maker holding guests, of
+// the users it made (ownLog), merged by id; neither the Cube's S/N nor the
+// serial of a Cube's own line is left on a row. A cursor beyond the newest id is
+// no 409 (it would tell the house log's newest id): the page is empty.
+func (s *Server) scopedLog(ctx context.Context, p *principal, lq logQuery, names nameRule) ([]event, error) {
+	st := s.opts.Store
+	if st == nil {
+		return []event{}, nil
+	}
+	own, err := s.ownLog(ctx, p, lq, names)
+	if err != nil {
+		return nil, err
+	}
+	ws, err := s.scopedWindows(ctx, st, p)
+	if err != nil {
+		return nil, err
+	}
+	if lq.room != "" {
+		// The asked room's windows alone: a room with none, another's as
+		// one no Cube has, asks the log nothing, and so answers as fast.
+		room, err := st.RoomByUID(ctx, lq.room)
+		if err != nil && !errors.Is(err, store.ErrNoRoom) {
+			return nil, fail(http.StatusInternalServerError, "%v", err)
+		}
+		ws = slices.DeleteFunc(ws, func(w store.LogWindow) bool { return err != nil || w.RoomID != room.ID })
+	}
+	var rows []event
+	if len(ws) > 0 {
+		if err := st.FlushEvents(ctx); err != nil {
+			s.log.Warn("api: the log's pending events not written", "error", err)
+		}
+		newest, err := st.NewestEventID(ctx)
+		if err != nil {
+			return nil, fail(http.StatusInternalServerError, "%v", err)
+		}
+		if !lq.forward || lq.after <= newest {
+			cubes := map[int64]string{}
+			for _, id := range store.LogWindowsCubes(ws) {
+				cubes[id] = ""
+			}
+			lq.windows = ws
+			// command= must not tell a hidden user's change from a proxy's
+			// (store.EventQuery.SetpointUsers).
+			lq.setpointUsers = names.allowed()
+			if rows, err = s.storedLog(ctx, st, cubes, lq); err != nil {
+				return nil, err
+			}
+			for i := range rows {
+				rows[i] = names.row(rows[i])
+			}
+		}
+	}
+	all := append(append([]event{}, rows...), own...)
+	slices.SortFunc(all, func(a, b event) int { return cmp.Compare(a.ID, b.ID) })
+	all = slices.CompactFunc(all, func(a, b event) bool { return a.ID == b.ID })
+	if len(all) > lq.limit {
+		if lq.forward {
+			all = all[:lq.limit]
+		} else {
+			all = all[len(all)-lq.limit:]
+		}
+	}
+	return all, nil
+}
+
+// ownLog is the page of the log a scoped principal gets: the lines of its
+// own account's open alerts (ownAlerts, which GET /api/v1/me lists as
+// failed_sign_ins) and, for a maker holding guests, those of the users it
+// made (scopedAlerts; AP Apartments v1.5, Block 10, D62-A), oldest first,
+// as the query asks for them; no other line is read. A cursor beyond the
+// newest id is no 409 here (it would tell the house log's newest id): the
+// page is empty.
+func (s *Server) ownLog(ctx context.Context, p *principal, lq logQuery, names nameRule) ([]event, error) {
+	st := s.opts.Store
+	if st == nil {
+		return []event{}, nil
+	}
+	own, err := s.scopedAlerts(ctx, st, p, 0)
+	if err != nil {
+		return nil, err
+	}
+	lines := make([]event, 0, len(own))
+	for _, a := range own {
+		lines = append(lines, names.own(*a.line))
+	}
+	slices.SortFunc(lines, func(a, b event) int { return cmp.Compare(a.ID, b.ID) })
+	return filterEvents(lines, lq), nil
 }
 
 // ringLog is a page of every Cube's ring, oldest first, without a store:
@@ -472,7 +621,7 @@ func (s *Server) storedRows(ctx context.Context, st *store.Store, cubes map[int6
 	ids := slices.Sorted(maps.Keys(cubes))
 	rows, err := st.Events(ctx, store.EventQuery{CubeIDs: ids, Server: roomID == 0, AfterID: lq.after, Forward: lq.forward, BeforeID: lq.beforeID,
 		Before: lq.before, Since: lq.since, Kind: lq.kind, Source: lq.source, Device: lq.device, Serial: lq.serial, UserID: lq.userID,
-		CommandID: lq.command, RoomID: roomID, Setpoints: lq.setpoints, NoProgram: lq.noProgram, MinLevel: &minLevel, Audit: lq.audit, AuditKinds: lq.auditKinds, Open: lq.open, Limit: lq.limit})
+		CommandID: lq.command, RoomID: roomID, Setpoints: lq.setpoints, NoProgram: lq.noProgram, MinLevel: &minLevel, Audit: lq.audit, AuditKinds: lq.auditKinds, Open: lq.open, Windows: lq.windows, SetpointUsers: lq.setpointUsers, Limit: lq.limit})
 	if errors.Is(err, store.ErrBeyondNewest) {
 		return nil, afterBeyond(lq.after)
 	}
@@ -486,6 +635,7 @@ func (s *Server) storedRows(ctx context.Context, st *store.Store, cubes map[int6
 // them; a row that does not decode is left out.
 func (s *Server) eventsOf(ctx context.Context, st *store.Store, cubes map[int64]string, rows []store.Event) []event {
 	n := st.Namer()
+	ls := labelsOf(ctx)
 	out := make([]event, 0, len(rows))
 	for i := range rows {
 		var ev event
@@ -495,15 +645,26 @@ func (s *Server) eventsOf(ctx context.Context, st *store.Store, cubes map[int64]
 		}
 		ev.ID, ev.Source, ev.Level, ev.By, ev.EffectiveUser, ev.RealUser = rows[i].ID, rows[i].Source, store.LevelName(rows[i].Level), nil, nil, nil
 		ev.Command, ev.SetBy = rows[i].CommandID, rows[i].SetBy
+		// only a page of windows gives the room a row is read by
+		ev.moved = rows[i].ReadRoomID != 0 && rows[i].ReadRoomID != rows[i].RoomID
 		if ev.Serial == "" {
 			ev.Serial = rows[i].Serial
 		}
+		ev.cubeRow, ev.roomRow = rows[i].CubeID, rows[i].RoomID
 		if id := rows[i].CubeID; id != 0 {
 			ev.CubeSerial = cubes[id]
 		}
 		if id := rows[i].EffectiveUserID; id != 0 {
 			ev.userID, ev.realUserID = id, rows[i].RealUserID
 			nameUsers(ctx, n, &ev)
+		}
+		// The names in the row's data, as the caller reads them now.
+		if ls != nil {
+			var rt *runtime
+			if len(ev.ListChanges) > 0 && rows[i].CubeID != 0 {
+				rt = s.runtimeOfRow(rows[i].CubeID)
+			}
+			ls.labelLog(rt, &ev, rows[i].RoomID, rows[i].DeviceID)
 		}
 		out = append(out, ev)
 	}

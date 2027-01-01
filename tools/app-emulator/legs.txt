@@ -35,7 +35,8 @@
 # (AP MobileApp v2.0, Block 7), are therefore all in the third, which stays the
 # shortest with them (657 s). LocalOwnerTest and the fourth test of
 # LocalModesTest, added since, take some 40 s together on a developer's host.
+# InvitationTest, not yet measured, is in the third too.
 package ch.metaworx.massimo
 1: BoundTest HeldTest ServerBackTest RouteTest PasswordConfirmsTest
 2: TapTest CodesTest AddLinkTest
-3: ListTest SessionsTest ForgetAllTest KeepTest ConnectPageTest ServerCaTest LocalServiceTest LocalAddonTest LocalModesTest LocalOwnerTest
+3: ListTest SessionsTest ForgetAllTest KeepTest ConnectPageTest ServerCaTest InvitationTest LocalServiceTest LocalAddonTest LocalModesTest LocalOwnerTest

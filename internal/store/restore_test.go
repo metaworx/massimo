@@ -158,6 +158,13 @@ func TestEveryTableInAScope(t *testing.T) {
 			t.Errorf("the box has no %s, so their places are not checked", tb)
 		}
 	}
+	// a copy of a maker's scope, so that user_bounds is placed by its rows
+	if _, err := b.s.db.ExecContext(ctx, `INSERT INTO user_bounds (user_id, room_uuid, created_at) SELECT id, 'room-uuid', ? FROM users WHERE name = 'bob'`, formatTime(b.s.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if rows(t, b.s, "user_bounds") == 0 {
+		t.Error("the box has no user_bounds, so their places are not checked")
+	}
 	// The store's one connection, held: nothing else may query meanwhile.
 	conn, err := b.s.db.Conn(ctx)
 	if err != nil {
@@ -311,7 +318,7 @@ func TestRestoreMissingRefused(t *testing.T) {
 	for _, m := range rep.Missing {
 		names = append(names, m.Table+":"+m.Name)
 	}
-	if !slices.Contains(names, "users:bob") || len(rep.Tables) != 5 {
+	if !slices.Contains(names, "users:bob") || len(rep.Tables) != 8 {
 		t.Fatalf("missing %+v, tables %+v", rep.Missing, rep.Tables)
 	}
 	if rows(t, s, "cubes") != 0 {
@@ -512,42 +519,226 @@ func TestRestoreHistoryMovesTheCountsLike(t *testing.T) {
 	}
 }
 
-// A line that waited for the writer while a restore removed the command
-// or the user it names is dropped alone, counted and warned of: the lines
-// beside it in the batch are written. InsertEvent answers its error.
-func TestRestoreDropsTheLineItOrphans(t *testing.T) {
+// A cubes restore alone of an older backup: the device moved since is
+// back in its old room, a newer device is removed and its log row's
+// device_id cleared, and every reference still resolves.
+func TestRestoreCubesAlone(t *testing.T) {
 	t.Parallel()
+	ctx := context.Background()
+	a := newRestoreBox(t)
+	cube := a.cubes[0]
+	in := []DeviceInput{{Serial: "JEQ0000502", RFAddress: "0a0102", Type: "radiator_thermostat", Name: "Bad", RoomID: 1}}
+	rows, err := a.s.SyncDevices(ctx, cube.ID, "KEQ0000000", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := rows[0]
+	if err := a.s.InsertEvent(ctx, Event{CubeID: cube.ID, Kind: "state", Source: "device", Level: LevelInfo, Device: "0a0102",
+		Serial: "JEQ0000502", Data: []byte(`{}`), RoomID: dev.RoomID, DeviceID: dev.ID}); err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, a.s)
+	// After the backup: the device moves to room 2, and a second device
+	// appears, each with a log row naming it.
+	in[0].RoomID = 2
+	if _, err := a.s.SyncDevices(ctx, cube.ID, "KEQ0000000", in); err != nil {
+		t.Fatal(err)
+	}
+	in = append(in, DeviceInput{Serial: "JEQ0000503", RFAddress: "0a0103", Type: "radiator_thermostat", Name: "New", RoomID: 1})
+	rows, err = a.s.SyncDevices(ctx, cube.ID, "KEQ0000000", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var newer Device
+	for _, d := range rows {
+		if d.RFAddress == "0a0103" {
+			newer = d
+		}
+	}
+	if err := a.s.InsertEvent(ctx, Event{CubeID: cube.ID, Kind: "state", Source: "device", Level: LevelInfo, Device: "0a0103",
+		Serial: "JEQ0000503", Data: []byte(`{}`), RoomID: newer.RoomID, DeviceID: newer.ID}); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := a.s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeCubes}, Serials: []string{"KEQ0000000"}, Source: from})
+	if err != nil {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	// The moved device is back in room 1.
+	devs, err := a.s.Devices(ctx, cube.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byRF := map[string]Device{}
+	for _, d := range devs {
+		byRF[d.RFAddress] = d
+	}
+	moved, ok := byRF["0a0102"]
+	if !ok {
+		t.Fatal("the moved device gone")
+	}
+	rooms, err := a.s.Rooms(ctx, cube.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var room1 int64
+	for _, r := range rooms {
+		if r.RoomID == 1 {
+			room1 = r.ID
+		}
+	}
+	if moved.RoomID != room1 {
+		t.Errorf("the moved device's room: %d, want %d", moved.RoomID, room1)
+	}
+	if _, ok := byRF["0a0103"]; ok {
+		t.Error("the newer device stayed")
+	}
+	var fk int
+	if err := a.s.db.QueryRow(`SELECT count(*) FROM pragma_foreign_key_check`).Scan(&fk); err != nil || fk != 0 {
+		t.Errorf("%d references to missing rows %v", fk, err)
+	}
+	// The newer device's log row lost its device_id; the moved one's kept.
+	var cleared, kept int64
+	if err := a.s.db.QueryRow(`SELECT coalesce(device_id, 0) FROM log WHERE device = '0a0103'`).Scan(&cleared); err != nil || cleared != 0 {
+		t.Errorf("the newer device's row: %d %v", cleared, err)
+	}
+	if err := a.s.db.QueryRow(`SELECT coalesce(device_id, 0) FROM log WHERE device = '0a0102'`).Scan(&kept); err != nil || kept == 0 {
+		t.Errorf("the moved device's row: %d %v", kept, err)
+	}
+}
+
+// A history restore alone keeps the log rows with their room and device
+// references intact, and no reference is left missing.
+func TestRestoreHistoryAlone(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := newRestoreBox(t)
+	cube := a.cubes[0]
+	rows, err := a.s.SyncDevices(ctx, cube.ID, "KEQ0000000", []DeviceInput{
+		{Serial: "JEQ0000502", RFAddress: "0a0102", Type: "radiator_thermostat", Name: "Bad", RoomID: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := rows[0]
+	if err := a.s.InsertEvent(ctx, Event{CubeID: cube.ID, Kind: "state", Source: "device", Level: LevelInfo, Device: "0a0102",
+		Serial: "JEQ0000502", Data: []byte(`{}`), RoomID: dev.RoomID, DeviceID: dev.ID}); err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, a.s)
+	rep, err := a.s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeHistory}, Source: from})
+	if err != nil {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	var fk int
+	if err := a.s.db.QueryRow(`SELECT count(*) FROM pragma_foreign_key_check`).Scan(&fk); err != nil || fk != 0 {
+		t.Errorf("%d references to missing rows %v", fk, err)
+	}
+	var n int
+	if err := a.s.db.QueryRow(`SELECT count(*) FROM log WHERE room_id IS NOT NULL AND device_id IS NOT NULL`).Scan(&n); err != nil || n == 0 {
+		t.Errorf("the log's references: %d %v", n, err)
+	}
+}
+
+// refs are the references of a row of the log, 0 for none.
+type refs struct{ cube, effective, byReal, command, room, device int64 }
+
+// A line that waited for the writer while a restore removed the command,
+// the user, the room or the device it names is kept without that
+// reference, the others as they were; a lost user takes the other one with
+// it and marks the line user_lost. A line of a Cube that is gone, or one
+// another constraint refuses, is dropped alone, counted and warned of, and
+// InsertEvent answers its error (AP Apartments v1.5, D68-B).
+func TestRestoreKeepsTheLineItOrphans(t *testing.T) {
+	t.Parallel()
+	addUser := func(t *testing.T, s *Store) int64 {
+		u, err := s.AddUser(t.Context(), User{Name: "late", Role: RoleViewer}, "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.ID
+	}
 	for _, c := range []struct {
 		name, scope string
-		names       func(t *testing.T, s *Store, e *Event) // has e name a row made since the backup
+		// names has e name a row made since the backup, and gives the
+		// references the written row keeps of e's.
+		names    func(t *testing.T, s *Store, e *Event, anna int64) (want refs)
+		userLost bool
 	}{
-		{"a command, the history restored", ScopeHistory, func(t *testing.T, s *Store, e *Event) {
+		{"a command, the history restored", ScopeHistory, func(t *testing.T, s *Store, e *Event, anna int64) refs {
 			cmd, err := s.AddCommand(t.Context(), Command{Action: "settings.update", State: StateAcknowledged})
 			if err != nil {
 				t.Fatal(err)
 			}
 			e.CommandID = cmd.ID
-		}},
-		{"a user, the users restored", ScopeUsers, func(t *testing.T, s *Store, e *Event) {
-			u, err := s.AddUser(t.Context(), User{Name: "late", Role: RoleViewer}, "", 0)
+			return refs{e.CubeID, anna, anna, 0, e.RoomID, e.DeviceID}
+		}, false},
+		{"a user, the users restored", ScopeUsers, func(t *testing.T, s *Store, e *Event, _ int64) refs {
+			e.EffectiveUserID = addUser(t, s)
+			return refs{e.CubeID, 0, 0, e.CommandID, e.RoomID, e.DeviceID}
+		}, true},
+		{"the real user beside an effective one that stays", ScopeUsers, func(t *testing.T, s *Store, e *Event, _ int64) refs {
+			e.RealUserID = addUser(t, s)
+			return refs{e.CubeID, 0, 0, e.CommandID, e.RoomID, e.DeviceID}
+		}, true},
+		{"the effective user beside a real one that stays", ScopeUsers, func(t *testing.T, s *Store, e *Event, anna int64) refs {
+			e.EffectiveUserID, e.RealUserID = addUser(t, s), anna
+			return refs{e.CubeID, 0, 0, e.CommandID, e.RoomID, e.DeviceID}
+		}, true},
+		{"a room, the Cubes restored", ScopeCubes, func(t *testing.T, s *Store, e *Event, anna int64) refs {
+			rooms, err := s.SyncRooms(t.Context(), e.CubeID, []uint8{1, 2, 3})
 			if err != nil {
 				t.Fatal(err)
 			}
-			e.EffectiveUserID = u.ID
-		}},
+			e.RoomID = rooms[2].ID
+			return refs{e.CubeID, anna, anna, e.CommandID, 0, e.DeviceID}
+		}, false},
+		{"a device, the Cubes restored", ScopeCubes, func(t *testing.T, s *Store, e *Event, anna int64) refs {
+			rows, err := s.SyncDevices(t.Context(), e.CubeID, "KEQ0000000", []DeviceInput{
+				{Serial: "KEQ0000100", RFAddress: "0a0100", Type: "radiator_thermostat", Name: "Old", RoomID: 1},
+				{Serial: "KEQ0000101", RFAddress: "0a0101", Type: "radiator_thermostat", Name: "New", RoomID: 1},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range rows {
+				if d.RFAddress == "0a0101" {
+					e.DeviceID = d.ID
+				}
+			}
+			return refs{e.CubeID, anna, anna, e.CommandID, e.RoomID, 0}
+		}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			s := newRestoreBox(t).s
+			box := newRestoreBox(t)
+			s := box.s
 			log, logged := testkit.LogWatch(nil)
 			s.log = log
+			// What every line names and the backup holds.
+			orphan := ev(box.cubes[0].ID, time.Now(), "change", "", 2)
+			anna, ok, err := s.UserIDByName(ctx, "anna")
+			if err != nil || !ok {
+				t.Fatalf("anna: %v %v", ok, err)
+			}
+			cmd, err := s.AddCommand(ctx, Command{CubeID: orphan.CubeID, Action: "setpoint", State: StateAcknowledged})
+			if err != nil {
+				t.Fatal(err)
+			}
+			devs, err := s.SyncDevices(ctx, orphan.CubeID, "KEQ0000000", []DeviceInput{
+				{Serial: "KEQ0000100", RFAddress: "0a0100", Type: "radiator_thermostat", Name: "Old", RoomID: 1},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			orphan.EffectiveUserID, orphan.CommandID, orphan.RoomID, orphan.DeviceID = anna, cmd.ID, devs[0].RoomID, devs[0].ID
+			first, last := orphan, orphan
+			first.Data, last.Data = ev(0, time.Now(), "change", "", 1).Data, ev(0, time.Now(), "change", "", 3).Data
 			from := backupDir(t, s)
-			orphan := ev(0, time.Now(), "change", "", 2)
-			c.names(t, s, &orphan)
+			want := c.names(t, s, &orphan, anna)
 			// The writer starts after the restore, so that the three wait
 			// through it whatever the host's pace.
-			for _, e := range []Event{ev(0, time.Now(), "change", "", 1), orphan, ev(0, time.Now(), "change", "", 3)} {
+			for _, e := range []Event{first, orphan, last} {
 				s.AddEvent(e)
 			}
 			if _, err := s.Restore(ctx, RestoreSelection{Scopes: []string{c.scope}, Source: from}); err != nil {
@@ -555,7 +746,63 @@ func TestRestoreDropsTheLineItOrphans(t *testing.T) {
 			}
 			startWriter(t, s)
 			flush(t, s)
-			page, err := s.Events(ctx, EventQuery{Server: true, Kind: "change", Limit: 10})
+			page, err := s.Events(ctx, EventQuery{CubeID: orphan.CubeID, Kind: "change", Limit: 10})
+			if err != nil || len(page) != 3 || numberOf(t, page[0]) != 3 || numberOf(t, page[1]) != 2 || numberOf(t, page[2]) != 1 {
+				t.Fatalf("the lines kept: %+v %v, want 3, 2 and 1", page, err)
+			}
+			var got refs
+			var data string
+			if err := s.db.QueryRow(`SELECT coalesce(cube_id, 0), coalesce(effective_user_id, 0), coalesce(real_user_id, 0),
+				coalesce(command_id, 0), coalesce(room_id, 0), coalesce(device_id, 0), data FROM log WHERE id = ?`, page[1].ID).
+				Scan(&got.cube, &got.effective, &got.byReal, &got.command, &got.room, &got.device, &data); err != nil {
+				t.Fatal(err)
+			}
+			if got != want {
+				t.Errorf("the orphaned line's references: %+v, want %+v", got, want)
+			}
+			wantData := `{"kind":"change","n":2}`
+			if c.userLost {
+				wantData = `{"kind":"change","n":2,"user_lost":true}`
+			}
+			if data != wantData {
+				t.Errorf("the orphaned line's data: %s, want %s", data, wantData)
+			}
+			if written, dropped, _ := s.EventStats(); written != 3 || dropped != 0 {
+				t.Errorf("%d written, %d dropped, want 3 and 0", written, dropped)
+			}
+			var fk int
+			if err := s.db.QueryRow(`SELECT count(*) FROM pragma_foreign_key_check`).Scan(&fk); err != nil || fk != 0 {
+				t.Errorf("%d references to missing rows %v", fk, err)
+			}
+			logged.Has(t, 0, "the line of the rows kept", testkit.MsgAt(slog.LevelInfo, "store: events kept without a reference to a removed row", "events", "1"))
+			logged.HasNot(t, 0, "a warning of a line dropped", testkit.MsgAt(slog.LevelWarn, "store: events dropped, the store refused their rows"))
+			if err := s.InsertEvent(ctx, orphan); err != nil {
+				t.Errorf("InsertEvent of a line kept without a reference: %v", err)
+			}
+		})
+	}
+	// Dropped, the line beside it written.
+	for _, c := range []struct {
+		name  string
+		spoil func(e *Event)
+	}{
+		{"a Cube that is gone", func(e *Event) { e.CubeID = 9999 }},
+		{"a Cube that is gone, and a user", func(e *Event) { e.CubeID, e.EffectiveUserID = 9999, 9999 }},
+		{"another constraint", func(e *Event) { e.Visibility = "nobody" }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := newRestoreBox(t).s
+			log, logged := testkit.LogWatch(nil)
+			s.log = log
+			bad := ev(0, time.Now(), "change", "", 2)
+			c.spoil(&bad)
+			startWriter(t, s)
+			for _, e := range []Event{ev(0, time.Now(), "change", "", 1), bad, ev(0, time.Now(), "change", "", 3)} {
+				s.AddEvent(e)
+			}
+			flush(t, s)
+			page, err := s.Events(t.Context(), EventQuery{Server: true, Kind: "change", Limit: 10})
 			if err != nil || len(page) != 2 || numberOf(t, page[0]) != 3 || numberOf(t, page[1]) != 1 {
 				t.Errorf("the lines kept: %+v %v, want 3 and 1", page, err)
 			}
@@ -563,7 +810,7 @@ func TestRestoreDropsTheLineItOrphans(t *testing.T) {
 				t.Errorf("%d written, %d dropped, want 2 and 1", written, dropped)
 			}
 			logged.Has(t, 0, "the warning of the line dropped", testkit.MsgAt(slog.LevelWarn, "store: events dropped, the store refused their rows", "events", "1", "kind", "change"))
-			if err := s.InsertEvent(ctx, orphan); err == nil {
+			if err := s.InsertEvent(t.Context(), bad); err == nil {
 				t.Error("InsertEvent of a line the store refuses answers no error")
 			}
 		})

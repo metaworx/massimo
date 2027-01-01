@@ -14,7 +14,10 @@
 // Admit lets through: the server's lets a subscription made with an
 // integration's key through only while a call of it would be let in
 // now, and only with what that call may read (AP IntegrationLeftovers,
-// Block 2).
+// Block 2). Admit also shapes the notification for the subscription: each
+// subscription is sent what its Admit returned, which for a scoped user
+// is without the Cube's serial and with the apartment's names (AP
+// Apartments v1.5, Block 11).
 package push
 
 import (
@@ -64,8 +67,11 @@ type WebPush struct {
 	Store Subscriptions
 	// Admit, where set, is asked for each subscription of the user, with
 	// the notification, before it is sent to: one it refuses is passed
-	// over, neither counted a failure nor removed. It ends when ctx does.
-	Admit func(ctx context.Context, sub store.PushSubscription, n notify.Notification) bool
+	// over, neither counted a failure nor removed. It returns the
+	// notification as that subscription is sent it, which it shapes by the
+	// same reading that admits it: a scoped caller's has the Cube's serial
+	// left out (AP Apartments v1.5, Block 11). It ends when ctx does.
+	Admit func(ctx context.Context, sub store.PushSubscription, n notify.Notification) (notify.Notification, bool)
 	// VAPID is the server's key and subject, read at each delivery.
 	VAPID func(ctx context.Context) (VAPID, error)
 	// Client and Retry are the Sender's; nil for its defaults.
@@ -82,7 +88,7 @@ type WebPush struct {
 // Deliver sends the notification to the user's subscriptions, one after
 // the other.
 func (w *WebPush) Deliver(ctx context.Context, userID int64, n notify.Notification) {
-	w.SendTo(ctx, userID, n, w.Subscribers(ctx, userID, n))
+	w.SendTo(ctx, userID, w.Subscribers(ctx, userID, n))
 }
 
 func (w *WebPush) log() *slog.Logger {
@@ -92,45 +98,52 @@ func (w *WebPush) log() *slog.Logger {
 	return w.Logger
 }
 
+// Delivery is a subscription and the notification as it is sent to it.
+type Delivery struct {
+	Sub store.PushSubscription
+	N   notify.Notification
+}
+
 // Subscribers are the user's subscriptions that may be sent the
-// notification now: those the store gives and Admit lets through.
-func (w *WebPush) Subscribers(ctx context.Context, userID int64, n notify.Notification) []store.PushSubscription {
+// notification now, each with the notification as it is sent to it: those
+// the store gives and Admit lets through.
+func (w *WebPush) Subscribers(ctx context.Context, userID int64, n notify.Notification) []Delivery {
 	log := w.log()
 	all, err := w.Store.PushSubscriptions(ctx, 0)
 	if err != nil {
 		log.Warn("push: the subscriptions not read; the notification is not sent", "user", userID, "kind", n.Kind, "error", err)
 		return nil
 	}
-	var subs []store.PushSubscription
+	var subs []Delivery
 	for _, s := range all {
 		if s.UserID != userID {
 			continue
 		}
-		if w.Admit != nil && !w.Admit(ctx, s, n) {
-			log.Debug("push passed over: its subscription may not be sent to now", "user", userID, "subscription", s.ID, "kind", n.Kind, "host", host(s.Endpoint))
-			continue
+		sent := n
+		if w.Admit != nil {
+			var ok bool
+			if sent, ok = w.Admit(ctx, s, n); !ok {
+				log.Debug("push passed over: its subscription may not be sent to now", "user", userID, "subscription", s.ID, "kind", n.Kind, "host", host(s.Endpoint))
+				continue
+			}
 		}
-		subs = append(subs, s)
+		subs = append(subs, Delivery{s, sent})
 	}
 	return subs
 }
 
-// SendTo sends the notification to subs, read before with Subscribers,
-// one after the other, and asks Admit nothing again: it also reaches a
-// subscription that has gone since, as with the session that made it.
-func (w *WebPush) SendTo(ctx context.Context, userID int64, n notify.Notification, subs []store.PushSubscription) {
+// SendTo sends each notification to its subscription, read before with
+// Subscribers, one after the other, and asks Admit nothing again: it also
+// reaches a subscription that has gone since, as with the session that made
+// it.
+func (w *WebPush) SendTo(ctx context.Context, userID int64, subs []Delivery) {
 	log := w.log()
 	if len(subs) == 0 {
 		return
 	}
 	v, err := w.VAPID(ctx)
 	if err != nil {
-		log.Warn("push: no VAPID key; the notification is not sent", "user", userID, "kind", n.Kind, "error", err)
-		return
-	}
-	payload, err := json.Marshal(n)
-	if err != nil {
-		log.Warn("push: the notification not encoded", "user", userID, "kind", n.Kind, "error", err)
+		log.Warn("push: no VAPID key; the notification is not sent", "user", userID, "kind", subs[0].N.Kind, "error", err)
 		return
 	}
 	now := time.Now
@@ -138,9 +151,15 @@ func (w *WebPush) SendTo(ctx context.Context, userID int64, n notify.Notificatio
 		now = w.now
 	}
 	sender := Sender{VAPID: v, Client: w.Client, Retry: w.Retry, now: w.now}
-	msg := MessageOf(n)
 	removed := false
-	for _, s := range subs {
+	for _, d := range subs {
+		s, n := d.Sub, d.N
+		payload, err := json.Marshal(n)
+		if err != nil {
+			log.Warn("push: the notification not encoded", "user", userID, "kind", n.Kind, "error", err)
+			continue
+		}
+		msg := MessageOf(n)
 		p256dh, err1 := base64.RawURLEncoding.DecodeString(s.P256dh)
 		auth, err2 := base64.RawURLEncoding.DecodeString(s.Auth)
 		if err1 != nil || err2 != nil {

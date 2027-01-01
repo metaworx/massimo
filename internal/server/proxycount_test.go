@@ -766,3 +766,91 @@ func TestCountedCommandsSettleTheOlder(t *testing.T) {
 		}
 	}
 }
+
+// A failed command is counted by its room too: one room's failures are no
+// line of another's, a passed-on room command having no device; a device's
+// acknowledged command ends its counting in the rooms it was in.
+func TestCommandCounterCountsByRoom(t *testing.T) {
+	t.Parallel()
+	c := newCountedCommands()
+	failed := func(device string, room uint8) {
+		ev := event{Kind: "command", Source: "queue", Level: "warn", Device: device, room: room,
+			Summary: map[string]any{"state": "failed", "key": ""}}
+		markProxyCommand(&ev, "")
+		c.add(ev)
+	}
+	rooms := func() (out []string) {
+		for _, ev := range c.lines {
+			more, _ := ev.Summary["more"].(int)
+			out = append(out, fmt.Sprintf("%s/%d+%d", ev.Device, ev.room, more))
+		}
+		return out
+	}
+	failed("", 1)
+	for range 3 {
+		failed("", 2)
+	}
+	failed("0a0101", 1)
+	failed("0a0101", 2) // moved within the window
+	failed("0a0101", 1)
+	if got, want := rooms(), []string{"/1+0", "/2+0", "0a0101/1+0", "0a0101/2+0"}; !slices.Equal(got, want) {
+		t.Fatalf("at once %q, want %q", got, want)
+	}
+	c.ended(event{Kind: "command", Source: "queue", Level: "info", Device: "0a0101", room: 2,
+		Summary: map[string]any{"state": "acknowledged", "key": ""}})
+	failed("0a0101", 1)
+	if got, want := rooms()[4:], []string{"0a0101/1+1", "0a0101/1+0"}; !slices.Equal(got, want) {
+		t.Fatalf("after the device's command %q, want %q", got, want)
+	}
+	c.close()
+	if got, want := rooms()[6:], []string{"/2+2"}; !slices.Equal(got, want) {
+		t.Fatalf("at the close %q, want %q", got, want)
+	}
+}
+
+// A passed-on command of a device is counted by the room its line is
+// logged with: failed in one room, moved and failed in the next, the
+// guest of the next has its line and its alert, and an acknowledged
+// command ends the counting wherever the device is.
+func TestScopedReadersOfADeviceMovedWithinACount(t *testing.T) {
+	t.Parallel()
+	v := startViewRig(t)
+	tokens := map[string]string{}
+	for _, apartment := range []string{"casa", "other"} {
+		u, token := v.guest(t, "of-"+apartment, "guest", 0)
+		v.stayNow(t, v.st.Now(), apartment, u.Name)
+		tokens[apartment] = token
+	}
+	rf := v.roomDevice(t, v.rt, 2).RFAddress
+	target, err := cube.ParseRFAddress(rf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := v.s.newObserver(v.rt).(*stepObserver)
+	step := func(state, level string) {
+		o.stepEvent(engine.Command{Target: target, Asked: &askedBy{by: setByProxy}}, 0, 0, state, level, map[string]any{})
+	}
+	open := func(apartment string) int {
+		code, text := callAPI(t, v.ts, "GET", "/api/v1/log/alerts", tokens[apartment], "")
+		if code != 200 {
+			t.Fatalf("%s: %d %s", apartment, code, text)
+		}
+		return strings.Count(compact(t, text), `"kind":"command"`)
+	}
+	step(store.StateFailed, "warn")
+	testkit.Eventually(t, "the alert where it is", func() bool { return open("other") == 1 })
+	if code, text := callAPI(t, v.ts, "PUT", confirmBase+"/devices/"+rf, "secret", `{"room_id":1,"copy":false}`); code != 200 {
+		t.Fatalf("move: %d %s", code, text)
+	}
+	testkit.Eventually(t, "the move", func() bool {
+		d, ok := v.rt.deviceOf(rf)
+		return ok && d.RoomID == v.rt.roomRow(1) && v.rt.deviceRoom(rf) == 1
+	})
+	step(store.StateFailed, "warn")
+	testkit.Eventually(t, "the alert where it went", func() bool { return open("casa") == 1 })
+	step(store.StateFailed, "warn") // counted
+	step("acknowledged", "info")
+	testkit.Eventually(t, "both settled", func() bool { return open("casa") == 0 && open("other") == 0 })
+	step(store.StateFailed, "warn")
+	testkit.Eventually(t, "the next one written at once", func() bool { return open("casa") == 1 })
+}

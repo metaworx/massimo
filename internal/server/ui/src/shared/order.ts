@@ -14,12 +14,14 @@
 
 import { signal } from "@preact/signals";
 import type { Cube } from "../api";
+import { cubelessOf } from "./me";
 
 /** moved is the last move in words, for a screen reader: the live regions beside the cards and the list in My settings. */
 export const moved = signal("");
 
-/** orderedCubes are the Cubes the server serves, in the order of the cards. */
+/** orderedCubes are the Cubes the server serves, in the order of the cards; none for a user limited to apartments. */
 export function orderedCubes(): Cube[] {
+  if (cubelessOf()) return [];
   const order = state.settings.order;
   const place = (c: Cube) => {
     const i = order.indexOf(c.serial);

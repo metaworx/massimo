@@ -239,6 +239,8 @@ func TestUserRefusalCodes(t *testing.T) {
 			"capability_unknown", `{"capability":"nope"}`, `unknown capability "nope"`},
 		{"no capability as the path's", "PUT", "/api/v1/capabilities/nope", "secret", `{"disabled":true}`, 404,
 			"capability_unknown", `{"capability":"nope"}`, `no capability "nope"`},
+		{"a capability a guest role cannot hold", "PUT", "/api/v1/roles/guest", "secret", `{"capabilities":["read","lock","configure"]}`, 400,
+			"guest_capability", `{"capability":"configure"}`, `a guest role cannot hold the capability "configure"`},
 		{"a long role name", "POST", "/api/v1/roles", "secret", `{"key":"r2","name":"` + strings.Repeat("x", 65) + `"}`, 400,
 			"role_name_long", `{"max":64}`, "name: at most 64 bytes"},
 		{"the last way in", "DELETE", fmt.Sprintf("/api/v1/users/lena/identities/%d", lenaID.ID), lena, "", 409,

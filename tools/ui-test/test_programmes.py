@@ -13,11 +13,11 @@ import re
 
 import pytest
 
-from conftest import CONTROL, TOKEN, URL, api_call
-from helpers import (answered, ax_name, axe_results, budget_of, control, focus_awaited, frames, hold, house_choices,
-                     load_cubes, loads_one, open_main_menu, own_page, plan_of, planning, released, reread, run_of, run_over, safe_route,
-                     said_n, settled, sign_in, sign_off, sign_out_asked, stream_event, stub_config_plan, unserved,
-                     wait_held, wait_until, with_wall)
+from conftest import (CONTROL, TOKEN, api_call, URL)
+from helpers import (GuestSet, answered, apartment_tile, apartment_with_rooms, ax_name, axe_results, budget_of, choose_apartment, config_tab, control,
+                     focus_awaited, hold, house_choices, load_cubes, look_at_cube, own_id, own_page, plan_of, planning, released, remove_role, reread, run_of, run_over,
+                     safe_route, settled, sign_in, sign_off, sign_out_asked, stream_event, stub_config_plan, wait_held, wait_until, with_wall, frames,
+                     loads_one, open_main_menu, said_n, unserved)
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000101"
@@ -1248,6 +1248,132 @@ def test_without_a_choice_for_the_room_left_its_week_is_the_present_one(page, ca
     thermostat(page, one, rt).locator(".week-back").click()
     assert mondays(page, WALL) == temp and mondays(page, rt) is None
     assert "→" not in letter(page, one)
+
+
+# --- who is limited to apartments (AP Apartments D73-A) ------------------
+
+HOUSE_ROUTE = re.compile(r"/api/v1/cubes/[^/]+/config(?:/|\?|$)")
+
+
+@pytest.mark.parametrize("role", ("guest", "resident"))
+def test_a_user_limited_to_apartments_has_no_week_programmes(new_context, guard, watch, case, after_pages, role):
+    """A guest and a limited resident: the page's address shows the rooms,
+    and no read of the Cube's values or runs is asked for at all."""
+    if role == "resident":  # one who may set its rooms up
+        role = "res-" + own_id()[:12]
+        api_call("POST", "api/v1/roles", {"key": role, "capabilities": ["read", "setpoint", "configure"]})
+    s = GuestSet(case, after_pages, 1, role=role)
+    if role != "guest":
+        after_pages(lambda: remove_role(role))  # once its user is gone
+    s.stay(0)
+    page = s.page(new_context, guard, watch)
+    apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
+    page.evaluate("() => { location.hash = '#programmes'; }")
+    answered(page)
+    assert not page.locator(PAGE).is_visible(), "no page"
+    page.reload()
+    apartment_tile(page, s.rooms[0]["room_uid"]).wait_for()
+    answered(page)
+    assert not page.locator(PAGE).is_visible(), "no page after a load either"
+    assert page.locator(ROOMS).count() == 0
+    asked = [u for _, u in page.requests if HOUSE_ROUTE.search(u)]
+    assert not asked, asked
+
+
+def test_a_user_limited_meanwhile_loses_the_week_programmes(page, case):
+    """Limited while the page is shown with a choice made, a run going and its
+    progress open: all of it goes at once, and an answer on its way is
+    dropped, also once the limit is lifted."""
+    one = shown_rooms()[0]
+    me = api_call("GET", "api/v1/me")
+    going = run_of("running", [one], "pending")
+    run = [{"state": "none"}]
+    held = {"/config/run": [], "/config": []}
+    holding = []
+
+    def answer(tail, body):
+        def handle(route):
+            if holding:
+                held[tail].append(route)
+            else:
+                route.fulfill(status=200, content_type="application/json", body=json.dumps(body()))
+        return handle
+
+    safe_route(page, f"**/api/v1/cubes/{SERIAL}/config/run", answer("/config/run", lambda: run[0]))
+    safe_route(page, f"**/api/v1/cubes/{SERIAL}/config", answer("/config", overview))
+    opened(page)
+    choose_day(page, one, "monday", other_temp(one["value"]["program"]["monday"]))
+    assert chosen(page), "a choice"
+    run[0] = going
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    page.locator(PAGE + " .house-job").wait_for()
+    page.locator(PAGE + " .house-show").click()
+    page.locator(RUN).wait_for()
+
+    holding.append(True)
+    stream_event(page, "config_run", {"cube_serial": SERIAL})
+    stream_event(page, "config", {"cube_serial": SERIAL})
+    assert wait_held(page, held["/config/run"]) and wait_held(page, held["/config"]), "both reads are on their way"
+    limited = dict(me, scope={"apartments": []})
+    routed = safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(limited)))
+    page.evaluate("loadMe()")
+    assert wait_until(page, "location.hash !== '#programmes' && !!document.querySelector('#stay-none')", 15), "the page is left"
+    assert page.locator(RUN).count() == 0 and page.locator(ROOMS).count() == 0 and page.locator(PAGE + " .house-job").count() == 0
+    assert page.evaluate("sessionStorage.getItem('massimo.house.selection')") is None, "nothing chosen is kept"
+    late = [(held["/config/run"].pop(), going), (held["/config"].pop(), overview())]
+    for route, body in late:
+        released(page, route, status=200, content_type="application/json", body=json.dumps(body))
+    answered(page, held=held["/config/run"] + held["/config"])
+
+    # the limit lifted, the run's read not answered yet: nothing of before is there
+    page.unroute("**/api/v1/me", routed)
+    page.evaluate("loadMe()")
+    assert wait_until(page, "!state.me.scope && state.cubes.length > 0", 15), "the Cubes again"
+    opened_now = "() => { MassimoParts.pages.showView('programmes'); }"
+    page.evaluate(opened_now)
+    page.locator(PAGE + " .week-cube").first.wait_for()
+    assert page.locator(ROOMS).count() == 0, "no rooms kept from the late answer"
+    assert page.locator(PAGE + " .house-job").count() == 0, "no run kept from the late answer"
+    assert page.locator(PAGE + " .week-pending").count() == 0 and page.locator(RUN).count() == 0
+    holding.clear()
+    for tail, routes in held.items():
+        for route in routes:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(overview() if tail == "/config" else {"state": "none"}))
+
+
+def test_a_run_holds_the_tiles_of_its_cube_in_an_apartments_view(page, case, two_cubes, after_pages):
+    """In an apartment's view a room's settings are held by a run of the Cube
+    the room is on, never by one of the Cube seen last."""
+    _, uid, rooms = apartment_with_rooms(case, after_pages, "run", "Casa")
+    going = {SERIAL: {"state": "none"}, SECOND: {"state": "none"}}
+    for serial in going:
+        safe_route(page, f"**/api/v1/cubes/{serial}/config/run",
+                   lambda route, sn=serial: route.fulfill(status=200, content_type="application/json", body=json.dumps(going[sn])))
+    look_at_cube(page, SECOND)
+    choose_apartment(page, uid)
+    room = rooms[0]
+    tile = apartment_tile(page, room["room_uid"])
+    tile.wait_for()
+    form = config_tab(tile, "temps")
+    send = form.locator("button[type=submit]")
+
+    def runs(serial):
+        going[serial] = run_of("running", [], "pending")
+        stream_event(page, "config_run", {"cube_serial": serial})
+
+    field = form.locator("input[name=eco_temp]")
+    field.fill(str(float(field.input_value()) + 0.5))
+    field.press("Tab")
+    runs(SECOND)
+    answered(page)
+    assert send.get_attribute("aria-disabled") is None, "a run of the Cube seen last does not hold it"
+    runs(SERIAL)
+    assert wait_until(page, "!!document.querySelector('.config-body button[type=submit][aria-disabled=true]')", 20), "its own Cube's does"
+    writes = []
+    page.on("request", lambda r: writes.append(r.url) if r.method == "PUT" else None)
+    send.click(force=True)
+    page.locator(".float.house-lock").wait_for()
+    assert not writes, writes
 
 
 @pytest.mark.parametrize("view", ("programmes", "roomsettings"))

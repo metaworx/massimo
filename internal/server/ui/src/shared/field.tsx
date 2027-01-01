@@ -249,12 +249,14 @@ type TypedValue =
  * draft, a value and a set it is not controlled: no drawing writes what
  * it holds, and its caller reads it through inputRef.
  */
-export function TextField({ label, id, wide = true, unit, hint, help, cls, limit, describedBy, name, placeholder, type, autocomplete, inputMode, autocapitalize, inputCls, maxLength, pattern, required, disabled, draft, value, set, show, words, inputRef, row = true, aria }: Omit<Row, "label"> & TypedValue & {
+export function TextField({ label, id, wide = true, unit, hint, help, cls, limit, describedBy, name, placeholder, type, autocomplete, inputMode, autocapitalize, inputCls, maxLength, pattern, required, disabled, list, draft, value, set, show, words, inputRef, row = true, aria }: Omit<Row, "label"> & TypedValue & {
   label?: string;
   row?: boolean;
   aria?: string;
   name?: string;
   disabled?: boolean;
+  /** The id of a datalist that offers values (a zone's names). */
+  list?: string;
   placeholder?: string;
   autocomplete?: string;
   /** The keyboard a phone offers (url, for an address). */
@@ -272,7 +274,7 @@ export function TextField({ label, id, wide = true, unit, hint, help, cls, limit
   const input = (
     <input ref={inputRef} id={id} type={(type || "text") as "text"} name={name} class={[unit || !row ? "" : "field-control", inputCls || ""].filter(Boolean).join(" ") || undefined}
       autocomplete={row ? autocomplete || "off" : autocomplete} spellcheck={row ? false : undefined} aria-label={aria} inputMode={inputMode} autocapitalize={autocapitalize}
-      placeholder={placeholder} maxLength={maxLength} pattern={pattern} required={required} disabled={disabled} value={draft ? draft.value : value}
+      placeholder={placeholder} maxLength={maxLength} pattern={pattern} required={required} disabled={disabled} list={list} value={draft ? draft.value : value}
       {...describedAria(id, limit, describedBy)} onInput={(ev) => (draft ? draft.set(ev.currentTarget.value) : set?.(ev.currentTarget.value))} />
   );
   if (!row) return input;
@@ -389,6 +391,16 @@ export function Select({ label, id, wide, unit, hint, hintId, help, cls, labelCl
 }
 
 /**
+ * halfTyped says whether a date, time or number field holds a value half
+ * typed: its value is then "", as an empty field's, and only the browser's
+ * badInput tells the two apart (AP KeyLife, Block 4; AP Apartments, Block
+ * 4), so that a part typed is never sent as no date.
+ */
+export function halfTyped(input: HTMLInputElement | null): boolean {
+  return !!input && input.validity.badInput;
+}
+
+/**
  * DateTime is a field of a date and a time (datetime-local), its value
  * as the input takes it ("YYYY-MM-DDTHH:MM"); the API's time is made of
  * it where it is sent. id, cls, step, max, required and disabled are the
@@ -430,9 +442,10 @@ export function DateTime({ value, set, id, cls, step, max, required, disabled, i
  * label is empty, which draws no text (a switch in a column headed for
  * it: My settings' "only on this device"), data are the checkbox's data-
  * attributes; badge is drawn inside the switch after its label (a
- * capability's state), children follow the switch.
+ * capability's state), inputRef is the checkbox's (the focus a question
+ * gives back), children follow the switch.
  */
-export function Switch({ name, label, checked, onChange, draft, show, words, row = true, help, rowCls, cls, id, disabled, describedBy, title, aria, data, badge, children }: {
+export function Switch({ name, label, checked, onChange, draft, show, words, row = true, help, rowCls, cls, id, disabled, describedBy, title, aria, data, badge, inputRef, children }: {
   name?: string;
   label: string;
   checked?: boolean;
@@ -451,6 +464,7 @@ export function Switch({ name, label, checked, onChange, draft, show, words, row
   aria?: string;
   data?: Record<string, string>;
   badge?: ComponentChildren;
+  inputRef?: Ref<HTMLInputElement>;
   children?: ComponentChildren;
 }) {
   const h = useHelp(help || "", label);
@@ -458,7 +472,7 @@ export function Switch({ name, label, checked, onChange, draft, show, words, row
   for (const [k, v] of Object.entries(data || {})) attrs["data-" + k] = v;
   const sw = (
     <label class={cls ? "switch " + cls : "switch"} title={title}>
-      <input id={id} type="checkbox" name={name} disabled={disabled} aria-label={aria} aria-describedby={describedBy} {...attrs} checked={draft ? draft.value : !!checked} onChange={(ev) => {
+      <input ref={inputRef} id={id} type="checkbox" name={name} disabled={disabled} aria-label={aria} aria-describedby={describedBy} {...attrs} checked={draft ? draft.value : !!checked} onChange={(ev) => {
         const on = ev.currentTarget.checked;
         if (draft) draft.set(on);
         if (onChange) onChange(on);

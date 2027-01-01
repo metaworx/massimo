@@ -288,6 +288,7 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 	if v.Available && !held {
 		return refuse(http.StatusConflict, codeRestartUnderWay)
 	}
+	zoneWas := s.zoneSetting(r.Context())
 	var res serverbackup.Restored
 	err = s.sbJob(r.Context(), func() error {
 		var err error
@@ -314,6 +315,7 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 		s.endRuns()
 	}
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
+	s.zoneRestored(r.Context(), zoneWas, o.UserID)
 	ans := serverRestoreAnswer{Before: res.Before.UUID, BeforeTime: timeOrNil(res.Before.Time), At: timeOrNil(res.At), Scopes: orEmpty(res.Selection.Scopes),
 		Serials: orEmpty(res.Selection.Serials), Report: res.Report, Files: orEmpty(res.Files), Cubes: orEmpty(res.Report.Cubes)}
 	// Once the server changed it restarts, an error of a file after the
@@ -321,9 +323,11 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 	switch {
 	case !held:
 		ans.Restart.blocking = v.blocking
+		s.proxySwitchesRestored(r.Context()) // no restart will start the listeners by the restored switches
 	default:
 		if rerr := s.restartNow(r, v); rerr != nil {
 			ans.Restart.blocking = restartFailed(rerr)
+			s.proxySwitchesRestored(r.Context()) // the restart did not start either
 		} else {
 			ans.Restart.Started, ans.Restart.By = true, v.By
 		}
@@ -364,7 +368,7 @@ func restartNeeded(o serverbackup.RestoreOptions, v restartView) string {
 		return ""
 	}
 	return "this server cannot restart itself (" + v.Blocked + "), and a restore of users and sign-in or of the identity needs it: " +
-		"stop the server and run massimo store restore on the box"
+		"stop the server and run massimo server restore on the box"
 }
 
 // checkServerBackupKey handles POST /api/v1/server-backups/{id}/check-key:

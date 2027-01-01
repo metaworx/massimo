@@ -136,6 +136,14 @@ export function setAddress(hash: string, how?: string): void {
   else history.pushState(null, "", url);
 }
 
+/** The address showView wrote last: a card's where the page was shown at it. */
+let written = "";
+
+/** shownAddress is the address of the page shown: "" for Rooms, a card's own where the page was shown at it, a page's with its choices as they are now. */
+export function shownAddress(): string {
+  return owned[page.peek()]?.write() ?? written;
+}
+
 /**
  * showAddress shows the page the address names, a page with an address
  * of its own with the choices it holds, a card with what its address
@@ -211,7 +219,8 @@ export function showView(view: string, address = "push", card?: string): void {
   const c = cards.find((x) => x.card === card);
   if (!c || c.view !== view || (c.may && !c.may())) card = undefined;
   const own = owned[view];
-  setAddress(own ? own.write() : c && card ? c.hash : views[view]?.hash || "", address);
+  written = own ? own.write() : c && card ? c.hash : views[view]?.hash || "";
+  setAddress(written, address);
   page.value = view;
   for (const [v, a] of Object.entries(owned)) a.shown(v === view);
   for (const v of Object.values(views)) {
@@ -258,4 +267,4 @@ export function onView(view: string, fn: (left: string | null) => void): void {
 }
 
 /** The functions the plain code calls, MassimoParts.pages; shown is the page shown, for login.js and the UI tests. */
-export const pagesPart = { isShown, showView, showAddress, setAddress, mayShow, onView, ownAddress, shown: () => page.peek() };
+export const pagesPart = { isShown, showView, showAddress, shownAddress, setAddress, mayShow, onView, ownAddress, shown: () => page.peek() };

@@ -88,10 +88,19 @@ type Store struct {
 	now      func() time.Time
 	version  string
 	readOnly bool
+	// proxyEnabledKnown is set once cubes has its column proxy_enabled
+	// (cubeCols).
+	proxyEnabledKnown atomic.Bool
 	// exclusive opens the file with locking_mode EXCLUSIVE, for a
 	// command that needs it alone (Downgrade).
 	exclusive bool
 	hashes    *hashGate // the password hashes at once
+	// zoneWarned holds the values of the setting server.time_zone that
+	// did not load and were said so already (serverZone).
+	zoneWarned sync.Map
+	// scopeWarned holds the users whose scope chain was cut and said so
+	// already, once per user and cause (scope.go).
+	scopeWarned sync.Map
 	// readWait is how long CheckPassword's read of the user may wait
 	// inside its hold of hashes: userReadWait, which a test may shorten
 	// on its own store.
@@ -215,7 +224,7 @@ func (s *Store) start(o Options) error {
 // OpenAlone opens the existing massimo.db in dir as Open does, and holds
 // it alone until Close, as Downgrade does: a running serve, or any other
 // program that has it open, makes it fail with ErrInUse, and while it is
-// open nobody else opens the file. For massimo store restore on the
+// open nobody else opens the file. For massimo server restore on the
 // store, which must not replace scopes beside a serve. A missing file is
 // fs.ErrNotExist.
 func OpenAlone(dir string, o Options) (*Store, error) {
@@ -239,7 +248,7 @@ func OpenAlone(dir string, o Options) (*Store, error) {
 }
 
 // OpenReadOnly opens an existing massimo.db in dir without creating,
-// migrating or writing anything, for massimo config and massimo store
+// migrating or writing anything, for massimo server settings and massimo store
 // info. A file that does not exist is fs.ErrNotExist.
 func OpenReadOnly(dir string, o Options) (*Store, error) {
 	s := newStore(dir, o)
@@ -318,7 +327,7 @@ func (s *Store) open(readOnly bool) error {
 
 // Close brings the WAL into massimo.db (Checkpoint) and closes the
 // database. SQLite checkpoints at the last close by itself, but not
-// while another program has the file open, such as massimo config or
+// while another program has the file open, such as massimo server settings or
 // sqlite3; then massimo.db alone would stay behind the WAL. A checkpoint
 // that cannot finish is an error, and the database is closed anyway:
 // the WAL keeps what it holds, and the next open reads it. It stops the

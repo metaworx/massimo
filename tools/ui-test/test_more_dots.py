@@ -298,8 +298,8 @@ def test_a_device_rows_menu_holds_lock_and_repair(page, case):
     too, holding Lock or Unlock and Setpoint changes for an RT or WT and
     Repair…, its buttons gone from the row's end; Lock sends one PUT; Repair…
     opens the repairs box and is marked current while it is open. A role with
-    lock alone has Lock and Setpoint changes, one with neither Setpoint changes
-    alone."""
+    lock alone has Lock, Setpoint changes and the life history, which every
+    role reads, one with neither Setpoint changes and the life history."""
     room = first_thermostat_room(page)
     tile = in_tile(room)
     page.locator(tile + " .tile-info").click()
@@ -321,8 +321,8 @@ def test_a_device_rows_menu_holds_lock_and_repair(page, case):
             "the name in the column before ⋯"
         named_buttons(page, "a device row with its menu")
         names = row.locator(".menu-items button").evaluate_all("(bs) => bs.map((b) => b.className.split(' ')[0])")
-        assert names[-3:] == ["device-lock", "menu-setpoints", "repair-open"], \
-            f"Lock, Setpoint changes, then Repair… (after New batteries where offered): {names}"
+        assert names[-6:] == ["device-lock", "menu-setpoints", "repair-open", "life-replace-open", "life-restore-open", "life-history-open"], \
+            f"Lock, Setpoint changes, Repair…, then the lives' items (after New batteries where offered): {names}"
         choose_dots(row, ".device-lock")
         ok, got = settled(page, lambda: len(locks), lambda n: n >= 1, 5)
         assert ok, f"the lock request is sent: {got}"
@@ -334,7 +334,7 @@ def test_a_device_rows_menu_holds_lock_and_repair(page, case):
         choose_dots(row, ".repair-open")
         row.locator(".repair-box").first.wait_for(state="detached")
         assert row.locator(".repair-open").get_attribute("aria-current") is None, "and not marked once it is closed"
-        # a role with lock alone: no Repair…; with neither, Setpoint changes alone, for every role
+        # a role with lock alone: no Repair…; with neither, Setpoint changes and the life history, for every role
         stub_me(page, ["read", "preferences", "setpoint", "lock"])
         assert wait_until(page, "!document.querySelector(%r)" % (sel + " .repair-open"), 5), "no repair: no Repair…"
         assert row.locator(".device-lock").count() == 1, "Lock stays"
@@ -342,7 +342,7 @@ def test_a_device_rows_menu_holds_lock_and_repair(page, case):
         stub_me(page, ["read", "preferences", "setpoint"])
         assert wait_until(page, "!document.querySelector(%r)" % (sel + " .device-lock"), 5), "no lock: no Lock"
         names = page.locator(sel + " .menu-items button").evaluate_all("(bs) => bs.map((b) => b.className.split(' ')[0])")
-        assert names == ["menu-setpoints"], names
+        assert names == ["menu-setpoints", "life-history-open"], names
     finally:
         page.unroute("**/api/v1/me")
         page.unroute(LOCK)
@@ -354,7 +354,7 @@ def test_a_device_rows_menu_holds_lock_and_repair(page, case):
 
 def test_a_devices_menu_without_a_room_holds_put_remove_and_repair(page, case, reads):
     """A device without a room: its row's ⋯ at the top right holds Lock,
-    Setpoint changes, Repair…, Put into a room… and Remove from the Cube, none left as a button. Put opens
+    Setpoint changes, Repair…, the lives' three items, Put into a room… and Remove from the Cube, none left as a button. Put opens
     its form and takes the items it replaces out, Cancel gives the focus back
     to ⋯. Remove asks under ⋯, Cancel and Escape give the focus back to it and
     nothing is sent; Yes sends one DELETE, the device gone, and the focus is
@@ -374,7 +374,7 @@ def test_a_devices_menu_without_a_room_holds_put_remove_and_repair(page, case, r
     try:
         at_top_right(page, case, ".unlisted .device[data-rf='0a0f01'] > .device-head", "the device without a room")
         assert row.locator(".put-open, .remove-device").evaluate_all("(bs) => bs.every((b) => b.closest('.menu-items'))"), "Put and Remove only in the menu"
-        holds(page, row, ["device.lock", "setpoints.title", "repair.open", "pairing.putOpen", "device.remove"])
+        holds(page, row, ["device.lock", "setpoints.title", "repair.open", "life.replaceOpen", "life.restoreOpen", "life.historyOpen", "pairing.putOpen", "device.remove"])
         named_buttons(page, "the devices without a room")
         # Put into a room…: the form, and the items it replaces gone while it is open
         choose_dots(row, ".put-open")

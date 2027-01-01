@@ -374,6 +374,10 @@ func TestRedactionMatchesNamesAsDecodingDoes(t *testing.T) {
 	if got := string(redacted(body)); strings.Contains(got, "zz") || !strings.Contains(got, "kept1") || !strings.Contains(got, "kept2") {
 		t.Errorf("redacted %s", got)
 	}
+	linking := []byte(`{"CONFIRM":"zz1","Pending":"zz2","reque\u017ft":"zz3"}`)
+	if got := string(redacted(linking, routeSecrets["POST /api/v1/login/second"]...)); strings.Contains(got, "zz") {
+		t.Errorf("an account's link at its first sign-in redacted %s", got)
+	}
 	got := string(redacted([]byte(`{"ENDPOINT":"zz1","Keys":{"Auth":"zz2","P256DH":"zz3"}}`), routeSecrets["POST /api/v1/me/push"]...))
 	if strings.Contains(got, "zz") {
 		t.Errorf("a push subscription redacted %s", got)

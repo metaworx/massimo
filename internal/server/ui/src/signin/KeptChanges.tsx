@@ -16,6 +16,7 @@
 
 import { hid } from "../shared/cls";
 import { useLang } from "../shared/lang";
+import { cubelessOf } from "../shared/me";
 import { mainMenuButton } from "../shared/menu";
 import { forgetKept, type KeptChange, shownKept } from "./kept";
 
@@ -78,7 +79,8 @@ function line(c: KeptChange): string {
 /** KeptChanges is the notice. */
 export function KeptChanges() {
   useLang();
-  const list = shownKept.value;
+  // the order of the cards names Cubes: not to a user limited to apartments
+  const list = shownKept.value.filter((c) => !(c.what === "setting" && c.name === "order" && cubelessOf()));
   return (
     <div id="kept-changes" class={"notice kept-changes" + hid(!list.length)} role="region" aria-labelledby="kept-changes-title">
       {list.length > 0 && (

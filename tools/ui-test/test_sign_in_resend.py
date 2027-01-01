@@ -33,7 +33,7 @@ import pytest
 
 from conftest import (URL, api_call, clear_preferences, server_holds_settings, token_user, clear_user, forget_rules, operator_key, server_ui,
                       wait_server)
-from helpers import (AUTO_TILE, HIDE_PAGE, answered, Refusal, choose_dots, hold, message_line, released, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
+from helpers import (own_id, remove_user, AUTO_TILE, HIDE_PAGE, answered, Refusal, choose_dots, hold, message_line, released, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
                      sent_requests, settled, show_view, sign_out, start_pushed, started_again, stream_tickets, wait_held, wait_rooms, wait_until,
                      held_proof_window, me_route,
                      sign_in, expire, sessions_of, own_page, STALE_ROW, flip_stale, notify_puts, notify_shown, save_state, wait_save, DIALOG_OPEN)
@@ -64,12 +64,22 @@ def nothing_waits(page):
     return page.evaluate("Object.values(state.ui).every((u) => !u.timer && u.pending === null)")
 
 
-def test_write_not_sent_again(new_context, case, watch, guard):
+def another_user(after_pages):
+    """An operator of the test's own with the password "visit-pass", the other user that signs in where the seeded guest, scoped with
+    no stay since Apartments v1.5 Block 10 part 10a, has no room tile to step; removed once the test's pages are closed; its name."""
+    name = "resend-" + own_id()[:16]
+    api_call("POST", "api/v1/users", {"name": name, "role": "operator", "password": "visit-pass"})
+    after_pages(lambda: remove_user(name))
+    return name
+
+
+def test_write_not_sent_again(new_context, case, watch, guard, after_pages):
     """A setpoint that meets a 401 fails at once on its tile, the sign-in
     opens, and a read that met it too waits: signed in again as the same
     user, the read is sent again and the setpoint is not, and the tile
     still says why; once more, signed in as another user, the setpoint is
     not sent either."""
+    other = another_user(after_pages)
     page = own_page(new_context, guard, watch)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
@@ -92,8 +102,8 @@ def test_write_not_sent_again(new_context, case, watch, guard):
     writes.armed = 1
     tile.locator(".mode-auto").click()
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens again"
-    sign_in(page, "guest1", "visit-pass")
-    assert page.evaluate("state.me.user.name") == "guest1", "another user"
+    sign_in(page, other, "visit-pass")
+    assert page.evaluate("state.me.user.name") == other, "another user"
     assert len(writes.sent) == 2, f"the setpoint is not sent again by another user: {len(writes.sent)}"
     assert not shows_not_sent(page, case), "nothing tells the other user of the first one's setpoint"
 
@@ -294,19 +304,20 @@ def test_a_refused_scheme_goes_back(page, case, watch, tmp_path, holds):
     assert len(refusal.sent) == 1, f"the scheme is not sent again: {len(refusal.sent)}, with {bodies}"
 
 
-def test_stepped_setpoint_dropped_at_the_sign_in(new_context, case, watch, guard):
+def test_stepped_setpoint_dropped_at_the_sign_in(new_context, case, watch, guard, after_pages):
     """A setpoint stepped, which waits two seconds to be sent, when another
     request's 401 opens the sign-in: dropped at once, its tile saying it
     was not sent, and no PUT after a quick sign-in of the same user; the
     same with another user, whose page shows nothing of it. No timer is
     left that could send it: what the tiles hold is read."""
+    other = another_user(after_pages)
     page = own_page(new_context, guard, watch)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     writes = Refusal(page, "**/api/v1/cubes/*/rooms/*/setpoint", "PUT", armed=0, answer=ok)
     reads = Refusal(page, "**/api/v1/me?again=1", "GET", armed=0)
     tile = page.locator(AUTO_TILE).first
-    for user, password in (("operator", OPERATOR_PASSWORD), ("guest1", "visit-pass")):
+    for user, password in (("operator", OPERATOR_PASSWORD), (other, "visit-pass")):
         reads.armed = 1  # the read sent again after the sign-in is answered
         tile.locator(".step-plus").click()
         assert not nothing_waits(page), "the stepped value waits for its time"
@@ -331,8 +342,8 @@ def test_another_user_gets_nothing_of_the_first(new_context, case, watch, guard)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the operator's settings follow it"
     Refusal(page, "**/api/v1/cubes/*/rooms/*/setpoint", "PUT", answer=ok)
-    Refusal(page, "**/api/v1/users/operator/register", "POST")
-    Refusal(page, "**/api/v1/users/operator", "PUT", armed=0, answer=ok)
+    register = Refusal(page, "**/api/v1/me/profile/register", "POST")
+    record = Refusal(page, "**/api/v1/me/profile", "PUT", armed=0, answer=ok)
     pushes = settings_pushes(page)
     prefs = Refusal(page, "**/api/v1/me/preferences/ui", "PATCH", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     page.locator(AUTO_TILE).first.locator(".mode-auto").click()
@@ -364,6 +375,7 @@ def test_another_user_gets_nothing_of_the_first(new_context, case, watch, guard)
     assert len(prefs.sent) == 1, f"the operator's poll is not sent again: {len(prefs.sent)}"
     assert page.evaluate("state.settings.poll") != 37, "the owner does not get the operator's poll"
     assert not shows_not_sent(page, case), "the page tells the owner nothing of the operator's writes"
+    assert len(register.sent) == 1 and len(record.sent) == 0, f"the password change is not sent again: {register.sent}, {record.sent}"
     open_personal_page(page)
     assert not page.evaluate(said, "me-password-msg"), "nor the password form"
     clear_preferences()
@@ -1266,7 +1278,7 @@ def test_a_request_is_not_sent_again_under_another_sign_in(new_context, case, wa
     page.evaluate("() => { %s }" % (SAID % call))
     assert wait_held(page, held), "the operator's write is out"
     expire(page)
-    sign_in(page, "guest1", "visit-pass")
+    sign_in(page, "viewer1", "still-pane-3")  # not the guest, who is limited to apartments and has no Cube stream
     if dialog:
         page.evaluate("(d) => { MassimoParts[d] = () => new Promise((done) => { window.answer = done; }); }", dialog)
     released(page, held[0], status=status, content_type="application/json", body=json.dumps(body))

@@ -5,7 +5,7 @@ The script:
 
 1. builds massimo, the page's parts first (`make ui`);
 2. starts a server set for each of four pytest-xdist workers (`UI_TEST_WORKERS`,
-   default 4), each set: the fake Cube (`massimo fakecube`),
+   default 4), each set: the fake Cube (`massimo dev fakecube`),
    which also answers discovery and has a device that joins pairing mode
    (`-pair 0a010d,0abcde,TEQ0000001`: a copy of the radiator thermostat 0a010d,
    two seconds after `n:`, again after it was removed), with `greeting.txt`,
@@ -754,6 +754,44 @@ hence `failed_checks_forgotten`.
   and after a refused stream (the test hands out a used ticket first,
   which the server answers with 401) the page opens it again with a new ticket;
   the events that make the page load again leave no failed load uncaught.
+- `test_server_time_zone.py`, System settings → Maintenance, Time zone (AP Apartments
+  v1.4, Block 4, D51-E): the server's zone as a field with the browser's zone names as
+  its list, saved when left with its line naming the zone, the warning notice for a zone
+  that names no place (UTC) and none for a named one, the server's alert raised by the
+  change to UTC and settled by the change to a named zone, and an unknown name refused in
+  the page's language.
+- `test_name_field.py`, the name fields' translations
+  (AP Apartments v1.4, Block 6, D20-A):
+  the Maintenance row Languages for names (a checkbox per language, saved at once, kept in
+  the fixed order and given to the page), the empty list (no globe, no read), and the
+  shared name field of a room, a device, an apartment and a role: the globe "Translations:
+  n of m", its rows by the keyboard, a save writing the name first and then each changed
+  label, a label refused by the server (the name kept, the draft kept, the form failed),
+  Reset and Cancel dropping the drafts, an emptied row refused, and Delete asking first,
+  Escape closing the question with the focus back on Delete.
+- `test_apartment_scope.py`, the page of a guest a stay bounds (AP Apartments v1.4,
+  Block 9, part 9f): its apartments from `me.scope` with no read of the list of
+  apartments, the landing in the one it has, the choice among several, the notice
+  of no current stay with the next stay's start, My stays, the timer at
+  `scope_until` (a `me` shortened by the test, the stay ended in the store, no clock
+  moved) and a stream's end reading who is in; a holder of `apartments` unchanged.
+- `test_apartments.py`, System settings → Apartments (AP Apartments v1.4, Block 4):
+  the card is shown to a holder of `apartments` alone, after Integrations;
+  an apartment added from the card's ⋯ (a key taken is said), renamed and
+  re-keyed, and removed by ⋯ after a warning question under it; a room of the
+  set's Cube put in by the room picker, whose groups are the Cubes by name,
+  and taken out, and a room of a second Cube (its rooms and the put stubbed)
+  sent by its uid; a lost room said on the card's head and body until it is taken
+  out; the stays of a user, one of each state, read top down with ⋯ at the end
+  of the first line and their items in order, every stay part greyed with its
+  reason (the form's fields off, the times 15:00 and 11:00, the apartment's zone
+  named, Add stay and the items showing the reason in a tip and asking nothing),
+  and no request that changes anything sent while the guard stands; the
+  stays' local times shown and sent as typed (`starts_local`, no zone
+  arithmetic), the apartment form's optional zone field (own zone or the
+  server's in the placeholder, saved as `time_zone`), and the warning under it
+  where the answer carries `time_zone_mismatch` (AP Apartments v1.4, Block 4,
+  D51-E).
 - `test_api_reads.py`, the kit's count of the page's reads (`ApiReads`,
   `answered`), on a page of the test's own at a host that does not exist,
   whose PUTs are held:
@@ -798,6 +836,22 @@ hence `failed_checks_forgotten`.
   Cube settings' choice of the Cube, with a second Cube listed, closed
   opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the page not
   scrolling, the focus on the Cube shown.
+- `test_proxy_switch.py`, the proxy's two switches (AP Apartments v1.4,
+  Block 8), stubbed,
+  since the suite's server runs `-proxy off` and every proxy is fixed there:
+  a Cube's own, above its form, and the server's, on the Cubes card,
+  each saved at once;
+  turning it off asks (the question names the clients cut off),
+  Cancel sends nothing, the keyboard answers it,
+  the PUT body is the one field, turning it on asks nothing,
+  and turning it back on while it asks takes the question back;
+  Enter on the Cube's switch does not save a changed name;
+  a refused save (403, 500) says so and the switch is back;
+  disabled with the flag's name and what runs under `proxy_fixed_by`
+  and `fixed_by`; the stopped state's texts,
+  the Cube's panel following the server's switch;
+  the server's switch following a change event;
+  the Cube's switch hidden without `cubes`, the server's without `settings`.
 - `test_menu_keys.py`, the menus' arrow keys (`menuArrows`) on a menu the test builds:
   they pass over an item hidden by visibility and one without a box,
   a list and a field in the menu keep their own,

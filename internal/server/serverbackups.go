@@ -784,7 +784,7 @@ func (s *Server) uploadServerBackup(w http.ResponseWriter, r *http.Request) erro
 	}
 	// The file may have taken long: whoever sent it is asked again before
 	// it is kept, and the password the ask took must still be theirs.
-	p, ok := s.admit(w, r, "POST /api/v1/server-backups/upload", "backup.server")
+	p, ok := s.admit(w, r, "POST /api/v1/server-backups/upload", "backup.server", routeUnscoped)
 	if !ok {
 		return nil
 	}
@@ -1642,11 +1642,13 @@ func (s *Server) deleteServerBackupKey(w http.ResponseWriter, r *http.Request) e
 // (notifiable, admitPush): a regular user, enabled, not past their end
 // and of a role not disabled, as principalFor lets one in (AP
 // IntegrationLeftovers, D37-A), by the role's set less the capabilities
-// disabled for every role. An integration's user never does: what it is
-// told follows the chain of its calls (chainHolds, admitPush,
-// subscriber.bound).
+// disabled for every role, and for a scoped user less what D4-A drops
+// (scope.go; a scope that cannot be read holds nothing: the error is
+// returned). An integration's user never does: what it is told follows the
+// chain of its calls (chainHolds, admitPush, subscriber.bound).
 func (s *Server) holds(ctx context.Context, u store.User, caps ...string) (bool, error) {
-	if u.Disabled || u.IntegrationID != 0 || u.Expired(time.Now()) {
+	now := s.now()
+	if u.Disabled || u.IntegrationID != 0 || u.Expired(now) {
 		return false, nil
 	}
 	list, off, roleOff, err := s.opts.Store.Effective(ctx, u.Role, capabilities)
@@ -1654,6 +1656,15 @@ func (s *Server) holds(ctx context.Context, u store.User, caps ...string) (bool,
 		return false, err
 	}
 	set, offSet := setOf(list), setOf(off)
+	sc, err := s.scopeOf(ctx, u, now)
+	if err != nil {
+		return false, err
+	}
+	if sc != nil {
+		if set, err = s.keepScopedFor(ctx, set, u); err != nil {
+			return false, err
+		}
+	}
 	for _, c := range caps {
 		if !set[c] && !included(set, offSet, c) {
 			return false, nil
@@ -1688,7 +1699,7 @@ func (s *Server) chainHolds(ctx context.Context, u store.User, caps ...string) (
 		}
 		chain = append(chain, own)
 	}
-	now := time.Now()
+	now := s.now()
 	set, off := setOf(capabilities), map[string]bool{}
 	for _, v := range chain {
 		if v.Disabled || v.Expired(now) {

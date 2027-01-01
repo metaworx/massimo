@@ -13,7 +13,9 @@
  * Disable or Enable and its Remove, which asks first (and Disable, where
  * the role has users), in the menu ⋯ of the panel's head (AP Dropdowns
  * v1.3, Block 10, D25-A); the form
- * that adds a role; and the switch per capability that disables it for
+ * that adds a role, both with the switch Guest role, whose turning on asks
+ * first where the role has users (AP Apartments v1.6, Block 13); and the
+ * switch per capability that disables it for
  * every role but the owner, saved at once and off while its request
  * runs. The owner has every capability and cannot be changed. A role that
  * holds a capability that needs a second factor has the factor's sign in
@@ -24,7 +26,6 @@
  * (Block 20, shared/affected.tsx).
  */
 
-import type { Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Capability, Role } from "../api";
 import { capLabel, includedHint } from "../model/cap";
@@ -36,8 +37,9 @@ import { FormFooter, Meanwhile, Switch, TextField, useDraft } from "../shared/fi
 import { Fold, Foldable, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { MenuItem } from "../shared/menu";
-import { type Asked, Question, busyProps, useAskWhat, useBusy, useSetAtOnce } from "../shared/question";
-import { createRole, disableRole, removeRole, rolesMsg, saveRole, setCapability, setCapabilityFactor } from "./sendRoles";
+import { NameField, useLabels } from "../shared/names";
+import { type Asked, Question, busyProps, useAsk, useAskWhat, useBusy, useSetAtOnce } from "../shared/question";
+import { createRole, disableRole, loadRoles, removeRole, rolePath, rolesMsg, saveRole, setCapability, setCapabilityFactor } from "./sendRoles";
 import { useAffected } from "../shared/affected";
 import { ColumnHead, ColumnRow } from "../shared/column";
 import { can, me } from "../shared/me";
@@ -66,11 +68,13 @@ function openRole(key: string): void {
  * its key in its tooltip, one disabled for every role marked, one that a
  * capability of chosen includes held on with why (restart with update or
  * reboot, discover with cubes) and never added to chosen; lock keeps every
- * one as it is (the owner's set).
+ * one as it is (the owner's set). A guest role (guest) cannot hold a
+ * capability outside the server's guest set (D59-A, D60-B): its switch
+ * shows off and cannot be changed, with why in its tooltip.
  */
-function capChoices(chosen: string[], lock = false): Choice[] {
-  return roles.caps.map((c) => [c.key, capLabel(c.key), false, {
-    title: c.key,
+function capChoices(chosen: string[], lock = false, guest = false): Choice[] {
+  return roles.caps.map((c) => [c.key, capLabel(c.key), guest && !roles.guestCaps.includes(c.key), {
+    title: guest && !roles.guestCaps.includes(c.key) ? c.key + ": " + t("roles.guestCannot") : c.key,
     lock,
     held: lock ? undefined : includedHint(c.key, chosen),
     badge: c.disabled || c.second_factor ? (
@@ -89,8 +93,8 @@ function capChoices(chosen: string[], lock = false): Choice[] {
  * summary counts what the grid shows, following the draft (AP Dropdowns
  * v1.3, Block 9).
  */
-function capCount(chosen: string[]): number {
-  return roles.caps.filter((c) => chosen.includes(c.key) || includedHint(c.key, chosen)).length;
+function capCount(chosen: string[], guest = false): number {
+  return roles.caps.filter((c) => !(guest && !roles.guestCaps.includes(c.key)) && (chosen.includes(c.key) || includedHint(c.key, chosen))).length;
 }
 
 const trim = (v: string) => v.trim();
@@ -107,8 +111,13 @@ type Sender = "save" | "menu";
 type Which = "remove" | "disable";
 
 /**
- * RoleForm is a role's settings: its display name and its set, Reset and
- * Save; the owner's, every capability on and nothing to change, says so.
+ * RoleForm is a role's settings: its display name, its set and its guest
+ * flag (Guest role; none for the owner and the integration, which carry
+ * none), Reset and Save. A guest role shows the capabilities a guest may
+ * not hold off, and its Save leaves them out of the set. A Save that turns
+ * the flag on for a role with users asks first, naming how many (turnOn,
+ * whose button is Save); turning it off the server asks the password for.
+ * The owner's, every capability on and nothing to change, says so.
  * Its Save sends through affected (the panel's, with the question that
  * asks about those it affects), sent naming Save as what sent it, and its
  * button is the one that question floats from (submitRef); Save and Reset
@@ -119,27 +128,37 @@ type Which = "remove" | "disable";
  * dialog opens the role (openRole), so that no change of the set is out of
  * sight; a Reset does not close it (AP Dropdowns v1.3, Block 9, D32-A).
  */
-function RoleForm({ r, affected, sent, submitRef, held }: {
+function RoleForm({ r, affected, sent, turnOn, held }: {
   r: Role;
   affected: ReturnType<typeof useAffected>;
   sent: { current: Sender };
-  submitRef: Ref<HTMLButtonElement>;
+  turnOn: ReturnType<typeof useAsk<HTMLButtonElement>>;
   held: boolean;
 }) {
   useLook();
   const owner = r.key === "owner";
   const ui = roleUI.of(r.key);
   const form = useForm({ key: roleFormKey(r.key), name: { key: "roles.formName", args: { name: roleLabel(r.key, r.name) } }, open: () => openRole(r.key) });
-  const name = useDraft(r.name || "", trim, form.place("name"));
+  const name = useDraft(r.stored_name || "", trim, form.place("name"));
   const set = useDraft(r.capabilities || [], asSet, form.place("capabilities"));
+  const flag = useDraft<boolean>(r.guest, undefined, form.place("guest"));
+  // the owner and the integration carry no flag, and the store refuses them one
+  const flagged = !owner && r.key !== "integration";
+  const guest = flagged ? flag.value : r.guest;
   const body: Record<string, unknown> = {};
   if (!owner && name.changed) body.name = name.value.trim();
-  if (!owner && set.changed) body.capabilities = set.value;
-  const changed = Object.keys(body).length > 0;
-  form.track(changed, [name, set]);
+  if (flagged && flag.changed) body.guest = flag.value;
+  // a guest role never sends what it cannot hold (a store from before the rule may still hold it in its rows), or its save would be refused for good; a flag turned on takes them out too
+  const kept = guest ? set.value.filter((c) => roles.guestCaps.includes(c)) : set.value;
+  if (!owner && (set.changed || (body.guest === true && kept.length !== set.value.length))) body.capabilities = kept;
+  // the owner's name is no field to change, and so has no translations
+  const labels = useLabels(form, owner ? null : { path: rolePath(r.key), cap: "roles", reload: loadRoles });
+  const sends = Object.keys(body).length > 0;
+  const changed = sends || labels.changed;
+  form.track(changed, [name, set, flag, labels.taker]);
   // the set coming to hold a change, or to differ from what the server now stores, opens its fold, in the drawing's own turn: the changed switches and the notice are never drawn out of sight
-  const edited = !owner && set.changed;
-  const behind = !owner && set.meanwhile;
+  const edited = !owner && (set.changed || flag.changed);
+  const behind = !owner && (set.meanwhile || flag.meanwhile);
   useLayoutEffect(() => {
     if (edited || behind) ui.capsOpen = true;
   }, [edited, behind, ui]);
@@ -150,22 +169,42 @@ function RoleForm({ r, affected, sent, submitRef, held }: {
       rolesMsg(t("users.unchanged"), true);
       return;
     }
+    if (labels.invalid) return;
+    // turning the flag on takes the house from the role's users at once: asked first
+    if (body.guest === true && r.users) turnOn.ask();
+    else send();
+  };
+  const send = () => {
     sent.current = "save";
-    form.save(() => saveRole(r, body, affected.send));
+    // the role's own fields first, then the changed translations of its name
+    form.save(async () => {
+      if (sends && !(await saveRole(r, body, affected.send))) return false;
+      const res = await labels.save();
+      if (res?.text) rolesMsg(res.text, res.ok);
+      return res ? res.ok : true;
+    });
   };
   return (
     <form {...form.props} class="role-form" onSubmit={submit}>
-      <TextField label={t("roles.name")} id={"role-" + r.key + "-name"} name="name" maxLength={64} placeholder={t("roles.nameHint")} disabled={owner} draft={name} />
+      <NameField labels={labels} label={t("roles.name")} id={"role-" + r.key + "-name"} name="name" maxLength={64} placeholder={t("roles.nameHint")} disabled={owner} draft={name} />
       {owner && <p class="muted small role-owner-note">{t("roles.ownerNote")}</p>}
       <Foldable cls="role-caps-fold" open={ui.capsOpen} onToggle={(o) => { ui.capsOpen = o; }}
-        summary={tn("roles.capsSummary", owner ? roles.caps.length : capCount(set.value))}>
+        summary={tn("roles.capsSummary", owner ? roles.caps.length : capCount(set.value, guest))}>
         <div class="role-caps">
-          <Choices cls="cap-grid" label={t("roles.capabilities")} options={capChoices(set.value, owner)} chosen={owner ? roles.caps.map((c) => c.key) : set.value}
+          {flagged && <Switch cls="role-guest" label={t("roles.guest")} draft={flag} />}
+          <Choices cls="cap-grid" label={t("roles.capabilities")} options={capChoices(set.value, owner, guest)} chosen={owner ? roles.caps.map((c) => c.key) : set.value}
             set={set.set} />
           <Meanwhile draft={set} show={(l) => l.map(capLabel).join(", ")} />
+          {guest && <p class="muted small role-guest-note">{t("roles.guestNote")}</p>}
         </div>
       </Foldable>
-      <FormFooter submit={owner ? undefined : t("action.save")} submitRef={submitRef} look={form.look} reset={owner ? undefined : form.reset} off={!changed} held={held} />
+      <FormFooter submit={owner ? undefined : t("action.save")} submitRef={turnOn.ref} look={form.look} reset={owner ? undefined : form.reset} off={!changed || labels.invalid} held={held} />
+      {turnOn.asking && (
+        <Question ask={turnOn} kind="warning" text={tn("roles.guestAsk", r.users || 0, { role: roleLabel(r.key, r.name) })} yes={t("roles.makeGuest")} onYes={async () => {
+          turnOn.done();
+          send();
+        }} />
+      )}
     </form>
   );
 }
@@ -232,7 +271,9 @@ function RolePanel({ r }: { r: Role }) {
   // both questions float from ⋯, one at a time, and what is chosen while one is shown replaces it
   const { ask, what, asks } = useAskWhat<Which>("remove");
   const sending = useBusy();
-  const save = useRef<HTMLButtonElement>(null);
+  // the question before the guest flag is turned on floats from the form's Save, as SecondFactor's does from it
+  const turnOn = useAsk<HTMLButtonElement>();
+  const save = turnOn.ref;
   // what sent the change that asks about those it affects: Save, or Enable in ⋯, which its question floats from
   const sent = useRef<Sender>("save");
   const affected = useAffected(() => (sent.current === "save" ? save.current : ask.ref.current));
@@ -248,7 +289,7 @@ function RolePanel({ r }: { r: Role }) {
   return (
     <Fold cls="panel role-panel" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ key: r.key }} leaveTo={() => [cardMenuButton("sys-roles"), document.querySelector<HTMLElement>("#sys-roles-h .section-fold")]}
       summary={<FoldHead name={roleLabel(r.key, r.name)} mono={r.key} badges={badges} menu={<RoleMenu r={r} ask={ask} asks={asks} busy={sending.busy} turn={turn} />} />}>
-      <RoleForm r={r} affected={affected} sent={sent} submitRef={save} held={ask.sending.busy || sending.busy} />
+      <RoleForm r={r} affected={affected} sent={sent} turnOn={turnOn} held={ask.sending.busy || sending.busy} />
       {affected.question}
       {ask.asking && what === "remove" && (
         <Question ask={ask} kind="warning" text={t("roles.removeConfirm", { role: r.key })} yes={t("roles.remove")} onYes={async () => {
@@ -274,10 +315,12 @@ function NewRole() {
   const [key, setKey] = useState("");
   const [name, setName] = useState("");
   const [set, setSet] = useState(["read"]);
+  const [guest, setGuest] = useState(false);
   const create = useBusy();
   const submit = (ev: Event) => {
     ev.preventDefault();
-    const body: { key: string; capabilities: string[]; name?: string } = { key: key.trim().toLowerCase(), capabilities: set };
+    const body: { key: string; capabilities: string[]; name?: string; guest?: boolean } = { key: key.trim().toLowerCase(), capabilities: guest ? set.filter((c) => roles.guestCaps.includes(c)) : set };
+    if (guest) body.guest = true;
     if (name.trim()) body.name = name.trim();
     create.run(() => createRole(body)).then((ok) => {
       if (ok) adding.role = false;
@@ -289,7 +332,9 @@ function NewRole() {
       <TextField label={t("roles.name")} id="role-new-name" name="name" maxLength={64} value={name} set={setName} />
       <span class="muted small">{t("roles.capabilities")}</span>
       <div class="role-caps">
-        <Choices cls="cap-grid" label={t("roles.capabilities")} options={capChoices(set)} chosen={set} set={setSet} />
+        <Switch cls="role-guest" label={t("roles.guest")} checked={guest} onChange={setGuest} />
+        <Choices cls="cap-grid" label={t("roles.capabilities")} options={capChoices(set, false, guest)} chosen={set} set={setSet} />
+        {guest && <p class="muted small role-guest-note">{t("roles.guestNote")}</p>}
       </div>
       <div class="actions">
         <span class="actions-right">

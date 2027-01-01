@@ -15,9 +15,10 @@ package server
 //
 // The failed steps of the commands these clients pass on are counted the
 // same way, by a counter of their own (AP AlertsStored v1.17, Block 4,
-// D14-A): two are equal where their device and their key are, as an
-// acknowledged command settles them (sameCommand), whatever the client's
-// address, the error and the state, which a client can vary at will.
+// D14-A): two are equal where their device, their key and their room are,
+// whatever the client's address, the error and the state, which a client
+// can vary at will. The room keeps one room's failures out of another's
+// line: a passed-on room command has no device.
 
 import (
 	"encoding/json"
@@ -52,6 +53,9 @@ type countRules struct {
 	// equal is what makes two lines equal, and the line that counts those
 	// like ev, without its more and its like.
 	equal func(ev event) (key string, count event)
+	// ends, where set, reports whether ev also ends the counting of count,
+	// a line not equal to it (ended).
+	ends func(count, ev event) bool
 	// rest is the line that counts those beyond proxyDiffering.
 	rest func(ev event) event
 	// counted, where set, is told of each line counted, to take from its
@@ -75,8 +79,8 @@ var proxyLineRules = countRules{
 }
 
 // commandLineRules count the lines at warn of the commands that a proxy's
-// clients pass on, marked by markProxyCommand. The line that counts the
-// further devices' has rest and no device.
+// clients pass on, marked by markProxyCommand, by device, key and room.
+// The line that counts the further devices' has rest and no device.
 var commandLineRules = countRules{
 	equal: func(ev event) (string, event) {
 		summary := map[string]any{}
@@ -85,8 +89,12 @@ var commandLineRules = countRules{
 				summary[k] = v
 			}
 		}
-		key, _ := json.Marshal([]string{ev.Device, summaryText(&ev, "key")})
+		key, _ := json.Marshal([]any{ev.Device, summaryText(&ev, "key"), ev.room})
 		return string(key), event{Kind: ev.Kind, Source: ev.Source, Level: ev.Level, Device: ev.Device, Serial: ev.Serial, room: ev.room, Summary: summary}
+	},
+	// A device's command ends its counting in every room it was in.
+	ends: func(count, ev event) bool {
+		return ev.Device != "" && count.Device == ev.Device && summaryText(&count, "key") == summaryText(&ev, "key")
 	},
 	rest: func(ev event) event {
 		return event{Kind: ev.Kind, Source: ev.Source, Level: ev.Level, Summary: map[string]any{"asked": setByProxy, "rest": true}}
@@ -238,14 +246,25 @@ func (c *proxyCounter) ended(ev event) {
 		return
 	}
 	key, _ := c.rules.equal(ev)
-	t := w.lines[key]
-	if t == nil {
+	var keys []string
+	var due []*proxyTally
+	for _, k := range slices.Sorted(maps.Keys(w.lines)) {
+		t := w.lines[k]
+		if k != key && (c.rules.ends == nil || !c.rules.ends(t.count, ev)) {
+			continue
+		}
+		keys = append(keys, k)
+		if t.n > 0 {
+			due = append(due, t)
+		}
+	}
+	if len(keys) == 0 {
 		return
 	}
-	if t.n > 0 {
-		c.writeLocked([]*proxyTally{t})
+	c.writeLocked(due)
+	for _, k := range keys {
+		delete(w.lines, k)
 	}
-	delete(w.lines, key)
 	if len(w.lines) == 0 && w.rest.n == 0 {
 		w.stop()
 		delete(c.windows, ev.Kind)

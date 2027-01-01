@@ -121,6 +121,10 @@ var boolSettings = []boolSetting{
 	// The web UI's password fields offer their eye (AP MobileApp, D84-A);
 	// GET /healthz says it, for the sign-in before anyone is in.
 	{key: store.PasswordRevealKey, def: true},
+	// Every Cube proxy listener (proxy_switch.go): off stops them and
+	// their discovery answers, on starts those whose Cube's own switch is
+	// on. Where -proxy fixes the listeners it is stored and fixed_by says so.
+	{key: store.ProxyEnabledKey, def: true},
 	// The finding of a reset of a second factor that a user made is settled by
 	// an owner alone, never by the user it names (AP SecondFactor v1.20,
 	// Block 32, D125-A); only an owner writes it (settingOwnerOnly).
@@ -294,7 +298,17 @@ func (s *Server) settingsView(r *http.Request) (map[string]settingView, error) {
 		if d.key == store.KeepOpenKey && v && s.authMode(r.Context()) != modeOpen {
 			inEffect = false // it counts only while the server has no regular users
 		}
-		out[d.key] = settingView{Value: strconv.FormatBool(v), Default: strconv.FormatBool(d.def), Set: ok, InEffect: strconv.FormatBool(inEffect), Applies: "now"}
+		fixedBy := ""
+		if d.key == store.ProxyEnabledKey {
+			// Where -proxy decides, the listeners run or not (-proxy off)
+			// whatever the setting says.
+			if fixedBy = s.proxyFixedBy(); fixedBy != "" {
+				inEffect = s.proxyEffective()
+			} else {
+				inEffect = !s.proxyDisabled.Load()
+			}
+		}
+		out[d.key] = settingView{Value: strconv.FormatBool(v), Default: strconv.FormatBool(d.def), Set: ok, InEffect: strconv.FormatBool(inEffect), Applies: "now", FixedBy: fixedBy}
 	}
 	tenant, err := st.TenantID()
 	if err != nil {
@@ -314,6 +328,33 @@ func (s *Server) settingsView(r *http.Request) (map[string]settingView, error) {
 		}
 		out[d.key] = settingView{Value: cmp.Or(v, d.def), Default: d.def, Set: v != "", InEffect: cmp.Or(v, d.def), Applies: "now"}
 	}
+	// the server's time zone (timezone.go): the system's, or UTC, where none
+	// is stored; it applies at once
+	zone, err := st.SettingString(r.Context(), store.TimeZoneKey)
+	if err != nil {
+		return nil, fail(http.StatusInternalServerError, "%v", err)
+	}
+	sysZone := s.systemZone()
+	out[store.TimeZoneKey] = settingView{Value: cmp.Or(zone, sysZone), Default: sysZone, Set: zone != "", InEffect: cmp.Or(zone, sysZone), Applies: "now"}
+	// the languages the page offers a label in (AP Apartments v1.4, Block 6,
+	// D20-A): a comma-separated list, empty by default; it applies at once
+	langs, err := st.SettingString(r.Context(), store.LabelLanguagesKey)
+	if err != nil {
+		return nil, fail(http.StatusInternalServerError, "%v", err)
+	}
+	langs = strings.Join(foldLabelLanguages(strings.Split(langs, ",")), ",") // as /me gives it
+	out[store.LabelLanguagesKey] = settingView{Value: langs, Default: "", Set: langs != "", InEffect: langs, Applies: "now"}
+	// which form a new login name has (auth.user_names; AP Apartments v1.6,
+	// Block 14): any by default; it applies at once
+	names, err := st.UserNames(r.Context())
+	if err != nil {
+		return nil, fail(http.StatusInternalServerError, "%v", err)
+	}
+	namesSet, err := st.SettingString(r.Context(), store.UserNamesKey)
+	if err != nil {
+		return nil, fail(http.StatusInternalServerError, "%v", err)
+	}
+	out[store.UserNamesKey] = settingView{Value: names, Default: store.UserNamesAny, Set: namesSet != "", InEffect: names, Applies: "now"}
 	loaded, err := st.SettingString(r.Context(), store.CubesLoadedKey)
 	if err != nil {
 		return nil, fail(http.StatusInternalServerError, "%v", err)
@@ -407,6 +448,19 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 			writes = append(writes, write{key: k, name: &v})
 			continue
 		}
+		if k == store.UserNamesKey {
+			if isNull {
+				writes = append(writes, write{key: k, clear: true})
+				continue
+			}
+			var v string
+			if json.Unmarshal(raw, &v) != nil || !slices.Contains(store.UserNamesValues, v) {
+				choices := strings.Join(store.UserNamesValues, ", ")
+				return refuseSaying(http.StatusBadRequest, fmt.Sprintf("%s: want one of %s, or null for %s", k, choices, store.UserNamesAny), codeSettingChoiceBad, k, choices)
+			}
+			writes = append(writes, write{key: k, name: &v})
+			continue
+		}
 		if k == store.CubesLoadedKey {
 			if isNull {
 				writes = append(writes, write{key: k, clear: true})
@@ -448,6 +502,55 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 				return fail(http.StatusBadRequest, "%s: %v", k, err)
 			}
 			v = strings.TrimSpace(v)
+			writes = append(writes, write{key: k, name: &v})
+			continue
+		}
+		if k == store.TimeZoneKey {
+			// a zone Go loads or a fixed offset (store.ParseZone); null is
+			// the system's zone, as the first start sets it
+			if isNull {
+				v := s.systemZone()
+				writes = append(writes, write{key: k, name: &v})
+				continue
+			}
+			var v string
+			if json.Unmarshal(raw, &v) != nil {
+				return fail(http.StatusBadRequest, "%s: want a zone's name such as Europe/Zurich, or an offset such as +01:00, as a string, or null for the system's", k)
+			}
+			v = strings.TrimSpace(v)
+			if _, err := store.ParseZone(v); err != nil {
+				return refuse(http.StatusBadRequest, codeSettingZoneBad, k, v)
+			}
+			writes = append(writes, write{key: k, name: &v})
+			continue
+		}
+		if k == store.LabelLanguagesKey {
+			// a list of the six label languages, an array or a
+			// comma-separated string; duplicates fold, the order is fixed;
+			// null and the empty list are the default, none
+			if isNull {
+				writes = append(writes, write{key: k, clear: true})
+				continue
+			}
+			var list []string
+			if json.Unmarshal(raw, &list) != nil {
+				var text string
+				if json.Unmarshal(raw, &text) != nil {
+					return fail(http.StatusBadRequest, "%s: want a list of languages such as [\"de\", \"en\"], or null for none", k)
+				}
+				list = strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == ' ' })
+			}
+			for _, l := range list {
+				if !slices.Contains(store.LabelLanguages, strings.TrimSpace(l)) {
+					choices := strings.Join(store.LabelLanguages, ", ")
+					return refuseSaying(http.StatusBadRequest, fmt.Sprintf("%s: %q is none of %s", k, l, choices), codeSettingChoiceBad, k, choices)
+				}
+			}
+			v := strings.Join(foldLabelLanguages(list), ",")
+			if v == "" {
+				writes = append(writes, write{key: k, clear: true})
+				continue
+			}
 			writes = append(writes, write{key: k, name: &v})
 			continue
 		}
@@ -686,6 +789,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 				set(*wr.duration)
 			}
 		}
+		if wr.key == store.ProxyEnabledKey {
+			s.setProxySwitch(r.Context()) // as the store holds it now
+		}
 		if wr.key == store.WindowWarnKey || wr.key == store.WindowAlertKey {
 			s.loadWindowLimits(r.Context())
 		}
@@ -694,6 +800,14 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		}
 		if wr.key == store.ServerBackupTimeKey {
 			s.wakeServerBackups()
+		}
+		if wr.key == store.TimeZoneKey && wr.name != nil {
+			was, _ := from.(string)
+			s.zoneChanged(was, *wr.name, by, "changed")
+		}
+		if wr.key == store.TimeZoneKey {
+			s.proxyAlert(r.Context(), proxyAlertStay) // the zone moves the stays' dates, those of the apartments with none of their own
+			s.streamNudge.nudge()                     // and the until of the scoped streams
 		}
 		value := "default"
 		switch {
@@ -799,4 +913,16 @@ func parseSettingDuration(d durationSetting, text string) (time.Duration, error)
 		return 0, refuse(http.StatusBadRequest, codeSettingDurationRange, d.key, text, fmtDuration(d.min), fmtDuration(d.max))
 	}
 	return v, nil
+}
+
+// foldLabelLanguages is the label languages in list, each once, in
+// store.LabelLanguages' order.
+func foldLabelLanguages(list []string) []string {
+	var out []string
+	for _, l := range store.LabelLanguages {
+		if slices.ContainsFunc(list, func(x string) bool { return strings.TrimSpace(x) == l }) {
+			out = append(out, l)
+		}
+	}
+	return out
 }

@@ -7,6 +7,10 @@ The week programmes have [a page of their own](web-programmes.md).
 ## The page
 
 The page is for those who may set up a Cube.
+A user who is limited to apartments does not have it,
+whatever the role allows: neither ☰ nor a card offers it,
+and its address shows the home page instead
+([Apartments and guests](web-apartments.md)).
 Open it under **☰** → **Room settings**,
 or from a Cube card's **⋯** → **Room settings** on the home page,
 which shows that Cube's rooms alone.

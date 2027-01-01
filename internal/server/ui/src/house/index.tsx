@@ -60,6 +60,8 @@ const housePart = {
   loaded,
   /** The stream closed: what its events would have said is read on a timer. */
   streamClosed: arm,
+  /** Who is in is limited to apartments now: none of it is theirs (AP Apartments D73-A). */
+  forget: () => signedOut(),
   signInAsked: () => {
     view.value = null; // the card takes the focus
     sheet.value = null;

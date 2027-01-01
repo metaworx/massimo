@@ -398,6 +398,8 @@ class MainActivity : AppCompatActivity() {
         if (intent?.action != Intent.ACTION_VIEW || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
         val link = intent.dataString ?: return false
         bridge.offerLink(link)
+        // an invitation's link holds its one-time code: the bridge has it until the page takes it, the activity no longer
+        if (Link.holdsCode(link)) intent.data = null
         return true
     }
 
@@ -520,8 +522,15 @@ class MainActivity : AppCompatActivity() {
         if (!::web.isInitialized) return
         // The WebView's state holds what a page's fields hold, a password shown with the eye too: the app's own page, whose
         // dialogs take the passwords of the server on the phone, is kept by its address alone, which says whether App
-        // settings are open.
-        if (shown == Origins.APP) outState.putString(KEY_PAGE, web.url) else web.saveState(outState)
+        // settings are open. A history that still holds an invitation's fragment, its page not having taken it, is not saved
+        // either: the one-time code would be in the saved state. The list loads in such a page's place (the restore fails).
+        if (shown == Origins.APP) {
+            outState.putString(KEY_PAGE, web.url)
+        } else {
+            val history = web.copyBackForwardList()
+            val pages = (0 until history.size).map { history.getItemAtIndex(it) }
+            if (pages.none { Link.atInvitation(it.url) || Link.atInvitation(it.originalUrl) }) web.saveState(outState)
+        }
         // Below Android 9 the state is saved before onStop covers the page, so
         // the cover onStop is about to make is saved too.
         outState.putBoolean(KEY_COVERED, covered || hides())
@@ -983,7 +992,7 @@ class MainActivity : AppCompatActivity() {
             val outdated = if (server != null && der != null) CaTrust.outdated(server.pin.ca, der, Date()) else null
             val title = if (outdated == null) getString(R.string.cert_changed_title) else null
             val message = if (outdated == null) {
-                getString(R.string.cert_changed_text, server?.name ?: error.url)
+                getString(R.string.cert_changed_text, server?.name ?: error.url.substringBefore('#'))
             } else {
                 val (from, until, clock) = Prober.dates(outdated, Date())
                 getString(R.string.err_cert_dates, from, until, clock)

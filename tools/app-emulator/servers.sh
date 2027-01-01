@@ -66,7 +66,7 @@ servers_start() {
 	cube=$(servers_port cube "$s")
 	disc=$(servers_port disc "$s")
 	mkdir -p "$d"
-	workdir_start "$d" "$out/fakecube-$s.log" "$work/massimo" fakecube -greeting "$root/tools/ui-test/greeting.txt" \
+	workdir_start "$d" "$out/fakecube-$s.log" "$work/massimo" dev fakecube -greeting "$root/tools/ui-test/greeting.txt" \
 		-listen "127.0.0.1:$cube" -discovery "127.0.0.1:$disc"
 	pids+=("$!")
 	printf -v "pid_fakecube_$s" '%s' "$!"
@@ -118,6 +118,13 @@ servers_ready() {
 	# and a user of its own for the test of the second factor, which turns one on (PasswordConfirmsTest)
 	if ! printf '%s\n' "$password" | env -i PATH="$PATH" HOME="$HOME" MASSIMO_ENV_FILE=/dev/null \
 		"$work/massimo" -data "$work/$s" user add "$user-factor" -role operator -password-stdin >/dev/null 2>>"$out/serve-$s.log"; then
+		echo "app-emulator: the user was not added at server $s; its log: $out/serve-$s.log" >&2
+		return 1
+	fi
+	# and the maker of invitations (InvitationTest): the API makes no user with a password for the settings key, which has
+	# none to give, so the command line does
+	if ! printf '%s\n' "$password" | env -i PATH="$PATH" HOME="$HOME" MASSIMO_ENV_FILE=/dev/null \
+		"$work/massimo" -data "$work/$s" user add "$user-maker" -role owner -password-stdin >/dev/null 2>>"$out/serve-$s.log"; then
 		echo "app-emulator: the user was not added at server $s; its log: $out/serve-$s.log" >&2
 		return 1
 	fi

@@ -15,7 +15,7 @@
 
 import { effect, untracked } from "@preact/signals";
 import { minuteNow } from "../shared/clock";
-import { me } from "../shared/me";
+import { me, cubelessOf } from "../shared/me";
 import { ownAddress } from "../shared/pages";
 import { mounter, register } from "../shared/region";
 import { logRangeStart, upperFirst } from "./text";
@@ -29,7 +29,7 @@ import { logState } from "./state";
 import { completeEntries, foldSetpoints, readSetpoints, setpointRow, setpointSource, setpointText, setpointUntil } from "../shared/setpoints";
 import { leaveSetpoints } from "./setpointsStore";
 import {
-  appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logCubeChanged, logCubesPolled, logLineMatches, logLoadUsers, logOfChoices,
+  apartmentEvent, apartmentResumed, appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logApartmentChosen, logApartmentGone, logCubeChanged, logCubesPolled, logLineMatches, logLoadUsers, logOfChoices,
   logPollSet, logWhoChanged, pollLog, pruneLogRange, renderLog, serverEvent,
 } from "./store";
 
@@ -53,7 +53,12 @@ effect(() => {
 // in was known gets its who choice once it is, and another user's
 // sign-in reads the choice for them (logWhoChanged).
 effect(() => {
-  if (me.value) untracked(() => logWhoChanged()); // nobody known: nothing to read for
+  if (me.value) {
+    untracked(() => {
+      logWhoChanged(); // nobody known: nothing to read for
+      logPollSet(); // the poll follows who is in: a user bounded polls /log, as under All Cubes (AP Apartments v1.5, Block 10, part 10a)
+    });
+  }
 });
 
 // The log's address of its own: read from an address of the log, written
@@ -94,19 +99,29 @@ const log = register("log", {
   event(ev: LogEvent): void {
     appendLogEvent(ev);
   },
+  /** apartmentEvent and apartmentResumed follow the apartment's stream (app.js connectAptEvents). */
+  apartmentEvent,
+  apartmentResumed,
   render: renderLog,
   load: loadLog,
   poll: pollLog,
   prune: pruneLogRange,
   cubesPolled: logCubesPolled,
   cubeChanged: logCubeChanged,
-  /** cubeKnown loads the log shown before the page knew a Cube (app.js loadCubes): nothing of its choices is reset. */
-  cubeKnown(): void {
-    if (logState.open) void loadLog();
+  apartmentChosen: logApartmentChosen,
+  /** apartmentGone forgets the lines and the open alerts read, as a user limited to apartments has lost one (app.js forgetLost), and reads them anew. */
+  apartmentGone(): void {
+    forgetLogAlerts(); // an answer that the alerts are being worked out would keep those read before
+    logApartmentGone();
+    void loadLogAlerts();
   },
-  /** streamOpened reads on where a stream opened with nothing to say what was written before (app.js connectEvents). */
+  /** cubeKnown loads the log shown before the page knew a Cube (app.js loadCubes): nothing of its choices is reset. Nothing for a user limited to apartments. */
+  cubeKnown(): void {
+    if (!cubelessOf() && logState.open) void loadLog();
+  },
+  /** streamOpened reads on where a Cube's stream opened with nothing to say what was written before (app.js connectEvents); nothing for a user limited to apartments. */
   streamOpened(): void {
-    serverEvent({ kind: "resync" });
+    if (!cubelessOf()) serverEvent({ kind: "resync" });
   },
   selects: fillLogSelects,
   choicesChanged: logChoicesChanged,

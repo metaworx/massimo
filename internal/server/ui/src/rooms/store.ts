@@ -15,6 +15,7 @@
  */
 
 import { roomFormKey } from "../model/cube";
+import { roomKey } from "./route";
 import type { Outcome } from "../shared/action";
 import { focusForm } from "../shared/forms";
 import { effect } from "@preact/signals";
@@ -62,6 +63,11 @@ export type House = ReturnType<typeof newHouse>;
 
 const houses = liveMap(newHouse);
 
+/** forgetHouses forgets every view's House panel. */
+export function forgetHouses(): void {
+  houses.clear();
+}
+
 /** houseOf is the House panel of the Cube, made as it is first asked for. */
 export function houseOf(cube: string): House {
   return houses.of(cube);
@@ -88,20 +94,38 @@ export function cfgFormKey(serial: string, id: number, form?: string): string {
 }
 
 /**
- * A room's form asked to be opened (openRoom), by its Cube and its room,
- * with what opens it, until that Cube's rooms have loaded (takeOpening).
+ * A room's form asked to be opened (openRoom), by its view (a Cube's
+ * serial, or "apt:<uid>" for an apartment's) and its room's key (roomKey),
+ * with what opens it, until that view's rooms have loaded (takeOpening).
  */
-let opening: { serial: string; id: number; then: (room: PageRoom) => void } | null = null;
+let opening: { view: string; key: string; then: (room: PageRoom) => void } | null = null;
+
+/** dropOpening drops the request still waiting for the view, which is gone for who is in. */
+export function dropOpening(view: string): void {
+  if (opening?.view === view) opening = null;
+}
+
+/** viewNow names what the page shows the rooms of: "apt:<uid>" where an apartment is chosen, else the Cube's serial. */
+function viewNow(): string {
+  return state.apt ? "apt:" + state.apt.uid : state.serial || "";
+}
 
 /**
- * openRoom shows a form of a room from any page: its Cube the one seen, its
- * card opened, Home shown, then, once that Cube's rooms are there,
- * then(room) opens it.
+ * openRoom shows a form of a room from any page: its Cube's card or its
+ * apartment shown, the Cube seen from now on and its card opened, Home shown,
+ * then, once that view's rooms are there, then(room) opens it. What leaving a
+ * view drops of an earlier request is dropped before this one is noted.
  */
-export function openRoom(serial: string, id: number, then: (room: PageRoom) => void): void {
-  opening = { serial, id, then };
-  seeCube(serial);
-  setCardOpen(serial, true);
+export function openRoom(view: string, key: string, then: (room: PageRoom) => void): void {
+  const apartment = view.startsWith("apt:");
+  if (apartment) {
+    if (viewNow() !== view) selectApartment(view.slice(4), ""); // its name from the choice's list (app.js), never the apartment shown now's
+  } else showCubes();
+  opening = { view, key, then };
+  if (!apartment) {
+    seeCube(view);
+    setCardOpen(view, true);
+  }
   if (!isShown("tiles")) showView("tiles");
   takeOpening();
 }
@@ -113,7 +137,7 @@ export function openRoom(serial: string, id: number, then: (room: PageRoom) => v
  * put into the form (focusForm), which brings the row into view.
  */
 export function openSettings(serial: string, id: number): void {
-  openRoom(serial, id, (room) => {
+  openRoom(serial, serial + ":" + id, (room) => {
     if (!roomUI(room).open) toggleDevices(room, null);
     focusForm(vwtFormKey(serial, id));
   });
@@ -127,14 +151,19 @@ export function openSettings(serial: string, id: number): void {
 export function takeOpening(): void {
   const o = opening;
   if (!o) return;
-  if (state.serial !== o.serial) {
-    opening = null;
+  if (viewNow() !== o.view) {
+    opening = null; // a view no longer shown (a Cube's another was seen after, or once an apartment is)
     return;
   }
-  if (!cubeLoaded(o.serial) || state.data[o.serial]?.old) return; // its rooms not read yet
+  if (!cubeLoaded(o.view) || state.data[o.view]?.old) return; // its rooms not read yet
   opening = null;
-  const room = roomOfCube(o.serial, o.id);
+  const room = roomOf(o.view, o.key);
   if (room) o.then(room);
+}
+
+/** roomOf is the room of the view (a Cube's serial, or "apt:<uid>") with the key (roomKey) as the page has it now, undefined once it is gone. */
+export function roomOf(view: string, key: string): PageRoom | undefined {
+  return roomsOfCube(view).find((r) => roomKey(r) === key);
 }
 
 /** The timer of the next change of an open window's state by the clock alone. */
@@ -151,7 +180,8 @@ function planWindows(): void {
   windowTimer = null;
   const now = Date.now();
   let next = Infinity;
-  for (const r of state.cubes.flatMap((c) => roomsOfCube(c.serial))) {
+  const views = state.cubes.map((c) => c.serial).concat(state.apt ? "apt:" + state.apt.uid : []);
+  for (const r of views.flatMap(roomsOfCube)) {
     for (const d of r.devices) {
       if (!d.window || windowState(d) === "") continue;
       for (const at of [Date.parse(d.window.warn_at), Date.parse(d.window.alert_at)]) {

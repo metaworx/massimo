@@ -88,7 +88,15 @@ type repairAction struct {
 	// moves and removals do; config, the lock of the configuration
 	// writes (lockConfig).
 	structure bool
-	config    bool
+	// after, where set, runs once every step and the metadata went
+	// through, still under the structure lock: what the run writes beside
+	// the Cube, as a replacement's link in the store (devicelife_replace.go).
+	// Its error is the run's last step's, its what afterWhat.
+	after     func(ctx context.Context) error
+	afterWhat string
+	// config says the run holds the Cube's lock of the configuration
+	// writes and its lines are held as sent (lockConfig, noteSent).
+	config bool
 	// days are the days of the week programme the run writes to device.
 	days map[cube.Weekday]cube.DayProgram
 	// hold is the room a placement brings a thermostat into, whose state
@@ -96,12 +104,37 @@ type repairAction struct {
 	// its last step, the link half, reached a member (Server.roomBefore,
 	// AP RoomMajority, D15-A); 0 for none.
 	hold uint8
+	// bind is what the run writes beside the lines, which the plan's
+	// hash covers too: a replacement's Cube, device and life, its
+	// predecessor, state and choice, the end it writes to the store, and
+	// the name, room and room master the metadata leaves the device with,
+	// and each other master it changes (AP Apartments v1.2, Block 2a, T1,
+	// T5), so that a plan holds for the
+	// inputs it was shown with alone, also where it sends nothing.
+	bind []string
+	// left is, for a replacement, the predecessor's state on the Cube
+	// before the run's first step; the steps' leaves and metadataLeaves
+	// its state once each went through: "unchanged" (as before the
+	// run), "unlinked" (out of its room's links, still listed in its
+	// room), "unpaired" (no longer paired, still in the room and device
+	// list), "parked" (in room 0 under its parked name, paired) or
+	// "removed" (gone from the Cube; devicelife_predecessor.go). A run
+	// that stops answers the last as predecessor_left; "" for a repair
+	// with no predecessor.
+	left           string
+	metadataLeaves string
 }
 
-// repairCmd is one command of a repair and what it does.
+// repairCmd is one command of a repair and what it does; done, where
+// set, runs once the Cube took it, as a removal's t: drops the device
+// from the snapshot (cubelan.Client.ForgetDevice); leaves, where set, the
+// state a replacement's predecessor is in once it went through
+// (repairAction.left).
 type repairCmd struct {
-	what string
-	cmd  engine.Command
+	what   string
+	cmd    engine.Command
+	done   func()
+	leaves string
 }
 
 // repairPlan is the answer of a repair's GET, its preview.
@@ -181,9 +214,9 @@ func (s *Server) repair(action string, build func(*http.Request, *runtime) (*rep
 			return err
 		}
 		if run {
-			// The re-send of a configuration writes settings: a settings run
-			// refuses it before it says anything else.
-			if action == repairResend {
+			// A repair that writes settings: a settings run refuses it before
+			// it says anything else.
+			if action == repairResend || action == repairLifeRestore {
 				if err := s.checkUnlocked(r.Context(), rt); err != nil {
 					return err
 				}
@@ -209,8 +242,12 @@ func (s *Server) repair(action string, build func(*http.Request, *runtime) (*rep
 	}
 }
 
-// repairResend is the action of the re-send of a configuration.
-const repairResend = "config"
+// The repairs that write settings: the re-send of a configuration, and a
+// device given the settings of its predecessor or of its own last life.
+const (
+	repairResend      = "config"
+	repairLifeRestore = "life_restore"
+)
 
 // repairNothing is the preview of a repair with nothing to send now:
 // no plan and no steps, nothing saying why, with why's code and params,
@@ -256,6 +293,9 @@ func (s *Server) repairView(rt *runtime, a *repairAction) repairPlan {
 	}
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\n", a.name)
+	if len(a.bind) > 0 {
+		fmt.Fprintf(h, "b %s\n", strings.Join(a.bind, "\x1f"))
+	}
 	for _, st := range a.steps {
 		step := repairStep{What: st.what, Lines: wireLines(st.cmd.Lines)}
 		for _, l := range st.cmd.Lines {
@@ -263,6 +303,11 @@ func (s *Server) repairView(rt *runtime, a *repairAction) repairPlan {
 			case 's':
 				v.Radiograms++
 				v.Slots++
+				// The members are the snapshot's before the run: a step
+				// that comes after one taking a device out of the room
+				// (a replacement's out half, then its in half) counts
+				// that device too, one slot more than the Cube holds.
+				// The count errs on the safe side, deliberately.
 				if rc, err := cube.ParseRadioCommand(l.Data); err == nil && rc.Target.Room {
 					if n := len(cubeio.ConfigMembers(snap, rc.Target.RoomID, rt.hidden())); n > 1 {
 						v.Slots += n - 1
@@ -377,9 +422,14 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 		if a, err = build(r, rt); err != nil {
 			return repairRefusal(w, err)
 		}
+		if a.details["new_room"] == true {
+			if err := s.roomsInStep(ctx, rt); err != nil { // no deleted room's row for the new room
+				return err
+			}
+		}
 	}
-	// The one repair that writes settings is the re-send of a configuration,
-	// which a settings run locks.
+	// A repair that writes settings (repairResend, repairLifeRestore) waits
+	// for the settings' lock, which a settings run holds.
 	if a.config {
 		unlock, err := s.lockSettings(ctx, rt)
 		if err != nil {
@@ -415,6 +465,9 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 	answer := map[string]any{"action": a.name}
 	var results []repairStepResult
 	var failed error
+	// changed says that the Cube took a line of the run; left is the
+	// predecessor's state after the last step that went through.
+	changed, left := false, a.left
 	writer := rt.writerOf(ctx)
 	var answered []engine.Result // of the steps run, in their order
 	for i, st := range a.steps {
@@ -424,16 +477,33 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 			was.hold(rt, cubeio.Reached(st.cmd, res)) // the link half reached the room
 		}
 		sr := repairStepResult{What: st.what, Lines: len(st.cmd.Lines), Discarded: res.Discarded}
-		for _, rep := range res.Replies {
-			if rep.Type != 'S' {
-				sr.Accepted++
-			} else if p, err := cube.ParseSendResult(rep.Data); err == nil && !p.Discarded {
-				sr.Accepted++
+		took := false // the Cube took a line of the step other than an r:
+		for j, rep := range res.Replies {
+			accepted := rep.Type != 'S'
+			if !accepted {
+				p, err := cube.ParseSendResult(rep.Data)
+				accepted = err == nil && !p.Discarded
 			}
+			if accepted {
+				sr.Accepted++
+				// The replies are the lines', in order (engine.Result).
+				took = took || j < len(st.cmd.Lines) && st.cmd.Lines[j].Type != 'r'
+			}
+		}
+		changed = changed || sr.Accepted > 0
+		// A step that stopped after the Cube took some of its lines has
+		// left the predecessor as it leaves it, in part: an unlink half
+		// done is an unlinked predecessor still. The r:s of the flagged
+		// members, which an unlink half begins with (cubeio.MoveCommands),
+		// change no link, and alone leave it as it was.
+		if st.leaves != "" && (res.Err == nil || took) {
+			left = st.leaves
 		}
 		if res.Err != nil {
 			failed = s.commandError(rt, res, 0)
 			sr.failure = asFailure(failed)
+		} else if st.done != nil {
+			st.done()
 		}
 		results = append(results, sr)
 		if failed != nil {
@@ -444,9 +514,22 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 		failed = s.writeMetadata(ctx, rt, a.metadata)
 		sr := repairStepResult{What: "write the room and device list", Lines: 1}
 		if failed == nil {
-			sr.Accepted = 1
+			sr.Accepted, changed = 1, true
+			if a.metadataLeaves != "" {
+				left = a.metadataLeaves
+			}
 		} else {
 			sr.failure = asFailure(failed)
+		}
+		results = append(results, sr)
+	}
+	afterFailed := false
+	if failed == nil && a.after != nil {
+		failed = a.after(ctx)
+		sr := repairStepResult{What: a.afterWhat}
+		if failed != nil {
+			sr.failure = asFailure(failed)
+			afterFailed = true
 		}
 		results = append(results, sr)
 	}
@@ -468,13 +551,26 @@ func (s *Server) runRepair(w http.ResponseWriter, r *http.Request, rt *runtime, 
 	if failed != nil {
 		var he *httpError
 		status := http.StatusBadGateway
-		if errors.As(failed, &he) {
+		if errors.As(failed, &he) && !(afterFailed && changed) {
+			// The store's refusal after every write of the Cube went
+			// through is no refusal of the run: the Cube changed, and
+			// the answer says so with 502, the refusal nested (T3).
 			status = he.status
 		}
-		s.log.Warn("repair stopped", append(a.logAttrs(rt), "steps_done", len(results)-1, "steps", len(a.steps), "error", failed)...)
+		// What the stop left: whether the Cube took any of the run's
+		// lines, and where a predecessor is concerned, its state then.
+		answer["cube_changed"] = changed
+		if left != "" {
+			answer["predecessor_left"] = left
+		}
+		s.log.Warn("repair stopped", append(a.logAttrs(rt), "steps_done", len(results)-1, "steps", len(a.steps), "cube_changed", changed, "error", failed)...)
 		// error, code and params, the refusal that stopped it the reason
-		msg := fmt.Sprintf("%s: stopped at step %d of %d: %v", a.name, len(results), len(v.Steps), failed)
-		stopped := refuseSaying(status, msg, codeRepairStopped, len(results), len(v.Steps), refusalOf(failed))
+		total := len(v.Steps)
+		if a.after != nil {
+			total++ // the store's step, which the preview does not list as lines
+		}
+		msg := fmt.Sprintf("%s: stopped at step %d of %d: %v", a.name, len(results), total, failed)
+		stopped := refuseSaying(status, msg, codeRepairStopped, len(results), total, refusalOf(failed))
 		maps.Copy(answer, refusalOf(stopped))
 		writeJSON(w, status, answer)
 		return nil

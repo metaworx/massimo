@@ -12,10 +12,10 @@ so the duty cycle and the memory slots are accounted for once.
 **The proxy has no authentication, like the Cube: bind it to a trusted LAN.**
 
 ```bash
-massimo serve                       # proxy on :62910, discovery on UDP 23272
-massimo serve -proxy 192.168.1.5    # one interface
-massimo serve -proxy off            # API only
-massimo serve -proxy KEQ0000200=:62910 -proxy KEQ0000100=:62911
+massimo server run                       # proxy on :62910, discovery on UDP 23272
+massimo server run -proxy 192.168.1.5    # one interface
+massimo server run -proxy off            # API only
+massimo server run -proxy KEQ0000200=:62910 -proxy KEQ0000100=:62911
 ```
 
 Without `-proxy`, each Cube listens on its `MASSIMO_CUBE_<SERIAL>_PROXY` address,
@@ -59,6 +59,67 @@ MASSIMO_CUBE_KEQ0000100_PROXY=192.168.1.47
 
 The server then listens on each address and answers discovery for each
 Cube from its address, on one shared UDP socket.
+
+## Switches, and no sign-in
+
+The proxy has no sign-in.
+Any client on the LAN that reaches a listener reads and sets every room of its Cube,
+apartments or not.
+The apartments' scopes, which keep a guest to the rooms of a stay,
+bind the API and the apps, not this port.
+On a LAN the guests share, stop the proxy,
+or the listener of the Cubes they could reach.
+Home Assistant's `maxcube` integration reads through the proxy
+([homeassistant.md](homeassistant.md)), so it stops with it.
+
+Two switches stop a Cube's listener, and it runs only where both are on:
+
+- the setting `proxy.enabled` (`GET`/`PUT /api/v1/settings`, on by default)
+  for every listener;
+- the Cube's own `proxy_enabled` (`PUT /api/v1/cubes/{sn}`, on by default).
+
+A stop frees the port at once,
+closes the clients connected through it,
+and takes the listener out of the discovery replies.
+The listener is kept as it was,
+with its address, its discovery serial and its Cube's `-proxy-serial`.
+Turning the switches on starts it again there,
+not worked out again from the Cube's row;
+an address or serial put meanwhile replaces it.
+A port another program took meanwhile is tried again as above.
+Turning the setting on starts only the Cubes whose own switch is on.
+The Cube's `proxy_stopped` says which switch keeps a listener stopped
+(`server` or `cube`),
+and `cube_proxies` of `GET /api/v1/system` lists it
+with `listening` false and `stopped_by`.
+A server that starts with the setting off starts no listener
+and keeps them as stopped ones.
+The switches are stored and survive a restart;
+a restore brings back the switches of its backup.
+
+Where serve's `-proxy` fixes the listeners, the command line decides.
+Both switches are stored and stop nothing:
+the setting shows `fixed_by` `-proxy`,
+its `in_effect` saying whether a listener runs at all (false for `-proxy off`),
+and the Cube shows `proxy_fixed_by`.
+A start without `-proxy` takes them, as it does a changed proxy address.
+The environment and the settings file have no line for the switches.
+
+With the proxy off, the other massimo commands (`massimo cube status`, `cube backup`,
+and the rest) try the proxy first, as below, and then the Cube itself,
+which the running server holds, so they wait or fail until the proxy is on.
+
+The log's alert `proxy_apartments` ("shared LAN", at warn) says all this
+while some listener of a served Cube runs, bound or retrying,
+those fixed by `-proxy` included,
+and not only held closed by the maintenance mode,
+and an apartment has a user,
+a live stay of a live user in a live apartment that is current or coming
+(docs/api-v1.md, "The shared-LAN alert").
+It names no room, Cube or apartment, only the occasion and two counts.
+The server settles it when either ends, a holder of `settings` may settle it
+by hand, and after that it stays quiet, through a restart too,
+until the condition has ended and formed again.
 
 ## Clients find the proxy by themselves
 
@@ -188,7 +249,7 @@ The Cube answers a `t:` with an `A:` line for each device it names,
 each when it is done with it;
 the server waits for all of them before the next command,
 and the client gets one for each device it named, the hidden ones included.
-`serve -show-hidden` switches all of this off.
+`server run -show-hidden` switches all of this off.
 Once the Cube answered a client's `t:`,
 the server's copy forgets the devices it deleted,
 as after `DELETE /api/v1/cubes/{sn}/devices/{rf}`,
@@ -415,7 +476,7 @@ give the server a different serial for discovery replies,
 for example the real one with the first letter changed:
 
 ```bash
-massimo serve -proxy-serial XEQ0000200
+massimo server run -proxy-serial XEQ0000200
 ```
 
 or, in `.env`, `MASSIMO_CUBE_<SERIAL>_PROXY_SERIAL=XEQ0000200`.

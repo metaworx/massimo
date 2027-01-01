@@ -21,6 +21,8 @@ The page has three cards, **My profile**, **My settings** and **Notifications**,
 each with its icon in its head, that fold as System settings' do;
 from 900 px they stand two side by side, and My settings takes the whole width
 while its colour editor is open.
+A user who has stays in apartments has a fourth card, **My stays**
+([What a guest sees](web-apartments.md#what-a-guest-sees)).
 The addresses of the pages they were, `#profile`, `#prefs` and `#notify`,
 open the page at their card.
 The groups inside a card have titles of one look, a muted heading with a line above it
@@ -413,6 +415,8 @@ what the browser holds stays for its user or guest.
   with **Move up** and **Move down**, off at the ends (see [Rooms](web-rooms.md#rooms)).
   A move is saved at once.
   Its switch for this device keeps an order of this browser's own.
+  A user who is limited to apartments has no **Order of the cards**
+  ([Apartments and guests](web-apartments.md)).
 - **Appearance**:
   **Mode** is **Light**, **Dark** or **System**, as the system,
   which follows the device's setting and changes with it.

@@ -132,8 +132,15 @@ type Event struct {
 	// room when the event was emitted, or of the room itself for a room's
 	// own event; 0 for none (migration 0300).
 	RoomID int64
+	// DeviceID is the device's life the row belongs to, the devices.id;
+	// 0 for none (migration 0400).
+	DeviceID int64
 	// Visibility is VisibilityRead or VisibilityAudit; "" is read.
 	Visibility string
+	// ReadRoomID is the room a row of a windowed page is read by, which is
+	// RoomID but for a row written during a move (S3: effectiveRoom); 0 for
+	// none, and on any page without windows.
+	ReadRoomID int64
 	// SetBy is who or what changed a setpoint, on the row of a setpoint
 	// change alone; "" for any other row (migration 0300).
 	SetBy string
@@ -213,6 +220,16 @@ type EventQuery struct {
 	CommandID int64     // 0: any command's and none's
 	MinLevel  *int      // nil: every level
 	Audit     bool      // the rows of the audit visibility too
+	// Windows, where not nil, hold the page to the rows of a room within
+	// one of its windows, a row of a move read by the room it left
+	// (windowTerm; AP Apartments v1.5, Block 12): a scoped user's log, with
+	// no server row. An empty list is no row at all, nil no limit.
+	Windows []LogWindow
+	// SetpointUsers, with Windows and a CommandID, are the users whose
+	// setpoint changes the command finds: another user's or a proxy's, which
+	// a scoped reader reads as "other" without a command id, is found by
+	// neither (AP Apartments v1.6, Block 19 item 2).
+	SetpointUsers []int64
 	// AuditKinds, without Audit, are the kinds whose rows of the audit
 	// visibility are read all the same.
 	AuditKinds []string
@@ -236,7 +253,11 @@ type EventQuery struct {
 
 // eventWriter is the state of the writer goroutine.
 type eventWriter struct {
-	queue chan Event
+	// queue holds pointers: its room is taken as the store opens, and an
+	// event is some 200 bytes, so eventBuffer of them would take nearly a
+	// megabyte a store. The tests' runner keeps the stores of a package's
+	// finished tests until its end, which a 32-bit process has no room for.
+	queue chan *Event
 	flush chan chan error
 	prune chan struct{}
 	// pruneCommands asks for a prune of the finished commands
@@ -253,7 +274,7 @@ type eventWriter struct {
 }
 
 func (w *eventWriter) init() {
-	w.queue = make(chan Event, eventBuffer)
+	w.queue = make(chan *Event, eventBuffer)
 	w.flush = make(chan chan error)
 	w.prune = make(chan struct{}, 1)
 	w.pruneCommands = make(chan struct{}, 1)
@@ -292,7 +313,7 @@ func (s *Store) AddEvent(e Event) {
 		return
 	}
 	select {
-	case s.ev.queue <- e:
+	case s.ev.queue <- &e:
 	default:
 		n := s.ev.dropped.Add(1)
 		if s.warn("full") {
@@ -368,7 +389,7 @@ func (s *Store) runEvents(ctx context.Context, done chan struct{}) {
 		for {
 			select {
 			case e := <-w.queue:
-				batch = append(batch, e)
+				batch = append(batch, *e)
 			default:
 				return
 			}
@@ -417,7 +438,7 @@ func (s *Store) runEvents(ctx context.Context, done chan struct{}) {
 	for {
 		select {
 		case e := <-w.queue:
-			batch = append(batch, e)
+			batch = append(batch, *e)
 			if len(batch) >= flushAt {
 				write()
 			} else if due == nil {
@@ -459,10 +480,10 @@ func (s *Store) writeEvents(ctx context.Context, batch []Event) error {
 }
 
 // insertEvents writes a batch in one transaction. A row that names a
-// room a restore removed while it waited is kept without that reference
-// (clearGone; AP Apartments v1.5, D68-B). A row the store still refuses
-// for what it holds (refusedRow), such as one that names a command or a
-// user a restore removed, is dropped alone, as AddEvent drops one without
+// command, a user, a room or a device a restore removed while it waited
+// is kept without that reference (clearGone; AP Apartments v1.5, D68-B).
+// A row the store still refuses for what it holds (refusedRow), such as
+// one of a removed Cube, is dropped alone, as AddEvent drops one without
 // JSON: refused is the first such row's error, and the rest of the batch
 // is written. Any other failure, err, drops the batch. Either drop is
 // counted and logged once a minute. With a Settler, each line settles in
@@ -575,16 +596,49 @@ func (s *Store) insertEvents(ctx context.Context, batch []Event) (refused, err e
 	return refused, nil
 }
 
-// clearGone clears the reference of e, a row a foreign key refused, to a
-// room the store no longer holds, and reports whether the row is to be
-// inserted again. A row refused for another reference is refused again.
+// clearGone clears the references of e, a row a foreign key refused, to
+// rows the store no longer holds, and reports whether the row is to be
+// inserted again. The command, the room and the device are cleared each
+// alone. The users are cleared both where one of them is gone, and the
+// row's data says "user_lost": a NULL real user reads as the effective
+// one (server.rowUsers), so clearing one alone would name the other as
+// who did it, and no user at all reads as the server's own act. A row
+// whose data is no object to mark is not inserted again. The Cube is never
+// cleared: a row of a removed Cube is refused again and dropped, as that
+// Cube's written lines went with it.
 func clearGone(ctx context.Context, tx *sql.Tx, e *Event) (bool, error) {
-	var room bool
-	err := tx.QueryRowContext(ctx, `SELECT ?1 = 0 OR EXISTS (SELECT 1 FROM rooms WHERE id = ?1)`, e.RoomID).Scan(&room)
-	if err != nil || room {
+	var effective, byReal, command, room, device bool
+	err := tx.QueryRowContext(ctx, `SELECT
+		?1 = 0 OR EXISTS (SELECT 1 FROM users WHERE id = ?1),
+		?2 = 0 OR EXISTS (SELECT 1 FROM users WHERE id = ?2),
+		?3 = 0 OR EXISTS (SELECT 1 FROM commands WHERE id = ?3),
+		?4 = 0 OR EXISTS (SELECT 1 FROM rooms WHERE id = ?4),
+		?5 = 0 OR EXISTS (SELECT 1 FROM devices WHERE id = ?5)`,
+		e.EffectiveUserID, e.RealUserID, e.CommandID, e.RoomID, e.DeviceID).
+		Scan(&effective, &byReal, &command, &room, &device)
+	if err != nil || effective && byReal && command && room && device {
 		return false, err
 	}
-	e.RoomID = 0
+	if !effective || !byReal {
+		var data map[string]json.RawMessage
+		if json.Unmarshal(e.Data, &data) != nil || data == nil {
+			return false, nil
+		}
+		data["user_lost"] = json.RawMessage("true")
+		if e.Data, err = json.Marshal(data); err != nil {
+			return false, err
+		}
+		e.EffectiveUserID, e.RealUserID = 0, 0
+	}
+	if !command {
+		e.CommandID = 0
+	}
+	if !room {
+		e.RoomID = 0
+	}
+	if !device {
+		e.DeviceID = 0
+	}
 	return true, nil
 }
 
@@ -611,8 +665,8 @@ const (
 )
 
 // insertEvent inserts one row of the log, with eventValues.
-const insertEvent = `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, set_by)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const insertEvent = `INSERT INTO log (uuid, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, device_id, set_by)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 // eventDefaults is e as it is written: its time, visibility and real user
 // filled where not given.
@@ -632,7 +686,7 @@ func (s *Store) eventDefaults(e Event) Event {
 // eventValues are the values of insertEvent for e, with a new uuid.
 func eventValues(e Event) []any {
 	return []any{newUUID(), nullID(e.CubeID), formatTime(e.Time), e.Kind, e.Source, e.Level, e.Device, e.Serial,
-		nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID),
+		nullID(e.EffectiveUserID), nullID(e.RealUserID), string(e.Data), nullID(e.CommandID), e.Visibility, nullID(e.RoomID), nullID(e.DeviceID),
 		sql.NullString{String: e.SetBy, Valid: e.SetBy != ""}}
 }
 
@@ -933,7 +987,8 @@ func pageWalks(q EventQuery) (cubes []int64, queries []EventQuery, bounded bool)
 	if len(q.CubeIDs) > 0 {
 		cubes = slices.Compact(slices.Sorted(slices.Values(q.CubeIDs)))
 	}
-	if q.Server && !slices.Contains(cubes, 0) {
+	// the server's rows are no room's: a page of windows has none of them
+	if q.Server && q.Windows == nil && !slices.Contains(cubes, 0) {
 		cubes = append(cubes, 0)
 	}
 	queries = []EventQuery{q}
@@ -1096,7 +1151,7 @@ func openQuery(q EventQuery, cube int64, groups []openGroup, limit int) (string,
 	if !q.Since.IsZero() {
 		add("time >= ?", formatTime(q.Since))
 	}
-	more, values := rowTerms(q)
+	more, values := rowTerms(q, cube)
 	where, args = append(where, more...), append(args, values...)
 	term, order := "", "DESC"
 	if len(where) > 0 {
@@ -1105,11 +1160,24 @@ func openQuery(q EventQuery, cube int64, groups []openGroup, limit int) (string,
 	if q.Forward {
 		order = "ASC"
 	}
-	return openRowsQuery(cube, groups, term, args, order, limit)
+	columns := eventColumns
+	if q.Windows != nil {
+		columns = eventColumnsRead + effectiveRoom
+	}
+	return openRowsQuery(columns, cube, groups, term, args, order, limit)
 }
 
-// eventColumns are the columns of a SELECT that readEvents scans.
-const eventColumns = `id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, set_by, settled_by_id`
+// eventColumnsRead are the columns of a SELECT that readEvents scans, but
+// the last, the room a row is read by: a page of windows gives it
+// (effectiveRoom), every other read none (eventColumns).
+const eventColumnsRead = `id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, set_by, settled_by_id,
+	coalesce((SELECT p.merged_into FROM devices p WHERE p.id = log.device_id), device_id), `
+
+const eventColumns = eventColumnsRead + `NULL`
+
+// settleColumns are eventColumns for the settling's own reads, which ask
+// no life's merge and so read no devices row.
+const settleColumns = `id, cube_id, time, kind, source, level, device, serial, effective_user_id, real_user_id, data, command_id, visibility, room_id, set_by, settled_by_id, device_id, NULL`
 
 type rowsQueryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
@@ -1125,14 +1193,15 @@ func readEvents(ctx context.Context, db rowsQueryer, query string, args ...any) 
 	out := []Event{}
 	for rows.Next() {
 		var e Event
-		var cubeID, userID, realID, commandID, roomID, settledBy sql.NullInt64
+		var cubeID, userID, realID, commandID, roomID, settledBy, deviceID, readRoom sql.NullInt64
 		var at, setBy sql.NullString
 		var data string
-		if err := rows.Scan(&e.ID, &cubeID, &at, &e.Kind, &e.Source, &e.Level, &e.Device, &e.Serial, &userID, &realID, &data, &commandID, &e.Visibility, &roomID, &setBy, &settledBy); err != nil {
+		if err := rows.Scan(&e.ID, &cubeID, &at, &e.Kind, &e.Source, &e.Level, &e.Device, &e.Serial, &userID, &realID, &data, &commandID, &e.Visibility, &roomID, &setBy, &settledBy, &deviceID, &readRoom); err != nil {
 			return nil, err
 		}
 		e.CubeID, e.EffectiveUserID, e.RealUserID, e.CommandID, e.SettledByID = cubeID.Int64, userID.Int64, realID.Int64, commandID.Int64, settledBy.Int64
-		e.RoomID, e.SetBy = roomID.Int64, setBy.String
+		e.RoomID, e.DeviceID, e.ReadRoomID = roomID.Int64, deviceID.Int64, readRoom.Int64
+		e.SetBy = setBy.String
 		e.Time, e.Data = parseTime(at), json.RawMessage(data)
 		out = append(out, e)
 	}
@@ -1155,7 +1224,27 @@ func readEvents(ctx context.Context, db rowsQueryer, query string, args ...any) 
 // instead of every row of the Cube. A page of the open rows alone is
 // openQuery's.
 func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
+	// A page of windows reads the id range between the earliest start and
+	// the latest end of the windows of its Cube, as it reads Since and
+	// Before, and the windows themselves are a filter (windowTerm): the
+	// walk keeps its own index and the id order (AP Apartments v1.5,
+	// Block 12).
+	var ws []LogWindow
+	if q.Windows != nil {
+		ws = windowsOfCube(q.Windows, cube)
+		from, to := windowsBounds(ws)
+		if from.After(q.Since) {
+			q.Since = from
+		}
+		if !to.IsZero() && (q.Before.IsZero() || to.Before(q.Before)) {
+			q.Before = to
+		}
+	}
 	where, args := []string{cubeTerm(cube)}, cubeArgs(cube)
+	// The rows of one room of a page of windows are looked up by id
+	// (roomRows): the time bounds are then a filter alone, their id bounds
+	// a scan of the Cube's whole time range for nothing.
+	byRoom := q.Windows != nil && q.RoomID != 0 && q.CommandID == 0
 	if q.AfterID > 0 {
 		where, args = append(where, "id > ?"), append(args, q.AfterID)
 	}
@@ -1171,18 +1260,24 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	}
 	if !q.Before.IsZero() {
 		at := formatTime(q.Before)
-		where = append(where, "id <= (SELECT max(id) FROM log WHERE "+cubeTerm(cube)+" AND time < ?)", "+time < ?")
-		args = append(args, cubeArgs(cube, at, at)...)
+		if !byRoom {
+			where = append(where, "id <= (SELECT max(id) FROM log INDEXED BY log_cube_time WHERE "+cubeTerm(cube)+" AND time < ?)")
+			args = append(args, cubeArgs(cube, at)...)
+		}
+		where, args = append(where, "+time < ?"), append(args, at)
 	}
 	if !q.Since.IsZero() {
 		at := formatTime(q.Since)
-		where = append(where, "id >= (SELECT min(id) FROM log WHERE "+cubeTerm(cube)+" AND time >= ?)", "+time >= ?")
-		args = append(args, cubeArgs(cube, at, at)...)
+		if !byRoom {
+			where = append(where, "id >= (SELECT min(id) FROM log INDEXED BY log_cube_time WHERE "+cubeTerm(cube)+" AND time >= ?)")
+			args = append(args, cubeArgs(cube, at)...)
+		}
+		where, args = append(where, "+time >= ?"), append(args, at)
 	}
 	if q.Kind != "" {
 		where, args = append(where, "kind = ?"), append(args, q.Kind)
 	}
-	more, values := rowTerms(q)
+	more, values := rowTerms(q, cube)
 	where, args = append(where, more...), append(args, values...)
 	if !q.Audit {
 		// A filter, as the level: few rows are the audit's.
@@ -1202,13 +1297,25 @@ func eventsQuery(q EventQuery, cube int64, limit int) (string, []any) {
 	if q.Forward {
 		order = "ASC"
 	}
-	return `SELECT ` + eventColumns + ` FROM log WHERE ` + strings.Join(where, " AND ") +
+	columns, from := eventColumns, "log"
+	if q.Windows != nil {
+		columns = eventColumnsRead + effectiveRoom
+	}
+	if byRoom {
+		// The room's rows by id, looked up by the rowid alone: a walk of
+		// the Cube's index would read the whole Cube for a quiet room. A
+		// command's few rows are read by log_command as they are.
+		term, a := roomRows(q, cube)
+		where, args = append(where, term), append(args, a...)
+		from = "log NOT INDEXED"
+	}
+	return `SELECT ` + columns + ` FROM ` + from + ` WHERE ` + strings.Join(where, " AND ") +
 		` ORDER BY id ` + order + ` LIMIT ?`, append(args, limit)
 }
 
 // rowTerms are the terms of a page that are neither a bound nor a row's
 // kind, level or visibility.
-func rowTerms(q EventQuery) (where []string, args []any) {
+func rowTerms(q EventQuery, cube int64) (where []string, args []any) {
 	if q.Source != "" {
 		where, args = append(where, "source = ?"), append(args, q.Source)
 	}
@@ -1219,16 +1326,37 @@ func rowTerms(q EventQuery) (where []string, args []any) {
 		where, args = append(where, "serial = ?"), append(args, q.Serial)
 	}
 	if q.RoomID != 0 {
-		where, args = append(where, "room_id = ?"), append(args, q.RoomID)
+		// A page of windows reads a row by the room it is read by
+		// (effectiveRoom), so that a move's row never answers for the room
+		// the device went to.
+		term := "room_id = ?"
+		if q.Windows != nil {
+			term = effectiveRoom + " = ?"
+		}
+		where, args = append(where, term), append(args, q.RoomID)
 	}
 	// The literal term: SQLite takes the partial indexes of the setpoint
 	// changes (migration 0300, log_set and log_set_room) only for terms
 	// that imply their WHERE.
+	// With windows and a command (a scoped reader's) the term is a filter:
+	// log_command reads the command's few rows, not log_set every
+	// setpoint change of the Cube.
 	if q.Setpoints || q.NoProgram {
-		where = append(where, "set_by IS NOT NULL")
+		term := "set_by IS NOT NULL"
+		if q.Windows != nil && q.CommandID != 0 {
+			term = "+set_by IS NOT NULL"
+		}
+		where = append(where, term)
 	}
 	if q.NoProgram {
-		where = append(where, "+set_by NOT IN ('program', 'linked')")
+		term := "+set_by NOT IN ('program', 'linked')"
+		if q.Windows != nil {
+			// A scoped reader is told "other" for a linked row of a move,
+			// read by the room the device left, so the row stays: dropping
+			// it would tell that it was linked.
+			term = "(" + term + " OR +set_by = 'linked' AND " + effectiveRoom + " IS NOT log.room_id)"
+		}
+		where = append(where, term)
 	}
 	if q.UserID != 0 {
 		if q.byReal {
@@ -1241,8 +1369,54 @@ func rowTerms(q EventQuery) (where []string, args []any) {
 	}
 	if q.CommandID != 0 {
 		where, args = append(where, "command_id = ?"), append(args, q.CommandID)
+		if q.Windows != nil {
+			users, _ := json.Marshal(append([]int64{}, q.SetpointUsers...))
+			where = append(where, "+(set_by IS NULL OR set_by NOT IN ('user', 'proxy') OR set_by = 'user' AND effective_user_id IN (SELECT value FROM json_each(?)))")
+			args = append(args, string(users))
+		}
+	}
+	if q.Windows != nil {
+		term, a := windowTerm(windowsOfCube(q.Windows, cube))
+		where, args = append(where, term), append(args, a...)
+		// A settings run and a restore are the house's: their lines name
+		// rooms and devices, and none of them is a scoped reader's (AP
+		// HouseSettings).
+		where = append(where, "+kind NOT IN ('config_run', 'config_run_room', 'restore_step', 'restore_done')")
 	}
 	return where, args
+}
+
+// roomRows is the term of a windowed page of one room (RoomID) that names
+// the rows that can be read by it (effectiveRoom), by an index of the
+// room: those that lie in it, or in the room a device that left it went
+// to, a move's row lying there, and, for a device that left it for no
+// room, the device's rows with no room. The terms of the room and of the
+// windows still hold each row.
+func roomRows(q EventQuery, cube int64) (string, []any) {
+	const left = `FROM devices l JOIN devices n ON n.cube_id = l.cube_id AND n.device_key = l.device_key
+		AND n.started_at = l.ended_at WHERE l.room_id = ?`
+	const rooms = `(SELECT ? UNION ALL SELECT n.room_id ` + left + ` AND n.room_id IS NOT NULL)`
+	var inRooms string
+	var args []any
+	if q.Setpoints || q.NoProgram {
+		inRooms = "SELECT id FROM log INDEXED BY log_set_room WHERE " + cubeTerm(cube) + " AND room_id IN " + rooms + " AND set_by IS NOT NULL"
+		args = append(cubeArgs(cube), q.RoomID, q.RoomID)
+	} else {
+		inRooms = "SELECT id FROM log INDEXED BY log_room_time WHERE room_id IN " + rooms
+		args = []any{q.RoomID, q.RoomID}
+		if !q.Since.IsZero() {
+			inRooms, args = inRooms+" AND time >= ?", append(args, formatTime(q.Since))
+		}
+		if !q.Before.IsZero() {
+			inRooms, args = inRooms+" AND time < ?", append(args, formatTime(q.Before))
+		}
+	}
+	roomless := "SELECT id FROM log INDEXED BY log_cube_serial WHERE " + cubeTerm(cube) +
+		" AND serial IN (SELECT l.serial " + left + " AND n.room_id IS NULL" +
+		// a row of such a device may name no serial
+		" UNION ALL SELECT '' WHERE EXISTS (SELECT 1 " + left + " AND n.room_id IS NULL)) AND room_id IS NULL"
+	args = append(append(args, cubeArgs(cube)...), q.RoomID, q.RoomID)
+	return "id IN (" + inRooms + " UNION ALL " + roomless + ")", args
 }
 
 // NewestEventID is the id of the log's newest row, of any Cube, the

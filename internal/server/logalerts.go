@@ -181,6 +181,14 @@ var settleRules = map[string]settleRule{
 	// holder of backup.server; a person's settle of the alert alone does
 	// not settle it
 	"key_file": {by: []string{"key_file_ok"}},
+	// the server's time zone, UTC or a fixed offset or any name that names
+	// no place: a change to a named zone, or a holder of settings by hand
+	// (timezone.go; AP Apartments v1.4, D51-E)
+	"time_zone": {by: []string{"time_zone_ok"}, hand: true},
+	// a proxy that listens while an apartment has a user (proxy_alert.go;
+	// AP Apartments v1.4, Block 8): the settled line the server writes once
+	// either ends, or a holder of settings by hand
+	"proxy_apartments": {},
 	// a room's members that disagree, or a re-send of its state that
 	// failed: its members agreeing again; a member that does not follow
 	// its week programme: the member following it again, or out of auto
@@ -237,6 +245,48 @@ var settleRules = map[string]settleRule{
 	// person, since a room put right before that check, or a line
 	// without a room, has no agreement that settles it (D16-A)
 	"wall_reset": {by: []string{"disagree"}, when: says("outcome", "agree"), match: wallAgreed, hand: true},
+	// a replaced device back with a new life (devices.go, AP Apartments
+	// v1.2, D24.5): the same device put into a room other than the
+	// alert's, or removed from the Cube, by the room and device list's
+	// change or its forget; or a person, where neither comes
+	// Its line of a change names its devices in list_changes and none of its
+	// own, so the rule is not of a device.
+	"device_returned": {by: []string{"metadata", "device_forgotten"}, when: movesOrLeaves, match: returnSettles, any: true, hand: true},
+}
+
+// movesOrLeaves: a later line by which a device can have left the room it
+// came back to: a forget, or a change of the list that takes a device out
+// or puts one into a room.
+func movesOrLeaves(later *event) bool {
+	return later.Kind == "device_forgotten" || slices.ContainsFunc(later.ListChanges, func(c listChange) bool {
+		return c.What == "device_left" || c.Room != 0 && (c.What == "device_moved" || c.What == "device_added")
+	})
+}
+
+// returnSettles: a later line that puts the returned device into a room
+// other than the alert's room (a move or a placement, the room and
+// device list's device_moved or device_added), takes it out of the list
+// (device_left), or forgets it (device_forgotten). A change into the
+// alert's own room does not settle it.
+func returnSettles(alert, later *event) bool {
+	if later.Kind == "device_forgotten" {
+		return later.Device == alert.Device
+	}
+	room := summaryText(alert, "room")
+	for _, c := range later.ListChanges {
+		if c.Device != alert.Device {
+			continue
+		}
+		switch c.What {
+		case "device_left":
+			return true
+		case "device_moved", "device_added":
+			if c.Room != 0 && fmt.Sprint(c.Room) != room {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // says is a rule's when: a later event whose summary has one of the
@@ -319,7 +369,7 @@ func commandSettles(later *event) bool {
 }
 
 // commandSettled: a later command, acknowledged, settles the failed ones
-// of its device and key; a proxy client's failed one, or a count of them,
+// of its device and key (sameCommand); a proxy client's failed one, or a count of them,
 // the proxy clients' alone, but for the line it counts more of. The line
 // that counts further devices' (rest) stands for none of them: only the
 // next such line, or a person, settles it.
@@ -341,9 +391,15 @@ func countedCommand(ev *event) bool {
 	return !belowWarn(ev) && summaryText(ev, "asked") == setByProxy
 }
 
-// sameCommand: a command for the same device and key.
+// sameCommand: a command for the same device and key; without a device,
+// as a room's command that was passed on, for the same room too. A
+// device that has moved is still the same device. A stored line has its
+// room's row (roomRow), one of the ring its room's number (room).
 func sameCommand(alert, later *event) bool {
-	return later.Device == alert.Device && summaryText(later, "key") == summaryText(alert, "key")
+	if later.Device != alert.Device || summaryText(later, "key") != summaryText(alert, "key") {
+		return false
+	}
+	return later.Device != "" || later.roomRow == alert.roomRow && later.room == alert.room
 }
 
 // pairingSettles: a pairing not stopped settles at its end, one not
@@ -402,6 +458,8 @@ type logAlert struct {
 	Seen *bool `json:"seen,omitempty"`
 	// Settle says that a person settles it (settleLogAlert), and of a
 	// failed sign-in that the reader may (signInRights); true or absent.
+	// Never on the house's alerts and flags a scoped reader is listed
+	// (D66-A).
 	Settle bool `json:"settle,omitempty"`
 	// Line, with lines=true, is its line as GET /api/v1/log lists it;
 	// absent without.
@@ -482,6 +540,19 @@ func factorResetSettles(p *principal, line *event, byOther bool) bool {
 	return isOwner(p)
 }
 
+// storeCubes are the Cubes with a row in the store: each row's id with the
+// Cube's S/N, and with its runtime.
+func (s *Server) storeCubes() (map[int64]string, map[int64]*runtime) {
+	cubes := map[int64]string{}
+	rts := map[int64]*runtime{}
+	for _, rt := range s.runtimes() {
+		if id := rt.storeID.Load(); id != 0 {
+			cubes[id], rts[id] = rt.cubeSerial(), rt
+		}
+	}
+	return cubes, rts
+}
+
 // alertQuery is a request's page of the alerts.
 type alertQuery struct {
 	after  int64 // the alerts after this id alone
@@ -547,6 +618,8 @@ func (s *Server) alertFor(ctx context.Context, st *store.Store, rd *alertReader,
 		a.Settle = factorResetSettles(rd.p, a.line, rd.byOther)
 	case "login_failed":
 		a.Settle = rd.rights.may(a.line)
+	case kindTimeZone, kindProxyApartments:
+		a.Settle = rd.p.has("settings") // the time zone and the proxy are the settings' to put right
 	}
 	return a
 }
@@ -561,8 +634,12 @@ func (s *Server) alertFor(ctx context.Context, st *store.Store, rd *alertReader,
 // so that how much else was logged leaves none out; one that ends by its
 // time is asked at the read. A Cube without a row keeps its lines in its
 // ring, which the alerts leave out: a mark is kept in the store, by the
-// store's ids; a Cube removed takes its row and so its alerts (D13).
+// store's ids; a Cube removed takes its row and so its alerts (D13). A
+// scoped principal gets its own alone (scopedPage).
 func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal, q alertQuery) (alertPage, error) {
+	if p.scoped() {
+		return s.scopedPage(ctx, st, p, q)
+	}
 	var page alertPage
 	rd, err := s.alertReaderOf(ctx, st, p)
 	if err != nil {
@@ -591,10 +668,23 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal, q
 	return page, err
 }
 
-// openPage reads the log's part of a page of the alerts: the open rows
-// newest first, a store's page at a time, until one more than the page
-// holds is found, the rows end, or alertPageReads is reached.
+// openPage reads the log's part of a page of the alerts: the open rows of
+// every Cube and of the server that the reader sees (openRun).
 func (s *Server) openPage(ctx context.Context, st *store.Store, rd *alertReader, q alertQuery) (alertPage, error) {
+	base := logQuery{audit: rd.audit, auditKinds: rd.named}
+	return s.openRun(ctx, st, rd.cubes, base, q, func(line *event, audit bool) (logAlert, bool) {
+		if !rd.sees(line, audit) {
+			return logAlert{}, false
+		}
+		return s.alertFor(ctx, st, rd, line), true
+	})
+}
+
+// openRun reads the open rows that base asks for, of the Cubes of cubes
+// and, without windows, the server's, newest first, a store's page at a
+// time, until one more alert than q's page holds is found, the rows end,
+// or alertPageReads is reached; take says which lines are alerts.
+func (s *Server) openRun(ctx context.Context, st *store.Store, cubes map[int64]string, base logQuery, q alertQuery, take func(line *event, audit bool) (logAlert, bool)) (alertPage, error) {
 	var page alertPage
 	now := time.Now()
 	after := q.after
@@ -603,7 +693,9 @@ func (s *Server) openPage(ctx context.Context, st *store.Store, rd *alertReader,
 	}
 	before := q.before
 	for range alertPageReads {
-		rows, err := s.storedRows(ctx, st, rd.cubes, logQuery{open: true, minLevel: store.LevelWarn, after: after, beforeID: before, audit: rd.audit, auditKinds: rd.named, limit: maxAlertPage})
+		lq := base
+		lq.open, lq.minLevel, lq.after, lq.beforeID, lq.limit = true, store.LevelWarn, after, before, maxAlertPage
+		rows, err := s.storedRows(ctx, st, cubes, lq)
 		if err != nil {
 			return page, err
 		}
@@ -611,17 +703,21 @@ func (s *Server) openPage(ctx context.Context, st *store.Store, rd *alertReader,
 		for _, row := range rows {
 			audits[row.ID] = row.Visibility == store.VisibilityAudit
 		}
-		lines := s.eventsOf(ctx, st, rd.cubes, rows)
+		lines := s.eventsOf(ctx, st, cubes, rows)
 		for i := range lines {
 			line := &lines[i]
-			if ended(line, now) || !rd.sees(line, audits[line.ID]) || q.seen != nil && q.seen.seen(line.ID) {
+			if ended(line, now) || q.seen != nil && q.seen.seen(line.ID) {
+				continue
+			}
+			a, ok := take(line, audits[line.ID])
+			if !ok {
 				continue
 			}
 			if len(page.alerts) == q.limit {
 				page.next = page.alerts[q.limit-1].ID
 				return page, nil
 			}
-			page.alerts = append(page.alerts, s.alertFor(ctx, st, rd, line))
+			page.alerts = append(page.alerts, a)
 		}
 		if len(rows) < maxAlertPage {
 			return page, nil
@@ -776,7 +872,9 @@ func (s *Server) ownAlerts(ctx context.Context, st *store.Store, p *principal) (
 	if !st.AlertsSettled() { // a restore replaced the log meanwhile
 		return nil, false, nil
 	}
-	return own, more, nil
+	// that older failed sign-ins of anybody's were not looked at is the
+	// house's to know, not a scoped principal's
+	return own, more && !p.scoped(), nil
 }
 
 // factorResetsOf are the resets of u's second factor since u last set one
@@ -976,10 +1074,17 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 	// Asked again after the read: a restore may have replaced the log
 	// between, whose rows say nothing yet.
 	var page alertPage
+	var names nameRule
+	p := principalOf(r)
 	pending := !st.AlertsSettled()
 	if !pending {
-		if page, err = s.logAlerts(r.Context(), st, principalOf(r), aq); err != nil {
+		if page, err = s.logAlerts(r.Context(), st, p, aq); err != nil {
 			return err
+		}
+		if p.scoped() {
+			if names, err = s.scopedNames(r.Context(), st, p); err != nil {
+				return err
+			}
 		}
 		pending = !st.AlertsSettled()
 	}
@@ -990,6 +1095,9 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 	}
 	out.Level, out.NextBefore, out.More = page.level, page.next, page.next != 0
 	for _, a := range page.alerts {
+		if p.scoped() {
+			a = names.alert(a)
+		}
 		if withSeen {
 			seen := marks.seen(a.ID)
 			a.Seen = &seen
@@ -1010,6 +1118,9 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) alertByID(ctx context.Context, st *store.Store, p *principal, id int64) (a logAlert, ok bool, err error) {
 	if err := st.FlushEvents(ctx); err != nil {
 		s.log.Warn("api: the log's pending events not written", "error", err)
+	}
+	if p.scoped() {
+		return s.scopedByID(ctx, st, p, id)
 	}
 	rd, err := s.alertReaderOf(ctx, st, p)
 	if err != nil {
@@ -1051,7 +1162,8 @@ func (s *Server) alertByID(ctx context.Context, st *store.Store, p *principal, i
 // kind, the person named; the settled line of one of namedKinds is the
 // audit's (D10-A).
 // One of namedKinds among the alerts that the person may not settle
-// (signInRights) is 403. An id that is no open alert of the person's is
+// (signInRights) is 403, as is, for a scoped principal, an alert of its
+// rooms listed to it that a person settles: the house's to settle (D66-A). An id that is no open alert of the person's is
 // 404, also one already settled and an audit line that the person does
 // not see; one of a kind that only something else settles, a device's
 // flag among them, 409. While the log's alerts are being worked out it is
@@ -1081,10 +1193,22 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	}
 	switch {
 	case a.Settle:
-	case ofName(a.Kind):
+	case ofName(a.Kind), a.Kind == kindTimeZone, a.Kind == kindProxyApartments,
+		p.scoped() && a.Flag == "" && bySettle(a.Kind): // a house alert listed to a guest (D66-A)
 		return refuse(http.StatusForbidden, codeAlertSettleForbidden, id)
 	default:
 		return refuse(http.StatusConflict, codeAlertSettledOtherwise, id, a.Kind)
+	}
+	if a.Kind == kindProxyApartments {
+		// the record first: where it cannot be written the alert stays open
+		if err := st.SetSetting(r.Context(), store.ProxyApartmentsToldKey, toldSettled); err != nil {
+			return fail(http.StatusInternalServerError, "the shared-LAN alert's record not written: %v", err)
+		}
+	}
+	if a.Kind == kindTimeZone {
+		if err := s.zoneSettledByHand(r.Context()); err != nil {
+			return fail(http.StatusInternalServerError, "the time zone alert's record not written: %v", err)
+		}
 	}
 	ev := systemEvent("settled", 0, map[string]any{"line": a.ID, "kind": a.Kind})
 	// An alert of namedKinds is the audit's line, and so is its settle

@@ -13,9 +13,11 @@ package server
 // /api/v1/users from the local network creates the first owner.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/netip"
@@ -54,9 +56,17 @@ type userRequest struct {
 	// OneTimeCode gives a new user a one-time code in place of a password
 	// (POST only).
 	OneTimeCode bool `json:"one_time_code,omitempty"`
+	// Life is how long that code is good for, in seconds (POST only, with
+	// one_time_code; codeLife).
+	Life *int64 `json:"life,omitempty"`
 	// ExpiresAt is a guest's end date; null clears it. Decoded apart,
 	// since a null must be told from an absent field.
 	ExpiresAt json.RawMessage `json:"expires_at"`
+	// BoundByMaker and Scoped are cleared by false, and by an unscoped
+	// holder of users alone (PUT only; AP Apartments v1.4, Block 9, P4,
+	// D56-A); true is refused.
+	BoundByMaker *bool `json:"bound_by_maker"`
+	Scoped       *bool `json:"scoped"`
 	// EndOthers ends the user's other sessions and API keys once the
 	// user's own new password is stored (PUT only; AP ServerTrust, D70-A).
 	EndOthers bool `json:"end_others,omitempty"`
@@ -150,10 +160,16 @@ func userFail(err error) error {
 	// The store's "store: " says where the error came from, not what is
 	// wrong; a client shows the rest as it is.
 	text := strings.TrimPrefix(err.Error(), "store: ")
+	var guestCap *store.GuestCapabilityError
+	if errors.As(err, &guestCap) {
+		return refuseSaying(http.StatusBadRequest, fmt.Sprintf("a guest role cannot hold the capability %q", guestCap.Capability), codeGuestCapability, guestCap.Capability)
+	}
 	switch {
 	case errors.Is(err, store.ErrBadName):
 		// the name's rule, which the page's check of a new name words alike
 		return refuseSaying(http.StatusBadRequest, text, codeUserNameBad)
+	case errors.Is(err, store.ErrNameNotEmail):
+		return refuse(http.StatusBadRequest, codeUserNameNotEmail)
 	case errors.Is(err, store.ErrBadMessage):
 		// a message no page's OPAQUE client sends
 		return fail(http.StatusBadRequest, "%s", text)
@@ -262,7 +278,7 @@ func (s *Server) userStore() (*store.Store, error) {
 // access is what a principal may do with users.
 type access struct {
 	all       bool // users: every user
-	guests    bool // guests: users whose role is guest (guestOf)
+	guests    bool // guests: users whose role is a guest role (guestOf)
 	passwords bool // passwords: the password of a user it outranks
 	// integrations: an integration's users, whatever their role but
 	// owner (integrationsOf; AP AccessEnds, D41-A5).
@@ -312,17 +328,29 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 	// A limited session's side of the rank rule is its role's set, every
 	// capability for the owner, less those that need its second factor: the
 	// owner's name outranks nothing (AP SecondFactor v1.12, Block 13).
+	//
+	// A scoped session's side is its role's set too, less what D4-A drops
+	// (scopeKept; AP Apartments v1.4, Block 9): the capabilities a scoped
+	// holder of guests does not hold in the scope are none it can give. The
+	// two drops meet here, as they do in principalFor, the scope's first.
 	var limitedTo map[string]bool
-	if p.limited {
+	kept := scopeKept
+	if p.limited || p.scoped() {
 		limitedTo = map[string]bool{}
 		mine := capabilities
 		if own != store.RoleOwner {
 			mine = nil
 			if r, ok, err := st.Role(ctx, own); err == nil && ok {
 				mine = r.Capabilities
+				if r.Guest {
+					kept = store.GuestCapabilities() // D59-A: a guest role's set is never wider
+				}
 			}
 		}
 		for _, c := range mine {
+			if p.scoped() && !slices.Contains(kept, c) {
+				continue
+			}
 			if !p.marked[c] {
 				limitedTo[c] = true
 			}
@@ -364,9 +392,19 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 		}
 		return true
 	}
-	if limitedTo != nil {
+	if p.limited {
 		a.lifts = func(role string) string {
 			mine, theirs := set(own), set(role)
+			if p.scoped() && mine != nil {
+				// what the scope leaves of the role's own set
+				left := map[string]bool{}
+				for c := range mine {
+					if slices.Contains(kept, c) {
+						left[c] = true
+					}
+				}
+				mine = left
+			}
 			if own != store.RoleOwner && (role == store.RoleOwner || mine == nil || theirs == nil || !allIn(slices.Collect(maps.Keys(theirs)), mine)) {
 				return ""
 			}
@@ -398,18 +436,52 @@ func selfOf(p *principal, name string) bool {
 	return p.named() && p.integration == nil && p.user.IntegrationID == 0 && strings.EqualFold(name, p.user.Name)
 }
 
+// refuseSelf answers a request for the principal's own account that selfOf
+// refuses (no user, or a call through an integration), as the own-name
+// routes of /users/{name} answer it: the refusal of the capability users,
+// which only a call that selfOf admits goes without.
+func refuseSelf(w http.ResponseWriter, p *principal) {
+	refuseMissing(w, p, "users", "guests", "passwords", "integrations")
+}
+
 // ranks reports whether the rank rule lets the principal act on a role.
 func (a access) ranks(role string) bool {
 	return a.outranks == nil || a.outranks(role)
 }
 
 // guestOf says whether guests reaches user u (AP AccessEnds, D41-A4): a
-// guest, a regular one where the principal comes through no
+// user whose role carries the guest flag (AP Apartments v1.6, Block 13), a
+// regular one where the principal comes through no
 // integration, one of that integration's where it does, so that a call
 // through an integration manages its own integration's guests alone and
 // no holder of guests of no integration an integration's.
 func (a access) guestOf(u store.User) bool {
-	return a.guests && u.Role == store.RoleGuest && u.IntegrationID == a.integration
+	return a.guests && u.GuestRole && u.IntegrationID == a.integration && (!a.makerOnly() || a.made(u))
+}
+
+// makerOnly says that the principal's guests reaches the users it made alone:
+// it is scoped (AP Apartments v1.4, Block 9, D36-A, D55-A). An unscoped
+// holder of guests reaches every guest as before. A call through an
+// integration is the acting user's.
+func (a access) makerOnly() bool {
+	return a.guests && a.p.scoped()
+}
+
+// made says that the principal's user made u: u was invited by it. A user
+// of no maker, an integration's and a provider's among them, is made by
+// nobody.
+func (a access) made(u store.User) bool {
+	return a.p.named() && u.InvitedBy != 0 && u.InvitedBy == a.p.user.ID
+}
+
+// hides says that u is no user for the principal: it is a scoped holder of
+// guests, u is not one it made, and the name is not its own. The users
+// routes then answer exactly as for a user that does not exist (404
+// user_unknown, one body for both), so that no answer tells it whose account
+// a name is: only that it is taken is known, as POST /users answers 409
+// user_exists.
+func (a access) hides(u store.User) bool {
+	return a.makerOnly() && !a.made(u) && !a.self
 }
 
 // integrationsOf says whether integrations reaches user u (AP
@@ -453,8 +525,8 @@ func (a access) mayAdd() bool {
 
 // mayAssign says whether a principal may give user u the role r, maxCaps
 // the maximum of u's integration: any role it outranks with users (a
-// role beyond the maximum taken, AP AccessEnds, D6-A), guest alone with
-// guests, to a regular user or, through an integration, to one of that
+// role beyond the maximum taken, AP AccessEnds, D6-A), a guest role alone
+// with guests, to a regular user or, through an integration, to one of that
 // integration's (a new user is regular, so a call through an
 // integration makes none), and with integrations, for an integration's
 // user it reaches, a role it outranks within the role integration and
@@ -466,7 +538,7 @@ func (a access) mayAssign(r store.Role, u store.User, maxCaps []string) bool {
 	switch {
 	case r.Key == store.RoleIntegration && u.IntegrationID == 0:
 		return false
-	case a.all || a.guests && r.Key == store.RoleGuest && u.IntegrationID == a.integration:
+	case a.all || a.guests && r.Guest && u.IntegrationID == a.integration:
 		return a.ranks(r.Key)
 	case a.integrationsOf(u) && a.ranks(r.Key):
 		return r.Key == store.RoleIntegration || r.Key != store.RoleOwner && allIn(r.Capabilities, within(maxCaps))
@@ -557,7 +629,7 @@ func (a access) rankRefusal(role string, otherwise error) error {
 // reaching are the capabilities besides users that reach user u.
 func reaching(u store.User) []string {
 	var out []string
-	if u.Role == store.RoleGuest {
+	if u.GuestRole {
 		out = append(out, "guests")
 	}
 	if u.IntegrationID != 0 {
@@ -581,9 +653,9 @@ func throughIntegration() error {
 // rule's or the capability's (rankFail).
 func (a access) manageFail(u store.User, capability string) error {
 	switch {
-	case a.guests && u.Role == store.RoleGuest && a.integration != 0 && u.IntegrationID != a.integration:
+	case a.guests && u.GuestRole && a.integration != 0 && u.IntegrationID != a.integration:
 		return throughIntegration()
-	case a.guests && !a.all && u.Role == store.RoleGuest && u.IntegrationID != a.integration:
+	case a.guests && !a.all && u.GuestRole && u.IntegrationID != a.integration:
 		return refuse(http.StatusForbidden, codeUserIntegrationGuest, u.Name)
 	}
 	return a.rankFail(u.Role, capability, reaching(u)...)
@@ -603,7 +675,7 @@ func (a access) assignFail(r store.Role, u store.User) error {
 		return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeRoleBeyondIntegration, r.Key))
 	}
 	var instead []string
-	if r.Key == store.RoleGuest {
+	if r.Guest {
 		instead = []string{"guests"}
 	}
 	return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToGive, "users", r.Key), instead...)
@@ -657,6 +729,22 @@ func maxOf(ctx context.Context, st *store.Store, u store.User) ([]string, error)
 // viewUserOf is u as the users routes show it, its chain and its
 // integration named by n, a Namer of st (nil for a new one).
 func (s *Server) viewUserOf(r *http.Request, st *store.Store, n *store.Namer, u store.User) userView {
+	return s.viewUserAt(r, st, n, s.userNamesLevel(r.Context(), st), u)
+}
+
+// userNamesLevel is auth.user_names, which marks the names it refuses;
+// "any", which marks none, where it cannot be read.
+func (s *Server) userNamesLevel(ctx context.Context, st *store.Store) string {
+	level, err := st.UserNames(ctx)
+	if err != nil {
+		s.log.Warn("api: the setting auth.user_names not read", "error", err)
+		return store.UserNamesAny
+	}
+	return level
+}
+
+// viewUserAt is viewUserOf under the setting level, which a list reads once.
+func (s *Server) viewUserAt(r *http.Request, st *store.Store, n *store.Namer, level string, u store.User) userView {
 	if n == nil {
 		n = st.Namer()
 	}
@@ -671,6 +759,7 @@ func (s *Server) viewUserOf(r *http.Request, st *store.Store, n *store.Namer, u 
 		s.log.Warn("api: whether a user needs a second factor not read", "user", u.Name, "error", err)
 	}
 	v := viewUser(u, invitedBy, needs)
+	v.NameRefused = u.RefusedName(level)
 	if v.Provider2FA, err = st.ProviderFactor(r.Context(), u.ID); err != nil {
 		s.log.Warn("api: a user's choice for the provider sign-in not read", "user", u.Name, "error", err)
 	}
@@ -725,10 +814,11 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) error {
 	out := []userView{}
 	n := st.Namer()
 	n.Seed(users...)
+	level := s.userNamesLevel(r.Context(), st)
 	for _, u := range users {
-		self := selfOf(p, u.Name)
+		self := selfOf(p, u.Name) && !a.makerOnly()
 		if a.mayView(u) || self {
-			v := s.viewUserOf(r, st, n, u)
+			v := s.viewUserAt(r, st, n, level, u)
 			v.May = a.mayOf(u, self, roles, maxima[u.IntegrationID])
 			if m := marks[u.ID]; m != nil {
 				v.Integration = m
@@ -757,6 +847,9 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx := r.Context()
 	p := principalOf(r)
+	if req.BoundByMaker != nil || req.Scoped != nil {
+		return refuse(http.StatusBadRequest, codeUserFlagsClearOnly)
+	}
 	u := store.User{Name: req.Name}
 	if req.DisplayName != nil {
 		u.DisplayName = strings.TrimSpace(*req.DisplayName)
@@ -797,16 +890,8 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		if u.Role == "" {
 			u.Role = store.RoleViewer
 		}
-		// A new user is regular: no maximum, and its role's set is asked
-		// of an integration's user alone (mayAssign).
-		if a, r := s.accessOf(ctx, p, ""), (store.Role{Key: u.Role}); !a.mayAssign(r, u, nil) {
-			switch {
-			case !a.mayAdd() && a.guests:
-				return throughIntegration()
-			case !a.ranks(u.Role) || u.Role == store.RoleIntegration:
-				return a.assignFail(r, u)
-			}
-			return refuseCapability(p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToCreate, "users", u.Role), reaching(u)...)
+		if err := s.mayNewUser(ctx, p, u); err != nil {
+			return err
 		}
 	}
 	if req.OneTimeCode {
@@ -818,8 +903,19 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		if err := signedInOnly(p); err != nil {
 			return err
 		}
+	} else if req.Life != nil {
+		return fail(http.StatusBadRequest, "life is the one-time code's: it goes with one_time_code")
+	}
+	life, err := codeLife(req.Life)
+	if err != nil {
+		return err
 	}
 	auditTarget(r, "user:"+store.NormalName(u.Name))
+	// The name's form, before any password is weighed or asked for.
+	level, err := st.CheckNewName(ctx, u.Name)
+	if err != nil {
+		return userFail(err)
+	}
 	if password != "" {
 		if err := s.newPassword(r, password, u.Name, u.DisplayName); err != nil {
 			return err
@@ -850,10 +946,29 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if level == store.UserNamesEmailMX {
+		// The last check before the write, and only for a user that can
+		// be made: a lookup tells what the server's DNS knows.
+		if _, taken, err := st.User(ctx, u.Name); err != nil {
+			return userFail(err)
+		} else if taken {
+			return userFail(fmt.Errorf("%w: %s", store.ErrUserExists, store.NormalName(u.Name)))
+		}
+		role := cmp.Or(u.Role, store.RoleViewer)
+		if _, ok, err := st.Role(ctx, role); err != nil {
+			return userFail(err)
+		} else if !ok {
+			err := fmt.Errorf("%w: %s", store.ErrNoRole, role)
+			return refuseSaying(http.StatusBadRequest, err.Error(), codeRoleNotFound)
+		}
+		if err := s.lookupNameDomain(ctx, level, store.NormalName(u.Name), by); err != nil {
+			return err
+		}
+	}
 	var code string
 	switch {
 	case req.OneTimeCode:
-		created, code, _, err = st.AddCodeUser(ctx, u, by)
+		created, code, _, err = st.AddCodeUser(ctx, u, by, life)
 	case p.mode == modeOpen && req.Record != nil:
 		// The first owner once (AP FirstOwner, D15): the mode was read
 		// when the request came, so the store counts the users again as
@@ -871,6 +986,18 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if errors.Is(err, store.ErrNoRole) {
 		return refuseSaying(http.StatusBadRequest, err.Error(), codeRoleNotFound)
+	}
+	if by != 0 {
+		// The maker's own chain is as long as a scope follows, or cannot be
+		// followed (a cycle, a maker's row that is missing): a user made now
+		// would be born with the empty set. A maker that is gone makes no one,
+		// and is answered as a scope that cannot be read of a user that is gone.
+		if errors.Is(err, store.ErrScopeChainTooDeep) {
+			return refuse(http.StatusBadRequest, codeScopeChainTooDeep, store.MaxScopeDepth)
+		}
+		if errors.Is(err, store.ErrNoUser) {
+			return scopeFailure(err)
+		}
 	}
 	if err != nil {
 		return passwordFail(err)
@@ -893,6 +1020,41 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		s.log.Info("user added", "user", created.Name, "role", created.Role, "remote", s.clientIP(r))
 	}
 	writeJSON(w, http.StatusCreated, out)
+	return nil
+}
+
+// mayNewUser refuses the new user u, its role set, to a principal that may
+// not make it: POST /api/v1/users and POST /api/v1/invitations share it.
+func (s *Server) mayNewUser(ctx context.Context, p *principal, u store.User) error {
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	// A new user is regular: no maximum, and its role's set is asked of an
+	// integration's user alone (mayAssign). Its role's guest flag is read for
+	// that, u having none of its own yet; a key that names no role is for the
+	// store to refuse.
+	r, _, err := st.Role(ctx, u.Role)
+	if err != nil {
+		return userFail(err)
+	}
+	r.Key, u.GuestRole = u.Role, r.Guest
+	if a := s.accessOf(ctx, p, ""); !a.mayAssign(r, u, nil) {
+		switch {
+		case !a.mayAdd() && a.guests:
+			return throughIntegration()
+		case !a.ranks(u.Role) || u.Role == store.RoleIntegration:
+			return a.assignFail(r, u)
+		}
+		return refuseCapability(p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToCreate, "users", u.Role), reaching(u)...)
+	}
+	// A user made by a scoped one is scoped (P4), and an owner never is.
+	// Defense in depth: the rank rule above refuses the role owner to a
+	// scoped maker first (403 role_owner_only), as the owner role is none
+	// it outranks.
+	if u.Role == store.RoleOwner && p.scoped() {
+		return refuse(http.StatusBadRequest, codeOwnerUnscoped)
+	}
 	return nil
 }
 
@@ -926,6 +1088,9 @@ func (s *Server) targetUser(r *http.Request, st *store.Store, selfOK bool, need 
 		return store.User{}, access{}, refuse(http.StatusNotFound, codeUserUnknown, name)
 	}
 	a := s.accessOf(r.Context(), principalOf(r), u.Name)
+	if a.hides(u) {
+		return store.User{}, access{}, refuse(http.StatusNotFound, codeUserUnknown, name)
+	}
 	n := needManage
 	if len(need) > 0 {
 		n = need[0]
@@ -991,6 +1156,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if req.OneTimeCode {
 		return fail(http.StatusBadRequest, "one_time_code is for a new user: POST /api/v1/users/{name}/second-factor/code gives one in place of a password")
 	}
+	if req.Life != nil {
+		return fail(http.StatusBadRequest, "life goes with a new one-time code: POST /api/v1/users/{name}/second-factor/code")
+	}
 	// end_others goes with one's own new password alone, and is refused
 	// before anything is written, never ignored (AP ServerTrust, D70-A).
 	if req.EndOthers && !(a.self && req.setsNewPassword()) {
@@ -1001,6 +1169,20 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	// Without mayManage a principal changes its own name and password,
 	// or with passwords another's password alone.
 	manage := a.mayManage(u)
+	if req.BoundByMaker != nil || req.Scoped != nil {
+		// Only an unscoped holder of users that outranks the user frees it of
+		// its bound or its flag, and only by false: a bound or a flag is
+		// never set by hand (AP Apartments v1.4, Block 9, P4, D56-A).
+		if !a.all || p.scoped() || !manage {
+			return a.manageFail(u, "users")
+		}
+		if req.BoundByMaker != nil && *req.BoundByMaker || req.Scoped != nil && *req.Scoped {
+			return refuse(http.StatusBadRequest, codeUserFlagsClearOnly)
+		}
+	}
+	// A clear of a flag the user does not have is no change: it asks nothing,
+	// writes no audit line and wakes no stream.
+	clears := req.BoundByMaker != nil && u.BoundByMaker || req.Scoped != nil && u.Scoped
 	if !manage && (req.Role != nil || req.Disabled != nil || len(req.ExpiresAt) > 0 || req.DisplayName != nil && !a.self) {
 		return a.manageFail(u, "users")
 	}
@@ -1019,6 +1201,17 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if req.Role != nil {
 		if r := roleOf(roles, *req.Role); !a.mayAssign(r, u, maxCaps) {
 			return a.assignFail(r, u)
+		}
+		if *req.Role == store.RoleOwner && u.Role != store.RoleOwner {
+			// owners are never scoped (the plan; allowed and isOwner fail
+			// closed on one a restore made)
+			sc, err := s.scopeOf(ctx, u, s.now())
+			if err != nil {
+				return scopeFailure(err)
+			}
+			if sc != nil {
+				return refuse(http.StatusBadRequest, codeOwnerUnscoped)
+			}
 		}
 	}
 	setsPassword := req.Password != nil || req.Record != nil
@@ -1111,11 +1304,11 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	// or record and a role beyond its own are the switch's (askManage,
 	// Block 12, D26-A, D45-A), unless the request gives more as well.
 	givesTo := func(u store.User) bool {
-		return req.Role != nil && roleBeyond(roles, *req.Role, u.Role) || more(u)
+		return req.Role != nil && roleBeyond(roles, *req.Role, u.Role) || more(u) || clears
 	}
 	gives := givesTo(u)
 	kindFor := func(u store.User) askKind {
-		if !a.self && !more(u) {
+		if !a.self && !more(u) && !clears {
 			return askManage
 		}
 		return askGive
@@ -1370,6 +1563,25 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		s.streamNudge.nudge()
 		u = written
 	}
+	if clears {
+		// A scope widens: the user's own streams, and its makers', look again
+		// at once. Each is one write, and the copy a flag's end makes for the
+		// users it bounds is written with it (store.ClearScoped). The write is
+		// held to the row the clear was judged on (clearOn), and the audit
+		// names only what it changed.
+		if req.BoundByMaker != nil && u.BoundByMaker {
+			u, err = s.clearFlag(r, u, a, "bound_by_maker", st.ClearBound, func(c store.User) bool { return c.BoundByMaker }, by)
+			if err != nil {
+				return err
+			}
+		}
+		if req.Scoped != nil && u.Scoped {
+			u, err = s.clearFlag(r, u, a, "scoped", st.ClearScoped, func(c store.User) bool { return c.Scoped }, by)
+			if err != nil {
+				return err
+			}
+		}
+	}
 	if setsPassword {
 		switch {
 		case first: // written above
@@ -1451,6 +1663,53 @@ func (s *Server) mayKeyOnly(r *http.Request, c store.User, a access) error {
 		return a.rankFail(c.Role, "users")
 	}
 	return nil
+}
+
+// clearFlag clears a flag of the user u, the one field names, by clear
+// (store.ClearBound or ClearScoped), holding the write to the row the caller
+// was judged on; held says whether the row the write reads had the flag, so
+// that the audit names only what changed. The streams look again where it did.
+func (s *Server) clearFlag(r *http.Request, u store.User, a access, field string,
+	clear func(context.Context, string, int64, func(store.User) error) (store.User, error),
+	held func(store.User) bool, by int64) (store.User, error) {
+	may := s.clearOn(u, a)
+	had := false
+	if h := s.opts.writeJudged; h != nil {
+		h()
+	}
+	out, err := clear(r.Context(), u.Name, by, func(c store.User) error {
+		had = held(c)
+		return may(c)
+	})
+	if err != nil {
+		return u, userFail(err)
+	}
+	if had {
+		auditChange(r, field, true, false)
+		s.streamNudge.nudge()
+	}
+	return out, nil
+}
+
+// clearOn is what a clear of a flag asks of the user, for the closure that the
+// clear's transaction runs on the row it reads (as keyOnlyOn is for Key only):
+// its role is still the one judged, was's, and the principal may manage it
+// still. The closure holds the store's one connection and reads nothing from
+// the store: the roles the rank rule asks of are read before it exists.
+func (s *Server) clearOn(was store.User, a access) func(store.User) error {
+	a.ranks(was.Role)
+	if a.lifts != nil {
+		a.lifts(was.Role)
+	}
+	return func(c store.User) error {
+		if c.Role != was.Role {
+			return roleMoved(c.Role)
+		}
+		if !a.all || a.p.scoped() || !a.mayManage(c) {
+			return a.manageFail(c, "users")
+		}
+		return nil
+	}
 }
 
 // keyOnlyOn is mayKeyOnly for a closure that a store transaction runs on the
@@ -1594,7 +1853,11 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) error {
 	if err := st.DeleteUser(r.Context(), u.Name, by); err != nil {
 		return userFail(err)
 	}
+	// The users it made may hold a copy of its scope now (Q1), and its own streams
+	// end: every stream asks again at once, as for an apartment written.
+	s.streamNudge.nudge()
 	s.log.Info("user removed", "user", s.logUserName(r.Context(), u), "remote", s.clientIP(r))
+	s.proxyAlert(r.Context(), proxyAlertStay) // the user's stays count for nobody now
 	if wasUsers && u.IntegrationID == 0 && s.authMode(r.Context()) == modeOpen {
 		// The last regular user gone, an owner with an end date removing
 		// itself among the ways (AP LooseEnds, D1): the server is open.

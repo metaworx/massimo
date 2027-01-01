@@ -276,7 +276,7 @@ def test_the_same_words_again_are_said_again(page, case):
     into the line's status, of which a screen reader is told what is added;
     the page drawn again leaves the text as it is."""
     sel, line = a_tile(page)
-    say = "(room) => { MassimoParts.rooms.result(state.serial, room, 'auto: ok', true); }"
+    say = "(room) => { MassimoParts.rooms.result(tileAt(state.rooms.find((r) => r.id === room)), 'auto: ok', true); }"
     room = int(sel.split('"')[1])
     node = "document.querySelector(%s)?.firstChild" % json.dumps(line + " > .result-text")
     page.evaluate(say, room)
@@ -324,7 +324,9 @@ def test_a_state_a_part_draws_is_the_shared_line_in_its_own_element(page, case, 
     def fail(route):
         route.fulfill(status=500, content_type="application/json", body='{"error": "broken"}')
 
-    safe_route(page, "**/api/v1/users/*/tokens", lambda route: fail(route) if route.request.method == "GET" else route.fallback())
+    # a user's own tokens are read through the account's own path (accountPath), another's through the users'
+    for tokens in ("**/api/v1/users/*/tokens", "**/api/v1/me/profile/tokens"):
+        safe_route(page, tokens, lambda route: fail(route) if route.request.method == "GET" else route.fallback())
     safe_route(page, "**/api/v1/app-link", fail)
     try:
         show_view(page, "profile")
@@ -534,7 +536,7 @@ def test_the_devices_without_a_rooms_line_has_a_close_and_goes_by_itself(page, c
     green, with a × and the automatic time."""
     row = unlisted_row(page)
     held, sent = [], []
-    hold(page, UNLISTED_DELETE, "DELETE", held, sent)
+    hold(page, UNLISTED_DELETE, "DELETE", held, sent, fallback=True)  # the row's detail read goes on to its stub (unlisted_row)
     try:
         pause_clock(page)
         choose_dots(row, ".remove-device")
@@ -559,7 +561,7 @@ def test_a_refused_removal_under_the_devices_without_a_room_stays(page, case, wa
     row = unlisted_row(page)
     watch.expected.append(("/devices/%s" % UNLISTED_DEVICE["serial"], 503))
     held, sent = [], []
-    hold(page, UNLISTED_DELETE, "DELETE", held, sent)
+    hold(page, UNLISTED_DELETE, "DELETE", held, sent, fallback=True)  # the row's detail read goes on to its stub (unlisted_row)
     try:
         pause_clock(page)
         choose_dots(row, ".remove-device")

@@ -22,9 +22,9 @@ import { serverEvent as backupsEvent, signedOut as backupsSignedOut } from "./ba
 import type { BackupsPart } from "./backups";
 import "./chrome";
 import type { ChromePart } from "./chrome";
-import { signedOut as cubesSignedOut } from "./cubes";
+import { serverEvent as cubesEvent, signedOut as cubesSignedOut } from "./cubes";
 import type { CubesPart } from "./cubes";
-import "./header";
+import { serverEvent as headerEvent, signedOut as headerSignedOut } from "./header";
 import { signedOut as houseSignedOut } from "./house";
 import type { HousePart } from "./house";
 import type { HeaderPart } from "./header";
@@ -38,8 +38,11 @@ import { signedOut as prefsSignedOut } from "./prefs";
 import { signedOut as profileSignedOut } from "./profile";
 import "./rooms";
 import type { RoomsPart } from "./rooms";
+import { signedOut as apartmentsSignedOut } from "./apartments";
 import { signedOut as integrationsSignedOut } from "./integrations";
 import { signedOut as signinSignedOut } from "./signin";
+import { signedOut as staysSignedOut } from "./stays";
+import type { StaysPart } from "./stays";
 import type { SignInPart } from "./signin";
 import { serverEvent as softwareEvent, signedOut as softwareSignedOut } from "./software";
 import { serverEvent as maintenanceEvent, signedOut as maintenanceSignedOut } from "./maintenance";
@@ -49,6 +52,7 @@ import type { ServerEvent } from "./model/event";
 import type { SoftwarePart } from "./software";
 import { sharedReader } from "./shared/burst";
 import { forgetForms } from "./shared/forms";
+import { forgetLabels } from "./shared/names";
 import { helpHost } from "./shared/help";
 import { apiDurationLabel } from "./shared/duration";
 import { languageChanged } from "./shared/lang";
@@ -57,16 +61,18 @@ import { iconsChanged } from "./shared/look";
 import { closePopups, closeTopPopup } from "./shared/popup";
 import { parts, register } from "./shared/region";
 import { forgetRepairs } from "./shared/repair";
+import { forgetLives } from "./shared/lives";
 import { resultIn, resultOut } from "./shared/result";
 import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
 import { sha1Hex } from "./shared/sha1";
-import { loadIdentities, userPath } from "./shared/account";
+import { accountPath, loadIdentities } from "./shared/account";
 import { setWebHost } from "./shared/host";
 import { takenCodes } from "./shared/taken";
 import { me } from "./shared/me";
 import { askCode, askPassword, closeAsk } from "./shared/passwordask";
 import type { Passed, Step } from "./shared/second";
 import { askHandover } from "./signin/Handover";
+import { askInvitation, closeInvitation } from "./signin/Invitation";
 import { askUnlock, closeUnlock } from "./signin/Unlock";
 import { suggestPassword } from "./shared/suggest";
 import { newSession, session, stillSession } from "./shared/session";
@@ -119,7 +125,7 @@ export interface MassimoParts {
    * link shown and its messages (profile/), the passwords typed there
    * going with its part, and the scheme editor with its draft (prefs/),
    * and the notifications' rules, devices, the name typed and a save
-   * still waiting (notify/), and the log's lines, the filter typed, its
+   * still waiting (notify/), and the user's stays (stays/), and the log's lines, the filter typed, its
    * users, the commands' details and every Cube's rooms (log/), and the
    * sign-in card's choice still waited for and its lines, with what the
    * notice of failed sign-ins settled and whose hiding it read (signin/).
@@ -129,6 +135,8 @@ export interface MassimoParts {
   session(): number;
   /** Whether the number a plain load took is still the session's: an answer after a sign-out does nothing (UiParts D212). */
   stillSession(n: number): boolean;
+  /** The path of a call on a user's account (shared/account.ts accountPath): login.js sends its password registration and upgrade through it (AP Apartments v1.5, Block 10, part 10c). */
+  accountPath(name: string, rest?: string, own?: boolean): string;
   /** The reader of what more than one plain load asks for, so that none asks while its read is on the way (shared/burst.ts): app.js' devices' configurations and Cubes' daylight-saving rules, providers.js' providers. */
   sharedReader: typeof sharedReader;
   /**
@@ -162,6 +170,8 @@ export interface MassimoParts {
   askUnlock: typeof askUnlock;
   /** "Continue as <name>?" for a page opened with a session handed over: take runs on Continue; with refused, the box's words why not, instead (signin/Handover.tsx; login.js takeHandover). */
   askHandover: typeof askHandover;
+  askInvitation: typeof askInvitation;
+  closeInvitation: typeof closeInvitation;
   /** A duration as the API writes it ("2m") named as the page's lists name it ("2 min", shared/duration.ts): a refusal's durations (app.js refusalText). */
   apiDuration: typeof apiDurationLabel;
   /** An instant (ms) as day, month and time, in the page's language (shared/time.ts fmtShortTime): app.js' linkText. */
@@ -188,6 +198,8 @@ export interface MassimoParts {
   rooms: RoomsPart;
   /** Maintenance → Software update (software/). */
   software: SoftwarePart;
+  /** A user bounded by a stay: what Rooms says where it is in no apartment, and 👤 → My stays (stays/). */
+  stays: StaysPart;
   /** System settings → Users: the password sign-in and a panel per user (admin/). */
   users: UsersPart;
   /** The sign-in's card, what askLogin of login.js hands it and the app's status for it (signin/). */
@@ -248,13 +260,22 @@ setWebHost({
     loadMe();
   },
   setFirstPassword: async (user, password) => {
-    await apiRequest("PUT", userPath(user), await registerPassword(user, password));
+    await apiRequest("PUT", accountPath(user), await registerPassword(user, password));
   },
   providers: async (user) => {
     const [ids, enabled] = await Promise.all([loadIdentities(user), loadLoginProviders()]);
     return enabled.filter((p) => ids.some((i) => i.provider === p.key));
   },
   startProvider: (key) => startProvider(key),
+  startAtStep: async (pending, key) =>
+    (await apiRequest<{ url: string }>("POST", "api/v1/login/second", { pending, provider: key, redirect: pageBase() }, { auth: false })).url,
+  keepsStep: () => keepsStep(),
+  leaveForStep: (pending, url) => {
+    if (!keepStep(pending)) return false;
+    location.assign(url);
+    return true;
+  },
+  forgetStep: () => forgetStep(), // login.js
 });
 register("language", languageChanged);
 register("icons", iconsChanged);
@@ -276,16 +297,21 @@ register("askPassword", askPassword);
 register("askCode", askCode);
 register("askUnlock", askUnlock);
 register("askHandover", askHandover);
+register("askInvitation", askInvitation);
+register("closeInvitation", closeInvitation);
 register("serverEvent", (ev: ServerEvent) => {
   logEvent(ev);
   softwareEvent(ev);
   maintenanceEvent(ev);
+  cubesEvent(ev);
   serverBackupsEvent(ev);
   sysinfoEvent(ev);
   backupsEvent(ev);
+  headerEvent(ev);
 });
 register("session", session);
 register("stillSession", stillSession);
+register("accountPath", accountPath);
 register("sharedReader", sharedReader);
 register("signedOut", () => {
   newSession(); // first: an answer still on its way for the user who was is dropped
@@ -293,10 +319,14 @@ register("signedOut", () => {
   closeAsk();
   closeUnlock();
   forgetForms("");
+  forgetLabels();
   forgetRepairs();
+  forgetLives();
   cubesSignedOut();
+  headerSignedOut();
   adminSignedOut();
   integrationsSignedOut();
+  apartmentsSignedOut();
   backupsSignedOut();
   houseSignedOut();
   softwareSignedOut();
@@ -306,6 +336,7 @@ register("signedOut", () => {
   profileSignedOut();
   prefsSignedOut();
   notifySignedOut();
+  staysSignedOut();
   logSignedOut();
   // the sign-in card last: the session's number and who was in go first (D211), the regions' data after
   // them, and only then the card's own lines, which the next opening shows

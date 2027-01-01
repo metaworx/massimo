@@ -20,7 +20,8 @@ import { Notice, StateLine } from "../shared/badge";
 import { useLook } from "../shared/look";
 import { cubePath } from "../shared/path";
 import { busyProps } from "../shared/question";
-import { session, stillSession } from "../shared/session";
+import { session } from "../shared/session";
+import { stillCube } from "../shared/me";
 import { BudgetLine } from "./budget";
 import { Changes } from "./changes";
 import { planRun, usedPct } from "../shared/runcost";
@@ -51,11 +52,17 @@ async function readCube(item: ReviewItem): Promise<Read> {
   }
 }
 
+/** shownName is a device's name as its tile has it, in the reader's language; else stored, else its address. */
+function shownName(serial: string, rf: string, stored?: string): string {
+  const known = roomsOfCube(serial).flatMap((r) => r.devices).find((d) => d.rf_address === rf);
+  return known ? deviceName(known) : stored || rf;
+}
+
 /** The names of a room and of its devices. */
 function namesOf(serial: string, overview: ConfigOverview, id: number) {
   const room = overview.rooms.find((r) => r.id === id);
   const device = (rf: string) => room?.devices.find((d) => d.rf_address === rf);
-  return { room, device, name: roomOfCube(serial, id)?.name || room?.name || String(id), deviceName: (rf: string) => device(rf)?.name || rf };
+  return { room, device, name: roomOfCube(serial, id)?.name || room?.name || String(id), deviceName: (rf: string) => shownName(serial, rf, device(rf)?.name) };
 }
 
 /** roomValue is a room's value of a field, undefined where the read has none. */
@@ -121,7 +128,7 @@ function CubePart({ serial, r, chosen, left }: { serial: string; r: Read | undef
     const equal = new Map<string, string[]>();
     for (const e of plan.equal) {
       const d = overview.rooms.flatMap((x) => x.devices).find((x) => x.rf_address === e.rf_address);
-      equal.set(e.field, [...(equal.get(e.field) || []), d?.name || e.rf_address]);
+      equal.set(e.field, [...(equal.get(e.field) || []), shownName(serial, e.rf_address, d?.name)]);
     }
     const same = new Map<string, string[]>();
     for (const [field, who] of equal) {
@@ -147,7 +154,7 @@ function CubePart({ serial, r, chosen, left }: { serial: string; r: Read | undef
           <p class="muted small house-equal">{t("house.review.equal", { list: [...same].map(([who, fields]) => fieldNames(fields) + " (" + who + ")").join("; ") })}</p>
         )}
         {silent.map((s) => (
-          <Notice key={s.key} cls="house-silent" text={t(s.device.out_of_date ? "house.review.outOfDate" : "house.review.silent", { device: s.device.name || s.key })} />
+          <Notice key={s.key} cls="house-silent" text={t(s.device.out_of_date ? "house.review.outOfDate" : "house.review.silent", { device: shownName(serial, s.key, s.device.name) })} />
         ))}
         <p class="small house-cost">
           {t(known === undefined ? "house.review.costUnknown" : "house.review.cost", { wakeups: tn("house.wakeups", wakeups), radiograms: tn("house.radiograms", radiograms), cost: plan.cost_pct, now: plan.duty_cycle_pct })}
@@ -186,7 +193,7 @@ export function Review({ v }: { v: Extract<View, { kind: "review" }> }) {
     const n = session();
     for (const item of v.items) {
       void readCube(item).then((r) => {
-        if (stillSession(n)) setRead((all) => ({ ...all, [item.serial]: r }));
+        if (stillCube(n)) setRead((all) => ({ ...all, [item.serial]: r }));
       });
     }
   }, [v]);
@@ -205,11 +212,12 @@ export function Review({ v }: { v: Extract<View, { kind: "review" }> }) {
         v.sent?.(item.serial);
         setRead((all) => ({ ...all, [item.serial]: { ...all[item.serial], sent: true } }));
       } catch (e) {
+        if (!stillCube(n)) return; // nothing is read again for who is gone or limited meanwhile
         left = true;
         const next = (e as Error & { code?: string }).code === "config_plan_changed"
           ? { ...(await readCube(item)), replanned: true }
           : { ...read[item.serial], error: (e as Error).message };
-        if (!stillSession(n)) return;
+        if (!stillCube(n)) return;
         setRead((all) => ({ ...all, [item.serial]: next }));
       }
     }

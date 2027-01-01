@@ -110,7 +110,7 @@ func TestHomebrewRenderVersions(t *testing.T) {
 
 // TestHomebrewTemplateLines: what the formula changes in the settings
 // template it installs still stands in env.template, and no line naming
-// massimo install or the service user is left for a Mac with Homebrew.
+// massimo install, massimo service install or the service user is left for a Mac with Homebrew.
 func TestHomebrewTemplateLines(t *testing.T) {
 	t.Parallel()
 	read := func(path string) string {
@@ -140,7 +140,7 @@ func TestHomebrewTemplateLines(t *testing.T) {
 		}
 		template = strings.Replace(template, from, to, 1)
 	}
-	for _, wrong := range []string{"user _massimo", "massimo install -", "with massimo user"} {
+	for _, wrong := range []string{"user _massimo", "massimo install -", "massimo service install", "with massimo user"} {
 		// Comment lines joined, so that a name broken over two is found.
 		if strings.Contains(strings.ReplaceAll(template, "\n# ", " "), wrong) {
 			t.Errorf("Homebrew's settings template still says %q", wrong)

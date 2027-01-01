@@ -10,17 +10,18 @@
  * Cube, at a resync, and, where an event cannot come (the stream is closed,
  * or the page follows one Cube, cubes_loaded "one"), every 10 s while its
  * run goes. A run that ends while it is not shown says its failure on the
- * page's message line, naming the Cube. A sign-out forgets all of it, and
- * an answer that comes after one changes nothing.
+ * page's message line, naming the Cube. A sign-out forgets all of it, and so
+ * does a user's limit to apartments, who reads no Cube (AP Apartments
+ * D73-A); an answer that comes after either changes nothing.
  */
 
 import { effect, signal } from "@preact/signals";
 import type { ConfigPlan, ConfigRun, RunState } from "../api";
 import { burstReader } from "./burst";
 import { liveMap } from "./live";
-import { can } from "./me";
+import { can, cubelessOf, stillCube } from "./me";
 import { cubePath } from "./path";
-import { session, stillSession } from "./session";
+import { session } from "./session";
 import type { RunRequest } from "./runcost";
 
 /** How often a run whose events cannot come is read again. */
@@ -121,7 +122,7 @@ function readsOf(serial: string) {
 
 /** read reads a Cube's run; a read that fails leaves what was shown. */
 export async function read(serial: string): Promise<void> {
-  if (!serial || !can("read")) return;
+  if (!serial || !can("read") || cubelessOf()) return;
   known.add(serial);
   const n = session();
   const seq = ++readsOf(serial).asked;
@@ -131,7 +132,7 @@ export async function read(serial: string): Promise<void> {
   } catch {
     return; // the page's own reads say what fails
   }
-  if (!stillSession(n) || seq < readsOf(serial).taken) return;
+  if (!stillCube(n) || seq < readsOf(serial).taken) return;
   readsOf(serial).taken = seq;
   take(serial, r);
 }
@@ -244,7 +245,7 @@ export async function send(serial: string, request: RunRequest, plan: ConfigPlan
   const n = session();
   const seq = ++readsOf(serial).asked;
   const res = await api<{ id: string }>("POST", cubePath(serial) + "/config/run?plan=" + encodeURIComponent(plan.plan), request);
-  if (!stillSession(n)) return "";
+  if (!stillCube(n)) return "";
   const r = readsOf(serial);
   const old = runs.of(serial).run;
   // a read asked after the start and answered before it knows the run better than the plan does
@@ -267,7 +268,7 @@ export async function abort(serial: string): Promise<void> {
   const seq = ++readsOf(serial).asked;
   try {
     const r = await api<ConfigRun>("DELETE", cubePath(serial) + "/config/run");
-    if (!stillSession(n)) return;
+    if (!stillCube(n)) return;
     runs.of(serial).aborting = r.id || "";
     if (seq >= readsOf(serial).taken) {
       readsOf(serial).taken = seq;
@@ -275,15 +276,18 @@ export async function abort(serial: string): Promise<void> {
     }
     await read(serial);
   } catch (e) {
-    if (stillSession(n)) await read(serial);
+    if (stillCube(n)) await read(serial);
     throw e;
   }
 }
 
-/** forgetRuns forgets every run read and closes the dialog. */
+/**
+ * forgetRuns forgets every run read and closes the dialog. The reads'
+ * numbers go on: within one session, for a user limited to apartments and
+ * free again, an answer from before would else count as the newest.
+ */
 export function forgetRuns(): void {
   known.clear();
-  reads.clear();
   sentPolls.clear();
   runs.clear();
   view.value = null;
@@ -294,6 +298,6 @@ export function forgetRuns(): void {
 // every Cube of the page is read once, as soon as who is in may read it; index.ts imports this after the data are signals
 effect(() => {
   const serials = state.cubes.map((c) => c.serial).filter(Boolean);
-  if (!can("read")) return;
+  if (!can("read") || cubelessOf()) return;
   for (const s of serials) if (!known.has(s)) void read(s);
 });

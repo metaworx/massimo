@@ -36,10 +36,10 @@ import { FactorReset } from "./FactorReset";
 import { MaintenanceBanner, MaintenanceCard, maint as maintShown, type Maint } from "./Maintenance";
 import { forgetFailed, readHidden } from "./failed";
 import { FailedSignIns } from "./FailedSignIns";
-import { forgetKept, type KeptChange, tellKept } from "./kept";
+import { forgetKept, forgetKeptOrder, type KeptChange, tellKept } from "./kept";
 import { KeptChanges } from "./KeptChanges";
 import { askChoose, keepCode } from "./Unlock";
-import { asksOwner, card, closed, forgetCard, open, providerStep, settled, toSignIn, type Way } from "./store";
+import { asksOwner, card, closed, forgetCard, invite, open, providerBack, providerLost, providerReturned, providerStep, settled, toSignIn, type Way, type WayBack } from "./store";
 import type { Step } from "../shared/second";
 
 /** Dialog is what the sign-in's dialog holds: the maintenance card while the server's mode shuts the page, else the sign-in card. */
@@ -91,6 +91,22 @@ const signIn = register("signIn", {
   providerStep(step: Step): void {
     providerStep(step);
   },
+  /** providerBack goes on after the way back from a provider at the password step, in the card just opened (login.js askLogin). */
+  providerBack(back: WayBack): void {
+    providerBack(back);
+  },
+  /** providerLost takes a way back that reached a page already running (boot.js). */
+  providerLost(): void {
+    providerLost();
+  },
+  /** providerReturned reads the step again, the page restored from the back-forward cache (login.js initLogin). */
+  providerReturned(pending: string): void {
+    providerReturned(pending);
+  },
+  /** invite takes an invitation opened while the card shows (login.js invitationArrived). */
+  invite(): void {
+    invite();
+  },
   /** asksOwner says whether the card asks for the first owner, after a read of who is in (login.js loadMe). */
   asksOwner(): boolean {
     return asksOwner();
@@ -120,6 +136,8 @@ const signIn = register("signIn", {
   keptNotice(who: string, list: KeptChange[]): void {
     tellKept(who, list);
   },
+  /** forgetKeptOrder takes the cards' order out of who's notice (login.js forgetOrder). */
+  forgetKeptOrder,
   /** selfSigned takes whether the card asks to compare the certificate's fingerprint first (header.js renderTLS). */
   selfSigned(on: boolean): void {
     card.selfSigned = on;

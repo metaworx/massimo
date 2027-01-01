@@ -29,6 +29,27 @@ func actsAs(t *testing.T, s *Server, key, id, level string) meView {
 	return me
 }
 
+// ownUserOf is the integration's own user for the identity of its user subject
+// (the real user of the identity, whom a call acts as when it is not linked).
+func ownUserOf(t *testing.T, st *store.Store, i store.Integration, subject string) store.User {
+	t.Helper()
+	ids, err := st.IntegrationIdentities(t.Context(), i.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range ids {
+		if x.Subject == subject {
+			u, ok, err := st.UserByID(t.Context(), x.RealUserID)
+			if err != nil || !ok {
+				t.Fatalf("own user of %s: %v %v", subject, ok, err)
+			}
+			return u
+		}
+	}
+	t.Fatalf("no identity %s", subject)
+	return store.User{}
+}
+
 // linkedToAnna makes the integration's user haAnna at its first call and
 // links it to the Massimo user anna, a manager with a preference of her
 // own, through the API as the owner (secret); the call then acts as anna

@@ -13,14 +13,8 @@ import json
 import pytest
 
 from conftest import URL, api_call
-from helpers import (card_dots, safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, choose_dots, dots_button, frames, named_buttons, proofs_of, released, remove_user, scaled_ms,
+from helpers import (back_at_page, card_dots, safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, choose_dots, dots_button, frames, named_buttons, proofs_of, released, remove_user, scaled_ms,
                      show_view, undo, wait_held, wait_rooms, wait_until, sign_in, OIDC_CLIENT_ID, OIDC_SECRET, own_page, DIALOG_OPEN)
-
-
-def back_at_page(url):
-    """Whether a navigation is the page's again, back from the provider
-    (the callback is a redirect, which the browser does not stop at)."""
-    return url.startswith(URL.rstrip("/") + "/") and "/api/" not in url
 
 
 @pytest.mark.fresh_session

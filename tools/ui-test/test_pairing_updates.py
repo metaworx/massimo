@@ -15,7 +15,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from helpers import (CUBES, OPERATOR_PASSWORD, choose_dots, focus_in_turn, frames, hold, mark, reads_of, replaced, safe_route, show_view, sign_out, wait_held,
-                     wait_until, expire, sign_in, UNLISTED_DEVICE, unlisted_row, own_page, request_taken)
+                     wait_until, expire, sign_in, UNLISTED_DEVICE, unlisted_row, own_page, request_taken, stub_unstored_detail)
 
 SERIAL = "KEQ0000100"
 # A second Cube, stubbed: one the page does not show, whose rooms the
@@ -60,6 +60,7 @@ def test_a_joined_device_keeps_what_is_typed(page, case, reads):
     they were, holding what was typed, the focus where it was."""
     until = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
     reads.change(PAIRING, running(until))
+    stub_unstored_detail(page, JOINED["serial"], SECOND["serial"])
     show_view(page, "system")
     panel = page.locator("#cubes-list " + PANEL)
     panel.locator(":scope > summary").click()
@@ -106,6 +107,7 @@ def test_a_late_pairing_read_keeps_the_joined_device(page, case, reads):
     replaced the list and dropped the device until the pairing ended."""
     until = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
     reads.change(PAIRING, running(until))
+    stub_unstored_detail(page, JOINED["serial"], SECOND["serial"])
     show_view(page, "system")
     panel = page.locator("#cubes-list " + PANEL)
     panel.locator(":scope > summary").click()
@@ -160,6 +162,8 @@ def test_a_failed_rooms_read_is_no_cube_without_rooms(page, case, reads, watch):
         route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
 
     watch.expected += [("/cubes/%s/rooms?devices=%s" % (OTHER, d), 500) for d in ("real", "all")]
+    # the Apartments section reads every Cube's rooms for its room picker
+    watch.expected.append(("/cubes/%s/rooms" % OTHER, 500))
     watch.expected.append(("/cubes/%s" % OTHER, 404))  # the read of its clock's rules: the server serves no such Cube
     pattern = "**/api/v1/cubes/%s/**" % OTHER
     routed = safe_route(page, pattern, other)
@@ -243,6 +247,7 @@ def forgotten_after(new_context, guard, watch, leave):
     reads = reads_of(page)
     until = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
     reads.change(PAIRING, running(until))
+    stub_unstored_detail(page, JOINED["serial"], SECOND["serial"])
     reads.change("**/api/v1/me", with_pairing)
     show_view(page, "system")
     panel = page.locator("#cubes-list " + PANEL)

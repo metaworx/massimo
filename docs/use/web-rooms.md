@@ -8,6 +8,8 @@ The Cubes' cards, their rooms' tiles, what they show and set, and repairs.
 ⌂ shows a card for each of your Cubes.
 With one Cube the card is open; with several they are closed,
 and the browser remembers which you opened.
+An apartment chosen in the header has one card of its own instead
+([Apartments and guests](web-apartments.md)).
 A closed card has a line per room: a flame, filled while the room is heating,
 the temperature measured, the temperature set, and the room's name.
 Open a card with its name to see its rooms in full
@@ -94,6 +96,13 @@ and a Send under way, stay, the focus stays with it,
 and a screen reader is told its new place.
 The order is the setting `order` of the `ui` preference
 ([Preferences](../api-v1.md)), kept as every setting is.
+
+Where an apartment is shown, and for a user limited to apartments,
+the row is the title **Apartments** alone:
+no entry and no list, and it does not stay at the top.
+The page then shows that apartment's card alone,
+and for a user limited to apartments never a Cube's
+([Looking at an apartment's rooms](web-apartments.md#looking-at-an-apartments-rooms)).
 
 **A card's head** has the button that opens and closes it,
 with the cube and the Cube's name, then the Cube's signs,
@@ -198,6 +207,14 @@ a panel's Send to its last room,
 and a Copy to the Cube it was chosen on.
 A room number and a radio address repeat across Cubes,
 so what a tile keeps and a panel's unticked rooms are kept by Cube and room.
+An apartment's card keeps them by the apartment.
+Leaving an apartment, for another or for the Cubes' cards,
+closes what is open on its tiles and its panel,
+and keeps a value waiting to be sent, a write under way
+and a wait for the thermostats,
+each still going to the apartment it was made in.
+The Cubes' cards keep what is open on them while an apartment is shown,
+but for a panel, which closes unless its **Send** is under way.
 Where a tile's setpoint, mode or lock, **Wake up**, **Delete room**, **New batteries**,
 a device's **Lock**, **Remove** or **Put into a room** without a room,
 or **Make them match**
@@ -598,22 +615,28 @@ Every room has a tile:
   the week programme's among them.
   They are read from the server's log at each opening,
   of the Cube that the tile is of,
+  or in an apartment's view of the apartment (never of a Cube),
+  as the log's view reads them there,
   so an offline Cube's stored ones show,
   and the box does not follow new ones while it is open.
   It says **Loading…**, **No setpoint changes**,
   or that the log cannot be loaded, with **Try again**.
   **More …** opens the log's view of the room or the device,
   the focus on its title;
-  where another Cube was seen meanwhile, the tile's is chosen again.
+  where another Cube was seen, or another apartment chosen, meanwhile,
+  the tile's own is chosen again.
   The focus is on **More …** as the box opens,
   the arrow keys move between the box's buttons,
   and Escape closes the box alone.
   A virtual WT, a window contact and an eco button have no such item,
   nor a room without a uid.
+  In an apartment's view everyone who reads its log has the item,
+  a user limited to apartments too,
+  who sees the changes of the time of its stays
+  and reads "Someone else" for another user's.
   A role that may not lock, restructure or repair, a viewer or a guest,
   has this item in a room's or device's menu all the same:
-  a viewer sees it alone,
-  a guest, who may set temperatures, with **Boost** in a room's.
+  a viewer sees it alone.
 - The room name or the **i** button opens the device list:
   every device with its type's icon before its name (a radiator,
   a wall thermostat, a window, a leaf for the eco button),
@@ -636,9 +659,25 @@ Every room has a tile:
   or with the next device list, not with the answer.
   The menu ⋯ is at the top right of the row's first line, at 390 px too
   (AP Dropdowns v1.3, Block 13): New batteries where offered,
-  **Lock** or **Unlock** for a thermostat (with `lock`) and **Repair…**
-  (with `repair`, marked while its box is open);
+  **Lock** or **Unlock** for a thermostat (with `lock`), **Repair…**
+  (with `repair`, marked while its box is open),
+  **Replaces…** (with `structure`), **Restore settings** (with `configure`)
+  and **Life history** (every role), the last three marked while their boxes are open
+  (AP Apartments v1.4, Block 3, D48-A):
+  each of the three is greyed, with its reason in a tip,
+  where it needs what is not there
+  (no life of its own type family that the server offers it to replace;
+  no settings to restore for a device that is no thermostat,
+  whose life waits for an answer, or whose life has no source: `restorable` false;
+  for all three, a device the store keeps no life of, as one in no room:
+  the detail has none),
+  and none needs `repair`;
+  the row reads what greys them, the device's detail and the lives it may replace,
+  only as its ⋯ opens, and nothing for a row whose menu stays shut;
   a row with no item has no ⋯, a role without a capability does not see its item.
+  A room's ⋯ in an apartment's view holds Boost, Lock, Unlock
+  and Setpoint changes alone, each for its role,
+  and is there where the room has an RT or WT.
   The log's line of the level says so, and who marked them:
   "Batteries ok (new batteries, before: low), by Anna".
   A device the Cube has not heard for some minutes keeps the values of its last report,
@@ -714,7 +753,9 @@ Every room has a tile:
   in a room with no device for a role without `rename`,
   the reason stands in the tabs' place.
   - **Room**:
-    the name.
+    the name, a `NameField` (the Cube's own name, `stored_name`) with its translations
+    where languages are listed (AP Apartments v1.4, Block 6): Send writes the name
+    first, then each changed translation, off while a translation is emptied.
   - **Temperatures**:
     comfort, eco, open window and its duration, maximum and minimum,
     and which thermostat the values come from.
@@ -932,6 +973,12 @@ the panel follows, nothing is sent and the result line says so.
 Where the rooms cannot be read, nothing is sent either.
 Another Cube looked at meanwhile drops nothing:
 the rooms of the card's Cube are written to, as **Send** was pressed.
+A panel of an apartment's card does the same, for a guest too:
+the programmes and the rooms are read, and the rooms written,
+by the apartment's routes,
+and what is said of an apartment names it where a Cube's name stands.
+Where the apartment is no longer the user's (`lostView`),
+nothing more is read or written for it and nothing is said of it.
 A press is dropped where the form is closed,
 or the mode, the duration, the end, the rooms ticked
 or the temperature, where the mode takes it, are changed,
@@ -987,7 +1034,11 @@ A tap on a value does nothing.
 **Devices without a room** are listed at the end:
 a device just paired, or one the original software paired through the proxy
 and never put into a room.
-Each row's menu ⋯ holds **Put into a room…**, **Remove from the Cube** and **Repair…**.
+Each row's menu ⋯ holds **Put into a room…**, **Remove from the Cube**, **Repair…**,
+**Replaces…**, **Restore settings** and **Life history**
+(the device's lives, as in a room's device list;
+greyed, with their reason, where the store keeps no life of the device,
+as for one the Cube's list does not name yet).
 **Put into a room…** opens the form of System settings → Cubes' pairing under the row,
 with name (offered as there), room (or **New room…**, as there)
 and **Copy the room's settings**,
@@ -1140,6 +1191,9 @@ devices that lose a value of their own,
 devices that have not reported,
 and how much of the hour's radio budget it takes.
 **Send** starts it.
+An apartment's view has no **Copy** tab,
+and neither has a user who is limited to apartments
+([Looking at an apartment's rooms](web-apartments.md#looking-at-an-apartments-rooms)).
 
 The server sends the rooms one after another and goes on
 when you close the page.

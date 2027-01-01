@@ -56,7 +56,7 @@ import pytest
 
 from helpers import (CUBES, answer_invented_cube, configured_only, card_dots, LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, dots_button, log_lines,
                      open_fold, open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
-                     IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house)
+                     IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house, stub_unstored_detail)
 
 # The cases the guard runs in (D176-D); in the others its tests are
 # deselected at collection (D9-A).
@@ -209,6 +209,7 @@ def unlisted_form(page):
     that puts it into a room open."""
     on_rooms(page)
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", with_unlisted)
+    stub_unstored_detail(page, UNLISTED_STUB["serial"])
     page.evaluate("loadRooms()")
     row = page.locator(".unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
@@ -222,6 +223,7 @@ def unlisted_menu(page):
     (AP Dropdowns v1.3, Block 13), the form closed."""
     on_rooms(page)
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", with_unlisted)
+    stub_unstored_detail(page, UNLISTED_STUB["serial"])
     page.evaluate("loadRooms()")
     row = page.locator(".unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
@@ -237,6 +239,7 @@ def unlisted_question(page):
     """The device without a room, its Remove from the Cube asking under ⋯."""
     on_rooms(page)
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", with_unlisted)
+    stub_unstored_detail(page, UNLISTED_STUB["serial"])
     page.evaluate("loadRooms()")
     row = page.locator(".unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
@@ -530,6 +533,9 @@ def stub_cubes(page):
     reads.cube("KEQ0000100", **CUBES_STUB)
     for found in FOUND_STUB:
         reads.found(found)
+    # The Apartments card reads the rooms of every Cube listed: the Cubes found
+    # are not served here, and their rooms would answer 404 (a console error).
+    safe_route(page, "**/api/v1/cubes/{KEQ0000300,KEQ0000400}/rooms", lambda route: route.fulfill(status=200, content_type="application/json", body="[]"))
     page._guard_cubes = True
     page.evaluate("loadCubes()")
     answered(page)
@@ -678,6 +684,7 @@ def pairing_running(page):
     there with a room chosen; the name the guard types."""
     until = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
     reads_of(page).change("**/api/v1/cubes/*/pairing", lambda st: dict(st or {}, active=True, until=until, paired=[JOINED_STUB]))
+    stub_unstored_detail(page, JOINED_STUB["serial"])
     cube_page(page)
     page.evaluate("MassimoParts.cubes.pairingEvent(state.serial)")
     form = page.locator("#cube-page-body .cube-pairing .pair-device[data-rf='0a0f02'] form")
@@ -740,6 +747,14 @@ def users_question(page):
     panel = page.locator(".user-panel[data-name='operator']")
     choose_dots(panel, ".remove-user", own=True)
     panel.locator(".confirm-box").wait_for()
+
+
+def apartments(page):
+    """The new apartment's form open in the card's body (the fixture has no apartment; one would be a write)."""
+    system(page)
+    if page.locator("#apartment-new input").count() == 0:  # shown already in a view before
+        card_dots(page, "sys-apartments", "#apartment-add")
+    page.locator("#apartment-new input").first.wait_for(state="visible")
 
 
 def providers(page):
@@ -1073,8 +1088,7 @@ FACTOR_STUB = {"enabled": True, "kind": "totp", "since": "2026-11-15T10:00:00Z",
 def factor_off(page):
     """My profile's second factor on (its reads stubbed, so that nothing is
     stored), Turn off chosen, its question open."""
-    name = page.evaluate("state.me.user.name")
-    reads_of(page).change(f"**/api/v1/users/{name}", lambda body: dict(body, has_password=True, second_factor=True))
+    reads_of(page).change("**/api/v1/me/profile", lambda body: dict(body, has_password=True, second_factor=True))
     safe_route(page, "**/second-factor", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(FACTOR_STUB)))
     show_view(page, "tiles")
     personal("profile")(page)
@@ -1125,8 +1139,7 @@ def device_menu(page):
 def identity_menu(page):
     """My profile with a linked account stubbed, its menu ⋯ open
     (AP Dropdowns v1.3, Block 11), the focus on Remove."""
-    name = page.evaluate("state.me.user.name")
-    constant(page, f"**/api/v1/users/{name}/identities", IDENTITY_STUB)
+    constant(page, "**/api/v1/me/profile/identities", IDENTITY_STUB)
     show_view(page, "tiles")
     personal("profile")(page)
     row = page.locator("#profile-identities .user-identities li[data-id='990003']")
@@ -1404,6 +1417,7 @@ REGIONS = (
         View("a request, an integration's panel with a user, Register's address", integrations),
         View("an integration's Revoke asking", integration_question),
     )),
+    Region("apartments", ("#sys-apartments-body",), (View("the new apartment's form", apartments),)),
     Region("backups", ("#sys-backup-body", "#cube-backup-body"), (
         View("Maintenance, the Cube's fold open", backups_maint),
         View("Cube settings", backups_cube),

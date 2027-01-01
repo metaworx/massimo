@@ -6,7 +6,7 @@
  *
  * The header's row folds where it is short, step by step, the first step
  * at which it fits (AP GlobalMenu, D195-B): the logo becomes the M, then
- * the pile goes to the next row. The
+ * the choice of apartments the house alone, then the pile goes to the next row. The
  * step is data-fold on the row, which style.css reads. The row is
  * measured whole (data-fold "measure", each item at its whole width) and
  * as if ↑ were among the pages, so that scrolling never changes the fold;
@@ -24,8 +24,9 @@
 
 import { placePopups } from "../shared/popup";
 
-/** The steps, each a value of data-fold, the first that fits taken. */
-const STEPS = ["", "logo", "logo pile"];
+/** The steps, each a value of data-fold, the first that fits taken; without a choice of apartments its step is left out. */
+const STEPS = ["", "logo", "logo apartment", "logo apartment pile"];
+const PLAIN_STEPS = ["", "logo", "logo pile"];
 
 /** width is an element's width, 0 where it is not shown. */
 function width(el: Element | null): number {
@@ -52,10 +53,17 @@ function fit(line: HTMLElement): void {
   const logo = width(line.querySelector(".brand"));
   const mark = (parseFloat(style.getPropertyValue("--brand-h")) || button) * (parseFloat(style.getPropertyValue("--brand-mark-ratio")) || 1.09);
   const pile = width(line.querySelector(".pile"));
+  const choice = width(line.querySelector("#apartment-choice"));
+  // the choice of apartments, where drawn, is one of the pages' group, nearer to them than the row's gap: the distance as it is, measured
+  const apartment = line.querySelector(".apartment");
+  const join = apartment && apartment.getBoundingClientRect().width ? nav.getBoundingClientRect().left - apartment.getBoundingClientRect().right : gap;
   const row = (...ws: number[]) => ws.reduce((a, b) => a + b, 0) + gap * (ws.filter(Boolean).length - 1);
-  const needs = [row(logo, pile), row(mark, pile)].map((w) => w + gap + pages);
+  // folded to the house alone it is as wide as ⌂
+  const steps = choice ? STEPS : PLAIN_STEPS;
+  const rows = choice ? [row(logo, pile, choice), row(mark, pile, choice), row(mark, pile, button)] : [row(logo, pile), row(mark, pile)];
+  const needs = rows.map((w) => w + join + pages);
   const step = needs.findIndex((n) => n <= line.clientWidth + 0.5);
-  line.dataset.fold = STEPS[step < 0 ? STEPS.length - 1 : step];
+  line.dataset.fold = steps[step < 0 ? steps.length - 1 : step];
   placePopups(line);
 }
 
@@ -82,7 +90,7 @@ export function watchFold(): void {
   if (!line) return;
   if (!observer) observer = new ResizeObserver(() => later(line));
   // the pill itself: on its own row the pile is as wide as the row
-  for (const el of [line, ...line.querySelectorAll(".brand, #cube-problems, .nav")]) {
+  for (const el of [line, ...line.querySelectorAll(".brand, #cube-problems, .apartment, .nav")]) {
     if (watched.has(el)) continue;
     watched.add(el);
     observer.observe(el);

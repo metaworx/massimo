@@ -11,12 +11,12 @@ directory (`KEY=VALUE` lines,
 `-no-env` for none;
 the environment wins over the file).
 A name given twice takes its first line, at a start as at a reload,
-and `massimo config` names its lines;
+and `massimo server settings` names its lines;
 on Windows a name in two cases is given twice,
 as `MASSIMO_X` and `massimo_x` are one variable there.
 Names are upper case, but for the serial in a Cube's line:
 on Windows the start takes `massimo_listen` as `MASSIMO_LISTEN`,
-and so do a reload and `massimo config`;
+and so do a reload and `massimo server settings`;
 on Linux and macOS such a line is set aside, a Cube's line too
 (`line 3 sets MASSIMO_LISTEN in another case, ignored: names are upper case`),
 and a Cube's variable named in another case in the environment is not read,
@@ -29,11 +29,11 @@ name the file with `-env`.
 Every command but `version` and `help` warns of a line set aside on stderr at its start,
 by its number and never its value
 (`warning: /etc/massimo/env: MASSIMO_HSTS is given on lines 3 and 4; the first wins`),
-`massimo config` lists them after the settings,
-`serve` says them in its log too, and `install` among its warnings,
+`massimo server settings` lists them after the settings,
+`serve` says them in its log too, and `service install` among its warnings,
 on Linux and macOS those of the settings file it installs,
 on Windows those of the one it keeps, unless the command's start read it.
-`install -settings` refuses a path that is not there, with the system's error,
+`service install -settings` refuses a path that is not there, with the system's error,
 and a file `serve` cannot read, with the error `serve` gives:
 UTF-16 text, a line that is not `KEY=VALUE`, a line too long to read.
 It refuses a value the next start refuses too, and a `-tls` option alike,
@@ -51,7 +51,7 @@ but skips a line that is not `KEY=VALUE` with a warning,
 and warns of a value the next start refuses,
 so that an upgrade does not fail on it,
 on Windows before it stops the service.
-What `install` cannot check stays the start's refusal:
+What `service install` cannot check stays the start's refusal:
 whether the service user may read a file or run the DNS hook;
 on Windows, whose service manager picks the service's working directory,
 the TLS settings beside a relative path, with a warning;
@@ -61,7 +61,7 @@ On Linux and macOS the service user, the owner of `/etc/massimo/env`,
 reads that file alone and keeps its data in `/var/lib/massimo`,
 from any directory, as `sudo sshd` reads sshd's own configuration;
 `-env`, `-no-env` or `MASSIMO_ENV_FILE` turns both off.
-Keep the file out of git; `massimo config` shows what is in effect,
+Keep the file out of git; `massimo server settings` shows what is in effect,
 secrets redacted, as is the value of a name it does not know.
 
 ## The store and the file
@@ -88,14 +88,14 @@ and remove it while `serve` runs.
 A removed Cube keeps its settings and history in the store: found again,
 it is added as new, or restored with them (**Restore** in the web UI,
 `"restore": "<uuid>"` in the API).
-`massimo config` prints, per Cube,
+`massimo server settings` prints, per Cube,
 which value is the store's and which line of the file differs.
 `MASSIMO_API_TOKEN`, `MASSIMO_LISTEN`, `MASSIMO_LOG`, `MASSIMO_LOG_LEVEL`,
 `MASSIMO_LOG_FORMAT` and the other `MASSIMO_LOG_…`,
 the TLS and update variables and `MASSIMO_CUBE_SN` stay in the file only,
 and every command other than `serve` keeps reading all of its lines as before.
 `-addr` and `-sn` still pick a Cube for one run and write nothing for it;
-`serve -addr` runs without the store altogether (no `massimo.db` is opened or created,
+`server run -addr` runs without the store altogether (no `massimo.db` is opened or created,
 found Cubes are not kept).
 
 ## Signing in through a provider
@@ -124,15 +124,15 @@ They are in [Restart, reboot and reload](server.md#restart-reboot-and-reload).
 | `MASSIMO_CUBE_<SERIAL>_IGNORE` | Radio addresses to hide, comma separated, in addition to room 255 (below). |
 | `MASSIMO_CUBE_<SERIAL>_NAME` | A user-friendly name the API and the UI show next to the serial. For `serve` the plain form only with a single Cube in the file. |
 | `MASSIMO_CUBE_SN` | The Cube to use when no `-sn` is given. |
-| `MASSIMO_DATA` | The data directory, where `serve` keeps `massimo.db` (also `-data <dir>` before the command name); default the current directory, `/var/lib/massimo` for the service user. The installed services pass `-data` themselves, so a line in their settings file has no effect on them, and `massimo install` has no option for it. |
+| `MASSIMO_DATA` | The data directory, where `serve` keeps `massimo.db` (also `-data <dir>` before the command name); default the current directory, `/var/lib/massimo` for the service user. The installed services pass `-data` themselves, so a line in their settings file has no effect on them, and `massimo service install` has no option for it. |
 | `MASSIMO_ACME_EMAIL` | With `-tls acme`: the certificate authority account's contact address (`-acme-email`). |
 | `MASSIMO_ACME_DIRECTORY` | With `-tls acme`: the certificate authority's directory, default Let's Encrypt's (`-acme-directory`). |
 | `MASSIMO_ACME_DNS_HOOK` | With `-tls acme`: the script for the DNS-01 challenge, by its absolute path (`-acme-dns-hook`, [HTTPS](https.md#a-lets-encrypt-certificate)). |
-| `MASSIMO_GITHUB_TOKEN` | Optional GitHub token for `massimo update` and the server's update checks: it raises GitHub's limit of 60 requests an hour per address. |
+| `MASSIMO_GITHUB_TOKEN` | Optional GitHub token for `massimo service update` and the server's update checks: it raises GitHub's limit of 60 requests an hour per address. |
 | `MASSIMO_ENV_FILE` | The settings file to read instead of `./.env`, or instead of the service's file for the service user (`-env <file>`); read from the environment only. |
-| `MASSIMO_API_TOKEN` | A secret you choose: at the first start, with no user yet, it becomes the API key of a new user `owner`, and a later one the store does not know is added to an enabled owner's keys, the earlier one revoked; without a store (`serve -addr`) it is the one token (`-token`). Without it and without a user, every device on the local network may use the server. |
-| `MASSIMO_LISTEN` | The address `serve` listens on (`-listen`), default `127.0.0.1:8099`. The installed services pass their own, default `:8099`, so a line in their settings file does not move them: on Linux, macOS and Windows change it with `massimo install -listen <addr>`; Homebrew's service always listens on `:8099`. |
-| `MASSIMO_LOG` | A file the log is appended to as well as stderr (`-log`); default none. The installed services pass their own log file, so a line in their settings file has no effect on them, and `massimo install` has no option for it. |
+| `MASSIMO_API_TOKEN` | A secret you choose: at the first start, with no user yet, it becomes the API key of a new user `owner`, and a later one the store does not know is added to an enabled owner's keys, the earlier one revoked; without a store (`server run -addr`) it is the one token (`-token`). Without it and without a user, every device on the local network may use the server. |
+| `MASSIMO_LISTEN` | The address `serve` listens on (`-listen`), default `127.0.0.1:8099`. The installed services pass their own, default `:8099`, so a line in their settings file does not move them: on Linux, macOS and Windows change it with `massimo service install -listen <addr>`; Homebrew's service always listens on `:8099`. |
+| `MASSIMO_LOG` | A file the log is appended to as well as stderr (`-log`); default none. The installed services pass their own log file, so a line in their settings file has no effect on them, and `massimo service install` has no option for it. |
 | `MASSIMO_LOG_LEVEL` | The level every command logs at, `debug`, `info`, `warn` or `error` (`-log-level`), default `info`. |
 | `MASSIMO_LOG_FORMAT` | The log's format, `json` or `plain`, on stderr and in the file alike (`-log-format`); default plain on stderr and json in the file. |
 | `MASSIMO_LOG_FILE_FORMAT` | The log file's format, over `MASSIMO_LOG_FORMAT` (`-log-file-format`); default json. |
@@ -168,7 +168,7 @@ every command then reads that Cube's variables and, without an address,
 discovers the Cube on the LAN; with `-addr` instead,
 the serial the Cube reports selects them.
 `-addr` always wins over the variables.
-`serve -sn <serial>` serves that one Cube instead of every configured one.
+`server run -sn <serial>` serves that one Cube instead of every configured one.
 
 ## Which Cubes `serve` takes
 
@@ -194,7 +194,7 @@ ties the plain lines to it at the start,
 and so does the serial the plain Cube reports.
 The start looks the names up for 2 s at most, and only until the tie is saved;
 a name with the IPs of several Cubes ties none, and the log names them.
-`massimo config` shows the same tie.
+`massimo server settings` shows the same tie.
 The plain lines are then that Cube's, compared with its row, whose values win,
 as for its other lines in the file:
 a plain `MASSIMO_CUBE_PROXY` that differs from the row, an empty one included,
@@ -245,6 +245,6 @@ so `cube status` on another computer and the original software do not see them e
 and `cube restore` keeps them exactly as the Cube has them.
 The devices in `MASSIMO_CUBE_<SERIAL>_IGNORE` (for `serve`,
 the Cube's hidden list in the store) are hidden in the same way.
-`-show-hidden` before the command name (`serve -show-hidden` for the server;
+`-show-hidden` before the command name (`server run -show-hidden` for the server;
 `-show-ghosts` and `-no-ignore` are older names) shows and touches them for one run,
 for example to move a device out again.

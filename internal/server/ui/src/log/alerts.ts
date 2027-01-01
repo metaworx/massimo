@@ -341,6 +341,6 @@ export function forgetLogAlerts(): void {
   logAlerts.seenOf = null;
   levelSignals = new Map();
   settleSignals = new Map();
-  taken = asked;
+  taken = ++asked; // the answer of the question asked last too
   renderLogSign();
 }

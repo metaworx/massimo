@@ -6,6 +6,12 @@ and how to change several at once.
 ## The page
 
 The page is for those who may set up a Cube.
+A user who is limited to apartments does not have it,
+whatever the role allows: neither ☰ nor a card offers it,
+and its address shows the home page instead
+([Apartments and guests](web-apartments.md)).
+For anyone else it shows the Cubes' rooms, never an apartment's card,
+also where the header has an apartment chosen.
 Open it under **☰** → **Week programmes**,
 or from a Cube card's **⋯** → **Week programmes** on the home page,
 which shows that Cube's rooms alone.

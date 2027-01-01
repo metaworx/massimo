@@ -4,7 +4,7 @@
 package serve
 
 // The API's address as serve publishes it in its data directory, for the
-// commands that go through a running serve (massimo store backup,
+// commands that go through a running serve (massimo server backup,
 // backups, push, pull): the address it listens on, however it was given
 // (-listen, MASSIMO_LISTEN in the settings file or a systemd drop-in,
 // the Windows service's arguments), and the node it serves, which a

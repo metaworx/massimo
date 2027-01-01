@@ -103,7 +103,9 @@ func TestErrorCodes(t *testing.T) {
 			}
 		}
 		for _, k := range slices.Sorted(maps.Keys(table)) {
-			if name, ok := strings.CutPrefix(k, "err."); ok && declared[name] == nil {
+			// A sub-key, err.<code>.<token>, is a text of one of a
+			// code's parameters' tokens (err.device_life_not_started.stayed).
+			if name, ok := strings.CutPrefix(k, "err."); ok && declared[strings.SplitN(name, ".", 2)[0]] == nil {
 				t.Errorf("ui/i18n/%s.json: %s is no declared code's", lang, k)
 			}
 		}

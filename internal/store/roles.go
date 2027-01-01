@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -51,7 +52,54 @@ var (
 	ErrBadRole    = errors.New("store: bad role key")
 	ErrImmutable  = errors.New("store: the role cannot be changed")
 	ErrRoleInUse  = errors.New("store: the role still has users")
+	// ErrGuestFlag is the guest flag on owner or integration, which never
+	// carry it (D42-A).
+	ErrGuestFlag = errors.New("store: owner and integration cannot be guest roles")
+	// ErrGuestCapability is a capability a guest role may not hold (D59-A,
+	// D60-B), or the guest flag on a role that holds one; the error is a
+	// *GuestCapabilityError naming it.
+	ErrGuestCapability = errors.New("store: a guest role cannot hold the capability")
 )
+
+// guestCapabilities are the only capabilities a guest role may hold (AP
+// Apartments v1.4, D59-A and D60-B): what D4-A leaves a scoped user
+// (the server's scopeKept is these and `configure`), less `configure`,
+// whose room config and programme outlive a guest's stay, since a guest
+// reaches its rooms through its apartment's routes. This is the one list:
+// the server builds scopeKept from it, and the role editor reads it from
+// the roles list.
+var guestCapabilities = []string{"read", "setpoint", "lock", "preferences", "guests", "notifications"}
+
+// GuestCapabilities returns the capabilities a guest role may hold, a copy.
+func GuestCapabilities() []string { return slices.Clone(guestCapabilities) }
+
+// GuestMay reports whether a guest role may hold the capability.
+func GuestMay(capability string) bool { return slices.Contains(guestCapabilities, capability) }
+
+// GuestCapabilityError is ErrGuestCapability with the capability it names.
+type GuestCapabilityError struct{ Capability string }
+
+func (e *GuestCapabilityError) Error() string {
+	return fmt.Sprintf("%v: %s", ErrGuestCapability, e.Capability)
+}
+
+func (e *GuestCapabilityError) Unwrap() error { return ErrGuestCapability }
+
+// checkGuest refuses a guest-flagged role that holds a capability outside
+// the guest set, the first in the sorted set. A capability that another
+// includes (the server's includes) is the includer's to hold, which is none
+// of the guest set's: the refusal is of the includer.
+func checkGuest(r Role, caps []string) error {
+	if !r.Guest {
+		return nil
+	}
+	for _, c := range caps {
+		if !GuestMay(c) {
+			return &GuestCapabilityError{Capability: c}
+		}
+	}
+	return nil
+}
 
 // roleKey is a role's key: lower case, 1 to 32 of letters, digits, '_'
 // and '-', starting with a letter.
@@ -59,12 +107,16 @@ var roleKey = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
 // Role is one row of roles with its set.
 type Role struct {
-	ID           int64
-	UUID         string
-	Key          string
-	Name         string // display name; "" shows the key's translated default
-	Builtin      bool
-	Disabled     bool
+	ID       int64
+	UUID     string
+	Key      string
+	Name     string // display name; "" shows the key's translated default
+	Builtin  bool
+	Disabled bool
+	// Guest is the guest flag (D42-A, migration 0405): a user of this role
+	// is always scoped, the empty set where it has no stay (Store.ScopeOf).
+	// owner and integration never carry it (ErrGuestFlag).
+	Guest        bool
 	Capabilities []string // sorted; empty for owner, which has every one
 	Users        int      // users with this role, removed ones not counted
 	CreatedAt    time.Time
@@ -87,7 +139,7 @@ func normalCaps(list []string) []string {
 	return out
 }
 
-const roleColumns = `r.id, r.uuid, r.key, r.name, r.builtin, r.disabled, r.created_at, r.updated_at, r.version,
+const roleColumns = `r.id, r.uuid, r.key, r.name, r.builtin, r.disabled, r.created_at, r.updated_at, r.version, r.guest,
 	coalesce((SELECT group_concat(c.capability) FROM role_capabilities c WHERE c.role_id = r.id), ''),
 	(SELECT count(*) FROM users u WHERE u.role_id = r.id AND u.deleted_at IS NULL)`
 
@@ -95,7 +147,7 @@ func scanRole(row scanner) (Role, error) {
 	var r Role
 	var created, updated sql.NullString
 	var caps string
-	if err := row.Scan(&r.ID, &r.UUID, &r.Key, &r.Name, &r.Builtin, &r.Disabled, &created, &updated, &r.Version, &caps, &r.Users); err != nil {
+	if err := row.Scan(&r.ID, &r.UUID, &r.Key, &r.Name, &r.Builtin, &r.Disabled, &created, &updated, &r.Version, &r.Guest, &caps, &r.Users); err != nil {
 		return Role{}, err
 	}
 	r.CreatedAt, r.UpdatedAt = parseTime(created), parseTime(updated)
@@ -166,7 +218,13 @@ func (s *Store) AddRole(ctx context.Context, r Role, by int64) (Role, error) {
 	if !roleKey.MatchString(r.Key) {
 		return Role{}, fmt.Errorf("%w: %q", ErrBadRole, r.Key)
 	}
+	if r.Guest && Fixed(r.Key) {
+		return Role{}, fmt.Errorf("%w: %s", ErrGuestFlag, r.Key)
+	}
 	caps := normalCaps(r.Capabilities)
+	if err := checkGuest(r, caps); err != nil {
+		return Role{}, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Role{}, fmt.Errorf("store: add role %s: %w", r.Key, err)
@@ -178,8 +236,8 @@ func (s *Store) AddRole(ctx context.Context, r Role, by int64) (Role, error) {
 		return Role{}, fmt.Errorf("%w: %s", ErrRoleExists, r.Key)
 	}
 	now := s.nowText()
-	res, err := tx.ExecContext(ctx, `INSERT INTO roles (uuid, key, name, builtin, created_at, updated_at, updated_by, created_by, origin) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`,
-		newUUID(), r.Key, r.Name, now, now, nullID(by), nullID(by), s.nodeID)
+	res, err := tx.ExecContext(ctx, `INSERT INTO roles (uuid, key, name, builtin, guest, created_at, updated_at, updated_by, created_by, origin) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+		newUUID(), r.Key, r.Name, r.Guest, now, now, nullID(by), nullID(by), s.nodeID)
 	if err != nil {
 		return Role{}, fmt.Errorf("store: add role %s: %w", r.Key, err)
 	}
@@ -194,7 +252,7 @@ func (s *Store) AddRole(ctx context.Context, r Role, by int64) (Role, error) {
 	return out, err
 }
 
-// UpdateRole changes a role's Name and Capabilities with change, in one
+// UpdateRole changes a role's Name, Guest flag and Capabilities with change, in one
 // transaction; owner and integration are ErrImmutable.
 func (s *Store) UpdateRole(ctx context.Context, key string, change func(*Role) error, by int64, own ...*OwnCode) (Role, error) {
 	if err := s.writable(); err != nil {
@@ -218,11 +276,15 @@ func (s *Store) UpdateRole(ctx context.Context, key string, change func(*Role) e
 	if err := change(&r); err != nil {
 		return Role{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE roles SET name = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-		r.Name, s.nowText(), nullID(by), s.nodeID, r.ID); err != nil {
+	caps := normalCaps(r.Capabilities)
+	if err := checkGuest(r, caps); err != nil {
+		return Role{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE roles SET name = ?, guest = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+		r.Name, r.Guest, s.nowText(), nullID(by), s.nodeID, r.ID); err != nil {
 		return Role{}, fmt.Errorf("store: role %s: %w", key, err)
 	}
-	if err := writeCaps(ctx, tx, r.ID, normalCaps(r.Capabilities)); err != nil {
+	if err := writeCaps(ctx, tx, r.ID, caps); err != nil {
 		return Role{}, fmt.Errorf("store: role %s: %w", key, err)
 	}
 	if err := s.giveOwnCode(ctx, tx, own); err != nil {

@@ -25,6 +25,8 @@ or ☰ → Maintenance → Software update, **Update channel**),
 else the flavour of the running binary;
 `massimo update -channel <name>` uses another for one run,
 and `massimo update -check` shows the channel and where it came from.
+This page says `massimo update`, the name that stays for good,
+since a box before 0.22, or one rolled back that far, knows no `service update`.
 Before the web UI's Update installs a release of another flavour,
 the server stores its channel as `update.channel` where nothing names one,
 so that a box on `beta` stays on `beta` after a stable release;
@@ -135,19 +137,19 @@ The owner can reboot the computer from ☰ → Maintenance
 60 seconds after asking or after the delay given there, 0 to 3600,
 and take the reboot back meanwhile.
 Two things make it so, and both are the owner's:
-`MASSIMO_REBOOT=on` in the settings file (or `serve -allow-reboot`),
+`MASSIMO_REBOOT=on` in the settings file (or `server run -allow-reboot`),
 which `serve` applies at once (`true`, `yes`, `1` and `enabled` too,
 in any case),
 and on Linux and macOS a root helper that only root installs:
 
 ```bash
-sudo massimo install -reboot-helper
+sudo massimo service install -reboot-helper
 ```
 
 | Where `serve` runs | Who reboots | Needs |
 |---|---|---|
-| Linux, systemd's service (`massimo install`, the Debian package, Raspberry Pi OS) | `massimo-reboot.path`, which starts `massimo-reboot.service` as root | `install -reboot-helper` and the switch |
-| macOS, `massimo install`'s LaunchDaemon | the LaunchDaemon `ch.metaworx.massimo-reboot`, as root | `install -reboot-helper` and the switch |
+| Linux, systemd's service (`massimo service install`, the Debian package, Raspberry Pi OS) | `massimo-reboot.path`, which starts `massimo-reboot.service` as root | `service install -reboot-helper` and the switch |
+| macOS, `massimo service install`'s LaunchDaemon | the LaunchDaemon `ch.metaworx.massimo-reboot`, as root | `service install -reboot-helper` and the switch |
 | the Windows service | the service itself (LocalSystem), `shutdown.exe /r` | the switch |
 | Homebrew's service, a terminal, Docker, Linux without systemd | nobody | – |
 
@@ -186,7 +188,7 @@ sudo systemctl enable --now massimo-reboot.path
 ```
 
 The Debian package ships both units in `/usr/lib/systemd/system/`, disabled;
-`sudo massimo install -reboot-helper` enables the path unit
+`sudo massimo service install -reboot-helper` enables the path unit
 (`sudo systemctl enable --now massimo-reboot.path` does the same),
 and an upgrade keeps it enabled.
 `-no-reboot-helper` disables it again, and on a hand install removes the units;
@@ -223,15 +225,16 @@ and no secret sealed in the store opens,
 and `opaque.key`, its copy for a rollback;
 the server's backups hold it, but for the one taken before a restore that
 changes the key, only if the server runs with `-key-in-backups`
-(`sudo massimo install -key-in-backups` sets `MASSIMO_KEY_IN_BACKUPS=on`
+(`sudo massimo service install -key-in-backups` sets `MASSIMO_KEY_IN_BACKUPS=on`
 in the settings file, `-no-key-in-backups` takes it out),
 and an install without it prints a warning that says so:
 keep a copy of `identity.key` elsewhere then;
 a copy of the database belongs with all of them,
-or is made with `massimo store backup <file>`,
+or is made with `massimo server backup <file>`
+(`store backup` on a release before 0.22),
 which is consistent while the server runs.
 `sudo -u _massimo massimo store info` shows the schema version,
-the node and the row counts; `massimo config` shows, per Cube,
+the node and the row counts; `massimo server settings` shows, per Cube,
 which values the store has and which line of `/etc/massimo/env` differs.
 The Cubes' events, the log the web UI shows, are in `massimo.db` too,
 for the days `log.keep_days` says (30 by default, `GET`/`PUT /api/v1/settings`):
@@ -243,7 +246,7 @@ taken only after a change and kept as the `backups.*` settings say (docs/api-v1.
 "Backups"), a few megabytes at most.
 The file stops growing at that size, since the server reuses the pages the daily
 prune frees and never runs `VACUUM`;
-`massimo store backup` writes a compact copy.
+`massimo server backup` writes a compact copy.
 
 **The first start after the update to a release with the store** needs nothing done.
 The server creates `massimo.db`, migrates it to schema version 1,
@@ -308,7 +311,7 @@ sudo -u _massimo /usr/local/bin/massimo.failed store downgrade -to <N>
 sudo systemctl start massimo.service
 ```
 
-`install -remove` keeps the data directory, `-purge` removes it
+`service remove` keeps the data directory, `-purge` removes it
 with the store, the key file and the server's local backups in it;
 a local backup target in another directory is left alone.
 

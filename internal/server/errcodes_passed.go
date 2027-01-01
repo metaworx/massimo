@@ -298,6 +298,7 @@ var storeCodes = []struct {
 	{store.ErrBadRole, http.StatusBadRequest, codeRoleKeyBad},
 	{store.ErrNoOpaque, http.StatusServiceUnavailable, codeOpaqueNoKeys},
 	{store.ErrImmutable, http.StatusForbidden, codeRoleImmutable},
+	{store.ErrGuestFlag, http.StatusForbidden, codeRoleImmutable},
 	{store.ErrIntegrationUser, http.StatusForbidden, codeUserIntegrationAlone},
 	{store.ErrNoProvider, http.StatusNotFound, codeProviderNotFound},
 	{store.ErrNoIdentity, http.StatusNotFound, codeIdentityNotFound},

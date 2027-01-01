@@ -261,12 +261,12 @@ func TestDeviceMoveAddSteps(t *testing.T) {
 		want  repairAction
 	}{
 		{"leaves and enters", repairAction{}, move, repairAction{
-			steps: []repairCmd{{"unlink 0a0204 from room 2", out}, {"link 0a0204 into room 3", in}}, rooms: []uint8{2, 3}, hold: 3}},
+			steps: []repairCmd{{what: "unlink 0a0204 from room 2", cmd: out}, {what: "link 0a0204 into room 3", cmd: in}}, rooms: []uint8{2, 3}, hold: 3}},
 		{"no room to leave", repairAction{}, deviceMove{rf: 0x0a0207, typ: cube.DeviceShutterContact, from: 0, to: 3, in: contactIn}, repairAction{
-			steps: []repairCmd{{"link 0a0207 into room 3", contactIn}}, rooms: []uint8{0, 3}}},
-		{"after earlier steps", repairAction{steps: []repairCmd{{"x", out}}, rooms: []uint8{5}, hold: 5},
+			steps: []repairCmd{{what: "link 0a0207 into room 3", cmd: contactIn}}, rooms: []uint8{0, 3}}},
+		{"after earlier steps", repairAction{steps: []repairCmd{{what: "x", cmd: out}}, rooms: []uint8{5}, hold: 5},
 			deviceMove{rf: 0x0a0207, typ: cube.DeviceShutterContact, from: 0, to: 3, in: contactIn},
-			repairAction{steps: []repairCmd{{"x", out}, {"link 0a0207 into room 3", contactIn}}, rooms: []uint8{5, 0, 3}, hold: 5}},
+			repairAction{steps: []repairCmd{{what: "x", cmd: out}, {what: "link 0a0207 into room 3", cmd: contactIn}}, rooms: []uint8{5, 0, 3}, hold: 5}},
 		{"room kept", repairAction{}, deviceMove{rf: 0x0a0204, typ: cube.DeviceRadiatorThermostat, from: 2, to: 2}, repairAction{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

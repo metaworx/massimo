@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/update"
@@ -32,8 +33,15 @@ const (
 
 // maxLogValue is how many bytes a log line takes of a value of a request
 // or of a provider's answer: anyone who can reach the server writes the
-// name of a failed sign-in and the error of a provider's callback.
+// error of a provider's callback. A sign-in's name has cutName.
 const maxLogValue = 200
+
+// cutName is a sign-in's name as the log keeps it: whole up to the longest
+// a user may have, so that each user is told of the lines of its own, and
+// a longer one cut to something longer than that, so that it is no
+// user's. cutBytes ends at a character's start, up to utf8.UTFMax-1 bytes
+// before the limit.
+func cutName(name string) string { return cutBytes(name, store.MaxUserName+utf8.UTFMax) }
 
 // systemEvent is an event of the server's own: a kind, who asked for it
 // (0 for nobody) and what it says in short.
@@ -108,6 +116,7 @@ func (s *Server) logStarted(ctx context.Context) {
 	}
 	s.logUpdateResult(ctx)
 	s.checkKeyFile(ctx)
+	s.initTimeZone(ctx) // the server's time zone, once (timezone.go)
 }
 
 // logUpdateResult writes the helper's last outcome, once: a final state
@@ -225,7 +234,7 @@ func (s *Server) logSignIn(kind, name string, userID int64, remote string) {
 // never from the request, so that no code or password gets into it (AP
 // SecondFactor, Block 33, D130-A).
 func (s *Server) logSignInWith(kind, name string, userID int64, remote, step, second string) {
-	ev := event{Kind: kind, Source: "server", Time: time.Now(), userID: userID, audit: true, Summary: map[string]any{"user": cutBytes(name, maxLogValue), "remote": remote}}
+	ev := event{Kind: kind, Source: "server", Time: time.Now(), userID: userID, audit: true, Summary: map[string]any{"user": cutName(name), "remote": remote}}
 	if kind == "login_failed" {
 		ev.Level = "warn"
 	}

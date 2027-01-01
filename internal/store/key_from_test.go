@@ -35,7 +35,7 @@ func TestTokenFromMigration(t *testing.T) {
 			newUUID(), HashToken("placeholder-old-binary"), "written as 107 writes it", at)
 		exec(`INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin, allowed_from) SELECT ?, id, 'api', ?, ?, ?, '', ? FROM users WHERE name = 'anna'`,
 			newUUID(), HashToken("placeholder-held"), "held to addresses", at, "192.0.2.0/24,2001:db8::/32")
-	}, 26)
+	}, nil, 26)
 	s, err := Open(dir, Options{Logger: quiet(), Now: clock})
 	if err != nil {
 		t.Fatal(err)

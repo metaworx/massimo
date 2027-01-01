@@ -9,7 +9,7 @@ The "Moved to" lines below stay for one release.
 
 `massimo serve` is meant to run all the time on a small always-on Linux box next
 to the Cubes, such as a Raspberry Pi.
-`massimo install` sets it up as a systemd service with the files of this directory,
+`massimo service install` sets it up as a systemd service with the files of this directory,
 which are compiled into the binary;
 [Install by hand](../docs/install/linux.md#install-by-hand) lists the same steps.
 On Windows it installs a Windows service instead
@@ -20,14 +20,14 @@ on a Mac LaunchDaemons (see [macOS](../docs/install/macos.md#the-service-in-deta
   the unit.
   Runs as the user `_massimo`, reads its settings from `/etc/massimo/env`,
   listens on port 8099 on every interface (API and web UI;
-  `install -listen` changes it),
+  `service install -listen` changes it),
   logs to `/var/log/massimo/serve.log` (JSON, 0640) and the journal (plain),
   and restarts on failure and after a restart from the API,
   which exits with 75 (`RestartForceExitStatus`, not counted as a failure).
   `systemctl reload massimo` sends SIGHUP (`ExecReload`):
   the settings file read again and the store checkpointed.
   `/var/log/massimo` is `_massimo:adm` 2750, made by the postinst and by
-  `massimo install` rather than by `LogsDirectory=`,
+  `massimo service install` rather than by `LogsDirectory=`,
   which would give it back to the service's group at every start:
   the files serve makes there take the group `adm`, whose members read them
   (the service's own group where there is no `adm`).
@@ -61,7 +61,7 @@ on a Mac LaunchDaemons (see [macOS](../docs/install/macos.md#the-service-in-deta
   and "The F-Droid repository").
 
 `env.template` does not carry `MASSIMO_LOG_LEVEL`:
-the package and `install` start a stopped service only when the settings
+the package and `service install` start a stopped service only when the settings
 set more than the template does, comments and blank lines aside,
 so a new setting there would make an untouched file look filled in after an upgrade.
 
@@ -978,7 +978,8 @@ a link of a newer form or with no data as a message,
 and a button on Android that opens the app by an `intent:` link naming the
 release's package, `ch.metaworx.massimo`, and the scheme `massimo:`,
 with the data shown as its query, so that no other app takes it.
-Only the keys the page knows go into it (`v`, `n`, `ca`, `a`, `name`),
+Only the keys the page knows go into it (`v`, `n`, `ca`, `a`, `name`,
+and an invitation's `invite` and `user`),
 never an unknown one or a later `otp`,
 and a character outside the data's own alphabet is escaped there,
 so that nothing of a link can add a setting to the intent.
@@ -991,6 +992,17 @@ The nightly app has another package: it is in `assetlinks.json`,
 so that a link can be tried before a release,
 and the button, which names the release's package, does not reach it.
 The page points to the home for how to install the app.
+An invitation's link (docs/app.md, "How the page uses it") holds a login name
+besides, and a one-time code for a guest who has none yet:
+the page names who is invited, shows a malformed value nowhere,
+gives the code to the app in the `intent:` alone, never in a bare `massimo:`
+address, with all the data in that address's fragment in place of its query,
+which Android writes into the system's log,
+and has **Open in the browser**, naming the host it goes to,
+to the link's first public address with the invitation's fragment,
+or, with addresses of the home network alone, to the first of them,
+saying that the server is reached there only
+and that the browser will warn about its certificate.
 
 **`assetlinks.json`** names each package with the certificates it is signed with:
 
