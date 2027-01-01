@@ -3396,6 +3396,13 @@ which stays until its Cube is back:
 the page takes it away at the Cube's "Cube back",
 or at its next read of the Cubes that lists the Cube connected,
 or no longer lists it, as a removed one.
+There is one card for each subject, the newest notice taking its place:
+one for the updates and one for the failed backups,
+one per Cube and device for each kind about them
+(the batteries' two kinds sharing one),
+and one for the wrong codes;
+every other event of a second factor has a card of its own.
+A notice older than the card's, as a late push's, is dropped.
 The stream brings the notifications of every Cube, whichever the page shows,
 and the same one from the stream and from the push shows once.
 Where the user has several Cubes, one about a Cube the page does not show,
