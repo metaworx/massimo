@@ -200,7 +200,7 @@ func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) error {
 	st := s.opts.Store
 	name := store.NormalName(req.User)
 	ip := s.clientIP(r)
-	auditTarget(r, "user:"+name)
+	auditSignIn(r, name)
 	addrKey, userKey := store.LockoutAddr(ip), store.LockoutUser(name)
 	if err := s.lockedOut(w, ctx, addrKey, userKey); err != nil {
 		return err
@@ -272,7 +272,7 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusUnauthorized, "no sign-in started under this login, or it took too long; start again")
 	}
 	defer s.signIns.release(p.addrKey)
-	auditTarget(r, "user:"+p.name)
+	auditSignIn(r, p.name)
 	st := s.opts.Store
 	ke3, _ := opaqueB64.DecodeString(req.KE3)
 	err := st.FinishOpaque(p.start, ke3)
