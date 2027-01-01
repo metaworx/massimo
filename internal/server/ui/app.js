@@ -302,10 +302,11 @@ function waitOf(method, path) {
   return API_WAIT_MS;
 }
 
-// noAnswer is the error of a request the server did not answer within its
-// limit (waitOf): a read failed, a write's text saying that it may have
-// been done all the same, since it may have reached the server; its status
-// 0, as no answer has one.
+// noAnswer is the error of a request the server did not answer, within its
+// limit (waitOf) or at all, something in front of it answering in its
+// place (refusalError): a read failed, a write's text saying that it may
+// have been done all the same, since it may have reached the server; its
+// status 0, as no answer has one.
 function noAnswer(method) {
   const err = new Error(t(method === "GET" ? "api.noAnswer" : "api.noAnswerWrite"));
   err.status = 0;
@@ -316,7 +317,8 @@ function noAnswer(method) {
 // apiRequest sends one request and returns the answer's JSON, null for
 // an empty one; an answer that is not ok is thrown as an Error whose
 // message is the refusal in the page's language, else the server's
-// error, else the status (refusalError). The token
+// error, else the status, or no answer where it is not the server's
+// (refusalError). The token
 // goes along unless auth is false, and a token given in its place;
 // keepalive lets the request outlive the page, and has no time limit;
 // every other request is aborted where its answer has not come within
@@ -351,19 +353,41 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
     }
   }
   if (!resp.ok) {
-    const err = refusalError(resp, data, path);
+    const err = refusalError(resp, text, method, path, true);
     err.sentWith = bearer || ""; // the token it carried, for dropToken
     throw err;
   }
   return data;
 }
 
-// refusalError is the Error of an answer that is not ok, data its JSON
-// (null for none), to path: its message the page's text of the refusal
-// (refusalText), else the status line; the status, the data, the code
-// ("" for none) and the params (null for none) kept on it.
-function refusalError(resp, data, path) {
-  const err = new Error(refusalText(data, cubeOfPath(path), resp.status + " " + resp.statusText));
+// GATEWAY_STATUS are the statuses a proxy answers with in the server's
+// place, while it is away or slow.
+const GATEWAY_STATUS = [502, 503, 504];
+
+// refusalError is the Error of an answer that is not ok, text its body, to
+// method path: its message the page's text of the refusal (refusalText),
+// else the status line; the status, the data (its JSON, null for none),
+// the code ("" for none) and the params (null for none) kept on it. A body
+// that is not JSON is the server's error in plain text where plain says
+// so, never where it is an HTML page, such as a proxy's; with a status of
+// GATEWAY_STATUS such a body, or none, is no answer of the server's, and
+// the error says so as noAnswer does, its status kept.
+function refusalError(resp, text, method, path, plain) {
+  let data = null;
+  let json = false;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+      json = true;
+    } catch (e) {
+      const page = (resp.headers.get("Content-Type") || "").startsWith("text/html") || text.trimStart().startsWith("<");
+      if (plain && !page) data = { error: text };
+    }
+  }
+  const away = !json && GATEWAY_STATUS.includes(resp.status);
+  if (away) data = null;
+  // over HTTP/2 the status text is empty
+  const err = away ? noAnswer(method) : new Error(refusalText(data, cubeOfPath(path), (resp.status + " " + resp.statusText).trim()));
   err.status = resp.status;
   err.data = data;
   err.code = (data && typeof data.code === "string" && data.code) || "";
@@ -609,13 +633,8 @@ async function apiRaw(method, path, body, contentType, proof) {
     throw new Error(t("api.badToken"));
   }
   if (!resp.ok) {
-    let data = null;
-    try {
-      data = JSON.parse(await resp.text());
-    } catch (e) {
-      // not JSON: the status says it
-    }
-    const err = refusalError(resp, data, path);
+    // not JSON: the status says it, or no answer where it is not the server's
+    const err = refusalError(resp, await resp.text().catch(() => ""), method, path);
     if (passwordAsked(err, proof)) return askedAgain(err, (p) => apiRaw(method, path, body, contentType, p));
     throw err;
   }

@@ -28,9 +28,10 @@ const (
 	logUpdateKey  = "log.update_logged"  // the helper's status time last logged
 )
 
-// maxLogValue is how many bytes a log line takes of a value of a request
-// or of a provider's answer: anyone who can reach the server writes the
-// name of a failed sign-in and the error of a provider's callback.
+// maxLogValue is how many bytes a log line, or an audit row's target,
+// takes of a value of a request or of a provider's answer: anyone who can
+// reach the server writes the name of a failed sign-in and the error of a
+// provider's callback.
 const maxLogValue = 200
 
 // systemEvent is an event of the server's own: a kind, who asked for it
