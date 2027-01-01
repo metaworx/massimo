@@ -80,7 +80,7 @@ func (a UserAdmin) ResetFactor(ctx context.Context, us store.User) (string, stor
 	if err != nil {
 		return "", store.SetupCode{}, err
 	}
-	if err := a.Store.InsertEvent(ctx, CommandLineFactorReset(us.Name)); err != nil {
+	if err := a.Store.InsertEvent(ctx, CommandLineFactorReset(us)); err != nil {
 		a.warn("log line not written", err)
 	}
 	return code, c, nil

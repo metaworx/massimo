@@ -3459,6 +3459,13 @@ which stays until its Cube is back:
 the page takes it away at the Cube's "Cube back",
 or at its next read of the Cubes that lists the Cube connected,
 or no longer lists it, as a removed one.
+There is one card for each subject, the newest notice taking its place:
+one for the updates and one for the failed backups,
+one per Cube and device for each kind about them
+(the batteries' two kinds sharing one),
+and one for the wrong codes;
+every other event of a second factor has a card of its own.
+A notice older than the card's, as a late push's, is dropped.
 The stream brings the notifications of every Cube, whichever the page shows,
 and the same one from the stream and from the push shows once.
 Where the user has several Cubes, one about a Cube the page does not show,
@@ -4638,6 +4645,11 @@ The server's sign, when it says an update is out, opens it at Software update.
   "GET /api/v1/update?refresh=1").
   While the helper works, **Check for updates** and **Update** are greyed out,
   also after a reload of the page, until it reports that it is done.
+  The page reads the update every 3 s meanwhile, for up to five minutes;
+  while the server is away for its restart,
+  the version line says "Restarting the server …",
+  and, where it is still away after the five minutes,
+  that the server cannot be asked about updates.
   **Last updates** lists the last three under the version lines, the date first,
   then the version with its channel in brackets, then who started it,
   "automatically" for one the server started at night,
@@ -6191,7 +6203,12 @@ A request waits about 20 seconds for its answer (`apiRequest` of `app.js`,
 AP MobileApp, D82-A),
 so that a link that stalls leaves no button turning for good:
 then it fails as "no answer from the server",
-a write adding that it may have been done all the same;
+a write adding that it may have been done all the same.
+A 502, 503 or 504 whose body is not the server's JSON,
+as a proxy in front of the server gives while it is away,
+reads the same;
+a proxy's HTML page with another status is said as that status,
+never as its HTML;
 the routes that wait longer by design have limits of their own (`waitOf`),
 each a little longer than the server's own:
 a repair's run ten and a half minutes, the server's being ten;

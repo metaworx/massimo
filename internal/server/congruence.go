@@ -4,24 +4,25 @@
 package server
 
 // The Cube's C lines against its metadata (AP RadioHealth v1.2, Block 7,
-// D165-A). A device's room for the Cube is the room byte of its C line,
-// not the metadata's: the previous owner's unlisted devices, their C
-// lines in two rooms, made the Cube discard those rooms' commands. So at
+// RadioHealth.D165-A). A device's room for the Cube is the room byte of its
+// C line, not the metadata's: the previous owner's unlisted devices, their
+// C lines in two rooms, made the Cube discard those rooms' commands. So at
 // every complete greeting, at every C line and at every change of the
 // metadata the server compares the two, which costs no radio time
 // (view.Mismatch names the findings): a device whose C line names another
 // room than the metadata; a C line in a room for a device the metadata
 // does not list; a device the metadata lists that the Cube has no C line
-// for, whatever its device list says (D194-A); a type that differs; a room whose master in the metadata, the address of its
+// for, whatever its device list says (RadioHealth.D194-A); a type that
+// differs; a room whose master in the metadata, the address of its
 // M entry, is no device of the Cube, a device of another room or no
 // thermostat, where the room has a thermostat at all, or where it has no
 // RT or WT by its C lines and the metadata alike, hidden devices
 // counted (cubeio.RoomEmpty), and a master other than 000000 (AP
 // FakeGroup v1.2, Block 7). Then, within each
-// room, the thermostats by their C lines (D162-A, third tier): a member
-// with a day of its week programme, or a comfort, eco, maximum, minimum
-// or window-open temperature, that differs from the room's, as the one
-// rule of a room's configuration decides it (cubeio.RoomConfig,
+// room, the thermostats by their C lines (RadioHealth.D162-A, third tier):
+// a member with a day of its week programme, or a comfort, eco, maximum,
+// minimum or window-open temperature, that differs from the room's, as the
+// one rule of a room's configuration decides it (cubeio.RoomConfig,
 // RoomMajority.D9), which the copy and the repair take too: per group
 // and per day, what most of the members the Cube holds a valid state for
 // share, else what the first of the room's order has. The window-open
