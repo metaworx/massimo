@@ -569,7 +569,10 @@ func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, ite
 	defer unlock()
 	if p.scoped() {
 		// The scope as it is now: a stay may have ended, or the unit been
-		// taken out of the apartment, while the request waited.
+		// taken out of the apartment, while the request waited. An unscoped
+		// caller is not read again, since that costs each command the reads
+		// of an admission: one given its first stay meanwhile has this one
+		// command taken.
 		q, ok := s.admittedHolding(ctx, p, "units.control")
 		if !ok {
 			return refuse(http.StatusNotFound, codeUnitUnknown, units.Cut(id, units.MaxEcho))

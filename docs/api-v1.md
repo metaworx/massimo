@@ -671,7 +671,7 @@ whatever the role holds; an unscoped principal meets none of it.
 
 | Mode | Routes | A scoped principal gets |
 |------|--------|-------------------------|
-| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (18) | no principal is read; the route as for anyone |
+| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request, `POST /api/v1/maintenance/enter` (18) | no principal is read; the route as for anyone |
 | `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (23, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
 | `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes, `POST /api/v1/invitations` (30) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker"); but the three key routes on its own name answer as their twins, with or without `guests` ("Your own profile") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
@@ -5054,7 +5054,7 @@ a unit put into a second apartment is shared by both.
 Removing an apartment takes its units out.
 
 Each assignment made or ended is an audit row (`apartment.unit_add`,
-`apartment.unit_remove`) of the target `unit:<id>`,
+`apartment.unit_remove`) of the target `unit:<id>`, a refused one too,
 and a `unit_change` line of the unit's log,
 read by those who may read the unit.
 The units of a removed integration stay in the store, and no read shows them:
@@ -6611,13 +6611,6 @@ in a short form ("The filtered routes", under "A scoped user").
   in the short form ("The filtered routes").
 
 Every other caller with `read` gets `404` `command_unknown`.
-
-An apartment's command keeps the request and the answer,
-which name its heating units.
-A call through an integration reads them without the units:
-of a unit's assignment (`apartment.unit_add`, `apartment.unit_remove`)
-`request` and `result` are `{}` and there is no `audit`,
-and of another change of an apartment `result` has no `units`.
 A caller without `read` gets one answer for every command it may not read,
 a Cube's, a unit's and an id that no command has:
 `403`, the refusal that names `read` as missing.
@@ -6631,6 +6624,18 @@ keeping `status` `202`, with its `result`:
 ("Commands to a unit").
 No `command` event is sent on any stream for it;
 the log's line of its end names it in `command`.
+
+An apartment's command keeps the request and the answer,
+which name its heating units.
+A call through an integration reads them without the units:
+of a unit's assignment (`apartment.unit_add`, `apartment.unit_remove`)
+`target` is `""`, `request` and `result` are `{}` and there is no `audit`,
+and of another change of an apartment `result` has no `units`,
+or is `{}` where the answer was too long to keep whole.
+That a call comes through an integration is the whole rule of what is hidden:
+a user holding `audit` reads the units named, as in the audit list.
+The kept answer holds the units of its time:
+a replay, and a caller's own command row, show those of the first answer.
 
 **`Idempotency-Key`**:
 a write route takes the header with a key of the client's choice,

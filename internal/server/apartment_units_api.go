@@ -105,7 +105,6 @@ func (s *Server) putApartmentUnit(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	ref, uid := r.PathValue("id"), strings.ToLower(r.PathValue("unit_uid"))
-	auditTarget(r, "unit:"+units.Cut(uid, units.MaxKey))
 	u, err := s.seenUnit(r, st, uid)
 	if err != nil {
 		return err
@@ -134,7 +133,6 @@ func (s *Server) deleteApartmentUnit(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	ref, uid := r.PathValue("id"), strings.ToLower(r.PathValue("unit_uid"))
-	auditTarget(r, "unit:"+units.Cut(uid, units.MaxKey))
 	rows, err := st.ApartmentUnits(r.Context(), ref)
 	if err != nil {
 		return apartmentFail(err, ref, "")

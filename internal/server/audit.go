@@ -581,11 +581,14 @@ func (w *statusWriter) Flush() {
 
 // pathTarget derives the target from the path's values: the device,
 // the room, the token, the push subscription, the user, the role or
-// capability, or the Cube.
+// capability, or the Cube. A unit's assignment to an apartment is the unit's
+// row, a refused one too, so that it is read as the unit's rows are (D38-A).
 func pathTarget(r *http.Request, pattern string) string {
 	switch {
 	case r.PathValue("id") != "" && strings.Contains(pattern, "/units/{id}"):
 		return "unit:" + units.Cut(r.PathValue("id"), units.MaxKey)
+	case r.PathValue("unit_uid") != "":
+		return "unit:" + units.Cut(strings.ToLower(r.PathValue("unit_uid")), units.MaxKey)
 	case r.PathValue("rf") != "":
 		return "device:" + strings.ToLower(r.PathValue("rf"))
 	case r.PathValue("id") != "" && strings.Contains(pattern, "/apartments/{id}"):

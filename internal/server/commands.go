@@ -769,14 +769,20 @@ func (s *Server) getCommand(w http.ResponseWriter, r *http.Request) error {
 // hideAssignedUnits takes the heating units out of an apartment's command as
 // a call through an integration reads it: what is kept of the request and the
 // answer names units the caller may not see. Of a unit's assignment nothing
-// of them is left, of another change of an apartment the answer's list.
+// of them is left, its target among them, of another change of an apartment
+// the answer's list. An answer that does not read, or is kept as its text
+// alone (one over maxAnswerKept), may name them anywhere: none of it is left.
 func hideAssignedUnits(v *commandView) {
 	if strings.HasPrefix(v.Action, "apartment.unit_") {
-		v.Request, v.Result, v.Audit = json.RawMessage("{}"), json.RawMessage("{}"), nil
+		v.Target, v.Request, v.Result, v.Audit = "", json.RawMessage("{}"), json.RawMessage("{}"), nil
 		return
 	}
 	var res map[string]json.RawMessage
-	if json.Unmarshal(v.Result, &res) != nil || res["units"] == nil {
+	if json.Unmarshal(v.Result, &res) != nil || len(res) == 1 && res["answer"] != nil {
+		v.Result = json.RawMessage("{}")
+		return
+	}
+	if res["units"] == nil {
 		return
 	}
 	delete(res, "units")

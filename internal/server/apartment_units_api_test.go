@@ -6,9 +6,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	goruntime "runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -609,5 +612,148 @@ func TestApartmentUnitRemovedIntegrationLine(t *testing.T) {
 		if got := strings.Contains(strings.ReplaceAll(text, " ", ""), removed); resp.StatusCode != 200 || got != c.reads {
 			t.Errorf("%s: %d, reads the line %v, want %v: %s", c.who, resp.StatusCode, got, c.reads, text)
 		}
+	}
+}
+
+// The audit row of a refused assignment is the unit's, as that of a taken one
+// is: a call through an integration that does not see the unit does not read
+// it, and one that does, reads it.
+func TestApartmentUnitRefusedRows(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	viewer := userToken(t, w.st, "vic", store.RoleViewer)
+	_, guest := w.guest(t, "gus", looker, 0)
+	// the source sees none of its units; the other integration sees them
+	// where the owner says so
+	source := as(haAnna, LevelAdmin)
+	actsAs(t, w.s, w.key, haAnna, LevelAdmin)
+	_, otherKey := registerHAAt(t, w.st, strings.Repeat("9", 32), integrationCeiling)
+	other := asFrom(haAnna, LevelAdmin, strings.Repeat("9", 32))
+	if resp, text := callWith(t, w.ts, "GET", "/api/v1/me", otherKey, "", other); resp.StatusCode != 200 {
+		t.Fatalf("the user of the integration: %d %s", resp.StatusCode, text)
+	}
+	if code, text := callAPI(t, w.ts, "PUT", "/api/v1/integrations/"+w.source.UUID, w.owner, `{"units_to_integrations":true}`); code != 200 {
+		t.Fatalf("the flag: %d %s", code, text)
+	}
+	// in capitals: the row's target is in lower case all the same
+	for _, c := range []struct {
+		key    string
+		status int
+	}{{viewer, 403}, {guest, 404}} {
+		if code, text := callAPI(t, w.ts, "PUT", "/api/v1/apartments/casa/units/"+strings.ToUpper(w.b), c.key, ""); code != c.status {
+			t.Fatalf("refused: %d %s, want %d", code, text, c.status)
+		}
+	}
+	refused := func(key string, h map[string]string) (n int) {
+		t.Helper()
+		resp, text := callWith(t, w.ts, "GET", "/api/v1/audit?limit=1000", key, "", h)
+		var rows []struct {
+			Action string `json:"action"`
+			Target string `json:"target"`
+			Result string `json:"result"`
+		}
+		if resp.StatusCode != 200 || json.Unmarshal([]byte(text), &rows) != nil {
+			t.Fatalf("the audit: %d %s", resp.StatusCode, text)
+		}
+		for _, r := range rows {
+			if r.Action == "apartment.unit_add" && r.Result != store.ResultOK {
+				if r.Target != "unit:"+w.b {
+					t.Errorf("a refused row's target: %q", r.Target)
+				}
+				n++
+			}
+		}
+		return n
+	}
+	if n := refused(w.owner, nil); n != 2 {
+		t.Errorf("the owner reads %d refused rows", n)
+	}
+	if n := refused(otherKey, other); n != 2 {
+		t.Errorf("an integration with sight reads %d refused rows", n)
+	}
+	if n := refused(w.key, source); n != 0 {
+		t.Errorf("an integration without sight reads %d refused rows", n)
+	}
+	if resp, text := callWith(t, w.ts, "GET", "/api/v1/audit?limit=1000", w.key, "", source); strings.Contains(strings.ToLower(text), w.b) {
+		t.Errorf("an integration without sight reads of the unit: %d %s", resp.StatusCode, text)
+	}
+}
+
+// An answer too long to keep whole is kept as its text, which names the units:
+// a call through an integration reads none of it.
+func TestApartmentUnitCommandCutAnswer(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	w.guest(t, "gina", tenant, 0)
+	for i := range 1200 {
+		at := func(h int) string {
+			return w.clock.Now().Add(time.Duration(h) * time.Hour).In(zurich).Format(store.LocalLayout)
+		}
+		if _, err := w.st.AddStay(t.Context(), "casa", "gina", at(48*i+24), at(48*i+25), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	actsAs(t, w.s, w.key, haAnna, LevelAdmin)
+	resp, text := callWith(t, w.ts, "DELETE", "/api/v1/apartments/casa/rooms/"+w.room["KEQ0000100"][1], w.owner, "", map[string]string{"Idempotency-Key": "long"})
+	if resp.StatusCode != 200 || len(text) <= maxAnswerKept {
+		t.Fatalf("the room taken out: %d, %d bytes", resp.StatusCode, len(text))
+	}
+	var id int64
+	if err := storekit.Raw(t, w.st).QueryRowContext(t.Context(), `SELECT max(id) FROM commands WHERE action = 'apartment.room_remove'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/commands/" + strconv.FormatInt(id, 10)
+	if code, text := callAPI(t, w.ts, "GET", path, w.owner, ""); code != 200 || !strings.Contains(text, `"answer"`) || !strings.Contains(text, w.a) {
+		t.Fatalf("the owner: %d %.300s", code, text)
+	}
+	resp, text = callWith(t, w.ts, "GET", path, w.key, "", as(haAnna, LevelAdmin))
+	if resp.StatusCode != 200 || strings.Contains(text, w.a) || strings.Contains(text, `"answer"`) {
+		t.Errorf("through an integration: %d %.300s", resp.StatusCode, text)
+	}
+}
+
+// parkedAtCommandOrder reports whether a request of s waits for the commands'
+// lock in commandUnit: its stack is the one thing that shows it got so far.
+func parkedAtCommandOrder(s *Server) bool {
+	buf := make([]byte, 1<<20)
+	n := goruntime.Stack(buf, true)
+	for n == len(buf) {
+		buf = make([]byte, 2*len(buf))
+		n = goruntime.Stack(buf, true)
+	}
+	frame := fmt.Sprintf("(*Server).commandUnit(%p", s)
+	return slices.ContainsFunc(strings.Split(string(buf[:n]), "\n\n"), func(g string) bool {
+		header, _, _ := strings.Cut(g, "\n")
+		return (strings.Contains(header, "[sync.Mutex.Lock") || strings.Contains(header, "[semacquire")) && strings.Contains(g, frame)
+	})
+}
+
+// A guest's command that waits for the commands' lock is judged by the scope
+// of the time it gets it: the unit taken out meanwhile is not there.
+func TestScopedUnitCommandScopeReadUnderTheLock(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	gina, key := w.guest(t, "gina", tenant, 0)
+	w.stayNow(t, w.clock.Now(), "casa", gina.Name)
+	w.ready()
+	w.s.unitCmds.order.Lock()
+	unlock := sync.OnceFunc(w.s.unitCmds.order.Unlock)
+	testkit.Cleanup(t, unlock)
+	answer := make(chan string, 1)
+	go func() {
+		resp, text, err := testkit.TryRequest(w.ts.URL, "POST", "/api/v1/units/"+w.a+"/set", key, `{"field":"eco","value":false}`)
+		if err != nil {
+			answer <- err.Error()
+			return
+		}
+		answer <- strconv.Itoa(resp.StatusCode) + " " + answerCode(text)
+	}()
+	testkit.Eventually(t, "the command at the lock", func() bool { return parkedAtCommandOrder(w.s) })
+	if _, err := w.st.RemoveApartmentUnit(t.Context(), "casa", w.a, 0); err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	if got := <-answer; got != "404 unit_unknown" {
+		t.Errorf("the command after the unit was taken out: %s", got)
 	}
 }
