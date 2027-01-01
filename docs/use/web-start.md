@@ -43,6 +43,7 @@ from the translation files in `internal/server/ui/i18n/`, one per language.
 How to use it is on this page and in
 [web-basics.md](web-basics.md), [web-rooms.md](web-rooms.md),
 [web-log.md](web-log.md), [web-account.md](web-account.md),
+[web-email.md](web-email.md),
 [web-system.md](web-system.md), [web-settings.md](web-settings.md),
 [web-maintenance.md](web-maintenance.md),
 [web-apartments.md](web-apartments.md)

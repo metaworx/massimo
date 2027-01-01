@@ -906,6 +906,11 @@ naming them, with "has a code" or "sets it up at the first sign-in" where that
 holds, and how many more you may not see;
 **Require it** makes the change, **Cancel** leaves everything as it was.
 
+### E-mail
+
+How to set up mail, and what the server mails, is in
+[web-email.md](web-email.md#e-mail).
+
 The card **E-mail** (`#sys-mail`, a part, `ui/src/mail/`; AP Mail),
 after Sign-in providers, shows to the owner alone,
 and not on a server without users.
@@ -993,6 +998,8 @@ A password's stored form renewed at a sign-in has a subject and intro of its own
 A disabled user is told too.
 One wrong code sends none, and a mail that cannot go changes nothing
 of what it reports.
+
+### A link from a mail
 
 A link from a mail opens the page with `#mail=<token>` (AP Mail, Block 5).
 The page takes the token out of the address at once, in `<head>`
