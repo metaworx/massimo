@@ -129,6 +129,15 @@ The first run on a machine also fetches the test libraries.
    which would bring the lock screen back,
    so the run goes on with a warning,
    the radio's log in the device's (below, "The results");
+   then its captive-portal check off (`settings put global captive_portal_mode 0`),
+   the value read back, three tries,
+   and Wi-Fi off and on, since Android reads the setting as a network comes up,
+   each step waited for in `cmd wifi status` (off within 30 s,
+   connected again within 60 s):
+   the emulator's Wi-Fi at times never got its internet validation,
+   and the mobile data then stayed the default network,
+   which `RouteTest.onePageAtHomeAndAway` cannot run on (AP MobileApp, D214-C);
+   a setting that does not stick, or a step not seen in time, is a warning;
    then the PIN `1111` set (`adb shell locksettings set-pin`),
    which a fingerprint needs,
    the lock screen taken away before it and, with the PIN, after it;
