@@ -198,18 +198,6 @@ func TestApartmentUnitAssignment(t *testing.T) {
 	if code, text := callAPI(t, w.ts, "DELETE", path+w.a, blind, ""); code != 200 || strings.Contains(text, w.a) {
 		t.Errorf("the lost unit taken out: %d %s", code, text)
 	}
-	// a unit of a removed integration leaves no row to name a line by: the
-	// audit alone has it, and no line of no unit is written
-	w.assign(t, "casa", w.b)
-	if _, err := storekit.Raw(t, w.st).ExecContext(t.Context(), `UPDATE integrations SET deleted_at = '2026-01-01T00:00:00Z' WHERE uuid = ?`, w.source.UUID); err != nil {
-		t.Fatal(err)
-	}
-	if code, text := callAPI(t, w.ts, "DELETE", path+w.b, blind, ""); code != 200 || strings.Contains(text, w.b) {
-		t.Errorf("the unit of a removed integration taken out: %d %s", code, text)
-	}
-	if code, text := callAPI(t, w.ts, "GET", "/api/v1/log?limit=1000", blind, ""); code != 200 || strings.Contains(text, w.b) {
-		t.Errorf("a holder of read without sight reads of the unit: %d %s", code, text)
-	}
 }
 
 // A guest sees the units of the apartments of a stay that holds now, and no
@@ -471,4 +459,155 @@ func TestScopedUnitStream(t *testing.T) {
 	unitEventOf(t, timed, testkit.Cursor(0), "unit", w.a)
 	w.clock.Add(2 * time.Hour)
 	testkit.Eventually(t, "the end of the stream at the stay's end", timed.Ended)
+}
+
+// The assignment's routes keep an Idempotency-Key as the room routes do: a
+// retry answers the first answer again and changes nothing.
+func TestApartmentUnitReplay(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	path := "/api/v1/apartments/casa/units/" + w.b
+	for _, method := range []string{"PUT", "DELETE"} {
+		key := map[string]string{"Idempotency-Key": "k-" + method}
+		resp, text := callWith(t, w.ts, method, path, w.owner, "", key)
+		if resp.StatusCode != 200 || resp.Header.Get("Idempotent-Replayed") != "" {
+			t.Fatalf("%s: %d %s", method, resp.StatusCode, text)
+		}
+		again, same := callWith(t, w.ts, method, path, w.owner, "", key)
+		if again.StatusCode != 200 || again.Header.Get("Idempotent-Replayed") != "true" || same != text {
+			t.Errorf("%s replayed: %d %q %s", method, again.StatusCode, again.Header.Get("Idempotent-Replayed"), same)
+		}
+	}
+}
+
+// The command of a change of an apartment keeps the answer, which lists its
+// units: a call through an integration, which may not see them, reads none of
+// them there, whoever made the change.
+func TestApartmentUnitCommandRow(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	// the units' source: it sees none of its own units
+	h := as(haAnna, LevelAdmin)
+	actsAs(t, w.s, w.key, haAnna, LevelAdmin)
+	casa := "/api/v1/apartments/casa/"
+	for i, c := range [][2]string{
+		{"PUT", casa + "units/" + w.b},
+		{"DELETE", casa + "units/" + w.b},
+		{"DELETE", casa + "rooms/" + w.room["KEQ0000100"][1]},
+	} {
+		idem := "row-" + strconv.Itoa(i)
+		resp, text := callWith(t, w.ts, c[0], c[1], w.owner, "", map[string]string{"Idempotency-Key": idem})
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s %s: %d %s", c[0], c[1], resp.StatusCode, text)
+		}
+		var id int64
+		if err := storekit.Raw(t, w.st).QueryRowContext(t.Context(), `SELECT max(id) FROM commands WHERE action LIKE 'apartment.%'`).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/v1/commands/" + strconv.FormatInt(id, 10)
+		if code, text := callAPI(t, w.ts, "GET", path, w.owner, ""); code != 200 || !strings.Contains(text, w.a) {
+			t.Errorf("%s %s, the owner: %d %s", c[0], c[1], code, text)
+		}
+		resp, text = callWith(t, w.ts, "GET", path, w.key, "", h)
+		if resp.StatusCode != 200 || strings.Contains(text, w.a) || strings.Contains(text, w.b) {
+			t.Errorf("%s %s, through an integration: %d %s", c[0], c[1], resp.StatusCode, text)
+		}
+	}
+}
+
+// A unit taken out over the API ends an idle stream of a guest that had it at
+// once, with no event and no keep-alive to find it out.
+func TestScopedUnitStreamEndsAtRemoval(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	gina, key := w.guest(t, "gina", tenant, 0)
+	w.stayNow(t, w.clock.Now(), "casa", gina.Name)
+	w.keepAliveByTest()
+	s := openUnits(t, w.rig, "", key, nil)
+	unitEventOf(t, s, testkit.Cursor(0), "unit", w.a)
+	if code, text := callAPI(t, w.ts, "DELETE", "/api/v1/apartments/casa/units/"+w.a, w.owner, ""); code != 200 {
+		t.Fatalf("taken out: %d %s", code, text)
+	}
+	testkit.Eventually(t, "the end of the stream at the removal", s.Ended)
+}
+
+// A guest's waiting commands count over all its units together.
+func TestScopedUnitCommandCapOverUnits(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	w.assign(t, "casa", w.b)
+	gina, key := w.guest(t, "gina", tenant, 0)
+	w.stayNow(t, w.clock.Now(), "casa", gina.Name)
+	w.ready()
+	for _, unit := range []string{w.a, w.a, w.b} {
+		if code, text := w.setEco(t, key, unit); code != 202 {
+			t.Fatalf("a command: %d %s", code, text)
+		}
+	}
+	for _, unit := range []string{w.a, w.b} {
+		if code, text := w.setEco(t, key, unit); code != 409 || answerCode(text) != "unit_own_command_limit" {
+			t.Errorf("the fourth: %d %s", code, text)
+		}
+	}
+}
+
+// An id of the ring, read while the caller was unscoped, resumes nothing once
+// it is scoped.
+func TestScopedUnitStreamNoResumeOfRingID(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	nia, key := w.guest(t, "nia", store.RoleViewer, 0)
+	w.keepAliveByTest()
+	before := openUnits(t, w.rig, "", key, nil)
+	ev, _ := before.Await(t, testkit.Cursor(0), "the ring's id", func(e testkit.Event) bool { return strings.HasPrefix(e.ID, "u") })
+	endUnitStreams(t, w.rig, before)
+	writtenUnit(t, w.rig, "PATCH", "/api/v1/units/b/state", w.key, `{"values":{"eco":true}}`)
+	writtenUnit(t, w.rig, "PATCH", "/api/v1/units/a/state", w.key, `{"values":{"eco":true}}`)
+	w.stayNow(t, w.clock.Now(), "casa", nia.Name)
+
+	after := openUnits(t, w.rig, "?last_event_id="+ev.ID, key, nil)
+	after.Await(t, testkit.Cursor(0), "a resync", func(e testkit.Event) bool { return e.Kind == "resync" })
+	unitEventOf(t, after, testkit.Cursor(0), "unit", w.a)
+	noUnitEvents(t, after, testkit.Cursor(0), "the scoped caller", w.b)
+}
+
+// A unit of a removed integration, taken out of an apartment, leaves no row
+// to give its line a unit: the line names it by its id, and is read by a
+// holder of audit that is not scoped and does not come through an integration
+// alone.
+func TestApartmentUnitRemovedIntegrationLine(t *testing.T) {
+	t.Parallel()
+	w := startUnitWorld(t)
+	gina, guest := w.guest(t, "gina", tenant, 0)
+	w.stayNow(t, w.clock.Now(), "casa", gina.Name)
+	_, otherKey := registerHAAt(t, w.st, strings.Repeat("9", 32), integrationCeiling)
+	h := asFrom(haAnna, LevelAdmin, strings.Repeat("9", 32))
+	if resp, text := callWith(t, w.ts, "GET", "/api/v1/me", otherKey, "", h); resp.StatusCode != 200 {
+		t.Fatalf("the user of the integration: %d %s", resp.StatusCode, text)
+	}
+	if _, err := storekit.Raw(t, w.st).ExecContext(t.Context(), `UPDATE integrations SET deleted_at = '2026-01-01T00:00:00Z' WHERE uuid = ?`, w.source.UUID); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := callAPI(t, w.ts, "DELETE", "/api/v1/apartments/casa/units/"+w.a, w.keeper, ""); code != 200 || strings.Contains(text, w.a) {
+		t.Fatalf("taken out without sight: %d %s", code, text)
+	}
+	if err := w.st.FlushEvents(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	removed := `"action":"apartment.unit_remove"`
+	for _, c := range []struct {
+		who, key string
+		headers  map[string]string
+		reads    bool
+	}{
+		{"the owner", w.owner, nil, true},
+		{"a holder of read without audit", w.keeper, nil, false},
+		{"a call through an integration", otherKey, h, false},
+		{"a scoped user", guest, nil, false},
+	} {
+		resp, text := callWith(t, w.ts, "GET", "/api/v1/log?limit=1000", c.key, "", c.headers)
+		if got := strings.Contains(strings.ReplaceAll(text, " ", ""), removed); resp.StatusCode != 200 || got != c.reads {
+			t.Errorf("%s: %d, reads the line %v, want %v: %s", c.who, resp.StatusCode, got, c.reads, text)
+		}
+	}
 }

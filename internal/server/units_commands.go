@@ -67,9 +67,9 @@ const (
 	unitSourceGrace = 15 * time.Second
 
 	// maxUnitCommands bounds the open commands of one unit, and
-	// maxScopedUnitCommands those of one user limited to apartments, over all
-	// units, so that it cannot hold every place of a unit against the house
-	// (AP HeatSource v1.3, Block 9).
+	// maxScopedUnitCommands those waiting of one user limited to apartments,
+	// over all units (AP HeatSource v1.3, Block 9). It is per user: several
+	// such users together can still fill a unit's places.
 	maxUnitCommands       = 8
 	maxScopedUnitCommands = 3
 
@@ -567,6 +567,15 @@ func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, ite
 	unlock := sync.OnceFunc(s.unitCmds.order.Unlock)
 	s.unitCmds.order.Lock()
 	defer unlock()
+	if p.scoped() {
+		// The scope as it is now: a stay may have ended, or the unit been
+		// taken out of the apartment, while the request waited.
+		q, ok := s.admittedHolding(ctx, p, "units.control")
+		if !ok {
+			return refuse(http.StatusNotFound, codeUnitUnknown, units.Cut(id, units.MaxEcho))
+		}
+		p, viewer = q, s.newUnitViewer(q)
+	}
 	u, err := read()
 	if err != nil {
 		return err

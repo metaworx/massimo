@@ -753,6 +753,36 @@ func (s *Server) getCommand(w http.ResponseWriter, r *http.Request) error {
 			v.Audit = &a
 		}
 	}
+	if strings.HasPrefix(c.Action, "apartment.") {
+		caller, err := s.newUnitViewer(p).callerIntegration(ctx)
+		if err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+		if caller != nil {
+			hideAssignedUnits(&v)
+		}
+	}
 	writeJSON(w, http.StatusOK, v)
 	return nil
+}
+
+// hideAssignedUnits takes the heating units out of an apartment's command as
+// a call through an integration reads it: what is kept of the request and the
+// answer names units the caller may not see. Of a unit's assignment nothing
+// of them is left, of another change of an apartment the answer's list.
+func hideAssignedUnits(v *commandView) {
+	if strings.HasPrefix(v.Action, "apartment.unit_") {
+		v.Request, v.Result, v.Audit = json.RawMessage("{}"), json.RawMessage("{}"), nil
+		return
+	}
+	var res map[string]json.RawMessage
+	if json.Unmarshal(v.Result, &res) != nil || res["units"] == nil {
+		return
+	}
+	delete(res, "units")
+	raw, err := json.Marshal(res)
+	if err != nil {
+		raw = []byte("{}")
+	}
+	v.Result = raw
 }

@@ -413,11 +413,6 @@ func leftOutLine(ev event, leftOut int) event {
 // (logChange): its labels and its description. Any other change of a unit is
 // unit_change, a unit's line all the same.
 func (s *Server) logUnitChange(a *auditInfo, summary map[string]any) {
-	// a lost unit taken out of an apartment may have no row left: a line of no
-	// unit would be read by every holder of read, so the audit alone has it
-	if a.unit == 0 && strings.HasPrefix(a.action, "apartment.") {
-		return
-	}
 	maps.Copy(summary, a.subject)
 	delete(summary, "subject")
 	var userID, realUserID int64
