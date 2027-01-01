@@ -12,7 +12,8 @@
 #
 # The keystore is PKCS#12, its password in APP_KS_PASS and never on a
 # command line. apksigner is build-tools 36.0.0's under ANDROID_HOME, or
-# the one in BUILD_TOOLS; jarsigner and keytool the JDK's.
+# the one in BUILD_TOOLS; jarsigner and keytool the JDK's. The JDK is
+# JAVA_HOME's where that is set, else the PATH's.
 set -euo pipefail
 
 die() {
@@ -30,6 +31,9 @@ case "$kind" in apk | aab) ;; *) die "$kind is neither apk nor aab" ;; esac
 [ -f "$in" ] || die "$in is missing"
 [ -f "$ks" ] || die "$ks is missing"
 [ -f "$cert" ] || die "$cert is missing: the certificate the signer must be"
+
+# apksigner runs the PATH's java and reads no JAVA_HOME
+[ -z "${JAVA_HOME:-}" ] || PATH="$JAVA_HOME/bin:$PATH"
 
 # hex: lower-case hex without colons, as both tools' digests are compared.
 hex() { tr -d ': \t' | tr 'A-F' 'a-f'; }
