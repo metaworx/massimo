@@ -48,6 +48,8 @@ A command's steps on the radio are lines of the queue ("command acknowledged by 
 duty cycle 3 %, 49 free memory slots"), queued and sent at debug, a discard,
 a retry and a failure as warnings,
 and so are the queue's holds for the duty cycle and the memory slots.
+A user limited to apartments reads the duty cycle and the free slots
+on failed commands alone.
 The room checks (`docs/api-v1.md`, "The room checks") have lines of their own:
 **room disagrees**, a room whose thermostats differ for ten minutes,
 each named with its setting ("Bedroom:
