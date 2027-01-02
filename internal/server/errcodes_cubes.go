@@ -43,6 +43,12 @@ var (
 	codeCubeRebootPending      = errorCode("cube_reboot_pending", "%d radiograms pending as the Cube last said: a reboot drops them", "pending")
 )
 
+// A Cube's time-zone rules (cube_zone.go).
+var (
+	codeCubeZoneNotNamed = errorCode("cube_zone_not_named", "the server's time zone %s names no place, so its summer time is not known: set a zone such as Europe/Zurich first", "zone")
+	codeCubeZoneUnfit    = errorCode("cube_zone_unfit", "Massimo knows no time zone rules for a Cube in %s", "zone")
+)
+
 // A factory reset of a Cube (reset_window.go).
 var (
 	codeResetWindowSeconds     = errorCode("reset_window_seconds_invalid", "seconds: 1..%d", "max")

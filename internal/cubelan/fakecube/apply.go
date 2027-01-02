@@ -557,6 +557,38 @@ func (s *Server) editConfigLocked(rf cube.RFAddress, edit func(c []byte, t cube.
 	s.live = true
 }
 
+// setZoneRules takes a v:, its 24 bytes the winter and the summer rule, as
+// a Cube keeps them in its own C line, which c: and a new greeting then
+// answer with; a time after them is not kept (the H line's clock is
+// SetClock's). A v: that does not decode changes nothing.
+func (s *Server) setZoneRules(data string) {
+	enc, _, _ := strings.Cut(strings.TrimSpace(data), ",")
+	rules, err := base64.StdEncoding.DecodeString(enc)
+	if err != nil || len(rules) != 2*cube.TimeZoneRuleSize {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, g := range s.Greeting {
+		if f := strings.Split(g.Data, ","); g.Type == 'H' && len(f) > 1 {
+			rf, err := cube.ParseRFAddress(f[1])
+			if err != nil {
+				return
+			}
+			s.editConfigLocked(rf, func(c []byte, _ cube.DeviceType) {
+				if len(c) >= zoneRulesAt+len(rules) {
+					copy(c[zoneRulesAt:], rules)
+				}
+			})
+			return
+		}
+	}
+}
+
+// zoneRulesAt is where the Cube's C payload holds its two rules
+// (docs/cube-protocol.md).
+const zoneRulesAt = 0xd6
+
 // liveGreetingLocked is the greeting with the lines the fake changed: the
 // M lines an m: wrote, the current L line and C lines once a command or
 // the control changed one, and the Pair device's C line and L entry

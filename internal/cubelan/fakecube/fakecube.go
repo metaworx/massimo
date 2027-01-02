@@ -147,8 +147,8 @@ func (s *Server) SetDuty(pct int) {
 // time in the Cube's zone, by the rules of the Cube's C line, as a Cube
 // whose clock is right, so that a server that checks the Cube's clock
 // against its own finds nothing (AP ClockWakeup v1.1, Block 3); without
-// it the H line says the greeting's own, a recorded moment. A v: is
-// answered A: and changes neither.
+// it the H line says the greeting's own, a recorded moment. A v:'s
+// time changes neither; its rules go into the C line (setZoneRules).
 func (s *Server) SetClock(now func() time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -966,6 +966,9 @@ func (s *Server) serve(conn net.Conn) {
 			// The factory reset. Assumed, not observed: no real Cube was
 			// sent one (docs/cube-protocol.md), so the fake acknowledges it
 			// with A: and keeps its data.
+			reply = "A:\r\n"
+		case 'v':
+			s.setZoneRules(m.Data)
 			reply = "A:\r\n"
 		case 'm':
 			s.writeMetadata(m.Data)

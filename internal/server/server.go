@@ -43,6 +43,7 @@
 //	DELETE /api/v1/cubes/{sn}/pairing                stop pairing
 //	POST /api/v1/cubes/{sn}/reboot                   restart the Cube with a UDP R (cube_reboot.go)
 //	POST /api/v1/cubes/{sn}/clock                    set the Cube's clock and its devices' to the server's (cube_clock.go)
+//	POST /api/v1/cubes/{sn}/time-zone                give the Cube the time-zone rules of the server's zone (cube_zone.go)
 //	GET  /api/v1/system                              how the server is installed, the computer, the caller's address (system_api.go)
 //	GET  /api/v1/app-link                            the link that adds the server to the Android app, and its QR code (app_link_api.go)
 //	GET  /api/v1/update                              newest signed release on the update channel
@@ -887,6 +888,9 @@ type runtime struct {
 	// clockCheck is the Cube's clock as its greetings showed it, for the
 	// warning of a clock that is off (cube_clock.go).
 	clockCheck clockWatch
+	// rulesSet are the time-zone rules the Cube last took by a v:
+	// (cube_zone.go).
+	rulesSet ackedRules
 	// cong is the findings of the Cube's C lines against its metadata
 	// (congruence.go).
 	cong congruence
@@ -2365,6 +2369,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/cubes/{sn}/reboot", "cubes.reboot", s.rebootCube)
 	api("POST /api/v1/cubes/{sn}/refresh", "restart", s.refreshCube)
 	api("POST /api/v1/cubes/{sn}/clock", "cubes", s.setCubeClock)
+	api("POST /api/v1/cubes/{sn}/time-zone", "cubes", s.setCubeTimeZone)
 	api("GET /api/v1/settings", "settings", s.getSettings)
 	api("PUT /api/v1/settings", "settings", s.putSettings)
 	api("POST /api/v1/cubes/discover", "discover", s.postDiscover)
@@ -2702,6 +2707,9 @@ type cubeView struct {
 	ClockDevicesAnswering int       `json:"clock_devices_answering"`
 	ClockDevicesSilent    int       `json:"clock_devices_silent"`
 	ClockRoomPct          int       `json:"clock_room_pct"`
+	// TimeZoneMismatch is present where the Cube's own time-zone rules
+	// differ from the server's zone within a year (cube_zone.go).
+	TimeZoneMismatch *cubeZoneMismatch `json:"time_zone_mismatch,omitempty"`
 	// MAC and LastSeen come from discovery: the Cube's MAC address and
 	// when it last answered.
 	MAC      string     `json:"mac,omitempty"`
@@ -2762,8 +2770,8 @@ type deviceDetail struct {
 }
 
 // summary is a served Cube's view; counts are the store's backup counts
-// (backupCounts), nil for none.
-func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
+// (backupCounts), nil for none; zone the server's (serverNamedZone).
+func (s *Server) summary(rt *runtime, counts map[string]int, zone namedZone) cubeView {
 	snap := rt.client.Snapshot()
 	b := rt.client.Budget()
 	cfg := rt.config()
@@ -2792,6 +2800,7 @@ func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
 		}
 		if c := snap.Config(h.RFAddress); c != nil {
 			v.Config = c.Cube
+			v.TimeZoneMismatch = s.zoneMismatchOf(c.Cube, zone)
 		}
 	}
 	v.Rooms, v.Devices = view.Counts(snap, rt.hidden())
@@ -2809,9 +2818,10 @@ func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
 // store keeps of it, from one count (AP BackupWatch v1.0, D5-A).
 func (s *Server) listCubes(w http.ResponseWriter, r *http.Request) error {
 	counts := s.backupCounts(r.Context())
+	zone := s.zoneForViews(r.Context())
 	out := []any{}
 	for _, rt := range s.runtimes() {
-		out = append(out, s.summary(rt, counts))
+		out = append(out, s.summary(rt, counts, zone))
 	}
 	for _, f := range s.unconfigured() {
 		n := counts[store.NormalSerial(f.Serial)]
@@ -2847,7 +2857,7 @@ func (s *Server) getCube(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	v := s.summary(rt, s.backupCounts(r.Context()))
+	v := s.summary(rt, s.backupCounts(r.Context()), s.zoneForViews(r.Context()))
 	v.RoomList = s.roomsOf(rt, kind)
 	labelsOf(r.Context()).labelRooms(rt, v.RoomList)
 	writeJSON(w, http.StatusOK, v)

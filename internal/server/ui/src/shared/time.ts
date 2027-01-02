@@ -70,7 +70,7 @@ export function fmtWhen(iso: string): string {
 export function fmtLocal(local: string): string {
   const d = new Date(local.length === 16 ? local + ":00Z" : local + "Z");
   if (isNaN(d.getTime())) return local;
-  return new Intl.DateTimeFormat(i18n.lang, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }).format(d);
+  return new Intl.DateTimeFormat(i18n.lang, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" }).format(d);
 }
 
 /** fmtDate is an API time as a date with its year, no time, in the page's language. */

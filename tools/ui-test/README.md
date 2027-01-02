@@ -791,7 +791,15 @@ hence `failed_checks_forgotten`.
   arithmetic), the apartment form's optional zone field (own zone or the
   server's in the placeholder, saved as `time_zone`), and the warning under it
   where the answer carries `time_zone_mismatch` (AP Apartments v1.4, Block 4,
-  D51-E).
+  D51-E): how and when the Cube's clock is off, and **Show the Cube**, which
+  leads to its panel (AP Apartments v1.6, D75-A).
+- `test_cube_zone.py`, a Cube's time zone rules (AP Apartments v1.6, D75-A):
+  the facts' row,
+  the panel's notice (to come, now, ahead, behind, not correctable, gone),
+  **Correct the rules** with its question, its answers and the focus after it,
+  the log's change line,
+  and a role without `cubes`;
+  the Cube's entry and the POST are stubbed.
 - `test_api_reads.py`, the kit's count of the page's reads (`ApiReads`,
   `answered`), on a page of the test's own at a host that does not exist,
   whose PUTs are held:

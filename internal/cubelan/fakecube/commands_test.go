@@ -60,7 +60,6 @@ var acknowledgedOnly = map[string]string{
 	"e:":     "the fake has no portal key: it answers E: with the data it was given",
 	"d:":     "the fake has no portal key: it answers D: with the data it was given",
 	"z:":     "the fake's devices take every command at once: it has no radio wakeups to show",
-	"v:":     "a Cube keeps its daylight-saving rules in its own C line; the fake keeps the greeting's, and its H line's clock",
 	"s:0x20": "a device's links are the one datum no line of a Cube shows (docs/cube-protocol.md): nothing to change",
 	"s:0x21": "a device's links are the one datum no line of a Cube shows (docs/cube-protocol.md): nothing to change",
 }
@@ -323,6 +322,32 @@ func firstDifference(before, after []string) string {
 	return "none"
 }
 
+// zoneRulesCarried is the effect of a v:: a new greeting's Cube
+// configuration holds the rules.
+func zoneRulesCarried(winter, summer cube.TimeZoneRule) func(*commandRun, exchange) string {
+	return func(r *commandRun, ex exchange) string {
+		if !ex.answered(1, 'A') {
+			return fmt.Sprintf("v: answered %s", ex)
+		}
+		for _, g := range dial(r.t, r.addr).greet {
+			if g.Type != 'C' {
+				continue
+			}
+			c, err := cube.ParseConfig(g.Data)
+			if err != nil {
+				return err.Error()
+			}
+			if c.Cube != nil {
+				if c.Cube.Winter != winter || c.Cube.Summer != summer {
+					return fmt.Sprintf("a new greeting's rules are %+v and %+v", c.Cube.Winter, c.Cube.Summer)
+				}
+				return ""
+			}
+		}
+		return "a new greeting has no Cube configuration"
+	}
+}
+
 // commandCases send each builder of the protocol package with
 // representative arguments to a fake serving the rooms fixture, and
 // check its effect where the fake carries it out.
@@ -434,8 +459,8 @@ func commandCases() []commandCase {
 		{builder: "CmdEncrypt", build: one(cube.CmdEncrypt([]byte("massimo")))},
 		{builder: "CmdDecrypt", build: one(cube.CmdDecrypt([]byte("massimo")))},
 		{builder: "CmdWakeup", build: one(cube.CmdWakeup(30, cube.WakeupRoom, "02"))},
-		{builder: "CmdSetTimeZone", build: oneOrError(cube.CmdSetTimeZone(winter, summer))},
-		{builder: "CmdSetTime", build: oneOrError(cube.CmdSetTime(winter, summer, time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)))},
+		{builder: "CmdSetTimeZone", build: oneOrError(cube.CmdSetTimeZone(winter, summer)), carried: zoneRulesCarried(winter, summer)},
+		{builder: "CmdSetTime", build: oneOrError(cube.CmdSetTime(winter, summer, time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC))), carried: zoneRulesCarried(winter, summer)},
 		// Two devices flagged, the r: listing one: it clears that one's
 		// flag and keeps its byte 4, the other stays flagged, as on a
 		// Cube (docs/cube-protocol.md, "Lessons from the hardware days").

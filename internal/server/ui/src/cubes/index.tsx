@@ -25,11 +25,11 @@ import { msg, searchCube, speaksOf } from "./send";
 import { Found } from "./Found";
 import { Panel } from "./Panel";
 import { ServerProxySwitch } from "./ProxySwitch";
-import { cubeUI, devices, folds, forgetProxy, loadDevices, loadProxySetting, panelLoads, place } from "./store";
+import { cubeUI, devices, folds, forgetProxy, loadDevices, loadProxySetting, openPanel, panelLoads, place } from "./store";
 import { isShown, onView } from "../shared/pages";
 import { useLook } from "../shared/look";
 import { effect } from "@preact/signals";
-import { type BadgeSpec, cardBadges } from "../shared/card";
+import { type BadgeSpec, cardBadges, keepInView, unfoldCard } from "../shared/card";
 import { discoverCubes, discovery } from "../shared/discover";
 import { can, cubelessOf } from "../shared/me";
 import { busyProps } from "../shared/question";
@@ -139,6 +139,19 @@ const cubes = register("cubes", {
   /** openFound opens the fold of the Cubes found (showFound). */
   openFound(): void {
     folds.found = true;
+  },
+  /**
+   * show leads to a Cube's panel in System settings' list, from another card
+   * of that page: the Cubes' card unfolded, the panel open (openPanel), the
+   * focus on its head, and the panel kept in view while what it loads comes in.
+   */
+  show(serial: string): void {
+    unfoldCard("sys-cubes");
+    openPanel(serial);
+    const panel = document.querySelector<HTMLElement>(`#cubes-list .cube-panel[data-serial="${CSS.escape(serial)}"]`);
+    if (!panel) return;
+    panel.querySelector<HTMLElement>(":scope > summary")?.focus({ preventScroll: true });
+    keepInView(panel, 2000);
   },
   /** pairingEvent takes a Cube's pairing_started and pairing_ended (app.js connectEvents): its pairing state is asked for. */
   pairingEvent,

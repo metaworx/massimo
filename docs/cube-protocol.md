@@ -510,6 +510,27 @@ The server takes no reset as done without that answer,
 and the LAN proxy passes a client's `a:` only in a window
 a holder of `factory.reset` opened (docs/proxy.md, "Factory reset").
 
+A time-zone rule is 12 bytes: a name of up to 5 characters, a month,
+a weekday (0 Sunday), an hour and the offset from UTC in seconds.
+It begins on the month's last such weekday at the hour.
+
+The original software 1.4.6 writes, for every zone of its list of about 60
+European ones, summer = {the zone's summer name, month 3, Sunday, hour 2,
+raw offset plus the summer saving} and winter = {its winter name, month 10,
+Sunday, hour 3, raw offset}; with "no automatic change" the same two, the
+summer's with the winter's offset.
+Source: `LocalController.writeNewTimezoneConfiguration` in
+`MaxLocalBackend-1.4.6.jar` (read with `javap`) and the zone list of its
+page, on 2027-01-01.
+So a Cube in London holds hours 2 and 3, not the local 1 and 2, as a
+greeting and a captured line here show (GMT/BST, EET/EEST).
+Massimo reads the hour as the local clock's until the change.
+That is its reading: for CET/CEST it and the original software's hours
+agree; what the firmware makes of the hour elsewhere nobody has observed.
+Of five Cubes read on 2027-01-01, one held hour 0 in its summer rule where
+the other four held 2.
+How it came to hold that is not known.
+
 A second capture (week program, presets, valve settings, renames):
 
 | UI action | Lines sent | Reply |

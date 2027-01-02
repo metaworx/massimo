@@ -6,7 +6,7 @@ and what they leave open.
 ## Decisions the text does not have
 
 D69-A, D70-A and D71-A were taken on 2026-12-25 as recommended, D72-A the same day,
-D73-A and D74-A on 2026-12-26.
+D73-A and D74-A on 2026-12-26, D75-A on 2027-01-01.
 
 - **D70-A holds for a link with `invite` alone** (Block 16).
   A link with `user=` and no code is a guest's that has a password:
@@ -27,6 +27,23 @@ D73-A and D74-A on 2026-12-26.
   though they can tell a person from a program ("What main brought", below).
   They never say who, and a guest still reads that a command in its own room failed.
   The API document and the manual say so.
+- **D75-A: a Cube's time zone rules are shown and can be corrected,**
+  an addition to the zone check of Block 4.
+  One of the owner's Cubes has its summer time begin at hour 0 in place of 2.
+  The apartment said only that the zone does not match the rules,
+  and nothing in Massimo showed or changed them.
+  The Cube's page now shows the rules,
+  and says how far, when and how long its clock is off,
+  with a button that gives it the rules of the server's zone;
+  the apartment's warning says the same and leads there.
+  The rules are the original software's:
+  for every zone March, Sunday, 2 and October, Sunday, 3.
+  Massimo makes them for zones with Europe's summer time or none,
+  and has none for the others.
+  A Cube that holds them is right, in London or Helsinki too,
+  where the zone check warned before.
+  Open: whether the Cube sends its devices anything for it,
+  and the first use on a real Cube.
 
 ## Deviations
 

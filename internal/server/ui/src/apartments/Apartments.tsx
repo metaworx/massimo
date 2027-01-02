@@ -14,7 +14,8 @@
  * the apartment's uid, shared/forms.ts, with Reset, Save and the disk in
  * the unsaved dialog; the key, the name and its own time zone, empty for
  * the server's), a warning where the zone in use disagrees with the rules
- * of the apartment's Cube (time_zone_mismatch), the rooms (a row each, read top down: its name, its
+ * of the apartment's Cube (time_zone_mismatch), saying how and when, with a
+ * button to that Cube's panel (AP Apartments v1.6, D75-A), the rooms (a row each, read top down: its name, its
  * badge and ⋯, then its Cube, ⋯ holding Take out) with the room picker
  * across every Cube the server reads, a Picker whose groups are the Cubes
  * by their names, and the stays, each user's, a row each with its state and
@@ -38,6 +39,7 @@ import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { ListRow } from "../shared/listrow";
 import { useLook } from "../shared/look";
+import { zoneDifference } from "../model/zone";
 import { can, cubelessOf } from "../shared/me";
 import { MenuItem, type PickEntry, Picker } from "../shared/menu";
 import { NameField, useLabels } from "../shared/names";
@@ -84,12 +86,26 @@ function cubeName(serial: string): string {
   return data.cubes.find((c) => c.serial === serial)?.name || serial;
 }
 
-/** ZoneMismatch is the warning that the zone in use disagrees with the rules of the apartment's Cube, naming the Cube and its rule names. */
+/**
+ * ZoneMismatch is the warning that the rules of the apartment's Cube differ
+ * from the zone in use, by how much and when, naming the Cube; where the page
+ * reads that Cube and the role sees the Cubes' card, a button leads to its
+ * panel, where the rules are corrected; where the zone is the apartment's
+ * own, it says to check that too (AP Apartments v1.6, D75-A). The section is
+ * a holder of apartments' alone, which no user limited to apartments is.
+ */
 function ZoneMismatch({ a }: { a: Apartment }) {
   useLook();
   const m = a.time_zone_mismatch;
   if (!m) return null;
-  return <p class="notice small apartment-zone-mismatch" role="note">{t("apartments.zoneMismatch", { zone: a.time_zone, cube: cubeName(m.cube), rules: m.rules })}</p>;
+  const read = (can("cubes") || can("pair")) && state.cubes.some((c) => c.serial === m.cube);
+  return (
+    <div class="notice small apartment-zone-mismatch" role="note">
+      <p>{zoneDifference("apartment", m, a.time_zone, cubeName(m.cube))} {t("apartments.zoneStays")}</p>
+      {read && <button type="button" class="apartment-show-cube" onClick={() => window.MassimoParts.cubes.show(m.cube)}>{t("apartments.zoneShowCube")}</button>}
+      {a.time_zone_source === "apartment" && <p class="apartment-zone-check">{t("apartments.zoneCheck")}</p>}
+    </div>
+  );
 }
 
 /**
