@@ -2145,6 +2145,7 @@
   "log.runWhy.store": "der Lauf konnte nicht gespeichert werden",
   "log.runWhy.turn": "der Raum eines anderen Cubes ist an der Reihe",
   "log.runWhy.stuck": "der Cube sendet nichts weiter",
+  "log.runWhy.scope": "wer ihn gestartet hat, darf diesen Raum nicht mehr einstellen",
   "log.sum.settled": "die Warnung der Zeile {line} ({kind})",
   "log.keyFileOccasion.first_start": "erster Start ohne die Option",
   "log.keyFileOccasion.first_config": "erste Sicherungseinrichtung",

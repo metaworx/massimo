@@ -3788,17 +3788,18 @@ export interface DeviceResult {
 export interface ConfigPlan {
   plan: string;
   cost_pct: number;
-  duty_cycle_pct: number;
-  ceiling_pct: number;
+  duty_cycle_pct?: number;
+  ceiling_pct?: number;
   rooms_now: number;
   backup: boolean;
   /**
    * The Cube may send nothing on of what it takes: many memory slots held at a
-   * duty cycle of 0 %, or the run held found so; absent otherwise
+   * duty cycle of 0 %, or the run held found so; absent otherwise. Empty for a
+   * scoped user
    */
   stuck?: {
-    held_slots: number;
-    max_slots: number;
+    held_slots?: number;
+    max_slots?: number;
   };
   rooms: {
     room_id: number;
@@ -3832,6 +3833,16 @@ export interface ConfigRun {
   kind?: "send" | "undo" | "restore";
   state: "none" | "running" | "waiting" | "done" | "aborted" | "interrupted";
   why?: "cube" | "budget" | "queue" | "reading" | "silent" | "restart" | "update" | "store" | "turn" | "stuck" | "idle" | "stopped" | "away" | "starter";
+  /**
+   * Of state none on an apartment's route: a run or a restore holds the
+   * settings all the same
+   */
+  locked?: boolean;
+  /**
+   * On an apartment's route, for a scoped user: the run is its own, which it
+   * may abort, retry and undo
+   */
+  own?: boolean;
   by?: string;
   /** @format date-time */
   started?: string;
@@ -3890,7 +3901,7 @@ export interface RoomConfig {
 }
 
 export interface ConfigOverview {
-  budget: Budget;
+  budget?: Budget;
   rooms: OverviewRoom[];
 }
 

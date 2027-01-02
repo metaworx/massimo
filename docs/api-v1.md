@@ -406,12 +406,12 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/config`, `GET …/config/run`, `GET …/proxy/reset-window`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET /api/v1/events`, `POST /api/v1/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/config`, `GET …/config/run`, `GET …/apartments/{id}/cubes/{cube}/config`, `GET …/apartments/{id}/cubes/{cube}/config/run`, `GET …/proxy/reset-window`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET /api/v1/events`, `POST /api/v1/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons; of an apartment's devices beside `apartments` | `PUT …/devices/{rf}/lock`, `PUT …/apartments/{id}/devices/{device_uid}/lock` |
-| `configure` | temperatures, device settings, week programmes, and new batteries marked | `POST …/config/plan`, `POST`/`DELETE …/config/run`, `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/apartments/{id}/rooms/{room_uid}/config`, `PUT …/apartments/{id}/rooms/{room_uid}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
+| `configure` | temperatures, device settings, week programmes, and new batteries marked | `POST …/config/plan`, `POST`/`DELETE …/config/run`, `POST …/apartments/{id}/cubes/{cube}/config/plan`, `POST`/`DELETE …/apartments/{id}/cubes/{cube}/config/run`, `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/apartments/{id}/rooms/{room_uid}/config`, `PUT …/apartments/{id}/rooms/{room_uid}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
 | `rename` | room and device names, and their labels ("Labels", below) | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name`; `GET …/rooms/{id}/labels`, `PUT`/`DELETE …/rooms/{id}/labels/{lang}`, `GET …/devices/{rf}/labels`, `PUT`/`DELETE …/devices/{rf}/labels/{lang}` |
 | `structure` | move and remove devices, delete rooms, name the device a new one replaces, list the ones it may replace, and replace it | `PUT …/devices/{rf}` with `room_id` or `room_name`, `POST …/devices/{rf}/life` with `replaces`, `GET …/devices/{rf}/predecessors`, `GET`/`POST …/devices/{rf}/life/replace`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
 | `pair` | put the Cube into pairing mode and stop it, and answer whether a re-paired device continues its last life | `POST`/`DELETE …/pairing`, `POST …/devices/{rf}/life` with `revive` or `new` for a re-pairing (`new` for an answered life: a move remembered needs `structure`, otherwise `pair` or `structure` gets the refusal, below) |
@@ -661,7 +661,7 @@ whatever the role holds; an unscoped principal meets none of it.
 | `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (17) | no principal is read; the route as for anyone |
 | `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (21, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
 | `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes, `POST /api/v1/invitations` (30) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker"); but the three key routes on its own name answer as their twins, with or without `guests` ("Your own profile") |
-| `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
+| `apartment` | the apartment's view, its stream and its settings runs (15) | the resolver's answer ("The apartment's view") |
 | `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (4) | what its scope leaves of the answer ("The filtered routes") |
 | `unscoped` | every other route (155): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
 
@@ -5150,6 +5150,7 @@ part 9c):
 | `PUT …/{id}/rooms/{room_uid}/setpoint` | `PUT …/cubes/{sn}/rooms/{id}/setpoint` | `setpoint` |
 | `PUT …/{id}/devices/{device_uid}/setpoint` | `PUT …/cubes/{sn}/devices/{rf}/setpoint` | `setpoint` |
 | `PUT …/{id}/devices/{device_uid}/lock` | `PUT …/cubes/{sn}/devices/{rf}/lock` | `lock` |
+| `…/{id}/cubes/{cube}/config…` | the settings runs' routes ("A resident's settings runs") | `read`, `configure` |
 
 `{room_uid}` is the `room_uid` of a room the apartment holds;
 `{device_uid}` is the `uid` of a device (a life's uuid, "Device lives")
@@ -5226,10 +5227,14 @@ The Cube streams are as they were.
 The stream carries the events of the apartment's rooms and of their devices
 (`state`, `change`, `config`, `battery`, `unconfirmed`, `disagree`, `drift`,
 `clock`, `wall_reset`, `error_reset`, `error_watch`, `command`,
-`device_revived`, `device_forgotten`) that
+`device_revived`, `device_forgotten`, `config_run`, `config_run_room`) that
 **resolve to a room the apartment holds**:
 the room an event is of, else the room of its virtual wall thermostat,
 else the room the Cube's configuration has the device in.
+A settings run's `config_run` is of no one room:
+it is carried where the run is no restore and has a held room.
+For a scoped user both say only that something changed,
+at `info`, without a `summary` or a name; the page reads the run.
 It drops every other event, `mismatch`, `device_returned`, `device_replaces`
 and `hold` among them (the first three name a second room or a predecessor
 device, and belong to the Cube's own view; a `hold` is of no room):
@@ -9151,8 +9156,13 @@ these answer `409 config_locked` with the run's id in `params.run`:
 
 An apartment's room configuration, programme and device lock are refused alike.
 A scoped user gets the code without `params`, and an `error` that names no run.
-A run stops, as one whose starter may not send any more,
-once its starter is limited to apartments.
+A starter limited to apartments, which still holds `configure`
+(`lock` for key locks), does not end the run:
+a room that is not in its apartments when the room's turn comes,
+once the Cube's locks are held for its send, and after a restart,
+is not sent (`unsent`, `why` `scope`),
+the other rooms are,
+and with none left the run ends as one whose rooms are all done.
 
 The LAN proxy answers a client's radio commands for week programmes,
 temperatures, valve, display and key lock with a discard.
@@ -9270,7 +9280,8 @@ or `stuck` (the Cube sends nothing on of what it takes),
 and of an interrupted run `idle`, `stopped`, `away` or `starter`.
 The state of a room, a thermostat and a change is `waiting`, `sending`,
 `sent`, `confirmed`, `unconfirmed`, `partial`, `failed`, `skipped`
-(`why` `changed` or `gone`), `unsent` (the run ended first)
+(`why` `changed` or `gone`), `unsent` (the run ended first,
+or, `why` `scope`, the room is not in the starter's apartments now)
 or `unknown` (cut off, and not settled by a later read).
 A device that showed the new value before it was sent
 confirms it only once it is read again.
@@ -9280,7 +9291,8 @@ another value on its way,
 or one shown that is neither the new one, the plan's `old`
 nor what the device showed before the send.
 Its command is acknowledged only where the run is `done`
-and no room failed, was skipped, sent in part or cut off.
+and no room failed, was skipped, sent in part, cut off
+or left unsent as outside the starter's apartments (`why` `scope`).
 
 ### DELETE /api/v1/cubes/{sn}/config/run
 
@@ -9294,6 +9306,69 @@ so that a restart does not take the run up again.
 Where the store does not take it, the answer is an error:
 the run sends nothing more, its end is written again until it is stored,
 and a second `DELETE` writes it too.
+
+### A resident's settings runs: /api/v1/apartments/{id}/cubes/{cube}/config…
+
+AP HouseSettings, Block 10a.
+The Cube's five settings routes, on the rooms of one apartment on one Cube:
+
+| Route | Stands for | Capability beside `apartments` |
+|---|---|---|
+| `GET …/{id}/cubes/{cube}/config` | `GET /api/v1/cubes/{sn}/config` | `read`; a scoped user needs `configure` too |
+| `POST …/config/plan` | `POST …/config/plan` | `configure` |
+| `GET …/config/run` | `GET …/config/run` | `read` |
+| `POST`, `DELETE …/config/run` | `POST`, `DELETE …/config/run` | `configure` |
+
+`{cube}` is the keyed part that `GET …/{id}/rooms` names in `cube`, never a serial.
+A scoped user needs no `apartments`.
+`404 cube_unknown`, with the `cube` as sent, where no Cube of that key
+has a room the caller may see in the apartment:
+not lost, of its scope, not hidden, and of a Cube that is served and read;
+a key no Cube has answers the same.
+
+**The rooms.** Every answer holds for those rooms alone, for any caller:
+the overview lists them,
+a plan and a run take changes of them alone,
+a room or a device outside being refused as one the Cube does not have
+(`room_unknown`, `device_unknown`),
+and a retry or an undo leaves the others out.
+The run shows them, without a thermostat that has moved to another room;
+it is `{"state": "none"}` where the Cube's run has none of them
+and for every restore,
+with `"locked": true` while a run or a restore holds the settings.
+A run stays one per Cube and locks the whole Cube's settings, as on its own routes;
+`POST …/config/run` answers `409 config_plan_changed`
+where a room of the plan has left the apartment meanwhile.
+
+**A scoped user** is told nothing else of the house:
+
+- the overview has no `budget`, and its rooms and thermostats are named
+  as `GET …/{id}/rooms` names them ("Labels");
+- the plan has no `duty_cycle_pct` or `ceiling_pct`, and `stuck` is `{}`
+  where the Cube may send nothing on; `cost_pct` and `rooms_now` stay;
+- the run has no `by`, `budget` or `ceiling_pct`;
+  a thermostat that is in none of the apartment's rooms now is left out,
+  one the Cube holds no more among them,
+  and a room with none left is not shown;
+- a run is its own, `"own": true`, where the user it acts as started it;
+  a room that has left the apartments since takes nothing from that,
+  and a retry or an undo leaves the room out.
+  A call through an integration for a run that the same integration's user
+  did not start owns it only where the run holds nothing
+  of a room outside the caller's apartments
+  that an abort would still stop, or, once over, that it sent.
+  The run's `why` is left out where it is `silent` or `reading`
+  of a room it is not shown; of a run not its own,
+  `starter`, and `scope` of a room or a thermostat, are left out too;
+- it aborts, retries and undoes its own run alone:
+  any other run, and an id no run has, answer `404 config_run_none`;
+- a run or a restore that holds the Cube refuses as `409 config_locked`
+  without `params`, a Cube that answers with another serial as
+  `503 cube_not_connected_yet`, and no refusal names a run, a user,
+  a serial or the Cube.
+
+The audit row and the command row name the action of the Cube's route
+(`config.plan`, `config.run`, `config.abort`) and the Cube.
 
 ### GET /api/v1/cubes/{sn}/rooms/{id}/config
 

@@ -126,6 +126,11 @@ var modeTable = []struct {
 		"POST /api/v1/users/{name}/tokens/{id}/rekey",
 	}},
 	{routeApartment, []string{
+		"GET /api/v1/apartments/{id}/cubes/{cube}/config",
+		"POST /api/v1/apartments/{id}/cubes/{cube}/config/plan",
+		"DELETE /api/v1/apartments/{id}/cubes/{cube}/config/run",
+		"GET /api/v1/apartments/{id}/cubes/{cube}/config/run",
+		"POST /api/v1/apartments/{id}/cubes/{cube}/config/run",
 		"PUT /api/v1/apartments/{id}/devices/{device_uid}/lock",
 		"PUT /api/v1/apartments/{id}/devices/{device_uid}/setpoint",
 		"GET /api/v1/apartments/{id}/events",

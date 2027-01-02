@@ -1,4 +1,4 @@
-# AP HouseSettings v1.27: Programmes and settings of all rooms
+# AP HouseSettings v1.29: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -24,7 +24,8 @@ and 2026-12-31 (five Cubes at once, most rooms not confirmed).
 Since then the Cubes take turns (D21-A), single settings writes too (D23-A),
 and a Cube that sends nothing on is told (D22-A);
 none of it tried on real Cubes yet.
-Block 10 waits for the owner's go.
+Block 10's server part (10a) is built, D24-A to D27-A taken;
+its pages (10b) follow AP HomePage's Block 9.
 
 ### Blocks
 
@@ -65,6 +66,40 @@ Block 10 waits for the owner's go.
 | D18-A | Where the ceiling holds a run, the Cube's budget is read again 2 minutes after the last send, not 10, the wait doubling up to 10 minutes; the cost estimate stays until a second run can be compared (taken 2026-12-30). |
 | D19-A | The page Settings is called **Room settings** in ☰, in its heading and in the app, as ☰ also has Cube settings, System settings and Personal settings; its address stays `#roomsettings` (taken 2026-12-31). Where this plan says page Settings, it is that page. |
 | D20-C | On Week programmes the filter keeps its rule, rooms with a thermostat that differs from its room, and says so: **Only rooms with a differing thermostat**, and "No thermostat differs from its room."; on Room settings it stays **Only differences** (taken 2026-12-31). |
+
+### Residents (Block 10)
+
+D24-A, D25-A, D26-A and D27-A, the owner, 2027-01-01.
+
+**D24: What does a resident see of the Cube's radio budget?**
+
+- D24-A (taken): the cost of its own change,
+  and whether it goes now or waits because the budget is used;
+  no figure of the Cube, which would show the neighbours' use.
+- D24-B: the duty cycle and the free slots too, as everyone with Cubes.
+
+**D25: Which runs may a resident see, stop, retry and undo?**
+
+- D25-A (taken): it sees the progress of its own rooms, whoever sends;
+  it stops, retries and undoes only what it started itself.
+- D25-B: also what another resident of the same apartment started.
+- D25-C: of others' runs it learns only that its settings are locked.
+
+**D26: What is locked while a resident's run goes on a Cube shared with others?**
+
+- D26-A (taken): the whole Cube's settings, as for any run (D6-A).
+  A run of one apartment takes minutes;
+  where it waits for budget, neighbours wait too, up to two hours,
+  unless who has the Cube stops it.
+- D26-B: only the rooms being sent to; a second run still has to wait.
+  The lock, the proxy's check and the run's plan all change for it.
+
+**D27: May a resident set a single thermostat's own values there,
+the temperature offset and the display among them?**
+
+- D27-A (taken): yes, all that the page has;
+  Apartments' plan recommends the same.
+- D27-B: a room's values alone.
 
 ### Runs on several Cubes at once (2026-12-31)
 
@@ -437,7 +472,7 @@ a lock against writes during a run, a stream of all Cubes
 | SetpointModes | Blocks 1 to 5 in main, Block 6 open | none of its own; it holds up HomePage's Block 6 |
 | AP SetpointHistory | Blocks 1 to 6 in main | shares `eventKinds` and the log; has migration 0300, the run's table 0301 |
 | AP ConfigWrites | all blocks in main | its restore over the running server is Block 8, item 13, here |
-| Apartments | for 0.22, not in main | Block 10 here; `/cubes` routes are closed to a scoped user (D59-A) |
+| Apartments v1.6 | in main since 2027-01-01 | Block 10 here; `/cubes` routes are closed to a scoped user (D59-A) |
 
 ## Implementation Plan
 
@@ -1109,31 +1144,86 @@ Tests: `test_main_menu.py`, the address after a reload.
 
 ### Block 10: Apartments (0.22)
 
-After Apartments is in main; its own pull request.
+Apartments is in main (v1.6, and its NOTE on what differs).
+A **resident** here is a user limited to apartments
+whose role holds `configure`; a guest role never does (Apartments D60-B).
+Two pull requests: 10a the server, 10b the pages,
+the latter after AP HomePage Block 9, which ends the chosen apartment
+(`state.apt`) that the pages would otherwise build on.
 
-1. Read, plan, run, abort, retry, undo under `/api/v1/apartments/{id}/config…`,
-   over the apartment's rooms, a run per Cube shown as one.
-2. Block 1's filter limits rooms in every answer and event;
-   another apartment's rooms and counts are never named.
-3. A guest sets the key lock on the room page as today;
-   these pages are not shown to a guest.
-4. The budget is the Cube's, shared:
-   a waiting run says only that it is used.
-   A restore stays with those who have `restore` on the Cube.
-5. An apartment filter on both pages;
-   the apartment's stream passes the run's events of its rooms.
+**10a, the server**
+
+1. Twins of the Cube's routes, per Cube of the apartment:
+   `GET …/config`, `POST …/config/plan`, `GET`, `POST`, `DELETE …/config/run`
+   under `/api/v1/apartments/{id}/cubes/{cube}`;
+   `{cube}` is the keyed part that the apartment's rooms already name,
+   never a serial number.
+   The same handlers serve both, so a run stays one per Cube.
+2. One filter, the rooms of the caller's scope in that apartment,
+   holds for every answer: the overview, the plan, the run.
+   A room outside is refused as one that does not exist.
+   `shownRooms` is its place for the overview;
+   `planChanges`, `planAgain` and `view` take the same one.
+3. Left out for a resident: names the Cube holds, who started a run,
+   held slots, the budget as D24 says, the serial number in any refusal.
+4. A limited starter that still holds `configure` is not gone.
+   A room that is not in its scope when its turn comes is not sent
+   (`unsent`, `why` `scope`), the others go on;
+   so too for a user limited after it started a run of the whole Cube,
+   which ended the run before. Nothing new is stored.
+5. Who sees, stops, retries and undoes which run: D25.
+   The lock during a resident's run: D26. Device values: D27.
+6. The events `config_run` and `config_run_room` pass the apartment's filter
+   (`aptKinds`) for a run that holds a room of the scope,
+   without figures, counts or names:
+   they say that something changed, and the page reads the run.
+   `GET /api/v1/apartments/events` of HomePage's Block 9 uses the same filter.
+7. A restore is never shown to a resident;
+   it reads that the settings cannot be changed at the moment.
+
+As built (`apartment_config.go`), beyond the list:
+
+- The scope is asked before the locks, under them, and in the Cube's queue
+  once a stay or an apartment changed.
+- A limited caller's own run is one its user started.
+  A call through an integration has one more condition:
+  the run was started through the same link,
+  or holds nothing outside the caller's apartments,
+  so that an integration limited to one does not stop an owner's run.
+- A limited caller's Retry keeps the rooms it may see alone;
+  the others can then not be retried from that run any more.
+- A guest reads the progress of its rooms, as it reads their settings,
+  and can change nothing.
+- A run over with rooms left out as `scope` records its command as failed.
+
+**10b, the pages**
+
+8. **Week programmes** and **Room settings** in ☰ for a resident,
+   on the twins; a guest gets neither, and sets the key lock on the room page.
+   The parts of an apartment on several Cubes are one review and one result.
+9. An apartment filter on both pages, for who reads Cubes too.
+10. Words without a Cube: a wait for the turn or the budget reads
+    that others are sending; a stuck Cube that the house has to look at it,
+    with no reboot offered (the plan's `stuck` has no numbers for it).
+
+Limits that stay: the Cube keeps its last run alone,
+so a resident's **Retry** and **Undo** end once anyone starts the next one;
+and two apartments on one Cube cannot be sent to at the same time.
 
 Tests: Apartments' scope table gains the routes;
-a scoped run's answers and events.
+a resident's overview, plan, run, refusals and events name nothing
+of another apartment (every answer searched for the other rooms);
+a room that leaves the scope during a run; the pages for a resident, a guest
+and an owner.
 
 **Verification:**
-a scoped resident sends to its rooms and finds no other room anywhere.
+a resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.27, a stuck Cube and turns for all settings (D22-A, D23-A)
+    feat(server): let a resident send settings to its own rooms (HouseSettings Block 10a)
 
-    Five Cubes sending at once left most rooms not confirmed.
+    The server part of Block 10, with D24-A to D27-A.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -1204,3 +1294,7 @@ a scoped resident sends to its rooms and finds no other room anywhere.
 - **v1.26** (2027-01-01): D21-A taken and built:
   one room at a time over all Cubes; D23 opened.
 - **v1.27** (2027-01-01): D22-A and D23-A taken and built.
+- **v1.28** (2027-01-01): Block 10 revised for Apartments as built,
+  in two pull requests; D24 to D27 opened.
+- **v1.29** (2027-01-02): D24-A, D25-A, D26-A and D27-A taken;
+  Block 10a as built.

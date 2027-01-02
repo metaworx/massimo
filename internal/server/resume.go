@@ -119,6 +119,9 @@ var aptKinds = map[string]bool{
 	"disagree": true, "drift": true, "clock": true, "wall_reset": true,
 	"error_reset": true, "error_watch": true, "command": true,
 	"device_revived": true, "device_forgotten": true,
+	// a settings run's, without a summary for a scoped reader: they say
+	// that something changed, and the page reads the run
+	"config_run": true, "config_run_room": true,
 }
 
 // holdsRoom reports whether an apartment's stream shows the event: no
@@ -157,6 +160,10 @@ func (sub *subscriber) holdsRoom(ev event) bool {
 	}
 	if sub.notices && ev.Summary["more"] != nil {
 		return false
+	}
+	if ev.Kind == "config_run" {
+		// of no one room: shown where the run has one of the held rooms
+		return !ev.server && slices.ContainsFunc(ev.runRooms, func(n uint8) bool { return sub.rooms[n] })
 	}
 	return aptKinds[ev.Kind] && !ev.server && ev.inRoom != 0 && sub.rooms[ev.inRoom]
 }

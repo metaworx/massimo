@@ -15,6 +15,7 @@ package server
 // confirms.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -106,6 +107,9 @@ type roomUnit struct {
 	silent  map[cube.RFAddress]bool
 	since   time.Time
 	waitWhy string
+	// carried says that a Retry took the room along from the run before
+	// with nothing of it to send.
+	carried bool
 	// full is since when the ceiling holds the room's next command.
 	full time.Time
 	// tight is since when the memory slots alone hold the room.
@@ -219,6 +223,22 @@ func (u *roomUnit) stop() {
 			f.state, f.cutAt = unitUnknown, time.Time{}
 		case f.state == unitWaiting:
 			f.state = unitUnsent
+		}
+	}
+}
+
+// leaveOut has the room sent no more, its starter's apartments not holding
+// it now: what waits is not sent, why scope; what was cut off stays
+// unknown.
+func (u *roomUnit) leaveOut() {
+	u.run.mu.Lock()
+	defer u.run.mu.Unlock()
+	for _, f := range u.fields {
+		switch {
+		case !f.cutAt.IsZero():
+			f.state, f.cutAt, f.askedAt = unitUnknown, time.Time{}, time.Time{}
+		case f.state == unitWaiting:
+			f.state, f.why = unitUnsent, whyScope
 		}
 	}
 }
@@ -949,9 +969,12 @@ func (u *roomUnit) judge() {
 // reason of those not sent yet.
 func aggregate(fields []*runField, waiting string) (string, string) {
 	n := map[string]int{}
-	why := ""
+	why, out := "", ""
 	for _, f := range fields {
 		n[f.state]++
+		if f.state == unitUnsent && f.why == whyScope {
+			out = whyScope
+		}
 		if f.state == unitSkipped && why != skipChanged {
 			why = f.why
 		}
@@ -967,13 +990,13 @@ func aggregate(fields []*runField, waiting string) (string, string) {
 	case all(unitSkipped):
 		return unitSkipped, why
 	case all(unitUnsent):
-		return unitUnsent, ""
+		return unitUnsent, out
 	case all(unitFailed):
 		return unitFailed, fields[0].why
 	case all(unitConfirmed):
 		return unitConfirmed, ""
 	case n[unitFailed]+n[unitSkipped]+n[unitUnsent] > 0:
-		return unitPartial, why
+		return unitPartial, cmp.Or(why, out)
 	case n[unitUnconfirmed] > 0:
 		return unitUnconfirmed, ""
 	}

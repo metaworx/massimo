@@ -48,8 +48,8 @@ func TestScopedAllCubesStream(t *testing.T) {
 }
 
 // While a settings run goes on, every write of settings through an
-// apartment is refused as through the Cube, in words that name no run; and
-// a run whose starter is limited to apartments may not go on.
+// apartment is refused as through the Cube, in words that name no run; a
+// starter limited to apartments goes on, held to its apartments' rooms.
 func TestScopedSettingsLock(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, storedRooms(), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }))
@@ -89,8 +89,9 @@ func TestScopedSettingsLock(t *testing.T) {
 	if _, err := st.AddStay(ctx, "casa", gina.Name, at(-48*time.Hour), at(48*time.Hour), 0); err != nil {
 		t.Fatal(err)
 	}
-	if gone, err := r.s.starterGone(ctx, run); err != nil || !gone {
-		t.Errorf("a starter limited to apartments: gone %v %v", gone, err)
+	// HouseSettings, Block 10a: the run is not ended for the limit
+	if gone, limits, err := r.s.starterNow(ctx, run); err != nil || gone || len(limits) == 0 {
+		t.Errorf("a starter limited to apartments: gone %v, %d limits, %v", gone, len(limits), err)
 	}
 
 	base := "/api/v1/apartments/casa"

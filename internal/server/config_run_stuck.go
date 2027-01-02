@@ -29,8 +29,8 @@ const (
 
 // stuckView is a Cube that may send nothing on, as a plan says it.
 type stuckView struct {
-	HeldSlots int `json:"held_slots"`
-	MaxSlots  int `json:"max_slots"`
+	HeldSlots int `json:"held_slots,omitzero"` // never 0 but where left out
+	MaxSlots  int `json:"max_slots,omitzero"`
 }
 
 // mayBeStuck is the Cube's held slots where it may send nothing on: a run

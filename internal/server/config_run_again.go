@@ -114,8 +114,10 @@ type againPlan struct {
 
 // planAgain plans action on the run old, for Retry of one room alone where
 // room is not 0. It refuses where nothing of it is left to send or to
-// judge.
-func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint8) (againPlan, error) {
+// judge. A room outside set is as one the run does not have; with drop, for
+// a limited caller, its values are no part of the run that follows, else
+// they stay with it as they are.
+func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint8, set cubeRooms, drop bool) (againPlan, error) {
 	p := againPlan{runPlan: runPlan{equal: []equalField{}}, afresh: map[int]bool{}}
 	// Of a Cube not read in full, every field would seem gone.
 	select {
@@ -127,7 +129,10 @@ func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint
 		u.judge()
 	}
 	values := old.keptValues()
-	if room != 0 && !slices.ContainsFunc(values, func(v store.ConfigRunValue) bool { return v.Room == room }) {
+	if drop {
+		values = slices.DeleteFunc(values, func(v store.ConfigRunValue) bool { return !set.has(v.Room) })
+	}
+	if room != 0 && (!set.has(room) || !slices.ContainsFunc(values, func(v store.ConfigRunValue) bool { return v.Room == room })) {
 		return p, refuse(http.StatusNotFound, codeRoomUnknown, room)
 	}
 	hidden := rt.hidden()
@@ -152,6 +157,9 @@ func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint
 		unseen := v.State == unitSending || v.State == unitSent || v.State == unitUnconfirmed || v.State == unitUnknown ||
 			!v.CutAt.IsZero() || v.Partial && v.State != unitConfirmed
 		if action == actionUndo {
+			if !set.has(v.Room) {
+				continue
+			}
 			// What was never sent, or had no value to go back to, is no part
 			// of it.
 			// A day in part says nothing by itself: an Undo that sent
@@ -175,7 +183,7 @@ func (s *Server) planAgain(rt *runtime, old *configRun, action string, room uint
 			from, to = to, from
 			v.Old, v.New = v.New, v.Old
 		} else {
-			if room != 0 && v.Room != room || v.State == unitConfirmed {
+			if !set.has(v.Room) || room != 0 && v.Room != room || v.State == unitConfirmed {
 				// Outside this retry: a restart sends none of it again.
 				v.Restarted = v.Restarted || v.State != unitConfirmed
 				v.Pos = len(p.values)
@@ -267,6 +275,20 @@ func (s *Server) runHeld(r *http.Request, rt *runtime, id string) (*configRun, e
 	if err != nil {
 		return nil, err
 	}
+	set := cubeRoomsOf(r.Context())
+	switch {
+	case limitedCaller(r):
+		// One answer for a run that is not its own, and for an id nobody
+		// has (D25-A).
+		if old == nil || old.id != id || !old.mine(r, rt) {
+			return nil, refuse(http.StatusNotFound, codeConfigRunNone)
+		}
+		if old.live() {
+			return nil, refuse(http.StatusConflict, codeConfigRunRunning)
+		}
+	case set != nil && (old == nil || old.restore == nil && len(old.roomViews(rt, set, false)) == 0):
+		return nil, refuse(http.StatusNotFound, codeConfigRunUnknown, id)
+	}
 	switch {
 	case old == nil || old.id != id:
 		return nil, refuse(http.StatusNotFound, codeConfigRunUnknown, id)
@@ -305,6 +327,7 @@ func (s *Server) unitsAgain(rt *runtime, run *configRun, p againPlan) error {
 			for _, f := range room.fields {
 				f.afresh = p.afresh[f.pos]
 			}
+			room.carried = !room.pending()
 		}
 	}
 	return nil
