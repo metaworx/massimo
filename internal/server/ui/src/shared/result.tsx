@@ -5,9 +5,11 @@
  * @file internal/server/ui/src/shared/result.tsx
  *
  * Result, the one line that says how something went (AP UiCleanup v1.0,
- * D68-E): its text, a × where asked, and a time after which it goes, which
- * runs only while the line can be seen (not while its page, card or fold is
- * hidden) and stands while the pointer or the focus is on it. The time run
+ * D68-E): its text, each line in the colour of its own outcome where the
+ * outcome has lines (lines.tsx), a × where asked, and a time after which it
+ * goes, which runs only while the line can be seen (not while its page, card
+ * or fold is hidden) and stands while the pointer or the focus is on it.
+ * The time run
  * and "closed" are kept with the outcome object, so that a line drawn again,
  * or in another place, neither starts its time anew nor comes back, and a
  * new outcome with the same words is a new line: what has a × or a time is
@@ -26,6 +28,7 @@ import type { Outcome } from "./action";
 import { Countdown, type HoldProps, useHold } from "./countdown";
 import { tipAttrs } from "./icon";
 import { useLang } from "./lang";
+import { resultText } from "./lines";
 import { msOf } from "./time";
 
 /** What is kept with an outcome: whether its line is closed, the time it has left and what caused it. */
@@ -182,7 +185,7 @@ function useTime(res: Outcome | null | undefined, life: Life | null, shown: Outc
  * alert at once, and not of the × beside it): the same words of a new
  * outcome (n) are put in anew.
  */
-function Said({ n, role, text }: { n?: number; role?: "status" | "alert"; text?: string }) {
+function Said({ n, role, text }: { n?: number; role?: "status" | "alert"; text?: ComponentChildren }) {
   return <span class="result-text" role={role}><Fragment key={n}>{text}</Fragment></span>;
 }
 
@@ -193,8 +196,9 @@ function Cross({ hidden, onClick }: { hidden: boolean; onClick: () => void }) {
 
 /**
  * Result is the line that says how something went: res its text, green
- * where it went well, red where not, hidden while there is none or once it
- * is closed; with x a × closes it ("Close" to a screen reader, without a
+ * where it went well, red where not, and where it has lines, each line by
+ * its own outcome (resultText, lines.tsx); hidden while there is none or
+ * once it is closed; with x a × closes it ("Close" to a screen reader, without a
  * text of its own, so that the line's text stays its message); timeout is
  * how long it stays, seen: 0 no end, -1 the automatic time, else
  * milliseconds.
@@ -229,7 +233,7 @@ export function Result({ res, x, timeout = 0, cls, role, id, kept, plain, as, ch
   return h(
     as ?? "p",
     { ref, id, class: klass || undefined, ...hold },
-    <Said n={life?.n} role={role} text={shown?.text} />,
+    <Said n={life?.n} role={role} text={resultText(shown)} />,
     children,
     x && res && <Cross hidden={!shown} onClick={close} />,
   );

@@ -14,7 +14,8 @@
  * date alone, a week ahead at 06:00 (D6-A), the date shown only with
  * until (D8-A), a field hidden no part of the form; and a room with a
  * thermostat each. Send refuses an end that has passed, and else sets one
- * room after another and says how each went. Under the modes, the house's
+ * room after another and says how each went, each room's line in the colour
+ * of its outcome. Under the modes, the house's
  * lowest and highest measured and set temperature, from the rooms'
  * virtual wall thermostats, a stale measured one left out while any is
  * fresh, without a room's name (D9-A, D10-A). Built
@@ -24,6 +25,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { CubeIcon } from "../model/cube";
+import type { Outcome } from "../shared/action";
 import { ResultLine } from "../shared/badge";
 import { Choices } from "../shared/choices";
 import { DateTime, FormFooter, Stepper } from "../shared/field";
@@ -153,9 +155,10 @@ function ticked(room: PageRoom): boolean {
 /**
  * houseRequests applies the panel: one room command after another, a
  * choice with an end sent as a holiday until it (Holiday always), each
- * room's outcome in the panel's result line as it comes, its setpoint as
- * the devices show it (OFF for 4.5 °C), and each room's tile waiting for
- * its thermostats to show it, as after the tile's own write.
+ * room's outcome in the panel's result line as it comes, its line ok or
+ * bad by it, its setpoint as the devices show it (OFF for 4.5 °C), and
+ * each room's tile waiting for its thermostats to show it, as after the
+ * tile's own write.
  */
 async function houseRequests(): Promise<void> {
   const mode = house.mode;
@@ -173,8 +176,8 @@ async function houseRequests(): Promise<void> {
   const cube = state.roomsOf || "";
   const name = cubeName(cube);
   const elsewhere = (line: string) => t("result.elsewhereCube", { cube: name, text: line });
-  const results: string[] = [];
-  const failures: string[] = [];
+  const results: Outcome[] = []; // a line per room
+  const said = () => ({ cube, text: results.map((r) => r.text).join("\n"), lines: [...results] });
   for (const room of rooms) {
     if (!stillSession(n)) return; // signed out meanwhile: the next rooms are not written, nothing is said
     if (!roomThermostat(room)) continue;
@@ -191,20 +194,20 @@ async function houseRequests(): Promise<void> {
       if (!stillSession(n)) return;
       awaitMembers(room, body, res); // the room's tile waits for its thermostats, as after its own write
       const what = mode === "auto" ? t("house.auto") : until ? t("house.tempUntil", { temp: fmtSetpoint(temp), until }) : fmtSetpoint(temp);
-      results.push(res && res.discarded ? t("house.roomDiscarded", { room: room.name }) : t("house.roomOk", { room: room.name, what }));
-      if (res && res.discarded) failures.push(results[results.length - 1]);
+      results.push(res && res.discarded ? { text: t("house.roomDiscarded", { room: room.name }), ok: false }
+        : { text: t("house.roomOk", { room: room.name, what }), ok: true });
     } catch (e) {
-      results.push(t("house.roomError", { room: room.name, error: (e as Error).message }));
-      failures.push(results[results.length - 1]);
+      results.push({ text: t("house.roomError", { room: room.name, error: (e as Error).message }), ok: false });
     }
     if (!stillSession(n)) return;
-    house.result = { cube, text: results.join("\n"), ok: true, state: true }; // rooms still to come
+    house.result = { ...said(), ok: true, state: true }; // rooms still to come
   }
-  house.result = { cube, text: results.join("\n"), ok: !failures.length };
+  const failures = results.filter((r) => !r.ok);
+  house.result = { ...said(), ok: !failures.length };
   // the panel shows a run only while its Cube's rooms are drawn: else the failures, or all of it, go to the message line
   if (!cubeShown(cube)) {
-    if (failures.length) for (const line of failures) sayElsewhere(elsewhere(line), false);
-    else sayElsewhere(results.map(elsewhere).join("\n"), true);
+    if (failures.length) for (const line of failures) sayElsewhere(elsewhere(line.text), false);
+    else sayElsewhere(results.map((r) => elsewhere(r.text)).join("\n"), true);
   }
   loadCubes().catch(() => {});
 }
