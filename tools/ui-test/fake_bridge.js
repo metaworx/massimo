@@ -529,11 +529,15 @@
     if (a.ca) Object.assign(r, { ca: a.ca, ca_names: copy(a.ca_names || []), ca_addresses: copy(a.ca_addresses || []), ca_excluded: copy(a.ca_excluded || []) });
     if (a.moved_to) Object.assign(r, { moved_to: a.moved_to, moved_for_good: a.moved_for_good === true });
     const saved = id ? server(id) : null;
-    const pinned = saved && saved.ca_fingerprint ? a.ca === saved.ca_fingerprint : a.fingerprint === fp;
+    // at the phone's own address the app pins the CA key of its add-on unasked (PhonePin): the page's fingerprint plays no
+    // part, and a saved entry of another CA keeps its own
+    const pinned = saved && saved.ca_fingerprint ? a.ca === saved.ca_fingerprint : atPhone(url) ? !!a.ca : a.fingerprint === fp;
     if (a.self_signed && !pinned) return Object.assign(r, { ok: false, trusted: false });
     return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true }, healthzFields(a));
   };
   const server = (id) => rec.servers.find((x) => x.id === id);
+  // atPhone says whether url is the address of the server on this phone, where the app pins its add-on's CA key
+  const atPhone = (url) => url.startsWith("https://127.0.0.1:8099/");
   // shown is a server as the bridge answers it: with how a tap would open it, `opening` (within contract version 10; AP
   // AppPages v1.2, Block 12), as Opening.of works it out: a login kept and none held logs in, a session held and owed a trade
   // (cfg.owed, by server id) trades, one asked at each return asks, else the page opens; a test's own `opening` stands,
@@ -731,6 +735,10 @@
       }
       if (old && nodeOf && s.node !== nodeOf && hasCA(old)) return refused("The app trusts a certificate authority (CA) for this server.", "ca_kept", null, 20);
       s.start = s.start === true || (!old && rec.servers.length === 0);
+      // as the app's PhonePin: a server saved at the phone's own address is pinned to the CA key its add-on names
+      const phone = [s.lan, s.remote].find((u) => u && atPhone(u));
+      const own = phone && ((cfg.answers || {})[phone] || {}).ca;
+      if (own && !(old && old.ca_fingerprint)) s.ca_fingerprint = own;
       if (s.start) for (const x of rec.servers) x.start = false;
       if (old) {
         s.fp = old.fp;
@@ -1140,7 +1148,7 @@
           st.running = mode !== "off";
           st.starting = false;
           st.address = st.running ? "127.0.0.1:8099" : "";
-          st.url = st.running ? "http://127.0.0.1:8099/" : "";
+          st.url = st.running ? "https://127.0.0.1:8099/" : "";
         });
       },
       setLan(on) {

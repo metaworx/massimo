@@ -572,11 +572,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     or first adds it through the Add card's own path
     (`probe`, then `save`), named "This phone" in the app's language, and
     opens it as a tap in the list does; no call of its own. It is added with
-    no question about plain HTTP ("Plain HTTP, for a new server"). The server's
-    address is `http://127.0.0.1:8099/`, plain HTTP, where the app keeps no
-    login (the key is refused to every plain address, the loopback too): the
-    sign-in there is the password's, and the notices of plain HTTP apply
-    ("The server on the phone", Limits).
+    no question: the server's address is `https://127.0.0.1:8099/`, and the app
+    pins its certificate authority by the key the add-on names ("On its own
+    phone").
     The app opens that address, and sends it anything, only where the add-on
     says the server runs there.
     On this phone that server is offered for adding under no other address
@@ -1035,7 +1033,7 @@ the page sees only what follows.
 | `discover(ms)` | `null`, when the search ends; an error where it cannot start (Android: the multicast lock refused, the system's service not to be had) | browses `_massimo._tcp` for `ms` milliseconds (Android `NsdManager`, its calls and the multicast lock's off the main thread, which a page's close does not wait for; iOS `NWBrowser`) and sends a `found` event for each server resolved |
 | `probe(urls, fp, id)` | an array of probe results, in the order of `urls` | `GET <url>healthz` of each in parallel, four seconds a request; `fp`, optional, is a certificate fingerprint it accepts beside those the system trusts; `id`, optional (version 11), a saved server's, whose own pin the adapter takes in `fp`'s place, its CA among it, and for which it follows the hand-over, a new key and a redirect ("The server's CA") |
 | `trust(id, fp, added)` | `null` | for a server that has no CA, confirmed or learned: pins the fingerprint for the server and notes when (`trusted_at`), and with it the box's CA where the probe saw it sign that certificate (version 11); a certificate trusted at a redirect's target is kept for that address beside the pinned one, unless `added` (version 11) says the server is being added, which takes it as its own too; one the server's pinned CA signed changes nothing, that CA being trusted for it within its dates and never outside them. A server without a CA is then accepted by that fingerprint in `probe` and in the WebView, and a self-signed one with another is refused. A server that has a CA, pinned or learned, refuses every other trust with the `code` `ca_kept` (version 11; D39-D): it replaces, drops, confirms or adds to nothing, and changes nothing ("**No question for a server with a CA**"); `save` refuses a changed `node` of such a server the same way, which only `takeNode` takes, and a new record with the `node` of one: the record for it is that server, which Remove and a new Add replace |
-| `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/use/web-account.md, "My profile"), or with the address of one of the pages of the server's ☰, `#log`, `#programmes`, `#roomsettings`, `#cube`, `#system`, `#maintenance`, `#info` or `#me` (within version 12, AP AppPages v1.4, Block 20; `#programmes` and `#roomsettings` AP HouseSettings, Block 9, which an older app does not offer and refuses, and which a server without those pages answers with its home page; the ⋯ of a server's row opens the server at them, docs/ui-internals.md, "A server's pages in the row's ⋯"), or with an invitation's fragment `#invite=<code>&user=<name>`, `#invite=&user=<name>` or `#user=<name>` (version 14, "An invitation's link"), the code `xxxxx-xxxxx` of `a`–`z` and `2`–`7` or empty, the name percent-encoded, at an `https://` address, or at the phone's own server, `http://127.0.0.1:8099/`, and at no other plain one; with it, `opts` `{ca}` (version 14) is the CA key's fingerprint the link named, and the app refuses with the `code` `ca_other` where it holds another key of the server, confirmed or learned; another URL is refused. The server on this phone, at `http://127.0.0.1:8099/`, it opens only where the add-on says that server runs, and else rejects in the app's words (within version 13; "The server on the phone", Limits). For a server with a CA it first has the address show that it is the server's; an `http://` one it asks for its redirect alone, and loads the `https://` address that leads to, with the fragment; where there is none, or the address shows nothing, it rejects, nothing opened and no prompt shown ("The server's CA"). Where the address did not answer that check, it rejects with the `code` `unreached` (within version 11), on which the connect page does as after a page that failed to load: it probes the server again and says that it does not answer. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent ("Over plain HTTP") |
+| `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/use/web-account.md, "My profile"), or with the address of one of the pages of the server's ☰, `#log`, `#programmes`, `#roomsettings`, `#cube`, `#system`, `#maintenance`, `#info` or `#me` (within version 12, AP AppPages v1.4, Block 20; `#programmes` and `#roomsettings` AP HouseSettings, Block 9, which an older app does not offer and refuses, and which a server without those pages answers with its home page; the ⋯ of a server's row opens the server at them, docs/ui-internals.md, "A server's pages in the row's ⋯"), or with an invitation's fragment `#invite=<code>&user=<name>`, `#invite=&user=<name>` or `#user=<name>` (version 14, "An invitation's link"), the code `xxxxx-xxxxx` of `a`–`z` and `2`–`7` or empty, the name percent-encoded, at an `https://` address alone; with it, `opts` `{ca}` (version 14) is the CA key's fingerprint the link named, and the app refuses with the `code` `ca_other` where it holds another key of the server, confirmed or learned; another URL is refused. The server on this phone, at `https://127.0.0.1:8099/`, it opens only where the add-on says that server runs, and else rejects in the app's words (within version 13; "The server on the phone", Limits). For a server with a CA it first has the address show that it is the server's; an `http://` one it asks for its redirect alone, and loads the `https://` address that leads to, with the fragment; where there is none, or the address shows nothing, it rejects, nothing opened and no prompt shown ("The server's CA"). Where the address did not answer that check, it rejects with the `code` `unreached` (within version 11), on which the connect page does as after a page that failed to load: it probes the server again and says that it does not answer. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent ("Over plain HTTP") |
 | `forget(id, url)` | `{revoked, left, refused, pending}` | forgets the server's login by fingerprint (Forget login) at `url`, an address of the server that answered, or, for `""`, and for a plain `url` of a server with a CA, at the one that answers now with its node, the LAN one first, never a plain one of such a server: revokes the kept key with the session the app holds there (`DELETE /api/v1/users/{name}/tokens/{id}`, the key's id kept beside it, or, for a login kept before version 3, the id of the key the session was made from, `GET /api/v1/me`), without a prompt; where it holds none, or the server refuses it, or it is another user's (a `403`, or a `404`, as a server answers a user limited to an apartment: a `404` counts as revoked already only for a session of the login's own user), asks for the fingerprint once and revokes the key with the key itself (`DELETE /api/v1/me/token`, at a server older than that route, which answers `404` or `405`, by its user and id; where it answers `403`, a disabled user or a disabled role, the app posts the key's revoke code at once in a second request, `POST /api/v1/tokens/revoke`, which needs no token, and a `204` is a revoked key; AP MobileApp, D141-A; where it answers `401` the code is sent at once too, and the key stays refused, `refused` `true`: D160-A), never over plain HTTP, the private ranges included (AP ServerTrust, D26-A: at an `http://` address the key is left by its id with its revoke code, no prompt); then signs the session out and forgets the login. Where the prompt or the server fails it forgets both all the same, `revoked` `false`, the key, where its id is known, is left in the server's `unrevoked` first (`left` `true`), and the failure is in the phone's log, without any secret; where the server refuses the key's own revoke (`401`), `refused` is `true` and `revoked` `false` (AP MobileApp, D137-A), the key's id, where known, is left in `unrevoked` with no code (`left` `false`), and the page says what happened and no more (D142-A); `pending` (version 6): the key it left there carries its revoke code, the next contact ending it |
 | `forgetAll()` | `{revoked, left, local, pending, refused}` | forgets every kept login as `forget` does, one server after the other in the list's order, each at the address that answers with its node, the LAN one first (never a plain one of a server with a CA): the fingerprint asked once for every server where the app holds no session there (the app key), and once more for each login kept before it, never only for the forgetting; `revoked`, `left` and `local` are the ids of the servers whose key the server revoked, of those whose key was left in their `unrevoked`, and of those whose key was forgotten on the phone alone (no id known, or a login no longer the server's), still listed at the server under My profile; `pending` (version 6) the ids of those among `left` whose key carries its revoke code; `refused` (within version 7, AP MobileApp, D139-A, D142-A) the ids of those whose key the server refused (`401`), revoked, ended or given a new secret elsewhere, apart from `left` and `local` whether its id is noted or not; the page adds no sentence for them |
 | `session(id, url)` | a string, or `null` | the user of the session the app holds for the server, checked at `url`, an address of the server's that answered (`GET /api/v1/me`, over the probe's trust); `null` where it holds none, or the server refused it (`401`), which forgets it, so that it is not sent again; a server that cannot be asked leaves what the last check found. With the user known, and the session's id, which the app keeps beside it, it revokes the server's `unrevoked` keys and its `unended` sessions of that user with the session: an id only where the user's list (`GET /api/v1/users/{name}/tokens`) has it as an API key, or as a session, and never the token in use, nor a session whose sign-out is running in the app (D130-A), an id the list does not have so being dropped unasked (gone, or another token's after a store rolled back); a `404` drops one too, a `403` or a failure keeps it, a failure in the phone's log. A check whose session was replaced or forgotten while the server was asked sends no list or revoke and learns nothing of the login (D131-A); it answers what the last check found of the session held now, `null` till that one is checked, as does a check of such a session that the server refused (`401`) or failed (any other status, `5xx` first), which forgets or clears nothing of the session held now (D132-A). The same answer comes where the session was replaced or forgotten while the check's revoke ran, never the replaced session's user (D133-A). Once the list's Exit has come, a refusal or a failure forgets and clears nothing and answers `null` (D133-A). A login kept without its key's id takes the id of the key the session was made from, unless it was kept or forgotten meanwhile. Before the check it posts the server's revoke codes at `url` (version 6, "The revoke codes"), so that the check finds what they ended; at an `http://` `url` it posts and asks nothing and answers what the last check found, `null` for a session not checked yet ("Over plain HTTP") |
@@ -1134,7 +1132,7 @@ and the event `core`'s `status`:
 | `maintenance` | whether the server's maintenance mode is on (AP IncidentTools v1.2, Block 12), absent from an add-on that has no `setMaintenance`: Massimo Server notes it beside the store (a file `maintenance`), anew at each switch and each start, so that a status asks nothing of the library |
 | `running` | the core is up |
 | `starting` | `true` while a start is under way, or has been asked and has not answered |
-| `address`, `url`, `version` | the core's own: the address it listens on, the URL the page opens it at (`http://127.0.0.1:8099/`, and with `lan` on still the loopback one), the version it was given |
+| `address`, `url`, `version` | the core's own: the address it listens on, the URL the page opens it at (`https://127.0.0.1:8099/`, and with `lan` on still the loopback one), the version it was given |
 | `error` | where the core stopped by itself or a start failed, in the app's own words and the phone's language, never the core's flag-naming text; `""` otherwise |
 | `notifications` | Massimo Server's notification permission is granted (always `true` below Android 13) |
 | `battery` | Massimo Server is exempt from battery optimisation |
@@ -1383,12 +1381,11 @@ An unknown `type` is ignored by the page.
     one whose plain address answers first is opened at its `https://`
     address where that one answers too, and refused in place of the opening
     where it does not (`connect.invite.plain`, which names the next step);
-    `open` itself takes the fragment at an `https://` address,
-    or at the phone's own server.
+    `open` itself takes the fragment at an `https://` address alone.
   - The server on the phone itself ("The server on the phone") is asked about
     in the same words, **This phone** or the entry's name in them,
     and saved first where the list has it not.
-    It opens at its loopback, `http://127.0.0.1:8099/`,
+    It opens at its loopback, `https://127.0.0.1:8099/`,
     before any address of the network:
     what goes there never leaves the phone,
     and the app opens it only where the add-on says that server runs.
@@ -1539,9 +1536,8 @@ An unknown `type` is ignored by the page.
   Without the typed `http://` a redirect to another host is not followed,
   and the toast says where it leads (`connect.fpMoved`).
   The found list and a pasted link never count as typed.
-  One server is added over plain HTTP unasked: the server on this phone, by
-  **Open this phone's server**, at the loopback address the add-on gives
-  (`127.0.0.1`), which never leaves the phone (AP MobileApp v2.0, Block 7).
+  The server on this phone is no exception: **Open this phone's server** adds
+  it over TLS, at the loopback address the add-on gives (AP MobileApp v2.7).
   Saved servers, their settings and their probes are unchanged,
   as is Add at an address that answers with a saved server's `node`.
 - **A server's name.**
@@ -1725,8 +1721,7 @@ An unknown `type` is ignored by the page.
   a tap opens the address the probe found, `http://` or not, as below.
   Nor does the app learn the server's clock from a plain answer
   ("The server's clock", D32-A).
-  An invitation's code goes to an `https://` address alone,
-  but at the phone's own server, whose loopback is on no network
+  An invitation's code goes to an `https://` address alone
   ("An invitation's link").
   A tap on the server, or the page's opening of it, works as before,
   at an `http://` address too: it opens the page, the page's own sign-in
@@ -3070,8 +3065,11 @@ CA(dataDir string) (string, error)
 
 - `Start` opens the store in `dataDir`
   and serves the API and the web UI on `listen`,
-  empty for `127.0.0.1:8099`: plain HTTP on the loopback,
-  no Cube proxy and no announcement on the LAN unless the options ask for them.
+  empty for `127.0.0.1:8099`, the loopback:
+  the server speaks TLS alone, under its own certificate authority, there as
+  at every address, and a plain HTTP request is redirected to `https://`
+  or refused, from the phone itself too.
+  There is no Cube proxy and no announcement on the LAN unless the options ask for them.
   The loopback is the phone's, not the app's:
   every app on the same phone can reach the port,
   so the core never runs open:
@@ -3168,7 +3166,7 @@ CA(dataDir string) (string, error)
   the goroutine exists only while the queue holds something,
   and with the Events taken away what is queued is dropped.
 - The options are one JSON object, every key optional, an unknown one refused:
-  `version`, `proxy`, `announce`, `name`, `plain_http`,
+  `version`, `proxy`, `announce`, `name`,
   `poll_interval`, `refresh_interval` and `discover_interval`,
   as `massimo serve`'s flags of those names take them.
   A key left out takes the server's default,
@@ -3364,7 +3362,8 @@ Because any app can bind an exported service, both sides check the other:
 - There is no permission of the manifest's:
   what it grants would depend on which of the two apps was installed first.
   Each app sees the other alone (`<queries>`).
-- The first call is `protocol()`, `Link.PROTOCOL`, 1 today.
+- The first call is `protocol()`, `Link.PROTOCOL`, 2 today
+  (2 since the server on the phone speaks TLS alone, AP MobileApp v2.7).
   An add-on that speaks a lower one is to be updated (`update_addon`),
   one that speaks a higher one asks for the app's update (`update_app`),
   and nothing else is called.
@@ -3424,7 +3423,7 @@ never in the core's store:
   but every app on the phone does (Limits);
   on: on every address, port 8099,
   announced on the LAN under the phone's model name (`Build.MODEL`),
-  with the TLS the core's port speaks beyond the loopback.
+  over TLS as at the loopback.
   A change restarts a running core.
 - **`boot`**, "Start when the phone starts", counts in `permanent` alone:
   a receiver for `BOOT_COMPLETED` starts the service,
@@ -3609,18 +3608,39 @@ and can do nothing more. No extra changes a setting.
 ### On its own phone
 
 The server the add-on runs is one entry of its own phone's list,
-**This phone** at `http://127.0.0.1:8099/`,
+**This phone** at `https://127.0.0.1:8099/`,
 which **Open this phone's server** adds and opens,
 and it is offered for adding under no other address (AP MobileApp v2.3).
 
+- **How the app trusts it** (AP MobileApp v2.7, D216-C).
+  The server speaks TLS at the loopback as at every address, under its own
+  certificate authority, and answers no plain HTTP there.
+  The app takes the CA key from the add-on's status (`ca`), over the checked
+  binding, and pins it for this address in `probe` and `save`, asking no
+  question. It takes it neither from a handshake nor from the page: a handshake
+  of another CA there is refused and nothing sent.
+  Where the add-on's key differs from the pin of the phone's entry, and the
+  address, asked under the add-on's key, answers with the entry's node, the pin
+  is replaced, the one exception to a CA that stays, and the session and the
+  kept login of the old one are forgotten, as at a `trust`. Another node there
+  is another server: its entry keeps its pin, the row offers the take-on, whose
+  `takeNode` asks the phone's address under the add-on's key too, and `save`
+  replaces no pinned CA.
+  Where the add-on says no key (no server with an owner, an add-on that does not
+  answer), an entry that already has a pin is still asked under that pin, and an
+  address of a server without one is not contacted.
+  On a refused handshake the prober follows a CA key statement signed by the old
+  key, so the stored pin of the phone's entry can follow such a statement until
+  the next probe under the add-on's key puts it right.
+  The password of a sign-in at this address is checked under the add-on's key.
+
 - **How the page knows it.**
   Once the status says `running`, the page probes the status's `url`,
-  a loopback address, both plain and over TLS
-  (`probe`, unpinned, for no saved server), once for each run:
-  the plain answer names the server's `node`,
-  and the certificate over TLS the CA of its box (`ca`),
+  a loopback address (`probe`, for no saved server), once for each run:
+  the answer names the server's `node`,
+  and the certificate the CA of its box (`ca`),
   which the certificate at its other addresses shows as well.
-  Neither sends anything the app holds,
+  It sends nothing the app holds,
   and the port is asked only while the server runs.
   Both are kept while the page lives;
   where the `node` or the CA did not come, the address is asked again,
@@ -3674,14 +3694,11 @@ and it is offered for adding under no other address (AP MobileApp v2.3).
   on no network and after the phone's address changed,
   and its name, sign-in and pin stay.
   It becomes `https://127.0.0.1:8099/`,
-  where the certificate is checked by the entry's CA or pin,
-  and `http://127.0.0.1:8099/` for an entry kept plain without either,
+  where the certificate is checked by the entry's CA, else by the add-on's key,
   by the rules of a changed LAN address ("Addresses"):
-  the loopback answers with the entry's `node` and passes its pin,
-  and a server known with a CA is never saved over plain HTTP.
-  Where it does not, as for one reached by a public name
-  under a certificate the system trusts,
-  the entry stays as it is and is opened where it answers.
+  the loopback answers with the entry's `node` and passes its pin.
+  An entry reached by a public name under a certificate the system trusts takes
+  the loopback too, and keeps that name beside it.
   Where the move is refused, the page reads the list again
   and judges the entry once more,
   since the app may have learned its CA meanwhile,
@@ -3732,7 +3749,7 @@ of `lan`, of the app's being in front or of the service.
 - **The phone's server is opened, and sent anything, only while it runs.**
   While it is off, another app on the phone may listen at `127.0.0.1:8099`,
   answer as the server does and serve a page of its own that asks for the password.
-  So the app opens the phone's own address, plain HTTP at the loopback's port 8099,
+  So the app opens the phone's own address, `https://` at the loopback's port 8099,
   only where the add-on, asked over the checked binding, says its server runs there,
   and brings its page back after the activity is made anew
   only where the add-on has said so.
@@ -3742,16 +3759,12 @@ of `lan`, of the app's being in front or of the service.
   and no page at that address is given the session held (`token`),
   a bound login's signature (`proof`) or a login by fingerprint.
   A code or a sign-out meant for it waits, as for a server the app does not reach.
-  Over TLS at the loopback, where an entry saved at another address
-  is brought ("On its own phone"), another app on the port
-  cannot show the certificate the entry's CA or pin asks for,
-  and is sent nothing.
-  What this does not cover:
-  a page of the server already open when the server stops
-  (its reload and its own requests, with the session it was given,
-  go to whoever answers at the port then),
-  the list's probe of the entry, which sends nothing the app holds,
-  and another app that takes the port between the add-on's word and the request.
+  Another app on the port cannot show a certificate of the CA the app pinned
+  ("On its own phone"), and is sent nothing.
+  The pin covers a page of the server already open when the server stops
+  (its reload and its own requests) and an app that takes the port between the
+  add-on's word and the request: neither shows a certificate of the pinned CA.
+  The list's probe of the entry sends nothing the app holds.
   A server of one's own at that address, not the add-on's,
   the app does not open and sends nothing to:
   it takes another port.
@@ -3765,25 +3778,14 @@ of `lan`, of the app's being in front or of the service.
   The same holds for the maintenance mode:
   whoever holds the phone unlocked can switch it on, which shuts everybody out,
   and off, which lets them in again.
-- **No kept login at the phone's own address.**
-  The phone's own server is `http://127.0.0.1:8099/`, plain HTTP,
-  and `Origins.keyAllowed` refuses the long-lived key to every plain address
-  (AP ServerTrust, D26-A), the loopback too:
-  the sign-in there is the password's, and the "Over plain HTTP" notices apply.
-  A change to `Origins`, `ServerApi` or the probe would be ServerTrust's.
 - **How another phone adds this server.**
   The status has no `ca_fingerprint` and no `link`:
   the page asks the server for its link as it does of any server (`appLink`,
   `GET /api/v1/app-link`, with the session the app holds),
   and the card says that the link is where another phone starts.
-  By the code as it reads, the call works at the phone's own entry,
-  `http://127.0.0.1:8099/`:
-  the bridge lets a plain address in the private ranges,
-  the loopback included, through (`Bridge.kt`, `proofAt`),
-  `ServerApi` refuses a plain address only to a server that has a CA,
-  which this entry has none of (`exchange`), the server answers a caller on
-  the loopback in plain HTTP (`plain.go`, `plainAllowed`),
-  and the entry's Info, "Add to the Android app",
+  The call works at the phone's own entry, `https://127.0.0.1:8099/`,
+  which holds the CA the add-on names, so that `ServerApi` asks it over that
+  pin, and the entry's Info, "Add to the Android app",
   is drawn where the app holds a session there,
   so once the first owner has signed in.
   With `lan` off the server listens on the loopback alone and names no address

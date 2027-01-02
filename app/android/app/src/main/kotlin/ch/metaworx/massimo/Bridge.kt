@@ -184,10 +184,24 @@ class Bridge(
     private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, exited::get, ::forgetLogin)
 
     // the sign-in by which the password confirms a new server's CA (contract version 13; AP AppPages v2.2, Block 31)
-    private val signIn = SignIn(api, servers, sessions, proven)
+    // the server on this phone is trusted by the key the add-on's status names, and by nothing else (PhonePin)
+    private val phonePin = PhonePin(
+        ca = { addon?.status()?.optString(ServerLink.CA).orEmpty() },
+        servers = servers,
+        // another CA pinned: the session and the kept login of the old one go nowhere, as at a trust
+        forget = { old ->
+            sessions.forget(old.id)
+            logins.get(old.id)?.let {
+                forgetLeavingKey(old, it)
+                keeper.move(old.id, false)
+            }
+        },
+        texts = texts,
+    )
+    private val signIn = SignIn(api, servers, sessions, proven, phoneCa = { base -> if (Addresses.phoneServer(base)) phonePin.key() else null })
 
     // the take-on of another server at a server's addresses (contract version 9; AP MobileApp, D164-C)
-    private val takeOn = TakeOn(servers, sessions, prober::probe, ::forgetLogin)
+    private val takeOn = TakeOn(servers, sessions, { urls, pin -> phonePin.takeOn(urls, pin, prober::probe) }, ::forgetLogin)
 
     // The prompt of the app key's steps, on the main thread, its answer on
     // io; where io takes nothing more, the activity having gone, the app
@@ -536,9 +550,15 @@ class Bridge(
                 val pin = saved?.pin ?: (args.opt(1) as? String)?.ifEmpty { null }?.let { Pin(fp = it) }
                 background(answer) {
                     JSONArray().apply {
-                        withLearned(saved, urls, pin, prober.probe(urls, pin)).forEach {
+                        var used = pin
+                        phonePin.probe(urls, saved, pin) { s, asked, by ->
+                            // the phone's own address and the entry's others may be asked apart: the pin that holds something is kept
+                            if (by != null && (by.fp.isNotEmpty() || by.ca.isNotEmpty())) used = by
+                            withLearned(s, asked, by, prober.probe(asked, by))
+                        }.forEach {
                             // what a probe over the pinned certificate or CA found of key_proof is what the tap and the card ask next
-                            if (pin != null && (pin.fp.isNotEmpty() || pin.ca.isNotEmpty()) && it.ok) {
+                            val by = used
+                            if (by != null && (by.fp.isNotEmpty() || by.ca.isNotEmpty()) && it.ok) {
                                 Origins.of(it.at)?.let { o -> bindCache[o] = System.currentTimeMillis() to it.keyProof }
                             }
                             put(it.toJson())
@@ -894,7 +914,7 @@ class Bridge(
         if (linkCa.isNotEmpty()) return kept(null, servers.saveLinked(input, linkCa, proven))
         val id = ServerStore.str(input, "id")
         val old = if (id.isEmpty()) null else servers.get(id)
-        return kept(old, servers.save(input))
+        return kept(old, phonePin.save(input, old))
     }
 
     // kept is what follows a server's being kept as [saved], [old] being what it was, null for a new one: its removed

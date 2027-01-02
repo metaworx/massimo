@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/serve"
-	"go.metaworx.ch/massimo/internal/server"
 )
 
 // options is what Start's optionsJSON may hold; the package comment says
@@ -23,7 +22,6 @@ type options struct {
 	Proxy            []string `json:"proxy"`
 	Announce         bool     `json:"announce"`
 	Name             string   `json:"name"`
-	PlainHTTP        string   `json:"plain_http"`
 	PollInterval     *string  `json:"poll_interval"`
 	RefreshInterval  *string  `json:"refresh_interval"`
 	DiscoverInterval *string  `json:"discover_interval"`
@@ -32,7 +30,7 @@ type options struct {
 // optionKeys are the keys of options, spelled as the JSON has them:
 // encoding/json reads a key in any case, which a refusal of unknown keys
 // must not let through.
-var optionKeys = []string{"version", "proxy", "announce", "name", "plain_http", "poll_interval", "refresh_interval", "discover_interval"}
+var optionKeys = []string{"version", "proxy", "announce", "name", "poll_interval", "refresh_interval", "discover_interval"}
 
 // parseOptions reads optionsJSON: empty and null are no options; a key
 // that is not one of optionKeys, a value of the wrong kind and anything
@@ -63,9 +61,6 @@ func parseOptions(optionsJSON string) (options, error) {
 		if _, err := duration(d.key, d.v); err != nil {
 			return options{}, err
 		}
-	}
-	if _, err := server.ParsePlainHTTP(o.PlainHTTP); err != nil {
-		return options{}, fmt.Errorf("core: options: plain_http: %w", err)
 	}
 	return o, nil
 }
@@ -126,11 +121,13 @@ func (o options) config(dataDir, listen string) serve.Config {
 		// the app's App settings end the maintenance mode, not the page: a
 		// phone has no command line to switch it off
 		NoMaintenanceSwitch: true,
+		// every app on the phone reaches its loopback, so no address is
+		// answered in plain HTTP (AP MobileApp v2.7, D216-C)
+		NoPlainHTTP: true,
 	}
 	if len(cfg.Proxies) == 0 {
 		cfg.Proxies = []string{"off"}
 	}
-	cfg.PlainHTTP, _ = server.ParsePlainHTTP(o.PlainHTTP)
 	cfg.PollInterval, _ = duration("poll_interval", o.PollInterval)
 	cfg.RefreshInterval, _ = duration("refresh_interval", o.RefreshInterval)
 	cfg.DiscoverInterval, _ = duration("discover_interval", o.DiscoverInterval)

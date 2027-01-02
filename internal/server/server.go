@@ -441,6 +441,9 @@ type Options struct {
 	// PlainHTTP names the callers answered in plain HTTP beside this
 	// computer and the trusted proxies (ParsePlainHTTP).
 	PlainHTTP PlainHTTP
+	// NoPlainHTTP refuses plain HTTP from everybody, this computer itself
+	// and the trusted proxies included (the server on a phone, app/core).
+	NoPlainHTTP bool
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For and
 	// X-Real-IP name the client (clientIP); empty, the headers are
 	// ignored.

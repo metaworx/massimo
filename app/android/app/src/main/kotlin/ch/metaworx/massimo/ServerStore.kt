@@ -262,8 +262,8 @@ data class Server(
      * fragment that marks a key, `#profile?key=<id>` (docs/use/web-account.md, "My
      * profile"), or at one of the pages of the server's ☰ ([PAGES], AP
      * AppPages v1.4, Block 20), or with an invitation's fragment
-     * ([Link.opensInvitation], its three forms, contract version 14), at an `https://` address or
-     * at the phone's own server ([Addresses.phoneLoopback]); null for any other URL.
+     * ([Link.opensInvitation], its three forms, contract version 14), at an `https://` address;
+     * null for any other URL.
      */
     fun opening(url: String): String? {
         val at = url.indexOf('#')
@@ -271,8 +271,8 @@ data class Server(
         if (!has(base)) return null
         if (at < 0) return base
         val fragment = url.substring(at + 1)
-        // an invitation's code never goes over plain HTTP on a network, where others read along; the phone's loopback is on none
-        if (Link.opensInvitation(fragment)) return if (Origins.plain(base) && !Addresses.phoneLoopback(base)) null else base
+        // an invitation's code never goes over plain HTTP, where others read along; the phone's own server speaks TLS too
+        if (Link.opensInvitation(fragment)) return if (Origins.plain(base)) null else base
         return if (PROFILE_KEY.matches(fragment) || fragment in PAGES) base else null
     }
 
@@ -489,6 +489,21 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             newKey = old.newKey && pinned == old.ca,
         )
         write()
+    }
+
+    /**
+     * repinPhone pins [ca], the key the add-on's status names, for the entry
+     * [id] of the server on this phone, in the place of what was pinned of it:
+     * the one exception to a CA that stays (AP MobileApp v2.7, Block 26). False
+     * where nothing changed: the key is pinned already, or the entry has no
+     * address of the phone's own server.
+     */
+    @Synchronized
+    fun repinPhone(id: String, ca: String): Boolean {
+        val s = get(id) ?: return false
+        if (s.ca == ca || !(Addresses.phoneServer(s.lan) || Addresses.phoneServer(s.remote))) return false
+        change(id) { it.copy(ca = ca, fp = "", learnedCa = "", certAt = emptySet(), newKey = false, trustedAt = now()) }
+        return true
     }
 
     @Synchronized

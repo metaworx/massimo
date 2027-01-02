@@ -436,7 +436,7 @@ class ServerApiTest {
         assertEquals(12, ServerApi.addressesOf(JSONObject("""{"addresses":$many}""")).size)
     }
 
-    // The phone's own server is plain HTTP at a port another app of the phone may take while that server is off (AP
+    // The phone's own server is at a port another app of the phone may take while that server is off (AP
     // MobileApp v2.0, Block 7): nothing goes to its address then, no session, no key, no code, and no held session is
     // handed to a page of it; once the add-on says that it runs, it all goes.
     @Test
@@ -464,6 +464,6 @@ class ServerApiTest {
     @Test
     fun thePhonesAddressIsOffUntilTheAddonSaysThatItRuns() {
         val unwired = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust)
-        assertThrows(ServerApi.PhoneOff::class.java) { unwired.me("http://127.0.0.1:8099/", Pin(), "session-1") }
+        assertThrows(ServerApi.PhoneOff::class.java) { unwired.me("https://127.0.0.1:8099/", Pin(), "session-1") }
     }
 }

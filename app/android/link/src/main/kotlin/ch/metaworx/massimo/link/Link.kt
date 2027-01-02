@@ -13,7 +13,7 @@ object Link {
      * changed, a meaning changed); an added key of the status does not raise it. The app compares it with the add-on's and says which
      * of the two to update.
      */
-    const val PROTOCOL = 1
+    const val PROTOCOL = 2
 
     /** PORT is the port of the phone's own server, on the loopback and, with the LAN switch, on every interface. */
     const val PORT = 8099

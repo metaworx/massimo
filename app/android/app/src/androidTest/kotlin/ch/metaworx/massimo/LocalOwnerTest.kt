@@ -77,7 +77,7 @@ class LocalOwnerTest : LocalTest() {
 
     // openSaved is `massimo.open` of the saved entry of the phone's server: "opened", or why it was refused.
     private fun openSaved(): String = page.run(
-        "const url = 'http://127.0.0.1:8099/'; const s = (await massimo.servers()).find((x) => x.lan === url || x.remote === url); " +
+        "const url = 'https://127.0.0.1:8099/'; const s = (await massimo.servers()).find((x) => x.lan === url || x.remote === url); " +
             "try { await massimo.open(s.id, url); return 'opened'; } catch (e) { return e.message; }",
         "the saved entry of the phone's server opened",
     ) as String

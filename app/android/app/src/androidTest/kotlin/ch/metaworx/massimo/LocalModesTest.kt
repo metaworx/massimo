@@ -60,7 +60,7 @@ class LocalModesTest : LocalTest() {
         served()
         val s = status()
         assertTrue("running", s.getBoolean("running"))
-        assertEquals("the page's address of the server", "http://127.0.0.1:8099/", s.getString("url"))
+        assertEquals("the page's address of the server", "https://127.0.0.1:8099/", s.getString("url"))
         assertEquals("error", "", s.getString("error"))
         assertTrue("the core's library is loaded once it started", Local.libraryLoaded())
         assertFalse("this mode has no service", Local.serviceUp())
@@ -93,11 +93,12 @@ class LocalModesTest : LocalTest() {
         served()
         val s = status()
         assertEquals("error", "", s.getString("error"))
-        assertEquals("the page's address of the server stays", "http://127.0.0.1:8099/", s.getString("url"))
+        assertEquals("the page's address of the server stays", "https://127.0.0.1:8099/", s.getString("url"))
         val (code, ca) = Local.get("ca.crt")
         assertEquals("the phone's certificate authority", 200, code)
         assertEquals("TLS at the phone's own address, by that authority", 200, Local.tls(lan, "healthz", ca))
         assertEquals("plain HTTP to another device", 302 to "https://$lan:8099/healthz", Local.fromAnotherAddress(lan, "healthz"))
+        assertEquals("plain HTTP at the loopback", 302 to "https://127.0.0.1:8099/healthz", Local.plain("127.0.0.1", "healthz"))
 
         // what another device finds the server by: the certificate names the phone's address, the link holds it
         val names = Local.certificateNames(lan, ca)
@@ -120,7 +121,7 @@ class LocalModesTest : LocalTest() {
         served()
     }
 
-    // The phone's server is plain HTTP at a port any program of the phone may take while it is off (docs/app.md, "The
+    // The phone's server is at a port any program of the phone may take while it is off (docs/app.md, "The
     // server on the phone", Limits). The app holds a session of it, and is asked to check it, as the list does, and to sign
     // it out: nothing it holds goes to the port. The JVM tests hold the API client; this is the app's own wiring of it to
     // the add-on's word.
@@ -148,7 +149,7 @@ class LocalModesTest : LocalTest() {
     // onSaved runs [js] in the connect page with `s`, the saved entry of the phone's server, and `url`, its address.
     private fun onSaved(js: String, what: String) {
         page.run(
-            "const url = 'http://127.0.0.1:8099/'; const s = (await massimo.servers()).find((x) => x.lan === url || x.remote === url); $js return true;",
+            "const url = 'https://127.0.0.1:8099/'; const s = (await massimo.servers()).find((x) => x.lan === url || x.remote === url); $js return true;",
             what,
         )
     }

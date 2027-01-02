@@ -359,24 +359,13 @@ class ServerStoreTest {
         assertNull(s.opening("http://192.168.1.20:8099/#user=anna"))
     }
 
-    // an invitation goes over plain HTTP to the phone's own server alone, at the address the add-on gives
+    // an invitation goes to the phone's own server over TLS as to any other, never over plain HTTP, its own loopback included
     @Test
-    fun openTakesAnInvitationAtThePhonesOwnLoopback() {
+    fun openTakesAnInvitationAtThePhonesOwnServerOverTlsAlone() {
         val invitation = "#invite=abcde-fgh23&user=anna"
         fun at(url: String) = Server("a", "This phone", "node-a", url, "", "", Server.ASK_START, false).opening(url + invitation)
-        assertEquals("http://127.0.0.1:8099/", at("http://127.0.0.1:8099/"))
-        for (bad in listOf(
-            "http://127.0.0.1:8100/",
-            "http://127.0.0.1/",
-            "http://localhost:8099/",
-            "http://127.0.0.2:8099/",
-            "http://0.0.0.0:8099/",
-            "http://[::1]:8099/",
-            "http://192.168.1.20:8099/",
-            "http://home.example.net:8099/",
-        )) {
-            assertNull(bad, at(bad))
-        }
+        assertEquals("https://127.0.0.1:8099/", at("https://127.0.0.1:8099/"))
+        assertNull(at("http://127.0.0.1:8099/"))
     }
 
     // a link's CA key against the one the app holds, confirmed or learned, the page knowing no learned one

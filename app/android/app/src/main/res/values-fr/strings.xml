@@ -64,6 +64,7 @@
     <string name="err_no_addon">Massimo Server n\'est pas disponible sur ce téléphone.</string>
     <string name="err_no_owner">Le serveur de ce téléphone n\'a pas encore de propriétaire.</string>
     <string name="err_core_not_running">Le serveur de ce téléphone n\'est pas en marche.</string>
+    <string name="err_core_unproven">Le serveur à cette adresse ne prouve pas qu\'il est le serveur de ce téléphone.</string>
     <string name="err_core_cannot_run">Ce téléphone ne peut pas faire fonctionner le serveur.</string>
     <string name="err_core_not_kept">Massimo Server n\'a pas pu enregistrer le choix.</string>
     <string name="err_core_users_failed">Massimo Server n\'a pas pu lire ou modifier les utilisateurs.</string>

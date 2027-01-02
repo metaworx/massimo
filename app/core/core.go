@@ -24,8 +24,10 @@
 //
 // Start opens the store in dataDir and serves the API
 // and the web UI on listen until Stop. An empty listen is 127.0.0.1:8099,
-// plain HTTP on the loopback; port 0 takes a free port, which Status
-// gives. The loopback is the device's, not the app's: every program on
+// the loopback; port 0 takes a free port, which Status gives. It speaks
+// TLS alone, under its own certificate authority (CA), at the loopback as
+// at every address: a plain HTTP request is redirected to https:// or
+// refused. The loopback is the device's, not the app's: every program on
 // the same device can reach the port, on Android every app, so what
 // carries the core has to treat the port as open to all of them. It never
 // runs open: Start refuses a data directory whose store has no user
@@ -111,8 +113,6 @@
 //	                   default false
 //	name               string; the name the announcement carries; default
 //	                   the device's host name
-//	plain_http         string; the callers answered in plain HTTP beside
-//	                   the computer itself, as massimo serve -plain-http
 //	poll_interval      string; a Go duration (10s, 1m); how often each
 //	                   Cube is asked for its device list; "0" never
 //	refresh_interval   string; a Go duration; how often each Cube is
@@ -364,12 +364,12 @@ func (h *host) start(dataDir, listen, optionsJSON string) error {
 func localURL(addr string) string {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return "http://" + addr
+		return "https://" + addr
 	}
 	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
 		host = "127.0.0.1"
 	}
-	return "http://" + net.JoinHostPort(host, port)
+	return "https://" + net.JoinHostPort(host, port)
 }
 
 // serve runs the instance until ctx ends or it fails, then says so.

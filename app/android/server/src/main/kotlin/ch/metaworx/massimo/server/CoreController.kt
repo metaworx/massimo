@@ -309,7 +309,7 @@ class CoreController(
             running = running,
             starting = inStart || (pending > 0 && needs),
             address = if (running) address else "",
-            url = if (running) "http://127.0.0.1:${portOf(address)}/" else "",
+            url = if (running) "https://127.0.0.1:${portOf(address)}/" else "",
             version = version,
             error = error,
             notifications = notifications,

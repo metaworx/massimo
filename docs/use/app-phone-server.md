@@ -120,9 +120,9 @@ What to know:
   and turn that user's second factor off.
   The same person can switch the **Maintenance mode** on and off.
   The app asks for no screen lock first.
-- **The phone's own server is plain HTTP** at `127.0.0.1:8099`,
-  so the app keeps no login for it:
-  you sign in with your password, and the notices of plain HTTP apply.
+- **The phone's own server speaks TLS** at `127.0.0.1:8099` too,
+  with this phone's own certificate authority, which the app trusts by itself.
+  You can keep your login by fingerprint there as at any other server.
 - **A lost phone loses the server**, and so does removing Massimo Server.
   Its data stays on the phone, in that app, and Android's backup leaves it out:
   the server, its users and its key are gone with it.

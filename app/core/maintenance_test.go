@@ -185,16 +185,16 @@ func TestMaintenanceWhileTheServerRuns(t *testing.T) {
 	if err := h.start(dir, "127.0.0.1:0", options); err != nil {
 		t.Fatal(err)
 	}
-	base := "http://" + statusOf(t, h.statusJSON()).Address
+	base := "https://" + statusOf(t, h.statusJSON()).Address
 	key := ownerKey(t, dir)
 	me := func() (int, string) {
 		t.Helper()
-		resp, body := testkit.Request(t, base, http.MethodGet, "/api/v1/me", key, "")
+		resp, body := testkit.Request(t, base, http.MethodGet, "/api/v1/me", key, "", anyCert)
 		return resp.StatusCode, body
 	}
 	health := func() map[string]any {
 		t.Helper()
-		_, body := testkit.Request(t, base, http.MethodGet, "/healthz", "", "")
+		_, body := testkit.Request(t, base, http.MethodGet, "/healthz", "", "", anyCert)
 		var h map[string]any
 		if err := json.Unmarshal([]byte(body), &h); err != nil {
 			t.Fatalf("healthz %q: %v", body, err)
@@ -237,7 +237,7 @@ func TestMaintenanceWhileTheServerRuns(t *testing.T) {
 	// alerted reports whether the mode's line is an open alert
 	alerted := func() bool {
 		t.Helper()
-		resp, body := testkit.Request(t, base, http.MethodGet, "/api/v1/log/alerts", key, "")
+		resp, body := testkit.Request(t, base, http.MethodGet, "/api/v1/log/alerts", key, "", anyCert)
 		var v struct {
 			Alerts []struct {
 				Kind string `json:"kind"`
@@ -295,7 +295,7 @@ func TestMaintenanceWhileTheServerRuns(t *testing.T) {
 		if err := h.start(dir, "127.0.0.1:0", quiet); err != nil {
 			t.Fatal(err)
 		}
-		base = "http://" + statusOf(t, h.statusJSON()).Address
+		base = "https://" + statusOf(t, h.statusJSON()).Address
 	}
 	stop := func() {
 		t.Helper()

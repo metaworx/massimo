@@ -13,7 +13,6 @@
 
 import { signal } from "@preact/signals";
 import { addServer } from "./add";
-import { hasCA, plainHTTP } from "./addresses";
 import { shownName } from "./list";
 import { probed } from "./login";
 import { askSheet, moveableLan } from "./move";
@@ -111,13 +110,13 @@ function askOwn(st: CoreStatus | null) {
   settled.splice(0).forEach((done) => done());
 }
 
-// whoAnswers probes the server's address plain, for its node, and over TLS, for its CA, which sends nothing the app holds,
-// and takes that node off the list of the servers found. Where the node or the CA did not come, it is asked again, at the next
+// whoAnswers probes the server's address, for its node and its CA, which the app pins by the add-on's key and which sends
+// nothing the app holds, and takes that node off the list of the servers found. Where the node or the CA did not come, it is asked again, at the next
 // status or the next add; a CA known of the same node stays.
 async function whoAnswers(url: string) {
   let results: ProbeResult[] = [];
   try {
-    results = (await conn.bridge!.probe([url, url.replace("http:", "https:")], "")) || [];
+    results = (await conn.bridge!.probe([url], "")) || [];
   } catch (e) {
     // no answer
   }
@@ -144,7 +143,7 @@ export function ownNode(): string {
 
 /**
  * loopbackOf is the address of the server on the phone where s has it and that server runs, else "": what is sent there never
- * leaves the phone, so an invitation is opened at it, plain HTTP as it is, before any address of the network.
+ * leaves the phone, so an invitation is opened at it before any address of the network.
  */
 export function loopbackOf(s: Server): string {
   const st = card.status.peek();
@@ -470,7 +469,7 @@ export async function coreOpenOnPhone(name: "install" | "setup") {
 /**
  * openCore opens the phone's own server in the app: the saved server whose address is the one the core gave, else the entry of
  * that server at another address, brought to the loopback (ownEntry), else the server added at it first, as the Add card adds
- * an address typed, named "This phone", with no question about its plain HTTP at the loopback (addServer's own); then opened
+ * an address typed, named "This phone", over TLS under the CA the app takes from the add-on, with no question (addServer's own); then opened
  * as a tap in the list opens it. Nothing here the list's own path does not do. It resolves whether the server is in the list
  * and was opened that way; where the list's entry of its node is another server's, it says so (otherBox). One opening runs at
  * a time, which every ask gets; its save is shared with an invitation's (phoneEntry).
@@ -504,18 +503,16 @@ async function ownEntry(mine: typeof own): Promise<Server | null> {
   return s;
 }
 
-// toLoopback saves the loopback, the core's url, as s's LAN address, so that it is reached on any network or none: over TLS,
-// under its CA or its pinned certificate, plain for one kept plain without either. False where the rules of a changed LAN
-// address refuse it (moveableLan: the same node, the pin held, no plain HTTP for a server with a CA). That takes a while, so
-// what is saved is the entry as the list has it then, and only while its node, LAN address and pin are as they were.
+// toLoopback saves the loopback, the core's url, as s's LAN address, so that it is reached on any network or none, under
+// the CA key the app takes from the add-on. False where the rules of a changed LAN address refuse it (moveableLan: the
+// same node, the pin held). That takes a while, so what is saved is the entry as the list has it then, and only while its
+// node, LAN address and pin are as they were.
 async function toLoopback(s: Server, url: string): Promise<boolean> {
-  const plain = !hasCA(s) && !s.fp && plainHTTP(s.lan || s.remote);
-  const to = plain ? url : url.replace("http:", "https:");
-  if (s.lan === to) return true;
-  if (!(await moveableLan(s, to))) return false;
+  if (s.lan === url) return true;
+  if (!(await moveableLan(s, url))) return false;
   const now = serverById(s.id);
-  const unchanged = !!now && now.node === s.node && now.lan === s.lan && now.fp === s.fp && !(plain && hasCA(now));
-  if (unchanged) keepServer(await conn.bridge!.save(Object.assign({}, now, { lan: to })));
+  const unchanged = !!now && now.node === s.node && now.lan === s.lan && now.fp === s.fp;
+  if (unchanged) keepServer(await conn.bridge!.save(Object.assign({}, now, { lan: url })));
   return true;
 }
 

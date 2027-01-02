@@ -345,7 +345,7 @@ class AddonClientTest {
     @Test
     fun theAppKnowsWhetherTheAddonServesTheServer() {
         val r = rig()
-        val runs = JSONObject().put(ServerLink.RUNNING, true).put(ServerLink.URL, "http://127.0.0.1:8099/")
+        val runs = JSONObject().put(ServerLink.RUNNING, true).put(ServerLink.URL, "https://127.0.0.1:8099/")
         assertFalse(r.client.serves())
         assertFalse(r.client.served)
         r.addon.says = runs.toString()
@@ -356,10 +356,10 @@ class AddonClientTest {
         r.settle()
         assertFalse(r.client.served)
         // another port is not the one the app opens
-        r.addon.says = runs.put(ServerLink.URL, "http://127.0.0.1:8100/").toString()
+        r.addon.says = runs.put(ServerLink.URL, "https://127.0.0.1:8100/").toString()
         assertFalse(r.client.serves())
         // the binding gone: nothing is served until the add-on has said so again
-        r.addon.says = runs.put(ServerLink.URL, "http://127.0.0.1:8099/").toString()
+        r.addon.says = runs.put(ServerLink.URL, "https://127.0.0.1:8099/").toString()
         assertTrue(r.client.serves())
         r.host.connections[0].disconnected()
         r.settle()

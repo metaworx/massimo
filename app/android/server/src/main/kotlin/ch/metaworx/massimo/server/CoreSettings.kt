@@ -231,8 +231,8 @@ object CoreRule {
     /**
      * options is the core's options (docs/app.md, "The core"): the announcement
      * on the LAN where [lan] is on, under [name], and the app's [version] as the
-     * server names it, with its `v`. No proxy, no other key: the loopback answers
-     * plain HTTP to this phone alone, and the LAN speaks TLS with the box's own CA.
+     * server names it, with its `v`. No proxy, no other key: the server speaks TLS
+     * with its own CA, at the loopback as on the LAN, and answers no plain HTTP.
      */
     fun options(lan: Boolean, name: String, version: String): String =
         JSONObject().put("announce", lan).put("name", name).put("version", if (version.startsWith("v")) version else "v$version").toString()

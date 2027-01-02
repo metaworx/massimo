@@ -2089,7 +2089,7 @@ def test_connect_sign_out_works_leaves_another_servers_line(new_context, case, w
 
 
 # The server on the phone (docs/app.md, contract version 13; AP MobileApp v2.0, Block 7): the card's controls, by id.
-CORE_URL = "http://127.0.0.1:8099/"
+CORE_URL = "https://127.0.0.1:8099/"
 CORE_NODE = "44444444-4444-4444-8444-444444444444"
 CORE_RUNS = {"running": True, "address": "127.0.0.1:8099", "url": CORE_URL}  # what the adapter's status says while the core is up
 # what each mode shows beside the radios: the boot switch, the LAN switch, the lost phone's words
@@ -2371,7 +2371,7 @@ def test_connect_core_card_state_line(new_context, case, watch, guard):
     neutral(page, "#core-status", page_text(page, "connect.coreStarting"))
     assert core_view(page)["open"] is False, "no way to a server that is not up"
     # the core came up, with its address under the loopback URL
-    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { starting: false, running: true, lan: true, address: '0.0.0.0:8099', url: 'http://127.0.0.1:8099/' }); window.__fakeBridge.coreEvent(); }")
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { starting: false, running: true, lan: true, address: '0.0.0.0:8099', url: 'https://127.0.0.1:8099/' }); window.__fakeBridge.coreEvent(); }")
     core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
     assert core_view(page)["open"] is True
     # it stopped by itself, with the app's words
@@ -2458,7 +2458,7 @@ def test_connect_core_card_answer_behind_an_event(new_context, case, watch, guar
     page.locator("#core-lan-row .switch").click()
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'core.setLan')", 3)
     page.evaluate("window.__fakeBridge.coreEvent()")
-    page.evaluate("window.__fakeBridge.answerCore({ mode: 'foreground', lan: false, running: true, address: '127.0.0.1:8099', url: 'http://127.0.0.1:8099/' })")
+    page.evaluate("window.__fakeBridge.answerCore({ mode: 'foreground', lan: false, running: true, address: '127.0.0.1:8099', url: 'https://127.0.0.1:8099/' })")
     assert wait_until(page, "document.getElementById('core-card').getAttribute('aria-busy') === 'false'", 3)
     assert core_view(page)["lanOn"], "the switch shows the event's on, not the answer's off"
     # nothing is stuck: the next change is sent, and its answer, no event ahead of it, is drawn
@@ -2485,7 +2485,7 @@ def test_connect_core_card_reads_again_when_shown(new_context, case, watch, guar
     core_says(page, "connect.coreStopped")
     assert core_calls(page) == [["core.status"], ["core.status"]], "read at the start and when shown, never while hidden"
     # a reading that an event overtakes: the reading answers what was true when it was made, the event comes after it
-    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: true, address: '127.0.0.1:8099', url: 'http://127.0.0.1:8099/' }); }")
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: true, address: '127.0.0.1:8099', url: 'https://127.0.0.1:8099/' }); }")
     page.evaluate(shown, "hidden")
     page.evaluate(shown, "visible")
     page.evaluate("() => { Object.assign(window.__fakeBridge.core, { running: false, address: '', url: '', error: 'The port is taken by another app.' }); window.__fakeBridge.coreEvent(); }")
@@ -2619,7 +2619,7 @@ def test_connect_core_card_finishes_the_setup(new_context, case, watch, guard):
     page.evaluate("() => { window.__fakeBridgeConfig.coreFails = { setup: 'Massimo Server could not be opened.' }; }")
     page.locator("#core-setup").click()
     wait_toast(page, page_text(page, "connect.coreFailed", error="Massimo Server could not be opened."), bad=True)
-    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { needs_setup: false, running: true, address: '127.0.0.1:8099', url: 'http://127.0.0.1:8099/' }); window.__fakeBridge.coreEvent(); }")
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { needs_setup: false, running: true, address: '127.0.0.1:8099', url: 'https://127.0.0.1:8099/' }); window.__fakeBridge.coreEvent(); }")
     core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
     assert not core_view(page)["setup"] and not page.locator("#core-setup").is_visible(), "set up, nothing to finish"
     # only Always has a setup to finish
@@ -2817,7 +2817,7 @@ OWN_CA = "SHA256:" + "e" * 43
 OWN_IP = "192.168.1.44"
 OWN_LAN = f"https://{OWN_IP}:8099/"
 OWN_PLAIN = f"http://{OWN_IP}:8099/"  # which the phone's server answers to the phone itself in plain HTTP
-OWN_LOOPBACK_TLS = "https://127.0.0.1:8099/"
+OWN_LOOPBACK_TLS = CORE_URL  # the loopback's, over TLS as every address of the phone's server
 OWN_STALE = "https://192.168.1.7:8099/"  # an address the phone had before: nothing answers there
 OWN_STALE_PLAIN = "http://192.168.1.7:8099/"
 OWN_ELSEWHERE = "https://192.168.1.50:8099/"  # the server moved to another box
@@ -2828,10 +2828,10 @@ PI_BOX = dict(OWN_BOX, ca=PI_CA, fingerprint="SHA256:" + ":".join(["D4"] * 32))
 
 
 def own_config(servers=(), core=None, **config):
-    """A connect page on a phone whose own server runs, Other devices may connect: it answers at the loopback, plain and over TLS,
-    and at the phone's address on the network. core names the status's fields where they are not those of a server that runs."""
+    """A connect page on a phone whose own server runs, Other devices may connect: it answers at the loopback and at the phone's
+    address on the network, over TLS under its own CA, and in plain HTTP nowhere but as an earlier server did at that address. core names the status's fields where they are not those of a server that runs."""
     status = dict(mode="permanent", lan=True, **CORE_RUNS) if core is None else core
-    answers = {CORE_URL: {"node": CORE_NODE}, OWN_LOOPBACK_TLS: OWN_BOX, OWN_LAN: OWN_BOX, OWN_PLAIN: {"node": CORE_NODE}}
+    answers = {CORE_URL: OWN_BOX, OWN_LAN: OWN_BOX, OWN_PLAIN: {"node": CORE_NODE}}
     return dict({"servers": list(servers), "core": status, "answers": answers}, **config)
 
 
@@ -2892,7 +2892,7 @@ def test_connect_core_server_is_not_found_on_the_network(new_context, case, watc
     config["answers"][typed] = a_box(node=NODE2, ca=CA2)
     page = open_connect(new_context, guard, watch, config)
     assert probe_started(page, OWN_LOOPBACK_TLS), "the page asks who answers at the address the add-on gave"
-    assert ["probe", [CORE_URL, OWN_LOOPBACK_TLS], ""] in bridge_calls(page, "probe"), "plain and over TLS, nothing pinned"
+    assert ["probe", [CORE_URL], ""] in bridge_calls(page, "probe"), "over TLS, nothing pinned by the page"
     hear(page, "Phone", OWN_IP, CORE_NODE)
     hear(page, "Termux", OWN_IP, NODE3, port=9000)
     page.locator(".found-server", has_text="Termux").wait_for()
@@ -3094,17 +3094,19 @@ def test_connect_core_server_link_or_address_opens_the_entry_of_an_earlier_addre
     assert page.locator("#link-dialog").is_hidden()
 
 
-def test_connect_core_server_entry_not_proven_at_the_loopback_stays(new_context, case, watch, guard):
-    """An entry that the loopback does not prove itself to, as one reached by a public name under a certificate the system
-    trusts, stays as it is, and the card opens it where it answers: no second entry, and nothing trusted."""
+def test_connect_core_server_entry_by_a_public_name_gets_the_loopback(new_context, case, watch, guard):
+    """An entry reached by a public name, under a certificate the system trusts, takes the loopback as its address on the
+    network, as the app pins the add-on's key there: the card opens it at the loopback, the public name stays, no second
+    entry is made and nothing is trusted."""
     config = own_config(servers=[server("s1", "Kitchen", CORE_NODE, remote=HOME_REMOTE)])
     config["answers"][HOME_REMOTE] = {"node": CORE_NODE, "fingerprint": FP1}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Kitchen", STATE[case.lang]["remote"])
     page.locator("#core-open").click()
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5), "opened"
-    assert bridge_calls(page, "open") == [["open", "s1", HOME_REMOTE]]
-    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == []
+    assert bridge_calls(page, "open") == [["open", "s1", CORE_URL]]
+    assert [(c[1]["id"], c[1]["lan"], c[1]["remote"]) for c in bridge_calls(page, "save")] == [("s1", CORE_URL, HOME_REMOTE)]
+    assert bridge_calls(page, "trust") == []
     assert page.evaluate("window.__fakeBridge.servers.map((s) => s.id)") == ["s1"]
 
 
@@ -3113,7 +3115,7 @@ def test_connect_core_server_entry_at_the_loopback_is_not_moved_back(new_context
     asked before that server started: it is asked at the loopback first. One that answers there no more, as a server moved to
     another box, is followed as any saved server."""
     config = own_config(servers=[old_entry(lan=OWN_LOOPBACK_TLS, ca=OWN_CA)], core={"mode": "off", "lan": True})
-    loopback = {url: config["answers"].pop(url) for url in (CORE_URL, OWN_LOOPBACK_TLS)}
+    loopback = {CORE_URL: config["answers"].pop(CORE_URL)}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Kitchen", STATE[case.lang]["offline"])
     page.evaluate("(more) => Object.assign(window.__fakeBridgeConfig.answers, more)", loopback)
@@ -3123,7 +3125,7 @@ def test_connect_core_server_entry_at_the_loopback_is_not_moved_back(new_context
     assert probes_started(page, OWN_LAN) == 0 and bridge_calls(page, "save") == [], "and left there"
 
     config = own_config(servers=[old_entry(lan=OWN_LOOPBACK_TLS, ca=OWN_CA)], core={"mode": "off", "lan": True})
-    del config["answers"][CORE_URL], config["answers"][OWN_LOOPBACK_TLS]
+    del config["answers"][CORE_URL]
     config["answers"][OWN_ELSEWHERE] = OWN_BOX
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Kitchen", STATE[case.lang]["offline"])
@@ -3269,9 +3271,9 @@ def test_connect_core_server_ca_asked_again(new_context, case, watch, guard):
     page.locator("#move-no").click()
     page.locator("#move-dialog").wait_for(state="hidden")
 
-    # the server started anew, and its TLS half does not answer
-    page.evaluate("(url) => { delete window.__fakeBridgeConfig.answers[url]; Object.assign(window.__fakeBridge.core, { running: false,"
-                  " address: '', url: '' }); window.__fakeBridge.coreEvent(); }", OWN_LOOPBACK_TLS)
+    # the server started anew, and its answer names no CA
+    page.evaluate("([url, node]) => { window.__fakeBridgeConfig.answers[url] = { node }; Object.assign(window.__fakeBridge.core,"
+                  " { running: false, address: '', url: '' }); window.__fakeBridge.coreEvent(); }", [OWN_LOOPBACK_TLS, CORE_NODE])
     page.evaluate("(url) => { Object.assign(window.__fakeBridge.core, { running: true, address: '127.0.0.1:8099', url });"
                   " window.__fakeBridge.coreEvent(); }", CORE_URL)
     add_typed(page, OWN_LAN)

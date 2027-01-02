@@ -134,6 +134,11 @@ type Config struct {
 	// PlainHTTP names the callers answered in plain HTTP beside this
 	// computer itself and the trusted proxies (server.ParsePlainHTTP).
 	PlainHTTP server.PlainHTTP
+	// NoPlainHTTP refuses plain HTTP from this computer itself too, and
+	// from its own addresses: the server on a phone, whose port every app
+	// of the phone can reach (app/core). No setting of the command line or
+	// of the environment sets it.
+	NoPlainHTTP bool
 	// TrustedProxies are the reverse proxies whose headers name the
 	// client (server.ParseTrustedProxies).
 	TrustedProxies []netip.Prefix
@@ -402,7 +407,7 @@ func open(ctx context.Context, cfg Config, root *slog.Logger, src *certs.ByName,
 		find = findIntegrations
 	}
 	srv := server.New(server.Options{Cubes: su.cubes, Token: cfg.Token, PollInterval: poll, CubeHold: cfg.CubeHold, RefreshInterval: refresh, DiscoverInterval: discover, DiscoveryTargets: cfg.DiscoveryTargets, DiscoveryAddr: cfg.DiscoveryListen, DiscoveryWait: cfg.discoveryWait, Logger: root, Version: cfg.Version, Proxy: su.listeners, ShowHidden: cfg.ShowHidden,
-		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, PlainHTTP: cfg.PlainHTTP, TrustedProxies: cfg.TrustedProxies, ProxyCerts: cfg.ProxyCerts, PublicURL: cfg.Announce.PublicURL, AllowedHosts: allowedHosts(cfg), LAN: cfg.LAN, ProxyLAN: cfg.ProxyLAN,
+		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, PlainHTTP: cfg.PlainHTTP, NoPlainHTTP: cfg.NoPlainHTTP, TrustedProxies: cfg.TrustedProxies, ProxyCerts: cfg.ProxyCerts, PublicURL: cfg.Announce.PublicURL, AllowedHosts: allowedHosts(cfg), LAN: cfg.LAN, ProxyLAN: cfg.ProxyLAN,
 		Restart: cfg.Restart, Reboot: cfg.Reboot, Install: cfg.Install, KeyInBackups: cfg.KeyInBackups, NoMaintenanceSwitch: cfg.NoMaintenanceSwitch, AppContractMin: cfg.AppContractMin, Deliverers: cfg.Deliverers, FindIntegrations: find, BrowseServers: browseServers,
 		BackupTLSFiles:        func() []serverbackup.TLSFile { return BackupTLSFiles(cfg.TLS, cfg.DataDir, cfg.KeyInBackups) },
 		RestoreTLSPlace:       func() serverbackup.TLSPlace { return RestoreTLSPlace(cfg.TLS, cfg.DataDir) },
@@ -460,7 +465,11 @@ func (i *Instance) Run(ctx context.Context) error {
 	if own.CAFingerprint != "" {
 		attrs = append(attrs, "ca", own.CAFingerprint)
 	}
-	attrs = append(attrs, "plain_http", i.cfg.PlainHTTP.String())
+	plain := i.cfg.PlainHTTP.String()
+	if i.cfg.NoPlainHTTP {
+		plain = "none"
+	}
+	attrs = append(attrs, "plain_http", plain)
 	if len(i.cfg.ProxyCerts) > 0 {
 		attrs = append(attrs, "proxy_certs", strings.Join(i.cfg.ProxyCerts, ","))
 	}

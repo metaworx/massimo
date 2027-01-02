@@ -41,11 +41,11 @@ import javax.net.ssl.SSLContext
  * sent once more, a second one thrown as [ClockOff] (D161-C).
  *
  * The phone's own server ([Addresses.phoneServer], AP MobileApp v2.0, Block
- * 7) is plain HTTP at a port any app of the phone may take while that server
- * is off, and nothing proves who answers there: no request goes to its
- * address unless the add-on says it runs there ([phoneServes]), else
- * [PhoneOff] is thrown and nothing sent, and [proves] says no, so that no
- * held session is handed to a page of it either.
+ * 7) speaks TLS under its own CA, which the app pins as the add-on names it
+ * ([PhonePin]), at a port any app of the phone may take while that server is
+ * off: no request goes to its address unless the add-on says it runs there
+ * ([phoneServes]), else [PhoneOff] is thrown and nothing sent, and [proves]
+ * says no, so that no held session is handed to a page of it either.
  */
 class ServerApi(
     private val userAgent: String,

@@ -615,7 +615,7 @@ class CoreControllerTest {
         c.appForeground(true)
         val s = c.status()
         assertEquals(
-            """{"mode":"foreground","lan":true,"boot":true,"running":true,"starting":false,"address":"[::]:8100","url":"http://127.0.0.1:8100/","version":"massimo v0.20.0-test","error":"","notifications":false,"battery":true,"needs_setup":false,"owner":true,"maintenance":false,"ca":"BGNha2V5b2Z0aGVjYQ=="}""",
+            """{"mode":"foreground","lan":true,"boot":true,"running":true,"starting":false,"address":"[::]:8100","url":"https://127.0.0.1:8100/","version":"massimo v0.20.0-test","error":"","notifications":false,"battery":true,"needs_setup":false,"owner":true,"maintenance":false,"ca":"BGNha2V5b2Z0aGVjYQ=="}""",
             JSONSorted.of(s.toJson()),
         )
     }

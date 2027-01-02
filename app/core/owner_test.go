@@ -268,7 +268,7 @@ func TestSetPasswordEndsSessionsAndDropsTheFactorOnlyWhereAsked(t *testing.T) {
 	}
 	me := func(secret string) int {
 		t.Helper()
-		resp, _ := testkit.Request(t, "http://"+addr, http.MethodGet, "/api/v1/me", secret, "")
+		resp, _ := testkit.Request(t, "https://"+addr, http.MethodGet, "/api/v1/me", secret, "", anyCert)
 		return resp.StatusCode
 	}
 	has := func() bool {
