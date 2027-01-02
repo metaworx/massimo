@@ -435,7 +435,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `audit` | read the audit | `GET /api/v1/audit`; with `settings`, `PUT /api/v1/settings` with `audit.keep_days` |
 | `auth` | the OpenID Connect providers users sign in through; seeded for no role | `GET`/`POST /api/v1/providers`, `PUT`/`DELETE /api/v1/providers/{key}` |
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
-| `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below; the stay routes are `guests`' too); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
+| `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below; the stay routes are `guests`' too); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `PUT`/`DELETE …/apartments/{id}/units/{unit_uid}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
 | `units.read` | see the heating units an integration bridges ("Units", below) | `GET /api/v1/units`, `GET /api/v1/units/{id}`, `GET /api/v1/units/events`, `POST /api/v1/units/events/ticket` |
 | `units.control` | control the heating units that are seen: set their writable fields and run their actions; each unit's answer says what the caller may control | `POST /api/v1/units/{id}/set`, `POST /api/v1/units/{id}/actions/{key}` |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
@@ -641,9 +641,10 @@ A scope that cannot be read refuses the request,
 it is never taken for no scope.
 An event stream ends at its next keep-alive
 where its caller's scope is not the one it opened with.
-Five routes narrow by what they answer ("The filtered routes", below):
+Some routes narrow by what they answer ("The filtered routes", below):
 `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`,
-`GET /api/v1/log/alerts` and `POST /api/v1/log/alerts/{id}/settle`.
+`GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`
+and the routes that read and command heating units.
 Of the apartments, a scoped user reaches its own alone, as "The apartment's
 view" and "The apartment's stream" say below.
 `GET /api/v1/me` and `GET /api/v1/me/stays` tell it its scope and its stays
@@ -670,12 +671,12 @@ whatever the role holds; an unscoped principal meets none of it.
 
 | Mode | Routes | A scoped principal gets |
 |------|--------|-------------------------|
-| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request (18) | no principal is read; the route as for anyone |
+| `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request, `POST /api/v1/maintenance/enter` (18) | no principal is read; the route as for anyone |
 | `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (23 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (23, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
 | `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes, `POST /api/v1/invitations` (30) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker"); but the three key routes on its own name answer as their twins, with or without `guests` ("Your own profile") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
-| `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (5) | what its scope leaves of the answer ("The filtered routes") |
-| `unscoped` | every other route (186): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
+| `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/units`, `GET /api/v1/units/{id}`, `POST /api/v1/units/{id}/set`, `…/actions/{key}`, `GET /api/v1/units/events`, `POST /api/v1/units/events/ticket` (11) | what its scope leaves of the answer ("The filtered routes") |
+| `unscoped` | every other route (182): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
 
 The `404` of the mode is the mux's own answer for a path no route serves,
 the same status, headers and body, but for one header:
@@ -702,8 +703,8 @@ a guest's script that read `/api/v1/cubes` finds `404` from this version.
 
 #### The filtered routes
 
-Five routes answer a scoped principal from what its scope leaves them
-(AP Apartments v1.5, Block 10, part 10d; AP HeatSource v1.3, Block 8);
+These routes answer a scoped principal from what its scope leaves them
+(AP Apartments v1.5, Block 10, part 10d; AP HeatSource v1.3, Blocks 8 and 9);
 an unscoped principal's answers are as they were.
 A call through an integration for a user linked to a scoped user
 is scoped as that user is.
@@ -725,6 +726,12 @@ is scoped as that user is.
   Another's command, its own of a room outside its scope or of its account,
   and an id no command has answer one `404` (`command_unknown`),
   the same but for the id asked.
+  A command to a heating unit is its own where its user is the user the call
+  acts as, and it sees the unit ("Who sees a unit"), in the same short form.
+- The unit routes give a scoped principal the units of its apartments
+  ("Who sees a unit"): the list, one unit, a set, an action and the units'
+  stream. It reads no line and no alert of a unit in the log,
+  and it reaches neither the routes of a unit's source nor its labels.
 - `GET /api/v1/demand` gives a scoped principal the calling rooms of its
   scope, without `cube_serial`; `count`, `stale_count`, `lowest_setpoint`
   and `highest_setpoint` are of those rooms alone ("GET /api/v1/demand").
@@ -748,7 +755,7 @@ is scoped as that user is.
   after its last stay it reads none.
   A user bound by its maker alone has the window from its own creation, cut by
   the maker's stays; where the maker's scope is a copy, none.
-  A row of no room is never read.
+  A row of no room is never read, a heating unit's among them.
   A row written between a move's radio writes and the new life it starts
   carries the old life and the new room (S3): it belongs to the old life, and
   so to the room the device left, which reads it within its window; the
@@ -1880,6 +1887,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `apartment_key_reserved` | 400 | `key` | the key is `events`, which is reserved; an apartment that has it already keeps it |
 | `apartment_room_unknown` | 404 | `room` | `PUT …/rooms/{room_uid}` names a room that no live room has, or whose Cube is removed |
 | `apartment_room_absent` | 404 | `room` | `DELETE …/rooms/{room_uid}` names a room the apartment does not hold |
+| `apartment_unit_absent` | 404 | `unit` | `DELETE …/units/{unit_uid}` names a heating unit the apartment does not hold |
 | `stay_unknown` | 404 | `stay`, `user` | the user has no stay of that id in the apartment |
 | `stay_overlap` | 409 | `user` | the stay overlaps another stay of the user in the apartment; from `POST /api/v1/invitations` `params` hold `apartment`, the apartment's key, beside `user` |
 | `stay_past` | 409 | – | a stay that is over is changed or ended without `purge=true` |
@@ -1958,6 +1966,8 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 | `unit_value_invalid` | 400 | `key`, `reason` | a value or an action's parameter that the description does not allow; `reason` is `type`, `option`, `min`, `max`, `step`, `control` or `missing` |
 | `unit_param_unknown` | 400 | – | an action's parameter that the action does not have |
 | `unit_command_limit` | 409 | `max` | a command to a unit that has 8 waiting |
+| `unit_own_command_limit` | 409 | `max` | a command of a scoped user that itself has 3 waiting, over all units; other users' commands do not count |
+| `unit_group_command_limit` | 409 | `max` | a command of a scoped user to a unit of which 6 commands of scoped users wait already |
 | `unit_refused` | – | – | a command's result: its unit's source refused it |
 | `unit_timeout` | – | – | a command's result: the source did not confirm it within 60 s |
 | `unit_lost` | – | – | a command's result: it did not reach the source within 60 s |
@@ -4970,7 +4980,8 @@ no integration's ceiling.
 `{id}` is the apartment's key or its `uid`.
 
 `GET /api/v1/apartments` lists the apartments by key, each with its `rooms`,
-`rooms_lost`, and the number of its `current_stays` and `coming_stays`.
+`rooms_lost`, its heating `units`,
+and the number of its `current_stays` and `coming_stays`.
 Every answer, the list's and the single one's, also carries what a holder of
 `apartments` without `read` could not ask elsewhere: each room's `name` on its
 Cube (empty for a lost room and for a Cube that is not connected now),
@@ -4991,6 +5002,7 @@ its stays kept with their dates.
 {"uid": "0196…", "key": "casa", "name": "Casa",
  "rooms": [{"room_uid": "0196…", "name": "Kitchen", "cube": "KEQ0000000", "room_id": 1, "lost": false, "created_at": "…"},
            {"room_uid": "0196…", "name": "", "lost": true, "created_at": "…"}],
+ "units": [{"unit_uid": "0196…", "lost": false, "created_at": "…"}],
  "time_zone": "Europe/Zurich", "time_zone_source": "server",
  "rooms_lost": 1, "current_stays": 1, "coming_stays": 0,
  "stays": [{"id": "0196…", "apartment": "casa", "apartment_uid": "0196…", "user": "bob", "user_uid": "0196…",
@@ -5008,6 +5020,49 @@ or a restore left it out)
 is `lost` in the answer, has no `cube` and no `room_id`,
 and stays until `DELETE` takes it out;
 the page says so on the apartment's card.
+
+**Heating units** (AP HeatSource v1.3, Block 9).
+An apartment holds heating units besides its rooms ("Units"),
+and a unit may be in several apartments.
+`PUT …/{id}/units/{unit_uid}` puts a unit, by its `id`, into the apartment
+(one in it is no change);
+`DELETE` takes it out.
+Both need `apartments` and sight of the unit
+("Who sees a unit", which needs `units.read` too):
+a unit the caller does not see is `404 unit_unknown`,
+as one that does not exist, whether the apartment holds it or not.
+A unit the apartment does not hold is `404 apartment_unit_absent`.
+Both answer the apartment, as the room routes do,
+and take an `Idempotency-Key` as they do.
+
+The apartment's `units` are those the caller sees, each `unit_uid`, `lost`
+and `created_at`; the unit itself is read with `GET /api/v1/units/{id}`.
+A unit that was deleted, pruned or is of a removed integration is `lost`:
+it is listed to every holder of `apartments`,
+and `DELETE` takes it out without sight.
+A source that deletes a unit and puts it again gets a new id,
+so the lost one stays lost.
+A unit the caller does not see and that is not lost is left out.
+
+**What an apartment's users get.**
+A scoped user in a current stay sees the units of that apartment
+while the apartment also has a room of the user's scope,
+reads them, follows them on the units' stream,
+and commands them where its role holds `units.control`:
+the role alone decides, there is no setting per unit or apartment.
+Everyone in every apartment that holds a unit sees it and may command it so;
+a unit put into a second apartment is shared by both.
+Removing an apartment takes its units out.
+
+Each assignment made or ended is an audit row (`apartment.unit_add`,
+`apartment.unit_remove`) of the target `unit:<id>`, a refused one too,
+and a `unit_change` line of the unit's log,
+read by those who may read the unit.
+The units of a removed integration stay in the store, and no read shows them:
+taking one out, as a unit that was pruned,
+writes a line that names the unit by its id alone,
+which only a holder of `audit` that is not scoped
+and does not call through an integration reads.
 
 **The zone** (AP Apartments v1.4, Block 4, D51-E). An apartment's zone is its own
 `time_zone` (a name Go loads, `Europe/Zurich`, or a fixed offset, `+01:00`; `""` or
@@ -6553,7 +6608,8 @@ in a short form ("The filtered routes", under "A scoped user").
 - a refused command is judged by the unit its `target` names, as a sent one;
 - a caller through an integration, the author and a holder of `audit` among them,
   reads it only while it sees the unit, so never where the unit is unknown;
-- a scoped user reads none.
+- a scoped user reads its own alone, and only while it sees the unit,
+  in the short form ("The filtered routes").
 
 Every other caller with `read` gets `404` `command_unknown`.
 A caller without `read` gets one answer for every command it may not read,
@@ -6569,6 +6625,18 @@ keeping `status` `202`, with its `result`:
 ("Commands to a unit").
 No `command` event is sent on any stream for it;
 the log's line of its end names it in `command`.
+
+An apartment's command keeps the request and the answer,
+which name its heating units.
+A call through an integration reads them without the units:
+of a unit's assignment (`apartment.unit_add`, `apartment.unit_remove`)
+`target` is `""`, `request` and `result` are `{}` and there is no `audit`,
+and of another change of an apartment `result` has no `units`,
+or is `{}` where the answer was too long to keep whole.
+That a call comes through an integration is the whole rule of what is hidden:
+a user holding `audit` reads the units named, as in the audit list.
+The kept answer holds the units of its time:
+a replay, and a caller's own command row, show those of the first answer.
 
 **`Idempotency-Key`**:
 a write route takes the header with a key of the client's choice,
@@ -6835,9 +6903,13 @@ it holds `units.control`, and the field is `writable`.
    and an integration of the same installation id see none of its units;
 3. where it comes through another integration,
    the source's `units_to_integrations` is on;
-4. it is not scoped:
-   a scoped user reaches no unit route (`404`),
-   a user bounded by its maker among them.
+4. where it is scoped (AP HeatSource v1.3, Block 9), the unit is in an
+   apartment of a stay that holds now,
+   and that apartment has a room of the caller's scope;
+   an apartment with units and no such room gives nothing.
+   A user bounded by its maker sees a unit only where its maker holds it too,
+   and one whose maker was removed, or is limited to apartments no longer,
+   sees none.
 
 A unit that the caller does not see answers `404` `unit_unknown`,
 as one that does not exist.
@@ -6882,10 +6954,15 @@ The refusals, none of which repeats a value or a parameter sent:
 | 409 | `unit_unavailable` | the unit is not available |
 | 409 | `unit_not_connected` | the unit's source has been not connected (no units stream open, or no request for 90 s) for longer than 15 s; after a server start, counted from it |
 | 409 | `unit_command_limit` | 8 commands of the unit wait already (`max`) |
+| 409 | `unit_own_command_limit` | of a scoped user: 3 of its own commands wait already, over all units (`max`) |
+| 409 | `unit_group_command_limit` | of a scoped user: 6 commands of this unit (`max`) wait already that scoped users made, the caller's own among them. All scoped users together hold at most 6 of a unit's 8 places, so 2 stay free for the others. A command's author counts as it was limited when the command was taken: a later change of the user, or its removal, frees no place while the command waits. A command whose end the server could not record keeps a place of the 6 until the server restarts, whoever made it. A caller with 3 of its own waiting reads `unit_own_command_limit` |
 | 413 | `unit_body_too_large` | a body over 64 KiB |
 | 422 | `unit_no_control` | no such field, a field that is not writable, or no such action |
 
-A scoped user reaches neither route (`404`).
+A scoped user commands the units it sees, where its role holds
+`units.control`. A command accepted while its stay holds still reaches the
+unit's source within its 60 seconds, also where the stay ends
+or the unit is taken out of the apartment meanwhile.
 Each request is an audit row (`unit.set`, `unit.action`)
 without its body and without the action's key,
 and of a refused one with the error's `code` alone.
@@ -6976,7 +7053,7 @@ and their streams) as lines of the server's own:
 | `unit_label`, `unit_label_remove` | info | an owner's label was set or removed |
 | `unit_describe` | info | the source put a new or changed description |
 | `unit_delete` | info | the source removed the unit |
-| `unit_change` | info | any other change of a unit; no request writes one today |
+| `unit_change` | info | the unit was put into an apartment or taken out (`action` `apartment.unit_add` or `apartment.unit_remove`, `apartment` its key) |
 | `unit_settled` | info | a person settled the unit's alert |
 
 The `summary` has the `unit` (its id) and its `name`,
@@ -7081,7 +7158,6 @@ or `?ticket=` of `POST /api/v1/units/events/ticket`
 (`{"ticket": "…", "expires_at": "…"}`, single-use and good for a minute),
 which opens this stream and no other;
 `?lang=` names the language as on a Cube's stream.
-A scoped user reaches neither route (`404`), as no unit route.
 The own key of an integration opens the stream and takes a ticket
 also without `units.read`,
 and gets the commands to its units there as `unit_command`
@@ -7143,6 +7219,13 @@ and every unit it shows.
 Cut off before the next id, it then starts over.
 Where the server has forgotten the key,
 the newest id itself may get `resync` once more.
+**A scoped caller's stream** resumes nothing:
+any last id gets `resync`, then the units it sees.
+Its ids are the stream's own count, which says nothing of other units.
+It ends at the next start or end of one of the caller's stays,
+and, before an event is written, where the caller's scope is no longer
+the one it opened with, as at a keep-alive;
+the client opens it again.
 A `unit_gone` comes only for a unit that the stream sent that key.
 A replay may name one that the client does not show,
 made and deleted again since its id; the client ignores it.

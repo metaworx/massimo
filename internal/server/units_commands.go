@@ -66,8 +66,14 @@ const (
 	// command to its units is refused (HeatSource.D40-A).
 	unitSourceGrace = 15 * time.Second
 
-	// maxUnitCommands bounds the open commands of one unit.
-	maxUnitCommands = 8
+	// maxUnitCommands bounds the open commands of one unit,
+	// maxScopedUnitCommands those waiting of one user limited to apartments,
+	// over all units, and maxScopedUnitPlaces those of one unit that all
+	// such users hold together, so that places stay free for the others
+	// (AP HeatSource v1.3, Block 9, D50-A).
+	maxUnitCommands       = 8
+	maxScopedUnitCommands = 3
+	maxScopedUnitPlaces   = 6
 
 	// unitEndRetry is the delay after which the end of a command that ran
 	// out of time is tried again where the store refused it, and
@@ -78,9 +84,9 @@ const (
 
 // unitCommandRoutes registers the commands' routes. The confirmation is for
 // any caller, and its handler admits the source's own key alone.
-func (s *Server) unitCommandRoutes(api func(string, string, func(http.ResponseWriter, *http.Request) error)) {
-	api(unitSetRoute, "units.control", s.setUnitField)
-	api(unitActionRoute, "units.control", s.runUnitAction)
+func (s *Server) unitCommandRoutes(api, filtered func(string, string, func(http.ResponseWriter, *http.Request) error)) {
+	filtered(unitSetRoute, "units.control", s.setUnitField)
+	filtered(unitActionRoute, "units.control", s.runUnitAction)
 	api(unitConfirmRoute, capAny, s.confirmUnitCommand)
 }
 
@@ -123,8 +129,11 @@ type unitPending struct {
 	line        unitCommandLine
 	deadline    time.Time
 	sent        int
-	timer       notify.Timer
-	failed      int // how often the store refused its end
+	// limited says that the command's author was limited to apartments
+	// when it was taken (D50-A).
+	limited bool
+	timer   notify.Timer
+	failed  int // how often the store refused its end
 }
 
 // unitSourceStream is a stream of a source's own key; wake asks it to write
@@ -310,6 +319,17 @@ func (d *unitDispatch) again(p *unitPending, clock notify.Clock, delay time.Dura
 	d.pending[p.id] = p
 	id := p.id
 	p.timer = clock.AfterFunc(delay, func() { expire(id) })
+}
+
+// unlimited reports whether the command id waits here and its author was
+// not limited to apartments. One that does not wait here, though its row is
+// open (its end refused by the store until given up), counts as a limited
+// user's.
+func (d *unitDispatch) unlimited(id int64) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	p := d.pending[id]
+	return p != nil && !p.limited
 }
 
 // take removes the command and stops its timer; nil where none waits.
@@ -563,6 +583,18 @@ func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, ite
 	unlock := sync.OnceFunc(s.unitCmds.order.Unlock)
 	s.unitCmds.order.Lock()
 	defer unlock()
+	if p.scoped() {
+		// The scope as it is now: a stay may have ended, or the unit been
+		// taken out of the apartment, while the request waited. An unscoped
+		// caller is not read again, since that costs each command the reads
+		// of an admission: one given its first stay meanwhile has this one
+		// command taken.
+		q, ok := s.admittedHolding(ctx, p, "units.control")
+		if !ok {
+			return refuse(http.StatusNotFound, codeUnitUnknown, units.Cut(id, units.MaxEcho))
+		}
+		p, viewer = q, s.newUnitViewer(q)
+	}
 	u, err := read()
 	if err != nil {
 		return err
@@ -581,6 +613,28 @@ func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, ite
 	if s.unitCmds.away(u.IntegrationID, s.clock().Now()) {
 		return refuse(http.StatusConflict, codeUnitNotConnected)
 	}
+	if p.scoped() {
+		// Before the unit's own cap, whose refusal tells of others' commands.
+		open, err := st.OpenUnitCommands(ctx, 0)
+		if err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+		mine, limited := 0, 0
+		for _, c := range open {
+			if c.UserID == p.userID() {
+				mine++
+			}
+			if c.UnitID == u.ID && !s.unitCmds.unlimited(c.ID) {
+				limited++
+			}
+		}
+		if mine >= maxScopedUnitCommands {
+			return refuse(http.StatusConflict, codeUnitOwnCommandLimit, maxScopedUnitCommands)
+		}
+		if limited >= maxScopedUnitPlaces {
+			return refuse(http.StatusConflict, codeUnitGroupCommandLimit, maxScopedUnitPlaces)
+		}
+	}
 	n, err := st.CountOpenUnitCommands(ctx, u.ID)
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
@@ -594,7 +648,7 @@ func (s *Server) commandUnit(w http.ResponseWriter, r *http.Request, action, ite
 	if err := st.SetCommandUnit(context.WithoutCancel(ctx), a.commandID, u.ID, store.UnitRequest{Item: item, Value: value, Params: params}); err != nil {
 		return unitFail(err, units.Cut(id, units.MaxEcho))
 	}
-	pend := &unitPending{id: a.commandID, integration: u.IntegrationID, deadline: s.clock().Now().Add(unitCommandTimeout),
+	pend := &unitPending{id: a.commandID, integration: u.IntegrationID, limited: p.scoped(), deadline: s.clock().Now().Add(unitCommandTimeout),
 		event: unitCommandEvent{Command: a.commandUUID, Unit: u.UUID, SourceKey: u.SourceKey, Item: item, Value: value},
 		line:  unitCommandLine{Unit: u, Item: item, Value: value, Params: params, Command: a.commandID, UserID: p.userID(), RealUserID: p.realUserID()}}
 	if action == unitRunAction {
@@ -891,11 +945,12 @@ func (s *Server) endUnitCommandsOfTheStop(ctx context.Context) {
 // unit (D32-A, D37-A): its author, or a holder of audit that sees the unit;
 // through an integration either only where the caller sees the unit, so
 // never where the unit is unknown. Without the integration, a holder of
-// audit reads the command of an unknown unit. A scoped caller reads none
-// (H2). The unit of a refused command, whose row has no unit's id, is the
-// one its target names; unknown is only where no unit is kept under it.
+// audit reads the command of an unknown unit. A scoped caller reads its own
+// commands alone, and only while it sees the unit (D11-A). The unit of a
+// refused command, whose row has no unit's id, is the one its target names;
+// unknown is only where no unit is kept under it.
 func (s *Server) unitCommandReadable(ctx context.Context, st *store.Store, p *principal, c store.Command) (bool, error) {
-	if p.scoped() {
+	if p.scoped() && (!p.named() || c.UserID == 0 || c.UserID != p.user.ID) {
 		return false, nil
 	}
 	v := s.newUnitViewer(p)
@@ -913,7 +968,7 @@ func (s *Server) unitCommandReadable(ctx context.Context, st *store.Store, p *pr
 			return false, err
 		}
 	}
-	if caller != nil && !visible {
+	if (caller != nil || p.scoped()) && !visible {
 		return false, nil
 	}
 	if !p.named() || c.UserID == p.user.ID {

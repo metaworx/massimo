@@ -68,9 +68,9 @@ type ScopeApartment struct {
 
 // HoldsUnit reports whether the apartment, as the scope holds it, has the
 // unit. A scope can keep an apartment that has units and no reachable room,
-// for which the apartment routes answer 404: until it is decided whether
-// such an apartment shows its units, a caller must also ask for a reachable
-// room (len(a.Rooms) > 0).
+// for which the apartment routes answer 404: such an apartment shows a guest
+// nothing (D48-A), so a caller must also ask for a reachable room
+// (len(a.Rooms) > 0).
 func (a ScopeApartment) HoldsUnit(unitUUID string) bool {
 	_, found := slices.BinarySearch(a.Units, unitUUID)
 	return found

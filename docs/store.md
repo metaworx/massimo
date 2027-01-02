@@ -4210,7 +4210,7 @@ A unit's command is a row of `commands` with its `unit_id`, the target
 Who reads it is decided by the unit (HeatSource.D32-A, D37-A;
 docs/api-v1.md, "Commands and Idempotency-Key"): its author, or a holder
 of `audit` who sees the unit; through an integration either only while the
-caller sees the unit; a scoped user none.
+caller sees the unit; a scoped user its own, while it sees the unit.
 It ends once, by a compare-and-set on its state (`FinishCommand`),
 and only who won writes the log's line.
 
@@ -4306,8 +4306,8 @@ which is a scope that grants no room.
   (`ScopeApartment.Units`, sorted, the lost ones left out;
   `ScopeApartment.HoldsUnit`).
   The scope has no list of units of its own:
-  whether an apartment that holds units and no room gives a user anything
-  is not decided here.
+  an apartment that holds units and no room gives a user nothing,
+  which the server asks beside `HoldsUnit` (HeatSource D48-A).
   A scope read from the copy of a maker's scope (Q1),
   which records rooms alone, holds no units,
   whatever the apartments of those rooms hold now.
@@ -4431,7 +4431,8 @@ which is a scope that grants no room.
   for an open end).
 - A user's scope is not a capability:
   `units.read` and `units.control` are kept in a scoped user's set;
-  the unit routes are unscoped until HeatSource's Block 9 moves them.
+  the unit routes that read and command are filtered,
+  and give it the units of its apartments.
 
 ### Later: ownership per Cube
 

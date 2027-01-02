@@ -35,8 +35,8 @@ import (
 // scopeKept is what D4-A leaves of a scoped user's capabilities, and
 // D54-A: everything else is dropped from its set, whatever its role holds.
 // `read` is narrowed to the scope's rooms by the routes (Blocks 9c and
-// 10). `units.read` and `units.control` are kept (AP HeatSource; the unit
-// routes are unscoped until its Block 9). Nothing in includes has a holder
+// 10). `units.read` and `units.control` are kept (AP HeatSource): the unit
+// routes that read and command give the units of the apartments. Nothing in includes has a holder
 // in this list, so a kept capability never brings a dropped one back
 // (TestScopeKeptIncludesNothingDropped).
 //

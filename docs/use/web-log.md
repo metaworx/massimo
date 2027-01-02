@@ -92,7 +92,8 @@ a sign-in waiting is no alert;
 a failed sign-in is also an open alert of a holder of `users` or `guests`
 who may settle it (below).
 Heating units have lines of their own,
-for those who may see the unit, with or without the audit:
+for those who may see the unit, with or without the audit
+(a user limited to apartments sees none):
 how a command ended, with the unit, the field or action,
 the value or parameters and who asked ("Boiler, Mode = Standby: done",
 "…: refused by its source: …", "…: no answer in time",

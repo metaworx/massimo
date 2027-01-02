@@ -200,7 +200,10 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   Rejected: B, `read` stays required.
 - **Fixed by the build of Block 5, without a decision:**
   a unit's log lines have kinds of their own;
-  `settleVersion` is 3;
+  Block 5 set `settleVersion` to 3,
+  and the merge of main made it 4 on this line;
+  main holds 4 with other rules,
+  so the next merge of main sets 5;
   a unit has 8 open commands at most;
   an accepted unit command replays its `202`;
   the lines a source alone can cause, of its unit's mode, description and delete,
@@ -276,4 +279,47 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   C, both, which keeps A's limits for little gain;
   D, leave it and name the 15 minutes,
   since commands would go on being accepted and lost for that long.
-- The next free decision number is D43.
+- **D13-B (Block 9)**, asked and taken by the owner on 2027-01-01,
+  in place of D13-A:
+  the store was built stricter than D13-A, and the owner kept it as built.
+  Asked: which units does a user bounded by its maker see?
+  Taken: a unit only where its maker holds it too;
+  a user bounded by a maker that was removed,
+  or is limited to apartments no longer, holds none.
+  Rejected: A, every unit of a live apartment
+  that also shares a room with the maker.
+- **D47-A (Block 9)**, asked on 2026-12-31,
+  taken by the owner on 2027-01-01.
+  Asked: which log lines and alerts of units
+  does a user limited to apartments get?
+  Taken: none; this narrows D31-A.
+  Rejected: B, those of its apartments' units within its stays;
+  C, those of its own commands alone.
+- **D48-A (Block 9)**, asked on 2026-12-31,
+  taken by the owner on 2027-01-01.
+  Asked: what does a guest get of an apartment that has units and no room?
+  Taken: nothing: it is not shown,
+  and there is no reading, no command and no stream from it.
+  Rejected: B, it is shown with its units.
+- **D49-A (Block 9)**, asked on 2026-12-31,
+  taken by the owner on 2027-01-01.
+  Asked: what may an apartment's users do with its unit?
+  Taken: what their role allows, and the picker warns at every assignment.
+  Rejected: B, each assignment says "see only" or "see and control".
+- **D50-A (Block 9)**, asked and taken by the owner on 2027-01-01.
+  Asked: what does the limit on a guest's waiting commands protect?
+  Taken: the places of the users who are not limited to apartments:
+  3 per user, and all users limited to apartments together
+  hold at most 6 of a unit's 8 places.
+  Rejected: B, a guest and the users it made count as one;
+  C, as first built, one user's limit only.
+  Built: a command of a scoped user to a unit
+  of which 6 commands of scoped users wait already is refused
+  with `409` `unit_group_command_limit`,
+  after the caller's own limit;
+  a command's author counts as it was limited when the command was taken,
+  so its removal or a change of it frees no place while the command waits.
+- D43 to D46 were asked on 2026-12-31 and are still open,
+  with D27 asked again;
+  they are recorded with the page's part.
+- The next free decision number is D51.

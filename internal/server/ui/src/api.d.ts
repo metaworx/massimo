@@ -923,6 +923,18 @@ export interface ApartmentRoom {
   created_at: string;
 }
 
+export interface ApartmentUnit {
+  /** The unit's id, as GET /api/v1/units has it */
+  unit_uid: string;
+  /**
+   * No read shows the unit any more: it was deleted, pruned or its integration
+   * removed. Taking it out of the apartment is what is left
+   */
+  lost: boolean;
+  /** @format date-time */
+  created_at: string;
+}
+
 export interface Apartment {
   uid: string;
   key: string;
@@ -943,6 +955,8 @@ export interface Apartment {
    * the owner acts
    */
   rooms_lost: number;
+  /** The apartment's heating units that the caller sees, and the lost ones */
+  units: ApartmentUnit[];
   /** Stays of users still there that hold now */
   current_stays: number;
   coming_stays: number;

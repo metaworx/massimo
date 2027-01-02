@@ -242,11 +242,12 @@ func TestUnitVisibility(t *testing.T) {
 		}
 	}
 
-	// A scoped principal finds no unit route.
-	for _, path := range []string{"/api/v1/units", one} {
-		if code, text := callAPI(t, r.ts, "GET", path, guest, ""); code != 404 || answerCode(text) != "" {
-			t.Errorf("a guest: %s: %d %s", path, code, text)
-		}
+	// A scoped principal with no apartment sees none.
+	if got := unitsOf(t, r, guest, nil); len(got) != 0 {
+		t.Errorf("a guest sees %d units", len(got))
+	}
+	if code, text := callAPI(t, r.ts, "GET", one, guest, ""); code != 404 || answerCode(text) != "unit_unknown" {
+		t.Errorf("a guest: %s: %d %s", one, code, text)
 	}
 	if code, text := callAPI(t, r.ts, "GET", "/api/v1/units", deaf, ""); code != 403 || !strings.Contains(text, "units.read") {
 		t.Errorf("without units.read: %d %s", code, text)
@@ -416,7 +417,8 @@ func TestUnitCallersAndTheHiddenAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/api/v1/units", "/api/v1/units/" + u.ID} {
-		if code, text := callAPI(t, r.ts, "GET", path, bounded, ""); code != 404 {
+		code, text := callAPI(t, r.ts, "GET", path, bounded, "")
+		if path == "/api/v1/units" && (code != 200 || strings.TrimSpace(text) != "[]") || path != "/api/v1/units" && (code != 404 || answerCode(text) != "unit_unknown") {
 			t.Errorf("a maker-bounded user: %s: %d %s", path, code, text)
 		}
 	}

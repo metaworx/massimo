@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,20 +34,23 @@ const (
 	unitActionItem = "action:"
 )
 
-// unitRoutes registers the routes of the units. They are unscoped, so a
-// scoped principal gets 404 (H2). The provider's are for any caller, and
-// the handlers admit the source's own key alone (unitSource).
-func (s *Server) unitRoutes(api func(string, string, func(http.ResponseWriter, *http.Request) error)) {
-	api("GET /api/v1/units", "units.read", s.getUnits)
+// unitRoutes registers the routes of the units. Those that read and command
+// are filtered: a scoped principal reaches them and unitVisible narrows what
+// it gets to the units of its apartments (AP HeatSource v1.3, Block 9). The
+// source's routes and the labels' stay unscoped, so a scoped principal gets
+// 404 there; the provider's are for any caller, and the handlers admit the
+// source's own key alone (unitSource).
+func (s *Server) unitRoutes(api, filtered func(string, string, func(http.ResponseWriter, *http.Request) error)) {
+	filtered("GET /api/v1/units", "units.read", s.getUnits)
 	// beside /units, not below it, so that no source key or id is mistaken
 	// for it (HeatSource.D41-A)
 	api("GET /api/v1/unit-source-keys", capAny, s.getUnitSourceKeys)
-	api("GET /api/v1/units/{id}", "units.read", s.getUnit)
+	filtered("GET /api/v1/units/{id}", "units.read", s.getUnit)
 	api("PUT /api/v1/units/{id}", capAny, s.putUnit) // {id}: the source's key
 	api("PATCH /api/v1/units/{source_key}/state", capAny, s.patchUnitState)
 	api("DELETE /api/v1/units/{id}", capAny, s.deleteUnit) // {id}: the source's key
 	s.unitLabelRoutes(api)
-	s.unitCommandRoutes(api)
+	s.unitCommandRoutes(api, filtered)
 }
 
 // unitViewer is what unitVisible and unitItemAllowed keep for one
@@ -118,10 +122,9 @@ func (v *unitViewer) source(ctx context.Context, u store.Unit) (store.Integratio
 //     integration nor one of the same installation id (Self);
 //  3. p, where it comes through another integration, sees the unit only
 //     where the source's units_to_integrations is on (D3-A);
-//  4. p is not scoped. A scoped principal sees no unit until the units are
-//     in apartments (the plan's Block 9), and so neither does a user
-//     bounded by its maker (D13-A), which is scoped: it is to see a unit
-//     only through an apartment that also shares a room with the maker.
+//  4. p, where it is scoped, has the unit in an apartment of its scope that
+//     also has a room of the scope (inUnitScope): a user bounded by its
+//     maker so sees only a unit its maker holds too (D13-B).
 func (s *Server) unitVisible(ctx context.Context, v *unitViewer, u store.Unit) (bool, error) {
 	if visible, ok := v.visible[u.ID]; ok {
 		return visible, nil
@@ -134,7 +137,7 @@ func (s *Server) unitVisible(ctx context.Context, v *unitViewer, u store.Unit) (
 	if err != nil {
 		return false, err
 	}
-	visible := !p.scoped()
+	visible := !p.scoped() || inUnitScope(p.scope, u.UUID)
 	if caller != nil {
 		source, err := v.source(ctx, u)
 		if err != nil {
@@ -145,6 +148,14 @@ func (s *Server) unitVisible(ctx context.Context, v *unitViewer, u store.Unit) (
 	}
 	v.visible[u.ID] = visible
 	return visible, nil
+}
+
+// inUnitScope says whether an apartment of the scope has the unit and a room
+// of the scope: an apartment with units and no reachable room gives a guest
+// nothing (AP HeatSource v1.3, Block 9, D48-A). The scope's apartments are
+// those whose stay holds now, and they hold no lost unit.
+func inUnitScope(sc *store.Scope, unitUUID string) bool {
+	return slices.ContainsFunc(sc.Apartments, func(a store.ScopeApartment) bool { return len(a.Rooms) > 0 && a.HoldsUnit(unitUUID) })
 }
 
 // unitItemAllowed says whether v's caller may control an item of the unit

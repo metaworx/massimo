@@ -198,6 +198,8 @@ var actions = map[string]string{
 	"DELETE /api/v1/apartments/{id}":                             "apartment.remove",
 	"PUT /api/v1/apartments/{id}/rooms/{room_uid}":               "apartment.room_add",
 	"DELETE /api/v1/apartments/{id}/rooms/{room_uid}":            "apartment.room_remove",
+	"PUT /api/v1/apartments/{id}/units/{unit_uid}":               "apartment.unit_add",
+	"DELETE /api/v1/apartments/{id}/units/{unit_uid}":            "apartment.unit_remove",
 	"POST /api/v1/apartments/{id}/users/{name}/stays":            "apartment.stay_add",
 	"PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}":      "apartment.stay_update",
 	"DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}":   "apartment.stay_end",
@@ -291,6 +293,7 @@ var changeLines = map[string]string{
 	"user.add": "change", "user.invite": "change", "user.update": "change", "user.remove": "change", "token.add": "change", "token.update": "change", "token.rekey": "change", "token.revoke": "change", "token.revoke_code": "change",
 	"identity.add": "change", "identity.update": "change", "identity.link": "change", "identity.remove": "change", "provider.add": "change", "provider.update": "change", "provider.remove": "change",
 	"apartment.add": "change", "apartment.update": "change", "apartment.remove": "change", "apartment.room_add": "change", "apartment.room_remove": "change",
+	"apartment.unit_add": "change", "apartment.unit_remove": "change",
 	"apartment.stay_add": "change", "apartment.stay_update": "change", "apartment.stay_end": "change",
 	"room.label": "change", "room.label_remove": "change", "device.label": "change", "device.label_remove": "change",
 	"apartment.label": "change", "apartment.label_remove": "change", "role.label": "change", "role.label_remove": "change",
@@ -578,11 +581,14 @@ func (w *statusWriter) Flush() {
 
 // pathTarget derives the target from the path's values: the device,
 // the room, the token, the push subscription, the user, the role or
-// capability, or the Cube.
+// capability, or the Cube. A unit's assignment to an apartment is the unit's
+// row, a refused one too, so that it is read as the unit's rows are (D38-A).
 func pathTarget(r *http.Request, pattern string) string {
 	switch {
 	case r.PathValue("id") != "" && strings.Contains(pattern, "/units/{id}"):
 		return "unit:" + units.Cut(r.PathValue("id"), units.MaxKey)
+	case r.PathValue("unit_uid") != "":
+		return "unit:" + units.Cut(strings.ToLower(r.PathValue("unit_uid")), units.MaxKey)
 	case r.PathValue("rf") != "":
 		return "device:" + strings.ToLower(r.PathValue("rf"))
 	case r.PathValue("id") != "" && strings.Contains(pattern, "/apartments/{id}"):
