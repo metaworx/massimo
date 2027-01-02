@@ -19,6 +19,7 @@ import { focusForm } from "../shared/forms";
 import { effect } from "@preact/signals";
 import { windowNow } from "../shared/data";
 import { live } from "../shared/live";
+import type { Outcome } from "../shared/action";
 import { windowState } from "../model/device";
 import { isShown, showView } from "../shared/pages";
 
@@ -49,7 +50,7 @@ export const house = live({
   untilTyped: false,
   untilRefused: false,
   ticks: {} as Record<string, boolean>,
-  result: null as { cube: string | null; text: string; ok: boolean } | null, // cube: whose run it is
+  result: null as (Outcome & { cube: string | null }) | null, // cube: whose run it is
 });
 
 /**

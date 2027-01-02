@@ -18,6 +18,8 @@ import { session, stillSession } from "./session";
 export interface Outcome {
   text: string;
   ok: boolean;
+  /** Where the text's lines went each their own way: each with its outcome (shared/lines.tsx); text is all of them. */
+  lines?: Outcome[];
 }
 
 /** A region's runner of actions (actionRunner). */
