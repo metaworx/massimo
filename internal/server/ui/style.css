@@ -2377,6 +2377,9 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
 /* the page behind a dialog does not scroll (shared/pagehold.ts); on the body, whose overflow is the window's: on the root it would make the body a
    scroller of its own, and what is sticky in it would leave its place */
 html.page-held > body { overflow: hidden; }
+/* nor does a pull down on it reload the page, as a phone's browser does at a page's top; on the root and the body, as browsers differ in which of the
+   two they read for the window; down alone, so that a swipe to the side still goes back */
+html.page-held, html.page-held > body { overscroll-behavior-y: none; }
 html.bar-kept { scrollbar-gutter: stable; }
 /* A dialog that is modal without the browser's top layer (dialog.tsx
    PageModal: the password asked again, whose form a password manager
