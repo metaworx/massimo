@@ -460,7 +460,12 @@ func TestConfigRunSplitsAtTheCeiling(t *testing.T) {
 // it, the budget is read ever less often.
 func TestConfigRunReadsTheDutyAgainSoon(t *testing.T) {
 	t.Parallel()
-	soon := quick(func(o *runTimes) { o.fresh, o.lag, o.reread = 50*time.Millisecond, time.Millisecond, time.Hour })
+	// The run's first wait takes the scale as the window below does, so that
+	// the same reads fall in the window at every scale: a window that grew
+	// against a wait of 50 ms would let all six reads in.
+	soon := quick(func(o *runTimes) {
+		o.fresh, o.lag, o.reread = testkit.Scale(50*time.Millisecond), time.Millisecond, time.Hour
+	})
 	day := `{"program":{"monday":` + longDay(18, 3) + `}}`
 	both := changes([3]string{"1", "", day}, [3]string{"2", "", day})
 
@@ -477,9 +482,11 @@ func TestConfigRunReadsTheDutyAgainSoon(t *testing.T) {
 	r.startRun(both)
 	r.awaitRun(runWaiting, whyBudget, unitWaiting, unitWaiting)
 	testkit.Eventually(t, "a fresh greeting", func() bool { return r.fc.Connections() > n })
-	// Reads after 50, 100, 200 and 400 ms, not every 50 ms.
+	// Reads after waits of 50, 100, 200 and 400 ms, not every 50 ms (the
+	// scale multiplies the waits and the window alike).
+	window := testkit.Scale(700 * time.Millisecond)
 	if testkit.Within(700*time.Millisecond, func() bool { return r.fc.Connections() > n+5 }) {
-		t.Errorf("%d reads of the budget in 0.7 s", r.fc.Connections()-n)
+		t.Errorf("%d reads of the budget in %v", r.fc.Connections()-n, window)
 	}
 }
 
