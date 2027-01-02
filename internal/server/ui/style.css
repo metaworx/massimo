@@ -1794,8 +1794,8 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
   border-top: 1px solid var(--line);
   white-space: pre-wrap;
 }
-.tile-result.ok { color: var(--ok); }
-.tile-result.bad { color: var(--bad); }
+.tile-result.ok, .tile-result .ok { color: var(--ok); }
+.tile-result.bad, .tile-result .bad { color: var(--bad); }
 
 /* devices */
 .devices { padding: 0 14px 8px; border-top: 1px solid var(--line); }
