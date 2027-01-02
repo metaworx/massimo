@@ -54,6 +54,8 @@ On a server's page, **☰** → **This server's settings** opens them too,
 on the list, and **App settings** the app's own.
 They have three tabs, **Connection**, **Login** and **Info**,
 **Connection** first; ✕ at the top closes them.
+[The server on this phone](app-phone-server.md) has a fourth, **Server**,
+with the card that runs it.
 
 **Connection**:
 

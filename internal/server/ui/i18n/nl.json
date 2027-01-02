@@ -4153,6 +4153,7 @@
   "connect.tab.connection": "Verbinding",
   "connect.tab.login": "Aanmelding",
   "connect.tab.info": "Info",
+  "connect.tab.server": "Server",
   "connect.tab.leftMark": "een sleutel of een sessie van deze telefoon is hier nog geldig",
   "connect.loginNone": "De app heeft hier geen sessie en bewaart geen aanmelding.",
   "connect.start": "Openen bij de start",

@@ -4309,6 +4309,7 @@
   "connect.tab.connection": "Połączenie",
   "connect.tab.login": "Logowanie",
   "connect.tab.info": "Info",
+  "connect.tab.server": "Serwer",
   "connect.tab.leftMark": "klucz lub sesja tego telefonu jest tu nadal ważna",
   "connect.loginNone": "Aplikacja nie ma tu sesji i nie przechowuje logowania.",
   "connect.start": "Otwieraj przy starcie",

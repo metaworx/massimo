@@ -20,7 +20,9 @@
 import { render } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { register } from "../shared/region";
+import { cardHome, placeCard } from "./cardplace";
 import { type Core, Connection, type ConnectionHandle, type ConnectionOptions, handleOf, newCore } from "./connection";
+import { isOwnServer } from "./core";
 import { InfoSection } from "./infosection";
 import { seenProbe } from "./info";
 import { shownName } from "./list";
@@ -79,7 +81,16 @@ function TakeOn({ node, take }: { node: string; take: PanelOptions["take"] }) {
   return <div class="server-take-on-host" data-n={String(n)} ref={host} />;
 }
 
-/** The section of Login or Info: hidden unless it is the one shown. */
+/** CardHost takes the card of the server on the phone while the panel has the tab "Server" (cardplace.ts), and gives it back before it goes. */
+function CardHost() {
+  useLayoutEffect(() => {
+    placeCard();
+    return cardHome;
+  }, []);
+  return <div class="server-core-host" />;
+}
+
+/** The section of Login, Info or Server: hidden unless it is the one shown. */
 const sectionClass = (cls: string, hidden: boolean) => "server-section " + cls + (hidden ? " hidden" : "");
 
 function SettingsPanel({ c, o, login, line }: { c: Core; o: PanelOptions; login: LoginOptions; line: { current: HTMLElement | null } }) {
@@ -97,7 +108,13 @@ function SettingsPanel({ c, o, login, line }: { c: Core; o: PanelOptions; login:
   // the words of the head and the headings were set as the panel was built, as the hand-drawn panel's were
   const [words] = useState(() => ({ close: t("action.close"), server: t("connect.info.server"), certificate: t("connect.info.certificate") }));
   const node = held.current ? held.current.node : "";
+  // the server on the phone's entry alone has the tab "Server" (D215-A), which appears as it answers who it is
+  const server = !!found && isOwnServer(found);
   const shown = c.section.value;
+  // a tab that went while shown leaves Connection in its place
+  useLayoutEffect(() => {
+    if (shown === "server" && !server) c.section.value = "connection";
+  }, [shown, server, c]);
   const tabId = (key: string) => `server-tab-${o.n}-${key}`;
   const sectionId = (key: string) => `server-section-${o.n}-${key}`;
   return (
@@ -106,12 +123,17 @@ function SettingsPanel({ c, o, login, line }: { c: Core; o: PanelOptions; login:
         <h3 class="server-panel-title">{held.current ? held.current.name : ""}</h3>
         <button type="button" class="icon-btn card-close server-close" aria-label={words.close} data-tip={words.close} onClick={() => o.close()}>×</button>
       </div>
-      <Connection c={c} before={node ? <TakeOn node={node} take={o.take} /> : null} />
+      <Connection c={c} server={server} before={node ? <TakeOn node={node} take={o.take} /> : null} />
       <div class={sectionClass("server-login", shown !== "login")} id={sectionId("login")} data-section="login" role="tabpanel" aria-labelledby={tabId("login")}>
         <div class="server-facts"><LoginSection o={login} /></div>
         <Line line={line} />
       </div>
       {last && <InfoSection s={last} id={sectionId("info")} label={tabId("info")} hidden={shown !== "info"} words={words} />}
+      {server && (
+        <div class={sectionClass("server-core", shown !== "server")} id={sectionId("server")} data-section="server" role="tabpanel" aria-labelledby={tabId("server")}>
+          <CardHost />
+        </div>
+      )}
     </>
   );
 }

@@ -62,6 +62,7 @@ class LocalAddonTest : LocalTest() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.addMonitor(monitor)
         try {
+            showCard()
             page.click("#core-get")
             Wait.until("the add-on's download page asked for") { opened.isNotEmpty() }
         } finally {

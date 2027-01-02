@@ -487,8 +487,20 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and the page the WebView restores after a new appearance keeps `#app-settings`,
   as before;
 - **"Run the server on this phone"** (within version 13; AP MobileApp v2.0, Block 7),
-  a card where the bridge has `core` and none without it:
-  the server on the phone runs in an add-on app of its own, **Massimo Server**,
+  a card where the bridge has `core` and none without it,
+  in three places and no other (AP MobileApp v2.7, Block 28, D215-A):
+  on **Add server** while the status's `mode` is `off`
+  (no add-on, no owner and no status read yet among them),
+  on the **Settings** page,
+  and in the tab **Server** of the phone's own server's settings
+  ("A server's settings").
+  Whether Add server shows it is judged as that page is shown,
+  so that a mode chosen there does not take the card from under the finger.
+  There is one card, `#core-card`,
+  which moves between the three places, so that its ids stand once
+  (`ui/src/connect/cardplace.ts`),
+  and leaves a closing panel before the panel goes.
+  The server on the phone runs in an add-on app of its own, **Massimo Server**,
   and `core` is there where that app is installed,
   or where the app's flavour is not `play`
   and the phone's `Build.SUPPORTED_ABIS` has `arm64-v8a`:
@@ -760,6 +772,13 @@ from the list leaves the panel as it was last drawn:
   above the form the take-on of another server (`.server-take-on-host`, while
   one answers at the server's addresses and the app can take it on);
 - **Login** and **Info**, below;
+- **Server**, a fourth tab after Info, for the phone's own server alone
+  (AP MobileApp v2.7, Block 28): the entry kept at the loopback address at port
+  8099, or with the node that server answered with and no other CA than it
+  showed, where the bridge has `core`. It holds the card of "Run the server on
+  this phone" (`.server-core-host`), moved there and back as the panel opens
+  and closes; Back, the focus and an open question of the card work there as on
+  the pages;
 - **the options** are Connection's (`kept`, what the app keeps now; `asks`;
   `push`; `n`, the panel's number; `tab`, the tab shown first: the panel opens
   at a tab given, the way in of a row's menu; `pick(key)`; `save()`) and the

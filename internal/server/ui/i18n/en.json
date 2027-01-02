@@ -4152,6 +4152,7 @@
   "connect.tab.connection": "Connection",
   "connect.tab.login": "Login",
   "connect.tab.info": "Info",
+  "connect.tab.server": "Server",
   "connect.tab.leftMark": "a key or a session of this phone is still valid here",
   "connect.loginNone": "The app holds no session here and keeps no login.",
   "connect.start": "Open at start",

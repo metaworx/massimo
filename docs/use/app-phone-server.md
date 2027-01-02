@@ -19,8 +19,12 @@ The add-on is optional:
 without it the app is a client of the servers in its list, as it always was.
 It is built for 64-bit ARM phones alone,
 and the app from Google Play does not offer it.
-Massimo shows the card **Run the server on this phone**, under the list,
-where Massimo Server is installed or the phone can have it.
+Where Massimo Server is installed or the phone can have it,
+Massimo has the card **Run the server on this phone** in three places:
+on **Add server** until the server is switched on,
+on the app's **Settings** page,
+and, once the phone's server is in the list, in that server's
+[settings](app-servers.md#a-servers-settings), under the tab **Server**.
 While it is not installed, **Get the add-on** on the card opens the page
 to download it from.
 Install Massimo and Massimo Server from the same place

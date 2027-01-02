@@ -4155,6 +4155,7 @@
   "connect.tab.connection": "Connexion",
   "connect.tab.login": "Identifiants",
   "connect.tab.info": "Infos",
+  "connect.tab.server": "Serveur",
   "connect.tab.leftMark": "une clé ou une session de ce téléphone est encore valide ici",
   "connect.loginNone": "L'app n'a ici aucune session et ne conserve aucune connexion.",
   "connect.start": "Ouvrir au démarrage",

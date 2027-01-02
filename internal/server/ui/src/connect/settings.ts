@@ -14,6 +14,7 @@
 import { hostOf, parseURL } from "./addresses";
 import { askCan } from "./app";
 import { panelShown, syncBack } from "./back";
+import { isOwnServer } from "./core";
 import { failed, lineSeen } from "./failures";
 import { ASKS, renderServers, rowMenus, shownName } from "./list";
 import { nextSection } from "./settingspanel";
@@ -82,7 +83,7 @@ export function connectionDiffers(): boolean {
 }
 
 // showSection shows one section of a server's settings, key connection,
-// login or info (AP MobileApp, D111-A, D163-A), and hides the others,
+// login, info or server (AP MobileApp, D111-A, D163-A, D215-A), and hides the others,
 // its tab filled and selected (the tabs and the sections are the part's,
 // show); the draft, the focus and the lines drawn in place outlive a
 // switch, every section staying built.
@@ -120,7 +121,8 @@ export function closeSettingsAsked() {
 // settingsPanel is a server's settings (AP MobileApp, D111-A), a panel
 // with a head, the server's name and a labelled ✕, which closes it as
 // Back does; a row of tabs, built with the roles of a tab list; and three
-// sections, all built as it opens and hidden but the one shown, Connection
+// sections (and, for the server on the phone, Server, which holds its card,
+// D215-A), all built as it opens and hidden but the one shown, Connection
 // first or the tab given: Connection, the form, with the name, the two
 // addresses, Open at start, notifications where the app has push, when
 // the fingerprint is asked, the message line, Cancel and Save, off while
@@ -139,7 +141,7 @@ export function closeSettingsAsked() {
 // (toggleSettings).
 function settingsPanel(s: Server, tab?: string) {
   const n = nextSection();
-  const first = ["connection", "login", "info"].includes(tab!) ? tab! : "connection";
+  const first = ["connection", "login", "info", ...(isOwnServer(s) ? ["server"] : [])].includes(tab!) ? tab! : "connection";
   const panel = elem("div", "panel server-panel");
   panel.tabIndex = -1;
   panel.setAttribute("aria-label", t("connect.settingsOf", { name: s.name }));
