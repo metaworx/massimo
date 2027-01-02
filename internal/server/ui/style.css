@@ -4026,6 +4026,7 @@ dialog.week-dialog .prog-resets { display: flex; flex-wrap: wrap; gap: 8px; marg
    whose source is gone, is greyed by its colours, as a Cube's card offline. */
 .unit-card { min-width: 0; margin-bottom: 16px; }
 .unit-list { display: flex; flex-direction: column; }
+.unit-list[hidden] { display: none; }
 .unit { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; }
 .unit + .unit { border-top: 1px solid var(--line); }
 .unit > .group-title { padding-top: 0; border-top: 0; color: var(--fg); overflow-wrap: anywhere; }

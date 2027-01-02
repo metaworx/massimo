@@ -17,7 +17,7 @@ import { byteLength } from "../shared/name";
 export const TEXT_BYTES = 256;
 
 /** What a value to be sent is held to, a field's and an action's parameter alike. */
-export type Spec = Pick<UnitField, "type" | "min" | "max" | "step">;
+export type Spec = Pick<UnitField, "type" | "min" | "max" | "step" | "options">;
 
 /**
  * refusal is why the text of a control is no value to send, as CheckSet of
@@ -30,6 +30,8 @@ export function refusal(s: Spec, text: string, half: boolean): string | null {
   if (half) return t("heatunit.half");
   if (s.type === "text") return byteLength(text) > TEXT_BYTES ? t("heatunit.long", { n: TEXT_BYTES }) : "";
   if (text === "") return null;
+  // an option a new description dropped is none of the choices any more
+  if (s.type === "enum" && !s.options?.some((o) => o.value === text)) return t("err.unit_value_invalid.option");
   if (s.type !== "number") return "";
   const n = Number(text);
   if (!Number.isFinite(n)) return t("heatunit.half");

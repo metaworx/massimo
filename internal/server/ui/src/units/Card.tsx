@@ -35,23 +35,23 @@ export function UnitsCard() {
   const list = units.value;
   const title = useOwnId("unit-card");
   const dots = useRef<HTMLElement>(null);
-  const may = can("rename");
+  const naming = can("rename") && namesOpen.value;
   if (!list.length) return null;
   return (
     <section class="tile unit-card" aria-labelledby={title}>
       <header class="tile-head">
         <h3 id={title}>{t("heatunit.title")}</h3>
         <Dots label={t("heatunit.menu")} summaryRef={dots}>
-          {may && <MenuItem cls="unit-names-open" label={t("heatunit.names")} onClick={() => (namesOpen.value = true)} />}
+          {can("rename") && <MenuItem cls="unit-names-open" label={t("heatunit.names")} onClick={() => (namesOpen.value = true)} />}
         </Dots>
       </header>
-      <div class="unit-list">
-        {may && namesOpen.value
-          ? <Names close={() => {
-            closeNames();
-            dots.current?.focus();
-          }} />
-          : list.map((u) => <UnitBlock key={u.id} u={u} />)}
+      {naming && <Names close={() => {
+        closeNames();
+        dots.current?.focus();
+      }} />}
+      {/* hidden, not taken away: what is typed into a field, and a command's line, stay */}
+      <div class="unit-list" hidden={naming}>
+        {list.map((u) => <UnitBlock key={u.id} u={u} />)}
       </div>
     </section>
   );

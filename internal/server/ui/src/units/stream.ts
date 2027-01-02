@@ -22,7 +22,7 @@ import { lang } from "../shared/lang";
 import { session, stillSession } from "../shared/session";
 import { units } from "../shared/units";
 import { forgetCommands, settleHolds } from "./commands";
-import { closeNames } from "./Names";
+import { closeNames, forgetNames } from "./Names";
 
 /** How long a unit reads as not connected before the page says so: the server refuses commands only after that long (docs/api-v1.md, "Units"). */
 export const NOT_CONNECTED_MS = 15000;
@@ -77,6 +77,8 @@ function forgetDown(id: string): void {
 function replace(list: Unit[]): void {
   const held = new Set(list.map((u) => u.id));
   for (const id of [...downSince.keys()]) if (!held.has(id)) forgetDown(id);
+  for (const u of units.value) if (!held.has(u.id)) forgetCommands(u.id);
+  forgetNames(held);
   for (const u of list) watch(u);
   units.value = list;
   settleHolds(list);
@@ -94,6 +96,7 @@ function drop(id: string): void {
   forgetDown(id);
   forgetCommands(id);
   units.value = units.value.filter((u) => u.id !== id);
+  forgetNames(new Set(units.value.map((u) => u.id)));
 }
 
 /** wait sets the next try by the backoff, which sync does not shorten. */
@@ -125,8 +128,8 @@ async function start(): Promise<void> {
     if (!units.value.length) {
       const list = await api<Unit[]>("GET", "api/v1/units");
       if (!current()) return;
+      replace(list); // an empty one too: what a unit that went left behind goes
       if (!list.length) return;
-      replace(list);
     }
     const { ticket } = await api<{ ticket: string }>("POST", "api/v1/units/events/ticket");
     if (!current()) return;
@@ -187,7 +190,12 @@ async function again(current: () => boolean): Promise<void> {
     replace(list);
   } catch (e) {
     if (!current() || waiting !== held) return;
+    // opened anew after the backoff, and read then: a unit that went meanwhile would stay
+    close();
+    lastId = "";
+    wait();
     refused(e);
+    return;
   }
   waiting = null;
   for (const apply of held) apply();

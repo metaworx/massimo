@@ -11,7 +11,7 @@
  * where who is in may run it.
  */
 
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Unit, UnitAction, UnitValue } from "../api";
 import { StateLine } from "../shared/badge";
 import { DateField, FormFooter, halfTyped, type Limit, NumberField, Select, Switch, TextField } from "../shared/field";
@@ -37,11 +37,15 @@ export function Action({ u, a, stale, off }: { u: Unit; a: UnitAction; stale: bo
     setOpen(false);
     setEntered({});
   };
+  // what was typed goes once the command is done: one refused is sent again from the form as it was
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once as a command ends.
+  useEffect(() => {
+    if (cmd?.phase === "done") setEntered({});
+  }, [cmd?.seq, cmd?.phase]);
   const send = async () => {
     const given = Object.fromEntries(params.map((p) => [p.key, p.type === "bool" ? entered[p.key] === "true" : toValue(p.type, entered[p.key] ?? "")]));
-    close();
-    const done = sendCommand(u.id, item, () => api("POST", "api/v1/units/" + encodeURIComponent(u.id) + "/actions/" + encodeURIComponent(a.key), { params: given }));
-    await done;
+    setOpen(false);
+    await sendCommand(u.id, item, () => api("POST", "api/v1/units/" + encodeURIComponent(u.id) + "/actions/" + encodeURIComponent(a.key), { params: given }));
   };
   const press = () => {
     if (params.length) setOpen(!open);

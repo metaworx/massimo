@@ -8,12 +8,13 @@ server's 15 s of grace is test_unit_source.py's, the page's here runs under
 Playwright's clock."""
 import base64
 import copy
+import json
 
 import pytest
 
 from conftest import URL, api_call
-from helpers import (UNIT_DESCRIPTION, UNIT_VALUES, GuestSet, apartment_with_rooms, assert_busy, axe_results, choose_apartment, choose_dots, heading_levels, key_of,
-                     offer_languages, own_id, own_page, page_text, remove_role, remove_user, report_to, settled, show_cubes, sign_in, sign_out, wait_rooms,
+from helpers import (LEAVING_DIALOG, UNIT_DESCRIPTION, UNIT_VALUES, GuestSet, apartment_with_rooms, assert_busy, axe_results, choose_apartment, choose_dots, heading_levels, key_of,
+                     offer_languages, own_id, own_page, page_text, remove_role, remove_user, report_to, safe_route, show_view, settled, show_cubes, sign_in, sign_out, wait_rooms,
                      wait_until)
 
 CARD = "#units-slot .unit-card"
@@ -172,16 +173,20 @@ def gone_seen(page, unit_source, unit, key):
 @pytest.mark.cases("1100-en")
 def test_a_source_not_connected_shows_after_15_s(page, unit_source):
     key = own_id("unit")
-    unit = unit_source.put(key, read_only())
+    unit = unit_source.put(key)
     shown(page)
     block = unit_of(page, unit)
+    input_of(page, unit, "target").fill("50")
+    controls = (input_of(page, unit, "target"), save(page, unit, "target"), block.locator(".unit-action > button"))
     gone_seen(page, unit_source, unit, key)
     page.clock.run_for(14000)
     assert not block.locator(".unit-gone").count(), "nothing yet at 14 s"
     assert "off" not in block.get_attribute("class")
+    assert all(c.is_enabled() for c in controls), "the controls are on within the grace"
     page.clock.run_for(2000)
     block.locator(".unit-gone").wait_for()
     assert "off" in block.get_attribute("class"), "greyed"
+    assert all(c.is_disabled() for c in controls), "the input, Save and the action are off"
     says(page, block.locator(".unit-gone"), page_text(page, "heatunit.notConnected"))
     unit_source.patch(key, available=False)
     block.locator(".unit-unavailable").wait_for()
@@ -555,8 +560,9 @@ def test_names_renames_a_unit_and_its_items(page, case, unit_source, after_pages
     page.on("request", lambda r: asked.append(f"{r.method} {r.url}") if "/labels" in r.url else None)
     fold = open_names(page, unit)
     assert not asked, f"opening asks for no labels: {asked}"
-    assert not unit_of(page, unit).count(), "the names stand in place of the units"
+    assert not unit_of(page, unit).is_visible(), "the names stand in place of the units"
     assert not fold.locator(".unit-names-row[data-item*='temperature']").count(), "no row for a parameter"
+    assert not fold.locator(".unit-names-row[data-item^='option:']").count(), "a closed fold of options draws no row"
     for options in fold.locator(".unit-names-options > summary").all():
         options.click()
     assert not fold.locator(".unit-names-row[data-item^='option:x']").count(), "no row for options that read as one"
@@ -628,3 +634,203 @@ def test_the_card_is_accessible(page, unit_source):
     page.keyboard.press("Tab")
     assert page.evaluate("!!document.activeElement.closest('.unit-names')"), "Tab goes on inside the names"
     clean("the names")
+
+
+def typed_name(page, unit, text):
+    """The unit's own name typed into Names and not saved."""
+    open_names(page, unit)
+    _, name = edit(page, unit, "")
+    name.fill(text)
+    assert wait_until(page, "MassimoParts.leaving.changes()", 5), "the form listed as changed"
+
+
+@pytest.mark.cases("1100-en")
+def test_a_removed_units_unsaved_name_asks_no_more(page, unit_source):
+    first, second = own_id("unit"), own_id("unit")
+    one, other = unit_source.put(first), None
+    shown(page)
+    other = unit_source.put(second)
+    unit_of(page, other).wait_for()
+    typed_name(page, one, "Never saved")
+    unit_source.delete(first)
+    page.locator(f"{CARD} .unit-names-unit[data-unit='{one}']").wait_for(state="detached")
+    assert wait_until(page, "!MassimoParts.leaving.changes()", 5), "nothing of the removed unit asks at a leave"
+
+
+@pytest.mark.cases("1100-en")
+def test_an_unsaved_name_opens_from_another_page_and_from_an_apartment(page, case, after_pages, unit_source):
+    unit = unit_source.put()
+    _, uid, _ = apartment_with_rooms(case, after_pages, "hn")
+    shown(page)
+    typed_name(page, unit, "Kept")
+    seen = []
+    page.on("dialog", lambda d: (seen.append(d.type), d.dismiss()))
+    name = names_row(page, unit, "").locator("form input").first
+    focused = "!!document.activeElement.closest('#units-slot .unit-names-row form')"
+
+    def open_from_the_dialog():
+        n = len(seen)
+        page.close(run_before_unload=True)
+        dialog = page.locator(LEAVING_DIALOG)
+        dialog.wait_for(state="visible")
+        assert seen[n:] == ["beforeunload"]
+        dialog.locator(".dialog-form").click()
+        name.wait_for(state="visible")
+        assert wait_until(page, focused, 5), "the focus in the form"
+        held, last = settled(page, name.input_value, lambda got: got == "Kept")
+        assert held, f"the draft as typed: {last!r}"
+
+    show_view(page, "system")
+    open_from_the_dialog()
+    choose_apartment(page, uid)
+    page.locator(CARD).wait_for(state="detached")
+    open_from_the_dialog()
+
+
+@pytest.mark.cases("1100-en")
+def test_a_refused_action_keeps_what_was_typed(page, unit_source):
+    unit = unit_source.put(description=action_description())
+    shown(page)
+    action = unit_of(page, unit).locator(".unit-action")
+    button = action.get_by_role("button", name="Boost")
+
+    def run():
+        action.locator("form button[type=submit]").click()
+        page.locator(".confirm-box .confirm-yes").click()
+
+    button.click()
+    action.get_by_label("Level").select_option(label="High")
+    action.get_by_label("Minutes").fill("15")
+    run()
+    unit_source.confirm(unit_source.command(), ok=False, error="busy")
+    says(page, action.locator(".unit-result"), f"{page_text(page, 'err.unit_refused')}: busy")
+    button.click()
+    assert (action.get_by_label("Level").input_value(), action.get_by_label("Minutes").input_value()) == ("hi", "15"), "as typed"
+    run()
+    unit_source.confirm(unit_source.command())
+    says(page, action.locator(".unit-result"), page_text(page, "heatunit.done"))
+    button.click()
+    assert action.get_by_label("Minutes").input_value() == "", "empty once done"
+
+
+@pytest.mark.cases("1100-en")
+def test_names_leaves_a_typed_value_in_its_field(page, unit_source):
+    unit = unit_source.put()
+    shown(page)
+    input_of(page, unit, "target").fill("50")
+    input_of(page, unit, "note").fill("typed")
+    open_names(page, unit)
+    page.locator(f"{CARD} .unit-names-close").click()
+    unit_of(page, unit).wait_for()
+    assert (input_of(page, unit, "target").input_value(), input_of(page, unit, "note").input_value()) == ("50", "typed")
+
+
+@pytest.mark.clock
+@pytest.mark.cases("1100-en")
+def test_a_refused_list_is_read_once_more_and_then_waits(page, watch, unit_source):
+    asked, me = [], []
+    watch.expected.append(("/api/v1/units", 403))
+
+    def refuse(route):
+        asked.append(1)
+        route.fulfill(status=403, content_type="application/json", body='{"error": "not allowed", "code": "forbidden"}')
+
+    safe_route(page, "**/api/v1/units", refuse)
+    page.on("request", lambda r: me.append(1) if r.url.endswith("/api/v1/me") else None)
+    unit_source.put()
+    page.evaluate("syncUnits()")
+    assert settled(page, lambda: len(me), lambda n: n >= 1)[0], "who is in is read again"
+    for _ in range(3):
+        page.evaluate("syncUnits()")
+    assert (len(asked), len(me)) == (1, 1), f"no loop: {len(asked)} list reads, {len(me)} of who is in"
+    page.clock.run_for(2500)
+    assert settled(page, lambda: len(asked), lambda n: n == 2)[0], f"the next try by the backoff: {len(asked)}"
+    for _ in range(3):
+        page.evaluate("syncUnits()")
+    assert (len(asked), len(me)) == (2, 1), f"who is in read once alone: {len(asked)}, {len(me)}"
+
+
+@pytest.mark.cases("1100-en")
+def test_a_unit_gone_before_the_stream_opens_and_a_resync(page, unit_source):
+    key = own_id("unit")
+    ghost = "00000000-0000-4000-8000-00000000dead"
+    answers, renamed, asked = [], [], []
+
+    def listed(route):
+        body = route.fetch().json()
+        if not answers:
+            body = body + [dict(body[0], id=ghost)]
+        elif renamed:
+            body = [dict(u, label="Read again") for u in body]
+        answers.append(len(body))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    page.evaluate("""() => { const Base = window.EventSource; window.EventSource = class extends Base {
+        constructor(url, o) { super(url, o); if (String(url).includes('units/events')) window.__unitsStream = this; } }; }""")
+    page.on("request", lambda r: asked.append(r.url) if "units/events?" in r.url else None)
+    unit = unit_source.put(key)
+    safe_route(page, "**/api/v1/units", listed)
+    shown(page)
+    assert settled(page, lambda: len(answers), lambda n: n >= 2)[0], f"the list read again as the stream opens: {answers}"
+    unit_of(page, ghost).wait_for(state="detached")
+
+    unit_source.patch(key, {"note": "an id"})
+    holds(page, input_of(page, unit, "note"), "an id")
+    renamed.append(True)
+    page.evaluate("window.__unitsStream.dispatchEvent(new MessageEvent('resync', {data: '{}'}))")
+    says(page, unit_of(page, unit).locator(".group-title"), "Read again")
+    n = len(asked)
+    page.evaluate("MassimoParts.units.close(); syncUnits()")
+    assert settled(page, lambda: len(asked), lambda got: got > n)[0]
+    assert "last_event_id" not in asked[-1], f"nothing resumed after a resync: {asked[-1]}"
+
+
+@pytest.mark.clock
+@pytest.mark.cases("1100-en")
+def test_following_a_command_stops(page, watch, unit_source):
+    key = own_id("unit")
+    unit = unit_source.put(key)
+    shown(page)
+    asked = []
+
+    def answer(status):
+        def handle(route):
+            asked.append(status)
+            watch.expected.append((route.request.url.rsplit("/", 1)[-1], status))
+            route.fulfill(status=status, content_type="application/json", body='{"error": "no such command"}')
+        safe_route(page, "**/api/v1/commands/*", handle)
+
+    def send(f, text):
+        input_of(page, unit, f).fill(text)
+        save(page, unit, f).click()
+        return unit_source.command()
+
+    def ends(f, want, step):
+        """The clock moved on by steps until the field's line says want."""
+        for _ in range(12):
+            page.clock.run_for(step)
+            if settled(page, result(page, unit, f).inner_text, lambda got: got.strip() == want, 1)[0]:
+                return
+        says(page, result(page, unit, f), want)
+
+    answer(404)
+    command = send("target", "50")
+    ends("target", "no such command", 1000)
+    n = len(asked)
+    page.clock.run_for(20000)
+    assert len(asked) == n == 1, f"a 4xx ends it: {asked}"
+    unit_source.confirm(command)
+
+    page.unroute("**/api/v1/commands/*")
+    answer(500)
+    command = send("note", "lost")
+    ends("note", page_text(page, "heatunit.unknownResult"), 20000)
+    unit_source.confirm(command)
+
+    # a value taken and never reported is held for 5 s alone
+    page.unroute("**/api/v1/commands/*")
+    unit_source.confirm(send("target", "55"))
+    ends("target", page_text(page, "heatunit.done"), 1000)
+    holds(page, input_of(page, unit, "target"), "55")
+    page.clock.run_for(6000)
+    holds(page, input_of(page, unit, "target"), "48")

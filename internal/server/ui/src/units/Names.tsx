@@ -19,11 +19,12 @@ import { signal } from "@preact/signals";
 import type { Unit, UnitField } from "../api";
 import type { Outcome } from "../shared/action";
 import { ResultLine } from "../shared/badge";
-import { useForm } from "../shared/forms";
+import { focusForm, forgetForms, useForm } from "../shared/forms";
 import { FormFooter, type Limit } from "../shared/field";
 import { Foldable } from "../shared/fold";
 import { byteLength, LABEL_BYTES } from "../shared/name";
 import { NameField, useLabels } from "../shared/names";
+import { isShown, showView } from "../shared/pages";
 import { units } from "../shared/units";
 
 /** Whether the names are shown in place of the units. */
@@ -38,6 +39,18 @@ function put(of: typeof folds, key: string, on: boolean): void {
   if (on) next.add(key);
   else next.delete(key);
   of.value = next;
+}
+
+/** The units a name's form was drawn for: its draft outlives the card, not the unit. */
+const named = new Set<string>();
+
+/** forgetNames forgets the drafts of the units not listed. */
+export function forgetNames(listed: ReadonlySet<string>): void {
+  for (const id of named) {
+    if (listed.has(id)) continue;
+    named.delete(id);
+    forgetForms("heatunit:" + id);
+  }
 }
 
 /** closeNames shows the units again, every fold and row closed. */
@@ -55,7 +68,10 @@ function base64url(value: string): string {
 /** Names is the editor; close gives the units back. */
 export function Names({ close }: { close: () => void }) {
   const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => first.current?.focus(), []);
+  // opened from the menu: Close takes the focus; opened from an unsaved name's item, its field has it already
+  useEffect(() => {
+    if (!first.current?.closest(".unit-names")?.contains(document.activeElement)) first.current?.focus();
+  }, []);
   return (
     <div class="unit-names" role="group" aria-label={t("heatunit.names")} onKeyDown={(ev) => {
       if (ev.key !== "Escape" || ev.defaultPrevented) return;
@@ -82,7 +98,7 @@ function UnitNames({ u }: { u: Unit }) {
         {row("field:" + f.key, t("heatunit.nameField"), f.label)}
         {options.length > 0 && (
           <Foldable cls="unit-names-options" open={folds.value.has(key)} onToggle={(on) => put(folds, key, on)} summary={<bdi>{t("heatunit.nameOptions", { name: f.label })}</bdi>}>
-            {options.map((o) => row("option:" + f.key + ":" + base64url(o.value), t("heatunit.nameOption"), o.label))}
+            {folds.value.has(key) && options.map((o) => row("option:" + f.key + ":" + base64url(o.value), t("heatunit.nameOption"), o.label))}
           </Foldable>
         )}
       </div>
@@ -126,14 +142,20 @@ function Row({ u, item, kind, label }: { u: Unit; item: string; kind: string; la
 
 function Editor({ u, item, label, close }: { u: Unit; item: string; label: string; close: () => void }) {
   const path = "api/v1/units/" + encodeURIComponent(u.id) + (item ? "/items/" + item : "");
+  const key = "heatunit:" + u.id + ":" + item;
+  named.add(u.id);
   const form = useForm({
-    key: "heatunit:" + u.id + ":" + item,
+    key,
     name: { key: "heatunit.namesForm", args: { name: label } },
+    // from any page and from an apartment: Rooms, the Cubes, the names and the row, the focus in its field
     open: () => {
+      if (!isShown("tiles")) showView("tiles");
+      showCubes();
       namesOpen.value = true;
       put(folds, u.id, true);
       if (item.startsWith("option:")) put(folds, u.id + "/" + item.slice("option:".length, item.lastIndexOf(":")), true);
       put(edits, u.id + "/" + item, true);
+      focusForm(key);
     },
   });
   const [said, setSaid] = useState<Outcome | null>(null);
