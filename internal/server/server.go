@@ -1071,6 +1071,9 @@ type event struct {
 	// inRoom is the room the event resolves to (markRoom), which an
 	// apartment's stream shows it by; 0 for none, the Cube's own events.
 	inRoom uint8
+	// runRooms are the rooms of the settings run a config_run event is of,
+	// none for a restore's; an apartment's stream reads them (holdsRoom).
+	runRooms []uint8
 	// ofCube is a Cube-level notification (a Cube offline or back) of the
 	// Cube whose runtime marked it, which an apartment's stream shows to
 	// that Cube's subscriber where it holds a room (AP Apartments v1.5,
@@ -2081,6 +2084,9 @@ func (s *Server) routes() {
 					if res.apt != nil {
 						r = r.WithContext(context.WithValue(r.Context(), apartmentKey, res.apt))
 					}
+					if res.rooms != nil {
+						r = r.WithContext(context.WithValue(r.Context(), cubeRoomsKey, res.rooms))
+					}
 				}
 				return true
 			}
@@ -2319,6 +2325,14 @@ func (s *Server) routes() {
 	// the Cube route of its room or device, and needs apartments beside
 	// that route's capability.
 	apiApt("GET /api/v1/apartments/{id}/rooms", "read", s.resolveApartment, s.getApartmentRooms)
+	// A resident's settings runs (apartment_config.go): the Cube's routes on
+	// the rooms of the apartment.
+	const aptConfig = "/api/v1/apartments/{id}/cubes/{cube}/config"
+	apiApt("GET "+aptConfig, "read", s.resolveCube, s.limitedAnswers(s.getConfigOverview))
+	apiApt("POST "+aptConfig+"/plan", "configure", s.resolveCube, s.limitedAnswers(s.planConfigRun))
+	apiApt("GET "+aptConfig+"/run", "read", s.resolveCube, s.limitedAnswers(s.getConfigRun))
+	apiApt("POST "+aptConfig+"/run", "configure", s.resolveCube, s.limitedAnswers(s.startConfigRun))
+	apiApt("DELETE "+aptConfig+"/run", "configure", s.resolveCube, s.limitedAnswers(s.abortConfigRun))
 	apiApt("GET /api/v1/apartments/{id}/rooms/{room_uid}/config", "read", s.resolveRoom, s.getRoomConfig)
 	apiApt("PUT /api/v1/apartments/{id}/rooms/{room_uid}/config", "configure", s.resolveRoom, s.setRoomConfig)
 	apiApt("GET /api/v1/apartments/{id}/rooms/{room_uid}/program", "read", s.resolveRoom, s.getRoomProgram)

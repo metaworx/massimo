@@ -15,7 +15,8 @@ package server
 // allow the next command, or a member of the next room fell silent. It
 // takes lockStructure and lockConfig only while one command is built and
 // sent. It ends by itself once it has sent nothing for two hours, with its
-// Cube, or where its starter may not send any more. A run of a Cube with a
+// Cube, or where its starter may not send any more; of a starter limited to
+// apartments it sends the rooms they hold now, and no other. A run of a Cube with a
 // row in the store is kept there (config_run_store.go) and goes on after a
 // restart (config_run_resume.go); one held in memory ends with the server.
 
@@ -65,6 +66,7 @@ const (
 	whyStore   = "store"   // the store did not take the run
 	whyTurn    = "turn"    // another Cube has its turn
 	whyStuck   = "stuck"   // the Cube sends nothing on of what it takes
+	whyScope   = "scope"   // the room is none of the starter's apartments' now
 )
 
 // runKindSend is the kind of a run of settings sent.
@@ -73,6 +75,9 @@ const runKindSend = "send"
 // runTimes are the run's waits and limits, each with its default; a test
 // sets its own (Options.run).
 type runTimes struct {
+	// starter is how often at most a run that waits reads again the
+	// apartments of a starter limited to them.
+	starter time.Duration
 	// tick is how often a waiting run, and a run whose devices are not all
 	// judged yet, looks again.
 	tick time.Duration
@@ -146,6 +151,7 @@ func (t runTimes) withDefaults() runTimes {
 			*d = v
 		}
 	}
+	def(&t.starter, 30*time.Second)
 	def(&t.tick, time.Second)
 	def(&t.held, 30*time.Second)
 	def(&t.fresh, 2*time.Minute)
@@ -619,6 +625,12 @@ func (s *Server) runEvent(rt *runtime, run *configRun, state, why string) event 
 		summary["kind"], summary["steps"] = run.kind, len(run.units)
 	}
 	ev := systemEvent("config_run", run.user(), summary)
+	if run.restore == nil {
+		// for the apartments' streams (holdsRoom)
+		for _, u := range run.units {
+			ev.runRooms = append(ev.runRooms, u.status().room)
+		}
+	}
 	over := state == runDone || state == runAborted || state == runInterrupted
 	if over && counts[unitFailed]+counts[unitPartial]+counts[unitUnknown] > 0 {
 		ev.Level = "warn"
@@ -667,9 +679,31 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 	// turned is the unit to be sent that took the turn, nil where none is
 	// needed.
 	var turned turnUnit
+	// until is when the apartments of a limited starter next change by the
+	// clock, as read before the command that is being sent.
+	var until time.Time
+	// changed is closed by a write that may change who may do what, a stay,
+	// an apartment, a user or a role among them (streamNudge), made since a
+	// limited starter was asked under the locks; nil for every other
+	// starter, whose commands no write withdraws. The gate asks it in place
+	// of the store, which it must not read under the Cube's locks. A starter
+	// that is limited just while its command waits is held to its
+	// apartments from its next command.
+	var changed <-chan struct{}
+	// scopeMoved reports whether a limited starter's rooms may be others
+	// than when it was asked.
+	scopeMoved := func() bool {
+		select {
+		case <-changed:
+			return true
+		default:
+			return !until.IsZero() && !s.now().Before(until)
+		}
+	}
 	gate := func(next runNext) bool {
 		why, _ := rt.runBlocked(run, next, times.lag)
 		return abort.Err() == nil && server.Err() == nil && !s.holdsRuns() && why == "" &&
+			!scopeMoved() &&
 			(turned == nil || s.turn.keeps(run, turned, time.Now()))
 	}
 	defer s.turn.leave(run)
@@ -697,6 +731,21 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		if st, w, ended := s.resumeRun(abort, rt, run, waiting); ended {
 			state, why, over = st, w, true
 		}
+	}
+	// limited says that the starter was limited to apartments when last
+	// asked, at askedAt: a run that only waits reads the store for no other.
+	var limited bool
+	var askedAt time.Time
+	askStarter := func() (bool, starterLimits, error) {
+		gone, limits, err := s.starterNow(abort, run)
+		askedAt = time.Now()
+		if err == nil {
+			limited = limits != nil
+		}
+		return gone, limits, err
+	}
+	if !over && run.restore == nil {
+		_, _, _ = askStarter() // an error is met again before a send
 	}
 	// slotWait is how long until the next read for the memory slots, which
 	// doubles while they stay too few.
@@ -760,6 +809,18 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			}
 			pick = u
 			break
+		}
+		// A room a limited starter's apartments hold no more is not waited
+		// for either, looked for now and then. An error is met again before a
+		// send.
+		if limited && (pick != nil || blocked != "") && time.Since(askedAt) >= times.starter {
+			if _, limits, err := askStarter(); err == nil {
+				if left, _ := s.leaveOutside(abort, rt, run, limits); left {
+					s.turn.leave(run)
+					report()
+					continue
+				}
+			}
 		}
 		if pick == nil {
 			if blocked != "" {
@@ -832,7 +893,18 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 		var gone bool
 		var err error
 		if run.restore == nil { // a restore goes on without its starter
-			gone, err = s.starterGone(abort, run)
+			var limits starterLimits
+			gone, limits, err = askStarter()
+			until = limits.until()
+			if err == nil && !gone {
+				var left bool
+				if left, err = s.leaveOutside(abort, rt, run, limits); left {
+					run.setSending(false)
+					s.turn.leave(run)
+					report()
+					continue
+				}
+			}
 		}
 		if abort.Err() != nil {
 			run.setSending(false)
@@ -855,6 +927,7 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			pause(abort)
 			continue
 		}
+		s.reached("locking")
 		unlockStructure, err := rt.lockStructure(abort)
 		if err != nil {
 			run.setSending(false)
@@ -873,6 +946,33 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			unlockStructure()
 			run.setSending(false)
 			continue
+		}
+		if run.restore == nil {
+			// Taken before the asking, so that no write between the two is
+			// missed.
+			nudged := s.streamNudge.wait()
+			gone, limits, err := askStarter()
+			changed, until = nil, limits.until()
+			if limits != nil {
+				changed = nudged
+			}
+			left := false
+			if err == nil && !gone {
+				left, err = s.leaveOutside(abort, rt, run, limits)
+			}
+			if gone || err != nil || left {
+				unlockConfig()
+				unlockStructure()
+				run.setSending(false)
+				switch {
+				case left:
+					s.turn.leave(run)
+					report()
+				case err != nil:
+					pause(abort)
+				}
+				continue // the round before the locks says what became of it
+			}
 		}
 		if !stalled {
 			run.set(runRunning, "")
@@ -916,6 +1016,9 @@ func (s *Server) runConfig(abort, rtCtx context.Context, rt *runtime, run *confi
 			sent.held = whyUpdate
 		case !kept:
 			sent.held = whyTurn // it went to another while this one waited
+		case sent.held == whyBudget && scopeMoved():
+			// Withdrawn to ask the starter anew, not for the budget.
+			sent.held = ""
 		}
 		stalled = sent.unanswered || sent.held != ""
 		if !stalled {
@@ -1031,8 +1134,13 @@ func (s *Server) rereadForRun(ctx context.Context, rt *runtime, run *configRun, 
 // it ran to its end and no room failed, was skipped or cut off.
 func (s *Server) finishRun(run *configRun, state, why string) {
 	counts := map[string]int{}
+	left := 0 // rooms not sent since they left the starter's apartments
 	for _, u := range run.units {
-		counts[u.status().state]++
+		st := u.status()
+		counts[st.state]++
+		if room, ok := u.(*roomUnit); st.state == unitUnsent && st.why == whyScope && !(ok && room.carried) {
+			left++
+		}
 	}
 	if run.restore != nil {
 		end, f, sent := run.restoreOutcome()
@@ -1042,7 +1150,10 @@ func (s *Server) finishRun(run *configRun, state, why string) {
 		return
 	}
 	outcome := map[string]any{"id": run.id, "state": state, "why": why, "rooms": len(run.units), "counts": counts}
-	ok := state == runDone && counts[unitFailed]+counts[unitPartial]+counts[unitSkipped]+counts[unitUnknown] == 0
+	// A room this run left out as outside the starter's apartments is one the
+	// command asked for and did not get. One that a Retry carries along, left
+	// out by the run before, was not asked for.
+	ok := state == runDone && counts[unitFailed]+counts[unitPartial]+counts[unitSkipped]+left+counts[unitUnknown] == 0
 	s.finishCommand(run.commandUUID(), ok, outcome, runAnswer(run.id, len(run.units)))
 }
 
@@ -1081,7 +1192,7 @@ func runAnswer(id string, rooms int) map[string]any { return map[string]any{"id"
 // again from the body under the Cube's locks, and where its hash is the
 // one given, the Cube's configuration is backed up and the run starts.
 func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
-	rt, err := s.servedCube(r)
+	rt, err := s.runCube(r, true)
 	if err != nil {
 		return err
 	}
@@ -1138,15 +1249,27 @@ func (s *Server) startConfigRun(w http.ResponseWriter, r *http.Request) error {
 		if old, err = s.runHeld(r, rt, req.Of); err != nil {
 			return err
 		}
-		if again, err = s.planAgain(rt, old, req.Action, uint8(req.RoomID)); err != nil {
+		if again, err = s.planAgain(rt, old, req.Action, uint8(req.RoomID), cubeRoomsOf(r.Context()), limitedCaller(r)); err != nil {
 			return err
 		}
 		p = again.runPlan
-	} else if p, err = s.planChanges(rt, req); err != nil {
+	} else if p, err = s.planChanges(rt, req, cubeRoomsOf(r.Context())); err != nil {
 		return err
 	}
 	if p.hash != want {
 		return refuse(http.StatusConflict, codeConfigPlanChanged)
+	}
+	var sends []uint8
+	for _, room := range p.rooms {
+		sends = append(sends, room.id)
+	}
+	if limitedCaller(r) {
+		for _, v := range again.values {
+			sends = append(sends, v.Room)
+		}
+	}
+	if err := s.roomsStill(r, sends); err != nil {
+		return err
 	}
 	user := userIDOf(r)
 	// A Cube with a row in the store keeps its configuration before the
@@ -1224,13 +1347,34 @@ type configRunView struct {
 	CeilingPct int            `json:"ceiling_pct"`
 }
 
-// writeRun answers with run, what the principal may see of it.
-func writeRun(w http.ResponseWriter, rt *runtime, run *configRun) {
+// writeRun answers with run, what the principal may see of it: on an
+// apartment's route its rooms alone, and "none" where it has none of them,
+// as for every restore.
+func writeRun(w http.ResponseWriter, r *http.Request, rt *runtime, run *configRun) {
 	rt.judgeRun(run)
 	run.mu.Lock()
 	v := configRunView{ID: run.id, Kind: run.kind, State: run.state, Why: run.why, By: run.by, Started: run.started,
 		Budget: rt.client.Budget(), CeilingPct: int(runCeilingPct)}
 	run.mu.Unlock()
+	set := cubeRoomsOf(r.Context())
+	if set != nil {
+		v.Rooms = run.roomViews(rt, set, limitedCaller(r))
+		if len(v.Rooms) == 0 {
+			writeJSON(w, http.StatusOK, noRunView{State: runNone, Locked: run.live()})
+			return
+		}
+		if limitedCaller(r) {
+			own := run.own(r, rt)
+			v.Why = limitedWhy(v.Why, v.Rooms, own)
+			if !own {
+				withoutScopeWhy(v.Rooms)
+			}
+			writeJSON(w, http.StatusOK, limitedRunView{configRunView: v, Own: own})
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+		return
+	}
 	hidden := rt.hidden()
 	list := []any{}
 	for _, u := range run.units {
@@ -1250,7 +1394,7 @@ func writeRun(w http.ResponseWriter, rt *runtime, run *configRun) {
 // {"state": "none"} where it has none: a run over is read back from the
 // store after a restart, a run held in memory ends with the server.
 func (s *Server) getConfigRun(w http.ResponseWriter, r *http.Request) error {
-	rt, err := s.cube(r)
+	rt, err := s.runCube(r, false)
 	if err != nil {
 		return err
 	}
@@ -1262,7 +1406,7 @@ func (s *Server) getConfigRun(w http.ResponseWriter, r *http.Request) error {
 		writeJSON(w, http.StatusOK, json.RawMessage(`{"state":"`+runNone+`"}`))
 		return nil
 	}
-	writeRun(w, rt, run)
+	writeRun(w, r, rt, run)
 	return nil
 }
 
@@ -1295,13 +1439,20 @@ func (s *Server) keptOrCurrent(ctx context.Context, rt *runtime) (*configRun, er
 // abortConfigRun handles DELETE /config/run: a room not begun is not
 // sent, a command being sent finishes, the waiting ends at once.
 func (s *Server) abortConfigRun(w http.ResponseWriter, r *http.Request) error {
-	rt, err := s.cube(r)
+	rt, err := s.runCube(r, false)
 	if err != nil {
 		return err
 	}
 	run, err := s.keptOrCurrent(r.Context(), rt)
 	if err != nil {
 		return err
+	}
+	// On an apartment's route, a limited caller aborts its own run alone
+	// (D25-A); nobody aborts one that has none of the route's rooms.
+	set := cubeRoomsOf(r.Context())
+	if limitedCaller(r) && !run.mine(r, rt) ||
+		set != nil && run != nil && run.restore == nil && len(run.roomViews(rt, set, false)) == 0 {
+		return refuse(http.StatusNotFound, codeConfigRunNone)
 	}
 	// A restore is aborted by its own route.
 	if run != nil && run.restore != nil && run.live() {
@@ -1316,6 +1467,6 @@ func (s *Server) abortConfigRun(w http.ResponseWriter, r *http.Request) error {
 	if err := s.saveRun(rt, run, true); err != nil {
 		return storeFail(err)
 	}
-	writeRun(w, rt, run)
+	writeRun(w, r, rt, run)
 	return nil
 }

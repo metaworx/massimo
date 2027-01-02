@@ -10,7 +10,8 @@ package server
 // again, and what was on its way is judged by the C line: new is
 // confirmed, old is sent again, once, anything else was changed. A run
 // ends where the server was away too long, or its starter may not any
-// more; an automatic update gets its turn.
+// more; a room that is no longer in its starter's apartments is not sent;
+// an automatic update gets its turn.
 
 import (
 	"context"
@@ -44,19 +45,50 @@ func (rt *runtime) sinceAlive(alive, now time.Time) time.Duration {
 	return latest.Sub(alive)
 }
 
+// starterLimits are the scopes a starter limited to apartments is held to
+// now, one for each principal its run rests on: a room is sent only where
+// every one of them holds it. None for a starter that is not limited.
+type starterLimits []*store.Scope
+
+// reaches reports whether the room of the uuid may be sent.
+func (l starterLimits) reaches(uuid string) bool {
+	return !slices.ContainsFunc(l, func(sc *store.Scope) bool { return !sc.Reaches(uuid) })
+}
+
+// until is the earliest time at which one of the scopes changes by the
+// clock, the zero time for none.
+func (l starterLimits) until() time.Time {
+	var first time.Time
+	for _, sc := range l {
+		if !sc.Until.IsZero() && (first.IsZero() || sc.Until.Before(first)) {
+			first = sc.Until
+		}
+	}
+	return first
+}
+
 // starterGone reports whether the user the run acts for, or the API key
-// that started it, may not send its values any more: gone, disabled,
-// without configure (lock for key locks), or limited to apartments since,
-// which a run of the whole Cube would write outside of (AP Apartments). A run of an open server or of
-// no user passes. The error is a store that could not be read, which says
-// nothing about the starter.
+// that started it, may not send any more (starterNow).
 func (s *Server) starterGone(ctx context.Context, run *configRun) (bool, error) {
+	gone, _, err := s.starterNow(ctx, run)
+	return gone, err
+}
+
+// starterNow reports whether the starter may not send its values any more:
+// gone, disabled, or without configure (lock for key locks); and, where it
+// may, the limits its apartments set it now (AP HouseSettings, Block 10a):
+// a room outside them is not sent, the others are. A run of an open server
+// or of no user passes. The error is a store that could not be read, which
+// says nothing about the starter.
+func (s *Server) starterNow(ctx context.Context, run *configRun) (bool, starterLimits, error) {
 	st := s.opts.Store
 	if st == nil || run.userID == 0 {
-		return false, nil
+		return false, nil, nil
 	}
+	s.reached("starter")
+	var limits starterLimits
 	may := func(tok store.Token) (bool, error) {
-		p, err := s.principalFor(ctx, tok, time.Now())
+		p, err := s.principalFor(ctx, tok, s.now())
 		var refused *forbiddenError
 		switch {
 		case errors.Is(err, errBadToken), errors.As(err, &refused):
@@ -64,10 +96,13 @@ func (s *Server) starterGone(ctx context.Context, run *configRun) (bool, error) 
 		case err != nil:
 			return false, err
 		}
-		return !p.scoped() && p.has("configure") && (!run.locks || p.has("lock")), nil
+		if p.scoped() {
+			limits = append(limits, p.scope)
+		}
+		return p.has("configure") && (!run.locks || p.has("lock")), nil
 	}
 	if _, ok, err := st.LiveUser(ctx, run.userID); err != nil || !ok {
-		return !ok, err
+		return !ok && err == nil, nil, err
 	}
 	tok := store.Token{UserID: run.userID}
 	if run.identityID != 0 {
@@ -76,60 +111,110 @@ func (s *Server) starterGone(ctx context.Context, run *configRun) (bool, error) 
 	if run.tokenID != 0 {
 		key, ok, err := st.LiveToken(ctx, run.tokenID)
 		if err != nil || !ok {
-			return !ok, err
+			return !ok && err == nil, nil, err
 		}
 		if key.Kind != store.TokenAPI {
-			return true, nil // the id is not the key's any more
+			return true, nil, nil // the id is not the key's any more
 		}
 		ok, err = may(key)
 		if err != nil || !ok {
-			return !ok, err
+			return !ok && err == nil, nil, err
 		}
 		if key.UserID == run.userID {
-			return false, nil
+			return false, limits, nil
 		}
 	}
 	ok, err := may(tok)
-	return !ok && err == nil, err
+	if err != nil || !ok {
+		return !ok && err == nil, nil, err
+	}
+	return false, limits, nil
 }
 
-// actsForGone is starterGone for a run a call through an integration
+// actsForGone is starterNow for a run a call through an integration
 // started for one of its users: the integration's key, the installation
 // it was accepted for, its own user, the link and the chain at that call's
 // level must still leave configure (lock for key locks).
-func (s *Server) actsForGone(ctx context.Context, run *configRun) (bool, error) {
-	st, now := s.opts.Store, time.Now()
+func (s *Server) actsForGone(ctx context.Context, run *configRun) (bool, starterLimits, error) {
+	st, now := s.opts.Store, s.now()
 	key, ok, err := st.LiveToken(ctx, run.tokenID)
 	if err != nil || !ok {
-		return !ok && err == nil, err
+		return !ok && err == nil, nil, err
 	}
 	if key.Kind != store.TokenAPI {
-		return true, nil
+		return true, nil, nil
 	}
 	p, err := s.principalFor(ctx, key, now)
 	var refused *forbiddenError
 	switch {
 	case errors.Is(err, errBadToken), errors.As(err, &refused):
-		return true, nil
+		return true, nil, nil
 	case err != nil:
-		return false, err
+		return false, nil, err
 	}
 	integ, ok, err := st.IntegrationOfUser(ctx, p.user.ID)
 	if err != nil || !ok || integ.State != store.IntegrationActive || integ.InstanceID != run.instance {
-		return err == nil, err
+		return err == nil, nil, err
 	}
 	id, ok, err := st.IntegrationIdentityByID(ctx, run.identityID)
 	if err != nil || !ok || id.IntegrationID != integ.ID || id.EffectiveUserID != run.userID {
-		return err == nil, err
+		return err == nil, nil, err
 	}
 	q, no := s.actingFor(ctx, p, withinIntegration(p.caps, integ), &integ, &id, run.level, now)
 	if no != nil {
 		if no.status >= http.StatusInternalServerError {
-			return false, errors.New(no.msg)
+			return false, nil, errors.New(no.msg)
 		}
-		return true, nil
+		return true, nil, nil
 	}
-	return q.scoped() || !q.has("configure") || run.locks && !q.has("lock"), nil
+	if !q.has("configure") || run.locks && !q.has("lock") {
+		return true, nil, nil
+	}
+	if q.scoped() {
+		return false, starterLimits{q.scope}, nil
+	}
+	return false, nil, nil
+}
+
+// roomUUIDs are the uuids of the Cube's rooms by their numbers, as the
+// store has them.
+func (rt *runtime) roomUUIDs(ctx context.Context) (map[uint8]string, error) {
+	uuids := map[uint8]string{}
+	if id := rt.storeID.Load(); id != 0 && rt.store != nil {
+		rows, err := rt.store.Rooms(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			uuids[row.RoomID] = row.UUID
+		}
+	}
+	return uuids, nil
+}
+
+// leaveOutside takes out of the run what is still to be sent of rooms the
+// starter's limits do not hold, by the rooms' uuids; it reports whether it
+// took any. A room the store has no row of is none of theirs.
+func (s *Server) leaveOutside(ctx context.Context, rt *runtime, run *configRun, limits starterLimits) (bool, error) {
+	if limits == nil {
+		return false, nil
+	}
+	uuids, err := rt.roomUUIDs(ctx)
+	if err != nil {
+		return false, err
+	}
+	left := false
+	for _, u := range run.units {
+		ru, ok := u.(*roomUnit)
+		if !ok || !ru.pending() {
+			continue
+		}
+		if uuid := uuids[ru.room]; uuid == "" || !limits.reaches(uuid) {
+			ru.leaveOut()
+			left = true
+		}
+	}
+	return left, nil
 }
 
 // holdsRuns reports whether no settings run is to begin a room now: an

@@ -2218,6 +2218,7 @@
   "log.runWhy.store": "nie udało się zapisać przebiegu",
   "log.runWhy.turn": "teraz kolej na pokój innego Cube'a",
   "log.runWhy.stuck": "Cube niczego nie wysyła dalej",
+  "log.runWhy.scope": "osoba uruchamiająca nie może już ustawiać tego pokoju",
   "log.sum.settled": "alert wiersza {line} ({kind})",
   "log.keyFileOccasion.first_start": "pierwszy start bez tej opcji",
   "log.keyFileOccasion.first_config": "pierwsza konfiguracja kopii",

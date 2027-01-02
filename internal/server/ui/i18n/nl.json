@@ -2146,6 +2146,7 @@
   "log.runWhy.store": "de run kon niet worden opgeslagen",
   "log.runWhy.turn": "een kamer van een andere Cube is aan de beurt",
   "log.runWhy.stuck": "de Cube zendt niets door",
+  "log.runWhy.scope": "wie hem startte mag deze kamer niet meer instellen",
   "log.sum.settled": "de waarschuwing van regel {line} ({kind})",
   "log.keyFileOccasion.first_start": "eerste start zonder de optie",
   "log.keyFileOccasion.first_config": "eerste back-upinstelling",

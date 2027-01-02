@@ -89,6 +89,10 @@ func scopedEvent(ev event) event {
 	ev.By, ev.EffectiveUser, ev.RealUser = nil, nil, nil
 	ev.UserLost = false
 	ev.SetBy = ""
+	if runKinds[ev.Kind] {
+		// A run's level says that a room of it failed, maybe another's.
+		ev.Level, ev.Command, ev.Code, ev.Params = "info", 0, "", nil
+	}
 	// A metadata line lists the Cube's rooms and devices by serial, a
 	// pairing, a found Cube and a restore name the Cube's own: none of them
 	// is a room's line a guest reads (AP Apartments v1.5, Block 12).
@@ -118,6 +122,9 @@ func scopedEvent(ev event) event {
 	}
 	return ev
 }
+
+// runKinds are the events of a settings run.
+var runKinds = map[string]bool{"config_run": true, "config_run_room": true}
 
 // scopedStateMap is scopedDevice for a device's state as the log keeps it:
 // the map is copied, without the name the Cube holds, the findings, and the
@@ -281,6 +288,9 @@ func (r nameRule) told(ev event) event {
 	by, eff, real := r.users(ev)
 	setBy, userID, partner := ev.SetBy, ev.userID, ev.Summary["partner"]
 	ev = scopedEvent(ev)
+	if runKinds[ev.Kind] {
+		return ev // nor who started it
+	}
 	ev.By, ev.EffectiveUser, ev.RealUser, ev.SetBy = by, eff, real, setBy
 	if setBy == setByProxy || setBy == setByUser && !r.ids[userID] {
 		ev.SetBy = setByOther

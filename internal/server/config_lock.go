@@ -75,14 +75,19 @@ func (s *Server) checkUnlocked(ctx context.Context, rt *runtime) error {
 		return storeFail(err)
 	case id != "":
 		if p, _ := ctx.Value(principalKey).(*principal); p.scoped() {
-			// The code without its parameter, the run.
-			he := codeConfigLocked.refusal(http.StatusConflict)
-			he.msg = "the settings cannot be changed at the moment: try again later"
-			return he
+			return lockedRefusal()
 		}
 		return refuse(http.StatusConflict, codeConfigLocked, id)
 	}
 	return nil
+}
+
+// lockedRefusal is config_locked for a limited caller: the code without
+// its parameter, the run.
+func lockedRefusal() error {
+	he := codeConfigLocked.refusal(http.StatusConflict)
+	he.msg = "the settings cannot be changed at the moment: try again later"
+	return he
 }
 
 // structureRefusal refuses a change of rt's names, rooms or links while a

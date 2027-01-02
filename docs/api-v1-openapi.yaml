@@ -4201,6 +4201,128 @@ paths:
         "409": {$ref: "#/components/responses/Superseded"}
         "502": {$ref: "#/components/responses/CubeError"}
         "503": {$ref: "#/components/responses/NotReady"}
+  /api/v1/apartments/{id}/cubes/{cube}/config:
+    get:
+      summary: The settings and week programmes of an apartment's rooms on a Cube
+      x-capability: read
+      x-mode: apartment
+      description: >-
+        Needs apartments beside read. It runs GET /cubes/{sn}/config; a scoped user needs configure too.
+        Of the rooms of the apartment on that Cube alone; a scoped user is
+        told nothing of the rest of the house (docs/api-v1.md, "A resident's
+        settings runs").
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: cube, in: path, required: true, schema: {type: string}, description: "The Cube's keyed part, as the apartment's rooms name it"}]
+      responses:
+        "200":
+          description: The rooms; the budget for an unscoped caller
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigOverview"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NotReady"}
+  /api/v1/apartments/{id}/cubes/{cube}/config/plan:
+    post:
+      summary: What a settings run of an apartment's rooms would send, and its cost
+      x-capability: configure
+      x-mode: apartment
+      description: >-
+        Needs apartments beside configure. It runs POST /cubes/{sn}/config/plan.
+        Of the rooms of the apartment on that Cube alone; a scoped user is
+        told nothing of the rest of the house (docs/api-v1.md, "A resident's
+        settings runs").
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: cube, in: path, required: true, schema: {type: string}, description: "The Cube's keyed part, as the apartment's rooms name it"}]
+      requestBody: {$ref: "#/components/requestBodies/ConfigRun"}
+      responses:
+        "200":
+          description: The plan
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigPlan"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: "A run or restore is going, of a retry or an undo", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "503": {$ref: "#/components/responses/NotReady"}
+  /api/v1/apartments/{id}/cubes/{cube}/config/run:
+    get:
+      summary: The Cube's settings run, as far as it is the apartment's
+      x-capability: read
+      x-mode: apartment
+      description: >-
+        Needs apartments beside read. It runs GET /cubes/{sn}/config/run.
+        Of the rooms of the apartment on that Cube alone; a scoped user is
+        told nothing of the rest of the house (docs/api-v1.md, "A resident's
+        settings runs").
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: cube, in: path, required: true, schema: {type: string}, description: "The Cube's keyed part, as the apartment's rooms name it"}]
+      responses:
+        "200":
+          description: The run, or state none where it has none of the apartment's rooms
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigRun"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NotReady"}
+    post:
+      summary: Start a settings run of an apartment's rooms
+      x-capability: configure
+      x-mode: apartment
+      description: >-
+        Needs apartments beside configure. It runs POST /cubes/{sn}/config/run.
+        Of the rooms of the apartment on that Cube alone; a scoped user is
+        told nothing of the rest of the house (docs/api-v1.md, "A resident's
+        settings runs").
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}
+        - {name: cube, in: path, required: true, schema: {type: string}, description: "The Cube's keyed part, as the apartment's rooms name it"}
+        - {name: plan, in: query, required: true, description: The hash from the plan, schema: {type: string}}
+      requestBody: {$ref: "#/components/requestBodies/ConfigRun"}
+      responses:
+        "202":
+          description: The run has started
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, rooms]
+                properties:
+                  id: {type: string}
+                  rooms: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: "The plan has changed, or a run or restore is going", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "503": {$ref: "#/components/responses/NotReady"}
+    delete:
+      summary: Abort the settings run
+      x-capability: configure
+      x-mode: apartment
+      description: >-
+        Needs apartments beside configure. It runs DELETE /cubes/{sn}/config/run; a scoped user aborts its own run alone.
+        Of the rooms of the apartment on that Cube alone; a scoped user is
+        told nothing of the rest of the house (docs/api-v1.md, "A resident's
+        settings runs").
+      parameters: [{name: id, in: path, required: true, schema: {type: string}, description: "The apartment's key or its uid"}, {name: cube, in: path, required: true, schema: {type: string}, description: "The Cube's keyed part, as the apartment's rooms name it"}]
+      responses:
+        "200":
+          description: The run
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConfigRun"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/apartments/{id}/rooms/{room_uid}/config:
     get:
       summary: The settings of a room of an apartment
@@ -11853,7 +11975,7 @@ components:
         params: {type: object, additionalProperties: true, description: "The error's params, by name"}
     ConfigPlan:
       type: object
-      required: [plan, cost_pct, duty_cycle_pct, ceiling_pct, rooms_now, backup, rooms, equal]
+      required: [plan, cost_pct, rooms_now, backup, rooms, equal]
       properties:
         plan: {type: string}
         cost_pct: {type: integer}
@@ -11863,8 +11985,7 @@ components:
         backup: {type: boolean}
         stuck:
           type: object
-          description: "The Cube may send nothing on of what it takes: many memory slots held at a duty cycle of 0 %, or the run held found so; absent otherwise"
-          required: [held_slots, max_slots]
+          description: "The Cube may send nothing on of what it takes: many memory slots held at a duty cycle of 0 %, or the run held found so; absent otherwise. Empty for a scoped user"
           properties:
             held_slots: {type: integer}
             max_slots: {type: integer}
@@ -11920,6 +12041,8 @@ components:
         kind: {type: string, enum: [send, undo, restore]}
         state: {type: string, enum: [none, running, waiting, done, aborted, interrupted]}
         why: {type: string, enum: [cube, budget, queue, reading, silent, restart, update, store, turn, stuck, idle, stopped, away, starter]}
+        locked: {type: boolean, description: "Of state none on an apartment's route: a run or a restore holds the settings all the same"}
+        own: {type: boolean, description: "On an apartment's route, for a scoped user: the run is its own, which it may abort, retry and undo"}
         by: {type: string}
         started: {type: string, format: date-time}
         ceiling_pct: {type: integer}
@@ -11989,7 +12112,7 @@ components:
               display_actual: {type: boolean}
     ConfigOverview:
       type: object
-      required: [budget, rooms]
+      required: [rooms]
       properties:
         budget: {$ref: "#/components/schemas/Budget"}
         rooms:

@@ -39,6 +39,7 @@ type aptResolved struct {
 	rf     string           // the device's radio address, for a device's route
 	target string           // the audit row's target: room:<n> or device:<serial>
 	apt    *store.Apartment // the apartment read, for the handler
+	rooms  cubeRooms        // the rooms of a Cube's settings route
 }
 
 // apartmentKey is the context key of the apartment a resolver read.

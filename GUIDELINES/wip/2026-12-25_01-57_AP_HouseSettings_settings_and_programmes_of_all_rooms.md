@@ -1,4 +1,4 @@
-# AP HouseSettings v1.28: Programmes and settings of all rooms
+# AP HouseSettings v1.29: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -24,8 +24,8 @@ and 2026-12-31 (five Cubes at once, most rooms not confirmed).
 Since then the Cubes take turns (D21-A), single settings writes too (D23-A),
 and a Cube that sends nothing on is told (D22-A);
 none of it tried on real Cubes yet.
-Block 10 is revised for Apartments as built (v1.28);
-open: D24 to D27, what a resident sees and may do.
+Block 10's server part (10a) is built, D24-A to D27-A taken;
+its pages (10b) follow AP HomePage's Block 9.
 
 ### Blocks
 
@@ -67,25 +67,27 @@ open: D24 to D27, what a resident sees and may do.
 | D19-A | The page Settings is called **Room settings** in ☰, in its heading and in the app, as ☰ also has Cube settings, System settings and Personal settings; its address stays `#roomsettings` (taken 2026-12-31). Where this plan says page Settings, it is that page. |
 | D20-C | On Week programmes the filter keeps its rule, rooms with a thermostat that differs from its room, and says so: **Only rooms with a differing thermostat**, and "No thermostat differs from its room."; on Room settings it stays **Only differences** (taken 2026-12-31). |
 
-### Open: residents (Block 10)
+### Residents (Block 10)
+
+D24-A, D25-A, D26-A and D27-A, the owner, 2027-01-01.
 
 **D24: What does a resident see of the Cube's radio budget?**
 
-- D24-A (recommended): the cost of its own change,
+- D24-A (taken): the cost of its own change,
   and whether it goes now or waits because the budget is used;
   no figure of the Cube, which would show the neighbours' use.
 - D24-B: the duty cycle and the free slots too, as everyone with Cubes.
 
 **D25: Which runs may a resident see, stop, retry and undo?**
 
-- D25-A (recommended): it sees the progress of its own rooms, whoever sends;
+- D25-A (taken): it sees the progress of its own rooms, whoever sends;
   it stops, retries and undoes only what it started itself.
 - D25-B: also what another resident of the same apartment started.
 - D25-C: of others' runs it learns only that its settings are locked.
 
 **D26: What is locked while a resident's run goes on a Cube shared with others?**
 
-- D26-A (recommended): the whole Cube's settings, as for any run (D6-A).
+- D26-A (taken): the whole Cube's settings, as for any run (D6-A).
   A run of one apartment takes minutes;
   where it waits for budget, neighbours wait too, up to two hours,
   unless who has the Cube stops it.
@@ -95,7 +97,7 @@ open: D24 to D27, what a resident sees and may do.
 **D27: May a resident set a single thermostat's own values there,
 the temperature offset and the display among them?**
 
-- D27-A (recommended): yes, all that the page has;
+- D27-A (taken): yes, all that the page has;
   Apartments' plan recommends the same.
 - D27-B: a room's values alone.
 
@@ -1164,11 +1166,11 @@ the latter after AP HomePage Block 9, which ends the chosen apartment
    `planChanges`, `planAgain` and `view` take the same one.
 3. Left out for a resident: names the Cube holds, who started a run,
    held slots, the budget as D24 says, the serial number in any refusal.
-4. A run keeps the apartment it was started for.
-   `starterGone` lets a limited starter pass
-   while every room still to be sent is in its scope;
-   a room that left it is not sent, the others go on.
-   A user limited after it started a run of the whole Cube ends it, as today.
+4. A limited starter that still holds `configure` is not gone.
+   A room that is not in its scope when its turn comes is not sent
+   (`unsent`, `why` `scope`), the others go on;
+   so too for a user limited after it started a run of the whole Cube,
+   which ended the run before. Nothing new is stored.
 5. Who sees, stops, retries and undoes which run: D25.
    The lock during a resident's run: D26. Device values: D27.
 6. The events `config_run` and `config_run_room` pass the apartment's filter
@@ -1179,6 +1181,21 @@ the latter after AP HomePage Block 9, which ends the chosen apartment
 7. A restore is never shown to a resident;
    it reads that the settings cannot be changed at the moment.
 
+As built (`apartment_config.go`), beyond the list:
+
+- The scope is asked before the locks, under them, and in the Cube's queue
+  once a stay or an apartment changed.
+- A limited caller's own run is one its user started.
+  A call through an integration has one more condition:
+  the run was started through the same link,
+  or holds nothing outside the caller's apartments,
+  so that an integration limited to one does not stop an owner's run.
+- A limited caller's Retry keeps the rooms it may see alone;
+  the others can then not be retried from that run any more.
+- A guest reads the progress of its rooms, as it reads their settings,
+  and can change nothing.
+- A run over with rooms left out as `scope` records its command as failed.
+
 **10b, the pages**
 
 8. **Week programmes** and **Room settings** in ☰ for a resident,
@@ -1187,7 +1204,7 @@ the latter after AP HomePage Block 9, which ends the chosen apartment
 9. An apartment filter on both pages, for who reads Cubes too.
 10. Words without a Cube: a wait for the turn or the budget reads
     that others are sending; a stuck Cube that the house has to look at it,
-    with no reboot offered.
+    with no reboot offered (the plan's `stuck` has no numbers for it).
 
 Limits that stay: the Cube keeps its last run alone,
 so a resident's **Retry** and **Undo** end once anyone starts the next one;
@@ -1204,9 +1221,9 @@ a resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    chore(aps): HouseSettings v1.28, Block 10 for Apartments as built
+    feat(server): let a resident send settings to its own rooms (HouseSettings Block 10a)
 
-    Apartments is in main; D24 to D27 are open.
+    The server part of Block 10, with D24-A to D27-A.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -1279,3 +1296,5 @@ a resident sends to its rooms and finds no other room anywhere.
 - **v1.27** (2027-01-01): D22-A and D23-A taken and built.
 - **v1.28** (2027-01-01): Block 10 revised for Apartments as built,
   in two pull requests; D24 to D27 opened.
+- **v1.29** (2027-01-02): D24-A, D25-A, D26-A and D27-A taken;
+  Block 10a as built.

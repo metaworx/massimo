@@ -168,7 +168,7 @@ function Again({ serial, request, stamp, cls, label, name, over, sent }: {
           if (changed) setTurn((n) => n + 1);
         }
       })}>{label(plan.cost_pct)}</button>
-      {used !== undefined && used + plan.cost_pct > plan.ceiling_pct && <p class="muted small">{t("house.review.waits", { total: used + plan.cost_pct, n: plan.ceiling_pct })}</p>}
+      {used !== undefined && plan.ceiling_pct !== undefined && used + plan.cost_pct > plan.ceiling_pct && <p class="muted small">{t("house.review.waits", { total: used + plan.cost_pct, n: plan.ceiling_pct })}</p>}
       {!!plan.changed?.length && <p class="muted small">{tn("house.leftAlone", plan.changed.length)}</p>}
       <StateLine text={error} ok={false} cls="small" role="alert" />
     </div>

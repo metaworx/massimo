@@ -956,15 +956,17 @@ func TestConfigRunIntegrationUserGone(t *testing.T) {
 		t.Error("the linked user's own run does not pass")
 	}
 	// The integration's user limited to apartments limits the call, whoever
-	// it is linked to (AP Apartments, D4-A), and with it the run.
+	// it is linked to (AP Apartments, D4-A), and with it the run, which goes
+	// on in the apartment's rooms alone (HouseSettings, Block 10a).
 	if _, err := r.st.AddApartment(ctx, store.Apartment{Key: "casa"}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.st.AddStay(ctx, "casa", own, "", "", 0); err != nil {
 		t.Fatal(err)
 	}
-	if !gone(func(run *configRun) { run.userID = anna.ID }) {
-		t.Error("a user limited to apartments passes")
+	limited := &configRun{userID: anna.ID, tokenID: kept.TokenID, identityID: kept.IdentityID, level: kept.Level, instance: kept.Instance}
+	if got, limits, err := r.s.starterNow(ctx, limited); err != nil || got || len(limits) == 0 {
+		t.Errorf("a user limited to apartments: gone %v, %d limits, %v", got, len(limits), err)
 	}
 	if _, err := r.st.SetIntegration(ctx, i.UUID, func(i *store.Integration) error { i.State = store.IntegrationDisabled; return nil }, 0); err != nil {
 		t.Fatal(err)

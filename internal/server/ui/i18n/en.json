@@ -2145,6 +2145,7 @@
   "log.runWhy.store": "the run could not be stored",
   "log.runWhy.turn": "another Cube's room has its turn",
   "log.runWhy.stuck": "the Cube sends nothing on",
+  "log.runWhy.scope": "whoever started it may no longer set this room",
   "log.sum.settled": "the alert of line {line} ({kind})",
   "log.keyFileOccasion.first_start": "first start without the option",
   "log.keyFileOccasion.first_config": "first backup configuration",

@@ -25,7 +25,7 @@ import { stillCube } from "../shared/me";
 import { BudgetLine } from "./budget";
 import { Changes } from "./changes";
 import { Stuck } from "./stuck";
-import { planRun, usedPct } from "../shared/runcost";
+import { CEILING, planRun, usedPct } from "../shared/runcost";
 import { lockWords } from "../shared/runlock";
 import { type Choice, discard, gone } from "../shared/runselection";
 import { closeView, lockOf, type ReviewItem, send, show, type View, view } from "../shared/runs";
@@ -140,8 +140,8 @@ function CubePart({ serial, r, chosen, left }: { serial: string; r: Read | undef
       <>
         {r.replanned && <Notice role="alert" text={t("house.review.replanned")} />}
         {r.error && <StateLine text={r.error} ok={false} cls="small" role="alert" />}
-        <BudgetLine used={known} added={plan.cost_pct} ceiling={plan.ceiling_pct} />
-        {plan.stuck && <Stuck serial={serial} held={plan.stuck.held_slots} text={t("house.stuck.may", { held: plan.stuck.held_slots, max: plan.stuck.max_slots })} />}
+        <BudgetLine used={known} added={plan.cost_pct} ceiling={plan.ceiling_pct ?? CEILING} />
+        {plan.stuck && <Stuck serial={serial} held={plan.stuck.held_slots} text={t("house.stuck.may", { held: plan.stuck.held_slots ?? 0, max: plan.stuck.max_slots ?? 0 })} />}
         {losses(serial, plan, overview, chosen).map((l) => <Notice key={l.key} cls="house-loses" text={t("house.review.loses", { device: l.device, what: l.what })} />)}
         {plan.rooms.map((x) => {
           const n = namesOf(serial, overview, x.room_id);
@@ -159,10 +159,10 @@ function CubePart({ serial, r, chosen, left }: { serial: string; r: Read | undef
           <Notice key={s.key} cls="house-silent" text={t(s.device.out_of_date ? "house.review.outOfDate" : "house.review.silent", { device: shownName(serial, s.key, s.device.name) })} />
         ))}
         <p class="small house-cost">
-          {t(known === undefined ? "house.review.costUnknown" : "house.review.cost", { wakeups: tn("house.wakeups", wakeups), radiograms: tn("house.radiograms", radiograms), cost: plan.cost_pct, now: plan.duty_cycle_pct })}
+          {t(known === undefined ? "house.review.costUnknown" : "house.review.cost", { wakeups: tn("house.wakeups", wakeups), radiograms: tn("house.radiograms", radiograms), cost: plan.cost_pct, now: plan.duty_cycle_pct ?? 0 })}
         </p>
-        <p class="muted small">{t("house.review.ceiling", { n: plan.ceiling_pct })}</p>
-        {total > plan.ceiling_pct && <Notice cls="house-waits" text={t("house.review.waits", { total, n: plan.ceiling_pct })} />}
+        {plan.ceiling_pct !== undefined && <p class="muted small">{t("house.review.ceiling", { n: plan.ceiling_pct })}</p>}
+        {plan.ceiling_pct !== undefined && total > plan.ceiling_pct && <Notice cls="house-waits" text={t("house.review.waits", { total, n: plan.ceiling_pct })} />}
         <p class="muted small house-backup">{t(plan.backup ? "house.review.backup" : "house.review.noBackup", { cost: plan.cost_pct })}</p>
       </>
     );

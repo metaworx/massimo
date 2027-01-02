@@ -273,8 +273,9 @@ type runPlan struct {
 // thermostat's fields that differ from what it has. A later change wins
 // over an earlier one of the same field. It refuses an unknown room or
 // thermostat, a value out of range, a minimum above the maximum, and a
-// request that changes nothing.
-func (s *Server) planChanges(rt *runtime, req configPlanRequest) (runPlan, error) {
+// request that changes nothing. A room or a device outside set is refused
+// exactly as one the Cube does not have.
+func (s *Server) planChanges(rt *runtime, req configPlanRequest, set cubeRooms) (runPlan, error) {
 	p := runPlan{equal: []equalField{}}
 	md := rt.client.Snapshot().Metadata()
 	if md == nil {
@@ -289,7 +290,7 @@ func (s *Server) planChanges(rt *runtime, req configPlanRequest) (runPlan, error
 			return p, refuse(http.StatusNotFound, codeRoomUnknown, ch.RoomID)
 		}
 		room := uint8(ch.RoomID)
-		if _, ok := rt.hidden().Room(md, room); !ok {
+		if _, ok := rt.hidden().Room(md, room); !ok || !set.has(room) {
 			return p, refuse(http.StatusNotFound, codeRoomUnknown, room)
 		}
 		if _, ok := want[room]; !ok {
@@ -304,7 +305,7 @@ func (s *Server) planChanges(rt *runtime, req configPlanRequest) (runPlan, error
 		}
 		targets := devices[room]
 		if ch.RFAddress != "" {
-			rf, err := deviceOf(rt, ch.RFAddress)
+			rf, err := deviceOfRooms(rt, set, ch.RFAddress)
 			if err != nil {
 				return p, err
 			}
@@ -784,7 +785,7 @@ func (s *Server) readPlanRequest(w http.ResponseWriter, r *http.Request) (config
 
 // planConfigRun handles POST /config/plan.
 func (s *Server) planConfigRun(w http.ResponseWriter, r *http.Request) error {
-	rt, err := s.servedCube(r)
+	rt, err := s.runCube(r, true)
 	if err != nil {
 		return err
 	}
@@ -802,12 +803,12 @@ func (s *Server) planConfigRun(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		again, err := s.planAgain(rt, old, req.Action, uint8(req.RoomID))
+		again, err := s.planAgain(rt, old, req.Action, uint8(req.RoomID), cubeRoomsOf(r.Context()), limitedCaller(r))
 		if err != nil {
 			return err
 		}
 		p, changed = again.runPlan, again.changed
-	} else if p, err = s.planChanges(rt, req); err != nil {
+	} else if p, err = s.planChanges(rt, req, cubeRoomsOf(r.Context())); err != nil {
 		return err
 	}
 	v, err := s.planView(rt, p)
@@ -815,6 +816,14 @@ func (s *Server) planConfigRun(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v.Changed = changed
+	if limitedCaller(r) {
+		// that the Cube may be stuck is said, its slots are not
+		if v.Stuck != nil {
+			v.Stuck = &stuckView{}
+		}
+		writeJSON(w, http.StatusOK, limitedPlanView{configPlanView: v})
+		return nil
+	}
 	writeJSON(w, http.StatusOK, v)
 	return nil
 }

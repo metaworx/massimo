@@ -88,8 +88,9 @@ func TestApartmentRoomProgramNextSwitch(t *testing.T) {
 	}
 }
 
-// A settings run's lines are the house's: an apartment's stream carries
-// none, a room's of the guest's neither.
+// A settings run's lines are the house's: an apartment's stream says of a
+// held room's only that something changed, and nothing of a run with no held
+// room (HouseSettings, Block 10a).
 func TestApartmentStreamAndASettingsRun(t *testing.T) {
 	t.Parallel()
 	v := startViewRig(t)
@@ -116,7 +117,9 @@ func TestApartmentStreamAndASettingsRun(t *testing.T) {
 		seen = append(seen, string(b))
 		return e.Kind == "drift"
 	})
-	if text := strings.Join(seen, "\n"); strings.Contains(text, "config_run") || strings.Contains(text, "run-of-the-house") {
+	text := strings.Join(seen, "\n")
+	if strings.Contains(text, `"Kind":"config_run"`) || !strings.Contains(text, `"Kind":"config_run_room"`) ||
+		strings.Contains(text, "run-of-the-house") || strings.Contains(text, "failed") {
 		t.Errorf("the guest's stream tells of the run: %s", text)
 	}
 }

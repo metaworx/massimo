@@ -95,12 +95,15 @@ type shownRoom struct {
 }
 
 // shownRooms is what a principal may see of a Cube's rooms and their
-// thermostats, the one filter of GET /config: today, for everyone, all but
-// the hidden room and the hidden devices. Thermostats come as GET
+// thermostats, the one filter of GET /config: all but the hidden room and
+// the hidden devices, and on an apartment's route the rooms of its set. Thermostats come as GET
 // rooms/{id}/config lists them, radiator thermostats first.
-func (rt *runtime) shownRooms(md *cube.Metadata) []shownRoom {
+func (rt *runtime) shownRooms(md *cube.Metadata, set cubeRooms) []shownRoom {
 	var out []shownRoom
 	for _, room := range rt.hidden().VisibleRooms(md) {
+		if !set.has(room.ID) {
+			continue
+		}
 		radiators, walls := roomThermostats(rt, room.ID)
 		out = append(out, shownRoom{room: room, thermostats: append(radiators, walls...)})
 	}
@@ -109,7 +112,15 @@ func (rt *runtime) shownRooms(md *cube.Metadata) []shownRoom {
 
 // getConfigOverview handles GET /config.
 func (s *Server) getConfigOverview(w http.ResponseWriter, r *http.Request) error {
-	rt, err := s.cube(r)
+	// A limited caller reads it to configure, as a resident (D25-A); a guest
+	// reads its rooms' settings one by one.
+	limited := limitedCaller(r)
+	if limited {
+		if err := s.require(r, "configure"); err != nil {
+			return err
+		}
+	}
+	rt, err := s.runCube(r, false)
 	if err != nil {
 		return err
 	}
@@ -122,8 +133,11 @@ func (s *Server) getConfigOverview(w http.ResponseWriter, r *http.Request) error
 		names[d.RFAddress] = d.Name
 	}
 	v := configOverview{Budget: rt.client.Budget(), Rooms: []overviewRoom{}}
-	for _, sr := range rt.shownRooms(md) {
+	for _, sr := range rt.shownRooms(md, cubeRoomsOf(r.Context())) {
 		room := overviewRoom{ID: sr.room.ID, Name: sr.room.Name, Devices: []overviewDevice{}}
+		if limited {
+			room.Name = labelledName(r.Context(), rt, sr.room.ID, sr.room.Name)
+		}
 		if rp, ok := rt.programOfRoom(sr.room.ID); ok {
 			if value, ok := rt.overviewValue(sr.room.ID); ok {
 				room.ProgramEtag, room.Value = rp.etag, value
@@ -132,10 +146,17 @@ func (s *Server) getConfigOverview(w http.ResponseWriter, r *http.Request) error
 		for _, rf := range sr.thermostats {
 			if d, ok := rt.overviewDevice(rf); ok {
 				d.Name = names[rf]
+				if limited {
+					d.Name = labelledDevice(r.Context(), rt, rf, d.Name)
+				}
 				room.Devices = append(room.Devices, d)
 			}
 		}
 		v.Rooms = append(v.Rooms, room)
+	}
+	if limited {
+		writeJSON(w, http.StatusOK, limitedOverview{configOverview: v})
+		return nil
 	}
 	writeJSON(w, http.StatusOK, v)
 	return nil
