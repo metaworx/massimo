@@ -12,6 +12,8 @@ package server
 // such a caller is refused whatever its method: it is a reverse proxy
 // that is not trusted, whose Host is its own name and not this port's.
 // The caller is the TCP peer, never what a forwarding header says.
+// Where Options.NoPlainHTTP is set, nobody is answered in plain HTTP, this
+// computer itself included.
 
 import (
 	"fmt"
@@ -70,8 +72,12 @@ func ParsePlainHTTP(v string) (PlainHTTP, error) {
 
 // plainAllowed reports whether a plain request is answered: from this
 // computer, by its loopback or by the address the connection reached,
-// from a trusted proxy, or from a caller PlainHTTP names.
+// from a trusted proxy, or from a caller PlainHTTP names; never with
+// NoPlainHTTP.
 func (s *Server) plainAllowed(r *http.Request) bool {
+	if s.opts.NoPlainHTTP {
+		return false
+	}
 	if s.opts.PlainHTTP.All {
 		return true
 	}
@@ -137,6 +143,9 @@ func (s *Server) refusePlain(w http.ResponseWriter, r *http.Request) {
 		}
 		if viaProxy {
 			setting = "a reverse proxy at this address is to be named in " + env.TrustedProxies
+		}
+		if s.opts.NoPlainHTTP {
+			setting = "this server answers no plain HTTP: call https://"
 		}
 		s.log.Warn("api: plain HTTP refused", "remote", peer, "method", r.Method, "path", r.URL.Path, "answer", answer, "allow", setting)
 	}

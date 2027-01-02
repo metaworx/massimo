@@ -415,6 +415,7 @@ class AddonClient(
             ServerLink.BATTERY to false,
             ServerLink.NEEDS_SETUP to false,
             ServerLink.OWNER to false,
+            ServerLink.CA to "",
         )
     }
 }

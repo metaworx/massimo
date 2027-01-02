@@ -13,7 +13,7 @@ object Link {
      * changed, a meaning changed); an added key of the status does not raise it. The app compares it with the add-on's and says which
      * of the two to update.
      */
-    const val PROTOCOL = 1
+    const val PROTOCOL = 2
 
     /** PORT is the port of the phone's own server, on the loopback and, with the LAN switch, on every interface. */
     const val PORT = 8099
@@ -45,6 +45,9 @@ object Link {
     const val MAINTENANCE = "maintenance"
     /** DELETABLE says whether there is data of the server for `deleteData` to remove; an add-on without that call leaves it out. */
     const val DELETABLE = "deletable"
+
+    /** CA is the public key of the server's certificate authority, in base64; "" for none, and an add-on that does not name it leaves it out. */
+    const val CA = "ca"
 
     /** MAINTENANCE_ON is the key of setMaintenance's answer that says whether the mode is on. */
     const val MAINTENANCE_ON = "on"

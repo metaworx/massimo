@@ -14,18 +14,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Proxy
 import java.net.Socket
 import java.net.URL
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.regex.Pattern
 import java.util.zip.ZipFile
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
@@ -184,16 +185,20 @@ object Local {
         (s.session.peerCertificates.first() as X509Certificate).subjectAlternativeNames.orEmpty().map { it[1].toString() }
     }
 
-    // secured runs [on] over a TLS connection to [host] whose chain ends at [ca]; a socket of the factory checks the chain
-    // alone, where HttpsURLConnection would check the name too.
-    private fun <T> secured(host: String, ca: String, on: (SSLSocket) -> T): T {
+    // context is a TLS context that trusts no authority but [ca], a certificate in PEM.
+    private fun context(ca: String): SSLContext {
         val trusted = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
             load(null, null)
             setCertificateEntry("ca", CertificateFactory.getInstance("X.509").generateCertificate(ca.byteInputStream()))
         }
         val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(trusted) }
-        val context = SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }
-        (context.socketFactory.createSocket() as SSLSocket).use { s ->
+        return SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }
+    }
+
+    // secured runs [on] over a TLS connection to [host] whose chain ends at [ca]; a socket of the factory checks the chain
+    // alone, where HttpsURLConnection would check the name too.
+    private fun <T> secured(host: String, ca: String, on: (SSLSocket) -> T): T {
+        (context(ca).socketFactory.createSocket() as SSLSocket).use { s ->
             s.connect(InetSocketAddress(host, PORT), CONNECT_MS)
             s.soTimeout = HTTP_MS
             return on(s)
@@ -219,6 +224,13 @@ object Local {
         }
     }
 
+    /** plain is `GET /<path>` at [host] in plain HTTP, sent as the system sends it: the status of the answer and its `Location`. */
+    fun plain(host: String, path: String): Pair<Int, String> = Socket().use { s ->
+        s.connect(InetSocketAddress(host, PORT), CONNECT_MS)
+        s.soTimeout = HTTP_MS
+        statusLine(s, host, path)
+    }
+
     // statusLine sends `GET /<path>` on the socket and reads the status of the answer and its Location, "" for none.
     private fun statusLine(s: Socket, host: String, path: String): Pair<Int, String> {
         s.getOutputStream().write("GET /$path HTTP/1.1\r\nHost: $host:$PORT\r\nConnection: close\r\n\r\n".toByteArray())
@@ -227,9 +239,16 @@ object Local {
         return status to lines.firstOrNull { it.startsWith("Location:", ignoreCase = true) }?.substringAfter(':')?.trim().orEmpty()
     }
 
-    /** get is `GET <path>` at the loopback, plain HTTP, as the page of the app asks the phone's server; it returns the status and the body. */
+    /** caFile is the certificate authority of the server on the phone, in PEM, read as root from the add-on's files. */
+    fun caFile(): String = root("cat /data/data/$ADDON/no_backup/core/tls/ca.pem")
+
+    /**
+     * get is `GET <path>` at the loopback over TLS, as the page of the app asks the phone's server, trusting the server's own
+     * certificate authority ([caFile]) and no other, its names checked; it returns the status and the body.
+     */
     fun get(path: String, token: String = ""): Pair<Int, String> {
-        val c = URL("http://127.0.0.1:$PORT/$path").openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        val c = URL("https://127.0.0.1:$PORT/$path").openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+        c.sslSocketFactory = context(caFile()).socketFactory
         try {
             c.connectTimeout = HTTP_MS
             c.readTimeout = HTTP_MS
@@ -241,10 +260,19 @@ object Local {
         }
     }
 
-    /** answers reports whether the server answers `GET /healthz` at the loopback with its `ok`. */
+    /**
+     * answers reports whether the server answers `GET /healthz` at the loopback with its `ok`; false while the server has
+     * not made its certificate authority, as at its first start.
+     */
     fun answers(): Boolean = try {
-        val (code, body) = get("healthz")
-        code == 200 && JSONObject(body).optBoolean("ok")
+        if (caFile().isBlank()) {
+            false
+        } else {
+            val (code, body) = get("healthz")
+            code == 200 && JSONObject(body).optBoolean("ok")
+        }
+    } catch (e: GeneralSecurityException) {
+        false
     } catch (e: IOException) {
         false
     } catch (e: org.json.JSONException) {

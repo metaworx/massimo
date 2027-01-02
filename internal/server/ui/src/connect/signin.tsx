@@ -115,6 +115,40 @@ const FAILURES: Record<SignInCode, { key: string | null; other?: boolean }> = {
 const KSF = /^m=(\d+),t=(\d+),p=(\d+)$/;
 const CEILING = [65536, 4, 4];
 
+// stretchable says whether the stretching a server asks, ksf, is one the phone does.
+function stretchable(ksf: string): "unreadable" | "too_much" | "" {
+  const asked = KSF.exec(ksf);
+  if (!asked) return "unreadable";
+  return CEILING.some((most, i) => Number(asked[i + 1]) > most) ? "too_much" : "";
+}
+
+/**
+ * signInUnasked signs user in with password at url with no sheet and saves the server as name, by the calls of the
+ * sheet: for the phone's own server as its owner is made, whose CA the app takes from the add-on (AP MobileApp v2.7).
+ * It resolves the server saved with its session, and null for any refusal or failure.
+ */
+export async function signInUnasked(url: string, user: string, password: string, node: string, name: string): Promise<Server | null> {
+  const bridge = conn.bridge!;
+  if (!bridge.signInStart || !bridge.signInFinish) return null;
+  let handle = "";
+  try {
+    const opaque = await opaqueModule();
+    const start = opaque.client.startLogin({ password });
+    const got = await bridge.signInStart(url, user, start.startLoginRequest, node, "");
+    handle = got.handle;
+    if (stretchable(got.ksf)) return null;
+    const end = opaque.client.finishLogin({ clientLoginState: start.clientLoginState, loginResponse: got.ke2, password, keyStretching: keyStretching(got.ksf) });
+    if (!end) return null;
+    handle = ""; // signInFinish takes it
+    const done = await bridge.signInFinish(got.handle, end.finishLoginRequest, name, []);
+    return done.failed || done.step ? null : done.server;
+  } catch (e) {
+    return null;
+  } finally {
+    if (handle) await bridge.signInDrop?.(handle).catch(() => undefined);
+  }
+}
+
 // The nodes and CA keys of the links whose server's answer was judged and added no server, each with the time it was barred
 // at, for a day from then (D59-D): kept in localStorage, on the phone, over the app's closing; where the storage refuses, the
 // map holds them until the page is loaded anew. Node ids, CA fingerprints and those times alone.
@@ -330,9 +364,9 @@ async function attempt(s: SignInState, user: string, password: string) {
     const got = await bridge.signInStart!(s.url, user, start.startLoginRequest, s.node, s.ca);
     handle = got.handle;
     if (s.closed) return;
-    const asked = KSF.exec(got.ksf);
-    if (!asked) return tell(s, "connect.signin.unreached");
-    if (CEILING.some((most, i) => Number(asked[i + 1]) > most)) return another(s, t("connect.signin.ksf"));
+    const much = stretchable(got.ksf);
+    if (much === "unreadable") return tell(s, "connect.signin.unreached");
+    if (much) return another(s, t("connect.signin.ksf"));
     // from here the server's answer is judged: one outcome for a link, and no other way when it comes again
     if (s.link) {
       bar([s.node, s.ca], true);

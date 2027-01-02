@@ -47,6 +47,8 @@ class SignIn(
     private val proven: Proven,
     private val now: () -> Date = { Date() },
     private val nanos: () -> Long = System::nanoTime,
+    // the CA key pinned at the phone's own server ([PhonePin.key]) by the address, "" for none; null for another address
+    private val phoneCa: (base: String) -> String? = { null },
 ) {
     /** Started is what the page gets of a start: the [handle] for the rest, and the server's [ke2] and [ksf] for OPAQUE. */
     class Started(val handle: String, val ke2: String, val ksf: String)
@@ -187,11 +189,20 @@ class SignIn(
     // opened makes the first contact and keeps what the finish judges; nothing of the answer but KE2 and ksf leaves it
     private fun opened(base: String, user: String, ke1: String, node: String, linkCa: String, wait: DropWait): Pending {
         val began = nanos()
-        val linked = if (linkCa.isEmpty()) null else proven.linkedAt(node, linkCa, base)
+        // the phone's own server is trusted by the key the add-on names alone, never by what its handshake shows
+        val own = phoneCa(base)
+        if (own != null) {
+            if (own.isEmpty()) throw told(UNREACHED)
+            if (linkCa.isNotEmpty() && CaTrust.fingerprintOf(own) != linkCa) throw told(CA_OTHER)
+        }
+        val linked = if (own != null || linkCa.isEmpty()) null else proven.linkedAt(node, linkCa, base)
         val answer: JSONObject
         val ca: String
         var leafFp = ""
-        if (linked != null) {
+        if (own != null) {
+            ca = own
+            answer = api.loginStart(base, Pin(ca = ca, node = node), user, ke1)
+        } else if (linked != null) {
             ca = linked
             answer = api.loginStart(base, Pin(ca = ca, node = node), user, ke1)
         } else {

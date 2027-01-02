@@ -305,6 +305,27 @@ class SignInTest {
         refused(site)
     }
 
+    // The phone's own server is trusted by the key the add-on names, never by what its handshake shows: another CA's
+    // handshake is refused with nothing sent, a link that names another key too, and no key is no sign-in at all.
+    @Test
+    fun thePhonesOwnAddressIsSignedInByTheAddonsKeyAlone() {
+        val site = server()
+        fun own(key: String, link: String = "") = code {
+            SignIn(api, store, sessions, proven, nanos = { clock }, phoneCa = { key }).start(site.base, "anna", "ke1-x", "", link)
+        }
+        assertEquals("another CA than the add-on's", SignIn.UNREACHED, own(other.ca))
+        // the app may ask for the signed answer, which carries no name; the sign-in's start is not sent
+        assertTrue(site.paths().toString(), "/api/v1/login/start" !in site.paths())
+        assertEquals("no key said", SignIn.UNREACHED, own(""))
+        assertEquals("a link of another key", SignIn.CA_OTHER, own(box.ca, CaTrust.fingerprintOf(other.ca)))
+        assertTrue(site.paths().toString(), "/api/v1/login/start" !in site.paths())
+
+        val with = SignIn(api, store, sessions, proven, nanos = { clock }, phoneCa = { box.ca })
+        val done = with.finish(with.start(site.base, "anna", "ke1-x", "", "").handle, ke3, "This phone", emptyList())
+        assertEquals("anna", done.user)
+        assertEquals(box.ca, ServerStore(file).list().single().ca)
+    }
+
     @Test
     fun aRefusalOfTheServerIsAFixedCode() {
         val site = server()

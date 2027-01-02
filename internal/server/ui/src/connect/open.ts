@@ -35,7 +35,7 @@ import type { Probe, Server } from "./types";
 // An invitation's hash (`#invite=…&user=…`, or `#user=…`) is opened at an
 // https:// address alone, the server's other one where a plain one answered
 // first and that one answers too, but at own, the loopback address of the
-// phone's own server where s has it (loopbackOf), plain as it is. opts {ca}
+// phone's own server where s has it (loopbackOf). opts {ca}
 // is the link's CA key, which the app compares with the one it holds. Where
 // it is not opened at once, the user is told. It resolves whether the server
 // was opened.
@@ -49,7 +49,7 @@ export async function openServer(id: string, opts?: { signIn?: boolean; ca?: str
     if (conn.opening) return false;
     let at = p.url!;
     // the code never goes over plain HTTP on a network: where a plain address answered, as at home, the https:// one if it
-    // answers too; the phone's own loopback is on none, and before any other address
+    // answers too; the phone's own loopback never leaves the phone, and comes before any other address
     if (invited && own) at = own;
     else if (invited && plainHTTP(at)) {
       conn.opening = true;

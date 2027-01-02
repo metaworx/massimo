@@ -94,6 +94,8 @@ object Origins {
         "core.users", "core.createOwner", "core.setPassword", "core.setMaintenance",
         // within version 14 (AP MobileApp v2.7, Block 29): the phone server's data deleted
         "core.deleteData",
+        // within version 14 (AP MobileApp v2.7, Block 27): answered once the app is in front
+        "front",
     )
     // openServerSettings and openAppSettings (contract version 5) hand over to the connect page, as connect does: the server's
     // page passes no id and reads nothing of them (AP MobileApp, D73-A)

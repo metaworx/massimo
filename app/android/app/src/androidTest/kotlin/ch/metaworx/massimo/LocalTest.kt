@@ -132,7 +132,7 @@ abstract class LocalTest {
         showCard()
         page.click("#core-open")
         page.waitFor(
-            "location.href.startsWith('http://127.0.0.1:8099/') && document.readyState === 'complete' && typeof signIn === 'function'",
+            "location.href.startsWith('https://127.0.0.1:8099/') && document.readyState === 'complete' && typeof signIn === 'function'",
             "the phone's server's page",
         )
     }

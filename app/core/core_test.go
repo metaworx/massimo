@@ -5,6 +5,8 @@ package core
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"net"
@@ -18,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/serve"
@@ -201,18 +204,25 @@ func finishes(f func()) bool {
 	}
 }
 
+// anyCert takes the certificate of the server's own authority, which the
+// test's system does not trust; TestTheLoopbackSpeaksTLSAlone checks the
+// chain.
+var anyCert = testkit.WithClient(&http.Client{Transport: &http.Transport{
+	TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableKeepAlives: true,
+}})
+
 // get reads a path of the server at addr; the second result is the
 // error of a server that does not answer.
 func get(t *testing.T, addr, path string) (*http.Response, string, error) {
 	t.Helper()
-	resp, text, err := testkit.TryRequest("http://"+addr, http.MethodGet, path, "", "", testkit.Raw())
+	resp, text, err := testkit.TryRequest("https://"+addr, http.MethodGet, path, "", "", testkit.Raw(), anyCert)
 	return resp, text, err
 }
 
 // healthy fails the test unless /healthz of the server at addr says ok.
 func healthy(t *testing.T, addr string) {
 	t.Helper()
-	resp, text := testkit.Request(t, "http://"+addr, http.MethodGet, "/healthz", "", "", testkit.Raw())
+	resp, text := testkit.Request(t, "https://"+addr, http.MethodGet, "/healthz", "", "", testkit.Raw(), anyCert)
 	var h struct {
 		OK bool `json:"ok"`
 	}
@@ -245,11 +255,11 @@ func TestStartServesTheFakeCube(t *testing.T) {
 	if err != nil || ip != "127.0.0.1" || port == "" || port == "0" {
 		t.Fatalf("Status address %q: %v", st.Address, err)
 	}
-	if !st.Running || st.URL != "http://"+st.Address || st.Version != "v9.9.9-test" || st.Error != "" {
+	if !st.Running || st.URL != "https://"+st.Address || st.Version != "v9.9.9-test" || st.Error != "" {
 		t.Fatalf("Status %+v", st)
 	}
 	healthy(t, st.Address)
-	_, text := testkit.Request(t, "http://"+st.Address, http.MethodGet, "/healthz", "", "", testkit.Raw())
+	_, text := testkit.Request(t, "https://"+st.Address, http.MethodGet, "/healthz", "", "", testkit.Raw(), anyCert)
 	if !strings.Contains(text, "v9.9.9-test") {
 		t.Fatalf("/healthz does not name the version: %s", text)
 	}
@@ -267,7 +277,7 @@ func TestStartServesTheFakeCube(t *testing.T) {
 			FixedBy string `json:"fixed_by"`
 		} `json:"announce"`
 	}
-	_, text = testkit.Request(t, "http://"+st.Address, http.MethodGet, "/api/v1/settings", key, "")
+	_, text = testkit.Request(t, "https://"+st.Address, http.MethodGet, "/api/v1/settings", key, "", anyCert)
 	if err := json.Unmarshal([]byte(text), &settings); err != nil || settings.Announce.FixedBy != "the app" {
 		t.Fatalf("the announce setting's fixed_by %q, want the app (%v): %s", settings.Announce.FixedBy, err, text)
 	}
@@ -276,7 +286,7 @@ func TestStartServesTheFakeCube(t *testing.T) {
 		Connected bool   `json:"connected"`
 	}
 	if !testkit.Within(10*time.Second, func() bool {
-		resp, text, err := testkit.TryRequest("http://"+st.Address, http.MethodGet, "/api/v1/cubes", key, "")
+		resp, text, err := testkit.TryRequest("https://"+st.Address, http.MethodGet, "/api/v1/cubes", key, "", anyCert)
 		list = nil
 		return err == nil && resp.StatusCode == http.StatusOK && json.Unmarshal([]byte(text), &list) == nil &&
 			len(list) == 1 && list[0].Serial == "KEQ0000100" && list[0].Connected
@@ -315,12 +325,12 @@ func TestStartServesTheFakeCube(t *testing.T) {
 func TestStatusURLForAWildcardListen(t *testing.T) {
 	t.Parallel()
 	for addr, want := range map[string]string{
-		"127.0.0.1:8099":    "http://127.0.0.1:8099",
-		"192.0.2.7:8099":    "http://192.0.2.7:8099",
-		"0.0.0.0:8099":      "http://127.0.0.1:8099",
-		"[::]:8099":         "http://127.0.0.1:8099",
-		"[::1]:8099":        "http://[::1]:8099",
-		"[2001:db8::1]:443": "http://[2001:db8::1]:443",
+		"127.0.0.1:8099":    "https://127.0.0.1:8099",
+		"192.0.2.7:8099":    "https://192.0.2.7:8099",
+		"0.0.0.0:8099":      "https://127.0.0.1:8099",
+		"[::]:8099":         "https://127.0.0.1:8099",
+		"[::1]:8099":        "https://[::1]:8099",
+		"[2001:db8::1]:443": "https://[2001:db8::1]:443",
 	} {
 		if got := localURL(addr); got != want {
 			t.Errorf("localURL(%q) = %q, want %q", addr, got, want)
@@ -332,7 +342,7 @@ func TestStatusURLForAWildcardListen(t *testing.T) {
 	}
 	st := statusOf(t, h.statusJSON())
 	_, port, err := net.SplitHostPort(st.Address)
-	if err != nil || st.URL != "http://127.0.0.1:"+port {
+	if err != nil || st.URL != "https://127.0.0.1:"+port {
 		t.Fatalf("a listen on every address: address %q, url %q (%v)", st.Address, st.URL, err)
 	}
 	healthy(t, "127.0.0.1:"+port)
@@ -361,7 +371,7 @@ func TestEntryPointsRecoverAPanic(t *testing.T) {
 	// The server is at the address it says, and the Cubes' read panics.
 	h.mu.Lock()
 	h.run = &running{
-		address: "127.0.0.1:1", url: "http://127.0.0.1:1", done: make(chan struct{}),
+		address: "127.0.0.1:1", url: "https://127.0.0.1:1", done: make(chan struct{}),
 		cancel: func() { panic("cancel boom") },
 		cubes:  func(context.Context) ([]cubeStatus, error) { panic("cubes boom") },
 	}
@@ -486,8 +496,8 @@ func TestStartDefaultsAreLoopbackWithoutProxyOrAnnouncement(t *testing.T) {
 	if got.Announce.On || got.Announce.Auto || got.Announce.FixedBy != "the app" {
 		t.Errorf("announce %+v, want none, fixed by the app", got.Announce)
 	}
-	if got.Token != "" || got.TLS != (serve.TLS{RenewForAddress: true}) || got.PlainHTTP.All || len(got.PlainHTTP.From) != 0 {
-		t.Errorf("token or plain HTTP set, or TLS not the renewal for a new address alone: %+v", got)
+	if got.Token != "" || got.TLS != (serve.TLS{RenewForAddress: true}) || !got.NoPlainHTTP {
+		t.Errorf("token set, plain HTTP answered, or TLS not the renewal for a new address alone: %+v", got)
 	}
 	if got.PollInterval != nil || got.RefreshInterval != nil || got.DiscoverInterval != nil {
 		t.Errorf("intervals set: %v %v %v", got.PollInterval, got.RefreshInterval, got.DiscoverInterval)
@@ -509,7 +519,7 @@ func TestOptionsReachTheConfiguration(t *testing.T) {
 		got = cfg
 		return nil, errors.New("not opened")
 	}
-	opts := `{"version":"v1.2.3","proxy":["KEQ0000100=127.0.0.1:62910"],"announce":true,"name":"Phone","plain_http":"192.168.1.0/24",
+	opts := `{"version":"v1.2.3","proxy":["KEQ0000100=127.0.0.1:62910"],"announce":true,"name":"Phone",
 		"poll_interval":"0","refresh_interval":"90m","discover_interval":"15s"}`
 	if err := h.start(ownedDir(t, h), "0.0.0.0:0", opts); err == nil {
 		t.Fatal("Start opened nothing and did not fail")
@@ -524,8 +534,8 @@ func TestOptionsReachTheConfiguration(t *testing.T) {
 		got.Announce.FixedBy != "the app" {
 		t.Errorf("announce %+v", got.Announce)
 	}
-	if got.PlainHTTP.All || len(got.PlainHTTP.From) != 1 || got.PlainHTTP.From[0].String() != "192.168.1.0/24" {
-		t.Errorf("plain HTTP %+v", got.PlainHTTP)
+	if !got.NoPlainHTTP {
+		t.Error("the phone's server answers plain HTTP")
 	}
 	if got.PollInterval == nil || *got.PollInterval != 0 || got.RefreshInterval == nil || *got.RefreshInterval != 90*time.Minute ||
 		got.DiscoverInterval == nil || *got.DiscoverInterval != 15*time.Second {
@@ -548,7 +558,7 @@ func TestOptionsAreChecked(t *testing.T) {
 		{"blank", "  \n", ""},
 		{"null", "null", ""},
 		{"an empty object", "{}", ""},
-		{"every key", `{"version":"v1","proxy":["off"],"announce":false,"name":"n","plain_http":"off","poll_interval":"1s","refresh_interval":"0","discover_interval":"0s"}`, ""},
+		{"every key", `{"version":"v1","proxy":["off"],"announce":false,"name":"n","poll_interval":"1s","refresh_interval":"0","discover_interval":"0s"}`, ""},
 		{"an unknown key", `{"listen":"127.0.0.1:1"}`, `unknown key "listen"`},
 		{"a key in another case", `{"Version":"v1"}`, `unknown key "Version"`},
 		{"a known key beside an unknown one", `{"version":"v1","token":"x"}`, `unknown key "token"`},
@@ -562,7 +572,7 @@ func TestOptionsAreChecked(t *testing.T) {
 		{"a duration without a unit", `{"refresh_interval":"10"}`, "refresh_interval"},
 		{"a negative duration", `{"discover_interval":"-1s"}`, "negative"},
 		{"a number for a duration", `{"poll_interval":10}`, "poll_interval"},
-		{"a caller that is no address", `{"plain_http":"the whole LAN"}`, "plain_http"},
+		{"the setting of plain HTTP there is no more", `{"plain_http":"off"}`, `unknown key "plain_http"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -1146,5 +1156,40 @@ func TestConcurrentCalls(t *testing.T) {
 	}
 	if st := statusOf(t, h.statusJSON()); st.Running {
 		t.Fatalf("Status after the Stops %+v", st)
+	}
+}
+
+// The phone's server speaks TLS at the loopback as at every address, under
+// a certificate its own authority signed for 127.0.0.1, and answers no
+// plain HTTP there: a read is redirected to https://, any other request is
+// refused (AP MobileApp v2.7, D216-C).
+func TestTheLoopbackSpeaksTLSAlone(t *testing.T) {
+	t.Parallel()
+	h := testHost(t)
+	dir := ownedDir(t, h)
+	if err := h.start(dir, "127.0.0.1:0", quiet); err != nil {
+		t.Fatal(err)
+	}
+	addr := statusOf(t, h.statusJSON()).Address
+	ca, err := certs.ReadCA(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(ca)
+	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}
+	t.Cleanup(tr.CloseIdleConnections)
+	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if resp, text := testkit.Request(t, "https://"+addr, http.MethodGet, "/healthz", "", "", testkit.Raw(), testkit.WithClient(client)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /healthz over TLS: %s %q", resp.Status, text)
+	}
+	plain := testkit.WithClient(client)
+	resp, _ := testkit.Request(t, "http://"+addr, http.MethodGet, "/healthz", "", "", testkit.Raw(), plain)
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "https://"+addr+"/healthz" {
+		t.Fatalf("a plain GET from the loopback: %s to %q", resp.Status, resp.Header.Get("Location"))
+	}
+	resp, text := testkit.Request(t, "http://"+addr, http.MethodPost, "/api/v1/login/start", "", `{"user":"owner","ke1":""}`, testkit.WithoutToken(), plain)
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(text, "plain_http_refused") {
+		t.Fatalf("a plain POST from the loopback: %s %q", resp.Status, text)
 	}
 }

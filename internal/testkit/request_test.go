@@ -238,6 +238,20 @@ func TestRequestRawIsNoTokenAndNoContentType(t *testing.T) {
 	}
 }
 
+// WithClient sends through the client given: a server under a certificate
+// of its own is reached through its client, and not without it.
+func TestRequestWithClient(t *testing.T) {
+	t.Parallel()
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "own") }))
+	t.Cleanup(ts.Close)
+	if _, text := Request(t, ts.URL, "GET", "/", "k", "", WithClient(ts.Client())); text != "own" {
+		t.Fatalf("through the server's client: %q", text)
+	}
+	if _, _, err := TryRequest(ts.URL, "GET", "/", "k", ""); err == nil {
+		t.Fatal("the default client took a certificate it does not know")
+	}
+}
+
 // The Host override reaches the server as the request's host, and a Host
 // key of the headers does not: Go's client sends the request's Host field,
 // which net/http documents as "for client requests, Host optionally

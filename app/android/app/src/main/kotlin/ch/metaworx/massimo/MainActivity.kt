@@ -103,6 +103,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var busy: View // the sign of work while the server to open at start is looked for
     private var covered = false
     private val returnAsk = ReturnAsk()
+
+    // whether the app is in front, which the connect page waits for before it asks for a fingerprint
+    private val front = Front { ms, run -> main.postDelayed({ run() }, ms) }
     private var shown: String? = null // the origin of the page the WebView shows
     private var listLoading = false // the list's own load started, not yet finished (onPageFinished)
     private var listOpen = false // what the list's page last said is open (Bridge.Host.backOpen), closed at each page start
@@ -264,7 +267,9 @@ class MainActivity : AppCompatActivity() {
 
                 override fun privacy() = this@MainActivity.privacy()
 
-                override fun addonSetup(): Boolean = process.addonHost.setup(this@MainActivity)
+                override fun addonSetup(): Boolean = process.addonHost.setup(this@MainActivity).also { if (it) front.covering() }
+
+                override fun whenFront(done: (Boolean) -> Unit) = front.whenFront(done)
 
                 override fun openPage(url: String): Boolean = browse(url.toUri())
 
@@ -473,16 +478,23 @@ class MainActivity : AppCompatActivity() {
     // focused app.
     override fun onResume() {
         super.onResume()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) ask(returnAsk.resumed(true))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            front.resumed(true)
+            ask(returnAsk.resumed(true))
+        }
     }
 
     override fun onPause() {
         super.onPause()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) returnAsk.resumed(false)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            front.resumed(false)
+            returnAsk.resumed(false)
+        }
     }
 
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
+        front.resumed(isTopResumedActivity)
         ask(returnAsk.resumed(isTopResumedActivity))
     }
 

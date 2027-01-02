@@ -180,6 +180,34 @@ func TestPortCertificateByName(t *testing.T) {
 	}
 }
 
+// With NoPlainHTTP (the server on a phone) nobody is answered in plain
+// HTTP, this computer itself, a trusted proxy and the callers named
+// included: a read is redirected to https://, any other request refused.
+func TestPortNoPlainHTTP(t *testing.T) {
+	t.Parallel()
+	p := servePort(t, server.Options{
+		NoPlainHTTP:    true,
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")},
+		PlainHTTP:      server.PlainHTTP{All: true},
+	})
+	plain := p.client("", nil)
+	for _, c := range []struct{ what, from string }{{"loopback", ""}, {"a trusted proxy", "192.0.2.1"}, {"a caller named", "198.51.100.7"}} {
+		var from *net.TCPAddr
+		if c.from != "" {
+			from = &net.TCPAddr{IP: net.ParseIP(c.from), Port: 40000}
+		}
+		p.ln.from.Store(from)
+		resp, _ := testkit.Request(t, "http://"+p.addr, http.MethodGet, "/healthz?x=1", "", "", testkit.Raw(), testkit.WithClient(plain))
+		if want := "https://" + p.addr + "/healthz?x=1"; resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != want {
+			t.Errorf("%s: GET %d %q, want 302 %s", c.what, resp.StatusCode, resp.Header.Get("Location"), want)
+		}
+		resp, body := testkit.Request(t, "http://"+p.addr, http.MethodPost, "/api/v1/login/start", "", "{}", testkit.Raw(), testkit.WithClient(plain))
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "plain_http_refused") {
+			t.Errorf("%s: POST %d %s", c.what, resp.StatusCode, body)
+		}
+	}
+}
+
 // The port speaks TLS and plain HTTP: plain from this computer, from a
 // trusted proxy and from a caller the switch names; from any other
 // address a GET is redirected to https:// and a write refused. TLS is

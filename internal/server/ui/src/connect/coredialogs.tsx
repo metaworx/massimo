@@ -27,7 +27,7 @@ import { useBusy } from "../shared/question";
 import { register } from "../shared/region";
 import { NewCode } from "../shared/setupcode";
 import { UserNameField, useNameCheck } from "../shared/username";
-import type { CoreCalls, CoreStatus } from "./types";
+import type { CoreCalls, CoreStatus, OwnerMade } from "./types";
 
 /** The app's calls on the users of the server on the phone. */
 type PhoneCalls = Pick<CoreCalls, "users" | "createOwner" | "setPassword">;
@@ -44,13 +44,14 @@ function failedWords(e: unknown): string {
   return t("connect.coreFailed", { error: (e as Error).message });
 }
 
-/** OwnerDialog makes the server's first owner: done is told whether it was made. */
-function OwnerDialog({ calls, done }: { calls: PhoneCalls; done: (made: boolean) => void }) {
+/** OwnerDialog makes the server's first owner: done is told what was made, null for none. With keep it has the switch that stores the login by fingerprint, on as it opens. */
+function OwnerDialog({ calls, keep, done }: { calls: PhoneCalls; keep: boolean; done: (made: OwnerMade | null) => void }) {
   useLang();
   const [name, setName] = useState("");
   const nc = useNameCheck(() => [], true);
   const pw = useCreatePassword({ code: false, keys: false, first: "password" });
   const [error, setError] = useError();
+  const [store, setStore] = useState(true);
   const send = useBusy();
   const nameRef = useRef<HTMLInputElement>(null);
   const submit = (ev: Event) => {
@@ -66,7 +67,7 @@ function OwnerDialog({ calls, done }: { calls: PhoneCalls; done: (made: boolean)
     send.run(async () => {
       try {
         const a = await calls.createOwner(name, pw.password);
-        if (!a.refused) done(true);
+        if (!a.refused) done(keep && store ? { login: { user: name.trim(), password: pw.password } } : {});
         else if (a.refused === "owner_exists") setError(t("connect.phoneOwnerExists"));
         // a refusal of the app's about the name is said under the form, not at the field: the field's own line is cleared at its
         // next blur, which would move the button under the pointer at the click that follows
@@ -83,7 +84,7 @@ function OwnerDialog({ calls, done }: { calls: PhoneCalls; done: (made: boolean)
     });
   };
   return (
-    <PageModal shown title={t("connect.phoneOwnerTitle")} cls="phone-dialog" held={send.busy} focusRef={nameRef as RefObject<HTMLElement>} onClose={() => done(false)}>
+    <PageModal shown title={t("connect.phoneOwnerTitle")} cls="phone-dialog" held={send.busy} focusRef={nameRef as RefObject<HTMLElement>} onClose={() => done(null)}>
       <p>{t("connect.phoneOwnerText")}</p>
       <form noValidate onSubmit={submit}>
         <UserNameField label={t("login.user")} id="phone-owner-name" msgId="phone-owner-name-msg" name="username" autocomplete="username"
@@ -91,8 +92,9 @@ function OwnerDialog({ calls, done }: { calls: PhoneCalls; done: (made: boolean)
         <NewPassword ids={["phone-owner-password", "phone-owner-password-again"]} names={["password", "again"]} label={t("login.password")}
           value={pw.password} set={pw.setPassword} again={pw.again} setAgain={pw.setAgain} inputRef={pw.passRef} againRef={pw.againRef}
           context={() => [name]} refused={pw.refused} suggest />
+        {keep && <Switch id="phone-owner-keep" name="keep" label={t("connect.phoneOwnerKeep")} checked={store} onChange={setStore} />}
         <ResultLine cls="small phone-error" role="alert" res={error} kept />
-        <FormFooter submit={t("connect.phoneOwnerMake")} busy={send.busy} cancel={() => done(false)} />
+        <FormFooter submit={t("connect.phoneOwnerMake")} busy={send.busy} cancel={() => done(null)} />
       </form>
     </PageModal>
   );
@@ -218,6 +220,6 @@ function open<T>(host: HTMLElement, dialog: (done: (v: T) => void) => VNode): Pr
   });
 }
 
-register("phoneOwner", (host: HTMLElement, calls: PhoneCalls) => open<boolean>(host, (done) => <OwnerDialog calls={calls} done={done} />));
+register("phoneOwner", (host: HTMLElement, calls: PhoneCalls, keep: boolean) => open<OwnerMade | null>(host, (done) => <OwnerDialog calls={calls} keep={keep} done={done} />));
 register("phoneDelete", (host: HTMLElement, calls: Pick<CoreCalls, "deleteData">) => open<CoreStatus | null>(host, (done) => <DeleteDialog calls={calls} done={done} />));
 register("phonePassword", (host: HTMLElement, calls: PhoneCalls) => open<string | null>(host, (done) => <PasswordDialog calls={calls} done={done} />));

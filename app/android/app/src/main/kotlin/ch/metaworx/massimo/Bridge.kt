@@ -130,6 +130,9 @@ class Bridge(
          */
         fun addonSetup(): Boolean = false
 
+        /** whenFront calls [done], on the main thread, once the app is in front, or with false where it is not in time ([Front]). */
+        fun whenFront(done: (Boolean) -> Unit) = done(true)
+
         /** openPage shows [url] in the phone's browser, on the main thread (`core.install()`); false where nothing can. */
         fun openPage(url: String): Boolean = false
     }
@@ -183,11 +186,25 @@ class Bridge(
 
     private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, exited::get, ::forgetLogin)
 
+    // the server on this phone is trusted by the key the add-on's status names, and by nothing else (PhonePin)
+    private val phonePin = PhonePin(
+        ca = { addon?.status()?.optString(ServerLink.CA).orEmpty() },
+        servers = servers,
+        // another CA pinned: the session and the kept login of the old one go nowhere, as at a trust
+        forget = { old ->
+            sessions.forget(old.id)
+            logins.get(old.id)?.let {
+                forgetLeavingKey(old, it)
+                keeper.move(old.id, false)
+            }
+        },
+        texts = texts,
+    )
     // the sign-in by which the password confirms a new server's CA (contract version 13; AP AppPages v2.2, Block 31)
-    private val signIn = SignIn(api, servers, sessions, proven)
+    private val signIn = SignIn(api, servers, sessions, proven, phoneCa = { base -> if (Addresses.phoneServer(base)) phonePin.key() else null })
 
     // the take-on of another server at a server's addresses (contract version 9; AP MobileApp, D164-C)
-    private val takeOn = TakeOn(servers, sessions, prober::probe, ::forgetLogin)
+    private val takeOn = TakeOn(servers, sessions, { urls, pin -> phonePin.takeOn(urls, pin, prober::probe) }, ::forgetLogin)
 
     // The prompt of the app key's steps, on the main thread, its answer on
     // io; where io takes nothing more, the activity having gone, the app
@@ -386,10 +403,12 @@ class Bridge(
             // server, their logins, sessions and pins, asking no server
             "core.deleteData" -> {
                 val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
-                background(answer) {
-                    val status = c.deleteData()
-                    forgetPhoneEntries()
-                    status
+                io.execute {
+                    try {
+                        PhoneEntries.deleting(phonePin::key, c::deleteData, ::forgetPhoneEntries) { r -> r.fold({ answer.ok(it) }, { answer.fail(it) }) }
+                    } catch (e: Exception) {
+                        answer.fail(e)
+                    }
                 }
             }
             "core.setup" -> {
@@ -546,9 +565,15 @@ class Bridge(
                 val pin = saved?.pin ?: (args.opt(1) as? String)?.ifEmpty { null }?.let { Pin(fp = it) }
                 background(answer) {
                     JSONArray().apply {
-                        withLearned(saved, urls, pin, prober.probe(urls, pin)).forEach {
+                        var used = pin
+                        phonePin.probe(urls, saved, pin) { s, asked, by ->
+                            // the phone's own address and the entry's others may be asked apart: the pin that holds something is kept
+                            if (by != null && (by.fp.isNotEmpty() || by.ca.isNotEmpty())) used = by
+                            withLearned(s, asked, by, prober.probe(asked, by))
+                        }.forEach {
                             // what a probe over the pinned certificate or CA found of key_proof is what the tap and the card ask next
-                            if (pin != null && (pin.fp.isNotEmpty() || pin.ca.isNotEmpty()) && it.ok) {
+                            val by = used
+                            if (by != null && (by.fp.isNotEmpty() || by.ca.isNotEmpty()) && it.ok) {
                                 Origins.of(it.at)?.let { o -> bindCache[o] = System.currentTimeMillis() to it.keyProof }
                             }
                             put(it.toJson())
@@ -752,6 +777,8 @@ class Bridge(
             // biometric enrolled, which Store login needs, and Exit: from then on nothing of this activity's goes to a server, not
             // even a check the page asked for just before (sessions, codes, the revoker, ServerApi and Prober look at exited), so that the codes Exit leaves go
             // at the next start
+            // within version 14: answered once the app is in front (AP MobileApp v2.7, Block 27)
+            "front" -> main.post { host.whenFront { answer.ok(it) } }
             "about" -> answer.ok(JSONObject().put("version", version).put("can", biometric.canStrong()))
             "exit" -> {
                 exited.set(true)
@@ -904,7 +931,7 @@ class Bridge(
         if (linkCa.isNotEmpty()) return kept(null, servers.saveLinked(input, linkCa, proven))
         val id = ServerStore.str(input, "id")
         val old = if (id.isEmpty()) null else servers.get(id)
-        return kept(old, servers.save(input))
+        return kept(old, phonePin.save(input, old))
     }
 
     // kept is what follows a server's being kept as [saved], [old] being what it was, null for a new one: its removed
@@ -1507,13 +1534,7 @@ class Bridge(
             try {
                 revoker.remove(id, url, k) { r ->
                     r.fold({ removed ->
-                        // no page of it is kept for a restore
-                        current.getAndUpdate { o -> o?.takeIf { it.id != id } }
-                        offers.forget(id)
-                        main.post {
-                            host.unroute(id, remote)
-                            host.privacy()
-                        }
+                        closePages(id, remote)
                         answer.ok(
                             JSONObject()
                                 .put("revoked", removed.off?.outcome == Revoker.Outcome.REVOKED)
@@ -1588,20 +1609,43 @@ class Bridge(
         forgetLogin(s.id)
     }
 
-    // forgetPhoneEntries forgets the entries of the server on this phone, as Remove does but asking no server, since the
-    // server's data is gone: their logins, sessions and pins, and what was noted of them.
-    private fun forgetPhoneEntries() {
-        for (s in PhoneEntries.of(servers.list())) {
-            val id = s.id
-            current.getAndUpdate { o -> o?.takeIf { it.id != id } }
-            offers.forget(id)
-            servers.remove(id)
-            sessions.forget(id)
-            forgetLogin(id)
-            main.post {
-                host.unroute(id, s.remote)
-                host.privacy()
+    // forgetPhoneEntries forgets the entries of the server on this phone, whose data is gone, then calls [then]: those at the
+    // phone itself asking no server; one at another address as Remove does, since a server there may be another that has the
+    // same CA key (a backup restored with its key), whose key and session are revoked where it answers, else their codes kept.
+    private fun forgetPhoneEntries(ca: String, then: () -> Unit) =
+        PhoneEntries.forget(PhoneEntries.of(servers.list(), ca), ::forgetPhoneEntry, ::removePhoneEntry, then)
+
+    // forgetPhoneEntry forgets the entry [s] on the phone alone: its login, session and pin, and what was noted of it.
+    private fun forgetPhoneEntry(s: Server) {
+        servers.remove(s.id)
+        sessions.forget(s.id)
+        forgetLogin(s.id)
+        closePages(s.id, s.remote)
+    }
+
+    // removePhoneEntry removes [s] as Remove does, then calls [next]; where that fails, the entry stays.
+    private fun removePhoneEntry(s: Server, next: () -> Unit) {
+        val k = byKey()
+        val failed = { e: Throwable -> log.warn("core: an entry of the deleted server stays: ${e.javaClass.simpleName}") }
+        try {
+            revoker.remove(s.id, "", k) { r ->
+                r.fold({ closePages(s.id, s.remote) }, failed)
+                next()
             }
+        } catch (e: Exception) {
+            k.close()
+            failed(e)
+            next()
+        }
+    }
+
+    // closePages keeps no page of a server that is gone: none for a restore, no offer, no way taken to it.
+    private fun closePages(id: String, remote: String) {
+        current.getAndUpdate { o -> o?.takeIf { it.id != id } }
+        offers.forget(id)
+        main.post {
+            host.unroute(id, remote)
+            host.privacy()
         }
     }
 

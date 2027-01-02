@@ -112,7 +112,8 @@
 //            core.setup() (Massimo Server's setup) resolve null, the status
 //            changing by an event of the test's alone. core.deleteData() is refused
 //            err_core_not_off unless the mode is off, else the status has no owner and `deletable` false, and the
-//            servers kept at the phone's loopback go; it resolves the status. coreFails {status, setMode,
+//            servers kept at the phone's loopback, or with the CA key the status named, go; it resolves the status. The status
+//            names `ca`, that of the answer at https://127.0.0.1:8099/, once the server has an owner made here or runs. coreFails {status, setMode,
 //            setLan, setBoot, setMaintenance, users, createOwner, setPassword, deleteData, install, setup}: the message the
 //            call rejects with, read at each call, also for status; holdCore true: the next
 //            setMode, setLan or setBoot answers only once the test calls
@@ -253,6 +254,11 @@
 //   appVersion the app's version about() gives, "0.18.0-test" by default
 //   canStrong false for a phone without a strong biometric enrolled, as
 //            about()'s can says (true by default)
+//   holdFront true: front() answers only once the test calls
+//            window.__fakeBridge.answerFront(inFront); else true at once
+//   coreNotDeleted true: core.deleteData() forgets the phone's entries and
+//            rejects with the code not_deleted, the data left, as read at
+//            each call
 //   storeLogin keep(id, url, proof)'s answers in turn (Store login,
 //            contract version 7): true (the default), the server's
 //            session's user then its login, its key's id from keys;
@@ -531,11 +537,15 @@
     if (a.ca) Object.assign(r, { ca: a.ca, ca_names: copy(a.ca_names || []), ca_addresses: copy(a.ca_addresses || []), ca_excluded: copy(a.ca_excluded || []) });
     if (a.moved_to) Object.assign(r, { moved_to: a.moved_to, moved_for_good: a.moved_for_good === true });
     const saved = id ? server(id) : null;
-    const pinned = saved && saved.ca_fingerprint ? a.ca === saved.ca_fingerprint : a.fingerprint === fp;
+    // at the phone's own address the app pins the CA key of its add-on unasked (PhonePin): the page's fingerprint plays no
+    // part, and a saved entry of another CA keeps its own
+    const pinned = saved && saved.ca_fingerprint ? a.ca === saved.ca_fingerprint : atPhone(url) ? !!a.ca : a.fingerprint === fp;
     if (a.self_signed && !pinned) return Object.assign(r, { ok: false, trusted: false });
     return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true }, healthzFields(a));
   };
   const server = (id) => rec.servers.find((x) => x.id === id);
+  // atPhone says whether url is the address of the server on this phone, where the app pins its add-on's CA key
+  const atPhone = (url) => url.startsWith("https://127.0.0.1:8099/");
   // shown is a server as the bridge answers it: with how a tap would open it, `opening` (within contract version 10; AP
   // AppPages v1.2, Block 12), as Opening.of works it out: a login kept and none held logs in, a session held and owed a trade
   // (cfg.owed, by server id) trades, one asked at each return asks, else the page opens; a test's own `opening` stands,
@@ -643,7 +653,7 @@
       ask: "start", push: false, start: rec.servers.length === 0, session: null, trusted_at: "2026-11-20T12:00:00Z", unrevoked: [], unended: [] };
     for (const u of [at.url, ...addresses]) {
       if (!u.startsWith("https:")) continue;
-      const where = /^https:\/\/(10\.|192\.168\.|[^/]*\.local[:/])/.test(u) ? "lan" : "remote";
+      const where = /^https:\/\/(127\.|10\.|192\.168\.|[^/]*\.local[:/])/.test(u) ? "lan" : "remote";
       s[where] = s[where] || u;
     }
     if (signIn.removed) return Promise.resolve({ server: copy(s), failed: true });
@@ -733,6 +743,10 @@
       }
       if (old && nodeOf && s.node !== nodeOf && hasCA(old)) return refused("The app trusts a certificate authority (CA) for this server.", "ca_kept", null, 20);
       s.start = s.start === true || (!old && rec.servers.length === 0);
+      // as the app's PhonePin: a server saved at the phone's own address is pinned to the CA key its add-on names
+      const phone = [s.lan, s.remote].find((u) => u && atPhone(u));
+      const own = phone && ((cfg.answers || {})[phone] || {}).ca;
+      if (own && !(old && old.ca_fingerprint)) s.ca_fingerprint = own;
       if (s.start) for (const x of rec.servers) x.start = false;
       if (old) {
         s.fp = old.fp;
@@ -975,6 +989,13 @@
   if (!(cfg.contract < 7)) {
     // version 7: the app's version, Exit and Store login (AP MobileApp, Block 19)
     Object.assign(window.massimo, {
+      front() {
+        call("front");
+        if (!cfg.holdFront) return later(true, 20);
+        return new Promise((resolve) => {
+          rec.answerFront = resolve;
+        });
+      },
       about() {
         call("about");
         return later({ version: cfg.appVersion || "0.18.0-test", can: cfg.canStrong !== false });
@@ -1093,6 +1114,11 @@
         : { addon: st.addon, needs_setup: false, owner: false, mode: "off", lan: false, boot: false, running: false, starting: false, address: "", url: "", version: "", error: "", notifications: false, battery: false };
     rec.coreEvent = () => window.dispatchEvent(new CustomEvent("massimo", { detail: { type: "core", status: view() } }));
     const MODES = ["off", "foreground", "permanent"];
+    // the status names the server's CA key once there is one, as the answer at the loopback has it
+    const named = () => {
+      const ca = ((cfg.answers || {})["https://127.0.0.1:8099/"] || {}).ca;
+      if (ca) st.ca = ca;
+    };
     const noAddon = () => refused("Massimo Server is not available on this phone.", "err_no_addon", {}, 20);
     // one call that changes the state: its rejection (a refusal of the argument as the bridge's err_bad_call, no add-on, or the test's failure),
     // the state set, and its answer at once or where the test says (holdCore); the answer is the status as it stands then
@@ -1142,7 +1168,8 @@
           st.running = mode !== "off";
           st.starting = false;
           st.address = st.running ? "127.0.0.1:8099" : "";
-          st.url = st.running ? "http://127.0.0.1:8099/" : "";
+          st.url = st.running ? "https://127.0.0.1:8099/" : "";
+          if (st.running) named();
         });
       },
       setLan(on) {
@@ -1175,7 +1202,10 @@
       createOwner(name, password) {
         call("core.createOwner", name, password);
         return write("createOwner", (a) => {
-          if (!a.refused || a.refused === "owner_exists") Object.assign(st, { owner: true, deletable: true });
+          if (!a.refused || a.refused === "owner_exists") {
+            Object.assign(st, { owner: true, deletable: true });
+            named();
+          }
         });
       },
       setPassword(name, password, secondFactorOff) {
@@ -1192,9 +1222,13 @@
         if (st.mode !== "off") return refused("Turn the server on this phone off first.", "err_core_not_off", {}, 20);
         const fail = (cfg.coreFails || {}).deleteData;
         if (fail) return answerOf("error:" + fail, 20);
-        Object.assign(st, { owner: false, deletable: false, lan: false, boot: false });
-        // the adapter forgets its entries of the server on this phone
-        rec.servers = rec.servers.filter((s) => ![s.lan, s.remote].some((u) => /^https?:\/\/127\.0\.0\.1:8099\//.test(u || "")));
+        const left = !!cfg.coreNotDeleted;
+        Object.assign(st, { owner: false, deletable: left, lan: false, boot: false });
+        // the adapter forgets its entries of the server on this phone: at the loopback, or with the CA key it named
+        const ca = st.ca;
+        delete st.ca;
+        rec.servers = rec.servers.filter((s) => !(ca && s.ca_fingerprint === ca) && ![s.lan, s.remote].some((u) => /^https?:\/\/127\.0\.0\.1:8099\//.test(u || "")));
+        if (left) return refused("The data could not all be deleted.", "not_deleted", {}, 20);
         return later(view(), 20);
       },
       setup() {

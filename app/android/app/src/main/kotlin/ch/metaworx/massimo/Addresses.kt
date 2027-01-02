@@ -80,9 +80,9 @@ object Addresses {
     }
 
     /**
-     * phoneServer says whether [url] is where the server on this phone is opened (AP MobileApp v2.0, Block 7): plain HTTP at
-     * the phone itself, at the add-on's port, where nothing proves who answers and any app of the phone may while that server
-     * is off. The app opens it, and sends it a request, only where the add-on says it runs there ([AddonClient.serves]; [ServerApi]).
+     * phoneServer says whether [url] is where the server on this phone is opened (AP MobileApp v2.0, Block 7): `https://` at
+     * the phone itself, at the add-on's port. The app pins there the CA key the add-on names ([PhonePin]), so that another
+     * app of the phone that takes the port while that server is off proves nothing. The app opens it, and sends it a request, only where the add-on says it runs there ([AddonClient.serves]; [ServerApi]).
      */
     fun phoneServer(url: String): Boolean {
         val u = try {
@@ -91,15 +91,8 @@ object Addresses {
             return false
         }
         val host = u.host ?: return false
-        return "http".equals(u.scheme, ignoreCase = true) && u.port == ServerLink.PORT && Link.phoneItself(host)
+        return "https".equals(u.scheme, ignoreCase = true) && u.port == ServerLink.PORT && Link.phoneItself(host)
     }
-
-    /**
-     * phoneLoopback says whether [url] is the server on this phone at the very address its add-on gives (`127.0.0.1`,
-     * [phoneServer]), not by a name: what is sent there never leaves the phone, so an invitation's code goes there over plain
-     * HTTP too.
-     */
-    fun phoneLoopback(url: String): Boolean = phoneServer(url) && URI(url).host == "127.0.0.1"
 
     /**
      * restores reports whether the page the WebView kept, of [s] at [url], is brought back: its server is still kept, and

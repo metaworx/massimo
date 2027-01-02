@@ -52,7 +52,8 @@ interface CoreServiceControl {
  * "The server on the phone"): the choices as kept, whether the core is up or
  * being started, where it is, the add-on's words for what went wrong, what the
  * phone has granted the mode, whether the mode Always still wants its
- * service ([needsSetup]), whether the server has an owner ([owner]) and whether it is in maintenance mode ([maintenance]).
+ * service ([needsSetup]), whether the server has an owner ([owner]), whether it is in maintenance mode ([maintenance]) and
+ * the public key of its certificate authority ([ca]).
  * Every field is always there; a text is "" for none.
  * The app adds `addon` to it before the page sees it.
  */
@@ -72,6 +73,7 @@ data class CoreStatus(
     val owner: Boolean,
     val maintenance: Boolean,
     val deletable: Boolean = false,
+    val ca: String,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put(Link.MODE, mode.wire)
@@ -89,13 +91,14 @@ data class CoreStatus(
         .put(Link.OWNER, owner)
         .put(Link.MAINTENANCE, maintenance)
         .put(Link.DELETABLE, deletable)
+        .put(Link.CA, ca)
 
     companion object {
         /** none is the status where this phone cannot run the server, with [error] as why: everything off. */
         fun none(error: String): CoreStatus = CoreStatus(
             mode = CoreMode.OFF, lan = false, boot = false, running = false, starting = false,
             address = "", url = "", version = "", error = error, notifications = false, battery = false, needsSetup = false,
-            owner = false, maintenance = false,
+            owner = false, maintenance = false, ca = "",
         )
     }
 }
@@ -169,6 +172,7 @@ class CoreController(
     private var upLan = false
     private var hasOwner = OwnerMark.isSet(dataDir)
     private var inMaintenance = MaintenanceMark.isSet(dataDir)
+    private var ca = CaMark.get(dataDir)
 
     // held from a read or a switch of the mode in the core to its note, so that a start's read is not noted over a switch
     private val maintenanceNote = Any()
@@ -224,7 +228,7 @@ class CoreController(
         val names = synchronized(dataLock) {
             hostOf().users(dataDir.path).also { if (JSONArray(it).length() > 0) noted = noteOwner() }
         }
-        if (noted) ownerNoted()
+        if (noted) ownerNoted() else tell() // the key noted may be news all the same
         return names
     }
 
@@ -237,7 +241,7 @@ class CoreController(
                 if (refused.isEmpty() || refused == Link.OWNER_EXISTS) noted = noteOwner()
             }
         }
-        if (noted) ownerNoted()
+        if (noted) ownerNoted() else tell() // the key noted may be news all the same
         return answer
     }
 
@@ -311,6 +315,7 @@ class CoreController(
             synchronized(lock) {
                 hasOwner = false
                 inMaintenance = false
+                ca = ""
                 address = ""
                 version = ""
                 error = ""
@@ -397,7 +402,7 @@ class CoreController(
             running = running,
             starting = inStart || (pending > 0 && needs),
             address = if (running) address else "",
-            url = if (running) "http://127.0.0.1:${portOf(address)}/" else "",
+            url = if (running) "https://127.0.0.1:${portOf(address)}/" else "",
             version = version,
             error = error,
             notifications = notifications,
@@ -406,6 +411,7 @@ class CoreController(
             owner = hasOwner,
             maintenance = inMaintenance,
             deletable = dataDir.list()?.isNotEmpty() == true || leftAside().isNotEmpty(),
+            ca = ca,
         )
     }
 
@@ -423,10 +429,11 @@ class CoreController(
         it.setEvents(this)
     }
 
-    // noteOwner notes that the server has an owner, under the data lock, so that no deletion comes between the core's answer
-    // and the note; it says whether that is news, which [ownerNoted] acts on outside the lock.
+    // noteOwner notes that the server has an owner, and its authority's key, under the data lock, so that no deletion comes
+    // between the core's answer and the notes; it says whether the owner is news, which [ownerNoted] acts on outside the lock.
     private fun noteOwner(): Boolean {
         OwnerMark.set(dataDir, true)
+        noteCa(hostOf())
         synchronized(lock) {
             if (hasOwner) return false
             hasOwner = true
@@ -440,6 +447,17 @@ class CoreController(
     private fun ownerNoted() {
         worker.execute(::reconcile)
         tell()
+    }
+
+    // noteCa keeps the key of the server's certificate authority; where the core cannot say, the note stays as it is.
+    private fun noteCa(h: CoreHost) {
+        try {
+            val key = h.ca(dataDir.path)
+            CaMark.set(dataDir, key)
+            synchronized(lock) { ca = key }
+        } catch (e: Exception) {
+            log.warn("core: the authority's key could not be read: ${e.javaClass.simpleName}")
+        }
     }
 
     // tell passes the status to the listeners, where it is not the one they were told last, and each hears the statuses in
@@ -557,14 +575,18 @@ class CoreController(
             // an owner
             val ownerless = why.contains("no owner")
             if (ownerless) {
-                OwnerMark.set(dataDir, false)
-                MaintenanceMark.set(dataDir, false)
+                synchronized(dataLock) {
+                    OwnerMark.set(dataDir, false)
+                    MaintenanceMark.set(dataDir, false)
+                    CaMark.set(dataDir, "")
+                }
                 syncService(false)
             }
             synchronized(lock) {
                 if (ownerless) {
                     hasOwner = false
                     inMaintenance = false
+                    ca = ""
                 }
                 error = when {
                     ownerless -> texts.get(R.string.core_err_no_owner)
@@ -579,7 +601,11 @@ class CoreController(
         } catch (e: JSONException) {
             JSONObject()
         }
-        OwnerMark.set(dataDir, true) // a core that started has an owner
+        // a core that started has an owner; noted under the data lock, as every write beside the store is
+        synchronized(dataLock) {
+            OwnerMark.set(dataDir, true)
+            noteCa(h)
+        }
         // the server runs all the same where the mode cannot be read
         synchronized(maintenanceNote) { readMaintenance(h) }
         synchronized(lock) {

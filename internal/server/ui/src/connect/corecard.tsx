@@ -70,6 +70,7 @@ function CoreCard() {
   const why = card.failed.value;
   const own = card.own.value;
   const sending = card.sending.value;
+  const storing = card.storing.value;
   void card.draws.value; // a redraw asked for
   const place = card.place.value;
   const read = !!st;
@@ -85,7 +86,7 @@ function CoreCard() {
     plainState(line.current!, coreText(st, why, addon));
     get.current!.classList.toggle("hidden", !(addon && addon.get));
     open.current!.classList.toggle("hidden", !(s.running === true && s.url));
-    document.getElementById("core-card")!.setAttribute("aria-busy", sending ? "true" : "false");
+    document.getElementById("core-card")!.setAttribute("aria-busy", sending || storing ? "true" : "false");
   });
   return (
     <>
@@ -104,7 +105,7 @@ function CoreCard() {
           <button type="button" id="core-get" class="hidden" ref={get} onClick={(ev) => whileBusy(ev.currentTarget, () => coreOpenOnPhone("install"))}>
             {t("connect.coreGet")}
           </button>
-          <button type="button" id="core-open" class="hidden" ref={open} onClick={(ev) => whileBusy(ev.currentTarget, openCore)}>
+          <button type="button" id="core-open" class="hidden" ref={open} disabled={storing} onClick={(ev) => whileBusy(ev.currentTarget, openCore)}>
             {t("connect.coreOpen")}
           </button>
         </div>
@@ -158,7 +159,7 @@ function CoreCard() {
         {/* the server's data, deleted while it is off (D218-A), on Settings and in the tab "Server", not on Add server */}
         <div id="core-delete-row" class={"core-now" + hid(!(!addon && s.deletable === true && mode === "off" && place !== "add"))}>
           <p class="muted small">{t("connect.coreDeleteText")}</p>
-          <button type="button" id="core-delete" class="amber" onClick={deleteData}>{t("connect.coreDelete")}</button>
+          <button type="button" id="core-delete" class="amber" disabled={storing} onClick={deleteData}>{t("connect.coreDelete")}</button>
         </div>
         <p id="core-loopback" class={"muted small" + hid(mode === "off")}>{t("connect.coreLoopback")}</p>
         <p id="core-lost" class={"muted small" + hid(mode === "off")}>{t("connect.coreLost")}</p>

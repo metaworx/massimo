@@ -133,6 +133,8 @@ class OriginsTest {
         assertTrue(Origins.allowed(Caller.CONNECT, "core.setMaintenance"))
         assertFalse(Origins.allowed(Caller.SERVER, "core.setMaintenance"))
         assertFalse(Origins.allowed(Caller.NONE, "core.setMaintenance"))
+        assertTrue(Origins.allowed(Caller.CONNECT, "front"))
+        assertFalse(Origins.allowed(Caller.SERVER, "front"))
         assertTrue(Origins.allowed(Caller.CONNECT, "core.deleteData"))
         assertFalse(Origins.allowed(Caller.SERVER, "core.deleteData"))
         assertFalse(Origins.allowed(Caller.NONE, "core.deleteData"))

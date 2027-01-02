@@ -64,6 +64,37 @@ class LocalOwnerTest : LocalTest() {
         assertNotEquals("the password set with the server off", REFUSED, session(THIRD_PASSWORD))
     }
 
+    // The card's own way (AP MobileApp v2.7, Block 27): the dialog's switch, on as it opens, has "This phone" added by the
+    // sign-in that saves a server pinned, and its login kept with one prompt of the finger; no sheet, no page opened. The CA
+    // key it is pinned by is the add-on's, which only the real add-on and core show.
+    @Test
+    fun theOwnerMadeByTheCardHasTheLoginKeptByFingerprint() {
+        Fingers.check()
+        launch()
+        page.waitFor("!document.getElementById('core-modes').classList.contains('hidden')", "the card's modes")
+        // the dialog has the switch by what about said of the phone's biometric
+        page.waitFor("conn.version !== ''", "about answered")
+        page.click("#core-mode-foreground")
+        page.waitFor("!!document.getElementById('phone-owner-keep')", "the owner's dialog with its switch")
+        assertEquals("the switch is on", "true", page.eval("document.getElementById('phone-owner-keep').checked", "the switch"))
+        val name = page.eval("t('connect.coreName')", "the entry's name").trim('"')
+        page.run(
+            "const fill = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }; " +
+                "fill('phone-owner-name', '$OWNER'); fill('phone-owner-password', '$PASSWORD'); fill('phone-owner-password-again', '$PASSWORD'); " +
+                "await new Promise((r) => setTimeout(r, 100)); document.querySelector('.phone-dialog form').requestSubmit(); return true;",
+            "the dialog filled and sent",
+        )
+        Prompt.pass(Prompt.keep(name))
+        Wait.until("the login kept") {
+            page.run("return (await massimo.servers()).some((s) => s.login === '$OWNER');", "the saved entry") == true
+        }
+        assertEquals("one entry, at the loopback, with the CA pinned", true, page.run(
+            "const a = await massimo.servers(); return a.length === 1 && a[0].lan === 'https://127.0.0.1:8099/' && !!a[0].ca_fingerprint;",
+            "the list",
+        ))
+        Prompt.none(PROMPT_NONE_MS)
+    }
+
     // The data of the phone's server deleted (AP MobileApp v2.7, Block 29; D218-A): refused while it is not off; then the
     // owner and the app's saved entry are gone, and a new owner is made and "This phone" opened anew.
     @Test
@@ -115,7 +146,7 @@ class LocalOwnerTest : LocalTest() {
 
     // openSaved is `massimo.open` of the saved entry of the phone's server: "opened", or why it was refused.
     private fun openSaved(): String = page.run(
-        "const url = 'http://127.0.0.1:8099/'; const s = (await massimo.servers()).find((x) => x.lan === url || x.remote === url); " +
+        "const url = 'https://127.0.0.1:8099/'; const s = (await massimo.servers()).find((x) => x.lan === url || x.remote === url); " +
             "try { await massimo.open(s.id, url); return 'opened'; } catch (e) { return e.message; }",
         "the saved entry of the phone's server opened",
     ) as String
@@ -123,5 +154,6 @@ class LocalOwnerTest : LocalTest() {
     private companion object {
         const val NEW_PASSWORD = "harbour-violet-2956"
         const val THIRD_PASSWORD = "meadow-copper-6083"
+        const val PROMPT_NONE_MS = 4000L
     }
 }

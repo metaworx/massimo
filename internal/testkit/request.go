@@ -42,6 +42,7 @@ type requestConfig struct {
 	noEmpty bool
 	noType  bool
 	mode    bodyMode
+	client  *http.Client  // nil: http.DefaultClient
 	wait    time.Duration // a headers-only request's wait for the headers, before the scale
 }
 
@@ -126,6 +127,13 @@ func OpenBody() RequestOption {
 	return func(c *requestConfig) { c.mode = openBody }
 }
 
+// WithClient sends the request through c in place of http.DefaultClient:
+// to a server that speaks TLS under a certificate authority of its own,
+// which the test's client trusts.
+func WithClient(c *http.Client) RequestOption {
+	return func(r *requestConfig) { r.client = c }
+}
+
 // newRequestConfig is the configuration the options give, in order.
 func newRequestConfig(opts []RequestOption) *requestConfig {
 	c := &requestConfig{wait: headersWait}
@@ -137,7 +145,7 @@ func newRequestConfig(opts []RequestOption) *requestConfig {
 
 // Request sends a request to the server at base, the URL of its root as a
 // string (httptest.Server's URL, or "http://" and an address), with
-// http.DefaultClient, and returns the response and the text of its body.
+// http.DefaultClient (WithClient), and returns the response and the text of its body.
 // It is the kit's general request, which a test of any package takes, and
 // on which a helper with defaults of its own can be built.
 //
@@ -152,7 +160,8 @@ func newRequestConfig(opts []RequestOption) *requestConfig {
 // (HeadersOnly) fail the test, with the method and the URL in the failure.
 //
 // The options change the request: WithHeaders, WithHost, WithoutToken,
-// WithoutEmptyToken, WithoutContentType and Raw what it sends, HeadersOnly
+// WithoutEmptyToken, WithoutContentType and Raw what it sends, WithClient
+// what sends it, HeadersOnly
 // and OpenBody what is done with the answer's body. It takes a testing.TB,
 // and calls only its Helper, Fatalf and Cleanup, so that a recording test
 // (FailureOf) takes its failure; it is called from the test's own
@@ -213,7 +222,11 @@ func (c *requestConfig) send(base, method, path, token, body string) (*http.Resp
 	if c.host != "" {
 		req.Host = c.host
 	}
-	resp, err := http.DefaultClient.Do(req)
+	client := http.DefaultClient
+	if c.client != nil {
+		client = c.client
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		cancel()
 		if c.mode == headersOnly && errors.Is(err, context.DeadlineExceeded) {
