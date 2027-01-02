@@ -259,6 +259,60 @@ def test_house_holiday_sends_vacation_to_each_room(page, case):
     page.locator("#house-panel .form-cancel").click()
 
 
+LINE_COLOURS = """() => {
+  const line = document.querySelector('#house-panel .tile-result');
+  const colour = (name) => { const e = document.createElement('i'); e.style.color = 'var(' + name + ')'; line.after(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+  const ok = colour('--ok'), bad = colour('--bad'), out = [];
+  const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const c = getComputedStyle(node.parentElement).color;
+    for (const text of node.data.split('\\n')) if (text) out.push([text, c === ok ? 'ok' : c === bad ? 'bad' : c]);
+  }
+  return out;
+}"""
+
+
+def test_house_colours_each_rooms_line_by_its_outcome(page, case, watch):
+    """The House panel's result says each room's line in the colour of its
+    own outcome: green where the room was set, red where its command was
+    refused or discarded, during the run as after it; the line has no ×
+    while the run goes on, and one at its end. The PUTs are held and
+    answered with stubs. Fails on the page before, which gave the whole
+    text one colour: every line green during the run, and red after it."""
+    watch.expected.append(("/setpoint", 409))
+    page.locator("#house-auto").click()
+    page.locator("#house-rooms .check-all input").check()
+    names = page.evaluate("state.rooms.filter(roomThermostat).map((r) => r.name)")
+    assert len(names) >= 3, f"the fake Cube's rooms with a thermostat: {names}"
+    answers = [(200, "{}"), (409, '{"error": "refused by the test"}'), (200, '{"discarded": true}')]
+    answers += [(200, "{}")] * (len(names) - len(answers))
+    want = ["ok", "bad", "bad"] + ["ok"] * (len(names) - 3)
+    held, sent = [], []
+    hold(page, "**/rooms/*/setpoint", "PUT", held, sent)
+    try:
+        page.locator("#house-panel button[type=submit]").click()
+        for n, (status, body) in enumerate(answers):
+            assert wait_held(page, held), f"room {n + 1} of {len(names)} is sent"
+            if n:  # the lines of the rooms answered, while the run goes on
+                assert wait_until(page, f"({LINE_COLOURS})().length === {n}", 5), page.evaluate(LINE_COLOURS)
+                during = page.evaluate(LINE_COLOURS)
+                assert [c for _, c in during] == want[:n], f"during the run: {during}"
+            assert page.locator("#house-panel .result-x").count() == 0, "no × on the line while the run goes on"
+            held.pop().fulfill(status=status, content_type="application/json", body=body)
+        assert wait_until(page, "!document.querySelector('#house-panel button[type=submit]').classList.contains('busy')", 5), \
+            "every room answered"
+    finally:
+        unhold(page, "**/rooms/*/setpoint", held)
+    done = page.evaluate(LINE_COLOURS)
+    assert [c for _, c in done] == want, f"after the run: {done}"
+    assert all(line.startswith(name + ": ") for (line, _), name in zip(done, names)), f"a line per room: {done}"
+    result = page.locator("#house-panel .tile-result")
+    assert result.text_content() == "\n".join(line for line, _ in done), f"the text, a line each: {result.text_content()!r}"
+    assert "bad" in result.get_attribute("class").split(), "the result as a whole: not all went well"
+    assert page.locator("#house-panel .result-x").count() == 1, "the run's end has its ×"
+    page.locator("#house-panel .form-cancel").click()
+
+
 def one_room_ticked(page):
     """The House form's first room alone ticked; its id."""
     page.locator("#house-rooms .check-all input").uncheck()

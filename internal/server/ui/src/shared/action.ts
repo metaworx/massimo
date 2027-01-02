@@ -28,6 +28,8 @@ export interface Outcome {
    * that is drawn after the line or in place of the control that caused it.
    */
   from?: HTMLElement | null | (() => HTMLElement | null);
+  /** Where the text's lines went each their own way: each with its outcome (shared/lines.tsx); text is all of them. */
+  lines?: Outcome[];
 }
 
 const outcomes = new WeakMap<object, Outcome>();

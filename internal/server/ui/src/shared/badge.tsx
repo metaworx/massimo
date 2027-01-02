@@ -97,7 +97,8 @@ export function Notice({ text, since, next, cls, id, role, hidden, children }: {
  * components.js), as an actionRunner's set gives it: a Result (result.tsx)
  * whose × and time come from the outcome (AP UiCleanup v1.0, D68-E): a
  * success has a × and the automatic time, an error a × and no end, a state
- * or a hint (state) neither. cls is its class (tile-result, the small
+ * or a hint (state) neither; where the outcome has lines, Result draws each
+ * by its own outcome. cls is its class (tile-result, the small
  * result line under a tile's or a form's actions); role status has a screen
  * reader told of each, alert at once (the sign-in's lines); id is its
  * element's, for a field it describes (aria-describedby) or a section's
