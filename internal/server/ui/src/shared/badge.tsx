@@ -14,6 +14,7 @@ import type { ComponentChildren } from "preact";
 import type { Outcome } from "./action";
 import { minuteNow } from "./data";
 import { Mark } from "./icon";
+import { resultText } from "./lines";
 
 /**
  * Badge is a small label (.flag) of a kind (ok, warn, bad, mode, fill-…):
@@ -66,7 +67,8 @@ export function Notice({ text, since, next, cls, id, role, hidden, children }: {
 /**
  * ResultLine is the line that says how an action went (showResult of
  * components.js), as an actionRunner's set gives it: the text, green where
- * it went well, red where not; hidden, in its place, while there is none.
+ * it went well, red where not, and where it has lines, each line by its own
+ * outcome; hidden, in its place, while there is none.
  * cls is its class (tile-result, the small result line under a tile's or
  * a form's actions); role status has a screen reader told of each, alert
  * at once (the sign-in's lines); id is
@@ -77,7 +79,7 @@ export function Notice({ text, since, next, cls, id, role, hidden, children }: {
  * row that saves at once, useSetRow).
  */
 export function ResultLine({ res, cls, role, id, kept }: { res: Outcome | null | undefined; cls: string; role?: "status" | "alert"; id?: string; kept?: boolean }) {
-  return <p id={id} class={cls + (res ? (res.ok ? " ok" : " bad") : kept ? "" : " hidden")} role={role}>{res?.text}</p>;
+  return <p id={id} class={cls + (res ? (res.ok ? " ok" : " bad") : kept ? "" : " hidden")} role={role}>{resultText(res)}</p>;
 }
 
 /**
