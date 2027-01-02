@@ -749,8 +749,9 @@ is scoped as that user is.
   `duty`, `free`, `held`, `cost`, `dead`, `day`, `command`, `status`, `size`,
   `line`, `kind`, `window` and `after`; any other, a `user` among them, is left
   out.
-  Of the summary of a command line it keeps `state`, `duty_pct` and
-  `free_slots`, and of an unconfirmed write `write`, `room`, `outcome`,
+  Of the summary of a command line it keeps `state`, and of one that failed
+  (`dropped` or `failed`) `duty_pct` and `free_slots`,
+  and of an unconfirmed write `write`, `room`, `outcome`,
   `minutes`, `seconds`, `why`, `program` and each device by its `rf_address`
   with what it `shows`, so that the page words them; never the target, the key
   or a serial.

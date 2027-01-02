@@ -1,4 +1,4 @@
-# AP HouseSettings v1.29: Programmes and settings of all rooms
+# AP HouseSettings v1.30: Programmes and settings of all rooms
 
 ## TL;DR
 
@@ -100,6 +100,17 @@ the temperature offset and the display among them?**
 - D27-A (taken): yes, all that the page has;
   Apartments' plan recommends the same.
 - D27-B: a room's values alone.
+
+**D28: What of the radio budget does a resident's or guest's log show?**
+
+D28-C, the owner, 2027-01-02:
+D24-A is there to keep it simple, not because they must not know.
+
+- D28-A: no figures; a failure for want of budget is said in words.
+- D28-B: duty cycle and free slots on every command, as before.
+- D28-C (taken): duty cycle and free slots on failed commands alone.
+  Built ahead of the pages (`loggedSummary`, `apartment_scope.go`);
+  a command that the Cube first discarded and then took has none.
 
 ### Runs on several Cubes at once (2026-12-31)
 
@@ -1221,9 +1232,9 @@ a resident sends to its rooms and finds no other room anywhere.
 
 ## Proposed commit message
 
-    feat(server): let a resident send settings to its own rooms (HouseSettings Block 10a)
+    fix(server): show a resident the radio budget on failed commands alone (HouseSettings D28-C)
 
-    The server part of Block 10, with D24-A to D27-A.
+    D28-C, built ahead of the pages of Block 10.
 
     Assisted-by: claude-code:claude-opus-5-6
 
@@ -1298,3 +1309,4 @@ a resident sends to its rooms and finds no other room anywhere.
   in two pull requests; D24 to D27 opened.
 - **v1.29** (2027-01-02): D24-A, D25-A, D26-A and D27-A taken;
   Block 10a as built.
+- **v1.30** (2027-01-02): D28-C taken and built.

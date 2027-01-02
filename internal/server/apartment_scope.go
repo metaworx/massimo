@@ -333,10 +333,11 @@ func (r nameRule) row(ev event) event {
 
 // loggedSummary is what of a summary the page needs to word a guest's own
 // failed command and unconfirmed write, which have no code to word them by:
-// the command's state and radio budget, and of an unconfirmed write what it
-// was, in which room, how it ended and what each device showed, by the
-// device's radio address; never the target (a serial), the key or a device's
-// serial. Any other kind has none (scopedEvent drops a summary).
+// the command's state, with the Cube's radio budget where it failed alone (AP
+// HouseSettings, D28-C: to keep the log simple, not to hide it), and of an
+// unconfirmed write what it was, in which room, how it ended and what each
+// device showed, by the device's radio address; never the target (a serial),
+// the key or a device's serial. Any other kind has none (scopedEvent drops a summary).
 func loggedSummary(kind string, in map[string]any) map[string]any {
 	keep := map[string][]string{
 		"command":     {"state", "duty_pct", "free_slots"},
@@ -345,8 +346,12 @@ func loggedSummary(kind string, in map[string]any) map[string]any {
 	if in == nil || keep == nil {
 		return nil
 	}
+	failed := in["state"] == store.StateDropped || in["state"] == store.StateFailed
 	out := map[string]any{}
 	for _, k := range keep {
+		if (k == "duty_pct" || k == "free_slots") && !failed {
+			continue
+		}
 		if v, ok := in[k]; ok {
 			out[k] = v
 		}
