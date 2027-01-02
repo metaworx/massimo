@@ -8,20 +8,25 @@
  * cards, shown while the page holds a unit, with a block per unit: its name,
  * the fields without a group, then each group under its caption. A unit that
  * is unavailable, or whose source has been gone for 15 s, is greyed and says
- * which (D44-A); its last values stay readable.
+ * which (D44-A); its last values stay readable. For who may rename, the
+ * card's menu ⋯ has "Names" (D46-A, Names.tsx), in place of the units.
  */
 
 import { useRef } from "preact/hooks";
 import type { Unit } from "../api";
 import { Caption } from "../shared/caption";
+import { Dots } from "../shared/dots";
 import { GroupTitle } from "../shared/grouptitle";
 import { useHandover } from "../shared/handover";
 import { useLang } from "../shared/lang";
+import { can } from "../shared/me";
+import { MenuItem } from "../shared/menu";
 import { useOwnId } from "../shared/ownid";
 import { fmtShortTime } from "../shared/time";
 import { units } from "../shared/units";
 import { Action } from "./Action";
 import { Field } from "./Field";
+import { closeNames, Names, namesOpen } from "./Names";
 import { disconnected } from "./stream";
 
 /** UnitsCard is the card of every unit; nothing without one. */
@@ -29,14 +34,24 @@ export function UnitsCard() {
   useLang();
   const list = units.value;
   const title = useOwnId("unit-card");
+  const dots = useRef<HTMLElement>(null);
+  const may = can("rename");
   if (!list.length) return null;
   return (
     <section class="tile unit-card" aria-labelledby={title}>
       <header class="tile-head">
         <h3 id={title}>{t("heatunit.title")}</h3>
+        <Dots label={t("heatunit.menu")} summaryRef={dots}>
+          {may && <MenuItem cls="unit-names-open" label={t("heatunit.names")} onClick={() => (namesOpen.value = true)} />}
+        </Dots>
       </header>
       <div class="unit-list">
-        {list.map((u) => <UnitBlock key={u.id} u={u} />)}
+        {may && namesOpen.value
+          ? <Names close={() => {
+            closeNames();
+            dots.current?.focus();
+          }} />
+          : list.map((u) => <UnitBlock key={u.id} u={u} />)}
       </div>
     </section>
   );

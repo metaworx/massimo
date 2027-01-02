@@ -4783,5 +4783,18 @@
   "err.unit_value_invalid.max": "über dem Maximum",
   "err.unit_value_invalid.step": "nicht auf dem Schritt",
   "err.unit_value_invalid.control": "ein Steuerzeichen",
-  "err.unit_value_invalid.missing": "nicht angegeben"
+  "err.unit_value_invalid.missing": "nicht angegeben",
+  "heatunit.names": "Namen",
+  "heatunit.menu": "Aktionen zur Heizung",
+  "heatunit.namesForm": "Name von {name}",
+  "heatunit.nameUnit": "Gerät",
+  "heatunit.nameGroup": "Gruppe",
+  "heatunit.nameField": "Wert",
+  "heatunit.nameOption": "Auswahl",
+  "heatunit.nameAction": "Aktion",
+  "heatunit.nameOptions": "Auswahl von {name}",
+  "heatunit.nameEdit": "Namen von {name} bearbeiten",
+  "heatunit.edit": "Bearbeiten",
+  "heatunit.nameBase": "Name",
+  "heatunit.nameSource": "Name von der Quelle"
 }

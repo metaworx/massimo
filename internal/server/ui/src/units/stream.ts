@@ -22,6 +22,7 @@ import { lang } from "../shared/lang";
 import { session, stillSession } from "../shared/session";
 import { units } from "../shared/units";
 import { forgetCommands, settleHolds } from "./commands";
+import { closeNames } from "./Names";
 
 /** How long a unit reads as not connected before the page says so: the server refuses commands only after that long (docs/api-v1.md, "Units"). */
 export const NOT_CONNECTED_MS = 15000;
@@ -212,6 +213,7 @@ export function forget(): void {
   reread = false;
   for (const id of [...downSince.keys()]) forgetDown(id);
   forgetCommands();
+  closeNames();
   if (units.value.length) units.value = [];
 }
 

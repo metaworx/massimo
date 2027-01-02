@@ -1282,6 +1282,19 @@ def units_card(page):
     answered(page)
 
 
+def unit_names(page):
+    """The card's Names with the unit's own row open, its labels' GET
+    answered with none (the server knows no such unit)."""
+    units_card(page)
+    safe_route(page, "**/api/v1/units/*/labels", lambda route: route.fulfill(status=200, content_type="application/json", body='{"labels": {}}'))
+    choose_dots(page.locator("#units-slot .tile-head"), ".unit-names-open")
+    unit = page.locator("#units-slot .unit-names-unit")
+    unit.locator("> summary").click()
+    unit.locator(".unit-names-row[data-item=''] .unit-names-head button").click()
+    unit.locator(".unit-names-form input:not([disabled])").first.wait_for(state="visible")
+    answered(page)
+
+
 # --- the regions ----------------------------------------------------------
 
 # Every region of the page, the header first, then Rooms, the settings
@@ -1332,7 +1345,10 @@ REGIONS = (
     Region("kept-changes", ("#kept-changes",), (View("two changes not saved, the focus on Hide", kept_changes_notice, "#kept-changes-hide"),),
            sources=("applyLanguage()",)),
     Region("home-notice", ("#home-notice",), (View("where no Cube is listed", home_notice),)),
-    Region("units", ("#units-slot",), (View("a typed field and an open action form", units_card),), sources=("applyLanguage()",)),
+    Region("units", ("#units-slot",), (
+        View("a typed field and an open action form", units_card),
+        View("Names with a row open", unit_names),
+    ), sources=("applyLanguage()",)),
     Region("rooms", ("#rooms",), (
         View("a tile's ⋯ menu open", rooms_menu),
         View("a tile's More menu open", rooms_more),

@@ -6,13 +6,14 @@ unavailable or whose source is gone (D44-A), who sees it and when it goes.
 The units come from the kit's source of heating units (unit_source); the
 server's 15 s of grace is test_unit_source.py's, the page's here runs under
 Playwright's clock."""
+import base64
 import copy
 
 import pytest
 
 from conftest import URL, api_call
-from helpers import (UNIT_DESCRIPTION, UNIT_VALUES, GuestSet, apartment_with_rooms, assert_busy, choose_apartment, heading_levels, key_of,
-                     own_id, own_page, page_text, remove_role, remove_user, report_to, settled, show_cubes, sign_in, sign_out, wait_rooms,
+from helpers import (UNIT_DESCRIPTION, UNIT_VALUES, GuestSet, apartment_with_rooms, assert_busy, axe_results, choose_apartment, choose_dots, heading_levels, key_of,
+                     offer_languages, own_id, own_page, page_text, remove_role, remove_user, report_to, settled, show_cubes, sign_in, sign_out, wait_rooms,
                      wait_until)
 
 CARD = "#units-slot .unit-card"
@@ -498,3 +499,132 @@ def test_an_action_asks_and_sends_its_parameters(page, case, unit_source):
     unit_source.confirm(command)
     says(page, action.locator(".unit-result"), page_text(page, "heatunit.done"))
     assert not action.locator("form").count(), "the form is closed"
+
+
+def label_of(unit, item=None):
+    """The stored labels of a unit or of one of its items."""
+    path = f"api/v1/units/{unit}" + (f"/items/{item}" if item else "")
+    return api_call("GET", path + "/labels")["labels"]
+
+
+def names_row(page, unit, item):
+    return page.locator(f"{CARD} .unit-names-unit[data-unit='{unit}'] .unit-names-row[data-item='{item}']")
+
+
+def open_names(page, unit):
+    choose_dots(page.locator(f"{CARD} > .tile-head"), ".unit-names-open")
+    fold = page.locator(f"{CARD} .unit-names-unit[data-unit='{unit}']")
+    fold.locator("> summary").click()
+    names_row(page, unit, "").wait_for()
+    return fold
+
+
+def edit(page, unit, item):
+    """The row's Edit pressed, its labels read: its editor and name field."""
+    names_row(page, unit, item).locator(".unit-names-head button").click()
+    form = names_row(page, unit, item).locator("form")
+    name = form.locator("input").first
+    name.wait_for(state="visible")
+    held, _ = settled(page, name.is_enabled, bool)
+    assert held, "the labels are read"
+    return form, name
+
+
+def rename(page, unit, item, text):
+    """The item renamed in its open editor."""
+    form = names_row(page, unit, item).locator("form")
+    form.locator("input").first.fill(text)
+    form.locator(".actions button[type=submit]").click()
+
+
+def stored(page, unit, item, want):
+    held, last = settled(page, lambda: label_of(unit, item), lambda got: got == want)
+    assert held, f"{want} stored, not {last}"
+
+
+def test_names_renames_a_unit_and_its_items(page, case, unit_source, after_pages):
+    after_pages(offer_languages(page, "de", "fr"))
+    d = copy.deepcopy(UNIT_DESCRIPTION)
+    value = "a/\u00fc"
+    d["fields"] += [{"key": "prog", "type": "enum", "labels": {"en": "Programme"}, "options": [{"value": value, "labels": {"en": "Day"}}]},
+                    {"key": "x", "type": "enum", "labels": {"en": "X"}, "options": [{"value": "y:z", "labels": {"en": "One"}}]},
+                    {"key": "x:y", "type": "enum", "labels": {"en": "XY"}, "options": [{"value": "z", "labels": {"en": "Two"}}]}]
+    unit = unit_source.put(description=d)
+    shown(page)
+    asked = []
+    page.on("request", lambda r: asked.append(f"{r.method} {r.url}") if "/labels" in r.url else None)
+    fold = open_names(page, unit)
+    assert not asked, f"opening asks for no labels: {asked}"
+    assert not unit_of(page, unit).count(), "the names stand in place of the units"
+    assert not fold.locator(".unit-names-row[data-item*='temperature']").count(), "no row for a parameter"
+    for options in fold.locator(".unit-names-options > summary").all():
+        options.click()
+    assert not fold.locator(".unit-names-row[data-item^='option:x']").count(), "no row for options that read as one"
+
+    _, name = edit(page, unit, "")
+    assert len(asked) == 1, f"one read, for the row edited: {asked}"
+    assert name.get_attribute("placeholder") == names_row(page, unit, "").locator(".unit-names-label").inner_text(), "with no label, what is shown"
+    rename(page, unit, "", "Cellar boiler")
+    stored(page, unit, None, {"default": "Cellar boiler"})
+    says(page, names_row(page, unit, "").locator(".unit-names-label"), "Cellar boiler")
+
+    day = "option:prog:" + base64.urlsafe_b64encode(value.encode()).decode().rstrip("=")
+    for item, text in (("field:target", "Warm water"), ("action:boost", "Quick"), (day, "Daytime")):
+        edit(page, unit, item)
+        rename(page, unit, item, text)
+        stored(page, unit, item, {"default": text})
+        says(page, names_row(page, unit, item).locator(".unit-names-label"), text)
+
+    # a translation, through the globe
+    form = names_row(page, unit, "field:target").locator("form")
+    form.locator(".name-globe").click()
+    form.locator(".name-row[data-lang='fr'] input").fill("Eau chaude")
+    form.locator(".actions button[type=submit]").click()
+    stored(page, unit, "field:target", {"default": "Warm water", "fr": "Eau chaude"})
+
+    # an emptied name takes the source's back
+    rename(page, unit, "action:boost", "")
+    stored(page, unit, "action:boost", {})
+    says(page, names_row(page, unit, "action:boost").locator(".unit-names-label"), d["actions"][0]["labels"][case.lang])
+
+    page.locator(f"{CARD} .unit-names-close").click()
+    assert wait_until(page, "!!document.activeElement.closest('#units-slot .tile-head details.dots')", 5), "the focus back on the card's menu"
+    says(page, unit_of(page, unit).locator(".group-title"), "Cellar boiler")
+    says(page, field(page, unit, "target").locator("label"), "Warm water")
+
+    offer_languages(page)
+    open_names(page, unit)
+    edit(page, unit, "")
+    assert not page.locator(f"{CARD} .name-globe").count(), "no globe without a label language"
+    page.keyboard.press("Escape")
+    page.locator(f"{CARD} .unit-names").wait_for(state="detached")
+
+
+@pytest.mark.cases("1100-en", "390-de")
+def test_the_card_is_accessible(page, unit_source):
+    d = copy.deepcopy(UNIT_DESCRIPTION)
+    d["fields"].append({"key": "long", "type": "text", "writable": True, "labels": {"en": "x" * 256}})
+    unit = unit_source.put(description=d)
+    shown(page)
+
+    def clean(what):
+        for scheme in ("light", "dark"):
+            page.emulate_media(color_scheme=scheme)
+            found = axe_results(page, context="#units-slot").response["violations"]
+            assert not found, f"{what}, {scheme}: {[(v['id'], [n['target'] for n in v['nodes']]) for v in found]}"
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"{what}: nothing scrolls sideways"
+
+    clean("the card")
+    page.locator(f"{CARD} > .tile-head details.dots > summary").focus()
+    page.keyboard.press("Enter")
+    page.locator(f"{CARD} .unit-names-open").focus()
+    page.keyboard.press("Enter")
+    page.locator(f"{CARD} .unit-names").wait_for()
+    page.locator(f"{CARD} .unit-names-unit[data-unit='{unit}'] > summary").focus()
+    page.keyboard.press("Space")
+    names_row(page, unit, "field:long").locator(".unit-names-head button").focus()
+    page.keyboard.press("Enter")
+    names_row(page, unit, "field:long").locator("form input:not([disabled])").first.wait_for()
+    page.keyboard.press("Tab")
+    assert page.evaluate("!!document.activeElement.closest('.unit-names')"), "Tab goes on inside the names"
+    clean("the names")

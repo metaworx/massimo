@@ -4978,5 +4978,18 @@
   "err.unit_value_invalid.max": "powyżej maksimum",
   "err.unit_value_invalid.step": "nie na kroku",
   "err.unit_value_invalid.control": "znak sterujący",
-  "err.unit_value_invalid.missing": "nie podano"
+  "err.unit_value_invalid.missing": "nie podano",
+  "heatunit.names": "Nazwy",
+  "heatunit.menu": "Działania dla ogrzewania",
+  "heatunit.namesForm": "Nazwa: {name}",
+  "heatunit.nameUnit": "Urządzenie",
+  "heatunit.nameGroup": "Grupa",
+  "heatunit.nameField": "Wartość",
+  "heatunit.nameOption": "Opcja",
+  "heatunit.nameAction": "Działanie",
+  "heatunit.nameOptions": "Opcje: {name}",
+  "heatunit.nameEdit": "Edytuj nazwę: {name}",
+  "heatunit.edit": "Edytuj",
+  "heatunit.nameBase": "Nazwa",
+  "heatunit.nameSource": "Nazwa ze źródła"
 }

@@ -4784,5 +4784,18 @@
   "err.unit_value_invalid.max": "boven het maximum",
   "err.unit_value_invalid.step": "niet op de stap",
   "err.unit_value_invalid.control": "een besturingsteken",
-  "err.unit_value_invalid.missing": "niet opgegeven"
+  "err.unit_value_invalid.missing": "niet opgegeven",
+  "heatunit.names": "Namen",
+  "heatunit.menu": "Acties voor de verwarming",
+  "heatunit.namesForm": "Naam van {name}",
+  "heatunit.nameUnit": "Toestel",
+  "heatunit.nameGroup": "Groep",
+  "heatunit.nameField": "Waarde",
+  "heatunit.nameOption": "Keuze",
+  "heatunit.nameAction": "Actie",
+  "heatunit.nameOptions": "Keuzes van {name}",
+  "heatunit.nameEdit": "Naam van {name} bewerken",
+  "heatunit.edit": "Bewerken",
+  "heatunit.nameBase": "Naam",
+  "heatunit.nameSource": "Naam van de bron"
 }

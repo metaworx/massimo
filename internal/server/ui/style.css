@@ -4045,3 +4045,9 @@ dialog.week-dialog .prog-resets { display: flex; flex-wrap: wrap; gap: 8px; marg
 .unit-result, .unit-waiting { margin: 0; }
 .unit-result.ok { color: var(--ok); }
 .unit-result.bad { color: var(--bad); }
+.unit-card .tile-head { display: flex; align-items: center; gap: 8px; }
+.unit-card .tile-head h3 { flex: 1; }
+.unit-names, .unit-names-form { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.unit-names-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.unit-names-label { flex: 1 1 10em; min-width: 0; overflow-wrap: anywhere; }
+.unit-names summary bdi { overflow-wrap: anywhere; }

@@ -69,6 +69,14 @@ the page shows **Waiting for the unit's source…** until the source has
 answered, then **Done**, or why it was not.
 These lines show on the page where you pressed, and go as it is reloaded.
 While a unit is drawn in grey its controls are off.
+
+Who may rename has **⋯** → **Names** on the card.
+It shows, in place of the units, a fold for each with the unit, its groups,
+its values, their choices and its actions, each with **Edit**:
+**Name** is the name everybody sees, and the globe under it holds one for each
+label language.
+A name emptied and saved gives back the source's.
+An action's parameters and their choices keep the source's names.
 The card is not shown in an apartment's view,
 nor to a user limited to apartments.
 

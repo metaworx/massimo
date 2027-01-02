@@ -22,7 +22,10 @@
  * emptied row is refused and says to delete. A narrowing of the list shows
  * no row for the languages it dropped, and deletes nothing.
  * There is no row for the label of no language ("default"): that stays an
- * API's label.
+ * API's label, except for a target with base (a heating unit's names, AP
+ * HeatSource v1.3, D46-A), whose stored name the page edits as that label:
+ * its labels are read with no language listed too, baseDraft is its text,
+ * and save writes it first, an emptied one removed.
  */
 
 import { useEffect } from "preact/hooks";
@@ -62,6 +65,8 @@ export interface LabelTarget {
   path: string;
   /** The capability its labels need: rename, apartments or roles. */
   cap: string;
+  /** The target has no stored name of its own: its label "default" is edited as one (baseDraft). */
+  base?: boolean;
   /** Reads the page's own data of the target again (the rooms, the roles, the apartments), so that a label in the page's language shows at once; the region gives it, shared/ knows none. */
   reload?: () => Promise<unknown> | void;
 }
@@ -70,8 +75,15 @@ export interface LabelTarget {
 export interface Labels {
   /** The globe is drawn: languages are listed, the user holds the capability and the target has labels. */
   on: boolean;
-  /** A row differs from the stored label, or is refused. */
+  /** A row or the base label differs from the stored one, or is refused. */
   changed: boolean;
+  /** A row of a language does, which keeps the rows open. */
+  rowsChanged: boolean;
+  /** The base label's draft, "" for none; only with target.base. */
+  baseDraft: Draft<string>;
+  /** The stored labels once read, null before; why they could not be read. */
+  stored: Record<string, string> | null;
+  error: string;
   /** A row is refused: emptied, or over LABEL_BYTES. The form's Save stays off. */
   invalid: boolean;
   /** For form.track: takes the stored labels into the rows. */
@@ -144,11 +156,17 @@ async function load(path: string, e: Entry): Promise<void> {
  */
 export function useLabels(form: Form, target: LabelTarget | null): Labels {
   const languages = me.value?.label_languages ?? [];
-  const on = !!target && languages.length > 0 && can(target.cap);
-  const e = on && target ? entries.of(target.path) : null;
+  const mayRead = !!target && (languages.length > 0 || !!target.base) && can(target.cap);
+  const on = mayRead && languages.length > 0;
+  const e = mayRead && target ? entries.of(target.path) : null;
   const fresh = !!e && e.session === session();
   const stored = (fresh ? e.stored : null) ?? NONE;
   const draft = useDraft<Record<string, string>>(stored, rowsNorm(languages), form.place<Record<string, string>>("labels"));
+  const storedBase = stored.default ?? "";
+  const baseDraft = useDraft(storedBase, (v: string) => v.trim(), form.place<string>("base"));
+  const base = baseDraft.value.trim();
+  const baseWrites = !!target?.base && fresh && !!e.stored && base !== storedBase;
+  const baseLong = !!target?.base && byteLength(base) > LABEL_BYTES;
   // read once as the field is first drawn, again where the session is another
   useEffect(() => {
     if (e && target && (!fresh || (!e.stored && !e.error)) && !e.loading) void load(target.path, e);
@@ -161,13 +179,19 @@ export function useLabels(form: Form, target: LabelTarget | null): Labels {
   const taker = {
     take() {
       const en = target && entries.of(target.path);
-      draft.set({ ...((en && en.session === session() ? en.stored : null) || {}) });
+      const now = (en && en.session === session() ? en.stored : null) || {};
+      draft.set({ ...now });
+      baseDraft.set(now.default ?? "");
     },
   };
   return {
     on,
-    changed: writes.length + emptied.length > 0,
-    invalid: emptied.length + long.length > 0,
+    changed: baseWrites || writes.length + emptied.length > 0,
+    rowsChanged: writes.length + emptied.length > 0,
+    invalid: baseLong || emptied.length + long.length > 0,
+    baseDraft,
+    stored: fresh ? e.stored : null,
+    error: fresh ? e.error : "",
     taker,
     draft,
     languages,
@@ -175,8 +199,17 @@ export function useLabels(form: Form, target: LabelTarget | null): Labels {
     entry: e,
     setRow: (lang, text) => draft.set({ ...draft.value, [lang]: text }),
     async save() {
-      if (!target || !e || writes.length === 0) return null;
+      if (!target || !e || (writes.length === 0 && !baseWrites)) return null;
       const n = session();
+      if (baseWrites) {
+        try {
+          if (base) await api("PUT", target.path + "/labels/default", { label: base });
+          else await api("DELETE", target.path + "/labels/default");
+        } catch (err) {
+          if (!stillSession(n)) return { ok: false, text: "" };
+          return { ok: false, text: (err as Error).message };
+        }
+      }
       for (const l of writes) {
         try {
           await api("PUT", target.path + "/labels/" + l, { label: typed(l) });
@@ -190,7 +223,7 @@ export function useLabels(form: Form, target: LabelTarget | null): Labels {
       if (!stillSession(n)) return { ok: false, text: "" };
       await load(target.path, e);
       await target.reload?.();
-      return { ok: true, text: t("names.saved", { languages: writes.map(languageName).join(", ") }) };
+      return { ok: true, text: writes.length ? t("names.saved", { languages: writes.map(languageName).join(", ") }) : "" };
     },
     async remove(lang) {
       if (!target || !e) return false;
@@ -249,14 +282,14 @@ function Translations({ labels, id }: { labels: Labels; id: string }) {
   const m = labels.languages.length;
   const n = labels.languages.filter((l) => !!stored[l]).length;
   // a row with a change stays in sight: no change is out of sight
-  const open = (fresh && e.open) || labels.changed;
+  const open = (fresh && e.open) || labels.rowsChanged;
   return (
     <div class="name-translations" data-for={id}>
       <button type="button" class="name-globe" id={id + "-globe"} aria-expanded={open} aria-controls={id + "-rows"}
-        title={labels.changed ? t("names.keepOpen") : undefined}
+        title={labels.rowsChanged ? t("names.keepOpen") : undefined}
         onClick={() => {
           // rows with a change stay open: no change is out of sight (as a role's capabilities fold)
-          if (labels.changed) return;
+          if (labels.rowsChanged) return;
           e.open = !open;
           if (e.error) e.error = ""; // a read that failed is tried again
         }}>
