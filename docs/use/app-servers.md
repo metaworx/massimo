@@ -16,6 +16,8 @@ open it, sign in or out, its settings, remove it.
 A server's page that does not load brings you back to the list,
 which says that the server does not answer.
 Pull the list down to check every server again, as ↻ does.
+While a dialog, a panel, a menu or another page that Back closes is open,
+a pull down does nothing.
 **Back** closes an open menu or panel first;
 from the bare list it leaves the app.
 Where the app keeps a login by fingerprint for a server,

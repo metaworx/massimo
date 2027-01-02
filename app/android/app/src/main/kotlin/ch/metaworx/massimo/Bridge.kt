@@ -95,7 +95,7 @@ class Bridge(
 
         /**
          * backOpen is told by the list's page whether anything on it is open that Back closes (contract version 10): while
-         * the list is shown the back callback is on exactly while it is.
+         * the list is shown the back callback is on exactly while it is. The list's pull down is off meanwhile (PullDown).
          */
         fun backOpen(open: Boolean)
 
