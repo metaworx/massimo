@@ -1095,6 +1095,17 @@ What does not take the scale:
   a fake's delay that is to outlast such a context is scaled alike,
   so that the two keep their order at every scale.
   A context the product is to wait out, as a lock refused at its end, is not.
+  A window that holds a count of the product's own work to a limit,
+  such as no more than five reads of the budget in 0.7 s,
+  keeps its ratio to the product's pace:
+  where the window takes the scale and the pace the test set does not,
+  a larger scale lets the product do more in the same window,
+  and the test fails at scale 5 and up,
+  which the host's load gives (`TestConfigRunReadsTheDutyAgainSoon`).
+  The pace takes the scale too (`o.fresh = testkit.Scale(50*time.Millisecond)`),
+  as the proxy's `ReplyTimeout` does in `TestProxyResetDoneOnlyWithTheQueue`.
+  A window that checks only that something stays held, however long it lasts,
+  needs no such pace.
 
 Where a wait stays unscaled for one of these reasons,
 it says so in the comment of "Still written by hand",

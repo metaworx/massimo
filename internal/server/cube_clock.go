@@ -283,7 +283,7 @@ func (s *Server) setCubeClock(w http.ResponseWriter, r *http.Request) error {
 		return refuse(http.StatusConflict, codeCubeRebooting)
 	}
 	snap := rt.client.Snapshot()
-	zone, ok := cubeZone(snap)
+	zone, ok := rt.rulesHeld()
 	if !ok {
 		return refuse(http.StatusServiceUnavailable, codeCubeNotConnectedYet)
 	}
@@ -292,8 +292,11 @@ func (s *Server) setCubeClock(w http.ResponseWriter, r *http.Request) error {
 	estimate := clockEstimate(answering, silent)
 	// stamp builds the line with the server's time now, by the rules the
 	// Cube has then.
+	var mu sync.Mutex
 	stamp := func() (cube.Message, time.Time, error) {
-		if z, ok := cubeZone(rt.client.Snapshot()); ok {
+		mu.Lock()
+		defer mu.Unlock()
+		if z, ok := rt.rulesHeld(); ok {
 			zone = z
 		}
 		at := s.cubeClockNow()
@@ -309,7 +312,6 @@ func (s *Server) setCubeClock(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), clockTimeout)
 	defer cancel()
-	var mu sync.Mutex
 	sent, sentAt := first, at
 	cmd := engine.Command{Key: "clock", Priority: engine.PriorityHigh, Lines: []cube.Message{first}, Radio: true,
 		// a command held past its request is not sent at the hold's end
@@ -324,15 +326,17 @@ func (s *Server) setCubeClock(w http.ResponseWriter, r *http.Request) error {
 			mu.Unlock()
 			return []cube.Message{m}, nil
 		}}
-	res := rt.writerOf(ctx).Do(ctx, cmd)
+	// a line already being sent is waited for, though the request ends
+	res := rt.sendWrite(ctx, cmd)
 	if err := s.commandError(rt, res, 0); err != nil {
 		return err
 	}
 	mu.Lock()
-	line, when := sent, sentAt
+	line, when, rules := sent, sentAt, zone
 	mu.Unlock()
 	accepted := len(res.Replies) == 1 && res.Replies[0].Type == 'A'
 	if accepted {
+		rt.tookRules(rules.Winter, rules.Summer)
 		s.clockSet(r, rt, line, when, devices, answering, silent, estimate, res.Budget)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "accepted": accepted, "line": line.String(), "time": when.UTC().Format(time.RFC3339),

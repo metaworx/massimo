@@ -178,6 +178,7 @@ var modeTable = []struct {
 		"GET /api/v1/cubes/{sn}/backups/{id}",
 		"GET /api/v1/cubes/{sn}/backups/{id}/diff",
 		"POST /api/v1/cubes/{sn}/clock",
+		"POST /api/v1/cubes/{sn}/time-zone",
 		"GET /api/v1/cubes/{sn}/config",
 		"POST /api/v1/cubes/{sn}/config/plan",
 		"DELETE /api/v1/cubes/{sn}/config/run",

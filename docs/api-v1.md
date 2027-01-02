@@ -425,7 +425,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `roles` | a role's capabilities and name, create and delete roles, a role's labels ("Labels", below) | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}`, `GET …/roles/{key}/labels`, `PUT`/`DELETE …/roles/{key}/labels/{lang}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner`, and say which need a second factor | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`, `PUT /api/v1/capabilities/{key}/second-factor` |
-| `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below); includes `discover` | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
+| `cubes` | add, configure and remove Cubes, set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below), and give a Cube the time-zone rules of the server's zone (`POST /api/v1/cubes/{sn}/time-zone`, below); includes `discover` | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock`, `POST /api/v1/cubes/{sn}/time-zone` |
 | `cubes.reboot` | reboot a Cube, which drops the radiograms it has not delivered; seeded for no role | `POST /api/v1/cubes/{sn}/reboot` |
 | `factory.reset` | reset a Cube to its factory state, which loses its rooms, devices and programmes, and allow a client of the LAN proxy to do so; seeded for no role, never an integration's | `POST /api/v1/cubes/{sn}/factory-reset`, `POST /api/v1/cubes/{sn}/proxy/reset-window`, `DELETE /api/v1/cubes/{sn}/proxy/reset-window` |
 | `settings` | the server's settings, its store and the settings in effect | `GET`/`PUT /api/v1/settings` (`audit.keep_days` with `audit` as well), `GET /api/v1/store`, `GET /api/v1/config` |
@@ -1476,6 +1476,8 @@ and a change of a Cube that has not said its serial:
 | `cube_reboot_pending` | 409 | `pending` | more radiograms are pending, as the Cube last said, than the request's `pending`: a reboot drops them |
 | `cube_refresh_failed` | 502 | `cube`, `reason` | the refresh's reconnect failed, for `reason`, with the link's state where it is down |
 | `cube_reboot_failed` | 502 | `cube`, `reason` | the R was not sent, for `reason` |
+| `cube_zone_not_named` | 409 | `zone` | `POST …/time-zone` while the server's time zone is UTC, an offset or a short name such as CET, which names no place |
+| `cube_zone_unfit` | 409 | `zone` | `POST …/time-zone` while Massimo knows no rules for a Cube in the server's time zone |
 | `reset_window_seconds_invalid` | 400 | `max` | `POST …/proxy/reset-window`: `seconds` outside 1 to `max` |
 | `reset_window_in_maintenance` | 409 | – | `POST …/proxy/reset-window` while the maintenance mode is on |
 | `cube_reset_running` | 409 | – | `POST …/factory-reset`: another `a:` is under way |
@@ -4988,12 +4990,16 @@ A change of the zone, the apartment's or the server's, keeps every stay's local
 times and so moves their real moments, on purpose.
 
 The apartment's answer carries `time_zone_mismatch`,
-`{"cube": "KEQ0000000", "rules": "CET/CEST"}`,
 where the zone in use has another offset from UTC
 than the stored time-zone rules of the apartment's Cube
-at some instant of the coming 366 days
-(checked at 00:00 and 12:00 UTC of each day,
-and just before and after each switch of the Cube's rules).
+at some instant of the coming 366 days,
+and they are not the ones `POST …/time-zone` would give it
+(as for the Cube, under `GET /api/v1/cubes`):
+`{"cube": "KEQ0000000", "rules": "CET/CEST", "from": "2027-03-27T23:00:00Z",
+"from_local": "2027-03-28T00:00", "until": "2027-03-28T01:00:00Z", "ahead_s": 3600}`,
+the first stretch of time in which they differ
+(`from`, `from_local` in the zone in use, `until` and `ahead_s`
+as in the Cube's `time_zone_mismatch` under `GET /api/v1/cubes`).
 The Cube is the one among the apartment's rooms with the lowest serial,
 lost rooms counting;
 the rules are the ones its last greeting gave
@@ -6324,7 +6330,7 @@ Every route but the `GET`s and the stream ticket leaves a row:
 `room.rename`, `room.config`, `room.program`, `room.delete`, `update.answer`,
 `update.no_backup` (an update started without its backup), `pairing.start`,
 `restore.start`, `config.plan`, `config.run`, `config.abort`,
-`cube.add`, `settings.update`, `login`, `login.failed`,
+`cube.add`, `cube.clock`, `cube.time_zone`, `settings.update`, `login`, `login.failed`,
 `logout`, `user.add`, `token.add`, `role.update`, `capability.disable`, …),
 `cube` the Cube of the route, `target` the device, room, user, role,
 token or Cube concerned
@@ -6683,6 +6689,43 @@ so a client shows the estimate next to it before it sends one.
   "since": "2026-11-03T20:45:00+01:00", "logged": "2026-11-03T20:45:01+01:00"},
 "clock_estimate_pct": 6, "clock_devices_answering": 6, "clock_devices_silent": 0, "clock_room_pct": 91
 ```
+
+`config` is the Cube's own settings, as its greeting brought them,
+its two time-zone rules (`tz_winter`, `tz_summer`) among them;
+a Cube keeps its local time, and so the times of its programmes, by them.
+`time_zone_mismatch` says that those rules have another offset from UTC
+than the server's time zone (the setting `server.time_zone`)
+at some instant of the coming 366 days (AP Apartments v1.6, D75-A),
+and describes the first stretch of time in which they differ.
+A Cube that holds the rules `POST …/time-zone` (below) would give it
+for the zone (month, weekday, hour and offsets, names aside)
+agrees with it all the same:
+those are the original software's,
+whose hours outside Central Europe differ from the local clock's,
+and what the Cube's firmware makes of the hour there is not known
+(docs/cube-protocol.md).
+A correct Cube in London therefore has no warning.
+
+```json
+"time_zone_mismatch": {"time_zone": "Europe/Zurich", "from": "2027-03-27T23:00:00Z",
+  "from_local": "2027-03-28T00:00", "until": "2027-03-28T01:00:00Z", "ahead_s": 3600, "correctable": true}
+```
+
+`time_zone` is the server's zone,
+`from` when the difference begins, now where it holds already,
+`from_local` the same in that zone to the minute, with no zone,
+`until` when it ends or becomes another,
+absent where it holds through the 366 days,
+`ahead_s` how far the Cube's clock is ahead of the zone in that time,
+in seconds and negative behind,
+and `correctable` whether Massimo knows rules for a Cube in the zone,
+so that `POST …/time-zone` (below) can correct them.
+The field is absent where they agree,
+before the greeting brought the rules,
+and while the server's zone names no place
+(UTC, an offset, CET: the log's `time_zone` warning is for that).
+"Set the clocks" does not change the rules:
+it sends the Cube its own ones with the time.
 
 `problems` lists, where there are any,
 the Cube's visible devices with a problem, as `GET …/devices` shows them,
@@ -7259,7 +7302,9 @@ Sets the Cube's clock to the server's time, with the capability `cubes`
 a wrong Cube clock shifts every programme of the Cube.
 The server sends `v:<rules>,<time>`:
 the Cube's own time-zone rules, as its `config` has them (`tz_winter`,
-then `tz_summer`), in base64,
+then `tz_summer`), in base64
+(until a greeting shows them, the ones the Cube took since the last,
+as by `POST …/time-zone`),
 and the server's time as the line goes,
 in seconds since 2000-01-01 00:00 UTC as 8 hex digits.
 On the test Cube (firmware 1.1.3, docs/cube-protocol.md) the Cube answered `A:`,
@@ -7313,6 +7358,61 @@ and when a newer request took the request's place before its turn;
 `502` when the line could not be sent,
 or the request ended while the line was held.
 The audit row's action is `cube.clock`, and the log shows a **change** line.
+
+### POST /api/v1/cubes/{sn}/time-zone
+
+Gives the Cube the time-zone rules of the server's zone
+(the setting `server.time_zone`), with the capability `cubes`
+(AP Apartments v1.6, D75-A).
+The server sends `v:<rules>`, the winter and then the summer rule in base64,
+with no time:
+the line the original software sends when the time zone changes,
+captured with the reply `A:` (docs/cube-protocol.md).
+The rules are the ones the original software 1.4.6 writes
+for every European zone (docs/cube-protocol.md):
+summer's from the last Sunday of March at hour 2, with the summer offset,
+winter's from October's at hour 3.
+Massimo gives them only where they are known to be right:
+for a zone whose offset changes, over the coming ten years,
+on those two Sundays at 01:00 UTC and at no other time,
+or does not change, which gets its one name and offset in both.
+For any other zone it knows none (`409 cube_zone_unfit`).
+The line is built again as it is sent,
+so that a hold does not send the rules of a zone set before;
+the answer names what was sent.
+The Cube's queue holds the line as a radiogram,
+since whether the Cube then sends anything to its devices is not known;
+one still held when the request ends, after two minutes, is not sent;
+one already being sent is waited for, and what the Cube answered is done:
+the audit, the log and the read-back.
+A second request replaces one still waiting in the queue, which answers `409`.
+It needs no body, and answers `200`:
+
+```json
+{"ok": true, "accepted": true, "line": "v:…", "time_zone": "Europe/Zurich",
+ "tz_winter": {"name": "CET", "month": 10, "weekday": 0, "hour": 3, "offset_seconds": 3600},
+ "tz_summer": {"name": "CEST", "month": 3, "weekday": 0, "hour": 2, "offset_seconds": 7200},
+ "shift_s": 0, "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}}
+```
+
+`accepted` says whether the Cube answered the line with `A:`;
+that does not say that the rules took effect,
+which the read-back shows.
+`shift_s` is how far the Cube's local time moves now by the new rules,
+in seconds, 0 where they differ at other times of the year only;
+where it is not 0, the devices need the new time too (`POST …/clock`).
+Once the Cube took the line,
+the server reads the Cube again 15 s later, as `POST …/refresh` does:
+its greeting's rules take `time_zone_mismatch` away where they agree,
+the Cube's and the apartment's.
+`409` comes as for `…/clock`,
+and `409 cube_zone_not_named` while the server's zone names no place,
+`409 cube_zone_unfit` where Massimo knows no rules for a Cube in it;
+`503` and `502` as for `…/clock`.
+The audit row's action is `cube.time_zone`;
+the log's **change** line has the rules before and after
+where the Cube answered `A:`, and no rules where it did not
+(`accepted` `false`).
 
 ### POST /api/v1/cubes/discover
 

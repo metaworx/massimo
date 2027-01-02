@@ -603,7 +603,8 @@ def test_the_tabs_choices_are_their_users(page, case):
 def test_the_page_behind_the_result_does_not_scroll(page, case):
     """A wheel over the dialog, at its end too, and over the dim beside it
     leaves the page where it is; what is sticky keeps its place, and closed,
-    the page scrolls again."""
+    the page scrolls again. The browser's own pull to refresh is off
+    meanwhile: no headless browser has one, so the rule is read."""
     run_over(page, SERIAL)
     stub = Stub(page)
     stub.plan = plan_of(rooms_of_server()[0])
@@ -615,9 +616,12 @@ def test_the_page_behind_the_result_does_not_scroll(page, case):
     show.wait_for()
     # as tall as a house of many rooms makes it
     page.evaluate("document.querySelector('#programmes').style.minHeight = '300vh'; window.scrollTo(0, 200)")
+    pull = "[document.documentElement, document.body].map((e) => getComputedStyle(e).overscrollBehaviorY)"
+    assert page.evaluate(pull) == ["auto", "auto"]
     show.click()
     dialog = page.locator(DIALOG)
     dialog.locator(".house-close").wait_for()
+    assert page.evaluate(pull) == ["none", "none"]
     where = page.evaluate("[window.scrollY, document.querySelector('.top').getBoundingClientRect().top]")
     box = dialog.bounding_box()
     for x, y in ((box["x"] + box["width"] / 2, box["y"] + box["height"] / 2), (3, 3)):
@@ -631,6 +635,7 @@ def test_the_page_behind_the_result_does_not_scroll(page, case):
     page.mouse.move(150, 300)
     page.mouse.wheel(0, 150)
     assert wait_until(page, f"window.scrollY !== {before}", 5), "closed, it scrolls again"
+    assert page.evaluate(pull) == ["auto", "auto"]
 
 
 def test_retry_sends_every_room_not_confirmed_at_once(page, case):

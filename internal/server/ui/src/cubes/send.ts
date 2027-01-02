@@ -5,14 +5,16 @@
  * @file internal/server/ui/src/cubes/send.ts
  *
  * What the Cubes' parts send: a change of a Cube's settings, a Cube
- * added, read again, searched for, its clock set, rebooted or removed. Each runs through the Cubes' action runner
+ * added, read again, searched for, its clock set, its time-zone rules corrected,
+ * rebooted or removed. Each runs through the Cubes' action runner
  * (shared/action.ts): a reload of the page's data afterwards, so that the
  * header, the tiles and the Cubes follow, and the outcome under the list
  * or under Cube settings' panel.
  */
 
-import type { ClockResult, Cube, Discovery, FoundCube, Setting } from "../api";
+import type { ClockResult, Cube, Discovery, FoundCube, Setting, ZoneRulesResult } from "../api";
 import { hostPort } from "../model/cube";
+import { shiftText } from "../model/zone";
 import { actionRunner, Cancelled, type OkText } from "../shared/action";
 import { cubePath } from "../shared/path";
 import { isShown } from "../shared/pages";
@@ -174,6 +176,22 @@ export function setClocks(serial: string): Promise<boolean> {
     const text = t("cubes.clocksSet", { serial, estimate: res.estimate_pct });
     const duty = res.budget?.duty_cycle_pct, slots = res.budget?.free_memory_slots;
     ok = duty === undefined || slots === undefined ? text : t("result.budget", { text, duty, slots });
+  }, () => ok);
+}
+
+/**
+ * correctRules gives a Cube the time-zone rules of the server's zone (POST
+ * …/time-zone; AP Apartments v1.6, D75-A): its message says the Cube took
+ * them and, where its clock moves by them at once, that the clocks are to
+ * be set too; a line the Cube did not take is a failure.
+ */
+export function correctRules(serial: string): Promise<boolean> {
+  let ok = "";
+  return run(serial, async () => {
+    const res = await api<ZoneRulesResult>("POST", cubePath(serial) + "/time-zone");
+    if (res.accepted === false) throw new Error(t("cubes.rulesNotTaken"));
+    const text = t("cubes.rulesTaken", { serial, zone: res.time_zone });
+    ok = res.shift_s ? text + " " + t("cubes.rulesShift", { by: shiftText(res.shift_s) }) : text;
   }, () => ok);
 }
 
