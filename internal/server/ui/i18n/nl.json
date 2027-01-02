@@ -4122,6 +4122,8 @@
   "connect.phoneOwnerTitle": "De eigenaar van de server",
   "connect.phoneOwnerText": "Maak voordat de server draait zijn eigenaar: de naam en het wachtwoord waarmee je je aanmeldt. De eigenaar beheert de server.",
   "connect.phoneOwnerMake": "Eigenaar maken",
+  "connect.phoneOwnerKeep": "Volgende keer met vingerafdruk aanmelden",
+  "connect.phoneLoginLater": "De aanmelding is nog niet opgeslagen: u kunt die in de instellingen van de server opslaan.",
   "connect.phoneOwnerExists": "De server heeft al een eigenaar. Gebruik voor een nieuw wachtwoord ‘Wachtwoord vergeten’.",
   "connect.phonePasswordTitle": "Wachtwoord vergeten",
   "connect.phonePasswordText": "Stel een nieuw wachtwoord in voor een gebruiker van de server op deze telefoon. De sessies van die gebruiker eindigen.",

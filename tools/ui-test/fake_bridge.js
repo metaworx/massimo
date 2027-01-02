@@ -645,7 +645,7 @@
       ask: "start", push: false, start: rec.servers.length === 0, session: null, trusted_at: "2026-11-20T12:00:00Z", unrevoked: [], unended: [] };
     for (const u of [at.url, ...addresses]) {
       if (!u.startsWith("https:")) continue;
-      const where = /^https:\/\/(10\.|192\.168\.|[^/]*\.local[:/])/.test(u) ? "lan" : "remote";
+      const where = /^https:\/\/(127\.|10\.|192\.168\.|[^/]*\.local[:/])/.test(u) ? "lan" : "remote";
       s[where] = s[where] || u;
     }
     if (signIn.removed) return Promise.resolve({ server: copy(s), failed: true });

@@ -2744,6 +2744,143 @@ def test_connect_core_card_owner_of_a_kept_mode(new_context, case, watch, guard)
     assert not bridge_calls(page, "core.setMode"), "the mode was never sent"
 
 
+def make_owner(page, keep=True):
+    """Fills the owner's dialog for the user the page's server knows and sends it, the switch that stores the login left on or
+    put off."""
+    phone_dialog(page)
+    page.locator("#phone-owner-name").fill("operator")
+    page.locator("#phone-owner-password").fill(OPERATOR_PASSWORD)
+    page.locator("#phone-owner-password-again").fill(OPERATOR_PASSWORD)
+    if not keep:
+        page.locator("label:has(#phone-owner-keep)").click()
+    page.locator(".phone-dialog button[type=submit]").click()
+
+
+def open_unowned(new_context, guard, watch, **more):
+    """The connect page on a phone whose server has no owner and is off; once it runs it answers at the loopback."""
+    return open_connect(new_context, guard, watch, own_config(core={"owner": False}, **more))
+
+
+def assert_password_dropped(page):
+    """The owner's password went to createOwner alone, and the page holds it nowhere."""
+    calls = [c for c in bridge_calls(page) if OPERATOR_PASSWORD in json.dumps(c)]
+    assert [c[0] for c in calls] == ["core.createOwner"], f"the password went to createOwner alone: {calls}"
+    kept = page.evaluate("JSON.stringify([{...localStorage}, {...sessionStorage}, [...document.querySelectorAll('input')].map((i) => i.value)])")
+    assert OPERATOR_PASSWORD not in kept and OPERATOR_PASSWORD not in page.content(), "no password stays on the page"
+
+
+def test_connect_core_card_owner_login_is_stored(new_context, case, watch, guard):
+    """Making the owner stores the login by fingerprint at once (AP MobileApp v2.7, Block 27): the switch is on as the dialog
+    opens, and once the server runs "This phone" is added by the sign-in that saves a server pinned and its login kept, with
+    no sheet and no page opened."""
+    page = open_unowned(new_context, guard, watch)
+    page.locator("#core-mode-foreground").click()
+    phone_dialog(page)
+    assert page.locator("#phone-owner-keep").is_checked(), "on by default"
+    assert_axe(page, "the server's owner, with the switch")
+    make_owner(page)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'keep')", 15), f"kept: {bridge_calls(page)}"
+    got = page.evaluate("window.__fakeBridge.servers.map((s) => [s.name, s.lan || s.remote, s.session])")
+    assert got == [[page_text(page, "connect.coreName"), CORE_URL, "operator"]], got
+    sid = page.evaluate("window.__fakeBridge.servers[0].id")
+    assert bridge_calls(page, "keep") == [["keep", sid, CORE_URL]]
+    assert signin_calls(page) == ["signInStart", "signInFinish"]
+    assert bridge_calls(page, "open") == [] and bridge_calls(page, "save") == [], "nothing opened, saved by the sign-in alone"
+    assert not page.locator("#signin-dialog").is_visible(), "no sheet"
+    assert_password_dropped(page)
+
+
+def test_connect_core_card_owner_login_switched_off(new_context, case, watch, guard):
+    """With the switch off the owner is made and the mode sent, and nothing is signed in or saved."""
+    page = open_unowned(new_context, guard, watch)
+    page.locator("#core-mode-foreground").click()
+    make_owner(page, keep=False)
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'probe')", 5)
+    assert signin_calls(page) == [] and bridge_calls(page, "keep") == []
+    assert page.evaluate("window.__fakeBridge.servers.length") == 0
+    assert_password_dropped(page)
+
+
+def test_connect_core_card_owner_without_a_biometric_has_no_switch(new_context, case, watch, guard):
+    """A phone without a strong biometric is offered no stored login."""
+    page = open_unowned(new_context, guard, watch, canStrong=False)
+    page.locator("#core-mode-foreground").click()
+    phone_dialog(page)
+    assert page.locator("#phone-owner-keep").count() == 0
+
+
+@pytest.mark.parametrize("how", ["start", "sign-in", "mode"])
+def test_connect_core_card_owner_login_that_cannot_be_stored(new_context, case, watch, guard, how):
+    """A start that fails, a sign-in that fails and a mode not taken drop the password and say in one line where the login
+    can be stored (AP MobileApp v2.7, Block 27)."""
+    more = {"start": {"coreFails": {"setMode": "no start"}}, "sign-in": {"signIn": {"error": {"start": "unreached"}}}, "mode": {}}[how]
+    page = open_unowned(new_context, guard, watch, **more)
+    if how == "mode":
+        page.locator("#core-mode-permanent").click()
+        make_owner(page)
+        question = page.locator(".float.confirm-box")
+        question.wait_for(state="visible")
+        question.locator(".confirm-no").click()
+    else:
+        page.locator("#core-mode-foreground").click()
+        make_owner(page)
+    wait_toast(page, page_text(page, "connect.phoneLoginLater"))
+    assert bridge_calls(page, "keep") == [] and "signInFinish" not in signin_calls(page)
+    assert page.evaluate("window.__fakeBridge.servers.length") == 0
+    assert_password_dropped(page)
+
+
+def create_owner(page):
+    """Chooses a mode on the card and makes the owner, the switch left on."""
+    page.locator("#core-mode-foreground").click()
+    make_owner(page)
+
+
+def test_connect_core_card_owner_login_prompt_not_passed(new_context, case, watch, guard):
+    """A fingerprint prompt not passed, which keep answers with false, stores nothing and says so; "This phone" stays as the
+    sign-in saved it."""
+    page = open_unowned(new_context, guard, watch, storeLogin=[False])
+    create_owner(page)
+    wait_toast(page, page_text(page, "connect.phoneLoginLater"))
+    assert len(bridge_calls(page, "keep")) == 1
+    assert page.evaluate("window.__fakeBridge.servers.map((s) => s.login)") == [""]
+    assert_password_dropped(page)
+
+
+def test_connect_core_card_owner_sign_in_that_fails_leaves_the_entry_listed(new_context, case, watch, guard):
+    """The app saves the server before it signs in: after a sign-in that fails the page reads the list again, so that the
+    card opens that entry and adds no second one."""
+    page = open_unowned(new_context, guard, watch, signIn={"failed": True})
+    create_owner(page)
+    wait_toast(page, page_text(page, "connect.phoneLoginLater"))
+    assert bridge_calls(page, "keep") == []
+    page.locator("#core-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5), f"opened: {bridge_calls(page)}"
+    sid = page.evaluate("window.__fakeBridge.servers[0].id")
+    assert bridge_calls(page, "open") == [["open", sid, CORE_URL]]
+    assert page.evaluate("window.__fakeBridge.servers.length") == 1 and bridge_calls(page, "save") == [], "no second entry"
+
+
+@pytest.mark.parametrize("elsewhere", [False, True])
+def test_connect_core_card_owner_login_replaces_the_entry_of_an_earlier_server(new_context, case, watch, guard, elsewhere):
+    """An entry an earlier server of this phone left at the loopback, as after the add-on's data was cleared, is removed
+    before the sign-in, so that the list has one "This phone"; one that names another address too is the user's to remove."""
+    stale = server("s1", "This phone", "55555555-5555-4555-8555-555555555555", lan=CORE_URL, remote="https://box.example.org/" if elsewhere else "",
+                   login="anna", session="anna")
+    page = open_unowned(new_context, guard, watch, servers=[stale])
+    create_owner(page)
+    if elsewhere:
+        wait_toast(page, page_text(page, "connect.phoneLoginLater"))
+        assert bridge_calls(page, "remove") == [] and signin_calls(page) == []
+        assert page.evaluate("window.__fakeBridge.servers.map((s) => s.id)") == ["s1"]
+        return
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'keep')", 15), f"kept: {bridge_calls(page)}"
+    assert bridge_calls(page, "remove") == [["remove", "s1", ""]]
+    got = page.evaluate("window.__fakeBridge.servers.map((s) => [s.node, s.lan || s.remote, s.session])")
+    assert got == [[CORE_NODE, CORE_URL, "operator"]], f"one entry, the new server's: {got}"
+
+
 def test_connect_core_card_forgot_the_password(new_context, case, watch, guard):
     """Forgot the password (AP MobileApp v2.0, Block 7, D206-C) sets a new password of a user of the phone's server, beside the
     words that whoever holds the phone unlocked can: the users listed, the second factor turned off only where asked, the

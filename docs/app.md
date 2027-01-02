@@ -3574,6 +3574,23 @@ and can do nothing more. No extra changes a setting.
   Before its certificate ends, a running server makes it again with the same key,
   so that an app that pinned the key, which the status names as `ca`, asks
   nothing (AP MobileApp v2.7, D219-A).
+- **The owner's login, stored as the owner is made** (AP MobileApp v2.7).
+  The dialog that makes the owner has the switch "Log in by fingerprint next
+  time", on as it opens, where the phone has a strong biometric
+  (`about`'s `can`) and the app can sign in at a new server.
+  With it on, the page holds the name and the password until the server runs in
+  the mode chosen, then adds **This phone** by the sign-in that saves a server
+  pinned (`signInStart`, `signInFinish`; "On its own phone") and keeps the login
+  (`keep`): the fingerprint prompt is the one thing asked, no sheet is shown
+  and no page opened. Then it holds the password no longer.
+  Where the mode is not taken, the server does not start or the sign-in or the
+  keeping fails, or the fingerprint prompt is not passed, the password is
+  dropped and one message says that the login was not stored yet and can be
+  stored from the server's settings. A server that has not answered 15 seconds
+  after the mode was taken counts as not started.
+  Before the sign-in the page removes an entry that an earlier server left at the
+  loopback (another node, as after the add-on's data was cleared); one that names
+  another address too stays, and nothing is stored.
 - The phone's server has no HTTP way to make its first owner:
   the app makes one with `core.createOwner` (D205-C),
   and the server refuses to run without it, at the loopback as on the LAN,

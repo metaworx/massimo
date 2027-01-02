@@ -4121,6 +4121,8 @@
   "connect.phoneOwnerTitle": "Der Eigentümer des Servers",
   "connect.phoneOwnerText": "Bevor der Server läuft, lege seinen Eigentümer an: den Namen und das Passwort, mit denen du dich anmeldest. Der Eigentümer verwaltet den Server.",
   "connect.phoneOwnerMake": "Eigentümer anlegen",
+  "connect.phoneOwnerKeep": "Nächstes Mal per Fingerabdruck anmelden",
+  "connect.phoneLoginLater": "Die Anmeldung wurde noch nicht gespeichert: Du kannst sie in den Einstellungen des Servers speichern.",
   "connect.phoneOwnerExists": "Der Server hat schon einen Eigentümer. Für ein neues Passwort: „Passwort vergessen“.",
   "connect.phonePasswordTitle": "Passwort vergessen",
   "connect.phonePasswordText": "Setze ein neues Passwort für einen Benutzer des Servers auf diesem Telefon. Die Sitzungen dieses Benutzers enden.",

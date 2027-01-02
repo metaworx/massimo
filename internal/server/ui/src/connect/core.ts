@@ -19,8 +19,9 @@ import { askSheet, moveableLan } from "./move";
 import { openServer } from "./open";
 import { keepServer, loadServers, probeServer } from "./probe";
 import { inSheets } from "./queue";
-import { $, conn, say, serverById } from "./state";
-import type { CoreCalls, CoreStatus, ProbeResult, Server } from "./types";
+import { signInUnasked } from "./signin";
+import { $, can, conn, say, serverById } from "./state";
+import type { CoreCalls, CoreStatus, OwnerMade, ProbeResult, Server } from "./types";
 
 // CORE_MODES are the modes the core runs in, the app's `mode` (docs/app.md,
 // "The server on the phone's status"): off, the app a client only; foreground,
@@ -363,17 +364,19 @@ export function onCoreMaintenance(input: HTMLInputElement) {
 
 // makeOwner opens the dialog that makes the phone's server's first owner
 // (MassimoParts.phoneOwner, coredialogs.tsx; D205-C), the mode chosen
-// shown meanwhile, and reads the status again; it resolves whether one was
-// made.
-async function makeOwner(mode: string): Promise<boolean> {
+// shown meanwhile, and reads the status again; it resolves what was made,
+// null for nothing. The dialog offers to store the login by fingerprint
+// where the phone has a strong biometric and the app can sign in unasked.
+async function makeOwner(mode: string): Promise<OwnerMade | null> {
   const core = coreCalls();
-  if (!core) return false;
+  if (!core) return null;
   asking = true;
   if (mode) card.own.value = { mode };
   redraw();
-  let made = false;
+  let made: OwnerMade | null = null;
   try {
-    made = await window.MassimoParts.phoneOwner($("phone-ask"), core);
+    const keep = conn.can && can("keep") && can("signInStart") && can("signInFinish");
+    made = await window.MassimoParts.phoneOwner($("phone-ask"), core, keep);
   } finally {
     asking = false;
     card.own.value = {};
@@ -381,6 +384,52 @@ async function makeOwner(mode: string): Promise<boolean> {
     await readCore(false);
   }
   return made;
+}
+
+// storeLogin stores the new owner's login by fingerprint once the server
+// runs (AP MobileApp v2.7, Block 27): it adds "This phone" by the sign-in
+// that saves a server pinned and keeps the login, the fingerprint prompt the
+// one thing asked. The password is in login alone, which ends with the call.
+// Where the mode was not taken (taken), the server does not run, a step
+// fails or the prompt is not passed, one line says where it can be stored.
+async function storeLogin(login: OwnerMade["login"], taken: boolean) {
+  if (!login) return;
+  const url = (taken && (await ownServer()) && card.status.peek()?.url) || "";
+  if (url && (await dropStale(url, own.node))) {
+    const server = await signInUnasked(url, login.user, login.password, own.node, t("connect.coreName"));
+    // the app saves the server before it signs in, so that a sign-in that fails can leave an entry: the list read again
+    await loadServers();
+    if (server) {
+      await probeServer(serverById(server.id));
+      try {
+        const kept = await conn.bridge!.keep!(server.id, url);
+        await loadServers();
+        if (kept === true) return;
+      } catch (e) {
+        // said by the line below
+      }
+    }
+  }
+  say(t("connect.phoneLoginLater"));
+}
+
+// dropStale removes an entry that an earlier server of this phone left at
+// url: another node than node, as one from before the add-on's data was
+// cleared or the add-on was installed anew. It forgets what was kept of that
+// server, so that the new one is not added beside it. False where such an
+// entry stays, since it names another address too or could not be removed.
+async function dropStale(url: string, node: string): Promise<boolean> {
+  await loadServers();
+  for (const s of conn.servers.filter((x) => (x.lan === url || x.remote === url) && !!x.node && x.node !== node)) {
+    if ([s.lan, s.remote].some((a) => !!a && a !== url)) return false;
+    try {
+      await conn.bridge!.remove(s.id, "");
+    } catch (e) {
+      return false;
+    }
+    await loadServers();
+  }
+  return true;
 }
 
 /**
@@ -395,12 +444,18 @@ export async function onCoreMode(input: HTMLInputElement) {
     redraw();
     return;
   }
-  if (mode !== "off" && !(card.status.peek()?.owner === true) && !(await makeOwner(mode))) {
-    focusCoreMode(input);
-    return;
+  let made: OwnerMade | null = null;
+  if (mode !== "off" && !(card.status.peek()?.owner === true)) {
+    made = await makeOwner(mode);
+    if (!made) {
+      focusCoreMode(input);
+      return;
+    }
   }
+  const login = made?.login;
   if (mode !== "permanent") {
-    coreSet("mode", mode);
+    const taken = await coreSet("mode", mode);
+    await storeLogin(login, taken);
     return;
   }
   asking = true;
@@ -411,13 +466,16 @@ export async function onCoreMode(input: HTMLInputElement) {
     yes: t("connect.coreAlwaysYes"),
     onYes: async () => {
       asking = false;
-      await coreSet("mode", mode);
+      const taken = await coreSet("mode", mode);
+      // not awaited: the box closes now, not after the sign-in
+      void storeLogin(login, taken);
     },
     onNo: () => {
       asking = false;
       card.own.value = {};
       redraw();
       focusCoreMode(input);
+      void storeLogin(login, false);
     },
   });
 }
@@ -433,7 +491,11 @@ function focusCoreMode(from: Element | null) {
 /** makeOwnerAsked opens the owner's dialog at Create the owner; the line goes with the owner made, so the focus goes to the mode that stands. */
 export async function makeOwnerAsked() {
   if (asking) return;
-  if (await makeOwner("")) focusCoreMode(null);
+  const made = await makeOwner("");
+  if (!made) return;
+  focusCoreMode(null);
+  // the mode that stands runs the server, or nothing does
+  await storeLogin(made.login, coreModeOf(card.status.peek()) !== "off");
 }
 
 /** forgotPassword opens the dialog that sets a password of the phone's server again (MassimoParts.phonePassword, coredialogs.tsx; D206-C) and says whose it set. */

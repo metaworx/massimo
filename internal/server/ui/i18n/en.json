@@ -4121,6 +4121,8 @@
   "connect.phoneOwnerTitle": "The server's owner",
   "connect.phoneOwnerText": "Before the server runs, create its owner: the name and password you sign in with. The owner manages the server.",
   "connect.phoneOwnerMake": "Create the owner",
+  "connect.phoneOwnerKeep": "Log in by fingerprint next time",
+  "connect.phoneLoginLater": "The login was not stored yet: you can store it from the server’s settings.",
   "connect.phoneOwnerExists": "The server has an owner already. To set a new password, use “Forgot the password”.",
   "connect.phonePasswordTitle": "Forgot the password",
   "connect.phonePasswordText": "Set a new password for a user of the server on this phone. That user's sessions end.",

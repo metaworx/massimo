@@ -4278,6 +4278,8 @@
   "connect.phoneOwnerTitle": "Właściciel serwera",
   "connect.phoneOwnerText": "Zanim serwer zacznie działać, utwórz jego właściciela: nazwę i hasło, którymi się logujesz. Właściciel zarządza serwerem.",
   "connect.phoneOwnerMake": "Utwórz właściciela",
+  "connect.phoneOwnerKeep": "Następnym razem zaloguj się odciskiem palca",
+  "connect.phoneLoginLater": "Logowanie nie zostało jeszcze zapisane: można je zapisać w ustawieniach serwera.",
   "connect.phoneOwnerExists": "Serwer ma już właściciela. Aby ustawić nowe hasło, użyj „Nie pamiętam hasła”.",
   "connect.phonePasswordTitle": "Nie pamiętam hasła",
   "connect.phonePasswordText": "Ustaw nowe hasło dla użytkownika serwera na tym telefonie. Sesje tego użytkownika się zakończą.",

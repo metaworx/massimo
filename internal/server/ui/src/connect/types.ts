@@ -274,6 +274,11 @@ export interface CoreCalls {
   setPassword(name: string, password: string, secondFactorOff: boolean): Promise<{ refused?: string; code?: string; code_expires_at?: string }>;
 }
 
+/** What the owner's dialog answers once the owner is made: login is there where the switch asks to store it by fingerprint, held until the server runs. */
+export interface OwnerMade {
+  login?: { user: string; password: string };
+}
+
 /** The app's bridge, window.massimo (docs/app.md). The calls a contract version may lack are optional here, and the page tests for them (can) before it uses them: about,
  * exit and keep (version 7), proofStart and proofFinish (7 on 0.18, 9 on 0.19), takeNode (9), backOpen, proofSecond, secondFactor
  * and oneTimeCode (10), readLink, followLink, takeLink, appLink, and AP ServerTrust's linkKey, remoteOffer and remoteAnswer
@@ -534,8 +539,8 @@ declare module "../index" {
     watch: (fn: () => void) => () => void;
     /** The list's ☰ (listmenu.tsx), its entries calling the actions given. */
     menu: (host: HTMLElement, act: ListMenuActions) => ListMenuHandle;
-    /** The dialog that makes the phone's server's first owner, drawn into host: whether it was made (coredialogs.tsx, D205-C). */
-    phoneOwner: (host: HTMLElement, calls: CoreCalls) => Promise<boolean>;
+    /** The dialog that makes the phone's server's first owner, drawn into host: null where none was made (coredialogs.tsx, D205-C). keep draws its switch that stores the login by fingerprint. */
+    phoneOwner: (host: HTMLElement, calls: CoreCalls, keep: boolean) => Promise<OwnerMade | null>;
     /** The dialog that sets a password of the phone's server again, drawn into host: whose it set, null for none (D206-C). */
     phonePassword: (host: HTMLElement, calls: CoreCalls) => Promise<string | null>;
   }

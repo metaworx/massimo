@@ -4124,6 +4124,8 @@
   "connect.phoneOwnerTitle": "Il proprietario del server",
   "connect.phoneOwnerText": "Prima che il server si avvii, crea il suo proprietario: il nome e la password con cui accedi. Il proprietario gestisce il server.",
   "connect.phoneOwnerMake": "Crea il proprietario",
+  "connect.phoneOwnerKeep": "La prossima volta accedi con l’impronta",
+  "connect.phoneLoginLater": "L’accesso non è ancora stato salvato: puoi salvarlo dalle impostazioni del server.",
   "connect.phoneOwnerExists": "Il server ha già un proprietario. Per una nuova password usa «Password dimenticata».",
   "connect.phonePasswordTitle": "Password dimenticata",
   "connect.phonePasswordText": "Imposta una nuova password per un utente del server su questo telefono. Le sessioni di quell'utente terminano.",
