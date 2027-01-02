@@ -225,8 +225,8 @@ func TestUnconfirmedRoomCommandResentBehindTheHold(t *testing.T) {
 }
 
 // The room checks leave a room alone while a write to it is pending
-// (D199-A): a member that has not taken it yet differs, and nothing is
-// reported or sent.
+// (RadioHealth.D199-A): a member that has not taken it yet differs, and
+// nothing is reported or sent.
 func TestRoomChecksWaitForAPendingWrite(t *testing.T) {
 	t.Parallel()
 	r := startDrift(t, nil)
@@ -250,7 +250,7 @@ func TestRoomChecksWaitForAPendingWrite(t *testing.T) {
 }
 
 // A room the room checks sent its state once more today is not sent an
-// unconfirmed write again (D199-A).
+// unconfirmed write again (RadioHealth.D199-A).
 func TestRoomChecksResendTakesTheDay(t *testing.T) {
 	t.Parallel()
 	r := startDrift(t, nil, resendOptions(400*time.Millisecond, 0))

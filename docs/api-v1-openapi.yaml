@@ -7349,9 +7349,9 @@ paths:
         line; a call through an integration settles none. The audit's lines for a
         holder of audit only, but for a failed sign-in, which is there also
         for whoever may settle it with users, every one, or with guests,
-        those on the name of a guest it reaches; each carries settle for a
+        those of a guest it reaches; each carries settle for a
         caller who may settle it. One
-        on the caller's own name that none of audit, users and guests
+        of the caller's own that none of audit, users and guests
         shows the caller is not listed here but in GET /api/v1/me. The alerts the signed-in user marked seen
         (the preference log.seen) are left out, unless seen asks for them.
         A Cube without a row in the store adds nothing, and a Cube removed
@@ -7398,10 +7398,11 @@ paths:
         into the log the alert is in, the Cube's or the server's, with who
         settled it in by and the alert's line and kind in its summary. A
         failed sign-in (login_failed) is settled by a holder of users, any
-        name's; by a holder of guests, one on the name of a guest it
-        reaches; and by the user of that name, signed in and not through
-        an integration, for one since the account was made, also where it
-        is not among their alerts; its settled line is the audit's. A reset
+        name's; by a holder of guests, one of a guest it reaches; and by
+        the user whose name it was (user_uuid of its summary; where it has
+        none, by the name, since the account was made), signed in and not
+        through an integration, also where it is not among their alerts;
+        its settled line is the audit's. A reset
         of a second factor (second_factor_reset) is settled by a holder of
         audit alone, never the user the line names; while
         auth.reset_settle_by_other is on, a reset that a user made by an
@@ -7524,9 +7525,11 @@ paths:
         user with audit alone: login (with second where a second step was
         answered: code, recovery, setup or skip), login_pending (a sign-in
         that waits for its second step: user, remote and step, code,
-        setup_code, setup or password), login_failed, locked_out,
-        second_factor_reset (a second factor reset, at warn: user, and by
-        with remote, or via cli), and the settled line of a failed sign-in
+        setup_code, setup or password), login_failed (user, the name
+        given; user_uuid, the user who had it then, null for no user's;
+        remote), locked_out,
+        second_factor_reset (a second factor reset, at warn: user,
+        user_uuid, and by with remote, or via cli), and the settled line of a failed sign-in
         or a reset;
         the LAN
         proxy's, source proxy: proxy_connected, proxy_disconnected,

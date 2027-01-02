@@ -46,18 +46,19 @@ func (s *Server) scopedSignIns(ctx context.Context, st *store.Store, p *principa
 	if err != nil {
 		return nil, fail(http.StatusInternalServerError, "%v", err)
 	}
-	made := map[string]store.User{}
+	var made []store.User
 	for _, u := range users {
-		if rights.guests[u.Name] {
-			made[u.Name] = u
+		if rights.guests[u.UUID] {
+			made = append(made, u)
 		}
 	}
 	return func(line *event) bool {
 		if own(line) {
 			return true
 		}
-		u, ok := made[signInName(line)]
-		return ok && slices.Contains(signInKinds, line.Kind) && !line.Time.Before(u.CreatedAt)
+		return slices.Contains(signInKinds, line.Kind) && slices.ContainsFunc(made, func(u store.User) bool {
+			return namesUser(u, line) && !line.Time.Before(u.CreatedAt)
+		})
 	}, nil
 }
 

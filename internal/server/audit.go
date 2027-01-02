@@ -445,6 +445,12 @@ func auditTarget(r *http.Request, target string) {
 	}
 }
 
+// auditSignIn names the user a sign-in gives by name, as the target of its
+// row: cut, since the name is what anyone typed.
+func auditSignIn(r *http.Request, name string) {
+	auditTarget(r, "user:"+cutName(name))
+}
+
 // auditAction renames the request's action: login.failed for a login
 // that failed.
 func auditAction(r *http.Request, action string) {

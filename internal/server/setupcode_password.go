@@ -50,7 +50,7 @@ func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) error {
 	name := store.NormalName(req.User)
 	ip := s.clientIP(r)
 	addrKey, userKey := store.LockoutAddr(ip), store.LockoutUser(name)
-	auditTarget(r, "user:"+name)
+	auditSignIn(r, name)
 	s.factorMu.Lock()
 	defer s.factorMu.Unlock()
 	if err := s.lockedOut(w, ctx, addrKey, userKey); err != nil {

@@ -179,6 +179,33 @@ func TestLoginNameLongerThanAnyIsNobodys(t *testing.T) {
 	}
 }
 
+// The audit's rows of a sign-in take the name cut too, each step's: a
+// password's, the start and the finish by OPAQUE, and a one-time code's.
+func TestLoginNameAuditBounded(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+	// the limit falls inside one of these two-byte characters
+	long := "a" + strings.Repeat("é", 3000)
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/login", "", `{"user":"`+long+`","password":"wrong"}`); code != 401 {
+		t.Fatalf("login: %d %.200s", code, text)
+	}
+	if _, code, text := opaqueSignIn(t, r.ts, long, "wrong", ""); code != 401 {
+		t.Fatalf("login by OPAQUE: %d %.200s", code, text)
+	}
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/login/code", "", `{"user":"`+long+`","code":"abcde-fghij"}`); code != 403 {
+		t.Fatalf("login by a one-time code: %d %.200s", code, text)
+	}
+	rows := auditRows(t, r.ts, "secret", "")
+	if len(rows) != 4 {
+		t.Errorf("%d rows, not one of the password, two by OPAQUE and one of the code", len(rows))
+	}
+	for _, row := range rows {
+		if want := "user:" + long[:store.MaxUserName+utf8.UTFMax-1]; row.Target != want {
+			t.Errorf("the row %s has a target of %d bytes: %.300q", row.Action, len(row.Target), row.Target)
+		}
+	}
+}
+
 // Failed logins count against the user name as well as the address.
 func TestLoginLockout(t *testing.T) {
 	t.Parallel()

@@ -36,10 +36,20 @@ NAME = "<b>Casa</b>"  # a name that looks like a tag
 GIVEN_MS = 5000  # a time a caller gives
 
 
-def notify(page, kind, at, cube="KEQ0000001", part=None, **values):
+def notify(page, kind, at, cube="KEQ0000001", device="0a0101", part=None, **values):
     """A notification as the page takes one from its stream: part the keyed
     part of its Cube on an apartment's stream, where the notification names none."""
-    page.evaluate("([n, part]) => notifyToast(n, part)", [{"kind": kind, "cube": cube, "device": "0a0101", "time": at, "values": values}, part])
+    page.evaluate("([n, part]) => notifyToast(n, part)", [{"kind": kind, "cube": cube, "device": device, "time": at, "values": values}, part])
+
+
+def notice_texts(page):
+    """The text of each message at the foot."""
+    return sorted(page.locator(TOAST + " .toast-text").all_text_contents())
+
+
+def notice_body(page, kind, **values):
+    """What a notification of kind says, of the device 0a0101."""
+    return page.evaluate("(n) => notifyText(n, t, fmtNum).body", {"kind": kind, "device": "0a0101", "values": values})
 
 
 @pytest.mark.clock
@@ -387,6 +397,58 @@ def test_a_notification_takes_the_kind_of_what_it_reports(page):
         assert got == want, f"{kind} {values}: {got}, not {want}"
 
 
+@pytest.mark.clock
+def test_a_newer_notice_takes_its_subjects_card(page):
+    """A newer notice of one subject takes its card, whatever its words:
+    one card for the updates, the newest version winning; an older one that
+    arrives late is dropped, and shows again once the card is closed."""
+    pause_clock(page)
+
+    def body(version):
+        return notice_body(page, "update", version=version)
+
+    for minute, version in enumerate(("9.9.1", "9.9.2", "9.9.3"), start=1):
+        notify(page, "update", f"2026-01-01T10:0{minute}:00Z", version=version)
+    assert notice_texts(page) == [body("9.9.3")], "one card, of the newest version"
+    notify(page, "update", "2026-01-01T10:00:00Z", version="9.9.0")
+    assert notice_texts(page) == [body("9.9.3")], "an older notice does not replace it"
+    page.clock.run_for(2000)  # the guard of the card and its shield end
+    page.locator(TOAST + " .toast-close").evaluate("(b) => b.click()")
+    page.clock.run_for(2000)  # its way out
+    assert toast_gone(page)
+    notify(page, "update", "2026-01-01T09:00:00Z", version="9.8.0")
+    assert notice_texts(page) == [body("9.8.0")], "nothing is remembered of a card gone"
+
+
+@pytest.mark.clock
+def test_a_notices_card_is_its_subjects(page):
+    """Each device and security event keeps a card of its own; a newer
+    notice of the same device's error, of its batteries, weak then low, of a
+    failed backup and of a wrong code takes the card's place."""
+    pause_clock(page)
+
+    def count(what):
+        assert page.locator(TOAST).count() == what[0], f"{what[1]}: {notice_texts(page)}"
+        page.evaluate("clearToasts()")
+        assert toast_gone(page)
+
+    notify(page, "device_error", "2026-01-01T10:00:00Z", error=True)
+    notify(page, "device_error", "2026-01-01T10:01:00Z", device="0a0102", error=True)
+    notify(page, "device_error", "2026-01-01T10:02:00Z", link_error=True)
+    assert notice_body(page, "device_error", link_error=True) in notice_texts(page), "the newer error of the device"
+    count((2, "one card for each device"))
+    notify(page, "battery_weak", "2026-01-01T10:03:00Z")
+    notify(page, "battery_low", "2026-01-01T10:04:00Z")
+    assert notice_texts(page) == [notice_body(page, "battery_low")]
+    count((1, "low takes weak's card"))
+    for minute, (target, backup) in enumerate((("one", "b1"), ("two", "b2"), ("two", "b3")), start=5):
+        notify(page, "server_backup_failed", f"2026-01-01T10:0{minute}:00Z", step="copy", target=target, backup=backup)
+    count((1, "the failed backups share one card"))
+    for minute, event in enumerate(("on", "on", "wrong_code", "wrong_code"), start=10):
+        notify(page, "second_factor", f"2026-01-01T10:{minute}:00Z", event=event)
+    count((3, "each event its own card, the wrong codes one"))
+
+
 def toast_calm_real(page):
     """No card is on its way out, nor guarded, on the page's own clock."""
     return wait_until(page, "!document.querySelector('#toasts .toast-card.leaving, #toasts .toast-card.guarded')", 5)
@@ -479,6 +541,33 @@ def test_a_guests_heating_out_of_reach_stays_until_it_is_back(page):
     page.clock.run_for(60000)
     page.clock.run_for(60000)
     assert toast_gone(page), "the offline message went with the part's back, whichever copy came first"
+
+
+@pytest.mark.clock
+def test_a_guests_cards_are_their_subjects(page):
+    """A scoped user's notices name no Cube: each Cube out of reach has a card
+    of its own by its part, whose newer notice takes its place; the push's
+    copies, which have no part, take nobody's, and a device's notice goes by
+    the device."""
+    pause_clock(page)
+
+    def count(what):
+        assert page.locator(TOAST).count() == what[0], f"{what[1]}: {notice_texts(page)}"
+        page.evaluate("clearToasts()")
+        assert toast_gone(page)
+
+    notify(page, "cube_offline", "2026-01-01T10:00:00Z", cube="", device="", part="p1", minutes=10)
+    notify(page, "cube_offline", "2026-01-01T10:01:00Z", cube="", device="", part="p2", minutes=10)
+    assert page.locator(TOAST).count() == 2, "a card for each part"
+    notify(page, "cube_offline", "2026-01-01T10:02:00Z", cube="", device="", part="p1", minutes=20)
+    count((2, "the newer one of a part takes its card"))
+    notify(page, "cube_offline", "2026-01-01T10:03:00Z", cube="", device="", minutes=10)
+    notify(page, "cube_offline", "2026-01-01T10:04:00Z", cube="", device="", minutes=10)
+    count((2, "two pushes, which may be of two Cubes"))
+    notify(page, "frost", "2026-01-01T10:05:00Z", cube="", device="0a0101")
+    notify(page, "frost", "2026-01-01T10:06:00Z", cube="", device="0a0102")
+    notify(page, "frost", "2026-01-01T10:07:00Z", cube="", device="0a0101")
+    count((2, "one card for each device"))
 
 
 @pytest.mark.clock
