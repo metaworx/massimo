@@ -17,11 +17,13 @@ top down. The lost room and the listing of stays are the server's answers
 stubbed (GET /api/v1/apartments and …/{id}), since no restore is run here to
 lose a room; the apartments, the rooms of the set's own Cube, the stays of
 the form's test and the changes of the first tests are the server's."""
+import base64
 import json
+import socket
 
-from conftest import CUBE, api_call
-from helpers import (OWNER_PASSWORD, answer_ask, answered, card_dots, choose_dots, held_poll, key_of, make_apartment, named_buttons, own_id, page_text, reads_of, remove_user,
-                     safe_route, scroll_width, sent_requests, show_view, stub_me, undo, wait_held, wait_until)
+from conftest import CUBE, api_call, cube_entry, reset_cube
+from helpers import (CUBES, OWNER_PASSWORD, answer_ask, answered, apartment_with_rooms, card_dots, choose_dots, has_focus, held_poll, key_of, make_apartment, named_buttons, own_id, page_text, reads_of, remove_user,
+                     safe_route, scroll_width, sent_requests, setting, settled, show_view, stub_me, undo, wait_held, wait_until)
 
 SECOND = "KEQ0000200"
 LOFT = "01a9a000-0000-7000-8000-0000000000f1"
@@ -464,22 +466,120 @@ def test_the_apartment_form_has_an_optional_zone(page, case, watch, after_pages)
 
 
 def test_a_zone_that_disagrees_with_the_cube_is_warned_of(page, case):
-    """Where the apartment's answer carries time_zone_mismatch the panel
-    shows a warning under the form naming the zone, the Cube (its serial
-    where the Cubes are not named) and its rule names; without the field,
-    none."""
-    stub_apartment(page, time_zone="Asia/Tokyo", time_zone_source="apartment", time_zone_mismatch={"cube": CUBE, "rules": "CET/CEST"})
+    """Where the apartment's answer carries time_zone_mismatch the panel shows
+    a warning under the form that says how the Cube's clock (named, its serial
+    where it has no name) is off from the zone in use and when, and that the
+    stays' times are not affected; for the apartment's own zone, also to check
+    it; a button that shows the Cube only where the page reads that Cube;
+    without the field, none (AP Apartments v1.6, D75-A)."""
+    off = {"cube": CUBE, "rules": "CET/CEST", "from": "2036-03-30T00:00:00+01:00", "from_local": "2036-03-30T00:00",
+           "until": "2036-03-30T02:00:00+01:00", "ahead_s": 3600}
+    stub_apartment(page, time_zone="Asia/Tokyo", time_zone_source="apartment", time_zone_mismatch=off)
     show_view(page, "system")
     panel = open_panel(panel_of(page, "stub"))
     note = panel.locator(".apartment-zone-mismatch")
     note.wait_for()
     cube_name = api_call("GET", f"api/v1/cubes/{CUBE}").get("name") or CUBE
-    assert note.inner_text() == page_text(page, "apartments.zoneMismatch", zone="Asia/Tokyo", cube=cube_name, rules="CET/CEST"), "the warning names the zone, the Cube and its rules"
+    want = page.evaluate("([z, c]) => t('apartments.zoneAheadLater', {cube: c, zone: z, by: fmtUnit(1, 'hour'), span: fmtUnit(2, 'hour'),"
+                         " from: new Intl.DateTimeFormat(i18n.lang, {year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',"
+                         " hour12: false, timeZone: 'UTC'}).format(new Date('2036-03-30T00:00:00Z'))})", ["Asia/Tokyo", cube_name])
+    said = note.locator("p").first.inner_text()
+    assert said == want + " " + page_text(page, "apartments.zoneStays"), f"how, when and for how long: {said!r}"
+    assert note.locator(".apartment-show-cube").inner_text() == page_text(page, "apartments.zoneShowCube"), "the way to the Cube"
+    assert note.locator(".apartment-zone-check").inner_text() == page_text(page, "apartments.zoneCheck"), "the apartment's own zone is to be checked too"
     assert note.get_attribute("role") == "note", "a note"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
+    show_view(page, "tiles")
+    now = {k: v for k, v in off.items() if k != "until"}
+    stub_apartment(page, time_zone_mismatch=dict(now, cube="KEQ0000999", ahead_s=-3600, **{"from": "2026-01-01T00:00:00Z", "from_local": "2026-01-01T01:00"}))
+    show_view(page, "system")
+    open_panel(panel_of(page, "stub")).wait_for()
+    said = page_text(page, "apartments.zoneBehindNow", cube="KEQ0000999", zone="Europe/Zurich",
+                     by=page.evaluate("fmtUnit(1, 'hour')")) + " " + page_text(page, "apartments.zoneStays")
+    assert wait_until(page, "(document.querySelector('.apartment-zone-mismatch p') || {}).textContent === %s" % json.dumps(said), 5), f"behind, now: {said!r}"
+    assert note.locator(".apartment-show-cube").count() == 0, "no way to a Cube the page does not read"
+    assert note.locator(".apartment-zone-check").count() == 0, "the server's zone: nothing to check at the apartment"
     show_view(page, "tiles")
     stub_apartment(page)
     show_view(page, "system")
     open_panel(panel_of(page, "stub")).wait_for()
     assert wait_until(page, "document.querySelectorAll('.apartment-zone-mismatch').length === 0", 5), "no warning where the zones agree"
+    show_view(page, "tiles")
+
+
+def test_the_warning_leads_to_the_cubes_panel(page, case, reads):
+    """Show the Cube opens that Cube's panel in the Cubes' card of System
+    settings, folded or not, with the focus on its head and the panel in view,
+    where its notice and its button are (AP Apartments v1.6, D75-A)."""
+    panel_id = f"#cubes-list .cube-panel[data-serial='{CUBE}']"
+    off = {"time_zone": "Europe/Zurich", "from": "2036-03-30T00:00:00+01:00", "from_local": "2036-03-30T00:00", "ahead_s": 3600, "correctable": True}
+    try:
+        reads.cube(CUBE, time_zone_mismatch=off)
+        stub_apartment(page, time_zone_mismatch=dict(off, cube=CUBE, rules="CET/CEST"))
+        show_view(page, "system")
+        page.evaluate("loadCubes()")
+        fold = page.locator("#sys-cubes-h .section-fold")
+        fold.click()
+        assert fold.get_attribute("aria-expanded") == "false", "the Cubes' card folded"
+        note = open_panel(panel_of(page, "stub")).locator(".apartment-zone-mismatch")
+        note.locator(".apartment-show-cube").click()
+        assert wait_until(page, "document.querySelector(%s).open" % json.dumps(panel_id), 5), "the Cube's panel open"
+        assert fold.get_attribute("aria-expanded") == "true", "its card unfolded"
+        assert has_focus(page, panel_id + " > summary"), "the focus on its head"
+        assert wait_until(page, "((r) => r.top >= 0 && r.top < innerHeight / 2)(document.querySelector(%s).getBoundingClientRect())"
+                          % json.dumps(panel_id + " > summary"), 5), "in view"
+        page.locator(panel_id + " .correct-rules").wait_for(state="visible")
+    finally:
+        reads.clear(CUBES)
+        page.evaluate("loadCubes()")
+        page.evaluate("(q) => { const d = document.querySelector(q); if (d && d.open) d.querySelector(':scope > summary .cube-head-who').click(); }",
+                      panel_id)
+    show_view(page, "tiles")
+
+
+def set_the_cubes_rules(winter_summer):
+    """The fake Cube given the time-zone rules, by a client of its own as the
+    original software sends them (v:, 12 bytes a rule), and read again by the
+    server."""
+    data = b"".join(name.encode().ljust(5, b"\0") + bytes((month, weekday, hour)) + offset.to_bytes(4, "big")
+                    for name, month, weekday, hour, offset in winter_summer)
+    host, port = cube_entry()["address"].rsplit(":", 1)
+    with socket.create_connection((host, int(port)), timeout=10) as conn, conn.makefile("rb") as lines:
+        while not lines.readline().startswith(b"L:"):
+            pass
+        conn.sendall(b"v:" + base64.b64encode(data) + b"\r\n")
+        assert lines.readline().startswith(b"A:"), "the fake Cube took the rules"
+    api_call("POST", f"api/v1/cubes/{CUBE}/refresh", {})
+
+
+def test_a_correction_takes_both_warnings_away(page, case, after_pages):
+    """With the real server: the fake Cube holds summer's rule at hour 0, the
+    apartment warns, Show the Cube leads to the panel, Correct the rules is
+    taken, and the Cube's notice and the apartment's warning, in the page left
+    open, go, and stay gone after the server's read-back (AP Apartments v1.6,
+    D75-A)."""
+    key, uid, _ = apartment_with_rooms(case, after_pages, tail="zone")
+    was = setting("server.time_zone").get("value") or None
+    after_pages(reset_cube, lambda: undo("the server's time zone", lambda: api_call("PUT", "api/v1/settings", {"server.time_zone": was})))
+    api_call("PUT", "api/v1/settings", {"server.time_zone": "Europe/Zurich"})  # the host's own may name no place, as UTC
+    set_the_cubes_rules((("CET", 10, 0, 3, 3600), ("CEST", 3, 0, 0, 7200)))
+    assert settled(page, cube_entry, lambda e: e.get("time_zone_mismatch"), 10)[0], "the server finds the rules off"
+    panel_id = f"#cubes-list .cube-panel[data-serial='{CUBE}']"
+    show_view(page, "system")
+    page.evaluate("loadCubes()")
+    warning = open_panel(panel_of(page, key)).locator(".apartment-zone-mismatch")
+    warning.wait_for()
+    warning.locator(".apartment-show-cube").click()
+    button = page.locator(panel_id + " .correct-rules")
+    button.click()
+    before = cube_entry()["cube_time_at"]
+    page.locator(panel_id + " .confirm-box .confirm-yes").click()
+    gone = "!document.querySelector('.apartment-zone-mismatch') && !document.querySelector(%s)" % json.dumps(panel_id + " .cube-zone-state .notice")
+    # the server reads the Cube again 15 s after the Cube took the rules (clockReadBackAfter), and the page then hears of it
+    assert wait_until(page, gone, 45), "both warnings gone"
+    assert settled(page, cube_entry, lambda e: e.get("cube_time_at", "") > before, 30)[0], "the server read the Cube again"
+    page.evaluate("loadCubes()")
+    assert wait_until(page, gone, 5), "and they stay gone, as the Cube holds the rules"
+    assert "time_zone_mismatch" not in api_call("GET", "api/v1/apartments/" + key), "the server's answer has none"
+    page.evaluate("(q) => { const d = document.querySelector(q); if (d && d.open) d.querySelector(':scope > summary .cube-head-who').click(); }", panel_id)
     show_view(page, "tiles")

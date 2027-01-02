@@ -99,10 +99,12 @@ type apartmentView struct {
 }
 
 // zoneMismatch is the hint that the apartment's zone disagrees with its
-// Cube's last rules: the Cube, by its serial, and its rules' names.
+// Cube's last rules: the Cube, by its serial, its rules' names and the
+// first time they differ.
 type zoneMismatch struct {
 	Cube  string `json:"cube"`
 	Rules string `json:"rules"`
+	zoneDiff
 }
 
 // apartmentDetail is apartmentView with the apartment's stays, those past
@@ -117,45 +119,23 @@ func viewStay(st store.Stay, now time.Time) stayView {
 		StartsLocal: st.StartsLocal, EndsLocal: st.EndsLocal, State: st.StateAt(now), CreatedAt: st.CreatedAt}
 }
 
-// mismatchDays is how far ahead the zone check looks.
+// mismatchDays is how far ahead the zone checks look.
 const mismatchDays = 366
 
 // checkZone reports the first disagreement of the apartment's zone with the
 // stored rules of its Cube over the coming 366 days, nil for none, and for
 // an apartment without a Cube or rules: the rules are only a check. They
-// disagree where the two have another offset from UTC at an instant: 00:00
-// and 12:00 UTC of each day from now, and a second before and after each
-// switch of the Cube's rules.
+// disagree where the two have another offset from UTC at an instant, and the
+// Cube's rules are not the ones it gets for the zone (firstDiff).
 func checkZone(a store.Apartment, now time.Time) *zoneMismatch {
 	if a.CubeRules == nil || a.Zone == nil {
 		return nil
 	}
-	rules := a.CubeRules.Config()
-	differ := func(t time.Time) bool {
-		_, off := t.In(a.Zone).Zone()
-		return time.Duration(off)*time.Second != rules.Offset(t)
+	d, ok := firstDiff(a.CubeRules.Config(), a.Zone, &zoneRules{}, now)
+	if !ok {
+		return nil
 	}
-	hint := &zoneMismatch{Cube: a.CubeSerial, Rules: a.CubeRules.Names()}
-	day := now.UTC().Truncate(24 * time.Hour)
-	for d := range mismatchDays + 1 {
-		for _, h := range []time.Duration{0, 12 * time.Hour} {
-			if t := day.AddDate(0, 0, d).Add(h); !t.Before(now) && differ(t) {
-				return hint
-			}
-		}
-	}
-	end := now.AddDate(0, 0, mismatchDays)
-	for at, n := end, 0; n < 8; n++ {
-		sw, ok := rules.LastSwitch(at)
-		if !ok || sw.Before(now) {
-			break
-		}
-		if differ(sw.Add(-time.Second)) || differ(sw.Add(time.Second)) {
-			return hint
-		}
-		at = sw.Add(-time.Second)
-	}
-	return nil
+	return &zoneMismatch{Cube: a.CubeSerial, Rules: a.CubeRules.Names(), zoneDiff: d}
 }
 
 // viewApartment is an apartment as the answers show it, its rooms by name

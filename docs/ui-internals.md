@@ -95,7 +95,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | the header | `header/` | `#header-pile`, `#tls-slot`, `#home-notice`, `#app-old-slot` (the notice that the app is older than the server needs, `AppOld.tsx`) | `header.render`, `header.tls` (app.js, header.js, home.js, theme.js) |
 | the page's chrome | `chrome/` | ☰ in `#nav`, each page's `[data-bar]` row, the cards' heads, ↑ | `chrome.version`, `chrome.reveal` and `chrome.appMin` (header.js), `chrome.showCard` (components.js), `chrome.log` (the log's part) |
 | the rooms | `rooms/` | `#rooms` | `rooms.render`, `rooms.loaded`, `rooms.result`, `rooms.ui`, `rooms.route`, `rooms.houseOpen`, `rooms.closeHouse` (app.js, rooms.js, tiles.js, header.js, login.js) |
-| the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
+| the Cubes | `cubes/` | `#cubes-list`, `#cube-page-body` | `cubes.render`, `cubes.polled`, `cubes.openFound`, `cubes.show`, `cubes.pairingEvent`, `cubes.pairingJoined` (app.js, home.js) |
 | the users, roles and providers | `admin/` | `#sys-users-body`, `#sys-roles-body`, `#sys-caps-body`, `#sys-providers-body` | `users.load` (My profile) |
 | the integrations | `integrations/` | `#sys-integrations-body` | — |
 | the house-wide settings: the review and the progress | `house/` | `#house-runs` | `house.runEvent`, `house.resynced` (app.js), `house.loaded` (header.js), `house.signInAsked` (login.js) |
@@ -1538,6 +1538,7 @@ The Cubes (`ui/src/cubes/`) are the first such region:
 `index.tsx` mounts System settings' list in `#cubes-list` and Cube settings' panel
 in `#cube-page-body`, a panel in one place at a time,
 and registers `render`, `polled`, `openFound`,
+`show` (an apartment's warning leads to a Cube's panel),
 `pairingEvent` and `pairingJoined`,
 which `app.js` calls at a load of the list and at the stream's pairing events,
 and `home.js` where a Cube found is to be shown;

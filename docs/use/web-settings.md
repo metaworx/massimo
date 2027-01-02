@@ -120,7 +120,9 @@ settings forms and have none of it.
   a proxy that does not listen, a settings file that differs,
   a Cube found elsewhere than its fixed address, the source),
   a table of its facts for everyone who sees the panel (serial, address, port,
-  firmware, radio address, the Cube's clock, duty cycle, free slots,
+  firmware, radio address, the Cube's clock, its time zone rules
+  (when it begins summer and winter time, or that it has no summer time;
+  "–" before the Cube was read), duty cycle, free slots,
   pending and queued, following every poll; the serial,
   the address and the radio address copy with a click on them or their copy icon),
   and above the facts a notice with since when where the server knows why it is
@@ -151,6 +153,25 @@ settings forms and have none of it.
   and that its programmes switch early or late,
   pointing to **Set the clocks** in the menu ⋯ above;
   the log has its **Cube clock** line, a warning until a greeting has it right;
+  where the Cube's own time zone rules differ from the server's time zone
+  at some time of the coming year (`time_zone_mismatch`,
+  AP Apartments v1.6, D75-A), a notice saying that its clock will be, or is,
+  so much ahead or behind, from when and for how long,
+  and that its programmes switch early or late then,
+  with **Correct the rules** for a role with `cubes`
+  (for a zone with Europe's summer time or with none;
+  for another the notice says that Massimo knows no rules for a Cube there
+  and cannot correct them).
+  The button asks first, then gives the Cube the rules of the server's zone
+  (`POST /api/v1/cubes/{sn}/time-zone`); its rooms and programmes stay.
+  The message line says the Cube took them and, where by the new rules its
+  clock moves, by how much, and to **Set the clocks** too,
+  so that the devices follow.
+  The server reads the Cube again shortly after, and the notice goes once its
+  rules agree.
+  **Set the clocks** does not correct the rules:
+  it sends the Cube the time, and the rules stay as they are,
+  so that the Cube is off again at their next change;
   where its settings came from (the settings file, changed here,
   or for this run only), and the fields **Name**, **Address** (empty:
   the address the Cube answers discovery from, shown in grey),
@@ -776,9 +797,18 @@ settings forms and have none of it.
   with **Reset** and **Save**,
   kept by the apartment's uid like any settings form, so that the unsaved dialog lists it;
   under it a **warning** (a notice) where the apartment's answer carries
-  `time_zone_mismatch`: the zone in use does not match the rules of the Cube
-  (its name where the Cubes are read, else its serial) and its rule names,
-  such as CET/CEST;
+  `time_zone_mismatch`: by its time zone rules, the clock of the Cube
+  (its name where the Cubes are read, else its serial) will be, or is,
+  so much ahead of or behind the zone in use, from when and for how long,
+  so its programmes switch early or late then; the stays' times are not affected.
+  **Show the Cube** leads to that Cube's panel under **Cubes** on the same page,
+  where the rules are corrected (the button shows where the page reads the Cube
+  and the role sees the Cubes' card);
+  where the apartment has its own zone, the warning also says to check it.
+  The button in the Cube's panel is there only where the Cube's rules differ
+  from the **server's** zone: an apartment with a zone of its own may warn
+  while the Cube is right, and then the apartment's zone is what to check.
+  The warning follows a correction without the page being loaded anew;
   **Rooms**, a row each (its name and, for a lost room, a **lost** badge, with ⋯
   at the end of that line, then its Cube, or for a lost room what is left to do;
   ⋯ holds **Take out**), and **Add a room…**, a picker over the rooms of every

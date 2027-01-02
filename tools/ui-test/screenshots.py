@@ -93,7 +93,7 @@ ADDRESS_RE = re.compile(r"127\.0\.0\.1:\d+")
 # The Cube's clock as greeting.txt has it, which NOW is: run.sh's fake
 # keeps its H line at the run's time (fakecube -clock, AP ClockWakeup
 # v1.1, Block 3), so that its server finds the Cube's clock right.
-CUBE_TIME = '"cube_time":"2026-11-03 19:51"'
+CUBE_TIME = '"cube_time":"2026-11-03 20:51"'
 CUBE_TIME_RE = re.compile(r'"cube_time":\s*"[^"]*"')
 # The backup history the settings show: one taken by hand, one after a change.
 BACKUPS = {"backups": [

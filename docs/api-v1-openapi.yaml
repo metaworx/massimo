@@ -6991,6 +6991,42 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "502": {$ref: "#/components/responses/CubeError"}
         "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/time-zone:
+    post:
+      summary: Give the Cube the time-zone rules of the server's zone
+      x-capability: cubes
+      description: |
+        Sends v:<rules> through the Cube's queue, with no time, as the
+        original software does when the time zone changes: the winter and the
+        summer rule of the server's zone (the setting server.time_zone), those
+        that software writes for a European zone (summer from March's last
+        Sunday at hour 2, winter from October's at hour 3), only for a zone
+        that changes at Europe's instants, or not at all, in the coming ten
+        years. A Cube holds one day a year for each. Whether
+        the Cube sends anything to its devices by radio for it is not known.
+        Once the Cube took the line, the server reads the Cube again 15 s
+        later: its greeting's rules take time_zone_mismatch away where they
+        agree. A line still held when the request ends, after two minutes,
+        is not sent. A second request replaces one still waiting in the
+        queue, which answers 409. No body (AP Apartments v1.6, D75-A).
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200":
+          description: The Cube took the line, or answered it otherwise (accepted false)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ZoneRulesResult"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: The server's zone names no place (cube_zone_not_named) or is one Massimo knows no rules for a Cube in (cube_zone_unfit), the Cube reboots (link rebooting), its serial or address is not known yet, or a newer request took the request's place before its turn
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502": {$ref: "#/components/responses/CubeError"}
+        "503": {$ref: "#/components/responses/NotConnected"}
   /api/v1/cubes/{sn}/factory-reset:
     post:
       summary: Factory-reset a Cube
@@ -10409,11 +10445,15 @@ components:
         time_zone_source: {type: string, enum: [apartment, server, system], description: "Whose zone time_zone is: the apartment's own field, the server's setting, or the system's own where the setting is missing"}
         time_zone_mismatch:
           type: object
-          required: [cube, rules]
-          description: "Present where the zone in use has another offset from UTC than the stored time-zone rules of the apartment's Cube (the Cube of its rooms with the lowest serial, a lost room counting) at some instant of the coming 366 days; absent where they agree and where no rules are stored. The rules are only a check"
+          required: [cube, rules, from, from_local, ahead_s]
+          description: "Present where the zone in use has another offset from UTC than the stored time-zone rules of the apartment's Cube (the Cube of its rooms with the lowest serial, a lost room counting) at some instant of the coming 366 days, with the first stretch of time they differ in; absent where they agree, also where they are the ones POST …/time-zone would give it, and where no rules are stored. The rules are only a check"
           properties:
             cube: {type: string, description: The Cube's serial}
             rules: {type: string, description: "The rules' names, as CET/CEST"}
+            from: {type: string, format: date-time, description: "When the first difference begins: now, where it holds already"}
+            from_local: {type: string, example: "2027-03-28T00:00", description: "from in the zone in use, to the minute, with no zone"}
+            until: {type: string, format: date-time, description: "When that difference ends or becomes another; absent where it holds through the 366 days"}
+            ahead_s: {type: integer, description: "How far the Cube's clock is ahead of the zone in that time by its rules, in seconds, negative behind", example: 3600}
     ApartmentDetail:
       allOf:
         - {$ref: "#/components/schemas/Apartment"}
@@ -10991,6 +11031,18 @@ components:
         ok: {type: boolean}
         accepted: {type: boolean, description: "Whether the Cube answered the line with A:"}
         line: {type: string, description: "The line sent, such as z:1e,G,06 or z:1e,D,0abcde"}
+        budget: {$ref: "#/components/schemas/Budget"}
+    ZoneRulesResult:
+      type: object
+      required: [ok, accepted, line, time_zone, tz_winter, tz_summer, shift_s, budget]
+      properties:
+        ok: {type: boolean}
+        accepted: {type: boolean, description: "The Cube answered the line with A:"}
+        line: {type: string, description: The line sent}
+        time_zone: {type: string, example: Europe/Zurich, description: "The server's zone, whose rules the line carries"}
+        tz_winter: {$ref: "#/components/schemas/TimeZoneRule"}
+        tz_summer: {$ref: "#/components/schemas/TimeZoneRule"}
+        shift_s: {type: integer, description: "How far the Cube's local time moves now by the new rules, in seconds, 0 where they differ at other times of the year only: where it is not 0 the devices need the new time too (POST …/clock)"}
         budget: {$ref: "#/components/schemas/Budget"}
     ClockResult:
       description: >-
@@ -11626,6 +11678,20 @@ components:
             server_time: {type: string, example: "2026-11-03 19:45:00", description: The server's clock at that greeting in the Cube's time zone}
             since: {type: string, format: date-time, description: "The first greeting of the run that found it off, or the stored warning's"}
             logged: {type: string, format: date-time, description: When the log's cube_clock warning was given}
+        config:
+          allOf: [{$ref: "#/components/schemas/CubeConfig"}]
+          description: "The Cube's own settings, its time-zone rules among them; absent before its greeting brought them"
+        time_zone_mismatch:
+          type: object
+          required: [time_zone, from, from_local, ahead_s, correctable]
+          description: "Present where the Cube's own time-zone rules (config tz_winter and tz_summer) have another offset from UTC than the server's zone at some instant of the coming 366 days, with the first stretch of time they differ in; absent where they agree, also where they are the ones POST …/time-zone would give it, before the greeting brought the rules, and while the server's zone names no place (UTC, an offset, CET), which the log's time_zone warning is for"
+          properties:
+            time_zone: {type: string, example: Europe/Zurich, description: The server's zone}
+            from: {type: string, format: date-time, description: "When the first difference begins: now, where it holds already"}
+            from_local: {type: string, example: "2027-03-28T00:00", description: "from in the server's zone, to the minute, with no zone"}
+            until: {type: string, format: date-time, description: "When that difference ends or becomes another; absent where it holds through the 366 days"}
+            ahead_s: {type: integer, description: "How far the Cube's clock is ahead of the zone in that time by its rules, in seconds, negative behind", example: 3600}
+            correctable: {type: boolean, description: "Massimo knows rules for a Cube in the zone, so that POST …/time-zone can correct them"}
         clock_estimate_pct: {type: integer, description: "What setting the Cube's clock and its devices' (POST …/clock) is expected to cost of its duty cycle, in points: 1 per device that answers, 3 per silent one (AP ClockWakeup v1.3, D19-D)"}
         clock_devices_answering: {type: integer, description: "The devices the Cube shows that it holds a valid state for: 1 point each in clock_estimate_pct"}
         clock_devices_silent: {type: integer, description: "The devices the Cube shows with no valid state, out of date or with a link error: 3 points each in clock_estimate_pct"}
@@ -11702,7 +11768,6 @@ components:
         - {$ref: "#/components/schemas/Cube"}
         - type: object
           properties:
-            config: {$ref: "#/components/schemas/CubeConfig"}
             room_list:
               type: array
               items: {$ref: "#/components/schemas/Room"}
@@ -11717,12 +11782,13 @@ components:
         tz_summer: {$ref: "#/components/schemas/TimeZoneRule"}
     TimeZoneRule:
       type: object
+      description: "One of a Cube's two rules: the time that begins on the month's last such weekday at the hour, by the clock until then"
       properties:
-        name: {type: string, example: CET}
-        month: {type: integer}
-        weekday: {type: integer}
+        name: {type: string, example: CET, description: "Up to 5 characters"}
+        month: {type: integer, description: "1 to 12; 0 for a rule that never begins"}
+        weekday: {type: integer, description: "0 Sunday to 6 Saturday"}
         hour: {type: integer}
-        offset_seconds: {type: integer}
+        offset_seconds: {type: integer, description: The offset from UTC}
     Room:
       type: object
       required: [id, name, ready, devices]

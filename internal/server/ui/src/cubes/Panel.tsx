@@ -8,26 +8,31 @@
  * head (its network sign, name, serial, host and radio budget, its problem
  * list, its menu ⋯ with its actions, where its settings come from), its own
  * badges as its top line, the notices of its link, of an address found
- * elsewhere, of its memory slots and of its clock, then its facts, its
+ * elsewhere, of its memory slots, of its clock and of its time-zone rules,
+ * then its facts, its
  * settings and, where an action of ⋯ shows its part, that. Built
  * once per Cube and place and updated in place, so that an open problem
  * list, a focused button and what is typed stay when data comes in.
  */
 
 import type { TargetedMouseEvent } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Cube, FoundCube } from "../api";
 import { CubeIcon, CubeLink, CubeSign, cubeEntry, hostPort, problemsLabelOf } from "../model/cube";
 import { Badge, Notice } from "../shared/badge";
+import { zoneDifference } from "../model/zone";
 import { durationLabel } from "../shared/duration";
 import { Fold } from "../shared/fold";
+import { useFocusReturn } from "../shared/handover";
 import { Island } from "../shared/island";
 import { Problems } from "../shared/problems";
-import { useBusy, busyProps } from "../shared/question";
+import { can } from "../shared/me";
+import { Question, useAsk, useBusy, busyProps } from "../shared/question";
 import { type CubeAsk, CubeMenu, Work, useCubeAsk } from "./Actions";
 import { Facts } from "./Facts";
 import { Form } from "./Form";
 import { ResetWindow } from "./ResetWindow";
-import { saveCube } from "./send";
+import { correctRules, saveCube } from "./send";
 import { cubeUI, panelLoads } from "./store";
 import { useLook } from "../shared/look";
 
@@ -143,6 +148,51 @@ function ClockState({ c }: { c: Cube }) {
   );
 }
 
+/**
+ * ZoneState says that the Cube's own time-zone rules differ from the
+ * server's zone (time_zone_mismatch), by how much and when, and offers
+ * Correct the rules to a role with cubes where Massimo knows
+ * a Cube's rules for the zone; the button asks first (AP Apartments v1.6, D75-A). The
+ * notice goes once the Cubes are read after the read-back.
+ */
+function ZoneState({ c }: { c: Cube }) {
+  const f = c.time_zone_mismatch;
+  const ask = useAsk<HTMLButtonElement>();
+  const offered = !!f?.correctable && can("cubes");
+  // the button gone takes its question with it, so that it does not come back by itself
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the button's going is the trigger; done() only takes the question back.
+  useLayoutEffect(() => {
+    if (!offered && ask.asking) ask.done(false);
+  }, [offered]);
+  // and the focus that was on the button, or in its question, goes to the panel's head
+  const area = useRef<HTMLDivElement>(null);
+  const fix = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    head.current = area.current?.closest("details")?.querySelector<HTMLElement>(":scope > summary") || null;
+  });
+  useFocusReturn(offered, fix, head);
+  const text = f ? [zoneDifference("cube", f, f.time_zone), f.correctable ? "" : t("cubes.zoneUnfit", { zone: f.time_zone })].filter(Boolean).join(" ") : "";
+  return (
+    <div ref={area} class="cube-zone-state">
+      {f && <Notice text={text} />}
+      <div ref={fix} class="cube-zone-fix needs-cubes">
+      {f && offered && (
+        <>
+          <button type="button" ref={ask.ref} {...busyProps("correct-rules", ask.sending.busy)} onClick={ask.ask}>{t("cubes.rulesCorrect")}</button>
+          {ask.asking && (
+            <Question ask={ask} text={t("cubes.rulesConfirm", { serial: c.serial, zone: f.time_zone })} yes={t("cubes.rulesCorrect")} onYes={async () => {
+              await correctRules(c.serial);
+              ask.done();
+            }} />
+          )}
+        </>
+      )}
+      </div>
+    </div>
+  );
+}
+
 /** keepPanel keeps a click in the head's problem list from folding the panel; one on the list's summary opens the list. */
 function keepPanel(ev: TargetedMouseEvent<HTMLDetailsElement>) {
   if (!(ev.target as Element).closest("summary.problems-sum")) ev.preventDefault();
@@ -233,6 +283,7 @@ export function Panel({ c, page }: { c: Cube; page: boolean }) {
       <AddressState c={c} />
       <SlotsState c={c} />
       <ClockState c={c} />
+      <ZoneState c={c} />
       <div class="cube-cols">
         <Facts c={c} />
         {editable ? <Form c={c} /> : <p class="muted small needs-cubes">{t("cubes.flagNote")}</p>}

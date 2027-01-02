@@ -1227,6 +1227,14 @@ dialog.unlock-ask, dialog.handover-ask { width: min(92vw, 440px); }
 .cube-link-state .notice { margin: 4px 0 12px; overflow-wrap: anywhere; }
 .cube-address-state .notice { margin: 4px 0 8px; overflow-wrap: anywhere; }
 .cube-elsewhere-fix { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.cube-zone-state .notice { margin: 4px 0 8px; overflow-wrap: anywhere; }
+.cube-zone-fix { margin: 0 0 12px; }
+.cube-zone-fix:empty { display: none; }
+.zone-rule { display: block; }
+.apartment-zone-mismatch p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.apartment-zone-mismatch p:last-child { margin-bottom: 0; }
+.apartment-zone-mismatch button { margin-bottom: 6px; }
+.apartment-zone-mismatch button:last-child { margin-bottom: 0; }
 .sys-proxy { overflow-wrap: anywhere; }
 .sys-proxy .notice { margin: 4px 0 6px; }
 .cube-hidden { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 6px; margin-bottom: 12px; }
@@ -2091,6 +2099,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 /* Home: a card per Cube (rooms/Card.tsx). The cards stand one under the
    other, the tiles of an open card in the grid of .tiles. */
 .cube-cards { display: flex; flex-direction: column; gap: 16px; margin-bottom: 16px; }
+.cube-panel { scroll-margin-top: calc(var(--top-h, 0px) + var(--bar-h, 0px) + 10px); }
 .cube-card { min-width: 0; scroll-margin-top: calc(var(--top-h, 0px) + var(--bar-h, 0px) + 10px); }
 /* a head moved by Move up or Move down is brought into sight clear of the header and the row */
 .cube-card > header { scroll-margin-top: calc(var(--top-h, 0px) + var(--bar-h, 0px) + 10px); }

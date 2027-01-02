@@ -965,14 +965,33 @@ export interface Apartment {
    * Present where the zone in use has another offset from UTC than the stored
    * time-zone rules of the apartment's Cube (the Cube of its rooms with the
    * lowest serial, a lost room counting) at some instant of the coming 366
-   * days; absent where they agree and where no rules are stored. The rules are
-   * only a check
+   * days, with the first stretch of time they differ in; absent where they
+   * agree, also where they are the ones POST …/time-zone would give it, and
+   * where no rules are stored. The rules are only a check
    */
   time_zone_mismatch?: {
     /** The Cube's serial */
     cube: string;
     /** The rules' names, as CET/CEST */
     rules: string;
+    /**
+     * When the first difference begins: now, where it holds already
+     * @format date-time
+     */
+    from: string;
+    /** from in the zone in use, to the minute, with no zone */
+    from_local: string;
+    /**
+     * When that difference ends or becomes another; absent where it holds
+     * through the 366 days
+     * @format date-time
+     */
+    until?: string;
+    /**
+     * How far the Cube's clock is ahead of the zone in that time by its rules,
+     * in seconds, negative behind
+     */
+    ahead_s: number;
   };
 }
 
@@ -1973,6 +1992,25 @@ export interface WakeupResult {
   /** The line sent, such as z:1e,G,06 or z:1e,D,0abcde */
   line: string;
   budget?: Budget;
+}
+
+export interface ZoneRulesResult {
+  ok: boolean;
+  /** The Cube answered the line with A: */
+  accepted: boolean;
+  /** The line sent */
+  line: string;
+  /** The server's zone, whose rules the line carries */
+  time_zone: string;
+  tz_winter: TimeZoneRule;
+  tz_summer: TimeZoneRule;
+  /**
+   * How far the Cube's local time moves now by the new rules, in seconds, 0
+   * where they differ at other times of the year only: where it is not 0 the
+   * devices need the new time too (POST …/clock)
+   */
+  shift_s: number;
+  budget: Budget;
 }
 
 /**
@@ -3146,6 +3184,47 @@ export interface Cube {
     logged: string;
   };
   /**
+   * The Cube's own settings, its time-zone rules among them; absent before its
+   * greeting brought them
+   */
+  config?: CubeConfig;
+  /**
+   * Present where the Cube's own time-zone rules (config tz_winter and
+   * tz_summer) have another offset from UTC than the server's zone at some
+   * instant of the coming 366 days, with the first stretch of time they differ
+   * in; absent where they agree, also where they are the ones POST
+   * …/time-zone would give it, before the greeting brought the rules, and
+   * while the server's zone names no place (UTC, an offset, CET), which the
+   * log's time_zone warning is for
+   */
+  time_zone_mismatch?: {
+    /** The server's zone */
+    time_zone: string;
+    /**
+     * When the first difference begins: now, where it holds already
+     * @format date-time
+     */
+    from: string;
+    /** from in the server's zone, to the minute, with no zone */
+    from_local: string;
+    /**
+     * When that difference ends or becomes another; absent where it holds
+     * through the 366 days
+     * @format date-time
+     */
+    until?: string;
+    /**
+     * How far the Cube's clock is ahead of the zone in that time by its rules,
+     * in seconds, negative behind
+     */
+    ahead_s: number;
+    /**
+     * Massimo knows rules for a Cube in the zone, so that POST …/time-zone
+     * can correct them
+     */
+    correctable: boolean;
+  };
+  /**
    * What setting the Cube's clock and its devices' (POST …/clock) is expected
    * to cost of its duty cycle, in points: 1 per device that answers, 3 per
    * silent one (AP ClockWakeup v1.3, D19-D)
@@ -3293,7 +3372,6 @@ export interface FileDifference {
 }
 
 export interface CubeDetail extends Cube {
-  config?: CubeConfig;
   room_list?: Room[];
 }
 
@@ -3306,11 +3384,19 @@ export interface CubeConfig {
   tz_summer?: TimeZoneRule;
 }
 
+/**
+ * One of a Cube's two rules: the time that begins on the month's last such
+ * weekday at the hour, by the clock until then
+ */
 export interface TimeZoneRule {
+  /** Up to 5 characters */
   name?: string;
+  /** 1 to 12; 0 for a rule that never begins */
   month?: number;
+  /** 0 Sunday to 6 Saturday */
   weekday?: number;
   hour?: number;
+  /** The offset from UTC */
   offset_seconds?: number;
 }
 
