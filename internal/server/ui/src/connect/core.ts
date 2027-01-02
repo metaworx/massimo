@@ -6,9 +6,10 @@
  *
  * The server on the phone on the apps' connect page (AP MobileApp v2.0, Block 7; on this structure of AP AppPages v2.1, Block 23):
  * what the card is drawn from (card), the status the app last gave, the value a call is saving, and the card's calls (the mode, the
- * two switches, the maintenance mode's, the add-on's download and setup, the server's first owner, a forgotten password, and the way to its page), and
+ * two switches, the maintenance mode's, the add-on's download and setup, the server's first owner, a forgotten password, the
+ * deletion of its data, and the way to its page), and
  * who that server is, so that it is offered for adding under no other address (AP MobileApp v2.3; ownNode, ownServer, openOwn). The
- * card is a part, corecard.tsx; the two dialogs are parts of coredialogs.tsx.
+ * card is a part, corecard.tsx; its dialogs are parts of coredialogs.tsx.
  */
 
 import { signal } from "@preact/signals";
@@ -19,9 +20,11 @@ import { shownName } from "./list";
 import { probed } from "./login";
 import { askSheet, moveableLan } from "./move";
 import { openServer } from "./open";
+import { focusLinks } from "./pages";
 import { keepServer, loadServers, probeServer } from "./probe";
 import { inSheets } from "./queue";
-import { $, conn, say, serverById } from "./state";
+import { settingsClosed } from "./settings";
+import { $, conn, say, serverById, takeBack } from "./state";
 import type { CoreCalls, CoreStatus, ProbeResult, Server } from "./types";
 
 // CORE_MODES are the modes the core runs in, the app's `mode` (docs/app.md,
@@ -479,6 +482,46 @@ export async function forgotPassword() {
   }
   if (name) say(t("connect.phonePasswordDone", { name }));
   await readCore(false);
+}
+
+// forgetOwn drops what was learned of the phone's own server: its data, its identity and its CA among them, is gone.
+function forgetOwn() {
+  own.node = "";
+  own.ca = "";
+  askedAt = "";
+  card.node.value = "";
+}
+
+/**
+ * deleteData deletes the server's data after its dialog's Delete (MassimoParts.phoneDelete, D218-A), which the app answers
+ * once it forgot its entries of the phone's own server: the list is read again, the settings of a server gone closed and the
+ * message said.
+ */
+export async function deleteData() {
+  const core = coreCalls();
+  if (!core || asking || card.sending.peek()) return;
+  asking = true;
+  let st: CoreStatus | null = null;
+  // seq as Delete is pressed, the guard coreSet holds: an event that came after the call was made is newer than its answer
+  let at = seq;
+  const calls = { deleteData: () => ((at = seq), core.deleteData()) };
+  try {
+    st = await window.MassimoParts.phoneDelete($("phone-ask"), calls);
+  } finally {
+    asking = false;
+  }
+  if (!st) return;
+  forgetOwn();
+  const had = conn.servers.map((s) => s.id);
+  await loadServers();
+  had.filter((id) => !serverById(id)).forEach(takeBack);
+  if (conn.open && !serverById(conn.open)) settingsClosed();
+  showCore(at === seq ? st : card.status.peek());
+  say(t("connect.phoneDeleted"));
+  // the button the dialog gave the focus back to is gone with the data: to the card's mode, or the links where no card shows
+  const mode = document.getElementById("core-mode-" + coreModeOf(st));
+  if (mode && mode.getClientRects().length) mode.focus();
+  else focusLinks();
 }
 
 /**

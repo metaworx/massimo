@@ -2640,6 +2640,84 @@ def test_connect_core_server_tab(new_context, case, watch, guard):
     assert card_places(page) == {"cards": 1, "visible": False, "place": "main"}, "a removed server's panel gives the card back"
 
 
+def test_connect_core_card_delete_shows_only_where_it_may(new_context, case, watch, guard):
+    """Delete the server's data shows where the status says there is data and the mode is off, on Settings, and not on Add
+    server (D218-A)."""
+    for given, want in (({}, False), ({"deletable": True}, True), ({"deletable": True, "mode": "foreground", **CORE_RUNS}, False)):
+        page = open_connect(new_context, guard, watch, core_config(**given))
+        assert wait_until(page, "!!document.getElementById('core-status').textContent", 3)
+        if given.get("mode", "off") == "off":
+            page.locator("#core-card").wait_for(state="visible")
+            assert page.locator("#core-delete-row").is_hidden(), f"not on Add server: {given}"
+        open_page(page, "app")
+        assert page.locator("#core-delete-row").is_visible() is want, f"on Settings: {given}"
+        page.context.close()
+
+
+def test_connect_core_server_delete_data(new_context, case, watch, guard):
+    """The button asks first, naming what is lost, Cancel focused; Cancel, Escape and Back change nothing, a failure is said in
+    the dialog; Delete calls the app, the list is read again without the phone's own entry, and the card says so."""
+    own = server("s1", "This phone", CORE_NODE, lan=CORE_URL)
+    other = server("s2", "Home", NODE1, lan=HOME_LAN)
+    config = dict(core_config(deletable=True), servers=[own, other], answers={HOME_LAN: {"node": NODE1}})
+    page = open_connect(new_context, guard, watch, config)
+    assert wait_until(page, "!!document.getElementById('core-status').textContent", 3)
+    rw = row(page, "This phone")
+    open_settings(rw)
+    rw.locator('.server-tab[data-tab="server"]').click()
+    button, box = page.locator("#core-delete"), page.locator("dialog.phone-dialog")
+
+    def asked():
+        button.click()
+        box.wait_for(state="visible")
+        assert box.locator("h3").inner_text() == page_text(page, "connect.phoneDeleteTitle")
+        assert box.locator("p").first.inner_text() == page_text(page, "connect.phoneDeleteText")
+        assert page.evaluate("document.activeElement.classList.contains('form-cancel')"), "Cancel has the focus"
+
+    asked()
+    assert_axe(page, "the question of the server's data")
+    box.locator(".form-cancel").click()
+    box.wait_for(state="detached")
+    asked()
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+    asked()
+    pressed_back(page)
+    box.wait_for(state="detached")
+    assert core_calls(page) == [["core.status"]], "nothing deleted"
+    assert row(page, "This phone").count() == 1
+    page.evaluate("() => { window.__fakeBridgeConfig.coreFails = { deleteData: 'Massimo Server could not save the choice.' }; }")
+    asked()
+    box.locator("#phone-delete-yes").click()
+    failed = page_text(page, "connect.coreFailed", error="Massimo Server could not save the choice.")
+    box.locator(".phone-error", has_text=failed).wait_for()
+    page.evaluate("() => { delete window.__fakeBridgeConfig.coreFails; }")
+    box.locator("#phone-delete-yes").click()
+    box.wait_for(state="detached")
+    row(page, "This phone").wait_for(state="detached")
+    wait_toast(page, page_text(page, "connect.phoneDeleted"))
+    assert core_calls(page)[-1] == ["core.deleteData"]
+    assert row(page, "Home").count() == 1, "the other server stays"
+    assert card_places(page) == {"cards": 1, "visible": False, "place": "main"}, "the closed panel gave the card back"
+    open_page(page, "app")
+    assert page.locator("#core-delete-row").is_hidden(), "nothing left to delete"
+
+
+def test_connect_core_server_delete_data_on_settings_keeps_the_focus(new_context, case, watch, guard):
+    """Deleted on the Settings page, where the button goes with the data, the focus is on the card's mode (D218-A); a server
+    made anew there may be deleted again."""
+    page = open_connect(new_context, guard, watch, core_config(deletable=True))
+    assert wait_until(page, "!!document.getElementById('core-status').textContent", 3)
+    open_page(page, "app")
+    page.locator("#core-delete").click()
+    page.locator("#phone-delete-yes").click()
+    page.locator("dialog.phone-dialog").wait_for(state="detached")
+    page.locator("#core-delete-row").wait_for(state="hidden")
+    assert wait_until(page, "document.activeElement.id === 'core-mode-off'", 3), "the focus on the mode that stands"
+    page.evaluate("async () => { await window.massimo.core.createOwner('anna', 'walnut-river-lantern'); window.__fakeBridge.coreEvent(); }")
+    page.locator("#core-delete-row").wait_for(state="visible")
+
+
 def test_connect_core_card_absent_without_core(new_context, case, watch, guard):
     """A bridge without `core`, an app that has not the server built in, shows no card and makes no call of it, whatever else it
     has; a `core` event the page gets all the same changes nothing."""

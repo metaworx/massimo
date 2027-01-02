@@ -258,6 +258,8 @@ export interface CoreStatus {
   owner?: boolean;
   /** The server on the phone is in maintenance mode; absent from an add-on that has no switch for it. */
   maintenance?: boolean;
+  /** There is data of the server to delete (deleteData); absent from an add-on without that call. */
+  deletable?: boolean;
 }
 
 /** The server on the phone's calls, `massimo.core`, absent where the app has none (docs/app.md, "The bridge, window.massimo"). */
@@ -267,6 +269,8 @@ export interface CoreCalls {
   setLan(on: boolean): Promise<CoreStatus>;
   setBoot(on: boolean): Promise<CoreStatus>;
   setMaintenance(on: boolean): Promise<{ on: boolean; since?: string }>;
+  /** Deletes the phone server's data, the server off; the app forgets its entry of it. */
+  deleteData(): Promise<CoreStatus>;
   install(): Promise<null>;
   setup(): Promise<null>;
   users(): Promise<string[]>;
@@ -538,5 +542,7 @@ declare module "../index" {
     phoneOwner: (host: HTMLElement, calls: CoreCalls) => Promise<boolean>;
     /** The dialog that sets a password of the phone's server again, drawn into host: whose it set, null for none (D206-C). */
     phonePassword: (host: HTMLElement, calls: CoreCalls) => Promise<string | null>;
+    /** The dialog that deletes the phone server's data, drawn into host: the status after, null where nothing was deleted (D218-A). */
+    phoneDelete: (host: HTMLElement, calls: Pick<CoreCalls, "deleteData">) => Promise<CoreStatus | null>;
   }
 }

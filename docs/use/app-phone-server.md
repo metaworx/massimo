@@ -78,6 +78,19 @@ for the one-time code the card shows once.
 If that code is lost, set the password once more with the switch on:
 the card shows a new code, which replaces the lost one.
 
+**Delete the server's data** on the card, on the **Settings** page
+and under the tab **Server**, starts the phone's server over.
+It shows while the mode is **Off**.
+The card asks first:
+the users, the settings, the history, the certificate authority
+and the backups kept on the phone are gone for good,
+and the app removes its entry **This phone** with its stored login.
+Other devices have to add the new server again.
+An entry of this server that you saved under a network address alone
+stays in the list: remove it there.
+Where the app says that not all of the data could be deleted,
+press the button once more.
+
 **Maintenance mode** on the card shuts this phone's server to everybody,
 you included, for example after an incident:
 nobody can sign in, apps and integrations are shut out,

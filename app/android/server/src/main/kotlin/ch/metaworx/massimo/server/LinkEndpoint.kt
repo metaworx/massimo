@@ -81,6 +81,22 @@ class LinkEndpoint(
         }
     }
 
+    // the data removed; a server that is not off and data left behind keep their words, any other failure is a choice not kept
+    fun deleteData(): String {
+        check()
+        val c = core ?: throw IllegalStateException(Link.CANNOT_RUN)
+        return try {
+            c.deleteData().toJson().toString()
+        } catch (e: NotOffException) {
+            throw e
+        } catch (e: NotDeletedException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("link: the data could not be deleted: ${e.javaClass.simpleName}")
+            throw IllegalStateException(Link.NOT_KEPT)
+        }
+    }
+
     fun attach(listener: IMassimoServerListener?) {
         check()
         listener?.let(clients::attach)

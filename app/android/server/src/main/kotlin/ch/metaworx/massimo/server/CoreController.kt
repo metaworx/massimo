@@ -8,8 +8,11 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
+import java.util.concurrent.FutureTask
 
 /** CorePhone is what the controller asks of the phone. */
 interface CorePhone {
@@ -28,6 +31,12 @@ interface CorePhone {
 
 /** NoOwnerException is a mode that runs the server chosen while it has no owner; its message is [Link.NO_OWNER]. */
 class NoOwnerException : IllegalStateException(Link.NO_OWNER)
+
+/** NotOffException is a deletion of the data asked while the server is not off; its message is [Link.NOT_OFF]. */
+class NotOffException : IllegalStateException(Link.NOT_OFF)
+
+/** NotDeletedException is a deletion that left data of the server behind; its message is [Link.NOT_DELETED]. */
+class NotDeletedException : IllegalStateException(Link.NOT_DELETED)
 
 /** CoreServiceControl starts and stops [CoreService], the foreground service of [CoreMode.PERMANENT]. */
 interface CoreServiceControl {
@@ -62,6 +71,7 @@ data class CoreStatus(
     val needsSetup: Boolean,
     val owner: Boolean,
     val maintenance: Boolean,
+    val deletable: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put(Link.MODE, mode.wire)
@@ -78,6 +88,7 @@ data class CoreStatus(
         .put(Link.NEEDS_SETUP, needsSetup)
         .put(Link.OWNER, owner)
         .put(Link.MAINTENANCE, maintenance)
+        .put(Link.DELETABLE, deletable)
 
     companion object {
         /** none is the status where this phone cannot run the server, with [error] as why: everything off. */
@@ -125,6 +136,11 @@ data class CoreStatus(
  *
  * The maintenance mode is switched through [setMaintenance], with the store alone too, while the server runs and while it
  * does not; [MaintenanceMark] notes it for the status, anew at each switch and each start.
+ *
+ * The data of the server is removed through [deleteData], only while it is off and neither runs nor starts: on [worker],
+ * the choices back to their defaults, then the data directory renamed aside under a name of its own and removed. A
+ * directory left aside, by a process that stopped meanwhile or by a removal that failed, is removed as the controller is
+ * next made and at the next deletion, and the status keeps it `deletable` till then.
  */
 class CoreController(
     private val factory: () -> CoreHost,
@@ -136,6 +152,14 @@ class CoreController(
     private val log: Logger,
     private val worker: Executor,
 ) : CoreEvents {
+    // held by every call on the data directory's users and owner, and by a deletion
+    private val dataLock = Any()
+
+    // what a deletion left aside is removed; the choices are the ones kept, which may be a new server's by now
+    init {
+        removeAside()
+    }
+
     private val lock = Any()
     private var settings = store.get()
     private var inForeground = false
@@ -196,22 +220,30 @@ class CoreController(
 
     /** users is the names of the server's users, as the core's JSON array. */
     fun users(): String {
-        val names = hostOf().users(dataDir.path)
-        if (JSONArray(names).length() > 0) haveOwner()
+        var noted = false
+        val names = synchronized(dataLock) {
+            hostOf().users(dataDir.path).also { if (JSONArray(it).length() > 0) noted = noteOwner() }
+        }
+        if (noted) ownerNoted()
         return names
     }
 
     /** createOwner makes the server's first owner and answers the core's JSON; on success the server has one. */
     fun createOwner(name: String, password: String): String {
-        val answer = hostOf().createOwner(dataDir.path, name, password)
-        val refused = JSONObject(answer).optString(Link.REFUSED)
-        if (refused.isEmpty() || refused == Link.OWNER_EXISTS) haveOwner()
+        var noted = false
+        val answer = synchronized(dataLock) {
+            hostOf().createOwner(dataDir.path, name, password).also {
+                val refused = JSONObject(it).optString(Link.REFUSED)
+                if (refused.isEmpty() || refused == Link.OWNER_EXISTS) noted = noteOwner()
+            }
+        }
+        if (noted) ownerNoted()
         return answer
     }
 
     /** setPassword sets a user's password, with [secondFactorOff] the second factor off too, and answers the core's JSON. */
     fun setPassword(name: String, password: String, secondFactorOff: Boolean): String =
-        hostOf().setPassword(dataDir.path, name, password, secondFactorOff)
+        synchronized(dataLock) { hostOf().setPassword(dataDir.path, name, password, secondFactorOff) }
 
     /**
      * setMaintenance switches the maintenance mode on or off and answers the core's JSON; the status says it from then on.
@@ -220,14 +252,14 @@ class CoreController(
     fun setMaintenance(on: Boolean): String {
         val h = hostOf()
         try {
-            synchronized(maintenanceNote) {
+            synchronized(dataLock) { synchronized(maintenanceNote) {
                 try {
                     return h.setMaintenance(dataDir.path, on).also(::noteMaintenance)
                 } catch (e: Exception) {
                     readMaintenance(h)
                     throw e
                 }
-            }
+            } }
         } finally {
             tell()
         }
@@ -241,6 +273,66 @@ class CoreController(
         } catch (e: Exception) {
             log.warn("core: the maintenance mode could not be read: ${e.javaClass.simpleName}")
         }
+    }
+
+    /**
+     * deleteData removes the server's data, all that is in the data directory, and puts the choices back to their defaults,
+     * answering the status; where the mode is not off, or the core runs or starts, it throws [NotOffException], and where
+     * the choices cannot be kept [IOException], with nothing changed either way. Where the data could not all be removed it
+     * throws [NotDeletedException]. It waits for the worker.
+     */
+    fun deleteData(): CoreStatus {
+        val task = FutureTask(::removeData)
+        worker.execute(task)
+        try {
+            task.get()
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        } finally {
+            tell() // a failed deletion may have taken the server's data out of use all the same
+        }
+        return status()
+    }
+
+    // removeData is deleteData on the worker, where no pass runs beside it. The defaults are saved before the data goes, so
+    // that a process that stops in between leaves no choice to reset.
+    private fun removeData() {
+        settle()
+        synchronized(dataLock) {
+            synchronized(lock) {
+                if (settings.mode != CoreMode.OFF || up || inStart) throw NotOffException()
+                val defaults = CoreSettings()
+                store.save(defaults)
+                settings = defaults
+            }
+            // a name of its own: what an earlier deletion left aside does not block this one
+            val aside = File(dataDir.parentFile, "${dataDir.name}$ASIDE-${System.nanoTime()}")
+            if (dataDir.exists() && !dataDir.renameTo(aside)) throw NotDeletedException()
+            synchronized(lock) {
+                hasOwner = false
+                inMaintenance = false
+                address = ""
+                version = ""
+                error = ""
+            }
+            if (!removeAside()) throw NotDeletedException()
+        }
+    }
+
+    // leftAside are the data directories a deletion has moved aside and not yet removed.
+    private fun leftAside(): List<File> =
+        dataDir.parentFile?.listFiles { f -> f.name.startsWith(dataDir.name + ASIDE) }?.toList().orEmpty()
+
+    // removeAside removes them, and says whether none is left.
+    private fun removeAside(): Boolean {
+        var gone = true
+        for (f in leftAside()) {
+            if (!f.deleteRecursively()) {
+                log.warn("core: the removed data could not be deleted yet")
+                gone = false
+            }
+        }
+        return gone
     }
 
     /** setLan keeps the switch for other devices; a running core is restarted with it. */
@@ -313,6 +405,7 @@ class CoreController(
             needsSetup = hasOwner && CoreRule.wantService(s.mode) && !serviceOn,
             owner = hasOwner,
             maintenance = inMaintenance,
+            deletable = dataDir.list()?.isNotEmpty() == true || leftAside().isNotEmpty(),
         )
     }
 
@@ -330,15 +423,21 @@ class CoreController(
         it.setEvents(this)
     }
 
-    // haveOwner is told that the server has an owner: the mode kept may run now.
-    private fun haveOwner() {
+    // noteOwner notes that the server has an owner, under the data lock, so that no deletion comes between the core's answer
+    // and the note; it says whether that is news, which [ownerNoted] acts on outside the lock.
+    private fun noteOwner(): Boolean {
         OwnerMark.set(dataDir, true)
         synchronized(lock) {
-            if (hasOwner) return
+            if (hasOwner) return false
             hasOwner = true
             if (error == texts.get(R.string.core_err_no_owner)) error = ""
             pending++
         }
+        return true
+    }
+
+    // ownerNoted runs the mode kept, which may run now that there is an owner.
+    private fun ownerNoted() {
         worker.execute(::reconcile)
         tell()
     }
@@ -575,6 +674,9 @@ class CoreController(
     }
 
     private companion object {
+        /** ASIDE marks a data directory that a deletion has moved aside. */
+        const val ASIDE = ".deleting"
+
         // portOf is the port of an address as the core gives it, "127.0.0.1:8099" or "[::]:8099".
         fun portOf(address: String): Int = address.substringAfterLast(':').toIntOrNull() ?: CoreRule.PORT
     }

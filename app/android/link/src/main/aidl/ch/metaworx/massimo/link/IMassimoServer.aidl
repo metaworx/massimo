@@ -33,4 +33,7 @@ interface IMassimoServer {
     // The maintenance mode of the server (the core's SetMaintenance, with the store alone): answers JSON text,
     // {"on": false} or {"on": true, "since": "…"}. An add-on that has it says `maintenance` in its status.
     String setMaintenance(boolean on);
+    // The phone server's data removed (the core's data directory) and the add-on's choices back to their defaults, only while
+    // the server is off (else IllegalStateException "not_off"): answers the status; "not_deleted" where data is left. An add-on that has it says `deletable`.
+    String deleteData();
 }

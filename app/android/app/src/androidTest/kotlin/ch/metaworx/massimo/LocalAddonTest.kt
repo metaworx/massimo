@@ -123,7 +123,7 @@ class LocalAddonTest : LocalTest() {
         Wait.until("the stranger's calls all made") { Local.logged(TAG).contains("$run done") || Local.logged(TAG).contains("$run unbound") }
         val said = Local.logged(TAG).lines().mapNotNull { it.substringAfter("$TAG", "").substringAfter("$run ", "").takeIf(String::isNotEmpty) }
         assertTrue("the stranger did not bind the add-on: $said", said.contains("bound"))
-        for (call in listOf("protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground", "createOwner", "setPassword", "users", "setMaintenance")) {
+        for (call in listOf("protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground", "createOwner", "setPassword", "users", "setMaintenance", "deleteData")) {
             assertTrue("$call was not refused: $said", said.contains("$call SecurityException"))
         }
         // and nothing was changed by what it asked

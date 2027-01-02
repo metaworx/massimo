@@ -134,6 +134,7 @@
     // is no boolean is refused as it is. users answers the names of the server's users, createOwner and setPassword the core's
     // answer (refused, or the one-time code of a second factor turned off): a password goes to the add-on and nowhere else.
     // setMaintenance switches the server's maintenance mode and answers it, {on, since}
+    // deleteData removes the phone server's data, the server off, and the app forgets its entry of that server; it answers the status
     // install opens the page to get the add-on from, setup the add-on's own screen for what the mode Always lacks; both
     // answer null
     if (hasCore === true) {
@@ -146,6 +147,7 @@
         createOwner: (name, password) => call("core.createOwner", name, password),
         setPassword: (name, password, secondFactorOff) => call("core.setPassword", name, password, secondFactorOff),
         setMaintenance: (on) => call("core.setMaintenance", on),
+        deleteData: () => call("core.deleteData"),
         install: () => call("core.install"),
         setup: () => call("core.setup"),
       });

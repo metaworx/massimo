@@ -70,5 +70,7 @@
     <string name="err_core_cannot_run">This phone cannot run the server.</string>
     <string name="err_core_not_kept">Massimo Server could not save the choice.</string>
     <string name="err_core_users_failed">Massimo Server could not read or change the users.</string>
+    <string name="err_core_not_off">Turn the server on this phone off first.</string>
+    <string name="err_core_not_deleted">Not all of the server’s data could be deleted. Try again.</string>
     <string name="err_no_browser">No app on this phone can open the download page.</string>
 </resources>

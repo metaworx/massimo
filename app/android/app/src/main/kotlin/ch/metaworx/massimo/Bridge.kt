@@ -382,6 +382,16 @@ class Bridge(
                 val on = args.opt(0)
                 background(answer) { c.setMaintenance(on) }
             }
+            // the phone server's data deleted, the server off (AP MobileApp v2.7, Block 29): then the app forgets its entries of that
+            // server, their logins, sessions and pins, asking no server
+            "core.deleteData" -> {
+                val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
+                background(answer) {
+                    val status = c.deleteData()
+                    forgetPhoneEntries()
+                    status
+                }
+            }
             "core.setup" -> {
                 val c = coreCalls ?: throw BridgeException(R.string.err_no_addon)
                 io.execute {
@@ -1576,6 +1586,23 @@ class Bridge(
     private fun forgetLeavingKey(s: Server, kept: KeptLogin) {
         if (kept.node == s.node) runCatching { left.add(s.id, kept.user, kept.keyId, kept.code) }
         forgetLogin(s.id)
+    }
+
+    // forgetPhoneEntries forgets the entries of the server on this phone, as Remove does but asking no server, since the
+    // server's data is gone: their logins, sessions and pins, and what was noted of them.
+    private fun forgetPhoneEntries() {
+        for (s in PhoneEntries.of(servers.list())) {
+            val id = s.id
+            current.getAndUpdate { o -> o?.takeIf { it.id != id } }
+            offers.forget(id)
+            servers.remove(id)
+            sessions.forget(id)
+            forgetLogin(id)
+            main.post {
+                host.unroute(id, s.remote)
+                host.privacy()
+            }
+        }
     }
 
     // forgetLogin forgets the server's kept login and its Keystore key.

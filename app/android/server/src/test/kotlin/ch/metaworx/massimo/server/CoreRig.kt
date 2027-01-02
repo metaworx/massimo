@@ -21,6 +21,7 @@ class CoreRig(
     initial: CoreSettings = CoreSettings(),
     worker: Executor = Executor { it.run() },
     owned: Boolean = true,
+    data: File = File(dir, "core"),
 ) {
     /** log is what the controller did to its surroundings, in order: `start <listen> <options>`, `stop`, `service start`, `service stop`, `users`, `createOwner <name>`, `setPassword <name> <off>`, `setMaintenance <on>`. */
     val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -181,7 +182,7 @@ class CoreRig(
     val settingsFile = File(dir, "core_settings.json")
 
     /** dataDir is the core's data directory, where the note that there is an owner lies. */
-    val dataDir = File(dir, "core")
+    val dataDir = data
 
     val controller: CoreController
 

@@ -20,7 +20,7 @@ import { hid } from "../shared/cls";
 import { Switch } from "../shared/field";
 import { mounter } from "../shared/region";
 import { hostOf } from "./addresses";
-import { CORE_MODES, card, coreModeOf, coreOpenOnPhone, coreSet, forgotPassword, makeOwnerAsked, onCoreMaintenance, onCoreMode, openCore } from "./core";
+import { CORE_MODES, card, coreModeOf, coreOpenOnPhone, coreSet, deleteData, forgotPassword, makeOwnerAsked, onCoreMaintenance, onCoreMode, openCore } from "./core";
 import { plainState } from "./found";
 import type { CoreStatus } from "./types";
 
@@ -70,6 +70,7 @@ function CoreCard() {
   const own = card.own.value;
   const sending = card.sending.value;
   void card.draws.value; // a redraw asked for
+  const place = card.place.value;
   const read = !!st;
   const s: CoreStatus = st || {};
   const addon = s.addon ? CORE_ADDON[s.addon] : undefined;
@@ -147,6 +148,11 @@ function CoreCard() {
         <div id="core-forgot-row" class={"core-now" + hid(!(!addon && s.owner === true))}>
           <p class="muted small">{t("connect.coreUnlocked")}</p>
           <button type="button" id="core-forgot" onClick={forgotPassword}>{t("connect.coreForgot")}</button>
+        </div>
+        {/* the server's data, deleted while it is off (D218-A), on Settings and in the tab "Server", not on Add server */}
+        <div id="core-delete-row" class={"core-now" + hid(!(!addon && s.deletable === true && mode === "off" && place !== "add"))}>
+          <p class="muted small">{t("connect.coreDeleteText")}</p>
+          <button type="button" id="core-delete" class="amber" onClick={deleteData}>{t("connect.coreDelete")}</button>
         </div>
         <p id="core-loopback" class={"muted small" + hid(mode === "off")}>{t("connect.coreLoopback")}</p>
         <p id="core-lost" class={"muted small" + hid(mode === "off")}>{t("connect.coreLost")}</p>

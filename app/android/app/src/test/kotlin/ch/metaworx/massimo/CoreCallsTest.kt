@@ -82,6 +82,12 @@ class CoreCallsTest {
         assertEquals(emptyList<String>(), rig.addon.log.toList())
     }
 
+    @Test
+    fun theDataIsDeletedThroughTheAddon() {
+        assertEquals(false, calls.deleteData().getBoolean(ServerLink.DELETABLE))
+        assertTrue(rig.addon.log.toString(), "deleteData" in rig.addon.log)
+    }
+
     // The users' calls pass what they were given to the add-on, and answer what it says; a name, a password or a switch of
     // another kind asks it nothing. No password goes to the app's log.
     @Test
@@ -122,7 +128,7 @@ class CoreCallsTest {
     @Test
     fun onlyTheConnectPageMayAsk() {
         for (call in listOf("core.status", "core.setMode", "core.setLan", "core.setBoot", "core.install", "core.setup", "core.users",
-            "core.createOwner", "core.setPassword", "core.setMaintenance")) {
+            "core.createOwner", "core.setPassword", "core.setMaintenance", "core.deleteData")) {
             assertTrue(call, Origins.allowed(Caller.CONNECT, call))
             assertFalse("$call from a server's page", Origins.allowed(Caller.SERVER, call))
             assertFalse("$call from another page", Origins.allowed(Caller.NONE, call))
@@ -146,7 +152,7 @@ class CoreCallsTest {
         assertEquals("api.core is defined once, behind it", 1, Regex("api\\.core =").findAll(connect).count())
         assertTrue(connect.indexOf("if (hasCore === true) {") < connect.indexOf("api.core ="))
         for (call in listOf("status", "setMode", "setLan", "setBoot", "install", "setup", "users", "createOwner", "setPassword",
-            "setMaintenance")) {
+            "setMaintenance", "deleteData")) {
             assertTrue(call, connect.substringAfter("api.core =").contains("$call: (") && connect.contains("call(\"core.$call\""))
         }
         assertFalse("a server's page has no core", server.contains("core"))

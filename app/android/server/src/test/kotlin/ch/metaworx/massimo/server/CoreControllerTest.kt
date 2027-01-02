@@ -615,7 +615,7 @@ class CoreControllerTest {
         c.appForeground(true)
         val s = c.status()
         assertEquals(
-            """{"mode":"foreground","lan":true,"boot":true,"running":true,"starting":false,"address":"[::]:8100","url":"http://127.0.0.1:8100/","version":"massimo v0.20.0-test","error":"","notifications":false,"battery":true,"needs_setup":false,"owner":true,"maintenance":false}""",
+            """{"mode":"foreground","lan":true,"boot":true,"running":true,"starting":false,"address":"[::]:8100","url":"http://127.0.0.1:8100/","version":"massimo v0.20.0-test","error":"","notifications":false,"battery":true,"needs_setup":false,"owner":true,"maintenance":false,"deletable":true}""",
             JSONSorted.of(s.toJson()),
         )
     }
@@ -638,6 +638,124 @@ class CoreControllerTest {
         assertFalse(MaintenanceMark.isSet(r.dataDir))
         assertEquals(listOf(true, false), told)
         assertEquals("neither starts nor stops the server", listOf("setMaintenance true", "setMaintenance false"), r.log)
+    }
+
+    private fun filled(r: CoreRig): File = r.dataDir.apply { File(this, "certs").mkdirs(); File(this, "certs/ca.pem").writeText("a CA"); File(this, "store.json").writeText("{}") }
+
+    // Deleted while the server is off: the data directory and the choices, nothing beside them.
+    @Test
+    fun theDataIsDeletedWhileTheServerIsOff() {
+        val r = rig(CoreSettings(CoreMode.OFF, lan = true, boot = true))
+        val data = filled(r)
+        val beside = File(data.parentFile, "beside").apply { writeText("kept") }
+        val told = mutableListOf<CoreStatus>()
+        r.controller.listen { told.add(it) }
+        assertEquals(true, r.controller.status().deletable)
+        assertEquals(true, r.controller.status().toJson().getBoolean(Link.DELETABLE))
+        val after = r.controller.deleteData()
+        assertEquals(false, after.deletable)
+        assertEquals(false, after.owner)
+        assertFalse(data.exists())
+        assertEquals(setOf("beside", r.settingsFile.name), data.parentFile!!.list()!!.toSet())
+        assertEquals("kept", beside.readText())
+        assertEquals(CoreSettings(), CoreSettingsStore(r.settingsFile).get())
+        assertEquals(CoreSettings(), r.controller.settings())
+        assertEquals(listOf(false), told.map { it.deletable })
+        assertEquals("the core is asked nothing", emptyList<String>(), r.log)
+    }
+
+    // Refused in every other mode, and while a start is pending: nothing is changed.
+    @Test
+    fun theDataStaysWhileTheServerIsNotOff() {
+        for (mode in listOf(CoreMode.FOREGROUND, CoreMode.PERMANENT)) {
+            val r = rig(CoreSettings(mode))
+            val data = filled(r)
+            assertEquals(Link.NOT_OFF, assertThrows(NotOffException::class.java) { r.controller.deleteData() }.message)
+            assertTrue("$mode", File(data, "certs/ca.pem").exists())
+            assertEquals(mode, CoreSettingsStore(r.settingsFile).get().mode)
+        }
+    }
+
+    // A stop the core did not make leaves it running though the mode is off: its data stays.
+    @Test
+    fun theDataStaysWhileTheCoreStillRuns() {
+        val r = rig(CoreSettings(CoreMode.FOREGROUND))
+        val data = filled(r)
+        r.controller.appForeground(true)
+        r.failStop = IOException("core: the words of the core")
+        r.controller.setMode(CoreMode.OFF)
+        assertThrows(NotOffException::class.java) { r.controller.deleteData() }
+        assertTrue(File(data, "store.json").exists())
+    }
+
+    // What a deletion left aside is removed as the controller is next made; the choices, a new server's by then, stay.
+    @Test
+    fun whatADeletionLeftAsideGoesAtTheNextStartAndTheChoicesStay() {
+        val dir = tmp.newFolder()
+        val aside = File(dir, "core.deleting-1").apply { mkdirs(); File(this, "store.json").writeText("{}") }
+        val chosen = CoreSettings(CoreMode.PERMANENT, lan = true, boot = true)
+        val r = CoreRig(dir, chosen)
+        assertFalse(aside.exists())
+        assertEquals(chosen, r.controller.settings())
+        assertEquals(chosen, CoreSettingsStore(r.settingsFile).get())
+        assertTrue(OwnerMark.isSet(r.dataDir))
+    }
+
+    // Data that cannot be removed fails the deletion, which stays offered, and blocks neither a later one nor a new server.
+    @Test
+    fun aRemovalThatFailsIsSaidAndOfferedAgain() {
+        val r = rig(CoreSettings(CoreMode.OFF, lan = true))
+        val data = filled(r)
+        val dir = data.parentFile!!
+        // a directory that does not let its files go
+        assertTrue(File(data, "certs").setWritable(false))
+        fun stuck() = dir.listFiles()!!.filter { it.name.startsWith("core.deleting") }
+        try {
+            val told = mutableListOf<CoreStatus>()
+            r.controller.listen { told.add(it) }
+            assertEquals(Link.NOT_DELETED, assertThrows(NotDeletedException::class.java) { r.controller.deleteData() }.message)
+            assertFalse(data.exists())
+            assertEquals(1, stuck().size)
+            assertEquals(true, r.controller.status().deletable)
+            assertEquals(false, r.controller.status().owner)
+            assertEquals("the failure is told", listOf(false), told.map { it.owner })
+            // data made anew meanwhile goes with the next deletion, which the leftover does not block
+            filled(r)
+        } finally {
+            stuck().forEach { File(it, "certs").setWritable(true) }
+        }
+        assertEquals(false, r.controller.deleteData().deletable)
+        assertFalse(data.exists())
+        assertEquals(emptyList<File>(), stuck())
+    }
+
+    // A data directory that cannot be moved aside fails the deletion, and stays.
+    @Test
+    fun aRenameThatFailsIsSaidAndKeepsTheData() {
+        val dir = tmp.newFolder()
+        val locked = File(dir, "locked").apply { mkdirs() }
+        val r = CoreRig(dir, data = File(locked, "core"))
+        val data = filled(r)
+        assertTrue(locked.setWritable(false))
+        try {
+            assertThrows(NotDeletedException::class.java) { r.controller.deleteData() }
+            assertTrue(File(data, "certs/ca.pem").exists())
+            assertEquals(true, r.controller.status().deletable)
+            assertEquals(true, r.controller.status().owner)
+        } finally {
+            locked.setWritable(true)
+        }
+    }
+
+    // Choices that cannot be saved stop the deletion before anything is removed.
+    @Test
+    fun choicesThatCannotBeSavedKeepTheData() {
+        val r = rig(CoreSettings(CoreMode.OFF, lan = true))
+        val data = filled(r)
+        File(r.settingsFile.path + ".new").mkdir()
+        assertThrows(IOException::class.java) { r.controller.deleteData() }
+        assertTrue(File(data, "certs/ca.pem").exists())
+        assertEquals(true, r.controller.settings().lan)
     }
 
     // A switch the core did not make changes nothing of the note.
@@ -786,7 +904,7 @@ class CoreControllerTest {
 /** JSONSorted writes a JSON object with its keys in the order its fields have in the status, which org.json's map does not keep. */
 private object JSONSorted {
     fun of(o: org.json.JSONObject): String {
-        val order = listOf("mode", "lan", "boot", "running", "starting", "address", "url", "version", "error", "notifications", "battery", "needs_setup", "owner", "maintenance")
+        val order = listOf("mode", "lan", "boot", "running", "starting", "address", "url", "version", "error", "notifications", "battery", "needs_setup", "owner", "maintenance", "deletable")
         assertEquals(order.toSet(), o.keys().asSequence().toSet())
         return order.joinToString(",", "{", "}") { k -> "\"$k\":" + o.get(k).let { v -> if (v is String) org.json.JSONObject.quote(v) else v.toString() } }
     }
