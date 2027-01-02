@@ -46,7 +46,7 @@ class LinkEndpointTest {
     fun everyCallIsRefusedToAnyOtherCaller() {
         val calls = IMassimoServer::class.java.declaredMethods.filter { !it.isSynthetic && it.name != "asBinder" }
         assertEquals(
-            setOf("protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground", "createOwner", "setPassword", "users", "setMaintenance"),
+            setOf("protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground", "createOwner", "setPassword", "users", "setMaintenance", "deleteData"),
             calls.map { it.name }.toSet(),
         )
         val endpoint = endpoint()
@@ -154,6 +154,17 @@ class LinkEndpointTest {
         assertThrows(IllegalStateException::class.java) { endpoint.setPassword("anna", "walnut-river-lantern", false) }
         assertEquals(Link.CANNOT_RUN, assertThrows(IllegalStateException::class.java) { endpoint.setMaintenance(true) }.message)
         assertEquals(false, status.getBoolean(Link.MAINTENANCE))
+        assertEquals(Link.CANNOT_RUN, assertThrows(IllegalStateException::class.java) { endpoint.deleteData() }.message)
+    }
+
+    // The data is deleted through the endpoint, and a server that is not off is refused with its own word.
+    @Test
+    fun theDataIsDeletedOrRefused() {
+        val endpoint = endpoint()
+        endpoint.setMode(Link.MODE_FOREGROUND)
+        assertEquals(Link.NOT_OFF, assertThrows(IllegalStateException::class.java) { endpoint.deleteData() }.message)
+        endpoint.setMode(Link.MODE_OFF)
+        assertEquals(false, JSONObject(endpoint.deleteData()).getBoolean(Link.DELETABLE))
     }
 
     // A switch of the maintenance mode that the core did not make is a choice that could not be kept, in the app's words;

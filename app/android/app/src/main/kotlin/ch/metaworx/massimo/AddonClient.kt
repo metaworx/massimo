@@ -109,6 +109,9 @@ class AddonClient(
 
     fun setBoot(on: Boolean): JSONObject = change { it.setBoot(on) }
 
+    /** deleteData removes the phone server's data, the server off: the status after. */
+    fun deleteData(): JSONObject = change { it.deleteData() }
+
     /** requireAddon refuses with `err_no_addon` where the add-on does not answer. */
     fun requireAddon() {
         onWorker { ensure() ?: throw BridgeException(R.string.err_no_addon) }
@@ -393,6 +396,8 @@ class AddonClient(
             ServerLink.CANNOT_RUN to R.string.err_core_cannot_run,
             ServerLink.NOT_KEPT to R.string.err_core_not_kept,
             ServerLink.USERS_FAILED to R.string.err_core_users_failed,
+            ServerLink.NOT_OFF to R.string.err_core_not_off,
+            ServerLink.NOT_DELETED to R.string.err_core_not_deleted,
         )
 
         // the status of an add-on that does not answer: off, and nothing granted

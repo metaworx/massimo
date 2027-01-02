@@ -1,25 +1,21 @@
-# AP MobileApp v2.5: the Android and iOS apps
+# AP MobileApp v2.7: the Android and iOS apps
 
 ## TL;DR
 
 Roadmap items 16 and 17: the web UI in a thin native shell for Android and iOS,
 a client of a server or a server itself.
-v2.5 records D212-A: on 0.17 to 0.19, an interface that joins after the first
-is announced at the next two-minute round, and nothing is ported.
+v2.7 plans the owner's decisions of 2027-01-01 and 01-02 on the server on the
+phone.
 
-- on `main`: the Android client, its login bound to the phone, a signed APK on every
-  release, our own F-Droid repositories
-- in `v0.20.0-alpha.1`, with AP AppPages: the core (1) and the server on the
-  phone (7), D211 from `alpha.2`; AP Apartments in 0.22 (D210-D)
-- that server → an add-on app, "Massimo Server" (D204-J):
-  off (default), while the app is open, or always
-- its owner made and passwords reset in the app (D205-C, D206-C)
-- its certificate follows the phone's LAN address (D207-A, D208-A)
-- now: that server is offered for adding on no phone of its own (D211-D), and
-  the button opens an entry made before (D211-A)
-- next: the phone checks of Blocks 1 and 7 and of D211-A
-- then: F-Droid's own (5), Play (6), push (11)
-- iOS (9): will be built, the server inside the app; needs the Mac and Apple's programme
+- on `main`: the Android client, the add-on "Massimo Server", F-Droid
+  repositories of our own
+- the phone's server: TLS at the loopback too, its CA handed to the app (D216-C)
+- owner made → login stored at once
+- card: on every page of the list → Add server until activated, Settings,
+  a "Server" tab (D215-A)
+- new: delete the server's data (D218-A), a new CA (D219-C)
+- CA renewal with the same key (D219-A): built already
+- next: the phone checks; F-Droid's own (5), Play (6), push (11), iOS (9)
 
 ### Blocks
 
@@ -50,6 +46,12 @@ is announced at the next two-minute round, and nothing is ported.
 22. Sessions bound to the phone: every request signed (done)
 23. Our own F-Droid repository: the numbered releases, on the project's site (done)
 24. The rolling F-Droid repository: nightly, with devel as unstable (done)
+25. The CA of the phone's server: the add-on tells the app its key
+26. TLS at the loopback: https, pinned unasked, no plain HTTP
+27. The owner's login stored as the owner is made
+28. The card's places: Add server, Settings, the tab "Server"
+29. Delete the server's data
+30. A new certificate authority
 
 ## Discussion
 
@@ -86,6 +88,43 @@ GUIDELINES/shared/tools/plans.sh show MobileApp v1.7
 ```
 
 How the built app behaves is `docs/app.md`'s, not this plan's.
+
+### Decided with v2.7
+
+The owner's, on 2027-01-01 and 2027-01-02.
+
+- **D213-A.** The two Google Play services fixes are backported to the 0.17
+  line.
+  Done: #1227, merged and merged up.
+- **D214-C.** The emulator rig turns the captive-portal check off, so that its
+  Wi-Fi needs no internet validation.
+  Done: #1236 into the 0.19 line, merged up.
+- **D215-A.** The card "Run the server on this phone" appears only on the
+  "Add server" page while the phone's server is not activated, on the Settings
+  page, and as a tab of its own, "Server", beside Connection, Login and Info in
+  the server's settings in the server list (Block 28).
+- **D216-C.** The phone's server speaks TLS from the start, at the loopback
+  too.
+  The app's entry for it is `https://` and the app pins the phone's own CA
+  unasked, getting it from the add-on and not over the network.
+  Creating the owner can then store the login by fingerprint at once.
+  "Other devices may connect" only opens the server to the network.
+  There is no switch to turn TLS off, its code is removed, not commented out,
+  and there are no existing installs to migrate (Blocks 25 to 27).
+- **D217-B.** The app's pull-to-refresh is off while anything Back closes is
+  open.
+  Under way on `maint/0.21` by another builder; no block here.
+- **D218-A.** A guarded button in the app deletes the phone server's data,
+  only while the server is off, behind a confirmation that names what is lost:
+  users, settings, history, the certificate authority (Block 29).
+- **D219-A.** The CA's certificate is renewed by itself before it expires,
+  with the same key, so that other phones keep trusting it.
+  The server does this already (the Analysis); no block.
+- **D219-C.** A button "New certificate authority" in the server's tab, for a
+  compromised key: a new key and a new server certificate; the phone's own app
+  pins it unasked; a confirmation says that every other device must add the
+  server again; a switch "Also sign out everyone", on by default, ends all
+  sessions (Block 30).
 
 ### Decided with v2.5
 
@@ -252,7 +291,8 @@ no limit of its minors but 99, which is what the size limit is for.
 
 A line for each decision that something outside this plan cites,
 with the rule as it holds today.
-The next free number is D213.
+The next free number is D280;
+D220 to D279 are set aside for two other sessions.
 Another plan's decision has that plan's name before it.
 
 #### The app and its stores
@@ -576,6 +616,11 @@ Not cited, see v1.7: D27, D77, D78, D79.
 
 To do, each with its place:
 
+- the phone checks of Blocks 25 to 30, which need a phone (each block names
+  them);
+- D219-C's new CA does not cure a stolen `identity.key`, from which passwords'
+  records, sealed secrets and the signing key derive; on a phone only a new
+  server does (Block 29): the owner's to weigh once Block 30 is read;
 - whether F-Droid's buildserver makes the same APK, and has platform 37: Block 5;
 - `targetSdk 37`, which opts the app into Android 17's behaviour:
   a step of its own with a phone check (D88-A).
@@ -690,8 +735,14 @@ a Sonnet builder, an Opus reader before the push, CI the test (the owner, 2026-1
 
 - **Blocks 1 and 7** are merged, into `main` and `maint/0.20`: #905, #907,
   and #974 for D211.
-- **This revision's commit** is pushed to `maint/0.20` by itself, the session
-  that wrote it ending with no code to take it.
+- **Blocks 25 to 30** go into `main`, which builds 0.22.
+  The order: 25, then 26, then 27.
+  28 touches other files and runs beside 25 to 27.
+  29 follows 28, and 30 follows 26, 28 and 29,
+  since 29 and 30 both add a method at the end of the link's interface and a
+  control to the card.
+  So 27 and 29 may run beside each other; each merges `main` before its pull
+  request.
 - **Blocks 5 and 6** wait on the owner's accounts; 5 uses Block 23's texts.
 - **Block 11** after 7, or before it without the core's own notifications.
 - **Block 9** on a Mac: the owner's is touched only on the owner's word.
@@ -707,8 +758,8 @@ loaded from the server the user chose or, with Block 7, from the one on the phon
 Massimo Server's.
 The adapter is native, small, and does what a page cannot.
 The two talk through one object, `window.massimo`,
-whose contract is `docs/app.md`, at version 13 on `main` (AP AppPages),
-within which Block 7 adds `core.*`:
+whose contract is `docs/app.md`, at version 14 on `main` (AP Apartments),
+within whose 13 Block 7 added `core.*`:
 every call a Promise over the platform's message channel,
 the adapter checking each message's origin,
 so that the connect page gets the server list and a server's page only what is its own.
@@ -803,6 +854,54 @@ a received message rendered from the app's strings per kind into a notification
 channel, a tap opening the server's page;
 the core's `OnNotification`, which arrives in the add-on's process,
 so either the add-on posts it or the link carries it to the app (Block 11's gate).
+
+### The phone's server: TLS, its CA, its data (for Blocks 25 to 30)
+
+- **TLS at the loopback works already.**
+  The server's port speaks TLS and plain HTTP on every listen address, told by
+  the first byte (`internal/serve/port.go`),
+  and the box's certificate is made at every start
+  (`internal/serve/tls.go`, `boxSource`), with `localhost`, `127.0.0.1` and
+  `::1` among its names (`internal/certs/selfsigned.go`, `namesWith`), which the
+  CA's name limit permits (`namelimit.go`).
+  What says `http://` is the core's `localURL` (`app/core/core.go`),
+  `CoreController`'s status, `Addresses.phoneServer` and what rests on it, and
+  the page's `add.ts` and `core.ts`.
+  Plain HTTP at the loopback is still answered
+  (`internal/server/plain.go`, `plainAllowed`).
+- **The lifetimes.**
+  The server certificate lasts 825 days and is made again 30 days before its
+  end; the CA certificate lasts ten years and is made again, with the same key,
+  subject and key id, once less than 825 days are left
+  (`internal/certs/ca.go`, `boxCA.ensure`), at a start and hourly
+  (`serve.go`, `certs.Watch`).
+  That is D219-A, tested in `box_test.go`.
+  A browser that installed the CA certificate installs the new one; the app
+  pins the key.
+- **The app has no way to get the CA from the add-on.**
+  `core.status()` has no such field and `app/core` no such call.
+  The app pins a CA key (`Server.ca`, `ServerStore.savePinned`),
+  and never replaces one it holds.
+- **The owner is made in the store alone** (`app/core/owner.go`), with no
+  session; Store login needs a session and an `https://` address
+  (`Bridge.kt`, `keep`).
+  The sign-in that confirms a new server saves it pinned and signs in at once
+  (`SignIn.kt`; `signin.tsx`, `follow`).
+- **The CA key derives from `identity.key`** (`store.DeriveCAKey`).
+  The one "new key" there is (`store/newkey.go`) replaces the key file and
+  removes every password, which D219-C does not ask.
+- **Ending all sessions** is one store step, `EndAllSessions`
+  (`internal/store/invalidate.go`); `app/core` has no call for it.
+  API keys stay.
+- **The data** are the add-on's `noBackupFilesDir/core` (store, `identity.key`,
+  `tls/`, the marks, the backup target on the phone) and
+  `filesDir/core_settings.json`.
+  Android's `clearApplicationUserData` would also revoke the add-on's
+  permissions and cut the link, so Block 29 deletes the files itself.
+- **The card** is one section of `connect.html` that `renderPages` does not
+  hide, so it shows under every page of the list
+  (`pages.ts`, `core.ts`, `corecard.tsx`).
+  A server's tabs are listed in `settings.ts` and `connection.tsx`.
 
 ### The release, as it is (for Blocks 5, 6, 23 and 24)
 
@@ -1038,6 +1137,12 @@ and `docs/api-v1.md`, "A key bound to its phone".
   and needed by then whatever F-Droid says.
 - The phone as the server holds the Cube's one client:
   a second server on the same Cube loses it, which the page says before it starts.
+- Block 26 changes the app and the add-on together: a pair of different ages is
+  told to update, by the link's protocol.
+- Block 29 deletes for good: only the mode off, a confirmation that names what
+  is lost, and a test that nothing outside the two places goes.
+- Block 30 locks out every other device, which is its purpose: the
+  confirmation says so.
 
 ### What changes, by file, in the blocks still to run
 
@@ -1056,7 +1161,11 @@ and `docs/api-v1.md`, "A key bound to its phone".
 | `app/ios/**`, `.github/workflows/ci.yml` | 9 | the Xcode project, the macOS job |
 | `docs/app.md`, `docs/user-manual.md` | 7, 9, 11 | each block's part |
 | `README.md`, `docs/roadmap.md`, `GUIDELINES/wip/HANDOVER.md` | 10 | the apps' section; the roadmap and the handover by the coordinating session |
-| `CHANGELOG.d/` | 1, 7, 9, 11, 23, 24 | a fragment per change |
+| `CHANGELOG.d/` | 1, 7, 9, 11, 23, 24, 25 to 30 | a fragment per change |
+| `app/core/**`, `app/android/server/**`, `link/**` | 25, 26, 29, 30 | the CA handed over, https, the new calls |
+| `app/android/app/**` | 26, 27, 29, 30 | the pin from the add-on, the sign-in, the new calls |
+| `internal/server/ui/src/connect/**`, `ui/i18n/*.json`, `tools/ui-test/**` | 26 to 30 | the card, the tab, the dialogs |
+| `internal/serve/**`, `internal/server/plain.go` | 26, 30 | no plain HTTP at the phone, the CA key file |
 
 ## Implementation Plan
 
@@ -1077,7 +1186,8 @@ a phone is the owner's, used on the owner's word,
 its checks on `tools/app-phone`'s rig.
 No builder or reviewer runs `./gradlew --stop`,
 which stops every Gradle daemon of the user, other sessions' builds among them.
-Every commit cites `AP MobileApp v2.0, Block <n>`;
+Every commit cites `AP MobileApp v2.0, Block <n>`,
+Blocks 25 to 30 `AP MobileApp v2.7, Block <n>`;
 a block's bullet is a fragment, `CHANGELOG.d/<line>/<Heading>/<slug>.md`;
 a pull request per block.
 
@@ -1304,21 +1414,224 @@ Done: #834; live since 2026-12-20 at `massimo.metaworx.ch/fdroid/rolling/repo`,
 with a key of its own, the nightly suggested and a devel app at every push to
 `main` as unstable ("Left open": whether that stays).
 
+### Block 25: The CA of the phone's server
+
+Additive: nothing behaves otherwise yet.
+Touches `app/core`, `app/android/server`, `app/android/link` (a status key),
+`docs/app.md`.
+First of the TLS blocks; it may run beside Block 28.
+
+1. `app/core`: `CA(dataDir)` answers the CA's public key
+   (SubjectPublicKeyInfo, base64) from the store's keys, `""` without a store;
+   a test that it is the key of the CA certificate a start makes.
+2. The add-on notes it in a file `ca` beside `owner`, written where an owner is
+   made and at each start, so that a status loads no library;
+   the status carries it as `ca` (`Link.CA`), `""` for none.
+3. `docs/app.md`, "The server on the phone's status": the field, and in "The
+   store, the data and the owner" that the CA's certificate is made again,
+   with the same key, before its end (D219-A).
+4. The fragment, `CHANGELOG.d/0.22/Added/phone-ca-status.md`:
+   the server on the phone tells the app the key of its certificate authority.
+
+**Verification:**
+`go test ./app/core/`; `:server:testFossDebugUnitTest` (the status has `ca`
+after an owner and a start, and none before);
+the public key only is in the status and no log.
+
+### Block 26: TLS at the loopback
+
+After Block 25.
+Touches `app/core`, `internal/serve`, `internal/server/plain.go`,
+`app/android/server`, `link`, `app`, the connect page (`core.ts`, `add.ts`),
+the i18n texts, the UI and emulator tests, `docs/app.md`.
+One pull request: half of it leaves the phone's server unreachable.
+
+1. The core: `localURL` answers `https://`; an option of `serve.Config` that
+   the core alone sets refuses plain HTTP from the loopback and the phone's own
+   addresses too (a redirect to `https://`, as from the network);
+   the core's option `plain_http`, which would let a caller in plain text, is
+   removed with its tests.
+2. The add-on: the status's `url` is `https://127.0.0.1:8099/`;
+   `Link.PROTOCOL` rises to 2, so that a pair of different ages is told to
+   update.
+3. The app: `Addresses.phoneServer` means `https://` at the loopback's port;
+   for that address the adapter takes the CA key from the add-on's status, never
+   from the handshake and never from the page, pins it in `probe` and `save`,
+   asks no question, and replaces the pin of the phone's entry where the
+   add-on's key differs, the one exception to a CA that stays;
+   an entry that differs loses the session held.
+   A handshake of another CA at that address is refused, and nothing is sent.
+4. The plain branches for the phone's own server are removed, not commented
+   out: `add.ts`' `atHome`, `core.ts`' plain loopback in `toLoopback` and
+   `whoAnswers`, the adapter's plain allowances.
+   No switch for TLS is added.
+   "Other devices may connect" keeps meaning the network alone, and its hint
+   says so.
+5. `docs/app.md`: "The modes", "On its own phone" and "Limits" (the limit "No
+   kept login at the phone's own address" goes), "The build" untouched;
+   `connect.coreLanHint` and `connect.coreLoopback` in the six languages.
+6. The fragment, `CHANGELOG.d/0.22/Changed/phone-server-tls.md`:
+   the server on the phone speaks TLS at the phone's own address too, the app
+   trusts its certificate authority unasked, and plain HTTP is no longer
+   answered there.
+
+**Verification:**
+`go test` of `app/core`, `internal/serve` and `internal/server` (plain refused
+for the core, answered as before for `serve` on a box);
+the app's unit tests (the pin from the add-on, a handshake of another CA
+refused, a changed CA repinned, nothing repinned for another address);
+`make ui-check` and the UI tests touched;
+the emulator classes `Local*` on `https://`;
+on a phone: add and open "This phone", the server off and on, Other devices off
+and on.
+
+### Block 27: The owner's login stored as the owner is made
+
+After Block 26.
+Touches `coredialogs.tsx`, `core.ts`, the i18n texts, the UI and emulator
+tests, `docs/app.md`; no new bridge call.
+
+1. The dialog "The server's owner" has the switch "Log in by fingerprint
+   next time", on by default, shown where the phone has a strong biometric.
+2. With it on, the page keeps the name and the password until the server runs
+   at the mode chosen, then adds "This phone" by the sign-in that saves a
+   server pinned (`signInStart`, `signInFinish`, whose CA check is Block 26's
+   for this address) and keeps the login (`keep`), and drops the password;
+   no sheet is shown, the fingerprint prompt is the one thing asked.
+3. A mode not taken, a start that fails or a sign-in that fails drops the
+   password and says in one line that the login can be stored in the server's
+   settings.
+4. `docs/app.md`, "The store, the data and the owner".
+5. The fragment, `CHANGELOG.d/0.22/Added/phone-owner-login.md`:
+   making the owner of the server on the phone can store the login by
+   fingerprint at once.
+
+**Verification:**
+a UI test with the fake bridge (the switch on and off, a failed start, the
+password nowhere kept after);
+the emulator's `LocalOwnerTest` with a simulated finger;
+on a phone, one run.
+
+### Block 28: The card's places
+
+Independent of Blocks 25 to 27.
+Touches `connect.html`, `pages.ts`, `cards.ts`, `corecard.tsx`,
+`settings.ts`, `settingspanel.tsx`, `connection.tsx`, the i18n texts,
+`style.css`, `core.ts` (what shows the card), the UI tests, `docs/app.md`.
+Blocks 26 and 27 change other functions of `core.ts`; the later one merges
+`main` first.
+
+1. The card shows on the "Add server" page while the status's mode is `off`
+   (no add-on, no owner and no state read among them), and on the Settings page;
+   on no other page.
+   The page's state is judged as it is shown, so that a mode chosen on "Add
+   server" does not take the card from under the finger.
+2. The settings of the phone's own server (the loopback address at port 8099,
+   under `http://` until Block 26, or the node the server answered with) have a
+   fourth tab, "Server", after Info, which holds the card.
+3. There is one card: it moves between the three places, so that its ids stand
+   once, and leaves a closing panel before the panel goes.
+4. Back, the focus and an open question of the card work in the tab as on the
+   pages.
+5. `docs/app.md`, "The connect page" and "A server's settings".
+6. The fragment, `CHANGELOG.d/0.22/Changed/phone-card-places.md`:
+   the card "Run the server on this phone" is on Add server until the server is
+   activated, on the app's Settings page and in that server's settings, not
+   under every page.
+
+**Verification:**
+UI tests at 390 px: each page and the tab, with mode `off` and `permanent`,
+no second `#core-card`, no tab at another server, Back from the tab;
+the emulator classes that click the card;
+on a phone, the three places.
+
+### Block 29: Delete the server's data
+
+After Block 28.
+Touches `app/android/server`, `link` (a method at the end of the interface),
+`app` (`Bridge.kt`, `CoreCalls.kt`, `AddonClient.kt`, `Origins.kt`),
+`corecard.tsx`, `core.ts`, the i18n texts, tests, `docs/app.md`.
+
+1. The add-on: `deleteData`, refused unless the mode is `off` and the core
+   neither runs nor starts; on the controller's worker, the directory `core`
+   renamed aside and removed, and `core_settings.json` back to its defaults;
+   a directory left aside by a stopped process is removed at the next start.
+   The status has `deletable` where there is data to delete.
+2. `core.deleteData()` on the bridge, from the connect page alone; after it the
+   adapter forgets its entries of the phone's own server with their logins,
+   sessions and pin, asking no server.
+3. The card, where `deletable` and the mode is `off`, on the Settings page and
+   in the tab "Server", not on "Add server":
+   "Delete the server's data", with a confirmation that names the users, the
+   settings, the history and the certificate authority, says that other devices
+   have to add the new server again, that backups kept on this phone go too,
+   and has Cancel focused.
+4. `docs/app.md`.
+5. The fragment, `CHANGELOG.d/0.22/Added/phone-delete-data.md`:
+   the app can delete the data of the server on the phone while it is off.
+
+**Verification:**
+add-on unit tests (refused in each mode and while starting; nothing outside the
+directory and the settings file is touched; a half-done delete is finished);
+UI tests of the button's conditions and the confirmation;
+an emulator test: delete, then a new owner and "This phone" anew;
+on a phone, one run.
+
+### Block 30: A new certificate authority
+
+After Blocks 26, 28 and 29.
+Touches `app/core`, `internal/serve/tls.go`, `internal/certs`,
+`app/android/server`, `link`, `app`, `corecard.tsx`, `core.ts`, the i18n texts,
+tests, `docs/app.md`.
+
+1. The core: a CA key file of its own, `ca.key` beside `identity.key`, which
+   takes the place of the derived key where it is there, for the certificates,
+   the signed answer, the sign-in's server check, the link and `CA(dataDir)`;
+   set through a field of `serve.Config` that the core alone fills.
+   A backup of the phone carries it and a restore puts it back, so that a
+   restore does not bring the compromised key back unasked.
+   `NewCA(dataDir, signOut)` writes a random P-256 key there, removes the CA
+   certificate, the server certificate and the hand-over statements,
+   and with `signOut` runs `EndAllSessions`.
+   No statement is signed with the old key, so that no app follows to the new
+   one by itself.
+2. The add-on: `newCA`, with an owner only; a running server is stopped, the
+   key made and the server started again; the note `ca` written anew.
+   The status has `new_ca` where the add-on has the call.
+3. `core.newCA(signOut)` on the bridge, from the connect page alone; the adapter
+   repins from the add-on (Block 26).
+4. In the tab "Server" alone: the button "New certificate authority", the
+   confirmation, which says that every other phone and browser must add the
+   server again, that a stolen key file of the server is not covered by it,
+   and the switch "Also sign out everyone", on by default.
+5. `docs/app.md`, "The server's CA" and "The server on the phone".
+6. The fragment, `CHANGELOG.d/0.22/Added/phone-new-ca.md`:
+   the server on the phone can get a new certificate authority, for a
+   compromised key.
+
+**Verification:**
+Go tests: the new key's CA and leaf verify, the old pin does not, passwords
+still sign in, sessions end with the switch and stay without it, no statement,
+`serve` on a box unchanged;
+add-on and app unit tests (running and stopped; the pin replaced);
+UI tests of the dialog;
+an emulator test; on a phone, a second device refused and added again.
+
 ## Proposed commit message
 
 The revision's registration, a commit of its own:
 
 ```
-chore(aps): +MobileApp v2.5
+chore(aps): +MobileApp v2.7
 
-AP MobileApp v2.5 records D212-A: on 0.17 to 0.19, an interface that joins after the first keeps waiting for the two-minute round.
+AP MobileApp v2.7 plans the server on the phone speaking TLS at the loopback, the card's new places, deleting its data and a new certificate authority.
 
 Key changes:
-- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.5: D212-A; the announcement's retry is no longer left open; D211-A's phone check and a known limit of #974 added; "Who runs it" brought up to date.
+- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v2.7: D213-A to D219-C recorded; Blocks 25 to 30; the Analysis of the phone's server; "Left open" and "Who runs it" brought up to date.
 
-The retry went into maint/0.17 with #917 and is merged up to every line.
+D219-A needs no block: the CA certificate is renewed with the same key already.
 
-File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.5::2026-12-29::TL;DR, Discussion, Proposed commit message, Change History::D212-A, the announcement's retry no longer open
+File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v2.7::2027-01-02::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::D213-A to D219-C, Blocks 25 to 30
 Assisted-by: claude-code:claude-sonnet-5-6
 ```
 
@@ -1327,11 +1640,23 @@ The blocks' commits still to come:
 9. `feat(app): The iOS app`
 10. `docs(app): The apps' documents`
 11. `feat(app): Push through UnifiedPush`
+25. `feat(app): The add-on tells the app the key of its certificate authority`
+26. `feat(app): The server on the phone speaks TLS at the loopback too`
+27. `feat(app): Store the owner's login as the owner is made`
+28. `feat(ui): The card of the server on the phone in three places`
+29. `feat(app): Delete the data of the server on the phone`
+30. `feat(app): A new certificate authority for the server on the phone`
 
 Blocks 1 and 7 are merged;
 Blocks 5 and 6 commit nothing but `app/README.md`'s sections and Block 5's check.
 
 ## Change History
+
+- v2.7 (2027-01-02): after the owner's decisions of 2027-01-01 and 01-02.
+  D213-A to D219-C; Blocks 25 to 30.
+  Made from v2.5: v2.6 is on `feat/ios` (Block 9 handed to a plan of its own),
+  and the merge of that branch keeps both.
+  No NOTE to fold.
 
 - v2.5 (2026-12-29): after the owner's `D212-A: leave it` and
   `EXEC update the plan`.

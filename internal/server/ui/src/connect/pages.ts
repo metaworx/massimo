@@ -12,6 +12,7 @@
 import { leaveApp } from "./appcard";
 import { leaveAdd } from "./addform";
 import { syncBack } from "./back";
+import { placeCard } from "./cardplace";
 import { search } from "./found";
 import { $, APP_HASH, can, conn } from "./state";
 
@@ -44,6 +45,7 @@ export function renderPages() {
   $("add").classList.toggle("hidden", now !== "add");
   $("app-card").classList.toggle("hidden", now !== "app");
   if (conn.links) conn.links.show(now, can("settings"));
+  placeCard();
   syncBack();
 }
 

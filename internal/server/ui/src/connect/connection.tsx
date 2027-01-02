@@ -48,7 +48,7 @@ export interface ConnectionOptions {
   push: boolean;
   /** The number of this panel, which the ids of its tabs and sections carry. */
   n: number;
-  /** The tab shown first: connection, login or info. */
+  /** The tab shown first: connection, login, info or server. */
   tab: string;
   /** A tab was picked: the page's modules show its section (show). */
   pick: (key: string) => void;
@@ -98,7 +98,7 @@ export interface Core {
 }
 
 /** Connection is the row of tabs and Connection's form, with what the panel puts above the form (the take-on, before). */
-export function Connection({ c, before }: { c: Core; before?: ComponentChildren }) {
+export function Connection({ c, before, server }: { c: Core; before?: ComponentChildren; server?: boolean }) {
   const o = c.o;
   const kept = c.kept.value;
   const name = useDraft(kept.name, trim);
@@ -144,6 +144,7 @@ export function Connection({ c, before }: { c: Core; before?: ComponentChildren 
       ),
     },
     { key: "info", label: t("connect.tab.info") },
+    ...(server ? [{ key: "server", label: t("connect.tab.server") }] : []),
   ].map((tb) => ({ ...tb, id: tabId(o.n, tb.key), controls: sectionId(o.n, tb.key) }));
   return (
     <>

@@ -100,6 +100,12 @@ class FakeAddon : IMassimoServer {
         return JSONObject().put(ServerLink.MAINTENANCE_ON, on).toString()
     }
 
+    override fun deleteData(): String {
+        heard("deleteData")
+        says = JSONObject(says).put(ServerLink.MODE, ServerLink.MODE_OFF).put(ServerLink.DELETABLE, false).toString()
+        return says
+    }
+
     override fun attach(listener: IMassimoServerListener?) {
         heard("attach")
         this.listener = listener

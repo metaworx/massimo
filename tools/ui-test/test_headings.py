@@ -23,7 +23,7 @@ import pytest
 
 from conftest import URL
 from helpers import (CUBES, OPEN_SERVER, VIEW_BUTTON, axe_results, choose_dots, config_tab, frames, heading_levels, open_system_panel, own_page, owner_card,
-                     safe_route, show_view, stub_integrations, update_json, wait_until)
+                     safe_route, show_card, show_view, stub_integrations, update_json, wait_until)
 
 # axe's rule of the headings' order, run alone: it reads the same walk as heading_levels.
 ORDER = {"runOnly": {"type": "rule", "values": ["heading-order"]}}
@@ -314,33 +314,59 @@ def test_long_headings_fit_at_390(page, case, reads, new_context, watch, guard):
 def test_the_apps_page_skips_no_level(new_context, case, watch, guard):
     """The app's page, the connect page (docs/app.md), with the fake bridge:
     its h1 is the product's name, Servers an h2 that only a screen reader
-    meets, the server on the phone an h3, a server's settings under its
-    Info the panel's name (h3) with Server and Certificate as captions (h4),
-    and the Add page's On this network an h3: no level is skipped."""
-    config = {"servers": [{"id": "s1", "name": "Home", "node": "11111111-1111-4111-8111-111111111111", "lan": "http://192.0.2.10:8099/", "remote": "",
-                           "fp": "", "login": "", "login_key": 0, "ask": "start", "push": False, "start": False, "session": None, "trusted_at": "",
-                           "unrevoked": [], "unended": []}],
-              "core": {"mode": "permanent", "running": True, "address": "127.0.0.1:8099", "url": "http://127.0.0.1:8099/", "battery": False,
-                       "notifications": False, "lan": True, "boot": True}}
+    meets, a server's settings under its Info the panel's name (h3) with
+    Server and Certificate as captions (h4), the server on the phone a card
+    (h3) on Add server and on Settings and a caption (h4) in the tab Server
+    of its settings (D215-A), and the Add page's On this network an h3: no
+    level is skipped."""
+    def entry(sid, name, node, lan):
+        return {"id": sid, "name": name, "node": node, "lan": lan, "remote": "", "fp": "", "login": "", "login_key": 0, "ask": "start",
+                "push": False, "start": False, "session": None, "trusted_at": "", "unrevoked": [], "unended": []}
+
+    core = {"mode": "permanent", "running": True, "address": "127.0.0.1:8099", "url": "http://127.0.0.1:8099/", "battery": False,
+            "notifications": False, "lan": True, "boot": True}
+    config = {"servers": [entry("s1", "Home", "11111111-1111-4111-8111-111111111111", "http://192.0.2.10:8099/"),
+                          entry("s2", "This phone", "22222222-2222-4222-8222-222222222222", "http://127.0.0.1:8099/")],
+              "core": core}
     page = own_page(new_context, guard, watch, bridge=config)
     page.goto(URL + "ui/connect.html")
     page.locator("#servers-body").wait_for(state="visible")
-    page.locator("#core-card").wait_for(state="visible")
     walk = Walk(page)
-    walk.look("the app's servers, and the server on the phone")
-    row = page.locator(".server-row", has=page.locator(".server-name", has_text="Home"))
-    row.locator(".server-menu-btn").click()
-    row.locator(".server-menu-info").click()
-    panel = row.locator(".server-panel")
-    panel.wait_for(state="visible")
-    panel.locator(".server-tab[data-tab='info']").click()
-    panel.locator(".server-section[data-section='info']").wait_for(state="visible")
+    walk.look("the app's servers")
+
+    def titled(where):
+        """The card's title as the walk sees it at where."""
+        walk.look(where)
+        title = page.evaluate("t('connect.core')")[:40]
+        return [(h["kind"], h["level"]) for h in walk.seen if h["text"] == title]
+
+    def settings(name, tab):
+        row = page.locator(".server-row", has=page.locator(".server-name", has_text=name))
+        row.locator(".server-menu-btn").click()
+        row.locator(".server-menu-info").click()
+        panel = row.locator(".server-panel")
+        panel.wait_for(state="visible")
+        panel.locator(f".server-tab[data-tab='{tab}']").click()
+        panel.locator(f".server-section[data-section='{tab}']").wait_for(state="visible")
+        return panel
+
+    panel = settings("Home", "info")
     walk.look("a server's settings, Info")
     panel.locator(".server-close").click()
     panel.wait_for(state="detached")
+    panel = settings("This phone", "server")
+    page.locator("#core-card").wait_for(state="visible")
+    assert titled("the settings of the server on the phone, Server") == [("caption", 4)]
+    panel.locator(".server-close").click()
+    panel.wait_for(state="detached")
+    show_card(page)
+    assert titled("the app's settings")[-1] == ("card", 3)
+    # Add server has the card while the server on the phone is off
+    page.evaluate("() => { Object.assign(window.__fakeBridge.core, { mode: 'off', running: false, address: '', url: '' }); window.__fakeBridge.coreEvent(); }")
     page.locator("#page-links .page-link[data-view=add]").click()
     page.locator("#add").wait_for(state="visible")
-    walk.look("the Add page")
+    page.locator("#core-card").wait_for(state="visible")
+    assert titled("the Add page")[-1] == ("card", 3)
     walk.finish([("product", 1), ("page", 2), ("card", 3), ("caption", 4)])
     cards = {h["text"] for h in walk.seen if h["kind"] == "card"}
     for key in ("connect.found", "connect.core"):

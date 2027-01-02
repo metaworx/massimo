@@ -110,8 +110,10 @@
 //            done), and a createOwner that was done, or refused owner_exists,
 //            gives the server its owner. core.install() (the add-on's download page) and
 //            core.setup() (Massimo Server's setup) resolve null, the status
-//            changing by an event of the test's alone. coreFails {status, setMode,
-//            setLan, setBoot, setMaintenance, users, createOwner, setPassword, install, setup}: the message the
+//            changing by an event of the test's alone. core.deleteData() is refused
+//            err_core_not_off unless the mode is off, else the status has no owner and `deletable` false, and the
+//            servers kept at the phone's loopback go; it resolves the status. coreFails {status, setMode,
+//            setLan, setBoot, setMaintenance, users, createOwner, setPassword, deleteData, install, setup}: the message the
 //            call rejects with, read at each call, also for status; holdCore true: the next
 //            setMode, setLan or setBoot answers only once the test calls
 //            window.__fakeBridge.answerCore(), the state set at once, so that a
@@ -1173,7 +1175,7 @@
       createOwner(name, password) {
         call("core.createOwner", name, password);
         return write("createOwner", (a) => {
-          if (!a.refused || a.refused === "owner_exists") st.owner = true;
+          if (!a.refused || a.refused === "owner_exists") Object.assign(st, { owner: true, deletable: true });
         });
       },
       setPassword(name, password, secondFactorOff) {
@@ -1183,6 +1185,17 @@
       install() {
         call("core.install");
         return opens("install");
+      },
+      deleteData() {
+        call("core.deleteData");
+        if (st.addon !== "ok") return noAddon();
+        if (st.mode !== "off") return refused("Turn the server on this phone off first.", "err_core_not_off", {}, 20);
+        const fail = (cfg.coreFails || {}).deleteData;
+        if (fail) return answerOf("error:" + fail, 20);
+        Object.assign(st, { owner: false, deletable: false, lan: false, boot: false });
+        // the adapter forgets its entries of the server on this phone
+        rec.servers = rec.servers.filter((s) => ![s.lan, s.remote].some((u) => /^https?:\/\/127\.0\.0\.1:8099\//.test(u || "")));
+        return later(view(), 20);
       },
       setup() {
         call("core.setup");

@@ -41,6 +41,9 @@ class CoreCalls(private val addon: AddonClient) {
     /** setMaintenance is `core.setMaintenance(on)`: a boolean; it answers the mode, not the status. */
     fun setMaintenance(on: Any?): JSONObject = addon.setMaintenance(on as? Boolean ?: throw BridgeException(R.string.err_bad_call))
 
+    /** deleteData is `core.deleteData()`. */
+    fun deleteData(): JSONObject = addon.deleteData()
+
     private fun text(v: Any?): String = v as? String ?: throw BridgeException(R.string.err_bad_call)
 
     /** requireAddon refuses `core.setup()` where the add-on does not answer. */
