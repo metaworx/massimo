@@ -582,12 +582,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // followBack sets the back callback: while the list is shown, on exactly while its page says something is open, never
-    // from the WebView's history (the page keeps no entry of its own, and the pages before the list are forgotten); on
-    // every server's page, also where nothing is behind it (a server opened at the start), so that its ☰ closes on Back
-    // and a leaving Back asks twice (AP AppPages v1.4, Block 15); off where no page is shown yet.
+    // followBack sets the back callback and the list's pull down, which both follow what the page shown has open. The
+    // callback: while the list is shown, on exactly while its page says something is open, never from the WebView's
+    // history (the page keeps no entry of its own, and the pages before the list are forgotten); on every server's
+    // page, also where nothing is behind it (a server opened at the start), so that its ☰ closes on Back and a leaving
+    // Back asks twice (AP AppPages v1.4, Block 15); off where no page is shown yet. The pull down: on for the list with
+    // nothing open alone (PullDown). Turned off, it is first told that nothing refreshes: a pull released just before is
+    // refreshing already and its listener runs only after a short animation, which setEnabled(false) stops, so that the
+    // layout would stay refreshing and take no later pull (swiperefreshlayout 1.2.0).
     private fun followBack() {
         back.isEnabled = if (shown == Origins.APP) listOpen else shown != null
+        val pull = PullDown.on(shown, listOpen)
+        if (!pull) swipe.isRefreshing = false
+        swipe.isEnabled = pull
     }
 
     // backOnServer is the system's Back on a server's page: the page is asked to close its top layer (ServerBack.ASK, a
@@ -632,8 +639,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     // pullDown is [web] in a SwipeRefreshLayout: pulled down while the
-    // connect page is shown at its top (on in onPageStarted for the list
-    // alone; SwipeRefreshLayout takes the pull only where the page cannot
+    // connect page is shown at its top with nothing open on it (on and off
+    // in followBack, PullDown; SwipeRefreshLayout takes the pull only where the page cannot
     // scroll up), it sends the page the event `refresh` (contract version 7),
     // which checks every server again as ↻ does, and the spinner stops as
     // it is sent: the page's ↻ turns meanwhile.
@@ -913,7 +920,6 @@ class MainActivity : AppCompatActivity() {
                 bridge.leaving()
                 (application as MassimoApp).route.leave()
             }
-            swipe.isEnabled = shown == Origins.APP // the list's pull down alone
             privacy()
         }
 
