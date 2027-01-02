@@ -38,7 +38,7 @@ function menu(view: string): { hash: string; may: () => boolean } {
 
 /** The pages, Rooms first: what each shows, hidden while another is. */
 export const PAGE_VIEWS: PageView[] = [
-  { view: "tiles", hash: "", shows: ["home-notice", "rooms-bar", "stay-home", "rooms"], hide: "view-hidden" },
+  { view: "tiles", hash: "", shows: ["home-notice", "rooms-bar", "stay-home", "rooms", "units-slot"], hide: "view-hidden" },
   { view: "log", hash: menu("log").hash, shows: ["logview"] },
   { view: "me", hash: menu("me").hash, shows: ["me"] },
   { view: "system", ...menu("system"), shows: ["system"] },

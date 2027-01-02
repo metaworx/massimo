@@ -288,6 +288,31 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   or is limited to apartments no longer, holds none.
   Rejected: A, every unit of a live apartment
   that also shares a room with the maker.
+- **D27-A (Block 6)**, taken by the owner on 2027-01-01.
+  Asked again at Block 6's gate: are an action's parameters and their options labelled?
+  Taken: no, they keep the source's labels;
+  the owner names units, groups, fields, options and actions.
+  Rejected: B, the owner labels parameters and their options too.
+- **D43-A (Block 6)**, taken by the owner on 2027-01-01.
+  Asked: who sees that a command waits or failed?
+  Taken: the one who pressed, on that page.
+  Rejected: B, a `command` event to the author's devices and to holders of `audit`;
+  C, "a change is under way" shown to all.
+- **D44-A (Block 6)**, taken by the owner on 2027-01-01.
+  Asked: how is a unit shown that is unavailable, or whose source is not connected?
+  Taken: both greyed, with a line saying which;
+  not connected only after 15 seconds;
+  the values stay readable and the controls are off.
+  Rejected: B, grey only an unavailable unit; C, hide the controls.
+- **D45-A (Block 6)**, taken by the owner on 2027-01-01.
+  Asked: how are writable values saved?
+  Taken: a Save for each writable field, and a refusal shown at that field.
+  Rejected: B, one Save for a unit; C, choices and switches sent at once.
+- **D46-A (Block 6)**, taken by the owner on 2027-01-01.
+  Asked: where does the owner name a unit and its parts?
+  Taken: "Names" in the heating card's menu.
+  Rejected: B, a page of its own;
+  C, System settings → Integrations.
 - **D47-A (Block 9)**, asked on 2026-12-31,
   taken by the owner on 2027-01-01.
   Asked: which log lines and alerts of units
@@ -319,7 +344,12 @@ The owner's decisions from 2026-12-25 on, taken after v1.3 of
   after the caller's own limit;
   a command's author counts as it was limited when the command was taken,
   so its removal or a change of it frees no place while the command waits.
-- D43 to D46 were asked on 2026-12-31 and are still open,
-  with D27 asked again;
-  they are recorded with the page's part.
-- The next free decision number is D51.
+- **The card as built (Block 6)**, where it differs from the plan:
+  the units are data of their own part of the page, not of `state`;
+  how a command ends is asked of `GET /api/v1/commands/{id}`,
+  since the stream has no event for it;
+  it is shown at its field or action, with no toast;
+  a group stands under a caption;
+  the card stands after the Cubes' cards, outside their order;
+  the header's summary of a heat source comes in a pull request of its own.
+- The next free decision number is D52.

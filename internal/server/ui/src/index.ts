@@ -43,6 +43,8 @@ import { signedOut as integrationsSignedOut } from "./integrations";
 import { signedOut as signinSignedOut } from "./signin";
 import { signedOut as staysSignedOut } from "./stays";
 import type { StaysPart } from "./stays";
+import { signedOut as unitsSignedOut } from "./units";
+import type { UnitsPart } from "./units";
 import type { SignInPart } from "./signin";
 import { serverEvent as softwareEvent, signedOut as softwareSignedOut } from "./software";
 import { serverEvent as maintenanceEvent, signedOut as maintenanceSignedOut } from "./maintenance";
@@ -200,6 +202,8 @@ export interface MassimoParts {
   software: SoftwarePart;
   /** A user bounded by a stay: what Rooms says where it is in no apartment, and 👤 → My stays (stays/). */
   stays: StaysPart;
+  /** The heating units: app.js says whether who is in may see them, and closes their stream with the page's (units/). */
+  units: UnitsPart;
   /** System settings → Users: the password sign-in and a panel per user (admin/). */
   users: UsersPart;
   /** The sign-in's card, what askLogin of login.js hands it and the app's status for it (signin/). */
@@ -337,6 +341,7 @@ register("signedOut", () => {
   prefsSignedOut();
   notifySignedOut();
   staysSignedOut();
+  unitsSignedOut();
   logSignedOut();
   // the sign-in card last: the session's number and who was in go first (D211), the regions' data after
   // them, and only then the card's own lines, which the next opening shows

@@ -52,6 +52,34 @@ A card drawn in grey belongs to a Cube the server cannot reach at the moment.
 Its mode and temperatures are the last ones known.
 Its **⋯** offers **Search again**, if you may use it.
 
+After the Cubes' cards stands the card **Heating**, where the server holds a
+heating unit that an integration provides and you may see units.
+It has a block per unit: its name, its values, and those the unit groups
+under a caption each.
+A unit is drawn in grey, with a line that says which, while it is unavailable
+(with when it last changed)
+or while its source has not been connected for 15 seconds.
+Its last values stay readable.
+If you may control a unit, a value it lets you set has a control with a
+**Save** of its own, and its actions are buttons;
+an action with parameters opens a small form, and one the source marks so
+asks before it is sent.
+A command goes to the unit's source:
+the page shows **Waiting for the unit's source…** until the source has
+answered, then **Done**, or why it was not.
+These lines show on the page where you pressed, and go as it is reloaded.
+While a unit is drawn in grey its controls are off.
+
+Who may rename has **⋯** → **Names** on the card.
+It shows, in place of the units, a fold for each with the unit, its groups,
+its values, their choices and its actions, each with **Edit**:
+**Name** is the name everybody sees, and the globe under it holds one for each
+label language.
+A name emptied and saved gives back the source's.
+An action's parameters and their choices keep the source's names.
+The card is not shown in an apartment's view,
+nor to a user limited to apartments.
+
 ## Rooms
 
 The page at ⌂ (**Home**), titled **Cubes**, shows a card per Cube.

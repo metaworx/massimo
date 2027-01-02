@@ -54,9 +54,10 @@ WALK = ("system", "maint", "info", "me", "cube", "tiles") * 2
 # the Cubes card's proxy switch reads the settings once more, for
 # proxy.enabled and its fixed_by, at each showing of System settings.
 # AP HouseSettings' Block 8 has a Cube's backups read with its restore,
-# the one that runs or ran last.
+# the one that runs or ran last. Since AP HeatSource's Block 6 Rooms' poll
+# reads the heating units too while the server holds none, as here.
 SERVER_BACKUPS = {"server-backups": 1, "server-backup-keys": 1, "server-backup-targets": 1}
-ROOMS_SHOWN = {"cubes": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/rooms": 1, "log/alerts": 1}
+ROOMS_SHOWN = {"cubes": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/rooms": 1, "log/alerts": 1, "units": 1}
 READS = (
     ("system", {"apartments": 1, "cubes": 1, "cubes/KEQ0000100/rooms": 1, "integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 3,
                 "users": 2}),

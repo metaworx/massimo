@@ -3559,10 +3559,14 @@ the server's and the test's, in order,
   in 1100-en and 390-de,
   and each file that takes `unit_integration` makes one a run of pytest,
   whatever its tests and cases.
-  With one such file, one run of the four cases makes fifteen
-  and the soak, one case with each test three times, ten,
-  or thirteen in 1100-en and 390-de;
+  With two such files (`test_unit_source.py` and `test_heating_card.py`),
+  one run of the four cases makes sixteen
+  and the soak, one case with each test three times, eleven,
+  or fourteen in 1100-en and 390-de;
   more than ten of them on one server within ten minutes meet the 429.
+  A CI job of one case and one shard stays below ten on each server.
+  A soak that runs both files on one server within ten minutes can meet the 429;
+  where it does, the fixture goes to one integration per worker.
   `run.sh`'s retry adds one for each of these tests it runs again,
   and one for a file of `unit_integration` of which it runs a test again.
   So the tests of the heating card stay in one or two files.

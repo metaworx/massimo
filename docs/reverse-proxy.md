@@ -121,6 +121,7 @@ Caddy streams `text/event-stream` by itself.
 The proxy must speak HTTP/1.1 to the server with the `Connection` header cleared,
 as the samples do.
 A page that shows an apartment holds two such streams, the Cube's and the apartment's,
+and one that shows the heating card two, the Cube's and the units',
 and a browser allows six connections per host over plain HTTP/1.1, shared by all its tabs;
 over HTTP/2, which the samples switch on for TLS, there is no such limit.
 

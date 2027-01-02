@@ -353,6 +353,7 @@ function applyCaps() {
   body.classList.toggle("no-maint", !hasSystem());
   const pages = MassimoParts.pages;
   if (!pages.mayShow(pages.shown())) pages.showView("tiles", "replace"); // a page the user signed in now may not open
+  syncUnits(); // app.js
 }
 
 // --- the sign-in through a provider (docs/api-v1.md, "Sign-in through OpenID Connect")

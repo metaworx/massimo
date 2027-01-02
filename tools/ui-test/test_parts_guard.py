@@ -1251,6 +1251,50 @@ def card_menu(page):
     card_dots(page, "sys-users").click()
 
 
+# The fixture has no heating unit, and one is an integration's alone to put:
+# the card's view answers GET /api/v1/units with one constant unit, so that
+# the data stay as they were. The units' stream, the server's, says nothing
+# of it.
+UNIT_STUB = {"id": "0f8c2d4e-0000-4000-8000-000000000001", "kind": "heating", "label": "Guard unit", "available": True, "connected": True,
+             "updated_at": "2030-01-01T00:00:00Z", "groups": [],
+             "fields": [{"key": "target", "label": "Target", "type": "number", "min": 10, "max": 65, "step": 0.5, "writable": True,
+                         "control": True},
+                        {"key": "note", "label": "Note", "type": "text", "writable": True, "control": True},
+                        {"key": "away_until", "label": "Away until", "type": "date", "writable": True, "control": True},
+                        {"key": "mode", "label": "Mode", "type": "enum", "writable": True, "control": True,
+                         "options": [{"value": "a", "label": "A"}, {"value": "b", "label": "B"}]},
+                        {"key": "eco", "label": "Eco", "type": "bool", "writable": True, "control": True}],
+             "actions": [{"key": "boost", "label": "Boost", "confirm": False, "control": True,
+                          "params": [{"key": "temperature", "label": "Temperature", "type": "number", "min": 10, "max": 65, "step": 0.5}]}],
+             "values": {"target": 48, "note": "test", "away_until": "2030-01-31", "mode": "a", "eco": False}}
+
+
+def units_card(page):
+    """The heating card with UNIT_STUB, its action's form open."""
+    on_rooms(page)
+    reads_of(page).change("**/api/v1/units", lambda body: [UNIT_STUB])
+    page.evaluate("syncUnits()")
+    action = page.locator("#units-slot .unit-action")
+    action.wait_for(state="visible")
+    if not action.locator("form").count():
+        action.locator("> button").click()
+    action.locator("form input").wait_for(state="visible")
+    answered(page)
+
+
+def unit_names(page):
+    """The card's Names with the unit's own row open, its labels' GET
+    answered with none (the server knows no such unit)."""
+    units_card(page)
+    safe_route(page, "**/api/v1/units/*/labels", lambda route: route.fulfill(status=200, content_type="application/json", body='{"labels": {}}'))
+    choose_dots(page.locator("#units-slot .tile-head"), ".unit-names-open")
+    unit = page.locator("#units-slot .unit-names-unit")
+    unit.locator("> summary").click()
+    unit.locator(".unit-names-row[data-item=''] .unit-names-head button").click()
+    unit.locator(".unit-names-form input:not([disabled])").first.wait_for(state="visible")
+    answered(page)
+
+
 # --- the regions ----------------------------------------------------------
 
 # Every region of the page, the header first, then Rooms, the settings
@@ -1301,6 +1345,10 @@ REGIONS = (
     Region("kept-changes", ("#kept-changes",), (View("two changes not saved, the focus on Hide", kept_changes_notice, "#kept-changes-hide"),),
            sources=("applyLanguage()",)),
     Region("home-notice", ("#home-notice",), (View("where no Cube is listed", home_notice),)),
+    Region("units", ("#units-slot",), (
+        View("a typed field and an open action form", units_card),
+        View("Names with a row open", unit_names),
+    ), sources=("applyLanguage()",)),
     Region("rooms", ("#rooms",), (
         View("a tile's ⋯ menu open", rooms_menu),
         View("a tile's More menu open", rooms_more),
