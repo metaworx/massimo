@@ -615,9 +615,42 @@ class CoreControllerTest {
         c.appForeground(true)
         val s = c.status()
         assertEquals(
-            """{"mode":"foreground","lan":true,"boot":true,"running":true,"starting":false,"address":"[::]:8100","url":"http://127.0.0.1:8100/","version":"massimo v0.20.0-test","error":"","notifications":false,"battery":true,"needs_setup":false,"owner":true,"maintenance":false}""",
+            """{"mode":"foreground","lan":true,"boot":true,"running":true,"starting":false,"address":"[::]:8100","url":"http://127.0.0.1:8100/","version":"massimo v0.20.0-test","error":"","notifications":false,"battery":true,"needs_setup":false,"owner":true,"maintenance":false,"ca":"BGNha2V5b2Z0aGVjYQ=="}""",
             JSONSorted.of(s.toJson()),
         )
+    }
+
+    // The status names the key of the server's certificate authority once an owner is made or the server has started, none
+    // before, from a note that a controller made anew reads without loading the library (AP MobileApp v2.7, Block 25).
+    @Test
+    fun theStatusNamesTheAuthoritysKeyOnceThereIsAnOwnerOrAStart() {
+        val made = rig(owned = false)
+        assertEquals("", made.controller.status().ca)
+        assertEquals("", made.controller.status().toJson().getString(Link.CA))
+        made.controller.createOwner("anna", "walnut-river-lantern")
+        assertEquals(made.caKey, made.controller.status().ca)
+        assertEquals(made.caKey, made.controller.status().toJson().getString(Link.CA))
+        assertEquals(made.caKey, CaMark.get(made.dataDir))
+
+        val started = rig()
+        assertEquals("", started.controller.status().ca)
+        started.controller.setMode(CoreMode.FOREGROUND)
+        assertEquals("nothing is started yet", "", started.controller.status().ca)
+        started.controller.appForeground(true)
+        assertEquals(started.caKey, started.controller.status().ca)
+    }
+
+    // A core that finds no owner (the data was cleared) takes the key away with the note of the owner.
+    @Test
+    fun aCoreThatFindsNoOwnerNamesNoAuthority() {
+        val r = rig(CoreSettings(CoreMode.FOREGROUND))
+        r.controller.appForeground(true)
+        assertEquals(r.caKey, r.controller.status().ca)
+        r.controller.appForeground(false)
+        r.failStart = IOException("core: the server has no owner; the app makes one first")
+        r.controller.appForeground(true)
+        assertEquals("", r.controller.status().ca)
+        assertEquals("", CaMark.get(r.dataDir))
     }
 
     // The mode is switched in the core while the server runs and while it does not; the status says it from the note,
@@ -781,12 +814,23 @@ class CoreControllerTest {
         r.controller.appForeground(false)
         assertEquals(n, told.size)
     }
+
+    // two writers keep the note, an owner's and a start's: each writes a file of its own before it takes the note's place, so
+    // that neither moves away or cuts short what the other wrote. A writer's fixed temporary name, taken, stands for that.
+    @Test
+    fun theCaNoteIsWrittenThroughAFileOfItsOwn() {
+        val dir = tmp.newFolder()
+        File(dir, "ca.new").mkdir()
+        CaMark.set(dir, "a-key")
+        assertEquals("a-key", CaMark.get(dir))
+        assertEquals("nothing is left behind", listOf("ca", "ca.new"), dir.list()!!.sorted())
+    }
 }
 
 /** JSONSorted writes a JSON object with its keys in the order its fields have in the status, which org.json's map does not keep. */
 private object JSONSorted {
     fun of(o: org.json.JSONObject): String {
-        val order = listOf("mode", "lan", "boot", "running", "starting", "address", "url", "version", "error", "notifications", "battery", "needs_setup", "owner", "maintenance")
+        val order = listOf("mode", "lan", "boot", "running", "starting", "address", "url", "version", "error", "notifications", "battery", "needs_setup", "owner", "maintenance", "ca")
         assertEquals(order.toSet(), o.keys().asSequence().toSet())
         return order.joinToString(",", "{", "}") { k -> "\"$k\":" + o.get(k).let { v -> if (v is String) org.json.JSONObject.quote(v) else v.toString() } }
     }

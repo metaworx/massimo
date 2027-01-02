@@ -11,6 +11,8 @@ package core
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -109,6 +111,16 @@ func CreateOwner(dataDir, name, pw string) (string, error) {
 // such user.
 func SetPassword(dataDir, name, pw string, secondFactorOff bool) (string, error) {
 	return guardString(std, "SetPassword", func() (string, error) { return std.setPassword(dataDir, name, pw, secondFactorOff) })
+}
+
+// CA is the public key of the server's own certificate authority, in
+// dataDir's store: its SubjectPublicKeyInfo in base64, which is what the
+// app pins the server on the phone by (AP MobileApp v2.7, Block 25), ""
+// without a store. It is derived from the store's keys (store.ReadCAKey),
+// so it is there before the server first starts and stays as the
+// certificate is made again. No part of the private key leaves the call.
+func CA(dataDir string) (string, error) {
+	return guardString(std, "CA", func() (string, error) { return std.ca(dataDir) })
 }
 
 // guardString is guard for a call that answers a string.
@@ -296,4 +308,22 @@ func (h *host) setPassword(dataDir, name, pw string, secondFactorOff bool) (_ st
 		return nil
 	})
 	return answerJSON(answer, err)
+}
+
+func (h *host) ca(dataDir string) (string, error) {
+	if dataDir == "" {
+		return "", errors.New("core: no data directory")
+	}
+	key, err := store.ReadCAKey(dataDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("core: %w", err)
+	}
+	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		return "", fmt.Errorf("core: %w", err)
+	}
+	return base64.StdEncoding.EncodeToString(spki), nil
 }

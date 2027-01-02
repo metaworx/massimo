@@ -20,6 +20,7 @@
 //	SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error)
 //	Maintenance(dataDir string) (string, error)
 //	SetMaintenance(dataDir string, on bool) (string, error)
+//	CA(dataDir string) (string, error)
 //
 // Start opens the store in dataDir and serves the API
 // and the web UI on listen until Stop. An empty listen is 127.0.0.1:8099,
@@ -51,7 +52,9 @@
 // Users, CreateOwner and SetPassword are what the app does to the users,
 // with the store alone (owner.go), whether the server runs or not.
 // Maintenance and SetMaintenance read and switch the maintenance mode the
-// same way (maintenance.go), which a phone has no command line for.
+// same way (maintenance.go), which a phone has no command line for. CA is
+// the public key of the server's certificate authority, which the app
+// pins the server by.
 //
 // The server's certificate is made at its first start, signed by its own
 // certificate authority (internal/certs). A phone changes networks and has

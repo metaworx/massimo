@@ -43,6 +43,8 @@ object Link {
     const val OWNER = "owner"
     /** MAINTENANCE says whether the server is in maintenance mode; an add-on without the switch leaves it out. */
     const val MAINTENANCE = "maintenance"
+    /** CA is the public key of the server's certificate authority, in base64; "" for none, and an add-on that does not name it leaves it out. */
+    const val CA = "ca"
 
     /** MAINTENANCE_ON is the key of setMaintenance's answer that says whether the mode is on. */
     const val MAINTENANCE_ON = "on"

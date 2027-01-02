@@ -101,6 +101,40 @@ object OwnerMark {
 }
 
 /**
+ * CaMark is the add-on's note, beside the store, of the public key of the server's certificate authority
+ * ([CoreHost.ca]), which the app pins the server by: one line in the core's data directory, as [OwnerMark] is, so that a
+ * status asks nothing of the library. It is written where an owner is made and at each start of the server. It holds no
+ * secret: the key is the one every client is shown with the authority's certificate.
+ */
+object CaMark {
+    fun file(dataDir: File): File = File(dataDir, "ca")
+
+    /** get is the key noted, "" for none. */
+    fun get(dataDir: File): String = try {
+        if (file(dataDir).isFile) file(dataDir).readText().trim() else ""
+    } catch (e: IOException) {
+        ""
+    }
+
+    /** set keeps [key], "" takes the note away; a note that cannot be written is left to the next owner or start. */
+    @Synchronized
+    fun set(dataDir: File, key: String) {
+        try {
+            if (key.isNotEmpty()) {
+                dataDir.mkdirs()
+                val tmp = File.createTempFile("ca-", ".tmp", dataDir)
+                tmp.writeText(key)
+                if (!tmp.renameTo(file(dataDir))) tmp.delete()
+            } else {
+                file(dataDir).delete()
+            }
+        } catch (e: IOException) {
+            // the next owner or Start says it again
+        }
+    }
+}
+
+/**
  * MaintenanceMark is the add-on's note, beside the store, that the server is in maintenance mode: an empty file in the
  * core's data directory, as [OwnerMark] is, so that a status asks nothing of the library. The add-on alone switches the
  * mode on a phone ([CoreController.setMaintenance]); it notes what the core answers, and reads it anew at each start of

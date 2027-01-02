@@ -43,7 +43,8 @@ interface CoreServiceControl {
  * "The server on the phone"): the choices as kept, whether the core is up or
  * being started, where it is, the add-on's words for what went wrong, what the
  * phone has granted the mode, whether the mode Always still wants its
- * service ([needsSetup]), whether the server has an owner ([owner]) and whether it is in maintenance mode ([maintenance]).
+ * service ([needsSetup]), whether the server has an owner ([owner]), whether it is in maintenance mode ([maintenance]) and
+ * the public key of its certificate authority ([ca]).
  * Every field is always there; a text is "" for none.
  * The app adds `addon` to it before the page sees it.
  */
@@ -62,6 +63,7 @@ data class CoreStatus(
     val needsSetup: Boolean,
     val owner: Boolean,
     val maintenance: Boolean,
+    val ca: String,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put(Link.MODE, mode.wire)
@@ -78,13 +80,14 @@ data class CoreStatus(
         .put(Link.NEEDS_SETUP, needsSetup)
         .put(Link.OWNER, owner)
         .put(Link.MAINTENANCE, maintenance)
+        .put(Link.CA, ca)
 
     companion object {
         /** none is the status where this phone cannot run the server, with [error] as why: everything off. */
         fun none(error: String): CoreStatus = CoreStatus(
             mode = CoreMode.OFF, lan = false, boot = false, running = false, starting = false,
             address = "", url = "", version = "", error = error, notifications = false, battery = false, needsSetup = false,
-            owner = false, maintenance = false,
+            owner = false, maintenance = false, ca = "",
         )
     }
 }
@@ -145,6 +148,7 @@ class CoreController(
     private var upLan = false
     private var hasOwner = OwnerMark.isSet(dataDir)
     private var inMaintenance = MaintenanceMark.isSet(dataDir)
+    private var ca = CaMark.get(dataDir)
 
     // held from a read or a switch of the mode in the core to its note, so that a start's read is not noted over a switch
     private val maintenanceNote = Any()
@@ -313,6 +317,7 @@ class CoreController(
             needsSetup = hasOwner && CoreRule.wantService(s.mode) && !serviceOn,
             owner = hasOwner,
             maintenance = inMaintenance,
+            ca = ca,
         )
     }
 
@@ -333,14 +338,27 @@ class CoreController(
     // haveOwner is told that the server has an owner: the mode kept may run now.
     private fun haveOwner() {
         OwnerMark.set(dataDir, true)
-        synchronized(lock) {
-            if (hasOwner) return
+        noteCa(hostOf())
+        val first = synchronized(lock) {
+            if (hasOwner) return@synchronized false
             hasOwner = true
             if (error == texts.get(R.string.core_err_no_owner)) error = ""
             pending++
+            true
         }
-        worker.execute(::reconcile)
+        if (first) worker.execute(::reconcile)
         tell()
+    }
+
+    // noteCa keeps the key of the server's certificate authority; where the core cannot say, the note stays as it is.
+    private fun noteCa(h: CoreHost) {
+        try {
+            val key = h.ca(dataDir.path)
+            CaMark.set(dataDir, key)
+            synchronized(lock) { ca = key }
+        } catch (e: Exception) {
+            log.warn("core: the authority's key could not be read: ${e.javaClass.simpleName}")
+        }
     }
 
     // tell passes the status to the listeners, where it is not the one they were told last, and each hears the statuses in
@@ -460,12 +478,14 @@ class CoreController(
             if (ownerless) {
                 OwnerMark.set(dataDir, false)
                 MaintenanceMark.set(dataDir, false)
+                CaMark.set(dataDir, "")
                 syncService(false)
             }
             synchronized(lock) {
                 if (ownerless) {
                     hasOwner = false
                     inMaintenance = false
+                    ca = ""
                 }
                 error = when {
                     ownerless -> texts.get(R.string.core_err_no_owner)
@@ -481,6 +501,7 @@ class CoreController(
             JSONObject()
         }
         OwnerMark.set(dataDir, true) // a core that started has an owner
+        noteCa(h)
         // the server runs all the same where the mode cannot be read
         synchronized(maintenanceNote) { readMaintenance(h) }
         synchronized(lock) {

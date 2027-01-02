@@ -65,6 +65,10 @@ class CoreRig(
     private fun maintenanceAnswer(): String =
         if (inMaintenance) """{"on":true,"since":"2026-11-01T12:00:00Z"}""" else """{"on":false}"""
 
+    /** caKey is the key the core names its certificate authority by, "" for a store without one. */
+    @Volatile
+    var caKey = "BGNha2V5b2Z0aGVjYQ=="
+
     /** failUsers is the error the next call on the users fails with, null for none. */
     @Volatile
     var failUsers: Exception? = null
@@ -146,6 +150,8 @@ class CoreRig(
             passwords += password
             return answer
         }
+
+        override fun ca(dataDir: String): String = caKey
 
         override fun maintenance(dataDir: String): String {
             failMaintenance?.let { throw it }

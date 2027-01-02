@@ -1138,6 +1138,7 @@ and the event `core`'s `status`:
 | `error` | where the core stopped by itself or a start failed, in the app's own words and the phone's language, never the core's flag-naming text; `""` otherwise |
 | `notifications` | Massimo Server's notification permission is granted (always `true` below Android 13) |
 | `battery` | Massimo Server is exempt from battery optimisation |
+| `ca` | the public key of the server's certificate authority (`core.CA`: its SubjectPublicKeyInfo in base64), `""` where there is none or the server never had an owner; Massimo Server notes it beside the store (a file `ca`) where an owner is made and at each start, so that a status asks nothing of the library. It is no secret: every client is shown it with the authority's certificate |
 
 Where `addon` is not `ok` the other fields say nothing of a server:
 `mode` `off`, every boolean `false` and every string `""`,
@@ -3064,6 +3065,7 @@ CreateOwner(dataDir, name, password string) (string, error)
 SetPassword(dataDir, name, password string, secondFactorOff bool) (string, error)
 Maintenance(dataDir string) (string, error)
 SetMaintenance(dataDir string, on bool) (string, error)
+CA(dataDir string) (string, error)
 ```
 
 - `Start` opens the store in `dataDir`
@@ -3568,6 +3570,11 @@ and can do nothing more. No extra changes a setting.
   The target a first backup makes by itself, **Directory on this box**
   (in the data directory), lies on the phone and is lost with it.
   The card says this in short.
+- **The certificate authority** is made at the server's first start,
+  its key derived from `identity.key`.
+  Before its certificate ends, a running server makes it again with the same key,
+  so that an app that pinned the key, which the status names as `ca`, asks
+  nothing (AP MobileApp v2.7, D219-A).
 - The phone's server has no HTTP way to make its first owner:
   the app makes one with `core.createOwner` (D205-C),
   and the server refuses to run without it, at the loopback as on the LAN,

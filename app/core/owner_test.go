@@ -5,6 +5,7 @@ package core
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/bytemare/opaque"
 
+	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/serve"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
@@ -442,5 +444,30 @@ func TestAPasswordIsKeptNowhere(t *testing.T) {
 				t.Errorf("the password %q is in %.200q", pw, s)
 			}
 		}
+	}
+}
+
+// CA is the key of the certificate authority a start makes, in the form
+// the app pins it by, and "" where there is no store.
+func TestCAIsTheKeyOfTheStartedServersAuthority(t *testing.T) {
+	t.Parallel()
+	h := testHost(t)
+	if got, err := h.ca(dataDir(t, h)); err != nil || got != "" {
+		t.Fatalf("CA without a store: %q, %v", got, err)
+	}
+	dir := ownedDir(t, h)
+	before, err := h.ca(dir)
+	if err != nil || before == "" {
+		t.Fatalf("CA before the first start: %q, %v", before, err)
+	}
+	if err := h.start(dir, "127.0.0.1:0", quiet); err != nil {
+		t.Fatal(err)
+	}
+	cert, err := certs.ReadCA(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := base64.StdEncoding.EncodeToString(cert.RawSubjectPublicKeyInfo); before != want {
+		t.Fatalf("CA %q, the key of the authority's certificate %q", before, want)
 	}
 }

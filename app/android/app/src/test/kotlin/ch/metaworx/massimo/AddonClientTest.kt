@@ -259,7 +259,7 @@ class AddonClientTest {
         r.addon.says = "{}"
         val status = r.client.status()
         assertEquals("ok", status.getString(AddonClient.ADDON))
-        for (key in listOf(ServerLink.MODE, ServerLink.LAN, ServerLink.BOOT, ServerLink.RUNNING, ServerLink.STARTING, ServerLink.ADDRESS, ServerLink.URL, ServerLink.VERSION, ServerLink.ERROR, ServerLink.NOTIFICATIONS, ServerLink.BATTERY, ServerLink.NEEDS_SETUP, ServerLink.OWNER)) {
+        for (key in listOf(ServerLink.MODE, ServerLink.LAN, ServerLink.BOOT, ServerLink.RUNNING, ServerLink.STARTING, ServerLink.ADDRESS, ServerLink.URL, ServerLink.VERSION, ServerLink.ERROR, ServerLink.NOTIFICATIONS, ServerLink.BATTERY, ServerLink.NEEDS_SETUP, ServerLink.OWNER, ServerLink.CA)) {
             assertTrue(key, status.has(key))
         }
         assertEquals(ServerLink.MODE_OFF, status.getString(ServerLink.MODE))

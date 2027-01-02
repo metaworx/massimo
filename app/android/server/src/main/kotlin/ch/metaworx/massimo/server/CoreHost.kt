@@ -38,6 +38,9 @@ interface CoreHost {
     /** setPassword sets a user's password, with [secondFactorOff] takes the second factor away too, and answers the core's JSON. */
     fun setPassword(dataDir: String, name: String, password: String, secondFactorOff: Boolean): String
 
+    /** ca is the public key of [dataDir]'s certificate authority, its SubjectPublicKeyInfo in base64, "" without a store. */
+    fun ca(dataDir: String): String
+
     /** maintenance is the maintenance mode of [dataDir]'s store, JSON: `on`, and `since` while it is on. */
     fun maintenance(dataDir: String): String
 
