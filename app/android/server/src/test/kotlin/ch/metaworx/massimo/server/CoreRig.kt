@@ -21,6 +21,7 @@ class CoreRig(
     initial: CoreSettings = CoreSettings(),
     worker: Executor = Executor { it.run() },
     owned: Boolean = true,
+    data: File = File(dir, "core"),
 ) {
     /** log is what the controller did to its surroundings, in order: `start <listen> <options>`, `stop`, `service start`, `service stop`, `users`, `createOwner <name>`, `setPassword <name> <off>`, `setMaintenance <on>`. */
     val log: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -68,6 +69,10 @@ class CoreRig(
     /** caKey is the key the core names its certificate authority by, "" for a store without one. */
     @Volatile
     var caKey = "BGNha2V5b2Z0aGVjYQ=="
+
+    /** onCa is called inside the core's read of the key, before it answers: a test holds it there. */
+    @Volatile
+    var onCa: () -> Unit = {}
 
     /** failUsers is the error the next call on the users fails with, null for none. */
     @Volatile
@@ -151,7 +156,10 @@ class CoreRig(
             return answer
         }
 
-        override fun ca(dataDir: String): String = caKey
+        override fun ca(dataDir: String): String {
+            onCa()
+            return caKey
+        }
 
         override fun maintenance(dataDir: String): String {
             failMaintenance?.let { throw it }
@@ -187,7 +195,7 @@ class CoreRig(
     val settingsFile = File(dir, "core_settings.json")
 
     /** dataDir is the core's data directory, where the note that there is an owner lies. */
-    val dataDir = File(dir, "core")
+    val dataDir = data
 
     val controller: CoreController
 

@@ -92,6 +92,8 @@ object Origins {
         // within version 13 (AP MobileApp v2.0, Block 7): the server on the phone, in the add-on "Massimo Server": the connect page alone
         "core.status", "core.setMode", "core.setLan", "core.setBoot", "core.install", "core.setup",
         "core.users", "core.createOwner", "core.setPassword", "core.setMaintenance",
+        // within version 14 (AP MobileApp v2.7, Block 29): the phone server's data deleted
+        "core.deleteData",
     )
     // openServerSettings and openAppSettings (contract version 5) hand over to the connect page, as connect does: the server's
     // page passes no id and reads nothing of them (AP MobileApp, D73-A)

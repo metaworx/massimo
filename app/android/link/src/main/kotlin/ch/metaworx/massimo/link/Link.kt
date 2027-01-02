@@ -43,6 +43,9 @@ object Link {
     const val OWNER = "owner"
     /** MAINTENANCE says whether the server is in maintenance mode; an add-on without the switch leaves it out. */
     const val MAINTENANCE = "maintenance"
+    /** DELETABLE says whether there is data of the server for `deleteData` to remove; an add-on without that call leaves it out. */
+    const val DELETABLE = "deletable"
+
     /** CA is the public key of the server's certificate authority, in base64; "" for none, and an add-on that does not name it leaves it out. */
     const val CA = "ca"
 
@@ -59,6 +62,10 @@ object Link {
     const val CANNOT_RUN = "cannot_run"
     const val NOT_KEPT = "not_kept"
     const val USERS_FAILED = "users_failed"
+    /** NOT_OFF is the refusal of a deletion of the data while the server is not off. */
+    const val NOT_OFF = "not_off"
+    /** NOT_DELETED is a deletion of the data that left some of it behind. */
+    const val NOT_DELETED = "not_deleted"
 
     /** REFUSED is the key of a write's answer that says why it was not done; OWNER_EXISTS, that the server has an owner already. */
     const val REFUSED = "refused"

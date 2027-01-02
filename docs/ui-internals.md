@@ -339,7 +339,8 @@ page that its script owns, as `showResult` hands it over (`shared/result.tsx`
 `resultIn`, AP UiCleanup, Block 5; "Signs, texts and buttons"); and
 `resultOut`, which lets go of such a line's element where it leaves the page
 (`resultOut`, a server's settings closed); and `phoneOwner` and `phonePassword`
-(AP MobileApp v2.0, Block 7), the dialogs of the server on the phone,
+(AP MobileApp v2.0, Block 7), and `phoneDelete` (AP MobileApp v2.7, Block 29),
+the dialogs of the server on the phone,
 `PageModal`s drawn into `#phone-ask` (`ui/src/connect/coredialogs.tsx`,
 docs/app.md, "Run the server on this phone").
 A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`,

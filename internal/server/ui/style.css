@@ -3195,6 +3195,9 @@ massimo-week-program { display: contents; }
 .server-panel-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 .server-panel-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .server-panel-head .card-close { flex: none; }
+/* the card of the server on the phone in that server's tab "Server" (ui/src/connect/cardplace.ts, AP
+   MobileApp v2.7, D215-A): a part of the panel, without a card's own frame */
+.server-core-host > #core-card { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
 .server-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 14px; }
 .server-tab { position: relative; flex: 0 1 auto; padding: 0 8px; }
 .server-tab-mark:empty { display: none; }

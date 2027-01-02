@@ -332,6 +332,8 @@ class AddonClientTest {
             ServerLink.CANNOT_RUN to R.string.err_core_cannot_run,
             ServerLink.NOT_KEPT to R.string.err_core_not_kept,
             ServerLink.USERS_FAILED to R.string.err_core_users_failed,
+            ServerLink.NOT_OFF to R.string.err_core_not_off,
+            ServerLink.NOT_DELETED to R.string.err_core_not_deleted,
         )) {
             r.addon.fails = IllegalStateException(word)
             val e = assertThrows(word, BridgeException::class.java) { r.client.users() }

@@ -487,8 +487,20 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and the page the WebView restores after a new appearance keeps `#app-settings`,
   as before;
 - **"Run the server on this phone"** (within version 13; AP MobileApp v2.0, Block 7),
-  a card where the bridge has `core` and none without it:
-  the server on the phone runs in an add-on app of its own, **Massimo Server**,
+  a card where the bridge has `core` and none without it,
+  in three places and no other (AP MobileApp v2.7, Block 28, D215-A):
+  on **Add server** while the status's `mode` is `off`
+  (no add-on, no owner and no status read yet among them),
+  on the **Settings** page,
+  and in the tab **Server** of the phone's own server's settings
+  ("A server's settings").
+  Whether Add server shows it is judged as that page is shown,
+  so that a mode chosen there does not take the card from under the finger.
+  There is one card, `#core-card`,
+  which moves between the three places, so that its ids stand once
+  (`ui/src/connect/cardplace.ts`),
+  and leaves a closing panel before the panel goes.
+  The server on the phone runs in an add-on app of its own, **Massimo Server**,
   and `core` is there where that app is installed,
   or where the app's flavour is not `play`
   and the phone's `Build.SUPPORTED_ABIS` has `arm64-v8a`:
@@ -758,6 +770,13 @@ from the list leaves the panel as it was last drawn:
   above the form the take-on of another server (`.server-take-on-host`, while
   one answers at the server's addresses and the app can take it on);
 - **Login** and **Info**, below;
+- **Server**, a fourth tab after Info, for the phone's own server alone
+  (AP MobileApp v2.7, Block 28): the entry kept at the loopback address at port
+  8099, or with the node that server answered with and no other CA than it
+  showed, where the bridge has `core`. It holds the card of "Run the server on
+  this phone" (`.server-core-host`), moved there and back as the panel opens
+  and closes; Back, the focus and an open question of the card work there as on
+  the pages;
 - **the options** are Connection's (`kept`, what the app keeps now; `asks`;
   `push`; `n`, the panel's number; `tab`, the tab shown first: the panel opens
   at a tab given, the way in of a row's menu; `pick(key)`; `save()`) and the
@@ -982,10 +1001,14 @@ the page sees only what follows.
   `core.setup()`, which replace the `core.start()` and `core.stop()` this table
   named and no adapter had, the status's fields and the event `core` ("The
   server on the phone's status").
-  Version 14 (AP Apartments v1.6, Block 16) adds no call:
+  Version 14 (AP Apartments v1.6, Block 16) adds no call for the links:
   `readLink`, `followLink` and `takeLink` answer `invite` and `user`
   for an invitation's link, and `open` takes a server's address with
   the fragment `#invite=…&user=…` or `#user=…` ("An invitation's link").
+  Within version 14, which is unreleased, so with no new number, came too
+  the server on the phone at `https` (the status's `url`) and the status's `ca`
+  (AP MobileApp v2.7, Blocks 25 and 26),
+  and `core.deleteData` and the status's `deletable` (Block 29).
 - **What the number says of a server.**
   A server names the lowest contract version at which its page works as it is
   meant to, `app_contract.min` of its `/healthz` (`AppContractMin` of
@@ -1059,6 +1082,7 @@ the page sees only what follows.
 | `core.createOwner(name, password)` | `{}`, or `{refused}` | makes the server's first owner, only while it has no user (D205-C), as `massimo user add` does on a box, by the store alone and by no HTTP request; the name and password rules are those of every user: `refused` is `bad_name`, `name_taken`, `owner_exists`, `too_short`, `too_long`, `common` or `context` |
 | `core.setPassword(name, password, secondFactorOff)` | `{}`, `{code, code_expires_at}` or `{refused}` | sets a user's password as `massimo user passwd` does, which ends the user's sessions, and, with `secondFactorOff` `true` and a second factor there, turns it off as `massimo user totp off` does: the next sign-in asks the one-time code answered here beside the password. With `secondFactorOff` `true` where there is no second factor and the sign-in still asks such a code, left by an earlier reset (lost maybe, expired or void), a new one is made, as `massimo user totp <name> code` does, and answered. `refused` is `no_user` or a rule of the password's. These three calls reject with `err_no_addon` where `addon` is not `ok`, with `err_bad_call` for an argument of another kind, and no password is kept, logged or put into an answer or an error. Where the add-on refuses a call of these, or a change of the mode or a switch, they reject in the app's words with the `code` `cannot_run` (this phone cannot run the server), `not_kept` (the choice could not be kept) or `users_failed` (a call on the users did not work; why is in the add-on's log alone) |
 | `core.setMaintenance(on)` | `{on}`, or `{on, since}` | switches the maintenance mode of the phone's server on or off (docs/server.md, "Maintenance mode"; AP IncidentTools v1.2, Block 12), by the store alone, while the server runs and while it does not; on makes no maintenance key and closes the Cube proxies, and changes nothing where the mode is on. It rejects with `err_bad_call` for an argument that is no boolean, with `err_no_addon` where `addon` is not `ok`, and with the `code` `not_kept` where the core did not make the switch. The page shows the switch only where the status has `maintenance`, and reads the status again after the call |
+| `core.deleteData()` | the status | within version 14 (no new number); deletes the data of the phone's server (AP MobileApp v2.7, Block 29; D218-A): all in its data directory, and the add-on's choices back to their defaults, only while the mode is `off` and the server neither runs nor starts. The app then forgets its entry of that server, with its login, session and pin, asking no server: the entries at the phone's loopback, port 8099, those of the same node with the same CA, and those pinned to the CA key the status named as `ca`, which the app reads before the call. An entry kept at an address on the network alone goes so too; one with another CA key, or none (plain HTTP), stays. It rejects with the `code` `not_off` where the server is not off, with `not_kept` where the choices could not be saved, nothing deleted, with `not_deleted` where data was left behind (`deletable` stays `true`, and a second call removes it), and with `err_no_addon` where `addon` is not `ok` |
 | `core.install()` | `null` | opens the add-on's download page, the F-Droid repository of the app's flavour, in the browser; rejects where the flavour has no page (`play`) |
 | `core.setup()` | `null` | opens Massimo Server's setup, which asks for what **Always** needs: the notification permission (Android 13 and later), then the service's start, then the battery list; rejects with `err_no_addon` where `addon` is not `ok` |
 | `push` | | push to this phone (Block 8); absent where the app has none |
@@ -1129,6 +1153,7 @@ and the event `core`'s `status`:
 | `needs_setup` | `true` where `mode` is `permanent` and the add-on's service is not on |
 | `owner` | the server has a user, an owner: `core.createOwner` makes the first; without it no mode but `off` is taken and nothing runs. Massimo Server notes it beside the store (a file `owner`), and a server that finds no user there takes the note away |
 | `mode`, `lan`, `boot` | as `core.setMode`, `setLan` and `setBoot` kept them: `off` (the default), `foreground` or `permanent`, and two booleans; Massimo Server's, never the core's; `lan` counts under `foreground` and `permanent`, `boot` under `permanent` alone, and both are kept while the mode is `off`, with no effect |
+| `deletable` | within version 14: `true` where there is data of the server for `core.deleteData` to delete, what a failed deletion left included; absent from an add-on without that call |
 | `maintenance` | whether the server's maintenance mode is on (AP IncidentTools v1.2, Block 12), absent from an add-on that has no `setMaintenance`: Massimo Server notes it beside the store (a file `maintenance`), anew at each switch and each start, so that a status asks nothing of the library |
 | `running` | the core is up |
 | `starting` | `true` while a start is under way, or has been asked and has not answered |
@@ -1136,7 +1161,7 @@ and the event `core`'s `status`:
 | `error` | where the core stopped by itself or a start failed, in the app's own words and the phone's language, never the core's flag-naming text; `""` otherwise |
 | `notifications` | Massimo Server's notification permission is granted (always `true` below Android 13) |
 | `battery` | Massimo Server is exempt from battery optimisation |
-| `ca` | the public key of the server's certificate authority (`core.CA`: its SubjectPublicKeyInfo in base64), `""` where there is none or the server never had an owner; Massimo Server notes it beside the store (a file `ca`) where an owner is made and at each start, so that a status asks nothing of the library. It is no secret: every client is shown it with the authority's certificate |
+| `ca` | the public key of the server's certificate authority (`core.CA`: its SubjectPublicKeyInfo in base64), `""` where there is none or the server never had an owner; Massimo Server notes it beside the store (a file `ca`) where an owner is made and at each start, so that a status asks nothing of the library; `core.deleteData` takes the note with the data (within version 14). It is no secret: every client is shown it with the authority's certificate |
 
 Where `addon` is not `ok` the other fields say nothing of a server:
 `mode` `off`, every boolean `false` and every string `""`,
@@ -3340,7 +3365,7 @@ The add-on's `LinkService` is exported, has no intent filter
 and is bound by its component name;
 its interface is `IMassimoServer` (`protocol`, `status`, `setMode`, `setLan`,
 `setBoot`, `attach`, `detach`, `foreground`, and, for the server's users,
-`createOwner`, `setPassword` and `users`, and `setMaintenance`,
+`createOwner`, `setPassword` and `users`, `setMaintenance` and `deleteData`,
 each answering JSON text) and the listener `IMassimoServerListener` (`onStatus`,
 one way).
 Because any app can bind an exported service, both sides check the other:
@@ -3368,10 +3393,10 @@ Because any app can bind an exported service, both sides check the other:
   one that speaks a higher one asks for the app's update (`update_app`),
   and nothing else is called.
   A key added to the status does not raise it.
-  Nor does `setMaintenance`, the last method of the interface:
-  an add-on that has it says `maintenance` in its status,
-  and the app offers the switch only there,
-  so that an add-on from before offers none (AP IncidentTools v1.2, P11).
+  Nor do `setMaintenance` and `deleteData`, the last methods of the interface:
+  an add-on that has them says `maintenance` and `deletable` in its status,
+  and the app offers the switch and the button only there,
+  so that an add-on from before offers neither (AP IncidentTools v1.2, P11).
 
 The status the page gets is the add-on's with `addon`
 (`ok`, `absent`, `untrusted`, `update_addon`, `update_app`, `unreachable`);
@@ -3578,6 +3603,9 @@ and can do nothing more. No extra changes a setting.
   The dialog that makes the owner has the switch "Log in by fingerprint next
   time", on as it opens, where the phone has a strong biometric
   (`about`'s `can`) and the app can sign in at a new server.
+  While it stores the login the page sends no change of the server and offers
+  no deletion of its data, and **Add server** stays the page where that was
+  shown, though the first server saved would move to **Servers** (D215-A).
   With it on, the page holds the name and the password until the server runs in
   the mode chosen, then adds **This phone** by the sign-in that saves a server
   pinned (`signInStart`, `signInFinish`; "On its own phone") and keeps the login
@@ -3591,6 +3619,18 @@ and can do nothing more. No extra changes a setting.
   Before the sign-in the page removes an entry that an earlier server left at the
   loopback (another node, as after the add-on's data was cleared); one that names
   another address too stays, and nothing is stored.
+- **The data can be deleted** in the app (D218-A, `core.deleteData`):
+  **Delete the server's data** is on the card on the **Settings** page and in
+  the server's **Server** tab, while the server is off and holds data.
+  A confirmation names what is lost: the users, the settings, the history,
+  the certificate authority and the backups kept on this phone.
+  Other devices have to add the new server again.
+  The add-on saves its choices' defaults, renames the directory aside
+  and removes it.
+  What a stopped process or a failed removal leaves aside is removed
+  when the add-on starts next or at the next deletion,
+  and the button stays till then.
+  Afterwards the card makes a new owner as on a new phone.
 - The phone's server has no HTTP way to make its first owner:
   the app makes one with `core.createOwner` (D205-C),
   and the server refuses to run without it, at the loopback as on the LAN,

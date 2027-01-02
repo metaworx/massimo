@@ -4,13 +4,15 @@
 /**
  * @file internal/server/ui/src/connect/coredialogs.tsx
  *
- * The two dialogs of the server on the phone (AP MobileApp v2.0, Block 7;
+ * The dialogs of the server on the phone (AP MobileApp v2.0, Block 7;
  * D205-C, D206-C), which the card of the connect page opens: the server's
- * first owner, made in the app (MassimoParts.phoneOwner), and a forgotten
- * password set (MassimoParts.phonePassword). The page gives the app's calls
- * (window.massimo.core), which write the server's store: no request reaches
- * the server, and a password is kept in the form alone, until its call has
- * ended. Both are PageModals, so that a password manager can fill them.
+ * first owner, made in the app (MassimoParts.phoneOwner), a forgotten
+ * password set (MassimoParts.phonePassword), and the server's data deleted
+ * (MassimoParts.phoneDelete; AP MobileApp v2.7, D218-A). The page gives the
+ * app's calls (window.massimo.core), which write the server's store: no
+ * request reaches the server, and a password is kept in the form alone, until
+ * its call has ended. All are PageModals, so that a password manager can fill
+ * the forms.
  */
 
 import { type RefObject, render, type VNode } from "preact";
@@ -25,7 +27,7 @@ import { useBusy } from "../shared/question";
 import { register } from "../shared/region";
 import { NewCode } from "../shared/setupcode";
 import { UserNameField, useNameCheck } from "../shared/username";
-import type { CoreCalls, OwnerMade } from "./types";
+import type { CoreCalls, CoreStatus, OwnerMade } from "./types";
 
 /** The app's calls on the users of the server on the phone. */
 type PhoneCalls = Pick<CoreCalls, "users" | "createOwner" | "setPassword">;
@@ -164,6 +166,42 @@ function PasswordDialog({ calls, done }: { calls: PhoneCalls; done: (set: string
   );
 }
 
+/**
+ * DeleteDialog asks before the phone server's data is deleted (D218-A), naming what is lost, Cancel focused; done is told the
+ * status after, or null where nothing was deleted. While the call runs it is held.
+ */
+function DeleteDialog({ calls, done }: { calls: Pick<CoreCalls, "deleteData">; done: (st: CoreStatus | null) => void }) {
+  useLang();
+  const [error, setError] = useError();
+  const send = useBusy();
+  const cancel = useRef<HTMLButtonElement>(null);
+  const remove = () => {
+    if (send.busy) return;
+    setError("");
+    send.run(async () => {
+      try {
+        done(await calls.deleteData());
+      } catch (e) {
+        setError(failedWords(e));
+      }
+    });
+  };
+  return (
+    <PageModal shown title={t("connect.phoneDeleteTitle")} cls="phone-dialog" held={send.busy} focusRef={cancel as RefObject<HTMLElement>} onClose={() => done(null)}>
+      <p>{t("connect.phoneDeleteText")}</p>
+      <ResultLine cls="small phone-error" role="alert" res={error} kept />
+      <div class="actions">
+        <span class="actions-right">
+          <button type="button" class="form-cancel" ref={cancel} disabled={send.busy} onClick={() => done(null)}>{t("action.cancel")}</button>
+          <button type="button" id="phone-delete-yes" class={"amber" + (send.busy ? " busy" : "")} aria-busy={send.busy ? "true" : undefined} onClick={remove}>
+            {t("action.delete")}
+          </button>
+        </span>
+      </div>
+    </PageModal>
+  );
+}
+
 /** open draws one dialog into host and takes it away again once it has answered, which the promise resolves to. */
 function open<T>(host: HTMLElement, dialog: (done: (v: T) => void) => VNode): Promise<T> {
   // the eye, which the password's dialog asks of the probe: here the password is typed on the app's own page
@@ -183,4 +221,5 @@ function open<T>(host: HTMLElement, dialog: (done: (v: T) => void) => VNode): Pr
 }
 
 register("phoneOwner", (host: HTMLElement, calls: PhoneCalls, keep: boolean) => open<OwnerMade | null>(host, (done) => <OwnerDialog calls={calls} keep={keep} done={done} />));
+register("phoneDelete", (host: HTMLElement, calls: Pick<CoreCalls, "deleteData">) => open<CoreStatus | null>(host, (done) => <DeleteDialog calls={calls} done={done} />));
 register("phonePassword", (host: HTMLElement, calls: PhoneCalls) => open<string | null>(host, (done) => <PasswordDialog calls={calls} done={done} />));

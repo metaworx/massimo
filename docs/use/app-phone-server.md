@@ -19,8 +19,12 @@ The add-on is optional:
 without it the app is a client of the servers in its list, as it always was.
 It is built for 64-bit ARM phones alone,
 and the app from Google Play does not offer it.
-Massimo shows the card **Run the server on this phone**, under the list,
-where Massimo Server is installed or the phone can have it.
+Where Massimo Server is installed or the phone can have it,
+Massimo has the card **Run the server on this phone** in three places:
+on **Add server** until the server is switched on,
+on the app's **Settings** page,
+and, once the phone's server is in the list, in that server's
+[settings](app-servers.md#a-servers-settings), under the tab **Server**.
 While it is not installed, **Get the add-on** on the card opens the page
 to download it from.
 Install Massimo and Massimo Server from the same place
@@ -73,6 +77,20 @@ the next sign-in then asks, with the new password,
 for the one-time code the card shows once.
 If that code is lost, set the password once more with the switch on:
 the card shows a new code, which replaces the lost one.
+
+**Delete the server's data** on the card, on the **Settings** page
+and under the tab **Server**, starts the phone's server over.
+It shows while the mode is **Off**.
+The card asks first:
+the users, the settings, the history, the certificate authority
+and the backups kept on the phone are gone for good,
+and the app removes its entry **This phone** with its stored login.
+Other devices have to add the new server again.
+An entry of this server that you saved under a network address alone goes too.
+One without this server's certificate, as one saved over plain HTTP,
+stays in the list: remove it there.
+Where the app says that not all of the data could be deleted,
+press the button once more.
 
 **Maintenance mode** on the card shuts this phone's server to everybody,
 you included, for example after an incident:

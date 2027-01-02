@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,6 +91,43 @@ class LocalOwnerTest : LocalTest() {
             "the list",
         ))
         Prompt.none(PROMPT_NONE_MS)
+    }
+
+    // The data of the phone's server deleted (AP MobileApp v2.7, Block 29; D218-A): refused while it is not off; then the
+    // owner and the app's saved entry are gone, and a new owner is made and "This phone" opened anew.
+    @Test
+    fun theDataDeletedLeavesAServerAsNew() {
+        launchOwned()
+        core("setMode", "foreground")
+        served()
+        openOnPhone()
+        val token = session(PASSWORD)
+        assertNotEquals("the owner was not signed in with the password", REFUSED, token)
+        toConnect()
+        assertEquals("the data deleted while the server runs", Rig.app.getString(R.string.err_core_not_off), rejected("deleteData"))
+        assertEquals(listOf(OWNER), users())
+
+        core("setMode", "off")
+        stopped()
+        // through the card, as a user does: the button, then the dialog's Delete, so that the page reads its list anew
+        showCard()
+        page.waitFor("!document.getElementById('core-delete-row').classList.contains('hidden')", "the card's Delete the server's data")
+        page.click("#core-delete")
+        page.waitFor("!!document.getElementById('phone-delete-yes')", "the question of the server's data")
+        page.click("#phone-delete-yes")
+        page.waitFor("!document.getElementById('phone-delete-yes') && document.getElementById('core-delete-row').classList.contains('hidden')", "the data deleted")
+        val after = status()
+        assertFalse("an owner is left: $after", after.getBoolean("owner"))
+        assertFalse("data is left: $after", after.getBoolean("deletable"))
+        assertEquals(emptyList<String>(), users())
+        assertEquals("the app's entry of the server stays", 0, page.run("return (await massimo.servers()).length;", "the saved servers"))
+
+        makeOwner()
+        core("setMode", "foreground")
+        served()
+        assertEquals("a session of the deleted server", 401, Local.get("api/v1/me", token).first)
+        openOnPhone()
+        assertNotEquals("the new owner's password", REFUSED, session(PASSWORD))
     }
 
     // users is `massimo.core.users()`, the names.

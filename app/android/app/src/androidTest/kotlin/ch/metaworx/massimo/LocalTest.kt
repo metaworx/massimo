@@ -114,9 +114,22 @@ abstract class LocalTest {
         "core.$call($arg), rejected",
     ) as String
 
+    /**
+     * showCard shows the card of the server on the phone where the page open does not hold it: on the Settings page, which has
+     * it in every mode (AP MobileApp v2.7, D215-A).
+     */
+    protected fun showCard() {
+        page.waitFor("!document.getElementById('core-card').classList.contains('hidden') || !!document.querySelector('#page-links .page-link[data-view=app]')", "the page links")
+        if (page.eval("document.getElementById('core-card').classList.contains('hidden')", "the card hidden") == "true") {
+            page.click("#page-links .page-link[data-view=app]")
+        }
+        page.waitFor("!document.getElementById('core-card').classList.contains('hidden')", "the card")
+    }
+
     /** openOnPhone opens the phone's server as the card's "Open on this phone" does, and waits for the server's page. */
     protected fun openOnPhone() {
         page.waitFor("!document.getElementById('core-open').classList.contains('hidden')", "the card's Open on this phone")
+        showCard()
         page.click("#core-open")
         page.waitFor(
             "location.href.startsWith('https://127.0.0.1:8099/') && document.readyState === 'complete' && typeof signIn === 'function'",

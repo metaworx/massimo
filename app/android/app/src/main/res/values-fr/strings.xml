@@ -68,5 +68,7 @@
     <string name="err_core_cannot_run">Ce téléphone ne peut pas faire fonctionner le serveur.</string>
     <string name="err_core_not_kept">Massimo Server n\'a pas pu enregistrer le choix.</string>
     <string name="err_core_users_failed">Massimo Server n\'a pas pu lire ou modifier les utilisateurs.</string>
+    <string name="err_core_not_off">Éteignez d’abord le serveur de ce téléphone.</string>
+    <string name="err_core_not_deleted">Les données du serveur n’ont pas toutes pu être supprimées. Réessayez.</string>
     <string name="err_no_browser">Aucune application de ce téléphone ne peut ouvrir la page de téléchargement.</string>
 </resources>

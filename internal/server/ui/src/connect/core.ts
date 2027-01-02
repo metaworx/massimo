@@ -6,21 +6,25 @@
  *
  * The server on the phone on the apps' connect page (AP MobileApp v2.0, Block 7; on this structure of AP AppPages v2.1, Block 23):
  * what the card is drawn from (card), the status the app last gave, the value a call is saving, and the card's calls (the mode, the
- * two switches, the maintenance mode's, the add-on's download and setup, the server's first owner, a forgotten password, and the way to its page), and
+ * two switches, the maintenance mode's, the add-on's download and setup, the server's first owner, a forgotten password, the
+ * deletion of its data, and the way to its page), and
  * who that server is, so that it is offered for adding under no other address (AP MobileApp v2.3; ownNode, ownServer, openOwn). The
- * card is a part, corecard.tsx; the two dialogs are parts of coredialogs.tsx.
+ * card is a part, corecard.tsx; its dialogs are parts of coredialogs.tsx.
  */
 
 import { signal } from "@preact/signals";
 import { addServer } from "./add";
+import { placeCard } from "./cardplace";
 import { shownName } from "./list";
 import { probed } from "./login";
 import { askSheet, moveableLan } from "./move";
 import { openServer } from "./open";
+import { firstPage, focusLinks, pageNow } from "./pages";
 import { keepServer, loadServers, probeServer } from "./probe";
 import { inSheets } from "./queue";
+import { settingsClosed } from "./settings";
 import { signInUnasked } from "./signin";
-import { $, can, conn, say, serverById } from "./state";
+import { $, can, conn, say, serverById, takeBack } from "./state";
 import type { CoreCalls, CoreStatus, OwnerMade, ProbeResult, Server } from "./types";
 
 // CORE_MODES are the modes the core runs in, the app's `mode` (docs/app.md,
@@ -43,8 +47,14 @@ export const card = {
   own: signal<{ mode?: string; boot?: boolean; lan?: boolean; maintenance?: boolean }>({}),
   /** A change of the card is being sent (coreSet). */
   sending: signal(false),
+  /** While the new owner's login is stored (storeLogin): no change of the server is sent and its data is not deleted. */
+  storing: signal(false),
   /** Counts the redraws asked for, so that a control the user changed where nothing else did is set back. */
   draws: signal(0),
+  /** Where the card is (cardplace.ts): on Add server (or hidden), on the Settings page ("app") or in the tab "Server". */
+  place: signal<"add" | "app" | "tab">("add"),
+  /** The node of the phone's own server once it has answered who it is (own.node), "" before: the tab "Server" follows it. */
+  node: signal(""),
 };
 
 // counts the statuses the card was drawn from, so that a reading that was overtaken is dropped (readCore)
@@ -96,6 +106,7 @@ export function showCore(st: CoreStatus | null | undefined, why = "") {
   card.failed.value = got ? "" : why;
   seq++;
   askOwn(got);
+  placeCard();
 }
 
 // askOwn asks the loopback address at which the add-on says its server runs who answers there, once for each run
@@ -130,7 +141,30 @@ async function whoAnswers(url: string) {
   if (!ca) askedAt = "";
   own.ca = ca || (node === own.node ? own.ca : "");
   own.node = node;
+  card.node.value = node;
   conn.found = conn.found.filter((f) => f.node !== node);
+}
+
+// atPhone says whether url is the server on the phone's address at the phone itself: the loopback, at the add-on's port.
+function atPhone(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return (u.protocol === "http:" || u.protocol === "https:") && ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) && u.port === "8099";
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * isOwnServer says whether s is the entry of the server on the phone (D215-A), whose settings have the tab "Server": one kept
+ * at the loopback at the add-on's port, or with the node that the server answered with, unless the CA held of it is another
+ * than the phone's (otherBox). Without `core` there is none.
+ */
+export function isOwnServer(s: Server): boolean {
+  if (!coreCalls()) return false;
+  const node = card.node.value;
+  if (atPhone(s.lan) || atPhone(s.remote)) return true;
+  return !!node && s.node === node && !(own.ca && s.ca_fingerprint && s.ca_fingerprint !== own.ca);
 }
 
 /**
@@ -283,7 +317,7 @@ function redraw() {
 // state as it was. It resolves whether the app took it.
 export async function coreSet(field: "mode" | "boot" | "lan", value: string | boolean): Promise<boolean> {
   const core = coreCalls();
-  if (!core || card.sending.peek()) {
+  if (!core || busy()) {
     redraw();
     return false;
   }
@@ -313,7 +347,7 @@ export async function coreSet(field: "mode" | "boot" | "lan", value: string | bo
 // says so in a message, and the switch shows the state as it is read.
 async function sendMaintenance(on: boolean) {
   const core = coreCalls();
-  if (!core || card.sending.peek()) {
+  if (!core || busy()) {
     redraw();
     return;
   }
@@ -336,7 +370,7 @@ async function sendMaintenance(on: boolean) {
  */
 export function onCoreMaintenance(input: HTMLInputElement) {
   const on = input.checked;
-  if (card.sending.peek() || asking) {
+  if (busy() || asking) {
     redraw();
     return;
   }
@@ -386,6 +420,9 @@ async function makeOwner(mode: string): Promise<OwnerMade | null> {
   return made;
 }
 
+// busy says whether a call of the card is under way, or the new owner's login is being stored.
+const busy = () => card.sending.peek() || card.storing.peek();
+
 // storeLogin stores the new owner's login by fingerprint once the server
 // runs (AP MobileApp v2.7, Block 27): it adds "This phone" by the sign-in
 // that saves a server pinned and keeps the login, the fingerprint prompt the
@@ -394,6 +431,23 @@ async function makeOwner(mode: string): Promise<OwnerMade | null> {
 // fails or the prompt is not passed, one line says where it can be stored.
 async function storeLogin(login: OwnerMade["login"], taken: boolean) {
   if (!login) return;
+  // Add server stays the page while the first server is saved, so that the card stays under the user (D215-A)
+  const stay = conn.page === null && pageNow() === "add";
+  if (stay) conn.page = "add";
+  card.storing.value = true;
+  try {
+    if (await keepOwnerLogin(login, taken)) return;
+  } finally {
+    card.storing.value = false;
+    // the first page is still Add server where nothing was saved: the page is the first one again
+    if (stay && conn.page === "add" && firstPage() === "add") conn.page = null;
+  }
+  say(t("connect.phoneLoginLater"));
+}
+
+// keepOwnerLogin adds "This phone" by the sign-in that saves a server pinned
+// and keeps the login; true where it is kept.
+async function keepOwnerLogin(login: NonNullable<OwnerMade["login"]>, taken: boolean): Promise<boolean> {
   const url = (taken && (await ownServer()) && card.status.peek()?.url) || "";
   if (url && (await dropStale(url, own.node))) {
     const server = await signInUnasked(url, login.user, login.password, own.node, t("connect.coreName"));
@@ -404,13 +458,13 @@ async function storeLogin(login: OwnerMade["login"], taken: boolean) {
       try {
         const kept = await conn.bridge!.keep!(server.id, url);
         await loadServers();
-        if (kept === true) return;
+        if (kept === true) return true;
       } catch (e) {
         // said by the line below
       }
     }
   }
-  say(t("connect.phoneLoginLater"));
+  return false;
 }
 
 // dropStale removes an entry that an earlier server of this phone left at
@@ -440,7 +494,7 @@ async function dropStale(url: string, node: string): Promise<boolean> {
  */
 export async function onCoreMode(input: HTMLInputElement) {
   const mode = input.value;
-  if (card.sending.peek() || asking || mode === coreModeOf(card.status.peek())) {
+  if (busy() || asking || mode === coreModeOf(card.status.peek())) {
     redraw();
     return;
   }
@@ -490,7 +544,7 @@ function focusCoreMode(from: Element | null) {
 
 /** makeOwnerAsked opens the owner's dialog at Create the owner; the line goes with the owner made, so the focus goes to the mode that stands. */
 export async function makeOwnerAsked() {
-  if (asking) return;
+  if (asking || busy()) return;
   const made = await makeOwner("");
   if (!made) return;
   focusCoreMode(null);
@@ -501,7 +555,7 @@ export async function makeOwnerAsked() {
 /** forgotPassword opens the dialog that sets a password of the phone's server again (MassimoParts.phonePassword, coredialogs.tsx; D206-C) and says whose it set. */
 export async function forgotPassword() {
   const core = coreCalls();
-  if (!core || asking) return;
+  if (!core || asking || busy()) return;
   asking = true;
   let name: string | null = null;
   try {
@@ -511,6 +565,46 @@ export async function forgotPassword() {
   }
   if (name) say(t("connect.phonePasswordDone", { name }));
   await readCore(false);
+}
+
+// forgetOwn drops what was learned of the phone's own server: its data, its identity and its CA among them, is gone.
+function forgetOwn() {
+  own.node = "";
+  own.ca = "";
+  askedAt = "";
+  card.node.value = "";
+}
+
+/**
+ * deleteData deletes the server's data after its dialog's Delete (MassimoParts.phoneDelete, D218-A), which the app answers
+ * once it forgot its entries of the phone's own server: the list is read again, the settings of a server gone closed and the
+ * message said.
+ */
+export async function deleteData() {
+  const core = coreCalls();
+  if (!core || asking || busy()) return;
+  asking = true;
+  let st: CoreStatus | null = null;
+  // seq as Delete is pressed, the guard coreSet holds: an event that came after the call was made is newer than its answer
+  let at = seq;
+  const calls = { deleteData: () => ((at = seq), core.deleteData()) };
+  try {
+    st = await window.MassimoParts.phoneDelete($("phone-ask"), calls);
+  } finally {
+    asking = false;
+  }
+  if (!st) return;
+  forgetOwn();
+  const had = conn.servers.map((s) => s.id);
+  await loadServers();
+  had.filter((id) => !serverById(id)).forEach(takeBack);
+  if (conn.open && !serverById(conn.open)) settingsClosed();
+  showCore(at === seq ? st : card.status.peek());
+  say(t("connect.phoneDeleted"));
+  // the button the dialog gave the focus back to is gone with the data: to the card's mode, or the links where no card shows
+  const mode = document.getElementById("core-mode-" + coreModeOf(st));
+  if (mode && mode.getClientRects().length) mode.focus();
+  else focusLinks();
 }
 
 /**
@@ -645,7 +739,7 @@ async function readCore(first: boolean) {
  */
 export async function initCore() {
   if (!coreCalls()) return;
-  $("core-card").classList.remove("hidden");
+  placeCard();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && !card.sending.peek()) readCore(false);
   });

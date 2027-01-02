@@ -31,7 +31,7 @@ public final class StrangerActivity extends Activity {
     // the methods of IMassimoServer in the order of the AIDL, which is their transaction codes from FIRST_CALL_TRANSACTION
     private static final String[] CALLS = {
         "protocol", "status", "setMode", "setLan", "setBoot", "attach", "detach", "foreground", "createOwner", "setPassword", "users",
-        "setMaintenance",
+        "setMaintenance", "deleteData",
     };
 
     private String run = "";

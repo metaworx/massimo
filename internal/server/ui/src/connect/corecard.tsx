@@ -16,11 +16,12 @@
  */
 
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { Caption } from "../shared/caption";
 import { hid } from "../shared/cls";
 import { Switch } from "../shared/field";
 import { mounter } from "../shared/region";
 import { hostOf } from "./addresses";
-import { CORE_MODES, card, coreModeOf, coreOpenOnPhone, coreSet, forgotPassword, makeOwnerAsked, onCoreMaintenance, onCoreMode, openCore } from "./core";
+import { CORE_MODES, card, coreModeOf, coreOpenOnPhone, coreSet, deleteData, forgotPassword, makeOwnerAsked, onCoreMaintenance, onCoreMode, openCore } from "./core";
 import { plainState } from "./found";
 import type { CoreStatus } from "./types";
 
@@ -69,7 +70,9 @@ function CoreCard() {
   const why = card.failed.value;
   const own = card.own.value;
   const sending = card.sending.value;
+  const storing = card.storing.value;
   void card.draws.value; // a redraw asked for
+  const place = card.place.value;
   const read = !!st;
   const s: CoreStatus = st || {};
   const addon = s.addon ? CORE_ADDON[s.addon] : undefined;
@@ -83,13 +86,18 @@ function CoreCard() {
     plainState(line.current!, coreText(st, why, addon));
     get.current!.classList.toggle("hidden", !(addon && addon.get));
     open.current!.classList.toggle("hidden", !(s.running === true && s.url));
-    document.getElementById("core-card")!.setAttribute("aria-busy", sending ? "true" : "false");
+    document.getElementById("core-card")!.setAttribute("aria-busy", sending || storing ? "true" : "false");
   });
   return (
     <>
-      <header class="tile-head">
-        <h3 id="core-h">{t("connect.core")}</h3>
-      </header>
+      {/* a card's title, but in the tab "Server" a caption under the panel's name, as that panel's other tabs have theirs */}
+      {place === "tab" ? (
+        <Caption id="core-h" title={t("connect.core")} />
+      ) : (
+        <header class="tile-head">
+          <h3 id="core-h">{t("connect.core")}</h3>
+        </header>
+      )}
       <div class="section-body">
         <p id="core-notice" class="muted small">{t("connect.coreText")}</p>
         <div class="core-now">
@@ -147,6 +155,11 @@ function CoreCard() {
         <div id="core-forgot-row" class={"core-now" + hid(!(!addon && s.owner === true))}>
           <p class="muted small">{t("connect.coreUnlocked")}</p>
           <button type="button" id="core-forgot" onClick={forgotPassword}>{t("connect.coreForgot")}</button>
+        </div>
+        {/* the server's data, deleted while it is off (D218-A), on Settings and in the tab "Server", not on Add server */}
+        <div id="core-delete-row" class={"core-now" + hid(!(!addon && s.deletable === true && mode === "off" && place !== "add"))}>
+          <p class="muted small">{t("connect.coreDeleteText")}</p>
+          <button type="button" id="core-delete" class="amber" disabled={storing} onClick={deleteData}>{t("connect.coreDelete")}</button>
         </div>
         <p id="core-loopback" class={"muted small" + hid(mode === "off")}>{t("connect.coreLoopback")}</p>
         <p id="core-lost" class={"muted small" + hid(mode === "off")}>{t("connect.coreLost")}</p>

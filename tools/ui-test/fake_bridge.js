@@ -110,8 +110,11 @@
 //            done), and a createOwner that was done, or refused owner_exists,
 //            gives the server its owner. core.install() (the add-on's download page) and
 //            core.setup() (Massimo Server's setup) resolve null, the status
-//            changing by an event of the test's alone. coreFails {status, setMode,
-//            setLan, setBoot, setMaintenance, users, createOwner, setPassword, install, setup}: the message the
+//            changing by an event of the test's alone. core.deleteData() is refused
+//            err_core_not_off unless the mode is off, else the status has no owner and `deletable` false, and the
+//            servers kept at the phone's loopback, or with the CA key the status named, go; it resolves the status. The status
+//            names `ca`, that of the answer at https://127.0.0.1:8099/, once the server has an owner made here or runs. coreFails {status, setMode,
+//            setLan, setBoot, setMaintenance, users, createOwner, setPassword, deleteData, install, setup}: the message the
 //            call rejects with, read at each call, also for status; holdCore true: the next
 //            setMode, setLan or setBoot answers only once the test calls
 //            window.__fakeBridge.answerCore(), the state set at once, so that a
@@ -1099,6 +1102,11 @@
         : { addon: st.addon, needs_setup: false, owner: false, mode: "off", lan: false, boot: false, running: false, starting: false, address: "", url: "", version: "", error: "", notifications: false, battery: false };
     rec.coreEvent = () => window.dispatchEvent(new CustomEvent("massimo", { detail: { type: "core", status: view() } }));
     const MODES = ["off", "foreground", "permanent"];
+    // the status names the server's CA key once there is one, as the answer at the loopback has it
+    const named = () => {
+      const ca = ((cfg.answers || {})["https://127.0.0.1:8099/"] || {}).ca;
+      if (ca) st.ca = ca;
+    };
     const noAddon = () => refused("Massimo Server is not available on this phone.", "err_no_addon", {}, 20);
     // one call that changes the state: its rejection (a refusal of the argument as the bridge's err_bad_call, no add-on, or the test's failure),
     // the state set, and its answer at once or where the test says (holdCore); the answer is the status as it stands then
@@ -1149,6 +1157,7 @@
           st.starting = false;
           st.address = st.running ? "127.0.0.1:8099" : "";
           st.url = st.running ? "https://127.0.0.1:8099/" : "";
+          if (st.running) named();
         });
       },
       setLan(on) {
@@ -1181,7 +1190,10 @@
       createOwner(name, password) {
         call("core.createOwner", name, password);
         return write("createOwner", (a) => {
-          if (!a.refused || a.refused === "owner_exists") st.owner = true;
+          if (!a.refused || a.refused === "owner_exists") {
+            Object.assign(st, { owner: true, deletable: true });
+            named();
+          }
         });
       },
       setPassword(name, password, secondFactorOff) {
@@ -1191,6 +1203,19 @@
       install() {
         call("core.install");
         return opens("install");
+      },
+      deleteData() {
+        call("core.deleteData");
+        if (st.addon !== "ok") return noAddon();
+        if (st.mode !== "off") return refused("Turn the server on this phone off first.", "err_core_not_off", {}, 20);
+        const fail = (cfg.coreFails || {}).deleteData;
+        if (fail) return answerOf("error:" + fail, 20);
+        Object.assign(st, { owner: false, deletable: false, lan: false, boot: false });
+        // the adapter forgets its entries of the server on this phone: at the loopback, or with the CA key it named
+        const ca = st.ca;
+        delete st.ca;
+        rec.servers = rec.servers.filter((s) => !(ca && s.ca_fingerprint === ca) && ![s.lan, s.remote].some((u) => /^https?:\/\/127\.0\.0\.1:8099\//.test(u || "")));
+        return later(view(), 20);
       },
       setup() {
         call("core.setup");

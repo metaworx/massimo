@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -685,7 +686,7 @@ func TestScopedLogOfAMoveNamesNoOtherRoom(t *testing.T) {
 }
 
 // The summary a guest keeps of its own command and unconfirmed lines is what
-// the page words them by, and no more: the state and budget of a command, the
+// the page words them by, and no more: the state and budget of a failed command, the
 // write, the room, the outcome and the devices by radio address with what they
 // show; never the target, the key, a serial or a device's flags.
 func TestScopedLogKeepsTheWordsOfACommandAndAnUnconfirmedWrite(t *testing.T) {
@@ -717,6 +718,29 @@ func TestScopedLogKeepsTheWordsOfACommandAndAnUnconfirmedWrite(t *testing.T) {
 	}
 	if b, _ := json.Marshal(lines); strings.Contains(string(b), "MEQ0000777") || strings.Contains(string(b), "192.168") {
 		t.Errorf("a serial or an address in the log: %s", b)
+	}
+}
+
+// The radio budget is on the lines of failed commands alone, on every other the
+// state (AP HouseSettings, D28-C).
+func TestScopedLogHasTheBudgetOfFailedCommandsAlone(t *testing.T) {
+	t.Parallel()
+	v, clock, _, key := scopedStreamRig(t)
+	room1 := v.roomRowID(t, "KEQ0000100", 1)
+	ids := map[string]int64{}
+	for i, state := range []string{store.StateSent, "retried", store.StateAcknowledged, store.StateDropped, store.StateFailed} {
+		ids[state] = v.roomLine(t, "KEQ0000100", clock.Now().Add(time.Duration(i-10)*time.Minute), room1, 0, event{Kind: "command", Source: "queue", Level: "warn",
+			Summary: map[string]any{"state": state, "duty_pct": 3, "free_slots": 40}})
+	}
+	lines := logLinesOf(t, v.ts, key, "?level=debug", nil)
+	for state, id := range ids {
+		want := map[string]any{"state": state}
+		if state == store.StateDropped || state == store.StateFailed {
+			want["duty_pct"], want["free_slots"] = float64(3), float64(40)
+		}
+		if got := lineByID(t, lines, id)["summary"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v, want %v", state, got, want)
+		}
 	}
 }
 
