@@ -254,6 +254,11 @@
 //   appVersion the app's version about() gives, "0.18.0-test" by default
 //   canStrong false for a phone without a strong biometric enrolled, as
 //            about()'s can says (true by default)
+//   holdFront true: front() answers only once the test calls
+//            window.__fakeBridge.answerFront(inFront); else true at once
+//   coreNotDeleted true: core.deleteData() forgets the phone's entries and
+//            rejects with the code not_deleted, the data left, as read at
+//            each call
 //   storeLogin keep(id, url, proof)'s answers in turn (Store login,
 //            contract version 7): true (the default), the server's
 //            session's user then its login, its key's id from keys;
@@ -984,6 +989,13 @@
   if (!(cfg.contract < 7)) {
     // version 7: the app's version, Exit and Store login (AP MobileApp, Block 19)
     Object.assign(window.massimo, {
+      front() {
+        call("front");
+        if (!cfg.holdFront) return later(true, 20);
+        return new Promise((resolve) => {
+          rec.answerFront = resolve;
+        });
+      },
       about() {
         call("about");
         return later({ version: cfg.appVersion || "0.18.0-test", can: cfg.canStrong !== false });
@@ -1210,11 +1222,13 @@
         if (st.mode !== "off") return refused("Turn the server on this phone off first.", "err_core_not_off", {}, 20);
         const fail = (cfg.coreFails || {}).deleteData;
         if (fail) return answerOf("error:" + fail, 20);
-        Object.assign(st, { owner: false, deletable: false, lan: false, boot: false });
+        const left = !!cfg.coreNotDeleted;
+        Object.assign(st, { owner: false, deletable: left, lan: false, boot: false });
         // the adapter forgets its entries of the server on this phone: at the loopback, or with the CA key it named
         const ca = st.ca;
         delete st.ca;
         rec.servers = rec.servers.filter((s) => !(ca && s.ca_fingerprint === ca) && ![s.lan, s.remote].some((u) => /^https?:\/\/127\.0\.0\.1:8099\//.test(u || "")));
+        if (left) return refused("The data could not all be deleted.", "not_deleted", {}, 20);
         return later(view(), 20);
       },
       setup() {

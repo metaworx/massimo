@@ -72,6 +72,8 @@ class LocalOwnerTest : LocalTest() {
         Fingers.check()
         launch()
         page.waitFor("!document.getElementById('core-modes').classList.contains('hidden')", "the card's modes")
+        // the dialog has the switch by what about said of the phone's biometric
+        page.waitFor("conn.version !== ''", "about answered")
         page.click("#core-mode-foreground")
         page.waitFor("!!document.getElementById('phone-owner-keep')", "the owner's dialog with its switch")
         assertEquals("the switch is on", "true", page.eval("document.getElementById('phone-owner-keep').checked", "the switch"))

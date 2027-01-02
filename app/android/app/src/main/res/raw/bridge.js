@@ -94,6 +94,8 @@
     api.settings = () => call("settings");
     api.saveSettings = (s) => call("saveSettings", s || {});
     api.about = () => call("about");
+    // answered once the app is in front, false where it is not in time, within version 14
+    api.front = () => call("front");
     api.exit = () => call("exit");
     // keep's proof, and proofStart and proofFinish, the two messages of a
     // proof of the password the page makes by OPAQUE, within version 7 on

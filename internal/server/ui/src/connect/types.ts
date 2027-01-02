@@ -312,6 +312,8 @@ export interface Bridge {
   saveSettings(s: AppSettings): Promise<AppSettings>;
   about?(): Promise<{ version?: string; can?: boolean } | null>;
   exit?(): Promise<null>;
+  /** Answered once the app is in front, false where it is not in time (contract version 14). */
+  front?(): Promise<boolean>;
   keep?(id: string, url: string, proof?: string): Promise<boolean>;
   proofStart?(id: string, url: string, user: string, ke1: string): Promise<ProofStart>;
   proofFinish?(id: string, url: string, login: string, ke3: string): Promise<string | Step>;

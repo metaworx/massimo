@@ -1006,7 +1006,7 @@ the page sees only what follows.
   for an invitation's link, and `open` takes a server's address with
   the fragment `#invite=…&user=…` or `#user=…` ("An invitation's link").
   Within version 14, which is unreleased, so with no new number, came too
-  the server on the phone at `https` (the status's `url`) and the status's `ca`
+  `front()`, the server on the phone at `https` (the status's `url`) and the status's `ca`
   (AP MobileApp v2.7, Blocks 25 and 26),
   and `core.deleteData` and the status's `deletable` (Block 29).
 - **What the number says of a server.**
@@ -1064,6 +1064,7 @@ the page sees only what follows.
 | `signOutAll()` | `null` | the same for every server the app holds a session for, at the address that answers with its node, the LAN one first, never a plain one of a server with a CA ("The server's CA"); each forgotten at once |
 | `settings()` | the app's settings | reads them (below) |
 | `saveSettings(s)` | the app's settings as saved | keeps what `s` gives, the rest as it was, and applies it; an appearance that is none is refused |
+| `front()` | a boolean | within version 14 (no new number), the connect page alone: answers `true` once the app is in front, its activity resumed and no screen it opened still on its way over it, and `false` where it is not within 3 minutes; the page waits on it before it asks for the fingerprint (AP MobileApp v2.7, Block 27) |
 | `about()` | `{version, can}` | the app's version, the build's `versionName` (Android), which the list's ☰ shows first, and `can`, whether the phone has a strong biometric enrolled, as `login.status()`'s, which Store login needs; asked again as a server's settings open (version 7) |
 | `exit()` | `null` | ends the app as a swipe from the recent apps does (version 7; AP MobileApp, D91-A): drops the sessions held in memory, each one recorded as held moving into its server's `unended` with its revoke code at once (`MassimoApp.exit`), sends nothing to a server from then on, a check the page asked for just before among it, and a run begun before it (a check, Sign out of all, Forget login, Remove, Forget all) ends at its next request, what it left staying noted for the next start (D134-A), answers the page no more, and ends the task (`finishAndRemoveTask`); the codes go at the next start's contact. Android only |
 | `keep(id, url, proof)` | `true`, or `false` | Store login (version 7): keeps the login by fingerprint for the session the app holds for the server at `url`, one of its addresses without a fragment, the one the probe found, as `login.keep` does for a server's page: the user from `GET /api/v1/me`, a key of the user's made with the session (`POST /api/v1/users/{name}/tokens`, labelled with the phone, bound to the phone where the server can bind: version 8), the fingerprint asked once and the key sealed under the app key with its revoke code beside its id; a login kept bound then has the app hold a session of its key in place of the password's, which it ends (within version 9, "The login bound to the phone", D165-A), or where that fails, the password's owed it at the next opening (D166-A); `false`, nothing kept and the key revoked again, where the prompt was not passed; never over plain HTTP, the private ranges included (AP ServerTrust, D27-A: the bridge rejects with the words of "Over plain HTTP", nothing is made or sent); refused without a session held there. `proof`, optional (within version 7 in 0.18 and 9 in 0.19, AP MobileApp, D162-A), a proof of the user's password that `proofFinish` answered, goes with the key's request as `X-Massimo-Password-Proof`, beside `bind_key` and `bind_proof` where the server can bind; where the server asks for the password first, it rejects with the `code` `password_needed` and its `params`, `user` and `way` (docs/api-v1.md, "The password asked again"), in plain words, as `login.keep` does |
@@ -1082,7 +1083,7 @@ the page sees only what follows.
 | `core.createOwner(name, password)` | `{}`, or `{refused}` | makes the server's first owner, only while it has no user (D205-C), as `massimo user add` does on a box, by the store alone and by no HTTP request; the name and password rules are those of every user: `refused` is `bad_name`, `name_taken`, `owner_exists`, `too_short`, `too_long`, `common` or `context` |
 | `core.setPassword(name, password, secondFactorOff)` | `{}`, `{code, code_expires_at}` or `{refused}` | sets a user's password as `massimo user passwd` does, which ends the user's sessions, and, with `secondFactorOff` `true` and a second factor there, turns it off as `massimo user totp off` does: the next sign-in asks the one-time code answered here beside the password. With `secondFactorOff` `true` where there is no second factor and the sign-in still asks such a code, left by an earlier reset (lost maybe, expired or void), a new one is made, as `massimo user totp <name> code` does, and answered. `refused` is `no_user` or a rule of the password's. These three calls reject with `err_no_addon` where `addon` is not `ok`, with `err_bad_call` for an argument of another kind, and no password is kept, logged or put into an answer or an error. Where the add-on refuses a call of these, or a change of the mode or a switch, they reject in the app's words with the `code` `cannot_run` (this phone cannot run the server), `not_kept` (the choice could not be kept) or `users_failed` (a call on the users did not work; why is in the add-on's log alone) |
 | `core.setMaintenance(on)` | `{on}`, or `{on, since}` | switches the maintenance mode of the phone's server on or off (docs/server.md, "Maintenance mode"; AP IncidentTools v1.2, Block 12), by the store alone, while the server runs and while it does not; on makes no maintenance key and closes the Cube proxies, and changes nothing where the mode is on. It rejects with `err_bad_call` for an argument that is no boolean, with `err_no_addon` where `addon` is not `ok`, and with the `code` `not_kept` where the core did not make the switch. The page shows the switch only where the status has `maintenance`, and reads the status again after the call |
-| `core.deleteData()` | the status | within version 14 (no new number); deletes the data of the phone's server (AP MobileApp v2.7, Block 29; D218-A): all in its data directory, and the add-on's choices back to their defaults, only while the mode is `off` and the server neither runs nor starts. The app then forgets its entry of that server, with its login, session and pin, asking no server: the entries at the phone's loopback, port 8099, those of the same node with the same CA, and those pinned to the CA key the status named as `ca`, which the app reads before the call. An entry kept at an address on the network alone goes so too; one with another CA key, or none (plain HTTP), stays. It rejects with the `code` `not_off` where the server is not off, with `not_kept` where the choices could not be saved, nothing deleted, with `not_deleted` where data was left behind (`deletable` stays `true`, and a second call removes it), and with `err_no_addon` where `addon` is not `ok` |
+| `core.deleteData()` | the status | within version 14 (no new number); deletes the data of the phone's server (AP MobileApp v2.7, Block 29; D218-A): all in its data directory, and the add-on's choices back to their defaults, only while the mode is `off` and the server neither runs nor starts. The app then forgets its entry of that server, with its login, session and pin, asking no server: the entries at the phone's loopback, port 8099, those of the same node with the same CA, and those pinned to the CA key the status named as `ca`, which the app reads before the call. An entry kept at an address on the network alone goes so too; one with another CA key, or none (plain HTTP), stays. Since a server there may be another that has the same CA key, as a box whose backup, its key with it, was restored on the phone, such an entry is removed as `remove` does: its key and session are revoked at the server where it answers, else their revoke codes are kept. The entries are forgotten where the call rejects with `not_deleted` too, the data being out of use then. It rejects with the `code` `not_off` where the server is not off, with `not_kept` where the choices could not be saved, nothing deleted, with `not_deleted` where data was left behind (`deletable` stays `true`, and a second call removes it), and with `err_no_addon` where `addon` is not `ok` |
 | `core.install()` | `null` | opens the add-on's download page, the F-Droid repository of the app's flavour, in the browser; rejects where the flavour has no page (`play`) |
 | `core.setup()` | `null` | opens Massimo Server's setup, which asks for what **Always** needs: the notification permission (Android 13 and later), then the service's start, then the battery list; rejects with `err_no_addon` where `addon` is not `ok` |
 | `push` | | push to this phone (Block 8); absent where the app has none |
@@ -3603,9 +3604,15 @@ and can do nothing more. No extra changes a setting.
   The dialog that makes the owner has the switch "Log in by fingerprint next
   time", on as it opens, where the phone has a strong biometric
   (`about`'s `can`) and the app can sign in at a new server.
-  While it stores the login the page sends no change of the server and offers
-  no deletion of its data, and **Add server** stays the page where that was
-  shown, though the first server saved would move to **Servers** (D215-A).
+  Before the sign-in, and again before the keeping, the page waits until the
+  app is in front (`front()`) and the page visible: under **Always** Massimo
+  Server's setup opens over the app, with the notification question and the
+  battery list, and Android shows no fingerprint prompt to a covered app. Not
+  back within 3 minutes, the line says that the login was not stored yet.
+  While it stores the login the page sends no change of the server, offers
+  neither **Open this phone's server** nor a deletion of its data,
+  and **Add server** stays the page where that was shown, though the first
+  server saved would move to **Servers** (D215-A).
   With it on, the page holds the name and the password until the server runs in
   the mode chosen, then adds **This phone** by the sign-in that saves a server
   pinned (`signInStart`, `signInFinish`; "On its own phone") and keeps the login
@@ -3673,9 +3680,11 @@ and it is offered for adding under no other address (AP MobileApp v2.3).
   The server speaks TLS at the loopback as at every address, under its own
   certificate authority, and answers no plain HTTP there.
   The app takes the CA key from the add-on's status (`ca`), over the checked
-  binding, and pins it for this address in `probe` and `save`, asking no
-  question. It takes it neither from a handshake nor from the page: a handshake
-  of another CA there is refused and nothing sent.
+  binding, and pins it for this address in `probe`, and in `save` for a new
+  record, asking no question; a record there already is pinned by `probe`
+  alone, which has the server's node from the address.
+  It takes it neither from a handshake nor from the page: a handshake of another
+  CA there is refused and nothing sent.
   Where the add-on's key differs from the pin of the phone's entry, and the
   address, asked under the add-on's key, answers with the entry's node, the pin
   is replaced, the one exception to a CA that stays, and the session and the

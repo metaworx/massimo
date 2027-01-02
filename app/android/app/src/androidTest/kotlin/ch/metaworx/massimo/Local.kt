@@ -20,6 +20,7 @@ import java.net.NetworkInterface
 import java.net.Proxy
 import java.net.Socket
 import java.net.URL
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -259,10 +260,19 @@ object Local {
         }
     }
 
-    /** answers reports whether the server answers `GET /healthz` at the loopback with its `ok`. */
+    /**
+     * answers reports whether the server answers `GET /healthz` at the loopback with its `ok`; false while the server has
+     * not made its certificate authority, as at its first start.
+     */
     fun answers(): Boolean = try {
-        val (code, body) = get("healthz")
-        code == 200 && JSONObject(body).optBoolean("ok")
+        if (caFile().isBlank()) {
+            false
+        } else {
+            val (code, body) = get("healthz")
+            code == 200 && JSONObject(body).optBoolean("ok")
+        }
+    } catch (e: GeneralSecurityException) {
+        false
     } catch (e: IOException) {
         false
     } catch (e: org.json.JSONException) {

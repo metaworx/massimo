@@ -22,14 +22,28 @@ object PhoneEntries {
     }
 
     /**
-     * deleting runs [delete], `core.deleteData`, and then [forget] with the key [ca] answered before: a server whose data is
-     * gone names none. A deletion that fails forgets nothing.
+     * deleting runs [delete], `core.deleteData`, then [forget] with the key [ca] answered before (a server whose data is gone
+     * names none), which calls its continuation; [done] gets the deletion's result after that. A deletion that answers
+     * `not_deleted` forgets as well, the data being out of use and the key gone with it; another failure forgets nothing.
      */
-    fun <T> deleting(ca: () -> String, delete: () -> T, forget: (ca: String) -> Unit): T {
+    fun <T> deleting(ca: () -> String, delete: () -> T, forget: (ca: String, then: () -> Unit) -> Unit, done: (Result<T>) -> Unit) {
         val key = ca()
-        val answer = delete()
-        forget(key)
-        return answer
+        val answer = runCatching(delete)
+        val gone = answer.isSuccess || (answer.exceptionOrNull() as? BridgeException)?.code == ServerLink.NOT_DELETED
+        if (gone) forget(key) { done(answer) } else done(answer)
+    }
+
+    /**
+     * forget forgets [entries]: those at the phone itself by [here], asking no server; the others by [elsewhere], one after
+     * the other, each calling its continuation; then [done].
+     */
+    fun forget(entries: List<Server>, here: (Server) -> Unit, elsewhere: (Server, next: () -> Unit) -> Unit, done: () -> Unit) {
+        val (mine, others) = entries.partition { atPhone(it.lan) || atPhone(it.remote) }
+        mine.forEach(here)
+        fun next(i: Int) {
+            if (i == others.size) done() else elsewhere(others[i]) { next(i + 1) }
+        }
+        next(0)
     }
 
     /** atPhone says whether [url] is an address of the phone itself, over either scheme, at the add-on's port. */

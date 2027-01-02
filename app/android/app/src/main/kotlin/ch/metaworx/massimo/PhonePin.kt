@@ -10,8 +10,8 @@ import org.json.JSONObject
  * v2.7, Block 26, D216-C; docs/app.md, "On its own phone"): the CA key the
  * add-on's status names ([ca], [ch.metaworx.massimo.link.Link.CA]), which the
  * add-on's signature vouches for, and nothing else. At the phone's own address
- * ([Addresses.phoneServer]) that key is pinned in [probe] and [save] without a
- * question: never one taken from a handshake, and never one the page names. A
+ * ([Addresses.phoneServer]) that key is pinned in [probe], and in [save] for a
+ * new record, without a question: never one taken from a handshake, and never one the page names. A
  * handshake of another CA there is refused with nothing sent.
  *
  * The one exception to a CA that stays ([ServerStore.repinPhone]): where the
@@ -92,23 +92,14 @@ class PhonePin(
         probe(urls, null, pin) { _, at, by -> ask(at, by) }
 
     /**
-     * save is [ServerStore.save] for [input], [old] being the record it
-     * changes: at the phone's own address a record without a CA takes the
-     * add-on's key, and a new record is kept only with it. A CA held is
-     * replaced by [probe] alone, which has the server's node from the address.
+     * save is [ServerStore.save] for [input], [old] being the record it changes: a new record at the phone's own address is
+     * kept only with the add-on's key. A record there already is pinned by [probe] alone, which has the server's node from
+     * the address: a save would pin it on the address typed, and what it holds of another server could go to this one.
      */
     fun save(input: JSONObject, old: Server?): Server {
-        if (listOf("lan", "remote").none { Addresses.phoneServer(ServerStore.str(input, it)) }) return servers.save(input)
+        if (old != null || listOf("lan", "remote").none { Addresses.phoneServer(ServerStore.str(input, it)) }) return servers.save(input)
         val key = key()
-        if (old == null) {
-            if (key.isEmpty()) throw BridgeException(R.string.err_core_not_running)
-            return servers.savePinned(input, key, "") ?: throw BridgeException(R.string.err_ca_kept, code = ServerStore.CA_KEPT)
-        }
-        val saved = servers.save(input)
-        if (key.isNotEmpty() && saved.ca.isEmpty()) {
-            servers.pinned(saved.id, key)
-            changed(saved)
-        }
-        return servers.get(saved.id) ?: saved
+        if (key.isEmpty()) throw BridgeException(R.string.err_core_not_running)
+        return servers.savePinned(input, key, "") ?: throw BridgeException(R.string.err_ca_kept, code = ServerStore.CA_KEPT)
     }
 }

@@ -151,12 +151,19 @@ class PhonePinTest {
         assertEquals(other, store.get(s.id)?.ca)
     }
 
+    // A record there already is not pinned on the address typed: the probe pins it once the address answers with its node,
+    // and then forgets what was held under another key.
     @Test
-    fun aSaveOverAnotherLearnedKeyForgetsWhatWasHeld() {
+    fun aSaveOfARecordThereAlreadyLeavesThePinningToTheProbe() {
         val s = store.save(JSONObject().put("name", "Kitchen").put("node", "node-a").put("lan", lan))
         assertTrue(store.learned(s.id, "node-a", lan, other))
         val learnt = store.get(s.id)!!
-        pins.save(JSONObject().put("id", s.id).put("name", "Kitchen").put("node", "node-a").put("lan", phone), learnt)
+        val moved = pins.save(JSONObject().put("id", s.id).put("name", "Kitchen").put("node", "node-a").put("lan", phone), learnt)
+        assertEquals("", moved.ca)
+        probe(listOf(phone), moved, node = "node-b")
+        assertEquals("another node answers there", "", store.get(s.id)?.ca)
+        assertEquals(emptyList<String>(), forgotten)
+        probe(listOf(phone), store.get(s.id))
         assertEquals(own, store.get(s.id)?.ca)
         assertEquals(listOf(s.id), forgotten)
     }
@@ -173,9 +180,11 @@ class PhonePinTest {
     }
 
     @Test
-    fun anEntryMovedToThePhonesAddressIsPinned() {
+    fun anEntryMovedToThePhonesAddressIsPinnedByTheProbe() {
         val old = entry(lan, "", "Kitchen")
         val moved = pins.save(JSONObject().put("id", old.id).put("name", "Kitchen").put("node", "node-a").put("lan", phone), old)
-        assertEquals(own, moved.ca)
+        assertEquals("", moved.ca)
+        probe(listOf(phone), moved)
+        assertEquals(own, store.get(old.id)?.ca)
     }
 }

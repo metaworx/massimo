@@ -445,16 +445,48 @@ async function storeLogin(login: OwnerMade["login"], taken: boolean) {
   say(t("connect.phoneLoginLater"));
 }
 
+// FRONT_SHOWN_MS is how long the page waits to be visible once the app says it is in front.
+const FRONT_SHOWN_MS = 10_000;
+
+// inFront waits until the app is in front and the page visible: under Always Massimo Server's setup and Android's dialogs
+// lie over the app, which shows no fingerprint prompt then. False where that does not come in time.
+async function inFront(): Promise<boolean> {
+  if (can("front")) {
+    try {
+      if ((await conn.bridge!.front!()) === false) return false;
+    } catch (e) {
+      return false;
+    }
+  }
+  if (document.visibilityState !== "visible") {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        if (document.visibilityState !== "visible") return;
+        clearTimeout(timer);
+        document.removeEventListener("visibilitychange", done);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        document.removeEventListener("visibilitychange", done);
+        resolve();
+      }, FRONT_SHOWN_MS);
+      document.addEventListener("visibilitychange", done);
+    });
+  }
+  return document.visibilityState === "visible";
+}
+
 // keepOwnerLogin adds "This phone" by the sign-in that saves a server pinned
 // and keeps the login; true where it is kept.
 async function keepOwnerLogin(login: NonNullable<OwnerMade["login"]>, taken: boolean): Promise<boolean> {
   const url = (taken && (await ownServer()) && card.status.peek()?.url) || "";
-  if (url && (await dropStale(url, own.node))) {
+  if (url && (await inFront()) && (await dropStale(url, own.node))) {
     const server = await signInUnasked(url, login.user, login.password, own.node, t("connect.coreName"));
     // the app saves the server before it signs in, so that a sign-in that fails can leave an entry: the list read again
     await loadServers();
     if (server) {
       await probeServer(serverById(server.id));
+      if (!(await inFront())) return false;
       try {
         const kept = await conn.bridge!.keep!(server.id, url);
         await loadServers();
@@ -587,18 +619,21 @@ export async function deleteData() {
   let st: CoreStatus | null = null;
   // seq as Delete is pressed, the guard coreSet holds: an event that came after the call was made is newer than its answer
   let at = seq;
-  const calls = { deleteData: () => ((at = seq), core.deleteData()) };
+  let asked = false;
+  const calls = { deleteData: () => ((at = seq), (asked = true), core.deleteData()) };
   try {
     st = await window.MassimoParts.phoneDelete($("phone-ask"), calls);
   } finally {
     asking = false;
   }
-  if (!st) return;
-  forgetOwn();
+  // a deletion that failed may have taken the data out of use, and the app its entries, all the same: the list read anew
+  if (!asked) return;
+  if (st) forgetOwn();
   const had = conn.servers.map((s) => s.id);
   await loadServers();
   had.filter((id) => !serverById(id)).forEach(takeBack);
   if (conn.open && !serverById(conn.open)) settingsClosed();
+  if (!st) return;
   showCore(at === seq ? st : card.status.peek());
   say(t("connect.phoneDeleted"));
   // the button the dialog gave the focus back to is gone with the data: to the card's mode, or the links where no card shows
@@ -631,6 +666,7 @@ export async function coreOpenOnPhone(name: "install" | "setup") {
  * a time, which every ask gets; its save is shared with an invitation's (phoneEntry).
  */
 export function openCore(): Promise<boolean> {
+  if (card.storing.peek()) return Promise.resolve(false);
   opening ||= openPhone().finally(() => {
     opening = null;
   });

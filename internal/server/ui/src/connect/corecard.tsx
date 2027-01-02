@@ -105,7 +105,7 @@ function CoreCard() {
           <button type="button" id="core-get" class="hidden" ref={get} onClick={(ev) => whileBusy(ev.currentTarget, () => coreOpenOnPhone("install"))}>
             {t("connect.coreGet")}
           </button>
-          <button type="button" id="core-open" class="hidden" ref={open} onClick={(ev) => whileBusy(ev.currentTarget, openCore)}>
+          <button type="button" id="core-open" class="hidden" ref={open} disabled={storing} onClick={(ev) => whileBusy(ev.currentTarget, openCore)}>
             {t("connect.coreOpen")}
           </button>
         </div>

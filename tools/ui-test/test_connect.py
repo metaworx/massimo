@@ -2711,6 +2711,22 @@ def test_connect_core_server_delete_data_on_settings_keeps_the_focus(new_context
     page.locator("#core-delete-row").wait_for(state="visible")
 
 
+def test_connect_core_server_delete_data_left_behind_reads_the_list_again(new_context, case, watch, guard):
+    """A deletion that could not remove all says so in the dialog, and the app forgot its entry all the same: the list is read
+    again once the dialog is left."""
+    own = server("s1", "This phone", CORE_NODE, lan=CORE_URL)
+    page = open_connect(new_context, guard, watch, dict(core_config(deletable=True), servers=[own], coreNotDeleted=True))
+    assert wait_until(page, "!!document.getElementById('core-status').textContent", 3)
+    open_page(page, "app")
+    page.locator("#core-delete").click()
+    box = page.locator("dialog.phone-dialog")
+    box.locator("#phone-delete-yes").click()
+    box.locator(".phone-error", has_text="could not all be deleted").wait_for()
+    box.locator(".form-cancel").click()
+    box.wait_for(state="detached")
+    assert wait_until(page, "conn.servers.length === 0", 3), "the list read again"
+
+
 def test_connect_core_card_absent_without_core(new_context, case, watch, guard):
     """A bridge without `core`, an app that has not the server built in, shows no card and makes no call of it, whatever else it
     has; a `core` event the page gets all the same changes nothing."""
@@ -3003,6 +3019,40 @@ def test_connect_core_card_owner_login_that_cannot_be_stored(new_context, case, 
     assert bridge_calls(page, "keep") == [] and "signInFinish" not in signin_calls(page)
     assert page.evaluate("window.__fakeBridge.servers.length") == 0
     assert_password_dropped(page)
+
+
+@pytest.mark.parametrize("back", [True, False])
+def test_connect_core_card_owner_login_waits_for_the_app_in_front(new_context, case, watch, guard, back):
+    """Nothing is signed in while the app says it is not in front, as under Always with the add-on's setup over it; back in
+    time the login is stored, else the line says where it can be."""
+    page = open_unowned(new_context, guard, watch, holdFront=True)
+    create_owner(page)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'front')", 15), f"asked: {bridge_calls(page)}"
+    assert signin_calls(page) == [] and page.locator("#core-open").is_disabled(), "waits, the server's page not offered"
+    if not back:
+        page.evaluate("() => window.__fakeBridge.answerFront(false)")
+        wait_toast(page, page_text(page, "connect.phoneLoginLater"))
+        assert signin_calls(page) == [] and bridge_calls(page, "keep") == []
+        return
+    page.evaluate("() => { window.__fakeBridgeConfig.holdFront = false; window.__fakeBridge.answerFront(true); }")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'keep')", 15), f"kept: {bridge_calls(page)}"
+    assert wait_until(page, "!document.getElementById('core-open').disabled", 5)
+
+
+def test_connect_core_card_owner_login_waits_for_the_page_visible(new_context, case, watch, guard):
+    """A page still hidden is waited for, the app in front or not."""
+    page = open_unowned(new_context, guard, watch, holdFront=True)
+    page.evaluate("""() => {
+      window.__shown = 'hidden';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__shown });
+    }""")
+    create_owner(page)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'front')", 15), f"asked: {bridge_calls(page)}"
+    page.evaluate("() => { window.__fakeBridgeConfig.holdFront = false; window.__fakeBridge.answerFront(true); }")
+    frames(page)
+    assert signin_calls(page) == [], "not while hidden"
+    page.evaluate("() => { window.__shown = 'visible'; document.dispatchEvent(new Event('visibilitychange')); }")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'keep')", 15), f"kept: {bridge_calls(page)}"
 
 
 def test_connect_core_card_owner_login_holds_the_card(new_context, case, watch, guard):

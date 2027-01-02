@@ -575,9 +575,11 @@ class CoreController(
             // an owner
             val ownerless = why.contains("no owner")
             if (ownerless) {
-                OwnerMark.set(dataDir, false)
-                MaintenanceMark.set(dataDir, false)
-                CaMark.set(dataDir, "")
+                synchronized(dataLock) {
+                    OwnerMark.set(dataDir, false)
+                    MaintenanceMark.set(dataDir, false)
+                    CaMark.set(dataDir, "")
+                }
                 syncService(false)
             }
             synchronized(lock) {

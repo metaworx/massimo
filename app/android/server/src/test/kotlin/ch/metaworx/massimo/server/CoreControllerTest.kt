@@ -943,6 +943,7 @@ class CoreControllerTest {
         assertEquals("a-key", CaMark.get(dir))
         assertEquals("nothing is left behind", listOf("ca", "ca.new"), dir.list()!!.sorted())
     }
+
     @Test
     fun theDataDeletedTakesTheAuthoritysKeyWithIt() {
         val r = rig()

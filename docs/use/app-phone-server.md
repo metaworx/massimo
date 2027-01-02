@@ -87,6 +87,8 @@ and the backups kept on the phone are gone for good,
 and the app removes its entry **This phone** with its stored login.
 Other devices have to add the new server again.
 An entry of this server that you saved under a network address alone goes too.
+Where a server answers at that address, as a box with a copy of the phone's data,
+the app removes the entry as **Remove** does: its session and stored login end there.
 One without this server's certificate, as one saved over plain HTTP,
 stays in the list: remove it there.
 Where the app says that not all of the data could be deleted,
