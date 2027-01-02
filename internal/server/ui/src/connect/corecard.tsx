@@ -16,6 +16,7 @@
  */
 
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { Caption } from "../shared/caption";
 import { hid } from "../shared/cls";
 import { Switch } from "../shared/field";
 import { mounter } from "../shared/region";
@@ -88,9 +89,14 @@ function CoreCard() {
   });
   return (
     <>
-      <header class="tile-head">
-        <h3 id="core-h">{t("connect.core")}</h3>
-      </header>
+      {/* a card's title, but in the tab "Server" a caption under the panel's name, as that panel's other tabs have theirs */}
+      {place === "tab" ? (
+        <Caption id="core-h" title={t("connect.core")} />
+      ) : (
+        <header class="tile-head">
+          <h3 id="core-h">{t("connect.core")}</h3>
+        </header>
+      )}
       <div class="section-body">
         <p id="core-notice" class="muted small">{t("connect.coreText")}</p>
         <div class="core-now">

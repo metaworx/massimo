@@ -4964,6 +4964,14 @@ def requests_noted(page, method, end):
     return [u for m, u in page.requests if m == method and u.split("?")[0].endswith(end)]
 
 
+def show_card(page):
+    """Shows the connect page's card of the server on the phone where the page open does not hold it: on the Settings page
+    (D215-A), which has it in every mode."""
+    if page.locator("#core-card").is_hidden():
+        page.locator("#page-links .page-link[data-view=app]").click()
+    page.locator("#core-card").wait_for(state="visible")
+
+
 def owner_card(page):
     """The card open with the first owner's form."""
     assert wait_until(page, DIALOG_OPEN, 10), "the card opens"

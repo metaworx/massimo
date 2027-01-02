@@ -37,7 +37,7 @@ import pytest
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, assert_error_colour, assert_error_x, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, boxes, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
-                     sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results, show_toast, toast_aside, said_n)
+                     sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results, show_toast, toast_aside, said_n, show_card)
 
 CONNECT = URL + "ui/connect.html"
 
@@ -2132,13 +2132,6 @@ def core_says(page, key, **args):
 def core_calls(page):
     """The calls of the server on the phone the page made, as [name, argument]: the reads leave their argument out."""
     return [c[:2] if c[0] != "core.status" else c[:1] for c in bridge_calls(page) if c[0].startswith("core.")]
-
-
-def show_card(page):
-    """Shows the card of the server on the phone where the page open does not hold it: on the Settings page (D215-A)."""
-    if page.locator("#core-card").is_hidden():
-        page.locator("#page-links .page-link[data-view=app]").click()
-    page.locator("#core-card").wait_for(state="visible")
 
 
 def open_core(new_context, guard, watch, config, clock=False):

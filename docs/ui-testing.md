@@ -697,6 +697,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `requests_noted`:
   the requests of a method to a path, as `own_page` noted them.
   ("The helpers the test files shared")
+- `show_card`:
+  the connect page's card of the server on the phone shown,
+  on the Settings page where the page open does not hold it.
+  ("The helpers the test files shared")
 - `owner_card`:
   the card open with the first owner's form.
   ("The helpers the test files shared")
