@@ -5,6 +5,8 @@ package ch.metaworx.massimo
 
 import android.app.ActivityManager
 import android.os.SystemClock
+import android.view.View
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
@@ -25,7 +27,8 @@ import org.junit.runner.RunWith
  * open (the app's handover) closing it by Back too, all by what the page
  * tells the app is open (AP AppPages v1.1, Block 3; F53); Store login keeps the login of the session
  * held with one prompt, its key made at the server; the list pulled down
- * checks every server again; and a server's page that fails to load gives
+ * checks every server again, and is not to be pulled while anything that Back
+ * closes is open (D217-B); and a server's page that fails to load gives
  * way to the list, which says the server does not answer (D108-A). The
  * server gone after the list's probe found it is one whose address the app
  * holds closed, its probe's finding kept, since nothing stops the host's
@@ -193,12 +196,30 @@ class ListTest : EmulatorTest() {
         val t = Rig.a
         val id = add(t, A)
         ready(id)
-        val before = page.eval("conn.probeSeq[${q(id)}]", "the probes so far").toInt()
-        // from the list's top down, as a finger pulls it
-        val w = Rig.device.displayWidth
-        val hh = Rig.device.displayHeight
-        Rig.device.swipe(w / 2, hh / 4, w / 2, hh * 3 / 4, SWIPE_STEPS)
+        val before = probes(id)
+        pullDown()
         page.waitFor("conn.probeSeq[${q(id)}] > $before && conn.probes[${q(id)}].state === 'lan'", "the server checked again")
+    }
+
+    @Test
+    fun noPullDownWhileTheMenuIsOpen() {
+        val t = Rig.a
+        val id = add(t, A)
+        ready(id)
+        // a refresh under way as something opens ends with it: else the layout would take no later pull
+        sc.onActivity { pullLayout(it).isRefreshing = true }
+        page.click("#servers-menu > summary")
+        told(true)
+        sc.onActivity { assertFalse("still refreshing under the ☰", pullLayout(it).isRefreshing) }
+        val before = probes(id)
+        pullDown()
+        SystemClock.sleep(NO_PROBE_MS)
+        assertEquals("a server checked behind the ☰", before, probes(id))
+        Rig.device.pressBack()
+        page.waitFor("!document.getElementById('servers-menu').open", "☰ closed by Back")
+        told(false)
+        pullDown()
+        page.waitFor("conn.probeSeq[${q(id)}] > $before", "the server checked again, the ☰ closed")
     }
 
     @Test
@@ -253,14 +274,30 @@ class ListTest : EmulatorTest() {
         assertEquals("a toast of a server that does not answer", "0", page.eval("document.querySelectorAll('#toasts .toast-card').length", "the toasts"))
     }
 
-    // told waits until the page has told the app that something is open ([open] true) or nothing is, which its back callback follows.
+    // probes counts the checks of the server [id] that the list has begun.
+    private fun probes(id: String): Int = page.eval("conn.probeSeq[${q(id)}]", "the probes so far").toInt()
+
+    // pullDown swipes from the list's top down, as a finger pulls it.
+    private fun pullDown() {
+        val w = Rig.device.displayWidth
+        val h = Rig.device.displayHeight
+        Rig.device.swipe(w / 2, h / 4, w / 2, h * 3 / 4, SWIPE_STEPS)
+    }
+
+    private fun pullLayout(activity: MainActivity): SwipeRefreshLayout = activity.findViewById<View>(R.id.web).parent as SwipeRefreshLayout
+
+    // told waits until the page has told the app that something is open ([open] true) or nothing is, which its back callback and the list's pull down follow.
     private fun told(open: Boolean) {
         page.waitFor("back.told === $open", "the page's word of whether anything is open")
-        // the word has reached the activity too: its back callback is on exactly while something is open
-        Wait.until("the back callback ${if (open) "on" else "off"}") {
-            var on = false
-            sc.onActivity { on = it.onBackPressedDispatcher.hasEnabledCallbacks() }
-            on == open
+        // the word has reached the activity too: its back callback is on exactly while something is open, the pull down off then
+        Wait.until("the back callback ${if (open) "on" else "off"}, the pull down ${if (open) "off" else "on"}") {
+            var back = false
+            var pull = false
+            sc.onActivity {
+                back = it.onBackPressedDispatcher.hasEnabledCallbacks()
+                pull = pullLayout(it).isEnabled
+            }
+            back == open && pull != open
         }
     }
 
@@ -285,6 +322,7 @@ class ListTest : EmulatorTest() {
         val OTHER_FP = "SHA256:" + List(32) { "00" }.joinToString(":")
         const val DIALOG_MS = 20_000L
         const val NO_TOAST_MS = 2000L
+        const val NO_PROBE_MS = 2000L
         const val SWIPE_STEPS = 40
     }
 }

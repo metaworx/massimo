@@ -506,14 +506,29 @@ def test_versions_copy(page, case):
 
 AGES = ((5, 5, "second"), (125, 2, "minute"), (3 * 3600 + 5, 3, "hour"), (3 * 86400, 3, "day"))
 # The server's last answer put ago seconds back: what the list says of it,
-# its tooltip, and the time of day it should name.
-SET_REPLIED = """async (ago) => {
-  state.repliedAt = Date.now() - ago * 1000;
-  MassimoParts.header.render();
-  await new Promise((done) => setTimeout(done)); // the part draws after the call
-  const v = document.querySelector('#cube-problems .read-times > :nth-child(2)');
-  return [v.textContent, v.title, fmtTimeOfDay(new Date(state.repliedAt))];
+# its tooltip, and the time of day it should name. Every answer of the
+# server sets state.repliedAt to now (apiRequest of app.js), whichever
+# request it answers, and the page's reads draw the header again after it
+# (loadCubes, renderHomeNotice). The poll held (held_poll) stops the poll's
+# next run, not a request already under way, a poll's or a stream event's
+# read: its answer may land between the write and the read. So where the
+# read finds the time moved, it is written and drawn again, up to tries
+# times (null after the last); an unmoved time is the one the part drew
+# from, so the values are taken in the same turn as that check.
+SET_REPLIED = """async ([ago, tries]) => {
+  for (let i = 0; i < tries; i++) {
+    const written = Date.now() - ago * 1000;
+    state.repliedAt = written;
+    MassimoParts.header.render();
+    await new Promise((done) => setTimeout(done)); // the part draws after the call
+    const v = document.querySelector('#cube-problems .read-times > :nth-child(2)');
+    const read = [v.textContent, v.title, fmtTimeOfDay(new Date(state.repliedAt))];
+    if (state.repliedAt === written) return read; // no answer moved it since it was written
+  }
+  return null;
 }"""
+# How many times SET_REPLIED writes the time again where an answer moved it.
+REPLIED_TRIES = 5
 # How long ago, in the page's language, as the header says it.
 AGO = "([n, unit]) => new Intl.RelativeTimeFormat(i18n.lang, {numeric: 'always', style: 'short'}).format(-n, unit)"
 # The current time in the pile's list, which the header's clock moves on: the
@@ -525,14 +540,17 @@ def test_reads_times_ago(page, case):
     """How long ago the server last replied, relative in the page's
     language: seconds under a minute, then minutes, hours, days; the time of
     day the tooltip; the list counting on while it is open. The page's poll is
-    held meanwhile (held_poll), so that no answer of the server moves the
-    time SET_REPLIED writes."""
+    held meanwhile (held_poll), which stops its next run, not a request
+    already under way: where the answer of one moved the time SET_REPLIED
+    wrote, it writes it again."""
     assert page.locator(".pile-age").count() == 0, "no age above the pile"
     page.locator("#cube-problems .problems-sum").click()  # open, the list's times move on
     try:
         with held_poll(page):
             for ago, n, unit in AGES:
-                text, title, clock = page.evaluate(SET_REPLIED, ago)
+                got = page.evaluate(SET_REPLIED, [ago, REPLIED_TRIES])
+                assert got, f"{ago} s ago: an answer of the server moved the time each of the {REPLIED_TRIES} times it was written"
+                text, title, clock = got
                 assert text == page.evaluate(AGO, [n, unit]), f"{ago} s ago: {text!r}"
                 assert title == clock, f"its time of day the tooltip: {title!r} vs {clock!r}"
             before = page.locator(TIME_NOW).inner_text()
