@@ -6,7 +6,8 @@
  *
  * The page behind a dialog holds still: while one is shown, a wheel, a
  * finger or a key scrolls the dialog, where it has more than it shows, or
- * nothing, never the page. Every dialog of the web page and of the apps'
+ * nothing, never the page, and a pull down does not reload it in a phone's
+ * browser (style.css .page-held). Every dialog of the web page and of the apps'
  * connect page asks for it (dialog.tsx, connect/sheets.tsx).
  */
 
