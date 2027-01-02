@@ -602,6 +602,50 @@ func TestScopedAlertsOfAMadeUserStartAtItsCreation(t *testing.T) {
 	}
 }
 
+// A failed sign-in of a user the reader made stays that user's when the user
+// gets another login name: it is listed to the maker then, and one of a
+// user of another's who has the name now is not.
+func TestScopedAlertsOfAMadeUserAfterRename(t *testing.T) {
+	t.Parallel()
+	v, clock, _, _ := scopedStreamRig(t)
+	ctx := t.Context()
+	if _, err := v.st.AddRole(ctx, store.Role{Key: "maker-r", Capabilities: []string{"read", "setpoint", "notifications", "guests"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	mia, miaKey := v.guest(t, "mia", "maker-r", 0)
+	v.stayBetween(t, clock, "casa", mia.Name, -1, 1)
+	made, err := v.st.AddUser(ctx, store.User{Name: "maria", Role: store.RoleGuest}, "", mia.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := v.st.AddUser(ctx, store.User{Name: "nora", Role: store.RoleGuest}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock.Add(time.Minute)
+	failed := func(u store.User) int64 {
+		t.Helper()
+		insertLine(t, v.st, 0, event{Kind: "login_failed", Source: "server", Level: "warn", Time: clock.Now(),
+			Summary: map[string]any{"user": "maria", "user_uuid": u.UUID, "remote": "198.51.100.77"}, audit: true})
+		return storeEventID(t, v.st, 0, "login_failed")
+	}
+	hers := failed(made)
+	for _, names := range [][2]string{{"maria", "marie"}, {"nora", "maria"}} {
+		if _, err := v.st.RenameUser(ctx, names[0], names[1], "", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clock.Add(time.Minute)
+	others := failed(other)
+	alerts, _ := alertsOf(t, v.ts, miaKey, "?lines=true")
+	if got := alertIDs(alerts); !slices.Contains(got, hers) || slices.Contains(got, others) {
+		t.Errorf("mia's alerts %v: want the sign-in %d of the user she made, and not %d of who has the name now", got, hers, others)
+	}
+	if ids := logIDsOf(t, v.ts, miaKey, "?level=debug&limit=1000", nil); !slices.Contains(ids, hers) || slices.Contains(ids, others) {
+		t.Errorf("mia's log %v: want %d, not %d", ids, hers, others)
+	}
+}
+
 // A row written during a move is read by the room the device left, and says
 // nothing of the room it went to: no room id or uid in its state or its changes
 // (the re-review's item 6); a row of the room itself keeps them.
