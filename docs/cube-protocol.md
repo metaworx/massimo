@@ -358,6 +358,26 @@ and from serve's store on one of the owner's hosts (2026-11-11 to 14):
   its entry changes every 24 h, over a weekend after 48 h.
   Whether it follows the decalcification hour or noon itself is open.
   In auto mode it reports at the programme's switch points.
+- A temporary temperature, sent with `auto` and a temperature,
+  ended at a switch point of the week programme and at midnight
+  (2026-12-28 and 29, Cube firmware 1.1.3, one of the owner's Cubes,
+  a room of a wall thermostat and a radiator thermostat,
+  both holding one week programme:
+  17 °C until 06:00, 21 °C until 22:10, 17 °C until 24:00,
+  the next day starting at 17 °C too):
+  - Both reported `auto` with a temporary 6.0 °C at 22:07.
+    After the switch point at 22:10,
+    the radiator thermostat reported `auto` at 17.0 °C at 22:11:05,
+    the wall thermostat at 22:11:15.
+  - Sent `auto` with 6.0 °C again at about 22:12:30,
+    both reported it at 22:13:32, and still at 23:57.
+  - The server saw the wall thermostat at `auto` 17.0 °C at 00:01:05
+    and the radiator thermostat at 00:01:35,
+    nothing having been written to the room since 23:57.
+  - So midnight ended the temporary temperature
+    although the programme's temperature did not change there,
+    and both stayed in `auto`.
+  - Two adjacent periods of one temperature within a day were not observed.
 - A shutter contact reports only when the window moves.
 - How a setpoint shows in the L line
   (one of the owner's Cubes, firmware 1.1.3, read every 10 s;
@@ -462,8 +482,8 @@ and from serve's store on one of the owner's hosts (2026-11-11 to 14):
 The Cube serves a single TCP connection on port 62910.
 A second client, from the same or another computer,
 waits until the first one closes its connection or times out (observed with
-`massimo serve` holding the connection: `backup`,
-`status` and the original software all hung until `serve` was stopped).
+`massimo serve` holding the connection: `cube backup`,
+`cube status` and the original software all hung until `serve` was stopped).
 Every client therefore either shares one connection or takes turns,
 which is why Massimo's server should also act as a Cube for other clients.
 A turn wants a pause (2026-12-08, Cube firmware 1.1.3):
@@ -564,6 +584,17 @@ Massimo's proxy, software 1.4.6): a line it did not ask for comes back as "S:
 expected", "ACK expected" or "device list expected", each reply one line late,
 while the commands themselves still reach the Cube.
 
+`f:` alone, `cube.CmdGetNTP`, asks for the Cube's NTP servers.
+Not a capture of the original software:
+on 2026-12-30 the line was sent once to one of the owner's Cubes
+(firmware 1.1.3, `0113` in its greeting) through Massimo's LAN proxy,
+which passes it to the Cube as sent and relays the reply (`docs/proxy.md`),
+not over a direct connection.
+No radio was used.
+The reply came 0.3 s later, one line ending CR LF:
+
+    F:ntp.homematic.com,ntp.homematic.com
+
 Massimo's builder (`cube.CmdSetTime`: the Cube's own time-zone rules,
 then the seconds since 2000-01-01 00:00 UTC as 8 lowercase hex digits)
 was tried on the test Cube on 2026-11-27 (firmware 1.1.3,
@@ -659,7 +690,7 @@ and 3 per device it does not (AP ClockWakeup v1.3, D19-D).
 
 ### Verified on hardware with Massimo (2026-11-04, Cube JEQ…, live devices)
 
-Through `massimo restore` on a radiator thermostat:
+Through `massimo cube restore` on a radiator thermostat:
 0x11 preset temperatures (eco 17 → 16.5 shown on the device),
 0x10 week program (one day), 0x12 valve settings (boost 5 → 10 min,
 shown as 600 s on the device), each after a `z:` room wakeup;
@@ -667,6 +698,26 @@ shown as 600 s on the device), each after a `z:` room wakeup;
 `i:ffffffff,00000000` (portal polling off, confirmed by the C line).
 Budget per write: two memory slots while in flight,
 duty cycle +3 % for 0x11/0x12, +8 % for one day of 0x10.
+
+Two changes in a row, and a restore (2026-12-28, Cube firmware 1.1.3,
+one of the owner's Cubes, a radiator thermostat in manual 5.5 °C,
+through the web UI and the API of `serve`).
+A 0x11 carries all of a device's temperatures,
+so one built from a C line that does not show the last change yet
+takes that change back:
+
+- Comfort 21 → 21.5 °C, and about 2 s later eco 5.5 → 6 °C,
+  while the C line still showed 21 and 5.5:
+  the C line showed 21.5 °C 3 s after the first,
+  and both values about 16 s after the second.
+  Massimo builds the second 0x11 on what it sent last.
+- Both put back by one 0x11: in the C line after about 15 s.
+- Comfort 21.5 °C again, and a restore of the backup (21 °C)
+  while the C line still showed 21:
+  the server saw the change on its way and sent one 0x11,
+  where a comparison with the C line alone found nothing to do.
+  The restore ended 3 s after the change;
+  the C line never showed 21.5 °C, and still 21 °C at the last look, 107 s later.
 
 ### Pairing a device, as the original software does it
 
@@ -927,6 +978,23 @@ the wall thermostat's followed two minutes later, with its next report.
 Nothing else was sent: a boost ends by itself in the mode the devices had.
 One radio write, the duty cycle 18 % before and 21 % after.
 
+A setpoint write ends a boost at once (2026-12-28, Cube firmware 1.1.3,
+the owner's try):
+a room of four radiator thermostats and a wall thermostat was in a boost,
+its mode 3 first shown between 20:02:55 and 20:04:35.
+At 20:17:51, the boost still on,
+the web UI sent one room write of `auto` with 21.5 °C,
+and all five reported `auto` at 21.5 °C within 14 seconds.
+
+`auto` with a temperature keeps `auto` (2026-12-28, Cube firmware 1.1.3):
+a room of a wall thermostat and a radiator thermostat was in manual at 5.0 °C.
+At 18:53:39 it was sent `auto` without a temperature,
+and 8 seconds later both reported `auto` at 21.0 °C,
+the week programme's.
+At 18:54:20 it was sent `auto` with 6.0 °C,
+and 7 seconds later both reported `auto` at 6.0 °C.
+The valve stood at 0 % throughout.
+
 One wall thermostat per room (2026-11-12, the original software 1.4.6,
 Cube firmware not noted):
 moving a wall thermostat into a room that has one already is refused by the
@@ -1137,7 +1205,7 @@ So the room byte follows a 0x22, and a 0x23 of the room it names;
 a 0x23 of any other room changes nothing and flags the device.
 What a 0x23 does that names room 0 was not tried.
 Massimo's moves follow it since AP FakeGroup (Block 4, above),
-and `massimo fakecube` does the same (docs/admin/cli.md).
+and `massimo dev fakecube` does the same (docs/admin/cli.md).
 
 The C line is the Cube's record of the device's room,
 and the device can hold another,
@@ -1304,9 +1372,9 @@ and then DHCP again):
   and refused a TCP connection from another subnet.
   `massimo discover` takes gateway,
   netmask and DNS from `N` and only the DHCP flag from `c`;
-  `massimo netconfig` shows both, labelled.
+  `massimo cube network` shows both, labelled.
 - `C` writes the configuration; its payload is exactly the `c` reply's layout.
-  The frame as the software sent it and `massimo netconfig` sends it:
+  The frame as the software sent it and `massimo cube network` sends it:
 
       bytes 0..7   "eQ3Max*\0" bytes 8..17  the Cube's serial,
       padded with '*' (never "**********") byte 18      'C' bytes 19..22 ip
@@ -1329,34 +1397,35 @@ and then DHCP again):
 - The software sends `R` (reboot, with the serial) right after `C`.
   After the static write the Cube answered `R` with `02` from the new address;
   after the DHCP write the `R`s went unanswered because the Cube was already restarting.
-  `massimo netconfig` sends `R` after a status `01` only,
+  `massimo cube network` sends `R` after a status `01` only,
   waits a second for its answer and goes on without one.
 - `R` alone restarts the Cube, which frees one that still holds a dead session
   ("Lessons from the hardware days", 2026-11-13).
   Massimo sends it only on a person's word, since a restart drops the radiograms
   the Cube has not delivered: **Reboot the Cube** in System settings → Cubes,
   `POST /api/v1/cubes/{sn}/reboot` from the server's discovery socket,
-  and `massimo netconfig -reboot`.
+  and `massimo cube network -reboot`.
 - After the move, the original software's own network dialogue failed to look
   the Cube up again although the `I` replies arrived,
   so it could not set DHCP back in the same run; a restart of the software did.
-  `massimo netconfig` finds the Cube again with `N` (at the old address,
+  `massimo cube network` finds the Cube again with `N` (at the old address,
   at the new one and, after a DHCP write,
   as a broadcast with the serial) and reads `c` from the address that answered,
   allowing a few seconds for the restart.
 
-Run of `massimo netconfig` against the same Cube (2026-11-06, firmware 1.1.3):
+Run of `massimo cube network` against the same Cube
+(2026-11-06, firmware 1.1.3):
 a static write got status `01`, the `R` after it status `02`,
 and the re-read after the restart answered at once at the same address with mode static.
 A DHCP write got status `02` and the Cube restarted;
 it answered pings again about 30 to 40 s after the write and then reported DHCP
 at its lease, with the static values written before as the stored fallback.
-`netconfig` therefore waits up to 60 s after a DHCP write or a status `02`,
+`cube network` therefore waits up to 60 s after a DHCP write or a status `02`,
 sending `N` every 2.5 s (unicast to the old and new addresses,
 broadcast with the serial).
 
 Because the serial selects the Cube, `C` also works as a broadcast,
-the way back for a Cube on a wrong address (`netconfig -sn <serial> -broadcast -dhcp`).
+the way back for a Cube on a wrong address (`cube network -sn <serial> -broadcast -dhcp`).
 It first sends `c` the same way and, when the Cube answers,
 writes its stored addresses and encryption flag back with only the DHCP flag changed;
 without an answer it sends zeros for the addresses,

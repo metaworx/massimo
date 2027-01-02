@@ -35,6 +35,24 @@ CREATE TABLE apartment_rooms (
     PRIMARY KEY (apartment_id, room_uuid)
 );
 
+CREATE TABLE apartment_units (
+    id           INTEGER PRIMARY KEY,
+    uuid         TEXT    NOT NULL UNIQUE,
+    apartment_id INTEGER NOT NULL REFERENCES apartments (id) ON DELETE CASCADE,
+    unit_uuid    TEXT    NOT NULL,                 -- units.uuid, held by uuid across restore scopes
+    created_at   TEXT    NOT NULL,
+    created_by   INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    updated_at   TEXT    NOT NULL,
+    updated_by   INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    version      INTEGER NOT NULL DEFAULT 1,
+    deleted_at   TEXT,
+    origin       TEXT    NOT NULL DEFAULT ''
+);
+
+CREATE UNIQUE INDEX apartment_units_target ON apartment_units (apartment_id, unit_uuid) WHERE deleted_at IS NULL;
+
+CREATE INDEX apartment_units_unit ON apartment_units (unit_uuid);
+
 CREATE TABLE apartment_users (
     id           INTEGER PRIMARY KEY,
     uuid         TEXT    NOT NULL UNIQUE,          -- the stay's id in the API
@@ -200,6 +218,31 @@ CREATE INDEX commands_parent ON commands (parent_id);
 CREATE INDEX commands_pending ON commands (state, created_at) WHERE state IN ('queued', 'sent');
 
 CREATE INDEX commands_unit ON commands (unit_id) WHERE unit_id IS NOT NULL;
+
+CREATE TABLE config_run_restores (
+    run_id           INTEGER PRIMARY KEY REFERENCES config_runs (id) ON DELETE CASCADE,
+    backup           TEXT    NOT NULL,
+    options          TEXT    NOT NULL,
+    hash             TEXT    NOT NULL,
+    plan             TEXT    NOT NULL,
+    radio_commands   INTEGER NOT NULL DEFAULT 0,
+    before_backup_id INTEGER,
+    aborting         INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE config_run_steps (
+    run_id   INTEGER NOT NULL REFERENCES config_runs (id) ON DELETE CASCADE,
+    pos      INTEGER NOT NULL,
+    kind     TEXT    NOT NULL,
+    device   TEXT    NOT NULL DEFAULT '',
+    room     INTEGER NOT NULL DEFAULT 0,
+    text     TEXT    NOT NULL,
+    state    TEXT    NOT NULL,
+    why      TEXT    NOT NULL DEFAULT '',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    data     TEXT    NOT NULL DEFAULT '{}',
+    PRIMARY KEY (run_id, pos)
+);
 
 CREATE TABLE config_run_values (
     run_id    INTEGER NOT NULL REFERENCES config_runs (id) ON DELETE CASCADE,

@@ -15,7 +15,7 @@
 
 import { hostOf, isPrivateHost, plainHTTP } from "./addresses";
 import { saveNew, takes } from "./add";
-import { openOwn } from "./core";
+import { loopbackOf, openOwn } from "./core";
 import { savedAt, shownName } from "./list";
 import { probed } from "./login";
 import { askSheet } from "./move";
@@ -66,7 +66,7 @@ function linkSheet(link: LinkData): Promise<boolean> {
 // asks again whether its node is in the list now. A link of the phone's own
 // server adds nothing from it: it asks to open that server (openOwn), judged
 // by the link first and again by what its addresses answer, before any
-// password.
+// password; an invitation asks its own question there and opens the server at its fragment (openOwn).
 //
 // An invitation is proven the same way. One with a code, empty or not (D70-A:
 // the guest has no password yet), is then asked the last question alone, "only
@@ -90,7 +90,8 @@ export async function addLink(link: LinkData, turn?: () => void): Promise<boolea
   }
   const invited = !!link.user;
   const followed = !!turn; // takeLinks alone gives a turn
-  const opened = await openOwn([link], { turn, followed });
+  const invitation = invited ? { user: link.user!, forget: () => forget(link), open: (s: Server) => openInvited(link, s) } : undefined;
+  const opened = await openOwn([link], { turn, followed, invitation });
   if (opened !== null) return opened;
   const known = () => conn.servers.find((s) => s.node === link.node);
   // a saved server changes nothing: an invitation opens it, any other link says that it is there
@@ -136,7 +137,7 @@ export async function addLink(link: LinkData, turn?: () => void): Promise<boolea
     return refused("connect.noAnswer", link.addresses[0]);
   }
   // again, now that the addresses were asked: the phone's own server may have started while the question was open
-  const own = await openOwn([link, ...results], { followed });
+  const own = await openOwn([link, ...results], { followed, invitation });
   if (own !== null) return own;
   const proven = await provenAt(link, results);
   if (!proven.at.length) {
@@ -190,7 +191,8 @@ async function openInvited(link: LinkData, s: Server): Promise<boolean> {
   showPage(null);
   await probed(s.id);
   if (conn.probes[s.id]?.state === "probing") await probeServer(serverById(s.id));
-  return openServer(s.id, ca ? { ca } : null, hash);
+  const now = serverById(s.id);
+  return openServer(s.id, ca ? { ca } : null, hash, now ? loopbackOf(now) : "");
 }
 
 // forget takes an invitation out of its link.

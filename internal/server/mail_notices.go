@@ -3,7 +3,7 @@
 
 package server
 
-// Security notices (AP Mail v1.0, Block 7; docs/user-manual.md, "Security
+// Security notices (AP Mail v1.0, Block 7; docs/use/web-email.md, "Security
 // notices"): a user with a verified address is told by mail what changed on
 // the account. The functions that make a change tell it (tellFactor,
 // tellPassword, tellAccount, tellAddress); none of them is a route's own

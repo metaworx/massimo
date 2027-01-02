@@ -50,6 +50,36 @@ type ConfigRun struct {
 	// user. CommandID is the command's row, set by ConfigRunOf alone.
 	RealUserID, CommandID int64
 	Values                []ConfigRunValue
+	// Restore and Steps are a restore's, a run of that kind; nil for any
+	// other.
+	Restore *ConfigRunRestore
+	Steps   []ConfigRunStep
+}
+
+// ConfigRunRestore is what a restore restores.
+type ConfigRunRestore struct {
+	Backup json.RawMessage // the backup file
+	// Options are the plan's options, Hash the hash of the file's
+	// configuration, Plan the plan's.
+	Options        json.RawMessage
+	Hash, Plan     string
+	RadioCommands  int
+	BeforeBackupID int64 // 0 for none
+	// Aborting says that the restore was aborted and still has a move to
+	// finish.
+	Aborting bool
+}
+
+// ConfigRunStep is one step of a restore; Pos is its place among them.
+type ConfigRunStep struct {
+	Pos        int
+	Kind       string
+	Device     string // the radio address; "" for none
+	Room       uint8
+	Text       string
+	State, Why string
+	Attempts   int
+	Data       json.RawMessage
 }
 
 // ConfigRunValue is one field of one thermostat of a run; Pos is its
@@ -134,6 +164,18 @@ func (s *Store) ReplaceConfigRun(ctx context.Context, r ConfigRun) (int64, error
 		if id, err = res.LastInsertId(); err != nil {
 			return err
 		}
+		if x := r.Restore; x != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO config_run_restores (run_id, backup, options, hash, plan, radio_commands, before_backup_id)
+				VALUES (?, ?, ?, ?, ?, ?, ?)`, id, string(x.Backup), string(x.Options), x.Hash, x.Plan, x.RadioCommands, nullID(x.BeforeBackupID)); err != nil {
+				return err
+			}
+		}
+		for _, v := range r.Steps {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO config_run_steps (run_id, pos, kind, device, room, text, state, why, attempts, data)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, v.Pos, v.Kind, v.Device, v.Room, v.Text, v.State, v.Why, v.Attempts, valueText(v.Data)); err != nil {
+				return err
+			}
+		}
 		for _, v := range r.Values {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO config_run_values (run_id, pos, room, device, field, old, new, was, state, why, attempts, partial, resent, restarted, cut_at, sent_at, stale, forced)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, v.Pos, v.Room, v.Device, v.Field, valueText(v.Old), valueText(v.New), valueText(v.Was),
@@ -158,7 +200,9 @@ type ConfigRunUpdate struct {
 	Ended, Alive time.Time
 	Idle         time.Duration
 	Values       []ConfigRunValue
-	Durable      bool // synced to the disk before it returns
+	Steps        []ConfigRunStep // of a restore, those that changed
+	Durable      bool            // synced to the disk before it returns
+	Aborting     bool            // of a restore: aborted
 }
 
 // UpdateConfigRun writes u to the run id in one transaction. A run that
@@ -184,6 +228,17 @@ func (s *Store) UpdateConfigRun(ctx context.Context, id int64, u ConfigRunUpdate
 		}
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return err // replaced since
+		}
+		if u.Aborting {
+			if _, err := tx.ExecContext(ctx, `UPDATE config_run_restores SET aborting = 1 WHERE run_id = ?`, id); err != nil {
+				return err
+			}
+		}
+		for _, v := range u.Steps {
+			if _, err := tx.ExecContext(ctx, `UPDATE config_run_steps SET state = ?, why = ?, attempts = ?, data = ? WHERE run_id = ? AND pos = ?`,
+				v.State, v.Why, v.Attempts, valueText(v.Data), id, v.Pos); err != nil {
+				return err
+			}
 		}
 		for _, v := range u.Values {
 			if _, err := tx.ExecContext(ctx, `UPDATE config_run_values SET was = ?, state = ?, why = ?, attempts = ?, partial = ?, resent = ?, restarted = ?, cut_at = ?, sent_at = ?, stale = ?, forced = ?
@@ -241,7 +296,43 @@ func (s *Store) ConfigRunOf(ctx context.Context, cubeID int64) (ConfigRun, bool,
 	if err := rows.Err(); err != nil {
 		return ConfigRun{}, false, fmt.Errorf("store: settings run: %w", err)
 	}
+	rows.Close()
+	if err := s.configRunRestore(ctx, &r); err != nil {
+		return ConfigRun{}, false, fmt.Errorf("store: settings run: %w", err)
+	}
 	return r, true, nil
+}
+
+// configRunRestore reads what a restore restores and its steps into r.
+func (s *Store) configRunRestore(ctx context.Context, r *ConfigRun) error {
+	var x ConfigRunRestore
+	var file, options string
+	var before sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT backup, options, hash, plan, radio_commands, before_backup_id, aborting FROM config_run_restores WHERE run_id = ?`, r.ID).
+		Scan(&file, &options, &x.Hash, &x.Plan, &x.RadioCommands, &before, &x.Aborting)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	x.Backup, x.Options, x.BeforeBackupID = json.RawMessage(file), json.RawMessage(options), before.Int64
+	r.Restore = &x
+	rows, err := s.db.QueryContext(ctx, `SELECT pos, kind, device, room, text, state, why, attempts, data FROM config_run_steps WHERE run_id = ? ORDER BY pos`, r.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v ConfigRunStep
+		var data string
+		if err := rows.Scan(&v.Pos, &v.Kind, &v.Device, &v.Room, &v.Text, &v.State, &v.Why, &v.Attempts, &data); err != nil {
+			return err
+		}
+		v.Data = json.RawMessage(data)
+		r.Steps = append(r.Steps, v)
+	}
+	return rows.Err()
 }
 
 // Live reports whether the run is running or waiting.

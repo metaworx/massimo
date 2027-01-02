@@ -12,10 +12,10 @@ so the duty cycle and the memory slots are accounted for once.
 **The proxy has no authentication, like the Cube: bind it to a trusted LAN.**
 
 ```bash
-massimo serve                       # proxy on :62910, discovery on UDP 23272
-massimo serve -proxy 192.168.1.5    # one interface
-massimo serve -proxy off            # API only
-massimo serve -proxy KEQ0000200=:62910 -proxy KEQ0000100=:62911
+massimo server run                       # proxy on :62910, discovery on UDP 23272
+massimo server run -proxy 192.168.1.5    # one interface
+massimo server run -proxy off            # API only
+massimo server run -proxy KEQ0000200=:62910 -proxy KEQ0000100=:62911
 ```
 
 Without `-proxy`, each Cube listens on its `MASSIMO_CUBE_<SERIAL>_PROXY` address,
@@ -105,7 +105,7 @@ and the Cube shows `proxy_fixed_by`.
 A start without `-proxy` takes them, as it does a changed proxy address.
 The environment and the settings file have no line for the switches.
 
-With the proxy off, the other massimo commands (`massimo status`, `backup`,
+With the proxy off, the other massimo commands (`massimo cube status`, `cube backup`,
 and the rest) try the proxy first, as below, and then the Cube itself,
 which the running server holds, so they wait or fail until the proxy is on.
 
@@ -125,11 +125,13 @@ until the condition has ended and formed again.
 
 Set `MASSIMO_CUBE_<SERIAL>_PROXY=<server host>` in `.env`.
 Every command except `serve` then connects to the proxy when it answers within
-two seconds and to the Cube itself otherwise, so `status`, `backup`, `restore`,
-`cube` and `watch` work the same whether the server is running or not.
+two seconds and to the Cube itself otherwise,
+so the `cube` commands (`cube status`, `cube watch`, `cube backup`,
+`cube restore` and the raw lines)
+work the same whether the server is running or not.
 `-addr` bypasses this.
 While the server is not connected to its Cube, the proxy refuses them,
-and `status`, `backup` and `restore` end after 30 s with
+and `cube status`, `cube backup` and `cube restore` end after 30 s with
 `no greeting from <address> within 30 s` ("What a client gets").
 
 `massimo discover` lists the proxy among the Cubes, marked `proxy`,
@@ -179,6 +181,17 @@ Several clients may be connected at the same time.
 | `a:` | the factory reset: passed through only in an opened window, see "Factory reset" |
 | `n:`, `x:` | pairing through the server, see below |
 
+A command that addresses radio address 000000 as a device is not passed on,
+since no device has that address:
+an `s:` to it, or one that adds or removes it as a link partner,
+whatever device the line is for,
+and a `t:`, an `r:` or a `z:` that names it.
+Nothing of it reaches the Cube, it has no row of the commands,
+and the client gets no reply to it.
+The log says `proxy_command_refused`, with the client's address
+and without the device the line was for.
+A room's `s:` command, which carries 000000 in place of a device, passes.
+
 Passed-through lines go to the Cube exactly as sent, one queue entry per line,
 in order with the server's own commands.
 The queue adds no wakeup or error reset for them:
@@ -217,13 +230,13 @@ The devices of room 255 and those on the server's hidden list
 (`MASSIMO_CUBE_<SERIAL>_IGNORE`,
 see docs/admin/configuration.md) are hidden from proxy clients too:
 they are left out of the greeting's metadata and C lines and of every L line,
-so `status` on another computer and the original software do not show them.
+so `cube status` on another computer and the original software do not show them.
 Room 255 itself is hidden as well;
 the original software allocates the lowest free id and never reaches 255,
 so it cannot reuse it.
 Any other room of hidden devices stays visible, empty.
 Park devices that never report in room 255 by editing a backup (the room id
-and the devices' `room_id`) and restoring it with `massimo -show-hidden restore`,
+and the devices' `room_id`) and restoring it with `massimo -show-hidden cube restore`,
 which moves the devices and sets the Cube's room byte for them.
 A metadata write from a client is forwarded with the hidden devices and their
 room put back, so a client that never saw them cannot remove them from the Cube;
@@ -236,7 +249,7 @@ The Cube answers a `t:` with an `A:` line for each device it names,
 each when it is done with it;
 the server waits for all of them before the next command,
 and the client gets one for each device it named, the hidden ones included.
-`serve -show-hidden` switches all of this off.
+`server run -show-hidden` switches all of this off.
 Once the Cube answered a client's `t:`,
 the server's copy forgets the devices it deleted,
 as after `DELETE /api/v1/cubes/{sn}/devices/{rf}`,
@@ -322,6 +335,22 @@ Expert mode shows each line's id;
 a line that came in while the log was open shows it once the log is loaded again.
 The stream and the server's own log get the same lines.
 
+A client's commands that fail are counted too, by the device they were for
+and its room,
+or by the room alone where a room's command names no device
+(radio address 000000 with the room flag):
+the first is written at once,
+and those of the next five minutes as "3 more failed commands of proxy clients like #4711",
+whatever address they came from and whatever their error.
+Ten devices or rooms have lines of their own in those five minutes;
+one line counts the commands to the others.
+Among the open alerts are the newest such line of a device or room and its count:
+each settles the older ones.
+Every command keeps its own row, with its outcome and the client's address
+(`GET /api/v1/commands/{id}`).
+A command refused for radio address 000000 ("What a client gets") is none of them:
+it has no row, and its line, `proxy_command_refused`, is counted as the proxy's own are.
+
 ## Firewall
 
 On a host with ufw, the ports to open on the LAN interface: 62910/tcp (proxy),
@@ -346,9 +375,17 @@ has fallen: where the budget that discards is older than ten minutes,
 the server reads it again by reconnecting, which takes no air time,
 once in ten minutes at most.
 
-A `massimo restore` through the proxy is a client too, held to the limits below.
+A `massimo cube restore -direct` through the proxy is a client too,
+held to the limits below.
 Its first radio command answered as discarded ends it,
-as at 80 % duty cycle or above, or while a settings run has the settings locked.
+as at 80 % duty cycle or above,
+or while a settings run or a restore has the settings locked.
+
+While a restore of the server writes names and moves devices, the structure is locked too:
+a client's metadata write (`m:`) and deletion (`t:`) are answered as the Cube answers them
+and not sent, a link radiogram is answered as discarded,
+and pairing (`n:`) is not started.
+Each is logged as `proxy_discarded` with `why` `locked`.
 
 ## Limits
 
@@ -377,7 +414,7 @@ repeated ones counted as described above.
 A client with many addresses is not held back by these limits.
 
 Massimo's own senders keep to the rate of radio commands,
-so that a server or a `massimo restore` whose Cube is another server's proxy
+so that a server or a `massimo cube restore -direct` whose Cube is another server's proxy
 is not cut off:
 the queue sends 30 at once, then one each two seconds,
 its own `r:` resets and retries among them.
@@ -420,6 +457,11 @@ is going.
 What waits for its turn is not sent once the window is closed or over,
 the client has left or the Cube at the address is another.
 A restart of the server closes it.
+The maintenance mode closes it too (docs/server.md, "Maintenance mode"):
+switching it on closes every Cube's window, with a line in the log,
+and while it is on no window is opened and no client's `a:` passes,
+with `-proxies keep` as without;
+an `a:` already on its way to the Cube cannot be taken back.
 The log says who opened the window and what became of the `a:`.
 
 The server's own factory reset, on Maintenance
@@ -437,7 +479,7 @@ give the server a different serial for discovery replies,
 for example the real one with the first letter changed:
 
 ```bash
-massimo serve -proxy-serial XEQ0000200
+massimo server run -proxy-serial XEQ0000200
 ```
 
 or, in `.env`, `MASSIMO_CUBE_<SERIAL>_PROXY_SERIAL=XEQ0000200`.
@@ -472,7 +514,7 @@ A program that keeps the port open with an IPv4 socket, shared,
 keeps the Cubes' answers to itself as long:
 the server then finds no Cube.
 A program that binds the port without sharing it keeps it to itself:
-`massimo discover` and `massimo netconfig` take another port beside a running server,
+`massimo discover` and `massimo cube network` take another port beside a running server,
 and where such a program holds the port first,
 the server runs without discovery and logs a warning;
 clients are then given the address by hand.

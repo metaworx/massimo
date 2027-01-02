@@ -15,7 +15,7 @@
  * (ProxySwitch).
  */
 
-import { useRef, useState } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import type { Cube, FileDifference } from "../api";
 import { cubeFormKey } from "../model/cube";
 import { Notice } from "../shared/badge";
@@ -66,7 +66,12 @@ function ProxyState({ c }: { c: Cube }) {
  */
 function Hidden({ c, list, set }: { c: Cube; list: string[]; set: (l: string[]) => void }) {
   const input = useRef<HTMLInputElement>(null);
-  const [typed, setTyped] = useState("");
+  // kept by the Cube's serial: what is typed stays while the panel is drawn elsewhere or another Cube is shown
+  const ui = cubeUI.of(c.serial);
+  const typed = ui.hide;
+  const setTyped = (v: string) => {
+    ui.hide = v;
+  };
   const listId = "cube-devices-" + c.serial;
   const offered = (devices.value[c.serial] || []).filter((d) => !list.includes(d.rf_address));
   const hide = () => {
@@ -127,13 +132,13 @@ const asSet = (l: string[]) => [...l].sort().join(",");
 /**
  * openForm shows a Cube's settings and puts the focus into them: its
  * panel opened in System settings while that page is shown, else Cube
- * settings with the Cube chosen.
+ * settings of that Cube.
  */
 function openForm(serial: string): void {
   if (isShown("system")) {
     cubeUI.of(serial).open = true;
   } else {
-    if (state.serial !== serial) selectCube(serial);
+    seeCube(serial);
     if (!isShown("cube")) showView("cube");
   }
   focusForm(cubeFormKey(serial));

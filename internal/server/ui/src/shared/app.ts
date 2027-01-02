@@ -27,7 +27,7 @@ import { computed, signal } from "@preact/signals";
 
 /** appVersion is the bridge's contract number (`massimo.version`), null in a browser and where it is no number. */
 export function appVersion(): number | null {
-  // the bridge itself, not appBridge of app.js: the app's own bundle takes no global of the web page's scripts (docs/ui.md)
+  // the bridge itself, not appBridge of app.js: the app's own bundle takes no global of the web page's scripts (docs/ui-internals.md)
   const v = (window as unknown as { massimo?: { version?: unknown } }).massimo?.version;
   return typeof v === "number" ? v : null;
 }

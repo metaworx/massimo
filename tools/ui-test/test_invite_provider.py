@@ -12,7 +12,7 @@ import urllib.parse
 import pytest
 
 from conftest import URL, api_call
-from helpers import (OIDC_CLIENT_ID, OIDC_SECRET, back_at_page, code_user, named_buttons, own_page, remove_user, safe_route, scaled_ms, scroll_width, undo,
+from helpers import (frames, maintenance, OIDC_CLIENT_ID, OIDC_SECRET, back_at_page, code_user, named_buttons, own_page, remove_user, safe_route, scaled_ms, scroll_width, undo,
                      wait_held, wait_until)
 
 CODE_FORM = "#login-code-form"
@@ -393,6 +393,34 @@ def refusing(page, status, when):
         else:
             route.continue_()
     return safe_route(page, "**/api/v1/login/second", answer)
+
+
+def test_a_step_left_does_not_come_back_after_the_mode(new_context, case, watch, guard, after_pages, provider):
+    """A step read again after a load and then left with Back is not asked
+    for by the load at the maintenance mode's end."""
+    w = World(new_context, case, watch, guard, after_pages, provider, "left")
+    w.at_password_step()
+    safe_route(w.page, provider.issuer + "/**", lambda route: route.fulfill(status=200, content_type="text/html", body="<p>the provider</p>"))
+    with w.page.expect_navigation(url=lambda u: u.startswith(provider.issuer), timeout=scaled_ms(10)):
+        w.button().click()
+    w.page.go_back()
+    w.page.locator("#login-code").wait_for()
+    w.page.locator(STEP + " .second-cancel").click()
+    w.page.locator("#login-code-user").wait_for()
+    before = len(w.steps())
+    w.page.locator("#login-code-user").fill(w.user)
+    w.page.locator("#login-one-time").fill(w.code)
+    maintenance("on", "-user", "owner")
+    try:
+        w.page.locator(CODE_FORM + " button[type=submit]").click()
+        w.page.locator("#maintenance-form").wait_for(timeout=scaled_ms(25))
+        w.page.evaluate("() => { window.notLoadedAnew = true; }")
+    finally:
+        maintenance("off")
+    assert wait_until(w.page, "!window.notLoadedAnew && !!document.querySelector('#login-dialog[open] #login-ways')", 25), "the sign-in card, loaded anew"
+    frames(w.page)
+    assert w.page.evaluate(f"sessionStorage.getItem('{STORE}')") is None, "no id stored again"
+    assert len(w.steps()) == before and w.page.locator("#login-code").count() == 0, "the step is not asked for"
 
 
 def test_a_passing_failure_keeps_the_step(new_context, case, watch, guard, after_pages, provider):

@@ -123,8 +123,9 @@ export function saveDraft(typed: string): void {
 export function deleteDraft(): void {
   const s = schemeById(themeState.base);
   if (!s || s.builtin) return;
+  beforeSchemeChange(); // theme.js
   themeState.custom = themeState.custom.filter((c) => c.name !== s.name);
-  storeCustomSchemes();
+  storeCustomSchemes(s.name);
   closeEditor();
   chooseScheme(DEFAULT_SCHEME);
   schemeMessage(t("appearance.deleted", { name: s.name }), true);

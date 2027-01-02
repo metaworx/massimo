@@ -28,7 +28,7 @@ and both lose it:
   `MASSIMO_UPDATE_REQUEST`, `MASSIMO_UPDATE_CHANNEL`, `MASSIMO_GITHUB_TOKEN`,
   and `MASSIMO_ENV_FILE` naming the file.
   `MASSIMO_UPDATE_CHANNEL` and `MASSIMO_GITHUB_TOKEN` are not in `env.Known`,
-  so `massimo config` marks them as unknown names;
+  so `massimo server settings` marks them as unknown names;
   that is a small bug to fix on the way.
 - In the memory of the `serve` process, in `internal/server`:
   the last 500 events per Cube (`logSize`, `runtime.events`,
@@ -42,7 +42,7 @@ and both lose it:
   A restart, including the one every update does, empties all of it.
 
 The UI's own settings (poll interval, expert mode, clock, language,
-the chosen Cube, the token) are in the browser's `localStorage`, per browser,
+the Cube seen last, the token) are in the browser's `localStorage`, per browser,
 so a phone and a laptop never agree,
 and the colour schemes of the proposal's section 2 would join them there.
 
@@ -170,7 +170,7 @@ SQLite in WAL mode keeps `massimo.db-wal` and `massimo.db-shm` next to it while
 the server runs;
 they belong to the database and are copied with it or not at all (a copy of the
 `.db` alone while the server runs can miss the last transactions;
-`massimo store backup <file>`, stage (a),
+`massimo server backup <file>`, stage (a),
 writes a consistent copy with SQLite's `VACUUM INTO`,
 to a temporary file renamed into place once complete,
 so that a crash leaves the file empty, never a partial database).
@@ -187,7 +187,7 @@ with until its first clean stop.
 
 | Where | Data directory | Who | Mode |
 |---|---|---|---|
-| Linux service (`massimo install`) | `/var/lib/massimo` | user `_massimo` | directory 0750 (`StateDirectory=massimo`, `StateDirectoryMode=0750`), file 0600 |
+| Linux service (`massimo service install`) | `/var/lib/massimo` | user `_massimo` | directory 0750 (`StateDirectory=massimo`, `StateDirectoryMode=0750`), file 0600 |
 | macOS LaunchDaemon | `/var/lib/massimo` | user `_massimo` | directory 0750 (`install.StateDir`), file 0600 |
 | Windows service | `C:\ProgramData\Massimo` | LocalSystem | the directory's ACL: SYSTEM and Administrators only (`winSettings`) |
 | A command as `_massimo` (Linux, macOS) | `/var/lib/massimo`, unless `-env`, `-data` or `MASSIMO_DATA` | user `_massimo` | as the services' |
@@ -211,7 +211,7 @@ a Windows service runs in `System32`, so there the default is not usable,
 and a binary updated by hand before `install` has written the new arguments
 falls back to `%ProgramData%\Massimo` when it runs as a service (`svc.IsWindowsService`,
 which `service_windows.go` already asks).
-`massimo config` prints the data directory and whether the database exists.
+`massimo server settings` prints the data directory and whether the database exists.
 
 The file is created by the server with mode 0600 (SQLite creates it with 0644
 less the umask,
@@ -241,7 +241,7 @@ or is a secret that the owner sets
 | Variable | Why it stays |
 |---|---|
 | `MASSIMO_LISTEN`, `-listen` | the API's address, needed to start; changing it is a restart anyway |
-| `MASSIMO_TLS`, `MASSIMO_TLS_CERT`, `MASSIMO_TLS_KEY`, `MASSIMO_TLS_NAMES`, `MASSIMO_LOCAL_NAMES`, `MASSIMO_HSTS`, `MASSIMO_ACME_EMAIL`, `MASSIMO_ACME_DIRECTORY`, `MASSIMO_TLS_HTTP`, `MASSIMO_ACME_DNS_HOOK`, `-tls`, `-tls-cert`, `-tls-key`, `-tls-names`, `-local-names`, `-hsts`, `-acme-email`, `-acme-directory`, `-tls-http`, `-acme-dns-hook` | the listener's TLS, needed to start; `massimo install -tls …` writes them; the owner's files live beside this one, the box's CA and server certificate and the ACME account and certificates in the data directory's `tls/` |
+| `MASSIMO_TLS`, `MASSIMO_TLS_CERT`, `MASSIMO_TLS_KEY`, `MASSIMO_TLS_NAMES`, `MASSIMO_LOCAL_NAMES`, `MASSIMO_HSTS`, `MASSIMO_ACME_EMAIL`, `MASSIMO_ACME_DIRECTORY`, `MASSIMO_TLS_HTTP`, `MASSIMO_ACME_DNS_HOOK`, `-tls`, `-tls-cert`, `-tls-key`, `-tls-names`, `-local-names`, `-hsts`, `-acme-email`, `-acme-directory`, `-tls-http`, `-acme-dns-hook` | the listener's TLS, needed to start; `massimo service install -tls …` writes them; the owner's files live beside this one, the box's CA and server certificate and the ACME account and certificates in the data directory's `tls/` |
 | `MASSIMO_LOG`, `-log` | opened before anything else, and the place errors of the store itself go |
 | `MASSIMO_LOG_LEVEL`, `-log-level` | the level of that log, set before the store opens, whose own lines are logged at it |
 | `MASSIMO_API_TOKEN`, `-token` | a secret; becomes the owner's API key (section 6) and keeps working as today |
@@ -312,7 +312,7 @@ does today and compares it with the store:
    Where several rows have one, none is tied, and the log names them.
    The start looks each name up once, all of them within 2 s,
    and a lookup that fails or does not answer in time ties nothing;
-   `massimo config` shows the tie the same way.
+   `massimo server settings` shows the tie the same way.
    Two runtimes would dial one Cube, which serves one client.
    The log then says that the plain lines are that Cube's;
    the start's line names its row's address beside the plain one.
@@ -325,7 +325,7 @@ the migration to version 1, the Cubes seeded and the owner created (section 6),
 one line each.
 Settings → Cubes shows every Cube with its source (file or UI), its values,
 and the notice of a difference.
-`massimo config` prints, next to each variable,
+`massimo server settings` prints, next to each variable,
 whether the store has a row for that Cube and which value is in effect.
 
 Version 1 kept every secret in the file.
@@ -417,7 +417,7 @@ CREATE TABLE users (
     updated_by    INTEGER REFERENCES users (id),
     last_login_at TEXT,
     provider_2fa  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 where a sign-in through a provider asks the second factor
-    factor_begun  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 once a factor or a one-time code was made for the user
+    factor_begun  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 once a factor or one-time code was made, or a password removed
     password_changed_at TEXT,                    -- migration 0203: when the password was last set; NULL for none, or one set before 0203
     bound_by_maker INTEGER NOT NULL DEFAULT 0,   -- migration 0405: 1, made by a scoped user; the maker's scope bounds this one's (P4)
     scoped        INTEGER NOT NULL DEFAULT 0,    -- migration 0405: 1 once the user held a stay row, and until Store.ClearScoped (D56-A)
@@ -632,6 +632,22 @@ CREATE TABLE apartment_rooms (                 -- migration 0402
     created_at   TEXT    NOT NULL,
     PRIMARY KEY (apartment_id, room_uuid)
 );
+
+CREATE TABLE apartment_units (                 -- migration 0503: the heating units of an apartment
+    id           INTEGER PRIMARY KEY,
+    uuid         TEXT    NOT NULL UNIQUE,
+    apartment_id INTEGER NOT NULL REFERENCES apartments (id) ON DELETE CASCADE,
+    unit_uuid    TEXT    NOT NULL,             -- units.uuid, held by uuid, no foreign key: another restore scope
+    created_at   TEXT    NOT NULL,
+    created_by   INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    updated_at   TEXT    NOT NULL,
+    updated_by   INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    version      INTEGER NOT NULL DEFAULT 1,
+    deleted_at   TEXT,
+    origin       TEXT    NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX apartment_units_target ON apartment_units (apartment_id, unit_uuid) WHERE deleted_at IS NULL;
+CREATE INDEX apartment_units_unit ON apartment_units (unit_uuid);
 
 CREATE TABLE apartment_users (                 -- migration 0402: one row per stay
     id           INTEGER PRIMARY KEY,
@@ -1194,6 +1210,15 @@ Notes on the tables:
   A row has no `uuid`, `version`, `deleted_at` or `origin`:
   the watch is this server's, is not replicated,
   and is deleted rather than marked.
+- `config_run_restores` and `config_run_steps` (migration 0304)
+  are what a Cube's restore, a row of `config_runs` of the kind `restore`, restores:
+  the backup as JSON, the plan's options and hash, the backup taken before it,
+  whether it was aborted and still has a move to finish (`aborting`),
+  and one row per step (kind, device, room, what the plan said, state, why, attempts,
+  and as JSON what the plan saw and what a judgement needs after a restart).
+  No command lines are kept: a step is planned again at its turn.
+  A restore of the store's users or integrations keeps such a run going,
+  and forgets who started it.
 - `config_runs` and `config_run_values` (migration 0301)
   are the server's settings runs, one per Cube, finished ones too
   until the next one takes its place, so that a run goes on after a restart:
@@ -1226,7 +1251,7 @@ Notes on the tables:
   `deleted_at` or `origin`, deleted rather than marked,
   and never replaced by a restore.
   A backup's and a copy's `error` keeps its English text,
-  which `massimo store backups` and the log show;
+  which `massimo server backups` and the log show;
   `error_code` and `error_params` (migration 0107, AP ErrorCauses, D3-A)
   keep its code and the values the code's text names,
   which the API gives as `code` and `params` and the page says in its language
@@ -1373,7 +1398,7 @@ Notes on the tables:
   (as `keys.warning`): a JSON object `{"zone", "state", "occasion"}`.
   `zone` is the value the warning was last told:
   the next start compares it with `server.time_zone` and tells a change the running server
-  did not see, a `massimo store restore` or an edit while it was stopped.
+  did not see, a `massimo server restore` or an edit while it was stopped.
   `state` is `open` from the line's raise, `settled` once a holder of `settings`
   settled it by hand, and absent otherwise;
   `occasion` is the line's, for a line told again.
@@ -1400,6 +1425,20 @@ Notes on the tables:
   a coming stay is deleted, a past one stays
   and only a purge deletes it; a deleted stay is a tombstone (`deleted_at`).
   A removed apartment's stays keep their dates.
+- `apartment_units` (migration 0503; AP HeatSource v1.3, Block 9)
+  are the heating units of each apartment, one row per unit in an apartment;
+  a unit may be in several.
+  The unit is held by uuid, as a room is, since units are in another restore scope:
+  the store checks it on write (`ErrNoUnit` for one that no read shows),
+  and one that is deleted, pruned or of a removed integration leaves the row,
+  shown as **lost** where the apartment's units are read, until it is taken out.
+  A source that deletes a unit and puts it again gets a new uuid,
+  so the row stays lost.
+  Putting a unit in twice changes nothing.
+  Unlike a room's, the row has `uuid`, `version`, `deleted_at` and `origin` of its own,
+  so a unit taken out is a tombstone and the apartment's `version` is not bumped.
+  Removing an apartment takes its units out in the same transaction;
+  its rooms and stays stay as they are.
 - `roles.guest`, `users.bound_by_maker`,
   `users.scoped` and `user_bounds` (migration 0405; AP Apartments v1.4, Block 9,
   part 9a; D42-A, D56-A, P4, Q1,
@@ -1517,7 +1556,7 @@ Notes on the tables:
   "Sign-in through OpenID Connect"; AP SealedSecrets v1.0):
   its value is the JSON string of the box,
   the setting's key its additional data,
-  so a `store backup` carries it but opens it only beside its key file (`identity.key`);
+  so a `server backup` carries it but opens it only beside its key file (`identity.key`);
   a plain one, from before, is sealed at the next open.
   One that no longer opens is made anew, and the browsers subscribe again
   for the new key at their next visit.
@@ -1730,7 +1769,8 @@ On one of the owner's boxes, only with the owner's go:
    `dist/store-bench-linux-armv6` for a Pi 1;
    built from two commits, they compare a change.
 2. The owner copies the store as the service's user,
-   `sudo -u _massimo massimo -env /dev/null -data /var/lib/massimo store backup /var/tmp/massimo-copy.db`,
+   `sudo -u _massimo massimo -env /dev/null -data /var/lib/massimo store backup /var/tmp/massimo-copy.db`
+   (`server backup` from 0.22 on; the box may run an older release),
    and gives the copy to the user who runs the benchmarks.
 3. Each binary runs on the copy, one after the other,
    its own store on the SD card (`TMPDIR=/var/tmp`, since `/tmp` is a tmpfs):
@@ -2104,7 +2144,7 @@ and would sign a user who has a second factor in with the password alone,
 so no such binary opens the file:
 the store copies it to `massimo.db.before-201` first,
 a binary for 200 or earlier refuses it naming `massimo store downgrade`,
-and the rollback of `massimo update` runs that itself.
+and the rollback of `massimo service update` runs that itself.
 Every migration after it keeps `min_reader` at 201 or above and brings a
 down part.
 Its down part, `0201_second_factor.down.sql`,
@@ -2273,7 +2313,7 @@ and reading the file it would give every guest and every scoped user
 its role's whole reach.
 A binary for 404 or earlier refuses the file,
 naming `massimo store downgrade -to <its version>`,
-and the rollback of `massimo update` runs that itself;
+and the rollback of `massimo service update` runs that itself;
 the store copies the file to `massimo.db.before-405` first.
 The guest flag's `CHECK` refuses a write, a restore's among them,
 that sets it on `owner` or `integration`.
@@ -2325,6 +2365,16 @@ Its down part changes nothing, taking the file back to 301:
 a set of `read` and `setpoint` may be one an owner narrowed,
 and a downgrade gives nobody a capability.
 
+`0304_config_run_steps.sql`, after 0303 (AP HouseSettings v1.16, Block 8),
+adds the tables `config_run_restores` and `config_run_steps`
+(section 5, "config_run_restores").
+It only adds, and keeps `min_reader` 303:
+a binary from before it finds a run of the kind `restore` without values
+and ends it without sending anything.
+Its down part, `0304_config_run_steps.down.sql`,
+drops both tables and deletes the runs of the kind `restore`,
+taking the file back to 303.
+
 `0303_log_settled.sql`, after 0302 (AP AlertsStored v1.3, Block 1, D1-A, D3-A),
 adds `log.settled_by_id`, the line that settled a warning or an error,
 and the index of the open rows, `log_open`
@@ -2357,7 +2407,7 @@ and the open, the backfill and the downgrade took 2 min 44 s, 39 minutes and 3 m
 An index of the same rows in the order of their ids took 26 s there;
 the rest is the sorting by kind, visibility and level.
 The open of so large a log can so take longer than the 2 minutes
-`massimo update` waits for the server (`-health-timeout`);
+`massimo service update` waits for the server (`-health-timeout`);
 of 300,000 rows it took 40 to 50 s.
 The backfill's time grows with the failed commands left open too,
 which each command acknowledged after them is held against.
@@ -2440,6 +2490,15 @@ and none comes from the backup.
 The down part, `0502_unit_labels.down.sql`, drops the table,
 taking the file back to 501; it loses the labels.
 
+`0503_apartment_units.sql` (AP HeatSource v1.3, Block 9)
+adds the table `apartment_units` (section 5, `apartment_units`),
+additively, keeping `min_reader` 405.
+It is in the restore scope `apartments` ("Restore by scope", section 7).
+A rolled-back binary of 405 to 502 reads the file and ignores the table,
+and its restore of `apartments` takes no unit from the backup.
+The down part, `0503_apartment_units.down.sql`, drops the table,
+taking the file back to 502; it loses which units were in which apartment.
+
 Rules:
 
 - A migration is additive when it only adds tables,
@@ -2500,7 +2559,7 @@ Rules:
   A version without a down part in either stops it before anything changes,
   naming the `massimo.db.before-<version>` copy as the way back.
   It loses what the newer schema added, and only that.
-- The rollback of `massimo update` (after a failed health check,
+- The rollback of `massimo service update` (after a failed health check,
   and `-rollback`) asks the binary it put back whether it opens the file (its
   `store info`, which names its schema version N also in its refusal);
   where it does not, the rollback stops the service,
@@ -2508,7 +2567,7 @@ Rules:
   the newer one) as `store downgrade -to <N>`, else,
   after a failed health check, the binary put back,
   which is the one that ran the update and downgrades by the file's own down parts,
-  and says what it did in the update's status (packaging/README.md,
+  and says what it did in the update's status (docs/admin/updates.md,
   "The store").
   The update runs as root and opens no store itself:
   where root runs them, both binaries run as the owner of `massimo.db`.
@@ -2600,7 +2659,8 @@ and keeps `min_reader` 405: a binary for 405 writes users without it.
 It is written as the last login is, with no new version of the row,
 and by a sign-in that ends in a session alone.
 A mail to the user is written in it
-where the user's `ui` preference names no language (docs/ui.md, "My settings").
+where the user's `ui` preference names no language
+(docs/use/web-account.md, "My settings").
 Its down part drops the column.
 
 `0602_mail_links.sql` (AP Mail v1.0, Block 5) adds the table `mail_links`
@@ -2820,7 +2880,10 @@ afterwards each is switched and marked on its own.
 **A role made after the upgrade** gets neither by itself,
 as with `notifications`:
 since `viewer` and `guest` hold `units.read`,
-a role without it cannot manage viewers or guests,
+a role without it cannot manage viewers or guests
+(403 `role_beyond_yours`, whose `capability` names what is lacked
+for a guest role, and for any other to a holder of `roles`;
+the role editor says so for a role with `guests`),
 nor can a call whose integration's maximum lacks it
 give their roles to the integration's users.
 
@@ -3027,6 +3090,9 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   a log alert until a person settles it,
   the form's toast and the command's second line (docs/api-v1.md,
   "Authentication").
+  The setting `page.cubes_loaded` (`auto`, the default, `all` or `one`)
+  says how many Cubes a page loads at once (docs/api-v1.md,
+  "GET and PUT /api/v1/settings"): it needs no migration and applies at once.
   The setting `auth.keep_open` (false by default) keeps such a server open on purpose:
   the web UI does not ask for the first owner (AP FirstOwner, D11),
   and nothing changes about who is let in: the local network,
@@ -3489,7 +3555,7 @@ has none of these); the message says what to put back.
 A server backup holds no key file,
 unless the server runs with `-key-in-backups` (`MASSIMO_KEY_IN_BACKUPS=on` in
 the settings file; the switch is read by `serve`,
-`massimo install -key-in-backups` sets it as it sets `-tls`,
+`massimo service install -key-in-backups` sets it as it sets `-tls`,
 `-no-key-in-backups` takes it out; it is no setting of the store,
 so that no restore and no page changes it).
 One backup holds it all the same: the one taken before a restore that changes
@@ -3508,10 +3574,10 @@ A backup's manifest says which layout its payload has (`files.layout`:
 absent for the build before,
 2 since the key file) and whether it holds `identity.key` (`files.key`);
 opening a backup checks both against the payload,
-and `store inspect` prints the real files from them.
+and `server backups inspect` prints the real files from them.
 A build that is rolled back to cannot open a backup made with `-key-in-backups`:
 it does not know the file name `identity.key` and rejects the payload
-(`store decrypt` and a restore of it, with this build or a later one, work;
+(`server backups decrypt` and a restore of it, with this build or a later one, work;
 the box's own files are unchanged).
 
 **The warning.**
@@ -3529,7 +3595,7 @@ The server says so, as a log line at warn, kind `key_file` (summary `occasion`:
 | `new_key` | a new key file was made by `massimo store new-key` (below, "A new key"), noted in the store and written to the log at the next start; it is raised again even while a warning is open |
 
 The warning, in its log line, its audit row (`note`),
-`massimo install`'s print and the `key_file` object of the API,
+`massimo service install`'s print and the `key_file` object of the API,
 says one more thing, but for a new key file (`new_key`):
 any backup made before still holds the key file (`opaque.key` in one from
 before the key file, `identity.key` in one that holds it since);
@@ -3549,7 +3615,7 @@ which replaces the log's lines,
 leaves the state without its alert line (not repaired).
 `GET /api/v1/server-backups` carries `key_file` (`in_backups`, `warning`,
 `occasion`, `note`),
-and `massimo install` without the option prints the warning.
+and `massimo service install` without the option prints the warning.
 
 **The restore.**
 With users and sign-in a restore takes a key file,
@@ -3561,7 +3627,7 @@ from the first of these that exists:
    a backup of that layout predates records;
 3. this box's own key file,
    where its fingerprints are those the backup's record names;
-4. the file named by `-identity-key` (`massimo store restore`;
+4. the file named by `-identity-key` (`massimo server restore`;
    the request's `identity_key`, a PEM text),
    which must be the one the backup's record names.
 
@@ -3913,7 +3979,7 @@ the start signs anew where the old key is still there,
 and goes on without a statement where it is not.
 A restore of an older backup with its TLS files puts such a pair where
 `box.pem` and `box.key` are: the next start signs with it too.
-A server without a store (`serve -addr`) signs nothing.
+A server without a store (`server run -addr`) signs nothing.
 
 A server backup holds `handover.json`, which is public,
 and a restore puts the statements that name the node the box has then,
@@ -4076,8 +4142,9 @@ migration 0201).
   migration 0202), marked once for all roles.
   A user needs a factor where their role holds a marked capability,
   includes counted; an integration's user never does.
-  One who needs a factor, has none, has never signed in and was never given
-  a one-time code sets it up inside the first password sign-in,
+  One who needs a factor, has none, has never signed in, was never given
+  a one-time code and had no password removed
+  sets it up inside the first password sign-in,
   before a session is made
   (docs/api-v1.md, "Setting a factor up at the sign-in").
   A session that gave none is limited:
@@ -4095,7 +4162,16 @@ migration 0201).
   asks the factor: set only while the user has one (`SetProviderFactor`),
   kept by a reset, 0 again where the user turns the factor off.
   `users.factor_begun` is 1 once a factor has been stored or a one-time code
-  made for the user, and nothing sets it back.
+  made for the user, or a password of theirs removed,
+  and nothing sets it back:
+  a restore of users keeps it for a user who is here before it
+  and in the backup under the same uuid,
+  and sets it where that user had a password here and ends without one;
+  a user new from the backup has the backup's value.
+  The removals that count include those for everybody
+  (`massimo user remove-passwords` and `end-keys`, a removed user's too)
+  and a password a restore leaves out
+  ("A backup older than an invalidation", "A backup from before the box's key").
   The tokens of before have 0.
   A user turning their own factor off takes the mark from every session of
   theirs; keys keep it.
@@ -4449,11 +4525,49 @@ The delete of a unit by its source keeps its row in `units`
 (HeatSource.D22-D): `deleted_at` is set, the state emptied and the unit
 unavailable, while its id, uuid, source key and description with its
 labels stay, so that `commands.unit_id` and `log.unit_id` go on naming
-it. No read returns it but `HistoryUnit`, for the rows that name it, and
-it does not count against the 32. The row of a deleted unit is removed
-once no command and no log row names it: at the delete itself where none
-does, else by the next prune of the log or of the commands
-(`PruneUnits`).
+it. No read returns it but `HistoryUnit` and `HistoryUnits`, for the rows
+that name it, and it does not count against the 32.
+The row of a deleted unit is removed
+once no command and no log row names it: at the delete itself, which
+writes its own line first, else by the next prune of the log or of the
+commands (`PruneUnits`).
+Of the deleted units of one integration that no command and no open
+warning or error names, at most 32 are kept, the newest deleted
+(HeatSource.D33-A): the older ones are removed by the same steps,
+their lines' `unit_id` is set to `NULL`,
+and those lines are read as lines of an unknown unit.
+
+A unit's command is a row of `commands` with its `unit_id`, the target
+`unit:<uuid>`, and in its `request` the `item` and the `value` or `params`.
+Who reads it is decided by the unit (HeatSource.D32-A, D37-A;
+docs/api-v1.md, "Commands and Idempotency-Key"): its author, or a holder
+of `audit` who sees the unit; through an integration either only while the
+caller sees the unit; a scoped user none.
+It ends once, by a compare-and-set on its state (`FinishCommand`),
+and only who won writes the log's line.
+
+A unit's log row has its `unit_id`, no Cube, a kind that is a unit's
+alone (`unit_…`) and the visibility `audit`.
+Its reader is decided by the unit instead of by that visibility
+(HeatSource.D31-A, D32-A; `EventQuery.Units`, `internal/store/unitlog.go`):
+whoever sees the unit reads it, a holder of `audit` who does not, does not;
+a row of an unknown unit goes to a holder of `audit` who does not come
+through an integration, and never to a scoped user.
+The filter is part of the query, so that a page is full where the rows are there.
+A server from before this rule, after a rollback, shows these rows to
+holders of `audit` alone.
+
+A unit's audit row has no column of its unit:
+its target is `unit:<uuid>` (or what a refused request named),
+and a row refused before its target was known has the unit's route
+in `detail.path` alone.
+A caller through an integration is listed such a row
+only where the target names a unit that it sees,
+a deleted one still kept too, and so none of a pruned one
+(HeatSource.D38-A; `AuditListSeen`, `internal/store/audit.go`);
+the filter is part of the query, as for the log's rows.
+Every other caller is listed every row.
+A server from before this rule lists them all to a holder of `audit`.
 
 The settings: `integrations.requests` (true by default) lets integrations ask;
 `server.proxied_url`, which the server writes,
@@ -4519,6 +4633,23 @@ which is a scope that grants no room.
   a user with stays alone keeps an apartment that holds no rooms,
   and a user that is only bound lists the apartments that hold a room of its
   maker's scope.
+- **Units** (AP HeatSource v1.3, Block 9).
+  Each apartment of a scope carries the uuids of its units
+  (`ScopeApartment.Units`, sorted, the lost ones left out;
+  `ScopeApartment.HoldsUnit`).
+  The scope has no list of units of its own:
+  whether an apartment that holds units and no room gives a user anything
+  is not decided here.
+  A scope read from the copy of a maker's scope (Q1),
+  which records rooms alone, holds no units,
+  whatever the apartments of those rooms hold now.
+  Where own scope and bound both apply, or two scopes are narrowed
+  (`NarrowScopes`, a call through an integration),
+  an apartment keeps of its units those, by uuid,
+  that an apartment of the second holds, whichever one,
+  of those that hold a room of the intersection.
+  A unit put in or taken out, deleted or of a removed integration
+  is a changed scope to the server, as a changed room is.
 - **`Until`** is the next start or end of a stay after `now` (an open end is
   none), over the user's own stays in live apartments and its makers';
   zero for none.
@@ -4592,6 +4723,9 @@ which is a scope that grants no room.
   `Events` names a row's `device_id` through `merged_into`, one step (R4).
   `Store.EventsInWindows` tells which of some ids the windows let through, for
   the alerts of a device's flag.
+  A windowed read leaves out the lines of a settings run (`config_run`,
+  `config_run_room`) and of a Cube's restore (`restore_step`,
+  `restore_done`): both are the house's.
 - **The copy (Q1).**
   Where a write ends a maker's scope,
   the same transaction writes its effective scope at that moment into
@@ -4629,7 +4763,7 @@ which is a scope that grants no room.
   for an open end).
 - A user's scope is not a capability:
   `units.read` and `units.control` are kept in a scoped user's set;
-  the unit routes are unscoped until HeatSource's Block 9.
+  the unit routes are unscoped until HeatSource's Block 9 moves them.
 
 ### Later: ownership per Cube
 
@@ -4643,29 +4777,29 @@ Nothing in version 1 depends on it.
 
 ## 7. The commands and the store
 
-`status`, `backup`, `restore`, `watch`, `cube`, `discover`, `config`, `legacy`,
+The `cube` commands, `discover`, `server settings`, `legacy`,
 `install` and `update` keep reading `.env` through `internal/env` and talk to
 the Cube or to the proxy, as they do today; they do not open the store.
 That is why `_ADDRESS`,
 `_PROXY` and `_KEY` keep their meaning in the file on a box that runs the commands:
 for the commands they are the configuration, for `serve` the seed.
-`massimo config` says which is which.
+`massimo server settings` says which is which.
 
-The exceptions are `user` (section 6) and `store` (stage (a):
-`store backup <file>` for a consistent copy,
+The exceptions are `user` (section 6), `server backup` and `store` (stage (a):
+`server backup <file>` for a consistent copy,
 `store migrate` to apply migrations without starting the server,
 `store info` for the version and the counts,
 `store downgrade -to <N>` to take it back for an older binary, section 5,
 "Migrations",
 `store new-key` for a new key file in the place of a stolen one, section 6,
 "A new key"), which open the store directly.
-`store keygen`, `store inspect` and `store decrypt`
+`server backups keygen`, `server backups inspect` and `server backups decrypt`
 handle the keys and the files of the server's backups,
 and open no store ("Server backups", below).
-`store backup` without a file makes a server backup now (`-target <name>`,
-`-label <text>`), `store backups` lists them,
-`store push <id> <target>` and `store pull <id> <target>` copy one,
-`store restore <file|id> -scope <list> -key <file>` restores one by scope:
+`server backup` without a file makes a server backup now (`-target <name>`,
+`-label <text>`), `server backups` lists them,
+`server backups push <id> <target>` and `server backups pull <id> <target>` copy one,
+`server restore <file|id> -scope <list> -key <file>` restores one by scope:
 these go through this box's running `serve`, its API with `MASSIMO_API_TOKEN`,
 so that the job is the server's, and open the store otherwise.
 `serve` publishes its API's address in the data directory, `serve.api`,
@@ -4680,7 +4814,7 @@ which serve's jobs take as well, and waits up to 30 seconds for another job.
 They are the command line's first use of the API;
 the `-server <url>` mode below would widen it.
 
-A later mode `massimo -server <url> status` lets the commands use the server's
+A later mode `massimo -server <url> cube status` lets the commands use the server's
 API with a key instead of the Cube protocol,
 which gives them the server's names and hidden lists, the audit,
 and the no-direct-fallback behaviour the handover asks for.
@@ -4705,7 +4839,7 @@ and the payload's size and hash are checked without the key.
 A backup is made in steps, and nothing of it is held whole in memory:
 the log's lines the server has not yet written are written first,
 so that the backup holds the line of a change it holds;
-the snapshot (`VACUUM INTO`, as `store backup <file>` writes it)
+the snapshot (`VACUUM INTO`, as `server backup <file>` writes it)
 goes to a temporary directory in the data directory;
 the payload is encrypted into a temporary `payload.age` and hashed as it is written;
 the snapshot is removed, the manifest signed,
@@ -4798,18 +4932,18 @@ The server keeps the recipients alone; the secret key stays with the owner,
 and only it opens a backup.
 On the command line:
 
-- `massimo store keygen -kind pq|classic [-out <file>]` makes a key;
+- `massimo server backups keygen -kind pq|classic [-out <file>]` makes a key;
   the kind has no default.
   The secret key goes to the file, mode 0600, never over one that exists,
   or to standard output with a warning;
   the public key, the line the server takes, is printed.
   The file is as `age-keygen` writes it.
-- `massimo store inspect <file>` prints the manifest,
+- `massimo server backups inspect <file>` prints the manifest,
   who signed it (this box being the one whose signing key,
   or one of its former keys, signed it),
   and whether the payload is the one the manifest names; it needs no key.
   Of a manifest whose signature does not verify it prints nothing.
-- `massimo store decrypt <file> -key <file> -out <dir>` checks the signature and the hash,
+- `massimo server backups decrypt <file> -key <file> -out <dir>` checks the signature and the hash,
   then writes the payload's files, `files.json` among them,
   into an empty or new directory, mode 0600.
   It prints who signed the backup, and warns where that was another box.
@@ -5179,10 +5313,10 @@ a table added later is placed there, or a restore would leave it out.
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `units` | `units` and `unit_labels`: the units the integrations provide, with their descriptions, states and the owner's labels; a unit is taken by its uuid, and needs its integration, restored with it or here already | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices and their labels (`room_labels`, `device_labels`), Cube backups and their files, and its commands | – |
-| `apartments` | `apartments`, `apartment_labels`, `apartment_rooms` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms and the users it names, so a restore of `cubes` or `users` leaves the memberships, and one whose target is gone is shown as lost; `users.scoped` is the users' scope's and never lowered by a restore of either ("The scope of a user", section 6) | – |
+| `apartments` | `apartments`, `apartment_labels`, `apartment_rooms`, `apartment_units` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms, the units and the users it names, so a restore of `cubes`, `units` or `users` leaves the memberships, and one whose target is gone is shown as lost (the units of a backup restored without `units` are lost unless the box has them); `users.scoped` is the users' scope's and never lowered by a restore of either ("The scope of a user", section 6) | – |
 | `history` | `audit`, `log` (with its `room_id`, `device_id` and `unit_id`, set to NULL where the rooms, devices or units are gone), the commands of no Cube, the units' among them (with their `unit_id`, likewise); `log.settled` is deleted | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
-| never | `push.vapid_retired`, `push.renewals`, `log.settled`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs` and `config_run_values`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+| never | `push.vapid_retired`, `push.renewals`, `log.settled`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `config_runs`, `config_run_values`, `config_run_restores` and `config_run_steps`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
 
 ##### A backup older than an invalidation
 
@@ -5211,6 +5345,8 @@ A store that holds no such time restores as ever.
   a user whose name the restore changes,
   or every such user where it takes another key,
   comes without a password too.
+  Who had a password, in the backup or here, and comes without one
+  has it recorded as removed (`users.factor_begun`).
   As after every restore, no one-time code works, a live one included.
   Second factors, recovery codes, linked accounts and preferences come back
   as the backup holds them.
@@ -5229,7 +5365,7 @@ A store that holds no such time restores as ever.
   and the plan counts it among the references let go (`report.cleared`).
 
 The plan and the answer say so (`report.invalidated`),
-and so do the page's confirmation and `massimo store restore`,
+and so do the page's confirmation and `massimo server restore`,
 through the server or on the store.
 A restricted restore (below) brings no credential anyway.
 
@@ -5247,7 +5383,12 @@ A restricted restore gives none.
 A time the store holds is never replaced.
 A new box started from a backup made before a step knows nothing of it:
 it restores that backup in full,
-and so does a box's files put back by hand (`massimo store decrypt`).
+and so does a box's files put back by hand (`massimo server backups decrypt`).
+
+A restore of `apartments` replaces which units each apartment holds:
+one from a backup made before migration 0503,
+whose store holds none once brought to this schema,
+takes every assignment away.
 
 The units' commands and log rows are the history's, as those of no Cube are.
 A restore of `integrations` alone may remove an integration that has units:
@@ -5341,7 +5482,7 @@ Ending the hold asks the password itself,
 so an owner whose password or role a restore through the server changed
 ends it only after the wait (docs/api-v1.md, "Mail", "The wait").
 No command on the box ends it:
-`massimo mail off` works at once and keeps mail off.
+`massimo server mail off` works at once and keeps mail off.
 The card and the restore's notice say so;
 the notice waits with the other mails while the hold stands.
 
@@ -5389,6 +5530,12 @@ Of a restricted backup nothing that lets someone in is restored:
   not its maker (`invited_by` is cleared,
   as it is for a row without credentials), so a bound one has the empty set,
   with a Warn, until a holder of `users` who is unscoped clears the flag.
+  Who had a password, in the backup or in the row removed here
+  that the account takes, has it recorded as removed (`users.factor_begun`),
+  as has who had it recorded in that row or in the backup.
+  A missing role whose uuid a role here has, under another role key,
+  refuses the restore of users and sign-in:
+  no role keeps its uuid and changes its key, so the backup was altered.
   Sign-in providers that are missing come disabled, without their client secret,
   creating no accounts.
 - **Integrations** that are missing come disabled, without keys,
@@ -5401,6 +5548,8 @@ Of a restricted backup nothing that lets someone in is restored:
   A restore of the units alone is refused:
   no backup is taken and nothing restarts.
   A unit sent again where the box had none has a new id.
+  So on a new box the apartments' restored units stay lost:
+  each has to be taken out and the new one put in.
   A restored command or log row whose unit is not on the box names none.
   An integration the restore adds, or brings back from a removed row,
   has `units_to_integrations` off.
@@ -5440,6 +5589,51 @@ whose fingerprint the store holds now, and keeps those added since:
 a key deleted since stays deleted.
 A new box (one started from a backup) holds no key and takes the backup's.
 
+A restore of users and sign-in judges the second factor of each user
+who is there before it and in the backup under the same uuid,
+and not removed in the backup:
+
+- The same factor on both:
+  the higher last step of an app's code and the box's count of wrong codes stay.
+  Of one set of recovery codes, a code spent on either side is spent.
+  Of two sets nobody can say which is the newer, so every code is spent.
+- Wherever every recovery code is spent so, or by the last rule below,
+  the count of wrong codes starts at none,
+  so that the app's codes go on working, a factor closed to them too.
+- A reset's one-time code, on either side,
+  made after the other side's factor: the reset stands, with that code.
+- Two different factors: the newer one stays.
+  A factor on the box that the backup lacks stays, with its codes,
+  also where the backup's user was made key only.
+- No factor on the box, one in the backup: the backup's comes back.
+  Its recovery codes are spent where the box had a factor or a one-time code
+  for the user at some time, or had removed the user,
+  so the password alone is never left where the backup had a factor.
+
+A code kept from the box never stands in the place of a password
+that the user then has;
+it does where there is none and the backup's code did.
+Whether a sign-in through a provider asks a factor that both have
+is as the backup has it.
+Any other user's factor comes back as the backup has it,
+and a user removed in the backup has none.
+The report counts the rows the restore takes, not those the box keeps.
+
+What this leaves open:
+
+- After a restore over renewed recovery codes, on either side,
+  the user has none left and makes new ones;
+  one who has also lost the phone needs a reset.
+- A reset whose new factor was turned off again leaves no mark:
+  the backup's older factor comes back, its recovery codes spent;
+  where that happened in the backup and the box is behind,
+  the box's older factor stays, its codes good.
+- "Newer" and "after" compare times: a clock that went back misleads them.
+- A user who turned the factor off since the backup
+  and deleted the app's entry gets the factor back with every code spent,
+  and needs a reset; for an only owner that is
+  `massimo user totp <name> off` on the box.
+
 The env file and the TLS files are restored only where ticked, each on its own,
 since a new box's paths can differ:
 the env file goes where this server reads its own,
@@ -5458,7 +5652,7 @@ A place this server cannot write refuses the restore, and the plan says so,
 of the env file and of the TLS files whether they are asked for or not:
 under the systemd unit's protection (`ProtectSystem=strict`) only the data
 directory and the log's are writable to `serve`, so `/etc/massimo/env` and
-`/etc/massimo/cert.pem` are put in place by hand, from `massimo store decrypt`.
+`/etc/massimo/cert.pem` are put in place by hand, from `massimo server backups decrypt`.
 
 A restore, in this order:
 
@@ -5563,7 +5757,7 @@ which the restore's answer offers for each Cube with the newest of its Cube back
 and runs `PRAGMA integrity_check` on its store, changing nothing:
 a backup nobody has opened is a hope, not a backup.
 
-On the command line, `massimo store restore <file|id> -scope <list> -key <file>`,
+On the command line, `massimo server restore <file|id> -scope <list> -key <file>`,
 with `-identity`, `-env`, `-tls` and `-plan`,
 goes through a running `serve` (its API with `MASSIMO_API_TOKEN`,
 a file uploaded first), so that the restore is that server's,
@@ -5591,7 +5785,7 @@ to be restored and restarted again, or have nobody to sign in as its owner.
 The backup handed waits in `.serverbackup-newbox-*` in the data directory,
 encrypted as it came, for at most an hour,
 and goes with the first owner made and at the server's next start.
-`massimo store restore` on a new box, a store without a regular user, a key,
+`massimo server restore` on a new box, a store without a regular user, a key,
 a configured Cube, a room or an integration,
 takes no backup first either and says so on standard error:
 on the store with `NoUsers` and `NoData` too, any scopes;
@@ -5692,7 +5886,7 @@ every one leaving the box working without the next.
 Every stage updates docs/api-v1.md and the OpenAPI file for its routes
 (`TestOpenAPICoversRoutes` enforces it),
 README.md for its variables and commands, packaging/README.md for the paths,
-and docs/ui.md for its panels;
+and the pages under docs/use/ for its panels;
 `go test -race ./...` and `make ui-test` at 1100 and 390 px before the merge.
 
 ### (a) The store, Cubes and settings
@@ -5792,7 +5986,9 @@ Implemented on 2026-11-06 (AP StorePrefs v1.0).
   on the server; manager, operator and viewer have it,
   guest and integration not, so a guest's settings stay on its devices.
 - API: `GET /api/v1/me/preferences`,
-  `GET`/`PUT`/`DELETE /api/v1/me/preferences/{key}`, the value a JSON document:
+  `GET`/`PUT`/`PATCH`/`DELETE /api/v1/me/preferences/{key}`, the value a JSON document
+  (`PUT` replaces it, `PATCH` lays a JSON merge patch over it,
+  read and written in one transaction):
   `ui` is poll, expert, clock, language, the mode and the chosen scheme;
   `schemes` the user's own, a list of `massimo-scheme/1` documents;
   `log.seen` the user's marks of the log's alerts (AP LogAlerts,
@@ -5846,7 +6042,7 @@ Implemented on 2026-11-06 (AP StoreLog v1.0), with its review's fixes (v1.1).
 - API: `GET …/log?before=&limit=&kind=&device=`,
   `before` an event's `id` or a time, `limit` 1 to 1000 (200),
   each event with its `id`, oldest first; the stream is unchanged.
-  The ring of 500 stays only for a Cube without a row in the store (`serve -addr`,
+  The ring of 500 stays only for a Cube without a row in the store (`server run -addr`,
   a `-sn` Cube before discovery noted it);
   once it gains its row, the log is the store's, without the ring's events.
   Since AP LogCursor, `after=<id>` pages forward on both log routes,
@@ -5914,6 +6110,22 @@ and one whose settling line was pruned stays settled.
   as a command only sent, which the settler says from the line alone.
   Of a kind that only its own device's lines settle
   it reads that device's rows alone, found in `log_open`.
+- A command acknowledged reads the open failed ones of its device,
+  a room's command those of no device.
+  A LAN proxy client can cause any number of these,
+  so its failed commands are counted
+  and each such line settles the older ones like it (D14-A, D15-B).
+  Of no device, two at most are open of these clients for each room number,
+  two for no room, and one line of the further ones.
+  They are told apart by the room that the line's `summary` holds,
+  not by the row's `room_id`, which is empty for a room the Cube does not list
+  and which a restore may clear.
+  The exception is two lines that both have a `room_id` and differ in it:
+  they are of two rooms, as when a new room took a deleted one's number,
+  and neither settles the other.
+  Only where one of the two lines holds no room, as a user's command
+  or a line from before, does `room_id` decide, and an empty one
+  matches no numbered room.
 - `log_open` holds the open rows by their Cube, kind, visibility and level,
   and within these, a group, by their id, with the device.
   A read lists the groups of a Cube first, by three seeks for each at most,
@@ -5926,6 +6138,8 @@ and one whose settling line was pruned stays settled.
   took 2 to 3 ms each.
 - A store without a settler, the command line's, writes its rows open and
   settles nothing.
+  `massimo maintenance off` alone takes the server's rules before it writes,
+  since its line settles the alert of the mode that was on.
   The server's has it from its start, also where it cannot read
   how far the backfill is: the alerts are then pending until the backfill has looked.
 - The rows that end by their time, a hold, a lockout and a settings run,
@@ -5933,8 +6147,11 @@ and one whose settling line was pruned stays settled.
   so that those of a busy box do not stay among the open ones.
 - The prune spares the open rows of the kinds a person settles, however old,
   until somebody settles them (D8-A); it takes every other row by its age.
-  Among these are three kinds a person settles (D9-A):
-  `login_failed`, `proxy_discarded` and `proxy_delete_refused`,
+  Among these are eight kinds a person settles (D9-A, D13-A, D16-B;
+  HeatSource.D36-C):
+  `login_failed`, `proxy_discarded`, `proxy_delete_refused`,
+  `proxy_reset_refused`, `proxy_command_refused`, `command`, `unconfirmed`
+  and `unit_unanswered`,
   which whoever reaches the server or its proxy can have written,
   so that a flood of them does not fill the store for good.
 - `BackfillSettled` brings the rows from before migration 0303,
@@ -5950,6 +6167,55 @@ and one whose settling line was pruned stays settled.
   over the rows still open.
   Until it is through, `AlertsSettled` says no and the prune takes nothing,
   since a line it has not read may settle a row that would then stay open.
+
+The server's settler is `internal/server/settler.go`:
+`settleRules` of `logalerts.go`, a person's settled line beside them,
+and `settleVersion`, which a change of a rule raises
+(`TestSettleVersion` fails where it does not).
+A rule's `byAge` names a kind that a person settles
+and that the prune takes by its age all the same (above).
+The server gives it to the store in `New`,
+and runs the backfill in the background as it starts
+and after each restore of the history, a failed one again after a minute.
+
+The alert list (`GET /api/v1/log/alerts`), a person's own alerts in
+`GET /api/v1/me` and a settle read the open rows, each in its own way:
+
+- The list reads a page of them through `log_open`, newest first,
+  and the worst level of all of them from the groups that have open rows,
+  without the rows themselves.
+  A heating unit's rows are judged one by one by their unit,
+  which the groups cannot tell:
+  the worst level leaves their kinds out of the groups
+  and reads the open `unit_unanswered` rows beside them.
+  An open row is in the list however old it is,
+  until it is settled or the prune takes it.
+  A hold, a lockout or a settings run that has ended since the daily pass
+  is left out at the read.
+- `GET /api/v1/me` looks for a person's own failed sign-ins
+  among the newest 1000 open ones of all names, through `log_open` too,
+  and says `failed_sign_ins_more` where older ones were not looked at;
+  for the last reset of their second factor it looks as far, and says nothing.
+- A settle reads the one row by its id (`OpenEvent`), on whatever page it is.
+- A scoped principal's list reads the open rows of its stays' windows alone,
+  by `EventQuery.Windows` in the same walk, which goes through a group's rows
+  until the page is full; its failed sign-ins are looked for
+  among the newest 1000 open ones of all names before the page asked for.
+- It used to read the newest 1000 warnings and the newest 1000 lines that may
+  settle one, and to work out from those which are open:
+  a flood of either hid an open alert, or kept a settled one open.
+  Both numbers are gone.
+- What is left is the size of an answer, a page of 1000 with a cursor,
+  and its work, ten reads of 1000 rows at most:
+  a reader who may see few of them gets a short page and goes on from its cursor.
+  The worst level is looked for as far too, where the groups cannot tell:
+  a guests' manager's failed sign-ins, whose names are in the lines' JSON,
+  and the holds, lockouts and settings runs that may have ended.
+  Where that search ends with older ones left, the level is `warn`, never empty.
+- A device's flag is no row of the log's open ones:
+  it is an alert while the device has it, at the line that set it,
+  looked for in the device's newest 200 state lines (`flagScan`).
+- Until the backfill is through, the list says `pending` and a settle is refused.
 
 ### (e) Backup history
 
@@ -6028,7 +6294,7 @@ Implemented on 2026-11-07 (AP StoreBackups v1.0).
   with the count and the newest's time,
   both from one grouped query by serial (`KeptBackups`).
 - UI: Maintenance → Cube backups, and Cube settings → Backup and restore
-  for the chosen Cube: the download as YAML or JSON,
+  for the Cube seen last: the download as YAML or JSON,
   a backup by hand, the list with download, the comparison with the one before,
   restore and delete, a restore from a file; a restore shows its plan first,
   then each step as the Cube took it.
@@ -6193,7 +6459,7 @@ From docs/server.md, the later questions:
 17. Taken: the browser's key derivation is a WebAssembly module in the no-build UI,
     `@serenity-kit/opaque` vendored as `ui/vendor/opaque.js`,
     with OPAQUE's argon2id in it,
-    the UI's "no dependencies" rule bent knowingly for it (docs/ui.md,
+    the UI's "no dependencies" rule bent knowingly for it (docs/ui-internals.md,
     "How the page is built"); PBKDF2 from WebCrypto fits neither OPAQUE library.
     Its export key is the wrapping key's source when end to end comes (docs/server.md,
     "The key scheme").

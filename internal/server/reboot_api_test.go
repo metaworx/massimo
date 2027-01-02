@@ -243,7 +243,7 @@ func TestRebootBlocked(t *testing.T) {
 	o.Helper = func() string { t.Error("the helper looked at while switched off"); return "" }
 	refused(o, UpdateOptions{}, rebootSwitchedOff, "reboot_switched_off")
 	o = rebootOptions(f)
-	missing := "no reboot helper installed: sudo massimo install -reboot-helper"
+	missing := "no reboot helper installed: sudo massimo service install -reboot-helper"
 	o.Helper = func() string { return missing }
 	refused(o, UpdateOptions{}, missing, "reboot_no_helper")
 	status := filepath.Join(t.TempDir(), "status.json")

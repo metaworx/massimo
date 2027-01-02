@@ -231,7 +231,7 @@ def test_restore_asks_and_runs_the_plan_shown(page, case):
         box.wait_for(state="visible")
         want = page.evaluate("""(c) => t('repair.costRadio', {radiograms: c.radiograms, duty: fmtNum(c.duty_cost_pct, 1), slots: c.slots, held: c.held_slots, wakeups: c.wakeups})""", RESTORE)
         assert wait_until(page, "document.querySelector('.life-box .repair-cost')?.textContent === %s" % json.dumps(want), 5), "the cost"
-        assert box.locator(".repair-title").inner_text() == page.evaluate("t('life.restoreTitle', {device: %s})" % json.dumps(a["name"])), "named with the device"
+        assert box.locator(".group-title-text").inner_text() == page.evaluate("t('life.restoreTitle', {device: %s})" % json.dumps(a["name"])), "named with the device"
         named_buttons(page, "a device's restore")
         assert scroll_width(page) <= case.width, "no horizontal scroll with the restore's box"
         box.locator(".repair-run").click()
@@ -543,7 +543,7 @@ def test_the_pairing_card_asks_the_two_questions(page, case, pairing_clean):
         page.evaluate("loadRooms()")
         assert wait_until(page, "state.unlisted.some((d) => d.rf_address === %s)" % json.dumps(DEV), 10), "the device without a room, in the page"
         show_view(page, "tiles")
-        unlisted = page.locator("#unlisted .device[data-rf='%s']" % DEV)
+        unlisted = page.locator(".unlisted .device[data-rf='%s']" % DEV)
         choose_dots(unlisted, ".life-replace-open")
         unlisted.locator(".life-box[data-life=replace]").wait_for(state="visible")
         counts = page.evaluate("""() => [document.querySelectorAll('.life-box[data-life=replace]').length,
@@ -759,7 +759,7 @@ def test_the_life_history_lists_the_lives(page, case):
         choose_dots(row, ".life-history-open")
         box = row.locator(".life-box[data-life=history]")
         box.wait_for(state="visible")
-        assert box.locator(".repair-title").inner_text() == page.evaluate("t('life.historyTitle', {device: %s})" % json.dumps(a["name"])), "named with the device"
+        assert box.locator(".group-title-text").inner_text() == page.evaluate("t('life.historyTitle', {device: %s})" % json.dumps(a["name"])), "named with the device"
         entries = box.locator(".life-entry")
         assert wait_until(page, "document.querySelectorAll('.life-box .life-entry').length === 2", 5), "its two lives"
         first, second = entries.nth(0), entries.nth(1)

@@ -293,14 +293,14 @@ func (r nameRule) told(ev event) event {
 	// line's room is the metadata's, and the two differ for a while after a
 	// move and while a room's members disagree; a device moves later too. A
 	// row of a move is read by the room the device left, while its partner
-	// is of the room it went to: neither it nor "linked" is told then.
-	if setBy == setByLinked {
-		switch {
-		case ev.moved:
-			ev.SetBy = setByOther
-		case r.partner != nil && r.partner(ev.cubeRow, ev.roomRow, fmt.Sprint(partner)):
-			ev.Summary = map[string]any{"partner": partner}
-		}
+	// is of the room it went to: neither it nor "linked" is told then. So is
+	// the window of such a row: setby.go takes a contact of the room the
+	// device went to alone.
+	switch {
+	case ev.moved && (setBy == setByLinked || setBy == setByWindow):
+		ev.SetBy = setByOther
+	case setBy == setByLinked && r.partner != nil && r.partner(ev.cubeRow, ev.roomRow, fmt.Sprint(partner)):
+		ev.Summary = map[string]any{"partner": partner}
 	}
 	return ev
 }

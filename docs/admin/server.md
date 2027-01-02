@@ -6,7 +6,7 @@ its API, its log, restarts, the Cubes it keeps and the one it stands in for.
 ## The API and who may use it
 
 ```bash
-massimo serve -listen 127.0.0.1:8099
+massimo server run -listen 127.0.0.1:8099
 ```
 
 keeps every Cube from the environment connected (one connection and one command
@@ -21,7 +21,7 @@ queue per Cube) and serves a JSON API: `/api/v1/cubes`,
 `PUT …/devices/{rf}/lock` with `{"locked":false}` for the key lock,
 `/backup?format=yaml`,
 `POST …/restore/plan` and `POST …/restore` to restore a backup the way
-`massimo restore` does (plan first, then send;
+`massimo cube restore` does (plan first, then send;
 `GET …/restore` for the progress), and `/events` as server-sent events;
 see [docs/api-v1.md](../api-v1.md) and the OpenAPI description in
 [docs/api-v1-openapi.yaml](../api-v1-openapi.yaml).
@@ -35,7 +35,7 @@ the audit (`GET /api/v1/audit`) records every request that changes something
 and the commands (`GET /api/v1/commands/{id}`) its steps on the Cube's queue,
 with `Idempotency-Key` answering a retry without a second radio command.
 `MASSIMO_API_TOKEN` (or `-token`) becomes the owner's key at the first start,
-and is the one token without a store (`serve -addr`);
+and is the one token without a store (`server run -addr`);
 while there are no users the API is open to the local network only,
 an integration's users not counting,
 and the first owner is created with `massimo user add` or by the web UI from
@@ -78,7 +78,7 @@ and every command the proxy passes on to it;
 the level is read at the start,
 and a change in the settings file waits for the next restart, as listed below.
 Every other command takes `-log-level` before its name,
-`massimo -log-level debug watch`.
+`massimo -log-level debug cube watch`.
 
 ## Restart, reboot and reload
 
@@ -92,18 +92,18 @@ which stops and starts the service through the service manager.
 `exit` always, exiting 75 for whatever runs `serve`,
 such as Docker's `--restart`;
 `off` never.
-`sudo massimo restart` restarts the installed server from a prompt as well.
+`sudo massimo service restart` restarts the installed server from a prompt as well.
 `-allow-reboot` (or `MASSIMO_REBOOT=on`; `-allow-reboot=off` to say no)
 lets the owner reboot the computer
 `serve` runs on from the API and the web UI (`POST /api/v1/reboot`,
 for the capability `reboot`, which only `owner` has),
 60 seconds after the request or after the delay it names, 0 to 3600:
 under systemd and launchd through the root helper
-that `sudo massimo install -reboot-helper` installs
+that `sudo massimo service install -reboot-helper` installs
 (and `-no-reboot-helper` takes out again),
 as the Windows service by itself,
 and never in a terminal, in Docker or as Homebrew's service
-([packaging/README.md](../../packaging/README.md), "Rebooting from the web UI").
+([Rebooting from the web UI](updates.md#rebooting-from-the-web-ui)).
 The switch is the owner's, off by default:
 `on`, `true`, `yes`, `1` or `enabled` switch it on,
 `off`, `false`, `no`, `0`, `disabled` or nothing off, in any case;
@@ -187,7 +187,7 @@ with its duty cycle and free slots.
 `serve` asks each Cube for its device list every 10 seconds (`-poll`),
 as the original software does: the Cube answers it from its memory,
 without radio time.
-`-poll 0` asks never, as `watch -poll 0` does:
+`-poll 0` asks never, as `cube watch -poll 0` does:
 the server then reads the device list with each connection's greeting,
 the periodic refresh's (`-refresh`) and a refresh's through the API among them,
 for a test that wants no line of the server's own between its steps
@@ -282,6 +282,50 @@ as IPv4 by DHCP after the Wi-Fi's own IPv6 address:
 `serve` looks for one more every ten seconds in the first five minutes
 and every two minutes after that,
 and announces itself on it at once.
+
+## Moving to another network
+
+- Cubes ship with DHCP on (factory fallback 192.168.0.222/16),
+  so a Cube gets an address from the new router.
+  Reserve it there, because a configured address is fixed.
+  A Cube configured by serial only follows its discovery answers by itself;
+  for one with an address,
+  change it under System settings → Cubes in the web UI,
+  or empty it there so that the Cube follows its discovery answers.
+- The fixed proxy addresses added with `nmcli` stay on the interface when the box moves.
+  On the new network they must be free and outside the router's DHCP range:
+  remove them with `-ipv4.addresses` and add new ones as in
+  [Install by hand](../install/linux.md#install-by-hand).
+  The address from DHCP itself follows the new router.
+- A Cube that was moved may still answer ping but not TCP 62910 or UDP
+  23272 until it is power-cycled.
+- A Cube that already has a client (for example this server) accepts no second
+  one and drops the connection attempt silently,
+  so a test connection from elsewhere times out instead of being refused.
+  Test through the proxy instead: `massimo cube status -addr <proxy address>`.
+
+## Resource use
+
+Measured on a Raspberry Pi 1 Model B (BCM2835, 700 MHz,
+512 MB of which 426 MB are left to Linux) with Raspberry Pi OS Lite 32-bit (trixie),
+serving two Cubes with about 30 devices, the API,
+the web UI and two proxy listeners:
+
+- `massimo` resident memory: 7 MB after start,
+  9 MB after five minutes (`VmRSS` in `/proc/<pid>/status`;
+  the Pi kernel has memory accounting off,
+  so `systemctl status` shows no memory line).
+- CPU: under 1 % on average, about 1 s of CPU time for the first five minutes;
+  both Cubes connected within a second of starting.
+- The whole system uses about 110 MB (`free -m`), leaving over 300 MB available;
+  the root filesystem needs 2.1 GB.
+- The web UI's page loads in about 0.25 s over the 100 Mbit Ethernet.
+- Wrong passwords, ten in a row (measured on 2026-12-12): each check hashes
+  19 MiB for a few seconds, one at a time on this board,
+  and the server collects the garbage after every hash, about 50 ms,
+  so `massimo` peaks at 66 MB (`VmHWM`) where it reached 175 to 214 MB
+  while the 32-bit collector kept the dead states;
+  `docs/store.md`, "The lockout", says why.
 
 ## Common passwords
 

@@ -9,7 +9,7 @@
 # until its line here is lowered in the same commit, or taken out at 0.
 test_admin_updates.py 1
 test_discover.py 1
-test_header.py 5
+test_header.py 3
 test_icon_choice.py 2
 test_log.py 3
 test_parts_guard.py 1

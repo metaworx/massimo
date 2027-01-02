@@ -30,45 +30,58 @@ import (
 // of a server's job that did not happen, which says why in its error.
 var (
 	eventMessages = map[string]string{
-		"state":                "device state",
-		"config_run":           "settings run",
-		"config_run_room":      "settings run of a room",
-		"battery":              "device battery level",
-		"wall_reset":           "wall thermostat came back on another mode",
-		"error_reset":          "communication error reset at the device's report",
-		"connected":            "cube connected",
-		"disconnected":         "cube connection lost",
-		"cube_found":           "cube found on the LAN",
-		"cube_gone":            "cube gone from the LAN",
-		"address_changed":      "cube address from discovery",
-		"paired":               "device paired",
-		"proxy_connected":      "proxy: client connected",
-		"proxy_disconnected":   "proxy: client disconnected",
-		"proxy_refused":        "proxy: cube not connected, refusing client",
-		"proxy_discarded":      "proxy: duty cycle exhausted, answering client with a discard",
-		"proxy_deleted":        "proxy: devices deleted by a client",
-		"proxy_delete_refused": "proxy: delete refused",
-		"proxy_pairing":        "proxy: pairing for a client",
-		"proxy_warning":        "proxy: warning",
-		"proxy_reset_refused":  "proxy: factory reset refused, no window open",
-		"device_forgotten":     "device forgotten",
-		"device_revived":       "device life revived",
-		"device_replaces":      "device replaces another",
-		"device_returned":      "replaced device returned",
-		"backup":               "backup taken",
-		"reboot":               "reboot requested",
-		"reboot_cancelled":     "reboot taken back",
-		"restart":              "restart requested",
-		"update":               "update requested",
-		"update_postponed":     "automatic update postponed: held back until the window closed",
-		"open_setup":           openSetupMessage,
-		"settled":              "alert settled by a person",
-		"key_file":             keyFileMessage,
-		"key_file_ok":          keyFileOKMessage,
-		"time_zone":            timeZoneMessage,
-		"time_zone_ok":         timeZoneOKMessage,
-		"proxy_apartments":     proxyApartmentsMessage,
-		"clock_set":            "the cube accepted the server's time, which it sends on to its devices by radio",
+		"state":                 "device state",
+		"config_run":            "settings run",
+		"config_run_room":       "settings run of a room",
+		"battery":               "device battery level",
+		"wall_reset":            "wall thermostat came back on another mode",
+		"error_reset":           "communication error reset at the device's report",
+		"connected":             "cube connected",
+		"disconnected":          "cube connection lost",
+		"cube_found":            "cube found on the LAN",
+		"cube_gone":             "cube gone from the LAN",
+		"address_changed":       "cube address from discovery",
+		"paired":                "device paired",
+		"proxy_connected":       "proxy: client connected",
+		"proxy_disconnected":    "proxy: client disconnected",
+		"proxy_refused":         "proxy: cube not connected, refusing client",
+		"proxy_discarded":       "proxy: duty cycle exhausted, answering client with a discard",
+		"proxy_deleted":         "proxy: devices deleted by a client",
+		"proxy_delete_refused":  "proxy: delete refused",
+		"proxy_pairing":         "proxy: pairing for a client",
+		"proxy_warning":         "proxy: warning",
+		"proxy_reset_refused":   "proxy: factory reset refused, no window open",
+		"proxy_command_refused": "proxy: a command to radio address 000000 refused",
+		"device_forgotten":      "device forgotten",
+		"device_revived":        "device life revived",
+		"device_replaces":       "device replaces another",
+		"device_returned":       "replaced device returned",
+		"backup":                "backup taken",
+		"reboot":                "reboot requested",
+		"reboot_cancelled":      "reboot taken back",
+		"restart":               "restart requested",
+		"update":                "update requested",
+		"update_postponed":      "automatic update postponed: held back until the window closed",
+		"open_setup":            openSetupMessage,
+		"settled":               "alert settled by a person",
+		"unit_acknowledged":     "heating unit: command done",
+		"unit_refused":          "heating unit: command refused by the source",
+		"unit_unanswered":       "heating unit: command not answered",
+		"unit_late":             "heating unit: command confirmed late",
+		"unit_cancelled":        "heating unit: command ended by the server",
+		"unit_mode":             "heating unit: mode changed",
+		"unit_label":            "heating unit: label set",
+		"unit_label_remove":     "heating unit: label removed",
+		"unit_describe":         "heating unit: described",
+		"unit_delete":           "heating unit: removed",
+		"unit_change":           "heating unit: changed",
+		"unit_settled":          "alert of a heating unit settled by a person",
+		"key_file":              keyFileMessage,
+		"key_file_ok":           keyFileOKMessage,
+		"time_zone":             timeZoneMessage,
+		"time_zone_ok":          timeZoneOKMessage,
+		"proxy_apartments":      proxyApartmentsMessage,
+		"clock_set":             "the cube accepted the server's time, which it sends on to its devices by radio",
 	}
 	failedMessages = map[string]string{
 		"backup":       "backup failed",
@@ -87,6 +100,19 @@ func eventMessage(ev event) string {
 		text := fmt.Sprintf("proxy: %d more events", more)
 		if more == 1 {
 			text = "proxy: 1 more event"
+		}
+		if like, ok := ev.Summary["like"].(int64); ok {
+			text += fmt.Sprintf(" like #%d", like)
+		}
+		return text
+	}
+	if more, ok := ev.Summary["more"].(int); ok && ev.Kind == "command" {
+		text := fmt.Sprintf("%d more failed commands of proxy clients", more)
+		if more == 1 {
+			text = "1 more failed command of proxy clients"
+		}
+		if ev.Summary["rest"] == true {
+			return text + ", for other devices or rooms"
 		}
 		if like, ok := ev.Summary["like"].(int64); ok {
 			text += fmt.Sprintf(" like #%d", like)

@@ -101,7 +101,9 @@
 //            is open, so the app is in front), and permanent leaves
 //            notifications and battery as they are, the user's answers to the
 //            phone's dialogs being the test's to set. setLan and setBoot take a
-//            boolean alone. core.users() resolves cfg.coreUsers (["anna",
+//            boolean alone. core.setMaintenance(on) takes a boolean, sets the status's
+//            `maintenance` (there only where the test or a call set it) and
+//            resolves {on, since}. core.users() resolves cfg.coreUsers (["anna",
 //            "bert"]), none without an owner; core.createOwner(name, password)
 //            and core.setPassword(name, password, secondFactorOff) resolve
 //            cfg.coreAnswers.createOwner or .setPassword, read at each call ({}:
@@ -109,7 +111,7 @@
 //            gives the server its owner. core.install() (the add-on's download page) and
 //            core.setup() (Massimo Server's setup) resolve null, the status
 //            changing by an event of the test's alone. coreFails {status, setMode,
-//            setLan, setBoot, users, createOwner, setPassword, install, setup}: the message the
+//            setLan, setBoot, setMaintenance, users, createOwner, setPassword, install, setup}: the message the
 //            call rejects with, read at each call, also for status; holdCore true: the next
 //            setMode, setLan or setBoot answers only once the test calls
 //            window.__fakeBridge.answerCore(), the state set at once, so that a
@@ -276,8 +278,8 @@
 // The connect page's bridge is version 7: save keeps start at one server
 // at most and turns it on for the first one added, as the adapters do,
 // and a server's unrevoked as it was; trust notes trusted_at; open takes
-// a server's lan or remote, alone or with #profile?key=<id> or one of the six
-// pages of the server's ☰ (#log, #cube, #system, #maintenance, #info, #me;
+// a server's lan or remote, alone or with #profile?key=<id> or one of the
+// pages of the server's ☰ (#log, #programmes, #roomsettings, #cube, #system, #maintenance, #info, #me;
 // AP AppPages v1.4, Block 20), and refuses
 // any other URL; forget (Turn off) and signOut end the server's session;
 // signOut answers {ended, pending}, ended true where it was given an address, pending where it was not and a revoke code is kept; open
@@ -589,7 +591,7 @@
     const at = url.indexOf("#");
     const base = at < 0 ? url : url.slice(0, at);
     if (!base || (base !== s.lan && base !== s.remote)) return false;
-    return at < 0 || /^((invite=([a-z2-7]{5}-[a-z2-7]{5})?&)?user=[a-z0-9]([a-z0-9._'-]|%40|%2B){0,253}|profile\?key=[1-9][0-9]{0,14}|log|cube|system|maintenance|info|me)$/.test(url.slice(at + 1));
+    return at < 0 || /^((invite=([a-z2-7]{5}-[a-z2-7]{5})?&)?user=[a-z0-9]([a-z0-9._'-]|%40|%2B){0,253}|profile\?key=[1-9][0-9]{0,14}|log|programmes|roomsettings|cube|system|maintenance|info|me)$/.test(url.slice(at + 1));
   };
   // declined are the public addresses the user declined for the server id, kept in the tab's session storage; [add] notes one more
   const declined = (id, add) => {
@@ -1152,6 +1154,15 @@
         return change("setBoot", typeof on !== "boolean", () => {
           st.boot = on;
         });
+      },
+      setMaintenance(on) {
+        call("core.setMaintenance", on);
+        if (typeof on !== "boolean") return refused("The page asked the app for something it does not know.", "err_bad_call", {}, 20);
+        if (st.addon !== "ok") return noAddon();
+        const fail = (cfg.coreFails || {}).setMaintenance;
+        if (fail) return answerOf("error:" + fail, 20);
+        st.maintenance = on;
+        return later(on ? { on, since: "2026-11-01T12:00:00Z" } : { on }, 20);
       },
       users() {
         call("core.users");

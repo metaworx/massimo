@@ -15,7 +15,7 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
-// massimo mail off turns the switch off and keeps the other settings and
+// massimo server mail off turns the switch off and keeps the other settings and
 // the password, with an audit row; any other command is refused.
 func TestMailOff(t *testing.T) {
 	clearCubeEnv(t)

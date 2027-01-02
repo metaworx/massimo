@@ -23,9 +23,9 @@ Every test runs four times, at 1100 and 390 px wide and in English and
 German, the language from the browser context's locale (`case`, with the
 ids 1100-en, 390-en, 1100-de and 390-de); UI_TEST_CASES, comma-separated
 ids, runs only those cases, as CI's jobs do, a case each, and
-UI_TEST_HALF, 1 or 2, half of the tests, as each of a case's two jobs
-does (deselect_half; every test in exactly one half, test_halves.py
-holds). A test marked
+UI_TEST_SHARD, 1 to 3 (SHARDS), a third of the tests, as each of a case's
+three jobs does (deselect_shard; every test in exactly one shard,
+test_shards.py holds). A test marked
 cases (ids) runs in those cases alone: in the others it is deselected as
 the suite is collected, before a fixture loads a page for it
 (test_parts_guard.py). Each run gets a
@@ -110,6 +110,7 @@ under the directory run.sh names with --output, tools/ui-test/results/,
 and the screenshot, the video and the trace of a failed test that run.sh
 runs once more under results/retry/.
 """
+import copy
 import functools
 import hashlib
 import io
@@ -137,9 +138,10 @@ if _WORKER.startswith("gw"):
 
 pytest.register_assert_rewrite("helpers")
 
-from helpers import (safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, cleanup, page_defaults, reads_of, report_to,
+from helpers import (EMPTY_ROOM, NO_READ, TWO_FIRST, TWO_SECOND, TwoCubes, expert, wait_until, safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, burst_in, cleanup, load_cubes, page_defaults, reads_of, report_to,
                      scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until, BACKUPS_API, BACKUPS_KEEP, BACKUP_KEYS_API, BACKUP_TARGETS_API,
-                     FakeProvider, remove_user, settled, own_page, pause_clock)
+                     FakeProvider, remove_user, settled, own_page, pause_clock,
+                     FakeUnitSource, own_id)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -209,9 +211,13 @@ def case(request):
 # set), read once by pytest_configure.
 REPEAT = pytest.StashKey[int]()
 SHUFFLE = pytest.StashKey[int | None]()
-# The half of the suite a run takes (UI_TEST_HALF, 1 or 2; None, where it
-# is not set, for the whole), read once by pytest_configure.
-HALF = pytest.StashKey[int | None]()
+# The number of shards CI runs each case in, a job each: the one place
+# that says it. ci.yml's matrix (shard: [ 1, 2, 3 ], its job names' "/3")
+# mirrors it, which test_shards.py holds.
+SHARDS = 3
+# The shard of the suite a run takes (UI_TEST_SHARD, 1 to SHARDS; None,
+# where it is not set, for the whole), read once by pytest_configure.
+SHARD = pytest.StashKey[int | None]()
 
 
 def env_number(name, least, what):
@@ -227,15 +233,20 @@ def env_number(name, least, what):
 
 
 def pytest_configure(config):
-    """UI_TEST_REPEAT and UI_TEST_SHUFFLE, read and checked once, in
-    pytest-xdist's controller first, so that a bad value stops the run
-    before its workers start."""
+    """UI_TEST_REPEAT, UI_TEST_SHUFFLE and UI_TEST_SHARD, read and checked
+    once, in pytest-xdist's controller first, so that a bad value stops the
+    run before its workers start. The old UI_TEST_HALF, which CI's two
+    jobs of a case once took, stops it too: a variable that nothing reads
+    would run the whole suite where a part was meant."""
     config.stash[REPEAT] = env_number("UI_TEST_REPEAT", 1, "a whole number from 1, the times each test runs") or 1
     config.stash[SHUFFLE] = env_number("UI_TEST_SHUFFLE", 0, "a seed, a whole number such as 42")
-    half = env_number("UI_TEST_HALF", 1, "1 or 2, the half of the suite to run")
-    if half is not None and half > 2:
-        raise pytest.UsageError(f"UI_TEST_HALF is 1 or 2, the half of the suite to run, not {half!r}")
-    config.stash[HALF] = half
+    if os.environ.get("UI_TEST_HALF", "") != "":
+        raise pytest.UsageError(f"UI_TEST_HALF is gone: the suite runs in {SHARDS} shards, UI_TEST_SHARD=1 to {SHARDS}")
+    what = f"1 to {SHARDS}, the shard of the suite to run"
+    shard = env_number("UI_TEST_SHARD", 1, what)
+    if shard is not None and shard > SHARDS:
+        raise pytest.UsageError(f"UI_TEST_SHARD is {what}, not {os.environ['UI_TEST_SHARD']!r}")
+    config.stash[SHARD] = shard
 
 
 def pytest_report_header(config):
@@ -248,9 +259,9 @@ def pytest_report_header(config):
     seed = config.stash[SHUFFLE]
     if seed is not None:
         lines.append(f"UI_TEST_SHUFFLE={seed}: the files and each file's tests in the seed's order")
-    half = config.stash[HALF]
-    if half is not None:
-        lines.append(f"UI_TEST_HALF={half}: half {half} of the suite's tests, the other half deselected")
+    shard = config.stash[SHARD]
+    if shard is not None:
+        lines.append(f"UI_TEST_SHARD={shard}: shard {shard} of {SHARDS} of the suite's tests, the other shards deselected")
     return lines
 
 
@@ -292,65 +303,64 @@ def pytest_collection_modifyitems(config, items):
     (shuffled), after pytest's own order, which moves a file's tests
     without a browser behind all others (test_parts_guard.py), so that a
     file's tests stay together; then the cases (deselect_cases) and the
-    half (deselect_half)."""
+    shard (deselect_shard)."""
     seed = config.stash[SHUFFLE]
     if seed is not None:
         items[:] = shuffled(items, seed)
     deselect_cases(config, items)
-    deselect_half(config, items)
+    deselect_shard(config, items)
 
 
-# The files whose tests go to the halves one by one, by the index of the
-# parameter named, even to the first and odd to the second, rather than
-# as a whole file: a file whose tests together would hold one worker of
-# a half longer than its other three take for the rest. The parts guard
-# took some 480 s of a case's 2700 in CI's four workers, on one worker
-# (2026-12-09).
-HALVES_BY_TEST = {"test_parts_guard.py": "region"}
+# The files whose tests go to the shards one by one, by the index of the
+# parameter named, modulo SHARDS, rather than as a whole file: a file
+# whose tests together would hold one worker of a shard longer than its
+# other three take for the rest. The parts guard took some 480 s of a
+# case's 2700 in CI's four workers, on one worker (2026-12-09).
+SHARDED_BY_TEST = {"test_parts_guard.py": "region"}
 
 
 @functools.cache
-def file_halves(directory):
-    """Each test file of the directory (test_*.py) and its half, 1 or 2:
-    the files dealt out the longest first, by their lines, each to the
-    half with fewer lines so far, the first where both have as many; the
-    files of HALVES_BY_TEST count half their lines in each. The halves
-    depend on the files alone, never on what a run selects, so that a -k,
-    a file named or the retry's --last-failed finds each test in the
-    half it ran in."""
+def file_shards(directory):
+    """Each test file of the directory (test_*.py) and its shard, 1 to
+    SHARDS: the files dealt out the longest first, by their lines, each to
+    the shard with the fewest lines so far, the lowest where several have
+    as many; the files of SHARDED_BY_TEST count a SHARDS-th of their lines
+    in each. The shards depend on the files alone, never on what a run
+    selects, so that a -k, a file named or the retry's --last-failed finds
+    each test in the shard it ran in."""
     sizes = {p.name: len(p.read_text(encoding="utf-8").splitlines()) for p in Path(directory).glob("test_*.py")}
-    lines = [0, 0]
-    for name in HALVES_BY_TEST:
+    lines = [0.0] * SHARDS
+    for name in SHARDED_BY_TEST:
         n = sizes.pop(name, 0)
-        lines = [lines[0] + n / 2, lines[1] + n / 2]
-    halves = {}
+        lines = [held + n / SHARDS for held in lines]
+    shards = {}
     for name in sorted(sizes, key=lambda name: (-sizes[name], name)):
-        k = 0 if lines[0] <= lines[1] else 1
-        halves[name] = k + 1
+        k = lines.index(min(lines))
+        shards[name] = k + 1
         lines[k] += sizes[name]
-    return halves
+    return shards
 
 
-def half_of(item):
-    """The half a collected test belongs to, 1 or 2 (file_halves,
-    HALVES_BY_TEST): every test to exactly one, test_halves.py holds."""
-    param = HALVES_BY_TEST.get(item.path.name)
+def shard_of(item):
+    """The shard a collected test belongs to, 1 to SHARDS (file_shards,
+    SHARDED_BY_TEST): every test to exactly one, test_shards.py holds."""
+    param = SHARDED_BY_TEST.get(item.path.name)
     indices = getattr(getattr(item, "callspec", None), "indices", {})
     if param in indices:
-        return indices[param] % 2 + 1
-    return file_halves(str(item.path.parent)).get(item.path.name, 1)
+        return indices[param] % SHARDS + 1
+    return file_shards(str(item.path.parent)).get(item.path.name, 1)
 
 
-def deselect_half(config, items):
-    """Under UI_TEST_HALF, the tests of the other half deselected (AP
-    SteadyTests, Block 22): CI runs each case in two jobs, a half each,
+def deselect_shard(config, items):
+    """Under UI_TEST_SHARD, the tests of the other shards deselected (AP
+    SteadyTests, Block 22): CI runs each case in SHARDS jobs, a shard each,
     which take about as long."""
-    half = config.stash[HALF]
-    if half is None:
+    shard = config.stash[SHARD]
+    if shard is None:
         return
     kept, dropped = [], []
     for item in items:
-        (kept if half_of(item) == half else dropped).append(item)
+        (kept if shard_of(item) == shard else dropped).append(item)
     if dropped:
         config.hook.pytest_deselected(items=dropped)
         items[:] = kept
@@ -566,7 +576,7 @@ def pairing_clean():
     pairing_settled()
 
 
-# The fake Cube's control of the worker's set (massimo fakecube -control),
+# The fake Cube's control of the worker's set (massimo dev fakecube -control),
 # which run.sh hands over in UI_TEST_CONTROL_URL; "" for a server started
 # by hand, whose fake Cube is not reset.
 CONTROL = os.environ.get("UI_TEST_CONTROL_URL", "")
@@ -927,7 +937,7 @@ def clear_preferences():
 # SETTINGS_DEFAULTS are the page's settings in a browser that keeps none
 # (storedSettings() of app.js), the preference ui as the page sends it.
 SETTINGS_DEFAULTS = {"poll": 10, "expert": False, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "massimo",
-                     "blink": "system", "iconWindow": "sash", "iconRadio": "wifi", "iconFactor": "keys", "toastStay": False, "readingSpeed": "medium", "toastShown": 40}
+                     "blink": "system", "iconWindow": "sash", "iconRadio": "wifi", "iconFactor": "keys", "toastStay": False, "readingSpeed": "medium", "toastShown": 40, "order": []}
 
 
 def server_holds_settings(holds, token=None, schemes=(), **values):
@@ -1006,7 +1016,8 @@ def page(context, case, watch, request):
     """The page loaded, with the token, the room tiles shown
     (helpers.wait_started: 30 s, longer than the page's own limit of a
     read, a timeout naming the reads still open) and, unless the test is
-    marked used_ticket, the event stream open; the token's
+    marked used_ticket, the event stream open and its burst
+    of states in (helpers.burst_in); the token's
     user without preferences on the server and every warning of the
     log seen (clear_preferences), and left out of the page's reads of
     the alerts (helpers.alerts_after); marked
@@ -1054,8 +1065,8 @@ def page(context, case, watch, request):
         alerts_after(page, floor, URL)
     page.goto(URL)
     wait_rooms(page)
-    if not used and not wait_until(page, "state.eventsOpen", 10):
-        raise RuntimeError("the event stream did not open")
+    if not used and not burst_in(page):
+        raise RuntimeError("the event stream did not open, or its states did not come")
     return page
 
 
@@ -1193,6 +1204,45 @@ def forget_rules():
     undo("the owner's notify preference", lambda: api_call("DELETE", "api/v1/me/preferences/notify"))
 
 
+# --- a heating unit's source -----------------------------------------------------
+
+@pytest.fixture(scope="module")
+def unit_integration(known_cube):  # noqa: ARG001 - set up after it, so torn down before its check of what is left
+    """The key of an integration of this file's own, registered, approved
+    with read and its key collected: one for the file, since the server
+    takes ten registration requests of an address in ten minutes and the
+    files of a worker share its server. Its installation is new at each
+    run (own_id); at the file's end its units are removed, then it is
+    revoked, which leaves it disabled (LEFT_FOR_GOOD)."""
+    try:
+        status, req = raw_call("POST", "api/v1/integrations/requests",
+                               {"kind": "homeassistant", "name": "Fake heat source", "instance_id": own_id("units"),
+                                "url": "http://192.0.2.40:8123", "version": "2026.11.1"})
+    except urllib.error.HTTPError as e:
+        raise AssertionError(f"the unit source's registration request is refused, HTTP {e.code}: the server takes "
+                             "ten of an address in ten minutes (docs/ui-testing.md, \"An id of the test's own\")") from e
+    assert status == 201, "the unit source's registration request is taken"
+    key = None
+    try:
+        api_call("POST", f"api/v1/integrations/{req['id']}/approve", {"max_caps": ["read"]})
+        status, got = raw_call("GET", f"api/v1/integrations/requests/{req['id']}?code={req['code']}")
+        assert status == 200 and got["key"], "the unit source's key collected"
+        key = got["key"]
+        yield key
+    finally:
+        cleanup(lambda: key and FakeUnitSource(key).delete_units(), lambda: case_ended(req["id"]))
+
+
+@pytest.fixture
+def unit_source(unit_integration, after_pages):
+    """A FakeUnitSource of the file's integration, connected; its units are
+    removed and it is dropped once the test's pages are closed."""
+    source = FakeUnitSource(unit_integration)
+    after_pages(source.close)
+    source.connect()
+    return source
+
+
 # --- the OIDC provider -----------------------------------------------------------
 
 @pytest.fixture
@@ -1208,7 +1258,12 @@ def provider(case):
 
 def server_ui():
     """The owner's ui preference on the server, None when there is none."""
-    return (api_call("GET", "api/v1/me/preferences") or {}).get("ui")
+    return server_pref("ui")
+
+
+def server_pref(key):
+    """The owner's preference of a key on the server, None when there is none."""
+    return (api_call("GET", "api/v1/me/preferences") or {}).get(key)
 
 
 def wait_server(page, check, seconds=5):
@@ -1268,3 +1323,65 @@ def sftp_target(name):
     server makes its key. The target, with its public_key."""
     config = {"host": "127.0.0.1", "port": "1", "user": "backup", "path": "massimo"}
     return api_call("POST", BACKUP_TARGETS_API, {"name": name, "kind": "sftp", "config": config, "retention": BACKUPS_KEEP})["target"]
+
+
+# --- two Cubes with the same room numbers -----------------------------------
+
+
+@pytest.fixture
+def two_cubes(page, after_pages):
+    """For the pages of all rooms: a second Cube with the same room numbers, its rooms, values and run the test's: its Monday is 9.5 all day."""
+    second_serial = "KEQ0000101"
+    first = api_call("GET", "api/v1/cubes/KEQ0000100/rooms?devices=all")
+    second = copy.deepcopy(first)
+    values = api_call("GET", "api/v1/cubes/KEQ0000100/config")
+    for r in values["rooms"]:
+        r["name"] = "Second " + r["name"]
+        for d in r["devices"]:
+            d["program"]["monday"] = [{"temp": 9.5, "until": "24:00"}]
+        if r.get("value"):
+            r["value"]["program"]["monday"] = [{"temp": 9.5, "until": "24:00"}]
+    for r in second:
+        r["name"] = "Second " + r["name"]
+
+    def answer(body):
+        return lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    base = f"**/api/v1/cubes/{second_serial}"
+    safe_route(page, base + "/rooms?devices=all", answer(second))
+    safe_route(page, base + "/devices?devices=real", answer([]))
+    safe_route(page, base + "/config/run", answer({"state": "none"}))
+    safe_route(page, base + "/config", answer(values))
+    api_call("POST", "api/v1/cubes", {"serial": second_serial, "address": "127.0.0.1:9", "name": "Second"})
+    after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + second_serial))
+    load_cubes(page)
+    assert wait_until(page, f"roomsOfCube('{second_serial}').length > 0", 20), "the second Cube's rooms"
+    return values
+
+
+@pytest.fixture
+def cubes(page, after_pages):
+    """The second Cube added, both Cubes' rooms answered by the test."""
+    two = TwoCubes(page)
+    api_call("POST", "api/v1/cubes", {"serial": TWO_SECOND, "address": "127.0.0.1:9", "name": "Second"})
+    routed = safe_route(page, "**/api/v1/cubes/**", two.handle)
+    try:
+        page.evaluate("async () => { await loadCubes(); await loadRooms(); }")
+        assert wait_until(page, f"state.rooms.some((r) => r.id === {EMPTY_ROOM})", 5), "the rooms as the test answers them"
+        # the stream ends as a Cube is added; the next one brings every Cube's rooms
+        assert wait_until(page, f"cubeFresh('{TWO_SECOND}') && roomsOfCube('{TWO_SECOND}').length > 0 && {NO_READ}", 20), "the second Cube's rooms held"
+        yield two
+    finally:
+        two.holding = False
+        for route in two.held:
+            route.abort("aborted")
+        two.held.clear()
+        while two.first_held:
+            two.release_first()
+        two.release_reads()
+        page.evaluate(f"() => {{ if (state.serial !== '{TWO_FIRST}') seeCube('{TWO_FIRST}'); }}")
+        wait_until(page, f"state.roomsOf === '{TWO_FIRST}'", 5)
+        page.unroute("**/api/v1/cubes/**", routed)
+        expert(page, False)
+        if not two.removed:
+            after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + TWO_SECOND))

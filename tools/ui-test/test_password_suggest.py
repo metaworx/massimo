@@ -981,7 +981,7 @@ def test_the_rule_line_is_one_line_in_every_language(new_context, case, watch, g
     in each of the six languages, the browser's: the word list not had,
     the line under the field says so on one line, in its language's words,
     and its place is one line tall, each of the line's texts fitting one
-    line, so that the rows under it stay where they are (docs/ui.md). Fails
+    line, so that the rows under it stay where they are (docs/use/web-start.md). Fails
     with a text that takes two lines there, as German's first words for
     the word list not had did."""
     for lang in ("en", "de", "fr", "it", "nl", "pl"):

@@ -56,6 +56,36 @@ and `changelog.sh check` holds to the changelog's newest release
 and does none of it;
 `ASSISTED_BY=agent:model` gives an agent's release commit its `Assisted-by` trailer.
 
+**Before the cut, the screenshots.**
+A release's documentation shows the committed pictures of `docs/screenshots/`,
+so they are taken again from the branch the release is cut on:
+
+1. `make ui-screenshots`, then `tools/ui-test/slideshow.sh`
+   (`tools/ui-test/README.md`, "Screenshots",
+   says what each needs);
+2. look at the pictures that differ.
+   Another machine's fonts and a Chromium update change pixels with nothing
+   to see: commit those that show another page than before,
+   and `git checkout` the rest;
+3. commit them in a pull request of their own and merge it,
+   then run `make release`.
+
+`make release` takes no picture itself:
+whether a changed picture shows anything is for a reader to say.
+
+**After the release, the install test.**
+CI does not run it (`GUIDELINES/project/CI.md`, section 4),
+so it is a step of every release, once CI has published it:
+
+1. check out the release's tag, so that the pages are the released ones;
+2. `RELEASE=<tag> tools/install-test/test.sh`, with Docker;
+3. a `FAIL` names the page and line:
+   correct the page, or the release.
+
+The pages of `main` may name what only the next release has:
+run against the last one, the test then fails until that release is out.
+That is why it runs on the released commit's tree.
+
 At a line's feature freeze, `make freeze <x.y>`
 (also `make freeze FREEZE=<x.y>`) cuts the maintenance branch `maint/<x.y>`.
 `main` moves on to the next line, `x.(y+1)`.
@@ -119,7 +149,7 @@ The documentation of each channel's newest build is on the site,
 <https://massimo.metaworx.ch/docs/>, with `main`'s beside it
 (see [packaging/README.md](../packaging/README.md#the-site)).
 Boxes get each release from `massimo update` or the web UI
-(see [packaging/README.md](../packaging/README.md#updating)).
+(see [docs/admin/updates.md](admin/updates.md)).
 `make` builds carry the version of `packaging/version.sh` (see "The release line", below),
 `go run` builds report the commit only with `go run -buildvcs=true`.
 
@@ -164,3 +194,34 @@ and the Homebrew formula of a rolling channel takes the name as it is.
 The line is read from the commit that is built, not from the working tree,
 and a branch without the file, or a shallow clone,
 whose commits cannot be counted, keeps `git describe`'s name.
+
+## Command names a program calls
+
+Units, plists, the Homebrew formula, the Windows service's arguments,
+the update helpers and `massimo update` itself start `massimo` by name,
+`update` and a rollback also a binary of another release.
+These names and flags are therefore part of the contract between releases:
+their old words are never dropped, they print no note,
+and a test (`cmd/massimo/frozen_test.go`) holds them.
+The flags `-env` and `-data` before the command are frozen too.
+
+| Command | Flags its callers pass |
+|---|---|
+| `serve` | `-listen`, `-log`, `-log-process-format`, `-proxy`, `-update-request`, `-update-status` |
+| `update` | `-request`, `-status`, `-restart`, `-health` |
+| `restart` | `-service` |
+| `version` | none; the line's second word is the version |
+| `install` | none |
+| `store info` | none; `this binary: N)`, or of a store too new for it the refusal's `this one is for version N`, is its schema version |
+| `store downgrade` | `-to` |
+
+`serve`, `install`, `update` and `restart` have a second name,
+`server run`, `service install`, `service update` and `service restart`;
+their callers keep the words of the table.
+
+Every other name may be renamed.
+A name that was renamed still works for two minor releases,
+with a note on standard error, and is then removed;
+the table in `cmd/massimo/commands.go` holds them.
+A unit, a service argument and a helper never use a new name:
+after a rollback an older binary would meet it.

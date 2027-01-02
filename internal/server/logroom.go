@@ -114,12 +114,17 @@ func (s *Server) forgetAsked() {
 
 // endRuns ends every Cube's live settings run after a restore of the
 // server's users or integrations: the ids of its starter may be somebody
-// else's, as the store's rows of these runs say already.
+// else's, as the store's rows of these runs say already. A Cube's restore
+// goes on, nobody's (D13-A), as its row does.
 func (s *Server) endRuns() {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, rt := range s.cubes {
-		if run := rt.runs.current(); run != nil {
+		switch run := rt.runs.current(); {
+		case run == nil:
+		case run.restore != nil:
+			run.disown()
+		default:
 			run.end(whyStarter)
 		}
 	}

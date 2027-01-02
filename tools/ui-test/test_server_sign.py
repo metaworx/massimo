@@ -6,7 +6,7 @@ server gone, each its icon in its colour, named in the pile's label; what
 the state offers to do is the second item of the pile's list."""
 import json
 
-from helpers import bridge_calls, bridge_proofs, has_focus, own_page, safe_route, show_view, wait_until
+from helpers import bridge_calls, bridge_proofs, css_colour, has_focus, own_page, safe_route, show_view, wait_until
 
 SUM = "#cube-problems .problems-sum"
 ITEM = "#cube-problems .problems-list .server-item"
@@ -16,12 +16,6 @@ def sign(page):
     """The sign's state, its icon and the pile's label."""
     return (page.locator(".pile").get_attribute("data-server"), page.locator(SUM + " .server-icon use").get_attribute("href"),
             page.locator(SUM).get_attribute("aria-label"))
-
-
-def colour(page, var):
-    """A colour variable of the page's style, as a computed colour."""
-    return page.evaluate("""(v) => { const p = document.createElement('i'); p.style.color = 'var(' + v + ')';
-      document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; }""", var)
 
 
 def open_list(page):
@@ -40,7 +34,7 @@ def test_server_connected_and_update(page, case):
     assert (state, icon) == ("up", "#icon-plug-on") and label.startswith(page.evaluate("t('server.up')")), f"connected ({label})"
     first = page.locator(SUM + " > svg").first
     assert "server-icon" in (first.get_attribute("class") or ""), "the sign first in the pill"
-    assert first.evaluate("(e) => getComputedStyle(e).color") == colour(page, "--ok"), "in green"
+    assert first.evaluate("(e) => getComputedStyle(e).color") == css_colour(page, "--ok"), "in green"
     open_list(page)
     assert page.locator(ITEM).count() == 0, "nothing offered while connected"
     page.keyboard.press("Escape")
@@ -87,14 +81,14 @@ def test_server_new_version(page, case):
 
 def test_server_gone(page, case, watch):
     """The server gone: the open plug, the pill filled red, the plug
-    blinking, the page's other signs greyed, the chosen Cube's age still
+    blinking, the page's other signs greyed, the Cube seen last's age still
     shown, as the server last told it; back at the next answer."""
     watch.expected.append(("/healthz", 503))
     page.evaluate("""() => {
       const r = state.rooms.find((r) => r.devices.some((d) => d.type === "shutter_contact"));
       const d = JSON.parse(JSON.stringify(r.devices.find((d) => d.type === "shutter_contact")));
       d.state.window_open = true;
-      updateDevice(d);
+      updateDevice(d, state.serial);
     }""")
     safe_route(page, "**/healthz", lambda route: route.fulfill(status=503, body="gone"))
     try:
@@ -102,7 +96,7 @@ def test_server_gone(page, case, watch):
         assert wait_until(page, "document.querySelector('.pile').dataset.server === 'down'", 5), "gone"
         state, icon, label = sign(page)
         assert icon == "#icon-plug-off" and str(page.evaluate("state.settings.poll")) in label, f"the open plug, the retry named ({label})"
-        assert page.evaluate(f"getComputedStyle(document.querySelector('{SUM}')).backgroundColor") == colour(page, "--fill-bad"), \
+        assert page.evaluate(f"getComputedStyle(document.querySelector('{SUM}')).backgroundColor") == css_colour(page, "--fill-bad"), \
             "the pill filled red"
         assert page.evaluate("getComputedStyle(document.querySelector('#cube-problems .server-icon')).animationName") == "markblink", "it blinks"
         assert "grayscale" not in page.evaluate("getComputedStyle(document.querySelector('#cube-problems .server-icon')).filter"), \

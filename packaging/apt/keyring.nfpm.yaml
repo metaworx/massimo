@@ -1,7 +1,7 @@
 # The keyring package of the apt repository, built by packaging/apt/publish.sh
 # from the repository's two committed public keys: apt verifies the suites
-# with them through a Signed-By line naming one (packaging/README.md, "The
-# apt repository"), the numbered suites' file or the rolling suites', one
+# with them through a Signed-By line naming one (docs/install/debian.md,
+# "The apt repository"), the numbered suites' file or the rolling suites', one
 # key in each, so that the rolling key signs nothing a box on alpha
 # accepts. VERSION (1.0.<the publish's UTC time, to the second>, so that
 # it only goes up), KEYRING and ROLLING_KEYRING (the keys, dearmored) and

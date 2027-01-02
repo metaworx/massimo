@@ -11,10 +11,12 @@ session is the operator's: the suite's token is the settings file's key,
 which the mode lets in from the box."""
 import contextlib
 
-from conftest import URL, api_call
-from helpers import (OPERATOR_PASSWORD, answer_ask, apartment_with_rooms, assert_login_card_centred, axe_results, choose_apartment, hold, key_of,
-                     maintenance, own_page, remove_role, remove_user, scaled_ms, sent_requests, settled, show_view, sign_in, unhold, wait_held,
-                     wait_rooms, wait_until, safe_route)
+import pytest
+
+from conftest import (URL, api_call, clear_preferences, server_holds_settings)
+from helpers import (show_cubes, OPERATOR_PASSWORD, answer_ask, apartment_with_rooms, assert_login_card_centred, axe_results, choose_apartment, hold, key_of,
+                     maintenance, own_page, remove_role, remove_user, safe_route, scaled_ms, sent_requests, settled, show_view, sign_in, unhold, wait_held,
+                     wait_rooms, wait_until, Refusal, start_pushed)
 
 KEPT = "localStorage.getItem('massimo.token')"
 MAINT = "sessionStorage.getItem('massimo.maintenance')"
@@ -262,6 +264,31 @@ def test_the_sign_in_card_comes_back(new_context, case, watch, guard):
     page.locator("#login-form").wait_for(timeout=scaled_ms(CARD_SECONDS))
 
 
+def test_the_card_of_a_mode_without_a_key(new_context, case, watch, guard):
+    """Where /healthz says that the mode has no key, as a phone's server
+    does (the set's server is a box's, so its answer is given that here),
+    the card leaves the key's field and its button out and says that the
+    mode ends in the app's App settings (AP IncidentTools v1.2, Block 12)."""
+    def keyless(route):
+        answer = route.fetch()
+        body = answer.json()
+        if body.get("maintenance"):
+            body["maintenance_key"] = False
+        route.fulfill(response=answer, json=body)
+
+    page = signed_out(new_context, guard, watch)
+    safe_route(page, "**/healthz", keyless)
+    with mode_on():
+        page.reload()
+        card_shown(page)
+        assert wait_until(page, "document.querySelector('#maintenance-form p').textContent === t('maintMode.textApp')", 10)
+        assert page.locator("#maintenance-key").is_hidden(), "no field for a key that is none"
+        assert page.locator("#maintenance-form [type=submit]").is_hidden(), "nor its button"
+        results = axe_results(page)
+        assert results.violations_count == 0, results.generate_report()
+    page.locator("#login-form").wait_for(timeout=scaled_ms(CARD_SECONDS))
+
+
 def test_the_connect_page_says_in_maintenance(new_context, case, watch, guard):
     """A server whose /healthz says maintenance is listed as in
     maintenance, its ⋯ offering no sign-in."""
@@ -326,7 +353,7 @@ def test_no_cube_ticket_is_asked_for_behind_the_card(new_context, case, watch, g
     wait_rooms(page)
     with mode_on():
         card_shown(page)
-        tickets = sent_requests(page, "POST", "**/api/v1/cubes/*/events/ticket")
+        tickets = sent_requests(page, "POST", "**/api/v1/events/ticket")
         page.evaluate("async () => { await connectCubeEvents(); }")
         assert not tickets, "no ticket asked for behind the card"
 
@@ -459,3 +486,192 @@ def test_a_confirm_code_not_sent_yet_goes_with_the_new_load(new_context, case, w
     again, n = settled(page, lambda: len(sent()), lambda n: n > 0, CARD_SECONDS)
     assert again, "the confirm code is sent by the new load"
     assert page.evaluate("location.hash") == "", "the address holds no fragment"
+
+
+def test_a_reload_refused_leaves_no_code_in_the_address(new_context, case, watch, guard):
+    """Where the person refuses the reload at the mode's end, the browser
+    asking about unsaved changes, the invitation goes out of the address
+    again and stays held in memory."""
+    page = own_page(new_context, guard, watch, token=False)
+    page.goto(URL + INVITE)
+    filled(page)
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+    with mode_on():
+        page.locator("#login-code-form [type=submit]").click()
+        card_shown(page)
+        page.locator("#maintenance-key").click()  # a person's act: the browser asks then
+        page.evaluate("() => { window.addEventListener('beforeunload', (e) => e.preventDefault()); }")
+    ok, seen = settled(page, lambda: (list(asked), page.evaluate("location.hash")), lambda got: got == (["beforeunload"], ""), CARD_SECONDS)
+    assert ok, f"asked, and the address stripped again: {seen}"
+    assert page.evaluate("!!(invited || carried.invited)"), "held in memory"
+    assert "ABCD" not in page.evaluate("JSON.stringify([location.href, localStorage, sessionStorage, history.state])")
+
+
+def test_a_reload_answered_late_still_has_the_invitation(new_context, case, watch, guard):
+    """A new document that comes later than the address is stripped again
+    still opens with the link's invitation."""
+    page = own_page(new_context, guard, watch, token=False)
+    page.goto(URL + INVITE)
+    filled(page)
+    held, sent = [], []
+    # the address is watched by its events: a page whose next document is on
+    # its way answers no look into it
+    try:
+        with page.expect_event("framenavigated", lambda f: "#" not in f.url, timeout=scaled_ms(CARD_SECONDS)):
+            with mode_on():
+                page.locator("#login-code-form [type=submit]").click()
+                card_shown(page)
+                hold(page, URL, "GET", held, sent)
+        assert len(held) == 1, "stripped while the reload's document is on its way"
+        held.pop(0).continue_()
+    finally:
+        unhold(page, URL, held)
+    filled(page)
+
+
+@pytest.mark.parametrize("reload", ["late", "refused"])
+def test_a_step_at_a_reload_that_is_late_or_refused(new_context, case, watch, guard, reload):
+    """A way back with an account to confirm, met by the mode: a new document
+    that comes late still finds the step's id, and a page whose reload is
+    refused leaves none in the tab's storage."""
+    page = own_page(new_context, guard, watch, token=False)
+    page.goto(URL)
+    page.locator("#login-form").wait_for(timeout=scaled_ms(CARD_SECONDS))
+    page.evaluate("sessionStorage.setItem('massimo-invite-step', 'a-step-of-the-test')")
+    seen = sent_requests(page, "POST", "**/api/v1/**")
+    sent = lambda: [r for r in seen if '"confirm":"a-code-of-the-test"' in (r.post_data or "")]
+    kept = "sessionStorage.getItem('massimo-invite-step')"
+    held, asked = [], []
+    try:
+        with mode_on():
+            page.goto("about:blank")
+            page.goto(URL + "#invite-back=a-code-of-the-test")
+            card_shown(page)
+            if reload == "late":
+                hold(page, URL, "GET", held, [])
+                # listens from here (the page loaded already strips no more); left once the mode is off, the new document held
+                stripped = page.expect_event("framenavigated", lambda f: "#" not in f.url, timeout=scaled_ms(CARD_SECONDS))
+                stripped.__enter__()
+            else:
+                page.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+                page.locator("#maintenance-key").click()  # a person's act: the browser asks then
+                page.evaluate("() => { window.addEventListener('beforeunload', (e) => e.preventDefault()); }")
+        if reload == "late":
+            stripped.__exit__(None, None, None)
+            assert len(held) == 1 and not sent(), "the new document is on its way"
+            held.pop(0).continue_()
+            ok, n = settled(page, lambda: len(sent()), lambda n: n > 0, CARD_SECONDS)
+            assert ok, "the confirm code is sent with the step"
+        else:
+            ok, got = settled(page, lambda: (list(asked), page.evaluate("location.hash"), page.evaluate(kept)), lambda got: got == (["beforeunload"], "", None), CARD_SECONDS)
+            assert ok, f"asked, and nothing left: {got}"
+    finally:
+        unhold(page, URL, held)
+
+
+# What the browser keeps of its guest's or user's settings.
+BROWSERS = """Object.fromEntries(['poll', 'theme', 'order', 'schemes', 'settings.owner', 'held', 'device']
+  .map((k) => [k, localStorage.getItem('massimo.' + k)]))"""
+
+
+@pytest.mark.parametrize("holds", ["a-guests", "a-users"])
+def test_the_keys_session_leaves_the_browsers_settings(new_context, case, watch, guard, holds):
+    """A browser holds settings, a colour scheme and an order of the cards,
+    a guest's or a signed-out user's with a change still held. Entered with
+    the maintenance key, a user's session, nothing of them changes, goes or
+    is sent, and a setting changed there is neither kept nor sent; all is
+    there once the mode has ended."""
+    clear_preferences()
+    if holds == "a-users":
+        server_holds_settings(True, theme="light", poll=20)
+    had = api_call("GET", "api/v1/me/preferences")
+    page = signed_out(new_context, guard, watch)
+    try:
+        page.evaluate("""() => { setSetting('theme', 'dark'); setSetting('poll', 41); setSetting('order', ['KEQ0000100']);
+          const d = schemeById('massimo'); putCustomScheme('Mine', d.light, d.dark); setDeviceOnly('clock', true); }""")
+        if holds == "a-users":
+            page.evaluate("""() => { localStorage.setItem('massimo.settings.owner', 'user:operator');
+              localStorage.setItem('massimo.held', JSON.stringify({ who: 'user:operator', ui: { poll: { from: 10, to: 41, at: Date.now() } } })); }""")
+        mine = page.evaluate(BROWSERS)
+        assert mine["theme"] == "dark" and mine["schemes"] and mine["order"] and mine["device"], f"held: {mine}"
+        saves = [sent_requests(page, method, "**/api/v1/me/preferences**") for method in ("PATCH", "PUT")]
+        watch.expected += [("/api/v1/me", 503)]  # the page loaded in the mode
+        with mode_on() as key:
+            page.reload()
+            card_shown(page)
+            page.locator("#maintenance-key").fill(key)
+            page.locator("#maintenance-form [type=submit]").click()
+            page.locator("#maintenance-banner").wait_for(timeout=scaled_ms(CARD_SECONDS))
+            wait_rooms(page)
+            assert page.evaluate("state.me.user.name") == "owner", "in as the key's user"
+            assert page.evaluate(BROWSERS) == mine, "as entered"
+            page.evaluate("() => { setSetting('theme', 'light'); setSetting('clock', 'cube'); applySettings(); }")
+            assert page.evaluate("[state.settings.theme, state.device.clock]") == ["light", "cube"], "the tab shows its changes"
+            assert page.evaluate(BROWSERS) == mine, "which the browser does not keep"
+            page.locator("#maintenance-off").click()
+            page.locator(".confirm-yes").click()
+            assert wait_until(page, f"!{MAINT} && !!document.getElementById('login-form')", CARD_SECONDS), "back at the sign-in"
+        assert page.evaluate(BROWSERS) == mine, "all is there"
+        assert not any(saves), "nothing sent"
+        assert api_call("GET", "api/v1/me/preferences") == had, "the key's user's own stay"
+    finally:
+        page.context.close()
+        clear_preferences()
+
+
+# What a tab shows of the settings, and what it holds with the browser beside it.
+SHOWN = "[state.settings.poll, themeState.custom.map((c) => c.name)]"
+HELD = f"""() => [{SHOWN}, [...prefsSync.changed.ui.keys()], [...prefsSync.changed.schemes.keys()],
+  localStorage.getItem('massimo.poll'), JSON.parse(localStorage.getItem('massimo.schemes') || '[]').map((s) => s.name)]"""
+CHANGE = """([poll, name]) => { const s = schemeById('massimo'); setSetting('poll', poll); putCustomScheme(name, s.light, s.dark); }"""
+QUIET = "new Promise((done) => setTimeout(done, 500))"
+
+
+def test_a_maintenance_tab_and_a_users_tab_keep_to_their_own(new_context, case, watch, guard):
+    """A tab the maintenance key opened beside the owner's: it takes nothing
+    of what the owner's stores, and what is chosen in it neither reaches the
+    browser nor ends a change of the owner's that waits to be saved."""
+    clear_preferences()
+    page = signed_out(new_context, guard, watch)
+    sign_in(page, key=True)
+    assert start_pushed(page)
+    try:
+        Refusal(page, "**/api/v1/me/preferences/*", "PATCH", armed=2, status=500, error="internal", watch=watch)
+        page.evaluate(CHANGE, [41, "Owners"])
+        owners = [[41, ["Owners"]], ["poll"], ["Owners"], "41", ["Owners"]]
+        ok, got = settled(page, lambda: page.evaluate(HELD), owners.__eq__)
+        assert ok, f"both saves failed: {got}"
+        with mode_on() as key:
+            card_shown(page)
+            tab = page.context.new_page()
+            tab.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+            tab.goto(URL)
+            card_shown(tab)
+            tab.locator("#maintenance-key").fill(key)
+            tab.locator("#maintenance-form [type=submit]").click()
+            tab.locator("#maintenance-banner").wait_for(timeout=scaled_ms(CARD_SECONDS))
+            tab.evaluate(CHANGE, [50, "Keyed"])
+            page.evaluate(QUIET)
+            assert page.evaluate(HELD) == owners, "the owner's tab and the browser are as they were"
+            shown = tab.evaluate(SHOWN)
+            page.evaluate(CHANGE, [42, "Later"])
+            tab.evaluate(QUIET)
+            assert tab.evaluate(SHOWN) == shown, "the maintenance tab takes nothing"
+            # The stored token alone keeps it out as things are; the tab says so by itself as well.
+            assert not tab.evaluate("""() => { const kept = localStorage.getItem('massimo.token');
+              localStorage.setItem('massimo.token', state.token);
+              const takes = ownStorage(); localStorage.setItem('massimo.token', kept); return takes; }"""), "whatever token is stored"
+    finally:
+        clear_preferences()
+
+
+def test_the_factory_reset_stays_with_an_apartment_chosen(page, case, after_pages):
+    """Maintenance's factory reset names its Cube by a choice of its own: it
+    is offered while Home shows an apartment too."""
+    _, uid, _ = apartment_with_rooms(case, after_pages)
+    choose_apartment(page, uid)
+    show_view(page, "maint")
+    page.locator("#sys-maint .factory-reset").wait_for(state="attached")
+    show_view(page, "tiles")
+    show_cubes(page)

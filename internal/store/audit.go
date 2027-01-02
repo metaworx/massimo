@@ -165,6 +165,37 @@ func (s *Store) writeAudit(ctx context.Context, q execer, e AuditEntry) (int64, 
 // those before a time (zero: from the newest), at most limit (at most
 // 1000), and those of one user's name when given.
 func (s *Store) AuditList(ctx context.Context, before time.Time, limit int, user string) ([]AuditEntry, error) {
+	return s.AuditListSeen(ctx, before, limit, user, nil)
+}
+
+// AuditUnits is how AuditListSeen judges the rows of heating units, for a
+// caller through an integration (AP HeatSource v1.3, Block 5, D38-A). A
+// unit's row is one with the target unit:<something>, or of a request
+// below /api/v1/units/, which a refusal made before the route was matched
+// names in its detail alone.
+type AuditUnits struct {
+	// Visible are the uuids of the units the caller sees. A unit's row is
+	// listed only where its target is unit:<uuid> of one of them.
+	Visible []string
+}
+
+// auditUnitTerm is the term of AuditUnits; its argument is the targets of
+// the visible units, as JSON. The columns have a +, so that SQLite walks
+// the index it walks without the term, in its order, and reads the term
+// off each row: a page is full where the rows are there.
+//
+// A detail nested deeper than SQLite reads (1,000; a request's body kept in
+// it may be deeper) is one json_valid refuses and json_extract fails the
+// whole query on, so CASE asks the first before the second is run: such a
+// row is listed only where it has a target that is no unit's.
+const auditUnitTerm = `((substr(+a.target, 1, 5) <> 'unit:' AND
+	CASE WHEN json_valid(+a.detail) THEN substr(coalesce(json_extract(+a.detail, '$.path'), ''), 1, 14) <> '/api/v1/units/' ELSE +a.target <> '' END)
+	OR +a.target IN (SELECT value FROM json_each(?)))`
+
+// AuditListSeen is AuditList with the rows of heating units judged by
+// units, nil for every row. The term is in the query, so that a row left
+// out takes no place on a page.
+func (s *Store) AuditListSeen(ctx context.Context, before time.Time, limit int, user string, units *AuditUnits) ([]AuditEntry, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 1000
 	}
@@ -172,22 +203,30 @@ func (s *Store) AuditList(ctx context.Context, before time.Time, limit int, user
 	if !before.IsZero() {
 		bound = formatTime(before)
 	}
-	user = NormalName(user)
-	if user == "" {
-		return s.auditRows(ctx, auditBefore, auditPage, bound, bound, limit)
+	where, args := auditBefore, []any{bound, bound}
+	if user = NormalName(user); user != "" {
+		// By the user's id, which the indexes audit_user and audit_real_user
+		// serve; a join on
+		// the name would read the whole audit. A name is the user's that is
+		// not removed, else the one removed last.
+		id, ok, err := s.UserIDByName(ctx, user)
+		if err != nil {
+			return nil, fmt.Errorf("store: audit: %w", err)
+		}
+		if !ok {
+			return []AuditEntry{}, nil
+		}
+		where, args = auditByUser, []any{id, id, bound, bound}
 	}
-	// By the user's id, which the indexes audit_user and audit_real_user
-	// serve; a join on
-	// the name would read the whole audit. A name is the user's that is
-	// not removed, else the one removed last.
-	id, ok, err := s.UserIDByName(ctx, user)
-	if err != nil {
-		return nil, fmt.Errorf("store: audit: %w", err)
+	if units != nil {
+		targets := []string{}
+		for _, uuid := range units.Visible {
+			targets = append(targets, "unit:"+uuid)
+		}
+		list, _ := json.Marshal(targets)
+		where, args = where+" AND "+auditUnitTerm, append(args, string(list))
 	}
-	if !ok {
-		return []AuditEntry{}, nil
-	}
-	return s.auditRows(ctx, auditByUser, auditPage, id, id, bound, bound, limit)
+	return s.auditRows(ctx, where, auditPage, append(args, limit)...)
 }
 
 // auditBefore is the WHERE of the rows before a time, the empty text:

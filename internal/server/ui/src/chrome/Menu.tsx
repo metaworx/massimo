@@ -7,8 +7,8 @@
  * ☰, the page's one menu, and the header's page buttons (AP GlobalMenu,
  * AP UiParts Block 14): ↑ while the header is compacted, Rooms, and ☰
  * with every page but Rooms, at every width, each for the roles that may
- * open it (their needs-* classes, login.js applyCaps): the log; the
- * settings pages; Personal settings, named after who is in in its
+ * open it (their needs-* classes, login.js applyCaps): the log, Week
+ * programmes and Room settings; the settings pages; Personal settings, named after who is in in its
  * tooltip; a rule, then in the app App settings, This server's settings,
  * each where the app has its call, which hand over to the app's own page
  * as Select server does (AP MobileApp, D73-A), and Select server, none
@@ -39,6 +39,7 @@
  * data.
  */
 
+import { Fragment } from "preact";
 import { toAppSettings, toServerSettings, toServers } from "../shared/app";
 import { hid } from "../shared/cls";
 import { unsavedTone } from "../shared/forms";
@@ -49,7 +50,7 @@ import { askOwner } from "../shared/owner";
 import { Dropdown, MENU_BUTTONS, MenuItem, mainMenuButton } from "../shared/menu";
 import { page, showView } from "../shared/pages";
 import { Question, useAsk } from "../shared/question";
-import { MENU_PAGES } from "./pages";
+import { MENU_GROUPS, MENU_PAGES } from "./pages";
 import { toTop } from "./scroll";
 import { VersionRow } from "../shared/server";
 import { logSign } from "./store";
@@ -72,22 +73,24 @@ const BADGE_MOST = 99;
 
 /**
  * LogCount is the log's open alerts as ☰ and its Log entry show them, "2/5" while some are unseen, "5" once all are seen,
- * in their tone; nothing once none is open. With cap, for ☰'s badge, a number above BADGE_MOST reads "99+" (AP
- * FailedSignIns, D15-A); the entry shows it whole. Its words are the name of what shows it (logWords), which says it whole.
+ * in their tone; nothing once none is open and no older ones follow. With cap, for ☰'s badge, a number above BADGE_MOST reads "99+" (AP
+ * FailedSignIns, D15-A); the entry shows it whole. With more, older ones follow those counted: "1000+", "0+" where the
+ * server read none to list so far, and the unseen are those among the counted. Its words are the name of what shows it (logWords), which says it whole.
  */
-function LogCount({ unseen, open, tone, cap }: { unseen: number; open: number; tone: "" | "warn" | "bad"; cap?: boolean }) {
-  if (!open) return null;
-  const number = (n: number) => (cap && n > BADGE_MOST ? BADGE_MOST + "+" : String(n));
+function LogCount({ unseen, open, tone, more, cap }: { unseen: number; open: number; tone: "" | "warn" | "bad"; more: boolean; cap?: boolean }) {
+  if (!open && !more) return null;
+  const number = (n: number, over: boolean) => (cap && n > BADGE_MOST ? BADGE_MOST + "+" : n + (over ? "+" : ""));
   return (
     <span class={"menu-count" + (tone ? " tone-" + tone : "")} aria-hidden="true">
-      {unseen ? number(unseen) + "/" + number(open) : number(open)}
+      {unseen ? number(unseen, false) + "/" + number(open, more) : number(open, more)}
     </span>
   );
 }
 
-/** logWords says the log's open alerts for a screen reader: "Log: 2 unseen of 5 open alerts", "Log: 5 open alerts", "" for none. */
-function logWords(unseen: number, open: number): string {
-  if (!open) return "";
+/** logWords says the log's open alerts for a screen reader: "Log: 2 unseen of 5 open alerts", "Log: 5 open alerts", "Log: more than 1000 open alerts" with more, "Log: older alerts may be open" with more and none counted, "" for none. */
+function logWords(unseen: number, open: number, more: boolean): string {
+  if (!open) return more ? t("nav.logOlder") : "";
+  if (more) return unseen ? t("nav.logUnseenMore", { unseen, n: open }) : t("nav.logOpenMore", { n: open });
   return unseen ? tn("nav.logUnseen", open, { unseen }) : tn("nav.logOpen", open);
 }
 
@@ -99,9 +102,9 @@ function Menu({ view }: { view: string }) {
   const keys = MENU_PAGES.flatMap((p) => p.forms);
   const forms = unsavedTone(keys);
   const tone = worse(log.tone, forms);
-  const words = logWords(log.unseen, log.open);
+  const words = logWords(log.unseen, log.open, log.more);
   // ☰'s badge: its mark, the worse of the log's and the forms', then the log's count (AP FailedSignIns, D3-A)
-  const badge = !!tone || log.open > 0;
+  const badge = !!tone || log.open > 0 || log.more;
   const extra = [words, forms ? t("problem.unsaved") : ""].filter(Boolean);
   const label = [t("nav.more"), ...extra].join(", ");
   const title = [t("nav.moreTitle"), ...extra].join(" · ");
@@ -146,11 +149,13 @@ function Menu({ view }: { view: string }) {
         }>
         <VersionRow id="version-short" />
         <hr class="menu-sep" />
-        {entry(MENU_PAGES[0])}
-        <hr class="menu-sep" />
-        {MENU_PAGES.slice(1, 5).map(entry)}
-        <hr class="menu-sep" />
-        {entry(MENU_PAGES[5])}
+        {MENU_GROUPS.map((pages, i) => (
+          <Fragment key={pages[0]?.view}>
+            {/* no rule for a group none of whose pages the user may open: a user limited to apartments */}
+            {i > 0 && <hr class={"menu-sep" + hid(!pages.some((p) => p.may(me.value)))} />}
+            {pages.map(entry)}
+          </Fragment>
+        ))}
         <hr id="menu-app-sep" class={"menu-sep" + hid(!inApp && !last)} />
         <MenuItem id="menu-app-settings" cls={appSettings ? undefined : "hidden"} icon={<Icon symbol="icon-sliders" cls="ni" />}
           label={t("app.appSettings")} onClick={toAppSettings} />

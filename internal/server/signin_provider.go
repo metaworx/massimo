@@ -31,7 +31,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"go.metaworx.ch/massimo/internal/store"
 )
@@ -43,21 +42,7 @@ const (
 	// providerStarts is how many sign-ins at a provider one step starts,
 	// which ends a retry loop.
 	providerStarts = 5
-	// providerErrorLog is how much of the error a callback names is logged:
-	// anyone who started a flow writes it.
-	providerErrorLog = 200
 )
-
-// cutBytes is s, cut to at most n bytes where a character starts.
-func cutBytes(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
-}
 
 // stepAccount is the provider's account a callback holds under a pending
 // step, until the step ends with it.
@@ -183,11 +168,15 @@ func (s *Server) oidcStepCallback(w http.ResponseWriter, r *http.Request, starte
 		return nil
 	}
 	refused := func(reason string, err error) error {
-		s.log.Warn("api: OpenID Connect link at the sign-in refused", "provider", started.provider, "remote", ip, "reason", reason, "error", err)
+		why := ""
+		if err != nil {
+			why = oidcErrorText(err)
+		}
+		s.log.Warn("api: OpenID Connect link at the sign-in refused", "provider", started.provider, "remote", ip, "reason", reason, "error", why)
 		return back("#invite-back-error=" + reason)
 	}
 	if e := q.Get("error"); e != "" {
-		return refused(oidcDenied, fmt.Errorf("the provider answered %s", cutBytes(e, providerErrorLog)))
+		return refused(oidcDenied, fmt.Errorf("the provider answered %s", cutBytes(e, maxLogValue)))
 	}
 	prov, ok, err := s.opts.Store.Provider(ctx, started.provider)
 	if err != nil || !ok || !prov.Enabled {

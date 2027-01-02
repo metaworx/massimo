@@ -759,7 +759,10 @@ def test_a_remove_question_goes_with_its_user(page, case, after_pages):
 
 def test_a_key_made_is_gone_at_the_next_read(page, case):
     """A12: a key just made shows once: the panel closed and opened again,
-    which reads the keys again, shows it no more."""
+    which reads the keys again, shows it no more. The panel is closed once
+    the read that follows the key has drawn its row: a read the close
+    meets is dropped, and the panel's next read then shows the key as
+    that one would have."""
     label = f"ui-test-once-{case.width}-{case.lang}"
     revoke_keys(label, exact=True)
     try:
@@ -769,6 +772,8 @@ def test_a_key_made_is_gone_at_the_next_read(page, case):
         panel.locator(".create-key").click()
         box = OP + " .user-key-box"
         assert wait_until(page, "!document.querySelector(%r).classList.contains('hidden')" % box, 5), "the key shown"
+        rows = OP + " .user-tokens li"
+        assert wait_until(page, "[...document.querySelectorAll(%r)].some((li) => li.textContent.includes(%r))" % (rows, label), 5), "the key listed"
         panel.locator("> summary").click()
         panel.locator("> summary").click()
         assert wait_until(page, "document.querySelector(%r).classList.contains('hidden')" % box, 5), "gone at the next read"
@@ -1220,17 +1225,41 @@ PLAN = {"plan": "rw-plan", "steps": [{"what": "set the name", "radio": False}], 
         "budget": {"duty_cycle_pct": 3, "free_memory_slots": 50, "updated_at": "2026-11-15T10:00:00Z"}}
 
 
+def stub_restore(page):
+    """The restore the server says it keeps, answered with what is in the
+    returned list's first place: none at first."""
+    said = [{"state": "none"}]
+
+    def read(route):
+        if route.request.method != "GET":
+            route.fallback()
+            return
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(said[0]))
+    safe_route(page, RESTORE_GET, read)
+    return said
+
+
+def running_restore(rid):
+    return {"id": rid, "state": "running", "steps": [{"what": "set the name", "radio": False, "state": "waiting"}]}
+
+
+def done_restore(rid):
+    return {"id": rid, "state": "done", "steps": [{"what": "set the name", "radio": False, "state": "confirmed"}]}
+
+
 def test_a_running_restore_stays_in_sight(page, case):
-    """B5: a restore sent and running (its steps come on the stream): its
-    Cube's Restore… and Restore from file… are off in both places, so no
-    plan replaces it; once it is done they are on again. The plan and the
-    restore are stubbed: nothing is restored."""
+    """B5: a restore sent and running: its Cube's Restore… and Restore from
+    file… are off in both places, so no plan replaces it; once it is done
+    they are on again. The plan and the restore are stubbed: nothing is
+    restored."""
     bid = take_backup()
+    said = stub_restore(page)
     safe_route(page, "**/restore/plan*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PLAN)))
     restores = []
 
     def restore(route):
         restores.append(route.request.url)
+        said[0] = running_restore("rw-run")
         route.fulfill(status=202, content_type="application/json", body='{"id":"rw-run"}')
     safe_route(page, f"**/cubes/{SERIAL}/restore?*", restore)
     try:
@@ -1239,69 +1268,50 @@ def test_a_running_restore_stays_in_sight(page, case):
         page.locator(CUBE_BOX + " .restore-plan .restore-actions button.primary").click()
         page.locator(CUBE_BOX + " .restore-plan .confirm-yes").click()  # Send asks first (AP Dropdowns v1.3, Block 14)
         assert wait_held(page, restores), "the restore sent to its stub, before the test goes on and its route goes"
-        page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_step', cube: s, restore: {id: 'rw-run', step: 1, ok: true}})", SERIAL)
-        frames(page)
+        page.locator(CUBE_BOX + " .restore-run").wait_for()
         assert page.locator(CUBE_BOX + " .restore-file").is_disabled(), "Restore from file… off"
         assert first_row(page, CUBE_BOX).locator(".backup-row-restore").is_disabled(), "Restore… off"
-        show_view(page, "maint")
-        fold = page.locator(f"#backups-cubes > .backup-fold[data-serial='{SERIAL}']")
-        if not fold.evaluate("(d) => d.open"):
-            fold.locator("> summary").click()
-        assert fold.locator(".restore-file").is_disabled(), "off in Cube backups too"
-        page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_done', cube: s, restore: {id: 'rw-run', ok: true, state: 'done', sent: 1}})", SERIAL)
-        assert wait_until(page, f"!document.querySelector(\"#backups-cubes > .backup-fold[data-serial='{SERIAL}'] .restore-file\").disabled", 5), "on again"
-        fold.locator(".restore-actions button").first.click()
-    finally:
-        page.unroute("**/restore/plan*")
-        page.unroute(f"**/cubes/{SERIAL}/restore?*")
-        drop_backup(bid)
-    show_view(page, "tiles")
-
-
-def test_a_restore_unseen_at_a_resync(page, case):
-    """C11: a restore sent and running, its end lost: a resync of the stream
-    (dispatched on the page's stream as the server sends one) shows it as
-    one whose end the page did not see, and its Restore buttons are back.
-    The plan and the restore are stubbed: nothing is restored."""
-    bid = take_backup()
-    safe_route(page, "**/restore/plan*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(PLAN)))
-    restores = []
-
-    def restore(route):
-        restores.append(route.request.url)
-        route.fulfill(status=202, content_type="application/json", body='{"id":"rw-lost"}')
-    safe_route(page, f"**/cubes/{SERIAL}/restore?*", restore)
-    try:
-        show_view(page, "cube")
-        choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
-        page.locator(CUBE_BOX + " .restore-plan .restore-actions button.primary").click()
-        page.locator(CUBE_BOX + " .restore-plan .confirm-yes").click()  # Send asks first (AP Dropdowns v1.3, Block 14)
-        assert wait_held(page, restores), "the restore sent to its stub, before the test goes on and its route goes"
-        page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_step', cube: s, restore: {id: 'rw-lost', step: 1, ok: true}})", SERIAL)
-        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-file').disabled", 5), "running: Restore from file… off"
-        page.evaluate("() => state.events.dispatchEvent(new MessageEvent('resync', { data: '{}' }))")
-        want = page.evaluate("t('restore.unseen')")
-        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-result')?.textContent === {json.dumps(want)}", 5), "its end not seen, said"
-        assert page.locator(CUBE_BOX + " .restore-file").is_enabled(), "Restore from file… back"
-        assert first_row(page, CUBE_BOX).locator(".backup-row-restore").is_enabled(), "Restore… back"
-        assert_error_colour(page, CUBE_BOX + " .restore-result")
-        # the run's end is one outcome: closed by its ×, it stays closed where Cube backups draws the plan
-        close_result(page, CUBE_BOX + " .restore-result")
         show_view(page, "maint")
         fold = page.locator(FOLD)
         if not fold.evaluate("(d) => d.open"):
             fold.locator("> summary").click()
-        assert fold.locator(".restore-result").count() == 1 and not fold.locator(".restore-result").is_visible(), "closed there too"
-        show_view(page, "cube")
-        page.locator(CUBE_BOX + " .restore-actions button").first.click()
+        assert fold.locator(".restore-file").is_disabled(), "off in Cube backups too"
+        said[0] = done_restore("rw-run")
+        page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_done', cube: s})", SERIAL)
+        assert wait_until(page, f"!document.querySelector(\"{FOLD} .restore-file\").disabled", 5), "on again"
     finally:
         page.unroute("**/restore/plan*")
         page.unroute(f"**/cubes/{SERIAL}/restore?*")
+        page.unroute(RESTORE_GET)
+        drop_backup(bid)
+    show_view(page, "tiles")
+
+
+def test_a_restore_ended_over_a_resync_is_read_again(page, case):
+    """C11: a restore running whose end the stream lost: a resync of the
+    stream (dispatched on the page's stream as the server sends one) reads
+    it again, and its Restore buttons are back. The restore is stubbed."""
+    bid = take_backup()
+    said = stub_restore(page)
+    said[0] = running_restore("rw-lost")
+    try:
+        show_view(page, "cube")
+        page.locator(CUBE_BOX + " .restore-run").wait_for(timeout=scaled_ms(10))
+        assert page.locator(CUBE_BOX + " .restore-file").is_disabled(), "running: Restore from file… off"
+        said[0] = done_restore("rw-lost")
+        page.evaluate("() => state.events.dispatchEvent(new MessageEvent('resync', { data: '{}' }))")
+        want = page.evaluate("t('restore.end.done')")
+        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-status')?.textContent.trim() === {json.dumps(want)}", 5), "its end said"
+        assert page.locator(CUBE_BOX + " .restore-file").is_enabled(), "Restore from file… back"
+        assert first_row(page, CUBE_BOX).locator(".backup-row-restore").is_enabled(), "Restore… back"
+    finally:
+        page.unroute(RESTORE_GET)
         drop_backup(bid)
     show_view(page, "tiles")
 
 
 RESTORE = f"**/cubes/{SERIAL}/restore?*"
+RESTORE_GET = f"**/cubes/{SERIAL}/restore"
 FOLD = f"#backups-cubes > .backup-fold[data-serial='{SERIAL}']"
 # A plan's Send, the question it asks and its Yes, under the plan's selector.
 SEND = " .restore-actions > button.primary"
@@ -1329,12 +1339,13 @@ def open_plan(page, where):
     return box + " .restore-plan"
 
 
-def end_restore(page, plan, rid):
-    """The restore of id rid ends, as the stream says, and its plan is closed."""
-    page.evaluate("(a) => MassimoParts.backups.restoreEvent({kind: 'restore_done', cube: a[0], restore: {id: a[1], ok: true, state: 'done', sent: 1}})",
-                  [SERIAL, rid])
-    page.locator(plan + " .restore-actions button").first.click()
-    assert wait_until(page, "!document.querySelector('.restore-plan')", 5), "the plan closed"
+def end_restore(page, said, run, rid):
+    """The restore of id rid ends, as the server says it after an event of
+    the stream, and its progress view is closed."""
+    said[0] = done_restore(rid)
+    page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_done', cube: s})", SERIAL)
+    page.locator(run + " .restore-close").click()
+    assert wait_until(page, "!document.querySelector('.restore-run')", 5), "the progress view closed"
 
 
 @pytest.mark.parametrize("where", ["cube", "maint"])
@@ -1350,6 +1361,7 @@ def test_send_asks_before_a_restore_goes(page, case, where):
     nothing is restored."""
     bid = take_backup()
     held, sent = [], []
+    said = stub_restore(page)
     stub_plan(page)
     hold(page, RESTORE, "POST", held, sent)
     try:
@@ -1393,14 +1405,18 @@ def test_send_asks_before_a_restore_goes(page, case, where):
         frames(page)
         assert len(sent) == 1, f"once: {sent}"
         assert send.count() == 1 and send.is_disabled() and box.is_visible(), "Send stays, off, and the question with it, while it is sent"
+        said[0] = running_restore("rw-ask")
         released(page, held[0], status=202, content_type="application/json", body='{"id":"rw-ask"}')
         box.wait_for(state="detached")
-        assert send.count() == 0 and page.locator(plan + " .restore-steps li").count() == 1, "Send goes, the plan stays"
-        assert has_focus(page, plan + " .restore-title", 5), "the plan's title has the focus"
-        end_restore(page, plan, "rw-ask")
+        run = plan.replace(".restore-plan", ".restore-run")
+        page.locator(run + " .restore-title").wait_for()
+        assert page.locator(plan).count() == 0 and page.locator(run + " .restore-all li").count() == 1, "the plan gives way to the progress"
+        assert has_focus(page, run + " .restore-title", 5), "the progress view's title has the focus"
+        end_restore(page, said, run, "rw-ask")
     finally:
         unhold(page, RESTORE, held)
         page.unroute("**/restore/plan*")
+        page.unroute(RESTORE_GET)
         drop_backup(bid)
     show_view(page, "tiles")
 
@@ -1427,7 +1443,7 @@ def test_a_refused_restore_leaves_its_plan(page, case, watch):
         assert wait_held(page, sent), "the restore sent to its stub"
         box.wait_for(state="detached")
         want = page.evaluate("t('restore.refused', { error: t('err.restore_plan_changed') })")
-        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .backup-msg')?.textContent === {json.dumps(want)}", 5), "it says it was not sent"
+        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-msg')?.textContent === {json.dumps(want)}", 5), "it says it was not sent"
         assert page.locator(plan + " .restore-steps li").count() == 1 and send.is_enabled(), "the plan stays, with Send"
         assert has_focus(page, plan + SEND, 5), "Send has the focus"
         send.click()
@@ -1448,6 +1464,7 @@ def test_a_files_restore_asks_too(page, case):
     words of a file, and Yes sends the file's own body once. The plan and
     the restore are stubbed: nothing is restored."""
     held, sent = [], []
+    said = stub_restore(page)
     stub_plan(page, {**PLAN, "steps": [{"what": "set the name", "radio": False}, {"what": "set a week programme", "radio": False}]})
     hold(page, RESTORE, "POST", held, sent)
     try:
@@ -1465,12 +1482,14 @@ def test_a_files_restore_asks_too(page, case):
         box.locator(".confirm-yes").click()
         assert wait_held(page, held), "Yes sends"
         assert sent == [{}], f"the file's body, once: {sent}"
+        said[0] = running_restore("rw-file")
         released(page, held[0], status=202, content_type="application/json", body='{"id":"rw-file"}')
         box.wait_for(state="detached")
-        end_restore(page, plan, "rw-file")
+        end_restore(page, said, CUBE_BOX + " .restore-run", "rw-file")
     finally:
         unhold(page, RESTORE, held)
         page.unroute("**/restore/plan*")
+        page.unroute(RESTORE_GET)
     show_view(page, "tiles")
 
 

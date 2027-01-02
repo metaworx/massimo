@@ -1,4 +1,4 @@
-# Testing the web UI (v1.76.0)
+# Testing the web UI (v1.78.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -65,7 +65,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   polls a page expression for a scaled time;
   one that gives up says the last value it saw.
 - `settled`:
-  looks until a condition holds of what it saw.
+  looks until a condition holds of what it saw,
+  without a page too (`None`), looks `every` so many seconds apart.
 - `fixed_read`:
   waits until a control is read-only and returns its line.
   ("A setting read, not a control disabled")
@@ -111,6 +112,22 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the `ApiReads` of a page.
 - `page_defaults`:
   the defaults every page of a context gets, popups among them.
+- `control`:
+  asks the fake Cube's control, such as its radio budget or a dropped connection.
+- `budget_of`:
+  the fake Cube reports a share of its radio budget used, and the server has read it.
+- `plan_of`:
+  a stubbed plan of a settings run for some rooms.
+- `run_of`:
+  a stubbed settings run of some rooms in a state.
+- `focus_awaited`:
+  the focus on an element that matches a selector, waited for.
+- `run_over`:
+  no settings run of a Cube goes; one left is aborted and waited for.
+- `stream_event`:
+  an event dispatched on the page's open stream as the server would send it.
+- `reread`:
+  an event of a Cube's values, and the read it asks, waited for.
 - `answered`:
   waits until the page's reads have all answered and none starts.
   ("The page's reads all answered")
@@ -210,6 +227,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `start_pushed`:
   whether the server holds the settings the page pushed.
   ("Whether the server holds the user's settings")
+- `pushes_done`:
+  waits until no push of the settings waits or is under way.
 
 **helpers.py, the stream held**
 
@@ -283,18 +302,39 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `icon_after_last_line`:
   whether the copy icon follows the text's last line.
   ("A copy checked")
-- `cube_item`:
-  an entry of the Cube choice by its value.
-- `choose_cube`:
-  the Cube choice opened and an entry chosen, as a user does.
+- `look_at_cube`:
+  a look at a Cube as a card's row makes it: the Cube seen last (`seeCube`),
+  its card opened and brought into view.
+- `pick_page_cube`:
+  Cube settings' choice in the title row opened and a Cube chosen.
+- `search_for_cubes`, `search_done`, `SEARCH_BUTTON`:
+  System settings → Cubes' button **Search for new Cubes…** pressed,
+  and the wait until the search is over.
 - `key_of`, `make_apartment`, `apartment_with_rooms`:
   an apartment key of the case's own (the cases of a file share one server),
   an apartment made by the API and removed once the pages are closed,
   and one that holds every room of the set's Cube (its key, uid and those rooms).
-- `apartment_item`, `choose_apartment`, `apartment_tile`:
-  the Cube choice's entry of an apartment by its uid;
+- `GuestSet`, `GuestSet.stay`, `GuestSet.uid`, `GuestSet.page`:
+  what a test of a user limited to apartments starts from:
+  apartments, each with a room of the set's Cube,
+  and a guest (or a user of the role given);
+  a stay of it in one of them, by its number, that apartment's uid,
+  and the user's own page, signed in, its start over.
+- `Stay`, `Stay.end`, `Stay.remove`, `Stay.run`:
+  a user's stay in an apartment, written to the set's store;
+  ended in the past, taken away again, and the statement that writes there.
+- `GUEST_PASSWORD`, `guest_session`:
+  the password of a guest the test makes, and a session of such a user by it.
+- `LONG_AGO`, `LONG_OVER`:
+  the start and the end of a stay long over, local times of an apartment.
+- `APARTMENT_ITEM`, `CUBES_ITEM`:
+  the selectors of the apartments' choice's entries,
+  an apartment's by its value and the one that leads back to the Cubes.
+- `apartment_item`, `choose_apartment`, `show_cubes`, `apartment_tile`:
+  the apartments' choice's entry of an apartment by its uid;
   the apartment chosen, as a user does, once the choice lists it,
   with the page showing its rooms;
+  the way back to the Cubes' cards by the choice's first entry;
   a room's tile in the apartment's view by the room's uid (its `data-id` there).
 - `dots_button`:
   the button ⋯ of a row, or of what else has one such menu;
@@ -447,12 +487,19 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `wait_rooms`:
   waits until the page shows its room tiles.
   ("The page's start")
+- `burst_in`:
+  waits until the stream just opened has brought its states.
+  ("The page's start")
 - `message_line`:
   the text of the page's message line, empty while it is hidden.
   ("A save the server does not take")
 
 **helpers.py, the sign-in**
 
+- `fresh`:
+  a browser context of its own with the token and nothing else.
+- `rule_row`:
+  the row of a kind's rule on Notifications.
 - `sign_in`:
   the card's sign-in by password or key, the one way a test signs in,
   with the wait the test needs after it.
@@ -707,6 +754,61 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   for the page's whole life.
   ("A stub for the page's whole life")
 
+**helpers.py, a heating unit's source**
+
+- `FakeUnitSource`:
+  an integration's side of its heating units, with its own key.
+  ("A heating unit's source")
+- `FakeUnitSource.call`:
+  a request of the source's own.
+  ("A heating unit's source")
+- `FakeUnitSource.put`:
+  puts a unit, its description and its state, and returns its id.
+  ("A heating unit's source")
+- `FakeUnitSource.patch`:
+  a state patch; a `None` takes a value back.
+  ("A heating unit's source")
+- `FakeUnitSource.delete`:
+  removes a unit.
+  ("A heating unit's source")
+- `FakeUnitSource.source_keys`:
+  the source's keys of its units.
+  ("A heating unit's source")
+- `FakeUnitSource.delete_units`:
+  removes every unit of the source's.
+  ("A heating unit's source")
+- `FakeUnitSource.expect_refusal`:
+  said before the server is made to shut the source out.
+  ("A heating unit's source")
+- `FakeUnitSource.connect`:
+  opens the units' stream, anew where it has ended,
+  and starts the signs of life.
+  ("A heating unit's source")
+- `FakeUnitSource.silence`:
+  no request any more, the stream left open.
+  ("A heating unit's source")
+- `FakeUnitSource.drop`:
+  closes the stream and makes no request any more.
+  ("A heating unit's source")
+- `FakeUnitSource.command`:
+  the next command the stream brought.
+  ("A heating unit's source")
+- `FakeUnitSource.confirm`:
+  confirms a command as done or refused.
+  ("A heating unit's source")
+- `FakeUnitSource.close`:
+  removes the units, drops the stream, raises what its threads met.
+  ("A heating unit's source")
+- `UNIT_DESCRIPTION`:
+  the description `put` takes where the test gives none.
+  ("A heating unit's source")
+- `UNIT_VALUES`:
+  its values.
+  ("A heating unit's source")
+- `UNIT_BEAT_SECONDS`:
+  the seconds between the source's signs of life.
+  ("A heating unit's source")
+
 **helpers.py, a setting saved, a list's rows**
 
 - `saved_line`:
@@ -735,7 +837,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 **helpers.py, the reported devices of the batteries**
 
 - `ROOMS_ANY`:
-  the page's read of the chosen Cube's rooms.
+  the page's read of a Cube's rooms.
   ("The helpers the test files shared")
 - `Device`:
   a reported thermostat of the rooms, its level and flag told by the test.
@@ -759,7 +861,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the selector of the device_stale rule's switch.
   ("The helpers the test files shared")
 - `notify_puts`:
-  the page's PUTs of the notify preference from now on.
+  the page's PATCHes of the notify preference from now on.
   ("The helpers the test files shared")
 - `flip_stale`:
   the device_stale rule's switch flipped without the click's waits.
@@ -902,6 +1004,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `first_thermostat_room`:
   the first room with a thermostat, its id and name.
   ("The helpers the test files shared")
+- `tell_next`:
+  the next switch point of a room's week programme and the Cube's clock,
+  as its programme's read tells them from then on.
 - `config_tab`:
   a tile's configuration open on a tab, its first form.
   ("The helpers the test files shared")
@@ -995,12 +1100,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the fixture of the repeat a test runs as.
 - `shuffled`:
   the items in a seed's order.
-- `file_halves`:
-  each test file and its half.
-- `half_of`:
-  the half a collected test belongs to.
-- `deselect_half`:
-  the tests of the other half deselected.
+- `file_shards`:
+  each test file and its shard.
+- `shard_of`:
+  the shard a collected test belongs to.
+- `deselect_shard`:
+  the tests of the other shards deselected.
 - `deselect_cases`:
   a test runs only in the cases its mark names.
 - `calls_pause_at`:
@@ -1124,6 +1229,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   24 px to press, making nothing taller, and it took the focus from nobody;
   with `field` or `back` its × is then pressed and the focus is back there.
   ("A result line's ×")
+- `css_colour`:
+  a colour variable of the page's style, as a computed colour,
+  for what a test reads with `getComputedStyle`.
+  ("A result line's ×")
 - `assert_error_colour`:
   the shown error line is in the colour of an ordinary result line's error,
   read in the same page, in light and in dark, and with `dialog` axe finds
@@ -1133,6 +1242,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   a result line's × pressed and the line closed, waited for as the page
   closes it, and where `focus` is named the focus given back to it.
   ("A result line's ×")
+- `press_house`:
+  a command for a whole Cube in the head of its card,
+  by its badge's menu below 900 px, else by its button.
 - `open_house`:
   the House panel opened with AUTO.
 - `toast_gone`:
@@ -1249,11 +1361,23 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the fixture of a `FakeProvider` for the case, stopped at the test's end.
   ("The helpers the test files shared")
 
+**conftest.py, a heating unit's source**
+
+- `unit_integration`:
+  the fixture of the key of an integration of the file's own, registered once.
+  ("A heating unit's source")
+- `unit_source`:
+  the fixture of a connected `FakeUnitSource` of that key,
+  its units removed at the test's end.
+  ("A heating unit's source")
+
 **conftest.py, the preferences on the server**
 
 - `server_ui`:
   the owner's ui preference on the server.
   ("The helpers the test files shared")
+- `server_pref`:
+  the owner's preference of a key on the server.
 - `wait_server`:
   waits until the server's ui preference satisfies a check.
   ("The helpers the test files shared")
@@ -1307,6 +1431,16 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the page script that waits for the page's reads to rest.
 - `TAKEN_KIT`, `PAGE_KIT`:
   the page scripts of `taken` and of the stream's record.
+- `STATE_ACCESS`: the one place where a test reads or writes the rooms
+  of the Cube (or apartment) shown, `state.rooms`, `state.unlisted`
+  and `state.roomsOf`;
+  the page keeps them per Cube (`roomsOfCube`).
+  `page_defaults` gives it to every context.
+  An event a test dispatches without a `cube_serial` is one of that Cube,
+  but for the kinds the server writes itself (`SERVER_KINDS`).
+- `answer_invented_cube`: the reads of the rooms and the devices
+  of a Cube a test invented in the page's list of Cubes, answered empty,
+  since the page reads every Cube it lists.
 - `PAGE_LIMIT`, `CLEAR_POLL`, `HOLD_TIMED`, `END_TIMED`, `HOLD_STREAM`,
   `RELEASE_STREAM`, `TIMED`, `CLOCK`: what the holds of the poll,
   the timers and the stream run in the page, and the timers' kinds.
@@ -1314,9 +1448,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   and the rooms' read as a URL.
 - `LOG_PROBE`, `CUBE_LOG`, `LOG_ALERTS`: what the log's tests look for:
   the page's probe, the Cube log's and the alerts' URLs.
-- `ICON_PLACE`, `CUBE_ITEM`, `KEY_WATCH`, `KEY_TRAIL`, `KEY_DONE`, `KEY_QUIET`:
+- `ICON_PLACE`, `KEY_WATCH`, `KEY_TRAIL`, `KEY_DONE`, `KEY_QUIET`:
   the scripts and selectors of the copy icon,
-  the Cube choice and the watched keys.
+  the watched keys.
 - `LOGIN_CARD`, `LOGIN_CARD_LOOK`, `LOGIN_BOX`:
   the page scripts that measure the sign-in card.
 - `VIEWER`, `VIEW_BUTTON`, `VIEW_MENU`, `VIEW_CARD`, `VIEW_SECTION`,
@@ -1413,8 +1547,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `HOST_NOISE`:
   the host's console lines the guard lets pass.
   ("The host's console lines")
-- `REPEAT`, `SHUFFLE`, `HALF`, `BAD_CASES`, `HALVES_BY_TEST`:
-  the run's stash keys and the files whose halves are fixed.
+- `REPEAT`, `SHUFFLE`, `SHARD`, `BAD_CASES`, `SHARDED_BY_TEST`:
+  the run's stash keys and the files whose tests go to the shards one by one.
+- `SHARDS`:
+  the number of shards CI runs each case in.
 - `API_SECONDS`, `RESET_SECONDS`, `SHOWN_SECONDS`: the waits of the API calls,
   the Cube's reset and the writes shown, before the scale.
 - `CUBE`:
@@ -1430,6 +1566,89 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the collection of a module that pauses the clock itself, which fails.
 - `Guard.verify`:
   the checks every test ends with.
+
+**helpers.py, two Cubes with the same room numbers**
+
+- `TWO_FIRST`:
+  the first Cube's serial, the fake Cube's.
+- `TWO_SECOND`:
+  the second Cube's, which never connects.
+- `TWO_OTHER`:
+  what the second Cube's rooms are named with.
+- `EMPTY_ROOM`:
+  a room without devices, which the menu offers to delete.
+- `NO_READ`:
+  no read of a Cube's rooms is under way or waiting.
+- `TwoCubes`:
+  the two Cubes as the test answers them, every write noted.
+- `TwoCubes.handle`:
+  the route: a write noted and answered or held, a read answered for its Cube.
+- `TwoCubes.json`:
+  a route answered with a body.
+- `TwoCubes.answer`:
+  a write answered ok.
+- `TwoCubes.release`:
+  the oldest held write answered.
+- `TwoCubes.refuse`:
+  the oldest held write refused.
+- `TwoCubes.refuse_route`:
+  a route refused with a status.
+- `TwoCubes.fail_read_of_second`:
+  the second Cube chosen, its first room read refused.
+- `TwoCubes.event`:
+  an event of the open stream, as the server would send it.
+- `TwoCubes.release_first`:
+  the held read of the first Cube's rooms answered.
+- `TwoCubes.release_reads`:
+  the held reads of the second Cube's rooms answered.
+- `TwoCubes.rooms`:
+  the first Cube's rooms with a radiator thermostat.
+- `TwoCubes.name`:
+  the first Cube's name.
+- `TwoCubes.choose_second`:
+  the second Cube looked at, its card opened,
+  and with `fold` the first's closed.
+- `TwoCubes.fold_first`:
+  the first Cube's card closed.
+- `TwoCubes.wrote`:
+  so many writes waited for.
+- `TwoCubes.all_first`:
+  asserts that every write named the first Cube.
+- `connect_second`:
+  the second Cube of `TwoCubes` answered as connected, and the Cubes read.
+- `cube_card`:
+  the card of a Cube on Home.
+- `shown_order`:
+  the Cubes of Home's cards, in the order they stand.
+
+**conftest.py, two Cubes with the same room numbers**
+
+- `cubes`:
+  the second Cube added for the test, both Cubes' rooms answered by it (`TwoCubes`),
+  and removed again.
+
+**helpers.py, the pages of all rooms (house/)**
+
+- `house_choices`:
+  the choices the tab's selection holds.
+- `with_wall`:
+  a room answered with wall thermostats beside its radiator thermostat.
+- `stub_config_plan`:
+  the plan of a choice answered by the test,
+  for a thermostat or a Cube the server cannot plan.
+- `planning`:
+  the answer of the next plan the page asks.
+- `said_n`:
+  a plural text of the page's language.
+- `loads_one`:
+  the page told that it follows one Cube at a time.
+- `unserved`:
+  a Cube gone from the Cubes' list.
+
+**conftest.py, two Cubes with the same room numbers**
+
+- `two_cubes`:
+  a second Cube for the pages of all rooms.
 
 ### The entries
 
@@ -2132,7 +2351,7 @@ Block 7):
 - **The levels of the page's headings** (`heading_levels`, `HEADINGS`,
   `HEADING_LEVEL` of `helpers.py`, AP UiCleanup, Block 8; `test_headings.py`,
   and the help of the messages in `test_toast_help.py`):
-  the headers have four levels (`docs/ui.md`, "Headers and their levels"),
+  the headers have four levels (`docs/ui-internals.md`, "Headers and their levels"),
   and `heading_levels(page, where)` is the one walk of them:
   it reads every heading the page draws now, in the order of the page
   (a heading in a closed fold or not drawn is left out, one that only a screen
@@ -2143,12 +2362,13 @@ Block 7):
   kind, tag, level, text and its look, for a test that compares the looks of a kind)
   and what is wrong with it:
   a title that is not the element of its level (a caption is an `h4`, an `h5`
-  inside a box of `group_boxes`, the repair box), a heading of no kind (a new plain
+  inside a box of `group_boxes`, the repair box; in a room's tile a group's title
+  and a caption are each a level lower), a heading of no kind (a new plain
   `h4` fails here until it takes `GroupTitle` or `Caption`), a first heading
   of the page that is not its `h1`, and a level that rises by more than one
   within the page's outline or a dialog's, where a level may fall by any steps.
   `test_headings.py` walks the states that show each kind
-  (Rooms with and without the House tile, a room's configuration and repairs,
+  (a Cube's card open and closed, a room's configuration and repairs,
   every page of the main area with a user's and an integration's panel open and
   the update's history, the Cube's repairs open on Cube settings, where the panel
   stands in no card, and under Cubes, the sign-in card, the first owner's card,
@@ -2194,6 +2414,14 @@ the server's and the test's, in order,
   a settle takes an alert with `settle` out of the list,
   and refuses one without (409) and an id not listed (404),
   each with its code, its params and the server's English error.
+  With `limit` it answers by the page, a device's flag on the first alone;
+  `pending` and `unread` set to `True` are the answers of a server
+  that works the alerts out, and of one that found none as far as it read.
+  `level` is the worst of all of them.
+  `limit=<n>` answers pages of that many, by the request's `before`,
+  with `more` and `next_before`,
+  and `pending` set to True the answer of a server that works the alerts out
+  (AP AlertsStored).
   The test changes the list as it goes, and the page shows it at its next read
   (`MassimoParts.log.loadAlerts()`, the poll);
   `asked` keeps the reads' addresses, `settled` the ids settled,
@@ -2521,6 +2749,16 @@ the server's and the test's, in order,
   What a reload brings is waited for too,
   not looked at once when the page is shown:
   the page's start goes on after it (`test_header.py`).
+- **The stream's burst** (`burst_in`):
+  a stream opened without a cursor starts with a state per device,
+  which the page takes up over what a read started meanwhile answers.
+  The page fixture, `own_page(…, ready="started")`,
+  `reload_with` and `started_again` therefore wait,
+  after `state.eventsOpen`, until `eventsLast` holds every Cube with devices:
+  the server gives the cursor's id with the last state of each Cube,
+  and a Cube without devices has neither.
+  `test_a_device_box_keeps_what_is_typed` failed so once in CI:
+  a name its own route gave was drawn over by the burst's.
 - **The page's start after a sign-in** (`started_again`, `stream_tickets`,
   AP SteadyTests v2.8, Block 24):
   a test that checks what the reads after a sign-in of its own bring,
@@ -3202,7 +3440,7 @@ the server's and the test's, in order,
   AP SteadyTests, Block 5):
   before a file's first test the worker's fake Cube goes back to the greeting
   it started with (`greeting.txt`) through its control's `POST /reset`
-  (`massimo fakecube -control`, on a port of its own, `UI_TEST_CONTROL_PORT`):
+  (`massimo dev fakecube -control`, on a port of its own, `UI_TEST_CONTROL_PORT`):
   its devices, their states, its rooms and M lines,
   no device joined by pairing,
   and nothing an earlier file sent applied after the reset.
@@ -3272,7 +3510,7 @@ the server's and the test's, in order,
   `settle_failed_sign_ins`, `conftest.py`, AP FailedSignIns v1.0, Block 2):
   a refused sign-in stays open until a person settles it,
   and the page tells the user of the name of it,
-  in a notice at the top of every page (`docs/ui.md`,
+  in a notice at the top of every page (`docs/use/web-log.md`,
   "Failed sign-ins on one's own name").
   The tests that refuse a sign-in on purpose do it on the operator's name too
   (`test_login.py`, `test_sign_in_updates.py`, `test_password_eye.py`),
@@ -3312,9 +3550,22 @@ the server's and the test's, in order,
   A name the test removes at its end, a user's or a provider's,
   may stay one of the case's.
   The server takes ten integration requests from an address in ten minutes,
-  in its memory, so a run of the three tests that make one,
-  each case three times on one server, meets its 429 (2026-11-27);
-  the soak's, a case a job, makes nine at most.
+  in its memory, and each set has its server.
+  In each case three tests make one
+  (`test_integrations.py`'s register and link,
+  `test_admin_updates.py`'s approval followed across pages,
+  `test_users.py`'s holder of `integrations`),
+  `test_integrations.py`'s approval that asks for the password makes one more
+  in 1100-en and 390-de,
+  and each file that takes `unit_integration` makes one a run of pytest,
+  whatever its tests and cases.
+  With one such file, one run of the four cases makes fifteen
+  and the soak, one case with each test three times, ten,
+  or thirteen in 1100-en and 390-de;
+  more than ten of them on one server within ten minutes meet the 429.
+  `run.sh`'s retry adds one for each of these tests it runs again,
+  and one for a file of `unit_integration` of which it runs a test again.
+  So the tests of the heating card stay in one or two files.
 - **Data removed under the page** (`after_pages`, `conftest.py`; `answered`):
   a user or a Cube taken off the server while a page still shows it may be read once more,
   and the answer is a 404,
@@ -3408,6 +3659,69 @@ the server's and the test's, in order,
   A planted file that adds a user and leaves it fails at its tear-down,
   naming the user.
   The second server of a set, of a Cube that is not connected, is not checked.
+- **A heating unit's source** (`FakeUnitSource`, `helpers.py`;
+  the fixtures `unit_source` and `unit_integration`, `conftest.py`;
+  AP HeatSource v1.3, Block 6):
+  a unit exists only where a registered integration puts it,
+  is connected only while that integration holds the units' stream open
+  and has made a request within 90 s,
+  and a command to it waits for that integration's confirmation.
+  A test of the units takes `unit_source`, which does the integration's side
+  with its own key:
+
+  ```python
+  unit = unit_source.put()               # UNIT_DESCRIPTION, UNIT_VALUES
+  …                                      # the page, or the API, sets a field
+  command = unit_source.command()        # waits for the unit_command event
+  unit_source.confirm(command)           # or ok=False, error="…"; or not at all: pending
+  unit_source.patch(key, {"mode": "Heating", "outside": None})
+  unit_source.drop()                     # not connected at once; connect() brings it back
+  ```
+
+  - The page a test takes is loaded before the test's body, by `guard`,
+    so before `put()`:
+    a test of a page reloads it after `put()`,
+    or relies on the page finding a first unit by itself.
+
+  - The fixture's source is connected, and a thread makes a request every
+    `UNIT_BEAT_SECONDS`, so that no test keeps it alive.
+    The threads make requests of their own and touch no page:
+    Playwright's calls stay in the test's thread.
+  - `drop()` forgets the commands the stream brought
+    and `command()` did not take:
+    the server sends none twice,
+    so `command()` after `connect()` returns what the new stream brings.
+  - A stream the server ends fails the test at its end,
+    as does a second sign of life in a row that fails
+    (one alone is within the server's 90 s).
+    A test that has the server shut the source out,
+    its integration disabled or the maintenance mode on,
+    says `expect_refusal()` first,
+    puts the server back before it ends,
+    in a `finally`,
+    and calls `connect()` where it goes on with the source:
+    while the server refuses the source's requests,
+    its units cannot be removed.
+    A test that revokes the integration is not one this source serves:
+    its key is gone for good, and its units stay.
+  - A unit reads as not connected at once after `drop()`,
+    and only 90 s after the last request after `silence()`,
+    a `put`, `patch`, `delete` or `confirm` of the test's own included;
+    the server refuses commands 15 s later (`unit_not_connected`)
+    and takes them until then, to deliver them when the source is back.
+    Both times are the server's own and no scale changes them,
+    so a test that waits for them waits in one case
+    (`test_unit_source.py`: about 16 s).
+  - The units are removed once the test's pages are closed (`after_pages`),
+    before the integration is revoked at the file's end:
+    a disabled integration's units stay, unavailable, and no one can remove them.
+  - One integration serves a file, whatever its tests and cases,
+    and the tests that take it stay in one or two files,
+    since the server takes ten registration requests
+    of an address in ten minutes
+    ("An id of the test's own").
+    `put` gives each unit a source key of its own where the test names none,
+    so that the log's limit of lines per source key meets no later test.
 
 ## 2. The guard of the page's parts
 
@@ -3428,8 +3742,8 @@ before the mark (AP TestSpeed, D9-A).
 ### What it checks
 
 The file's table, `REGIONS`, cuts the page into its regions:
-the header's Cube choice, its problems list and ☰ with the facts,
-the home notice, the room tiles, a tile's configuration, the House tile,
+the header's problems list and ☰ with the facts, Cube settings' choice of the Cube,
+the home notice, the room tiles, a tile's configuration, a card's summary,
 the devices without a room, the Cubes list, Cube settings, pairing,
 users, roles, capabilities, providers, integrations, apartments, backups, the log,
 software update, maintenance, system info, my settings, appearance,
@@ -3513,7 +3827,7 @@ they are filled in place, or drawn again only by the user's own action,
 which the guard does not apply.
 The Cubes list and Cube settings left the list with their move to parts (AP UiParts,
 Block 5), the header's problems list with the header's (Block 6),
-with a view of the list open and one of the Cube choice open with the Cubes found,
+with a view of the list open,
 the room tiles and the House tile with theirs (Block 7).
 The devices without a room left it with the rooms too:
 their view answers `GET …/devices` with the server's answer and one device
@@ -3956,7 +4270,7 @@ in Cypress it needs `state.events`, which section 4 says how to reach.
 A truer test would have the server send the event:
 a control port on the fake Cube that changes a device's state,
 so that the server sends a real `state` event through the real stream.
-That is a change to `massimo fakecube`, open question 3.
+That is a change to `massimo dev fakecube`, open question 3.
 
 ### The work ahead
 
@@ -4049,7 +4363,7 @@ In all three the page's own setting is simpler and tests the page's path:
 ### Where they are kept
 
 - **Committed under `docs/screenshots/`**:
-  a small set for README.md and docs/ui.md, in English, light and dark,
+  a small set for README.md and docs/use/screenshots.md, in English, light and dark,
   at the two widths: eight to twelve pictures.
   A PNG of these pages should be 50 to 200 KB (an estimate),
   so the set is 1 to 2 MB, and every retake adds that to the history;

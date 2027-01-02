@@ -1,10 +1,10 @@
-<!-- The header: Massimo's word with the version while signed out, and the radio budget (header.js); the pile, the server's sign, the reads' times, the Cube choice and every Cube's problems and the TLS notice, parts (ui/src/header/), each in its place here; the Rooms button and ☰ with the version, and back to top (ui/src/chrome/). -->
+<!-- The header: Massimo's word with the version while signed out; the pile, the server's sign, every Cube's problems and the server's last reply, the choice of apartments, and the TLS notice, parts (ui/src/header/), each in its place here; the Rooms button and ☰ with the version, and back to top (ui/src/chrome/). -->
 <header class="top">
   <!-- one row on its lower edge (style.css .top-line): the logo at the
-       left; the pile, the Cube choice and the pages ↑ ⌂ ☰ at the right.
+       left; the pile, the choice of apartments and the pages ↑ ⌂ ☰ at the right.
        Where it is short it folds, measured (ui/src/header/fold.ts,
-       data-fold): the logo the M, the Cube choice a cube button, the pile
-       on the next row -->
+       data-fold): the logo the M, then the choice the house alone, then
+       the pile on the next row -->
   <div class="top-line">
     <div class="brand">
       <!-- the word, under Massimo's logo once its sprite has come (components.js brandMarks) -->
@@ -14,11 +14,9 @@
          span#cube-problems, led by the server's sign; its list Refresh now
          with the reads' times, and what the server's sign offers -->
     <div id="header-pile" class="part-slot"></div>
-    <!-- the Cube choice, a menu of the page, details#cube-menu with its
-         summary#cube-choice (ui/src/header/Choice.tsx): the cube, the
-         chosen Cube's name and its network sign; the list each Cube with
-         the cube, its name, its sign, its serial and address -->
-    <div id="header-cube" class="cube"></div>
+    <!-- the choice of apartments (ui/src/header/Choice.tsx), empty without
+         apartments -->
+    <div id="header-apartment" class="apartment"></div>
     <!-- the pages: ↑ while the header is compacted, Rooms and ☰ with every
          page but Rooms, its first row Massimo's icon and the server's
          version, its entries each for the roles that may open it, a part
@@ -31,12 +29,4 @@
   </div>
   <!-- the TLS notice, p#tls-notice (ui/src/header/Tls.tsx) -->
   <div id="tls-slot" class="part-slot"></div>
-  <!-- in expert mode, the chosen Cube's radio budget: its name, how long
-       ago it was read and the server replied (span#header-times,
-       ui/src/header/Times.tsx), the duty cycle, the free slots and the
-       radiograms pending, and the commands queued while there are any
-       (header.js renderHeader); the server's facts are System info's, the
-       Cube's its panel's -->
-  <p id="cube-stats" class="cube-stats expert-only"><span id="stats-cube" class="stats-cube"></span><span id="header-times" class="part-slot"></span><span class="stat"><span data-i18n="budget.duty">Duty cycle</span> <span id="duty">–</span></span><span class="stat"><span data-i18n="budget.slots">Free slots</span> <span id="slots">–</span></span><span class="stat"><span data-i18n="budget.pending">Pending</span> <span id="pending-n">–</span></span><span id="stat-queued" class="stat hidden"><span data-i18n="budget.queued">Queued</span> <span id="queued">–</span></span></p>
-  <p id="pending" class="notice hidden"></p>
 </header>

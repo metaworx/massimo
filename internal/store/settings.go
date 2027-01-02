@@ -408,15 +408,30 @@ func (s *Store) PasswordReveal(ctx context.Context) bool {
 	return !ok || on
 }
 
+// CubesLoadedKey says how many Cubes a page of the web UI loads at once
+// (AP HomePage, D18-C): CubesLoadedAll, every Cube it serves;
+// CubesLoadedOne, the Cube whose card is open alone; or CubesLoadedAuto
+// (the default), one on a small ARM machine of one processor core and all
+// elsewhere. The server reads every Cube all the same. The page learns
+// the value in effect from GET /healthz (docs/api-v1.md).
+const CubesLoadedKey = "page.cubes_loaded"
+
+// The values of CubesLoadedKey.
+const (
+	CubesLoadedAuto = "auto"
+	CubesLoadedAll  = "all"
+	CubesLoadedOne  = "one"
+)
+
 // ResetSettleByOtherKey says that the finding of a reset of a user's second
-// factor is settled by someone other than whoever made the reset (true by
-// default; AP SecondFactor v1.20, Block 32, D125-A): an owner excepted, who
-// settles their own. Off, the person who made it settles it too, with audit
-// all the same (D122-A). Only owners change it.
+// factor that a user made is settled by an owner alone (true by default; AP
+// SecondFactor v1.20, Block 32, D125-A, which this narrows), never by the
+// user the finding names. Off, any holder of audit settles it, the one who
+// made it too (D122-A), the user it names still not. Only owners change it.
 const ResetSettleByOtherKey = "auth.reset_settle_by_other"
 
-// ResetSettleByOther reports whether the finding of a reset is settled by
-// another than whoever made it; a setting that cannot be read counts as the
+// ResetSettleByOther reports whether the finding of a reset that a user made
+// is settled by an owner alone; a setting that cannot be read counts as the
 // default, on.
 func (s *Store) ResetSettleByOther(ctx context.Context) bool {
 	on, ok, err := s.SettingBool(ctx, ResetSettleByOtherKey)

@@ -203,11 +203,13 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
  * attributes (the card a sections menu's item brings into view). greyed
  * (useTipOn, tip.tsx) makes it an item that cannot be used now, shown and
  * not hidden: aria-disabled, its reason as its description, and its click
- * showing the reason in a tip while the menu stays open. buttonRef holds
+ * showing the reason in a tip while the menu stays open. held is
+ * aria-disabled too, its click the caller's to say why; an item has one of
+ * the two at a time. buttonRef holds
  * the button, and box is the floating box it opens (float.tsx), by its id
  * and whether it is open, for an item with a box of its own.
  */
-export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, sub, subCls, cls, title, aria, describedBy, value, current, disabled, busy, keepOpen, greyed, buttonRef, box, onClick }: {
+export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, sub, subCls, cls, title, aria, describedBy, value, current, disabled, held, busy, keepOpen, greyed, buttonRef, box, onClick }: {
   id?: string;
   data?: Record<string, string>;
   icon?: ComponentChildren;
@@ -225,6 +227,7 @@ export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, 
   value?: string;
   current?: boolean | "page";
   disabled?: boolean;
+  held?: boolean;
   busy?: boolean;
   keepOpen?: boolean;
   greyed?: Greyed;
@@ -244,7 +247,7 @@ export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, 
   return (
     <button ref={buttonRef} type="button" id={id} {...attrs} class={b.class || undefined} title={title || undefined} aria-label={aria || undefined} aria-describedby={greyed ? greyed["aria-describedby"] : describedBy} data-value={value} disabled={b.disabled}
       aria-busy={b["aria-busy"]} aria-current={current === "page" ? "page" : current ? "true" : undefined} data-keep-open={keepOpen || greyed ? "" : undefined}
-      aria-disabled={greyed ? "true" : undefined} aria-haspopup={box ? "dialog" : undefined} aria-expanded={box ? (box.open ? "true" : "false") : undefined}
+      aria-disabled={greyed || held ? "true" : undefined} aria-haspopup={box ? "dialog" : undefined} aria-expanded={box ? (box.open ? "true" : "false") : undefined}
       aria-controls={box?.id} onClick={greyed ? greyed.onClick : onClick}>
       {icon || (blank && <span class="menu-icon-none" />)}
       {sub !== undefined ? <span class="menu-item-text">{name}<span class={subCls ? "menu-item-sub " + subCls : "menu-item-sub"}>{sub}</span></span> : name}
@@ -272,7 +275,8 @@ export type PickEntry =
  * click on an item calls onPick with its value; the arrow keys move
  * between the items that can be chosen, ArrowDown, Alt+ArrowDown,
  * Alt+ArrowUp and F4 open it closed, and opening puts the focus on the
- * chosen one. id, cls, summaryId and summaryCls are the Dropdown's.
+ * chosen one; a choice puts the focus back on the summary. id, cls,
+ * summaryId and summaryCls are the Dropdown's.
  */
 export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick, onOpen, shown }: {
   id?: string;
@@ -289,7 +293,7 @@ export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick,
   const blank = entries.some((e) => "value" in e && !!e.icon);
   return (
     <Dropdown id={id} cls={cls} summaryId={summaryId} summaryCls={summaryCls} label={shown.aria || shown.label} title={shown.title || shown.label}
-      icon arrows={MENU_BUTTONS} focusCurrent onOpen={onOpen} summary={
+      icon arrows={MENU_BUTTONS} focusCurrent focusBack onOpen={onOpen} summary={
         <>
           <span class="picker-icon">{shown.icon}</span>
           <span class="picker-label">{shown.label}</span>

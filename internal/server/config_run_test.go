@@ -20,10 +20,11 @@ import (
 
 const runPath = confirmBase + "/config/run"
 
-// runTimesFor sets the settings run's waits and limits, a tick of 10 ms.
+// runTimesFor sets the settings run's waits and limits, a tick of 10 ms;
+// a room waits only shortly for the one before it to be confirmed.
 func runTimesFor(f func(*runTimes)) startOpt {
 	return editOptions(func(o *Options) {
-		o.run.tick = 10 * time.Millisecond
+		o.run.tick, o.run.turn, o.run.gap = 10*time.Millisecond, 20*time.Millisecond, time.Millisecond
 		if f != nil {
 			f(&o.run)
 		}
@@ -472,7 +473,7 @@ func TestConfigRunAndARestore(t *testing.T) {
 
 	restoring := startServer(t, rooms(), runTimesFor(nil))
 	plan := restoring.planned(body).Plan
-	restoring.rt.startRestore(&restoreRun{ID: "x", State: "running"})
+	fakeRestore(restoring.rt, "x")
 	if code, text := callAPI(t, restoring.ts, "POST", runPath+"?plan="+plan, "", body); code != 409 || !strings.Contains(text, "restore_running") {
 		t.Errorf("a run during a restore: %d %s", code, text)
 	}

@@ -65,6 +65,23 @@ class CoreCallsTest {
         assertEquals(emptyList<String>(), rig.addon.log.toList())
     }
 
+    @Test
+    fun theMaintenanceSwitchIsABoolean() {
+        assertEquals(true, calls.setMaintenance(true).getBoolean(ServerLink.MAINTENANCE_ON))
+        assertEquals(true, calls.status().getBoolean(ServerLink.MAINTENANCE))
+        assertEquals(false, calls.setMaintenance(false).getBoolean(ServerLink.MAINTENANCE_ON))
+        rig.addon.log.clear()
+        for (bad in listOf<Any?>("true", 1, null, JSONObject.NULL)) {
+            try {
+                calls.setMaintenance(bad)
+                fail("took $bad")
+            } catch (e: BridgeException) {
+                assertEquals("$bad", R.string.err_bad_call, e.text)
+            }
+        }
+        assertEquals(emptyList<String>(), rig.addon.log.toList())
+    }
+
     // The users' calls pass what they were given to the add-on, and answer what it says; a name, a password or a switch of
     // another kind asks it nothing. No password goes to the app's log.
     @Test
@@ -105,7 +122,7 @@ class CoreCallsTest {
     @Test
     fun onlyTheConnectPageMayAsk() {
         for (call in listOf("core.status", "core.setMode", "core.setLan", "core.setBoot", "core.install", "core.setup", "core.users",
-            "core.createOwner", "core.setPassword")) {
+            "core.createOwner", "core.setPassword", "core.setMaintenance")) {
             assertTrue(call, Origins.allowed(Caller.CONNECT, call))
             assertFalse("$call from a server's page", Origins.allowed(Caller.SERVER, call))
             assertFalse("$call from another page", Origins.allowed(Caller.NONE, call))
@@ -128,7 +145,8 @@ class CoreCallsTest {
         assertTrue("the guard", connect.contains("if (hasCore === true) {"))
         assertEquals("api.core is defined once, behind it", 1, Regex("api\\.core =").findAll(connect).count())
         assertTrue(connect.indexOf("if (hasCore === true) {") < connect.indexOf("api.core ="))
-        for (call in listOf("status", "setMode", "setLan", "setBoot", "install", "setup", "users", "createOwner", "setPassword")) {
+        for (call in listOf("status", "setMode", "setLan", "setBoot", "install", "setup", "users", "createOwner", "setPassword",
+            "setMaintenance")) {
             assertTrue(call, connect.substringAfter("api.core =").contains("$call: (") && connect.contains("call(\"core.$call\""))
         }
         assertFalse("a server's page has no core", server.contains("core"))

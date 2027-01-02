@@ -1,15 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""System settings → Cubes: a new name is saved and shown in the header, the
+"""System settings → Cubes: a new name is saved and shown in the Cube's card, the
 settings file's differing name is offered and taken back; hiding the
 devices of a room makes its tile go, showing them again brings it back;
 a Cube found on the LAN is added and removed again, and is then listed
-as found, with its removed row to restore; the header's Cube choice, by
-the mouse and by the keys. Each test puts the server's store back as it was, since every
+as found, with its removed row to restore; Cube settings' choice of the
+Cube, by the mouse and by the keys. Each test puts the server's store back as it was, since every
 case uses the same server; nothing is sent to the fake Cube."""
 import json
 
-from helpers import (ends_by_menu, CUBES, assert_busy, boxes, busy_state, choose_cube, choose_dots, click_aside, configured_only, cube_item, dots_button, has_focus, hold,
+import pytest
+
+from helpers import (answered, ends_by_menu, frames, pick_page_cube, search_done, search_for_cubes, CUBES, answer_invented_cube, assert_busy, boxes, busy_state, choose_dots, click_aside, configured_only, dots_button, has_focus, hold,
                      named_buttons, open_by_key, open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, unhold,
                      wait_held, wait_until)
 
@@ -27,7 +29,8 @@ def test_name_saved_and_taken_back(page, case):
     form.locator("input[name=name]").fill("Renamed")
     form.locator("button[type=submit]").click()
     assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000100' && c.name === 'Renamed')", 5), "the new name is saved"
-    assert "Renamed" in cube_item(page, "KEQ0000100").text_content(), "the Cube choice shows the new name"
+    assert wait_until(page, "document.querySelector(\".cube-card[data-cube='KEQ0000100'] .card-title\").textContent.includes('Renamed')", 5), \
+        "its card shows the new name"
     # The panel is drawn again after the state changed: waited for.
     take = panel.locator(".take-file[data-field=name]")
     assert wait_until(page, f"!!document.querySelector(\"{PANEL} .take-file[data-field=name]\")", 5) and \
@@ -73,17 +76,20 @@ def test_found_cube_added_and_removed(page):
     The server keeps what a search found; where nothing was searched yet,
     this test searches."""
     if not page.evaluate("state.found.some((c) => c.serial === 'KEQ0000000')"):
-        choose_cube(page, "__discover")
-        assert wait_until(page, "!document.querySelector(\"#cube-menu button[data-value='__discover']\").disabled", 10), "the search done"
+        with page.expect_response("**/api/v1/cubes/discover"):
+            search_for_cubes(page)
+        search_done(page)
+        answered(page)  # the Cubes, read again with the found one
     show_view(page, "system")
     open_found(page)
     found = page.locator(".cube-found-row[data-serial='KEQ0000000']")
+    found.wait_for()
     assert found.count() == 1, "the found Cube in System settings → Cubes"
     assert " · DHCP · " in found.locator(".found-facts").inner_text(), "the found Cube's DHCP flag in System settings → Cubes"
     restore = found.locator(".restore-cube")
     (restore.first if restore.count() else found.locator(".add-cube")).click()
     assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000000')", 5), "Add or Restore serves the found Cube"
-    assert page.evaluate("state.serial") == "KEQ0000100", "the selected Cube stays"
+    assert page.evaluate("state.serial") == "KEQ0000100", "the Cube seen last stays"
     other = page.locator(".cube-panel[data-serial='KEQ0000000']")
     choose_dots(other, ".remove-cube", own=True)
     confirm = other.locator(".confirm-box")
@@ -103,31 +109,37 @@ def test_found_cube_added_and_removed(page):
     show_view(page, "tiles")
 
 
-def test_a_removal_on_cube_settings_asks_nothing_about_the_next_cube(page):
+def test_a_removal_on_cube_settings_asks_nothing_about_the_next_cube(page, watch):
     """The found Cube served, chosen and removed on Cube settings, whose
-    panel then shows the Cube chosen next: no question is left there, for
-    that Cube was not asked about, and the focus is handed to the header's
-    Cube choice. It is restored where an earlier case removed it, else
+    panel then shows the other Cube: no question is left there, for that
+    Cube was not asked about, and the focus is handed to the sections menu,
+    one Cube leaving no choice there. It is restored where an earlier case removed it, else
     added, as above."""
     if not page.evaluate("state.found.some((c) => c.serial === 'KEQ0000000')"):
-        choose_cube(page, "__discover")
-        assert wait_until(page, "!document.querySelector(\"#cube-menu button[data-value='__discover']\").disabled", 10), "the search done"
+        with page.expect_response("**/api/v1/cubes/discover"):
+            search_for_cubes(page)
+        search_done(page)
+        answered(page)  # the Cubes, read again with the found one
     show_view(page, "system")
     open_found(page)
     found = page.locator(".cube-found-row[data-serial='KEQ0000000']")
     restore = found.locator(".restore-cube")
     (restore.first if restore.count() else found.locator(".add-cube")).click()
     assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000000')", 5), "the found Cube is served"
-    choose_cube(page, "KEQ0000000")
     show_view(page, "cube")
+    pick_page_cube(page, "KEQ0000000")
     body = page.locator("#cube-page-body")
     choose_dots(body.locator(".cube-panel[data-serial='KEQ0000000']"), ".remove-cube", own=True)
+    answered(page)  # the reads of the panel's Cube, before it goes
+    # what may still be asked of it until the page has read the list again
+    watch.expected.extend((f"cubes/KEQ0000000{read}", 404) for read in ("", "/proxy/reset-window", "/pairing", "/rooms?devices=all", "/devices?devices=real"))
     body.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, "!state.cubes.some((c) => c.serial === 'KEQ0000000')", 5), "removed"
     assert wait_until(page, "!!document.querySelector(\"#cube-page-body .cube-panel[data-serial='KEQ0000100'] .remove-cube\")", 5), \
         "the next Cube's panel, with Remove in place"
     assert body.locator(".confirm-box").count() == 0, "no question about the next Cube"
-    assert has_focus(page, "#cube-choice", 5), "the focus handed on to the Cube's choice"
+    assert has_focus(page, "[data-bar=cube] .sec-menu > summary", 5), "the focus handed on to the page's sections menu"
+    assert wait_until(page, "!document.querySelector('.page-cube')", 5), "one Cube: no choice"
     show_view(page, "tiles")
 
 
@@ -215,39 +227,146 @@ def test_save_is_off_until_a_change_and_turns(page, case):
     show_view(page, "tiles")
 
 
-def test_cube_choice_menu(page, case):
-    """The Cube choice is a menu of the page: closed the cube in the
-    link's colour and the chosen Cube's name, no sign, its tooltip the
-    serial, address and link, its name for a screen reader the link too;
-    open the cube, the name, the sign after it and under it the serial and
-    address per Cube, the chosen
-    one marked and focused, the arrow keys moving between the entries;
-    choosing the Cube shown closes it and keeps it."""
-    summary = page.locator("#cube-choice")
-    assert summary.locator(".picker-icon .cube-icon.tone-ok").count() == 1, "the chosen Cube connected: the cube before the name, green"
-    assert summary.locator(".conn-sign").count() == 0, "no network sign in the closed choice"
+def cube_before(cubes):
+    """The Cubes with another served Cube listed before the page's own,
+    so that the Cube seen last is not the choice's first entry."""
+    return [dict(configured_only(cubes)[0], serial="KEQ0000200", name="Cube before")] + cubes
+
+
+# Cube settings' choice of the Cube, in the page's title row, and the
+# entry of the page's own Cube in it.
+CHOICE = "#cube-page .page-cube, .page-bar .page-cube"
+CHOSEN = ".page-cube .menu-items > button[data-value='KEQ0000100']"
+
+
+@pytest.fixture
+def two_listed(page, reads):
+    """Cube settings with a second Cube in the page's reads of the Cubes
+    (helpers.Reads), listed before the page's own."""
+    answer_invented_cube(page, "KEQ0000200")
+    show_view(page, "cube")
+    assert page.locator(".page-cube").count() == 0, "one Cube: no choice"
+    reads.change(CUBES, cube_before)
+    try:
+        page.evaluate("loadCubes()")
+        page.locator(".page-cube").wait_for(state="visible")
+        yield
+    finally:
+        reads.clear(CUBES)
+        page.evaluate("loadCubes()")
+
+
+def test_the_choice_on_cube_settings(page, case, two_listed):
+    """Cube settings' choice, with two Cubes, in the title row: closed the
+    cube and the shown Cube's name (below 600 px the cube alone), its
+    tooltip the serial, address and link, its name for a screen reader the
+    link too; open, each Cube with its name, its sign and under it the
+    serial and address, the shown one marked and focused, the arrow keys
+    moving between the entries; choosing the Cube shown closes it and keeps
+    it. The row fits."""
+    summary = page.locator(".page-cube > summary")
+    assert summary.locator(".picker-icon .cube-icon").count() == 1
+    assert summary.locator(".picker-label").is_visible() == (case.width >= 600), "the name where there is room"
     link = page.evaluate("linkWord(state.cubes.find((c) => c.serial === 'KEQ0000100'))")
     assert link in (summary.get_attribute("aria-label") or ""), "the link named for a screen reader"
-    green = page.evaluate("getComputedStyle(document.querySelector('#cube-choice .cube-icon')).color")
-    assert green == page.evaluate("(() => { const p = document.createElement('i'); p.style.color = 'var(--ok)'; document.body.appendChild(p);"
-                                  " const c = getComputedStyle(p).color; p.remove(); return c; })()"), f"in the link's colour: {green}"
     title = summary.get_attribute("data-tip") or ""
     assert "KEQ0000100" in title and "127.0.0.1" in title, f"the tooltip has the serial and the address ({title!r})"
-    assert summary.get_attribute("title") is None, "the page's tooltip, no title of the browser's"
+    assert scroll_width(page) <= case.width, "the title row fits"
     summary.click()
-    item = cube_item(page, "KEQ0000100")
-    assert item.get_attribute("aria-current") == "true", "the chosen Cube marked"
-    assert wait_until(page, "document.activeElement === document.querySelector(\"#cube-menu button[data-value='KEQ0000100']\")", 3), \
-        "the focus on the chosen Cube"
+    item = page.locator(CHOSEN)
+    assert item.get_attribute("aria-current") == "true", "the shown Cube marked"
+    assert wait_until(page, "document.activeElement === document.querySelector(\"%s\")" % CHOSEN, 3), "the focus on it"
     assert "KEQ0000100" in item.locator(".menu-item-sub").inner_text(), "under the name, the serial and the address"
+    assert item.locator(".conn-sign").count() == 1, "and its link's sign"
+    left, right = page.locator(".page-cube .menu-items").evaluate("(e) => { const r = e.getBoundingClientRect(); return [r.left, r.right]; }")
+    assert left >= 0 and right <= case.width, f"the list in the window: {left}, {right}"
     page.keyboard.press("ArrowDown")
-    assert page.evaluate("document.activeElement.closest('#cube-menu') !== null && document.activeElement.tagName === 'BUTTON'"), \
+    assert page.evaluate("document.activeElement.closest('.page-cube') !== null && document.activeElement.tagName === 'BUTTON'"), \
         "ArrowDown moves within the list"
-    widths = page.evaluate("[document.querySelector('#cube-menu .menu-items').offsetWidth, document.querySelector('#cube-choice').offsetWidth]")
-    assert widths[0] >= widths[1], f"the list at least as wide as the closed choice ({widths})"
     item.click()
-    assert page.locator("#cube-menu").get_attribute("open") is None, "a choice closes the menu"
-    assert page.evaluate("state.serial") == "KEQ0000100", "the Cube stays chosen"
+    assert page.locator(".page-cube").get_attribute("open") is None, "a choice closes the menu"
+    assert page.evaluate("state.serial") == "KEQ0000100", "the Cube stays shown"
+
+
+# What is cut off in the title row: each page button that reaches out of the
+# row or the window, or whose shown name ends in "…", and the choice's width.
+TITLE_ROW = """() => {
+  const bar = document.querySelector('#cube-page .page-bar, .page-bar:has(> .page-cube)');
+  const box = bar.getBoundingClientRect();
+  const links = [...bar.querySelectorAll('.page-link')].filter((l) => l.offsetParent);
+  return {
+    cut: links.filter((l) => { const r = l.getBoundingClientRect(); const n = l.querySelector('.page-link-label');
+      return r.left < box.left - 1 || r.right > box.right + 1 || (n.offsetWidth > 1 && n.scrollWidth > n.clientWidth); }).map((l) => l.dataset.view),
+    over: links.some((l) => l.getBoundingClientRect().right > document.querySelector('.page-cube').getBoundingClientRect().left + 1),
+    name: bar.querySelector('.page-cube .picker-label').getBoundingClientRect().width,
+    row: box.height,
+    menu: bar.querySelector('.sec-menu').getBoundingClientRect().right - box.right,
+  };
+}"""
+
+LONG_NAME = "The upper floor of the old farmhouse under the long roof, north wing"
+
+
+@pytest.mark.parametrize("name", ["Ground floor", LONG_NAME], ids=["ordinary", "long"])
+def test_the_title_row_keeps_its_page_buttons_beside_the_choice(page, case, two_listed, reads, name):
+    """At 600, 900, 910, 950 and 1000 px, in each language, the choice shows the
+    shown Cube's name, shortened where need be, and cuts no page button of
+    the title row, a very long name neither."""
+    size = page.viewport_size
+    reads.cube("KEQ0000100", name=name)
+    try:
+        page.evaluate("loadCubes()")
+        assert wait_until(page, "document.querySelector('.page-cube .picker-label').textContent === %s" % json.dumps(name), 5), "named"
+        for lang in ("en", "de", "fr", "it", "nl", "pl"):
+            page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", lang)
+            for width in (600, 900, 910, 950, 1000):
+                page.set_viewport_size({"width": width, "height": size["height"]})
+                frames(page)
+                row = page.evaluate(TITLE_ROW)
+                at = f"{lang} at {width} px: {row}"
+                assert not row["cut"] and not row["over"] and row["row"] < 60 and row["menu"] <= 1, at
+                assert row["name"] >= 40, f"the name shown: {at}"
+                assert scroll_width(page) <= width, at
+    finally:
+        page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", case.lang)
+        page.set_viewport_size(size)
+
+
+def test_the_choice_list_shows_each_cubes_problems(page, case, two_listed, reads):
+    """Open, the choice's list shows after each Cube's name its link's sign,
+    first and always, then its problems as icons, its link not again: here
+    its settings file differing, the cog."""
+    reads.cube("KEQ0000100", file_differs=["MASSIMO_CUBE_KEQ0000100_NAME"], connected=False)
+    page.evaluate("loadCubes()")
+    page.locator(".page-cube > summary").click()
+    item = page.locator(CHOSEN)
+    icons = item.locator(".menu-item-icons > svg")
+    assert wait_until(page, "document.querySelectorAll(\"%s .menu-item-icons > svg\").length > 1" % CHOSEN, 3), "icons"
+    hrefs = icons.evaluate_all("(es) => es.map((e) => [...e.querySelectorAll('use')].map((u) => u.getAttribute('href')).join(' '))")
+    assert any("cog" in h for h in hrefs), f"the settings' cog after the name: {hrefs}"
+    assert "#icon-net" in hrefs[0], f"its link's sign first: {hrefs}"
+    assert sum("#icon-net" in h for h in hrefs) == 1, f"its link once: {hrefs}"
+    page.keyboard.press("Escape")
+
+
+def test_the_choice_list_stays_inside_the_window(page, case, two_listed, reads):
+    """With more Cubes than the window holds, the choice's list ends above
+    the window's bottom edge."""
+    size = page.viewport_size
+    serials = ["KEQ00003%02d" % n for n in range(14)]
+    for serial in serials:
+        answer_invented_cube(page, serial)
+    reads.change(CUBES, lambda cubes: cubes + [dict(configured_only(cubes)[-1], serial=s, name="Cube " + s[-2:]) for s in serials])
+    try:
+        page.set_viewport_size({"width": size["width"], "height": 420})
+        page.evaluate("loadCubes()")
+        assert wait_until(page, "state.cubes.length > 14", 5), "many Cubes"
+        page.locator(".page-cube > summary").click()
+        box = "document.querySelector('.page-cube .menu-items').getBoundingClientRect()"
+        assert wait_until(page, f"{box}.height > 0 && {box}.bottom <= window.innerHeight", 3), page.evaluate(f"({box}).bottom")
+        page.keyboard.press("Escape")
+    finally:
+        page.set_viewport_size(size)
 
 
 # The keys that open the closed Cube choice (AP ServerLimits, D16-A):
@@ -255,45 +374,26 @@ def test_cube_choice_menu(page, case):
 # select opens its list, the choice being one.
 CHOICE_KEYS = ("ArrowDown", "Alt+ArrowDown", "Alt+ArrowUp", "F4")
 
-# The chosen Cube's entry of the choice.
-CHOSEN = "#cube-menu .menu-items > button[data-value='KEQ0000100']"
 
-
-def cube_before(cubes):
-    """The Cubes with another served Cube listed before the page's own,
-    so that the Cube chosen is not the choice's first entry."""
-    return [dict(configured_only(cubes)[0], serial="KEQ0000200", name="Cube before")] + cubes
-
-
-def test_cube_choice_by_keyboard(page, case, reads):
+def test_cube_choice_by_keyboard(page, case, two_listed, watch):
     """The closed Cube choice opens at ArrowDown, Alt+ArrowDown,
     Alt+ArrowUp and F4 on it, the page not scrolling, the focus on the
-    chosen Cube at once, and neither first nor after on the entry before
+    shown Cube at once, and neither first nor after on the entry before
     it (AP ServerLimits, D16-A); Escape closes it, the focus back on the choice, and so does a click
-    outside. ArrowUp alone and a key with Shift or Ctrl leave it closed.
-    The Cube before the chosen one is in the page's reads of the Cubes
-    (helpers.Reads)."""
-    reads.change(CUBES, cube_before)
-    menu = page.locator("#cube-menu")
-    try:
-        page.evaluate("loadCubes()")
-        assert wait_until(page, "document.querySelector('#cube-menu .menu-items button')?.dataset.value === 'KEQ0000200'", 5), \
-            "another Cube the choice's first entry"
-        assert page.evaluate("state.serial") == "KEQ0000100", "the page's own Cube still chosen"
-        for key in CHOICE_KEYS:
-            open_by_key(page, "#cube-menu", key, CHOSEN)
-            page.keyboard.press("Escape")
-            assert menu.get_attribute("open") is None, f"{key}: Escape closes the choice"
-            assert page.evaluate("document.activeElement === document.getElementById('cube-choice')"), f"{key}: the focus back on the choice"
-        for key in ("ArrowUp", "Shift+ArrowDown", "Control+ArrowDown", "Shift+F4"):
-            press_prevented(page, key)
-            assert menu.get_attribute("open") is None, f"{key} leaves the choice closed"
-        open_by_key(page, "#cube-menu", "F4", CHOSEN)
-        click_aside(page)
-        assert menu.get_attribute("open") is None, "a click outside closes the choice"
-    finally:
-        reads.clear(CUBES)
-        page.evaluate("loadCubes()")
+    outside. ArrowUp alone and a key with Shift or Ctrl leave it closed."""
+    menu = page.locator(".page-cube")
+    assert page.locator(".page-cube .menu-items button").first.get_attribute("data-value") == "KEQ0000200", "another Cube the first entry"
+    for key in CHOICE_KEYS:
+        open_by_key(page, ".page-cube", key, CHOSEN)
+        page.keyboard.press("Escape")
+        assert menu.get_attribute("open") is None, f"{key}: Escape closes the choice"
+        assert page.evaluate("document.activeElement === document.querySelector('.page-cube > summary')"), f"{key}: the focus back on the choice"
+    for key in ("ArrowUp", "Shift+ArrowDown", "Control+ArrowDown", "Shift+F4"):
+        press_prevented(page, key)
+        assert menu.get_attribute("open") is None, f"{key} leaves the choice closed"
+    open_by_key(page, ".page-cube", "F4", CHOSEN)
+    click_aside(page)
+    assert menu.get_attribute("open") is None, "a click outside closes the choice"
 
 
 DUTY = {"en": "Duty cycle", "de": "Duty Cycle"}
@@ -489,7 +589,7 @@ STALE_BADGE = {"en": "old connection", "de": "alte Verbindung"}
 def test_cube_link_stale(page, case, reads):
     """A Cube that refuses the server while it holds the server's old
     connection (link stale, stubbed): the panel's badge says so, the open
-    panel a notice above its facts with since when, and Rooms' notice
+    panel a notice above its facts with since when, and its card's notice
     the same first; the notice goes once the Cube is connected again."""
     reads.cube("KEQ0000100", connected=False, link={"state": "stale", "since": "2026-11-13T21:41:24+01:00"})
     try:
@@ -505,8 +605,8 @@ def test_cube_link_stale(page, case, reads):
         assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
         panel.locator(":scope > summary").click()
         show_view(page, "tiles")
-        assert wait_until(page, "document.querySelector('#home-notice .home-notice-detail').textContent.includes(%s)"
-                          % json.dumps(STALE[case.lang]), 5), "Rooms' notice says it"
+        assert wait_until(page, "document.querySelector('.card-notice .home-notice-detail').textContent.includes(%s)"
+                          % json.dumps(STALE[case.lang]), 5), "the card's notice says it"
     finally:
         reads.clear(CUBES)
     page.evaluate("loadCubes()")
@@ -522,7 +622,7 @@ OTHER_NETWORK = {"en": "lies outside the networks of this machine", "de": "liegt
 def test_cube_in_another_network(page, case, reads):
     """A served Cube not connected whose address lies outside this
     machine's networks (other_network, stubbed): its open panel says so
-    above its facts, with the netconfig line of its serial, which copies;
+    above its facts, with the cube network line of its serial, which copies;
     the notice goes once the Cube is connected."""
     reads.cube("KEQ0000100", connected=False, other_network=True)
     try:
@@ -532,7 +632,7 @@ def test_cube_in_another_network(page, case, reads):
         note = panel.locator(".cube-link-state .other-network")
         note.wait_for(state="visible")
         assert OTHER_NETWORK[case.lang] in note.inner_text() and "192.168.0.222" in note.inner_text(), "why, and the fallback address"
-        assert note.locator(".netconfig-line").inner_text().startswith("massimo netconfig -sn KEQ0000100 -broadcast"), "the line"
+        assert note.locator(".netconfig-line").inner_text().startswith("massimo cube network -sn KEQ0000100 -broadcast"), "the line"
         assert note.locator("button.copy-icon").count() == 1, "which copies"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the line"
         panel.locator(":scope > summary").click()

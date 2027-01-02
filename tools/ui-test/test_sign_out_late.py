@@ -31,8 +31,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from helpers import (choose_cube, choose_dots, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, config_tab, first_thermostat_room,
-                     in_tile, nothing_busy, unlisted_row, own_page)
+from conftest import api_call
+from helpers import (press_house, choose_dots, frames, hold, reads_of, released, safe_route, show_view, wait_held,
+                     sign_off, config_tab, first_thermostat_room, in_tile, nothing_busy, unlisted_row, own_page,
+                     search_for_cubes, answered, sign_in, sign_out_asked, plan_of)
 
 SERIAL = "KEQ0000100"
 WAYS = ("sign-out", "expired")
@@ -56,13 +58,13 @@ def requests_of(page, method, end):
 
 @pytest.mark.parametrize("way", WAYS)
 def test_the_search_for_cubes(new_context, case, watch, guard, way):
-    """The header's search for Cubes (header/send.ts), answered in the next
+    """The search for Cubes (shared/discover.ts), answered in the next
     user's session, reads the Cubes no more and shows no toast. Fails on
     the page before: it read the Cubes and said "No new Cube found"."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
     held, sent = [], []
     hold(page, "**/api/v1/cubes/discover", "POST", held, sent)
-    choose_cube(page, "__discover")
+    search_for_cubes(page)
     assert wait_held(page, held), "the search is on its way"
     sign_off(page, way)
     cubes = requests_of(page, "GET", "/api/v1/cubes")
@@ -85,21 +87,40 @@ def test_the_house_to_every_room(new_context, case, watch, guard, way):
     held the next user's members' line on that room for up to five
     minutes."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
-    page.locator("#house-auto").click()
-    page.locator("#house-rooms .check-all input").check()
+    press_house(page, "auto")
+    page.locator(".house-panel .checks .check-all input").check()
     held, sent = [], []
     hold(page, "**/rooms/*/setpoint", "PUT", held, sent)
-    page.locator("#house-panel button[type=submit]").click()
+    page.locator(".house-panel button[type=submit]").click()
     assert wait_held(page, held), "the first room's setpoint is on its way"
     rid = int(held[0].request.url.split("/rooms/")[1].split("/")[0])
     sign_off(page, way)
-    line = "document.querySelector('#house-panel .tile-result').textContent"
+    line = "(document.querySelector('.house-panel .tile-result') || {textContent: ''}).textContent"
     said = page.evaluate(line)
     let_go(page, held, {})
     assert len(sent) == 1, f"no further room written: {sent}"
     assert page.evaluate(line) == said, "the House says no room's outcome"
     assert page.evaluate("(rid) => roomUI(state.rooms.find((r) => r.id === rid)).awaiting", rid) is None, \
         "the room's tile waits for no setpoint of the user before"
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_the_house_before_its_rooms_are_read(new_context, case, watch, guard, way):
+    """The House panel's Auto (rooms/House.tsx), the read of the rooms it
+    makes before it sends answered in the next user's session, writes no
+    setpoint and reads the rooms no more."""
+    page = own_page(new_context, guard, watch, token=True, ready="started")
+    press_house(page, "auto")
+    page.locator(".house-panel .checks .check-all input").check()
+    held = []
+    hold_first(page, "**/api/v1/cubes/*/rooms?devices=all", "GET", held)
+    written = requests_of(page, "PUT", "/setpoint")
+    page.locator(".house-panel button[type=submit]").click()
+    assert wait_held(page, held), "the press reads the rooms"
+    sign_off(page, way)
+    reads = requests_of(page, "GET", "/rooms")
+    let_go(page, held, [])
+    assert not written and not reads, f"nothing of the press: {written}, {reads}"
 
 
 def without_presets(rooms):
@@ -134,12 +155,12 @@ def test_the_house_in_eco(new_context, case, watch, guard, way):
         "the entries without their temperatures"
     safe_route(page, "**/rooms/*/setpoint", lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
                if route.request.method == "PUT" else route.continue_())
-    page.locator("#house-eco").click()
-    page.locator("#house-rooms .check-all input").check()
+    press_house(page, "eco")
+    page.locator(".house-panel .checks .check-all input").check()
     held = []
     hold_first(page, "**/api/v1/cubes/*/devices/*", "GET", held)
     setpoints = requests_of(page, "PUT", "/setpoint")
-    page.locator("#house-panel button[type=submit]").click()
+    page.locator(".house-panel button[type=submit]").click()
     assert wait_held(page, held), "the thermostat's read is on its way"
     sign_off(page, way)
     let_go(page, held, {"thermostat": {"eco_temp": 17, "comfort_temp": 21}})
@@ -191,7 +212,7 @@ def test_the_cubes_save(new_context, case, watch, guard, way):
         assert page.evaluate(f"document.getElementById('{line}').classList.contains('hidden')"), f"#{line} says nothing"
 
 
-LINES = "['message', 'unlisted-msg'].map((id) => { const el = document.getElementById(id); return el.classList.contains('hidden') ? '' : el.textContent; })"
+LINES = "['#message', '.unlisted-msg'].map((id) => { const el = document.querySelector(id); return el.classList.contains('hidden') ? '' : el.textContent; })"
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -243,24 +264,31 @@ def test_the_device_put_into_a_room(new_context, case, watch, guard, way):
 
 @pytest.mark.parametrize("way", WAYS)
 def test_the_copy_to_rooms(new_context, case, watch, guard, way):
-    """A room's settings copied to two rooms (rooms/configuration.ts
-    sendCopy), the first room's write answered in the next user's session,
-    writes the second room no more. Fails on the page before: it went on
-    to write the second room under the next user's key."""
+    """A copy's run started (ui/src/house/), its start answered in the next
+    user's session, opens no progress and reads no run. Fails without the
+    check after the start. A session that expires with the review open
+    closes it, so that the sign-in can be used."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
     room = first_thermostat_room(page)
+    rooms = page.evaluate("state.rooms.filter((r) => roomThermostat(r)).map((r) => ({id: r.id, name: r.name, devices: r.devices}))")
+    target = next(r for r in rooms if r["id"] != room["id"])
+    safe_route(page, "**/api/v1/cubes/*/config/plan",
+               lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(plan_of(target))))
     config_tab(page.locator(in_tile(room)), "copy")
-    choices = page.locator(in_tile(room, ".config-body .choices"))
-    switches = choices.first.locator(".switch")
-    switches.nth(0).click()
-    switches.nth(1).click()
-    held, sent = [], []
-    hold(page, "**/api/v1/cubes/*/rooms/*/config", "PUT", held, sent)
+    page.locator(in_tile(room, ".config-body .choices")).first.get_by_text(target["name"], exact=True).click()
     page.locator(in_tile(room, ".config-body form button[type=submit]")).click()
-    assert wait_held(page, held), "the first room's write is on its way"
+    held, sent = [], []
+    hold(page, "**/api/v1/cubes/*/config/run?plan=*", "POST", held, sent)
+    page.locator("dialog.house-dialog[open] .house-send:enabled").click()
+    assert wait_held(page, held), "the run's start is on its way"
+    if way == "sign-out":  # the ☰ is behind the dialog
+        page.locator("dialog.house-dialog[open] .house-cancel").click()
     sign_off(page, way)
-    let_go(page, held, {"ok": True, "devices": []})
-    assert len(sent) == 1, f"no further room written: {sent}"
+    reads = requests_of(page, "GET", "/config/run")
+    let_go(page, held, {"id": "stubbed", "rooms": 1})
+    assert page.locator("dialog.house-dialog[open]").count() == 0, "no progress shown"
+    assert not reads, f"no run read: {reads}"
+    assert len(sent) == 1, f"one start: {sent}"
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -406,14 +434,38 @@ def test_refresh_now_after_a_late_poll(new_context, case, watch, guard, way):
 @pytest.mark.parametrize("way", WAYS)
 def test_the_search_for_cubes_reload(new_context, case, watch, guard, way):
     """The search for Cubes answered in the session, its reload of the
-    Cubes (app.js loadCubes) answered after it ended: the next user's Cube
-    choice does not stay "Searching…", and the search can run again."""
+    Cubes (app.js loadCubes) answered after it ended: the next user's search
+    button does not stay "Searching…", and the search can run again."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
     page.evaluate("clearInterval(state.pollTimer)")
     safe_route(page, "**/api/v1/cubes/discover", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"found": []})))
     held = []
     hold_first(page, "**/api/v1/cubes", "GET", held)
-    choose_cube(page, "__discover")
+    search_for_cubes(page)
     assert wait_held(page, held), "the search's reload is on its way"
     sign_off(page, way)
     let_go(page, held, [])
+
+
+@pytest.mark.parametrize("view, shown", (("programmes", "#programmes .week-row"), ("roomsettings", "#roomsettings .sd-card[data-card]")))
+@pytest.mark.parametrize("way", WAYS)
+def test_the_house_pages_values(new_context, case, watch, guard, way, view, shown):
+    """The values the pages Week programmes and Settings read
+    (house/overview.ts), answered in the next user's session, are not kept:
+    the page the first user opens again draws what it reads anew."""
+    page = own_page(new_context, guard, watch, token=True, ready="started")
+    stale = api_call("GET", f"api/v1/cubes/{SERIAL}/config")
+    stale["rooms"][0]["devices"][0]["program"]["monday"] = [{"temp": 29.5, "until": "24:00"}]
+    stale["rooms"][0]["devices"][0]["config"]["comfort_temp"] = 29.5
+    held = []
+    hold_first(page, f"**/api/v1/cubes/{SERIAL}/config", "GET", held)
+    page.evaluate(f"MassimoParts.pages.showView('{view}')")
+    assert wait_held(page, held), "the values are on their way"
+    sign_off(page, way)
+    let_go(page, held, stale)
+    sign_out_asked(page)
+    sign_in(page, key=True)
+    page.evaluate(f"MassimoParts.pages.showView('{view}')")
+    page.locator(shown).first.wait_for()
+    answered(page)
+    assert "29.5" not in page.locator("#" + view).text_content().replace(",", "."), "nothing of the user before's read"

@@ -434,7 +434,7 @@ func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions
 		if err := writable(filepath.Dir(f.To)); err != nil {
 			return nil, fault(ErrUnwritable, map[string]any{"path": f.To, "reason": err},
 				"serverbackup: this server cannot write %s (%v); a service's protection keeps such a place read-only to it "+
-					"(the systemd unit's ProtectSystem): put the file in place by hand, from massimo store decrypt", f.To, err)
+					"(the systemd unit's ProtectSystem): put the file in place by hand, from massimo server backups decrypt", f.To, err)
 		}
 	}
 	return out, nil
@@ -591,7 +591,7 @@ func (c *Catalogue) Plan(ctx context.Context, o RestoreOptions) (RestorePlan, er
 		p.Refused, p.RefusedBy = err.Error(), err
 	case errors.Is(err, store.ErrRestoreMissing), errors.Is(err, store.ErrRestoreNoOwner), errors.Is(err, store.ErrKeyReplaced),
 		errors.Is(err, store.ErrRestoreKeyHeld),
-		errors.Is(err, store.ErrRestoreAccountsNoUsers):
+		errors.Is(err, store.ErrRestoreAccountsNoUsers), errors.Is(err, store.ErrRestoreAccountsRole):
 		p.Refused, p.RefusedBy = err.Error(), err
 	case err != nil:
 		return p, fmt.Errorf("serverbackup: %w", err)

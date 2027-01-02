@@ -3,7 +3,7 @@
 
 package main
 
-// massimo store backups, backup without a file, push and pull: the
+// massimo server backups, backup without a file, push and pull: the
 // server's own backups (AP ServerBackup v1.0, Block 2; docs/store.md,
 // "Server backups"). Each goes through this box's running serve where
 // one answers (its API, with MASSIMO_API_TOKEN), so that the job is the
@@ -133,13 +133,22 @@ func (e *apiError) Error() string { return e.text }
 // answer into out, nil to drop it; an answer not 2xx is an *apiError
 // with the API's own text.
 func (a *serveAPI) do(ctx context.Context, method, path string, body, out any) error {
+	if body == nil {
+		return a.send(ctx, method, path, "", nil, out)
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	return a.send(ctx, method, path, "application/json", b, out)
+}
+
+// send is do with a body that goes as it is, of the type contentType;
+// no body where contentType is "".
+func (a *serveAPI) send(ctx context.Context, method, path, contentType string, body []byte, out any) error {
 	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		rd = bytes.NewReader(b)
+	if contentType != "" {
+		rd = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, a.base+path, rd)
 	if err != nil {
@@ -148,8 +157,8 @@ func (a *serveAPI) do(ctx context.Context, method, path string, body, out any) e
 	if a.token != "" {
 		req.Header.Set("Authorization", "Bearer "+a.token)
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := a.client.Do(req)
 	if err != nil {
@@ -243,17 +252,24 @@ func (c *backupCLI) notes() io.Writer {
 // defaultLockWait is how long a command's job waits for the jobs' lock.
 const defaultLockWait = 30 * time.Second
 
+// listenSettings is where findServe looks for a serve that published no
+// address: MASSIMO_LISTEN, and whether it speaks TLS.
+func listenSettings() (listen string, tls bool) {
+	o := tlsSettings()
+	return cmp.Or(os.Getenv("MASSIMO_LISTEN"), defaultListen), serve.TLSMode(o.Mode, o.Cert, o.Key) != "off"
+}
+
 // newBackupCLI is the commands' setting: the data directory, a running
 // serve where one answers, and the settings' env and TLS files.
 func newBackupCLI(ctx context.Context, out io.Writer) *backupCLI {
 	dir := dataDir()
-	o := serve.TLS{Mode: os.Getenv(env.TLS), Cert: os.Getenv(env.TLSCert), Key: os.Getenv(env.TLSKey)}
+	o := tlsSettings()
 	log, err := newLogger(os.Stderr)
 	if err != nil {
 		log = slog.Default()
 	}
-	listen := cmp.Or(os.Getenv("MASSIMO_LISTEN"), defaultListen)
-	api, other := findServe(ctx, dir, listen, serve.TLSMode(o.Mode, o.Cert, o.Key) != "off", os.Getenv(tokenVar))
+	listen, tls := listenSettings()
+	api, other := findServe(ctx, dir, listen, tls, os.Getenv(tokenVar))
 	if other != "" {
 		fmt.Fprintf(os.Stderr, "a server answers at %s, but not the serve of %s: it gets no key, and the command acts on the store\n", other, dir)
 	}
@@ -272,7 +288,7 @@ func (c *backupCLI) lockJobs(ctx context.Context, what string) (func(), error) {
 	defer cancel()
 	unlock, err := serverbackup.LockJobs(ctx, c.dir)
 	if errors.Is(err, serverbackup.ErrJobRunning) {
-		return nil, fmt.Errorf("store %s: another job of the server's backups runs on %s (serve's, or another command's); try again once it ends", what, c.dir)
+		return nil, fmt.Errorf("%s: another job of the server's backups runs on %s (serve's, or another command's); try again once it ends", what, c.dir)
 	}
 	return unlock, err
 }
@@ -314,7 +330,7 @@ func (c *backupCLI) where() string {
 	return "on the store in " + c.dir
 }
 
-// list is massimo store backups: the backups, newest first, each with
+// list is massimo server backups: the backups, newest first, each with
 // its copies.
 func (c *backupCLI) list(ctx context.Context) error {
 	var bs []cliBackup
@@ -323,7 +339,7 @@ func (c *backupCLI) list(ctx context.Context) error {
 			Backups []cliBackup `json:"backups"`
 		}
 		if err := c.api.do(ctx, http.MethodGet, "/api/v1/server-backups", nil, &ans); err != nil {
-			return fmt.Errorf("store backups: %w", err)
+			return fmt.Errorf("server backups: %w", err)
 		}
 		bs = ans.Backups
 	} else {
@@ -456,7 +472,7 @@ func (c *backupCLI) resolve(ctx context.Context, id string) (string, error) {
 	}
 	switch len(found) {
 	case 0:
-		return "", fmt.Errorf("no server backup %q (massimo store backups lists them)", id)
+		return "", fmt.Errorf("no server backup %q (massimo server backups lists them)", id)
 	case 1:
 		return found[0], nil
 	}
@@ -506,7 +522,7 @@ func one(ctx context.Context, st *store.Store, uuid string) cliBackup {
 	return cliBackup{UUID: uuid}
 }
 
-// make is massimo store backup without a file: a backup now, to the
+// make is massimo server backup without a file: a backup now, to the
 // target named, or to the targets that take it.
 func (c *backupCLI) make(ctx context.Context, target, label string) error {
 	if c.api != nil {
@@ -515,12 +531,12 @@ func (c *backupCLI) make(ctx context.Context, target, label string) error {
 			Steps  []cliStep `json:"steps"`
 		}
 		if err := c.api.do(ctx, http.MethodPost, "/api/v1/server-backups", map[string]string{"target": target, "label": label}, &ans); err != nil {
-			return fmt.Errorf("store backup: %w", err)
+			return fmt.Errorf("server backup: %w", err)
 		}
 		c.printJob("made", ans.Backup, ans.Steps)
 		return nil
 	}
-	unlock, err := c.lockJobs(ctx, "backup")
+	unlock, err := c.lockJobs(ctx, cmdServerBackup)
 	if err != nil {
 		return err
 	}
@@ -532,21 +548,21 @@ func (c *backupCLI) make(ctx context.Context, target, label string) error {
 	defer st.Close()
 	b, outs, err := c.catalogue(st).Make(ctx, serverbackup.MakeRequest{Trigger: serverbackup.TriggerManual, Label: label, Target: target})
 	if err != nil {
-		return fmt.Errorf("store backup: %w", err)
+		return fmt.Errorf("server backup: %w", err)
 	}
 	c.printJob("made", one(ctx, st, b.UUID), stepsOf(outs))
 	return nil
 }
 
-// copy is massimo store push or pull <id> <target>.
+// copy is massimo server backups push or pull <id> <target>.
 func (c *backupCLI) copy(ctx context.Context, id, target string, pull bool) error {
-	what := "push"
+	what, name := "push", cmdBackupsPush
 	if pull {
-		what = "pull"
+		what, name = "pull", cmdBackupsPull
 	}
 	uuid, err := c.resolve(ctx, id)
 	if err != nil {
-		return fmt.Errorf("store %s: %w", what, err)
+		return fmt.Errorf("%s: %w", name, err)
 	}
 	if c.api != nil {
 		method, path := http.MethodPut, "/api/v1/server-backups/"+url.PathEscape(uuid)+"/copies/"+url.PathEscape(target)
@@ -558,12 +574,12 @@ func (c *backupCLI) copy(ctx context.Context, id, target string, pull bool) erro
 			Steps  []cliStep `json:"steps"`
 		}
 		if err := c.api.do(ctx, method, path, nil, &ans); err != nil {
-			return fmt.Errorf("store %s: %w", what, err)
+			return fmt.Errorf("%s: %w", name, err)
 		}
 		c.printJob(what+"ed", ans.Backup, ans.Steps)
 		return nil
 	}
-	unlock, err := c.lockJobs(ctx, what)
+	unlock, err := c.lockJobs(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -581,11 +597,11 @@ func (c *backupCLI) copy(ctx context.Context, id, target string, pull bool) erro
 		_, o, err = cat.Push(ctx, uuid, target)
 	}
 	if err != nil {
-		return fmt.Errorf("store %s: %w", what, err)
+		return fmt.Errorf("%s: %w", name, err)
 	}
 	c.printJob(what+"ed", one(ctx, st, uuid), stepsOf([]serverbackup.Outcome{o}))
 	return nil
 }
 
 // errBackupArgs is the error of a server backup command's arguments.
-var errBackupArgs = errors.New("give the backup's id, as massimo store backups lists it, and the target's name")
+var errBackupArgs = errors.New("give the backup's id, as massimo server backups lists it, and the target's name")

@@ -141,6 +141,9 @@ func TestEventMessages(t *testing.T) {
 		want string
 	}{
 		{event{Kind: "command", Summary: map[string]any{"state": "acknowledged"}}, "command acknowledged"},
+		{event{Kind: "command", Summary: map[string]any{"state": "failed", "more": 3, "like": int64(4711)}}, "3 more failed commands of proxy clients like #4711"},
+		{event{Kind: "command", Summary: map[string]any{"state": "failed", "more": 1}}, "1 more failed command of proxy clients"},
+		{event{Kind: "command", Summary: map[string]any{"rest": true, "more": 7, "like": int64(4711)}}, "7 more failed commands of proxy clients, for other devices or rooms"},
 		{event{Kind: "hold", Summary: map[string]any{"reason": engine.HoldDutyCycle}}, "radio duty cycle exhausted, holding radio commands until the budget is read again"},
 		{event{Kind: "hold", Summary: map[string]any{"reason": engine.HoldMemorySlots}}, "few free memory slots on the cube, holding radio commands"},
 		{event{Kind: "login_failed"}, "login failed"},
@@ -150,6 +153,7 @@ func TestEventMessages(t *testing.T) {
 		{event{Kind: "proxy_refused", Summary: map[string]any{"why": "cube not connected"}}, "proxy: cube not connected, refusing client"},
 		{event{Kind: "proxy_discarded", Summary: map[string]any{"why": "rate"}}, "proxy: too many radio commands a minute, answering client with a discard"},
 		{event{Kind: "proxy_discarded", Summary: map[string]any{"duty_pct": 80}}, "proxy: duty cycle exhausted, answering client with a discard"},
+		{event{Kind: "proxy_command_refused", Summary: map[string]any{"line": "s", "why": "zero_address"}}, "proxy: a command to radio address 000000 refused"},
 	} {
 		if got := eventMessage(c.ev); got != c.want {
 			t.Errorf("%s: %q, want %q", c.ev.Kind, got, c.want)

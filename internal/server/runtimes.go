@@ -172,6 +172,7 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 	rt.queue = engine.NewQueue(gw, qopts)
 	rt.store = opts.Store
 	rt.proxyLines = newProxyCounter(rt.write, opts.proxyAfter)
+	rt.commandLines = newLineCounter(commandLineRules, rt.write, opts.proxyAfter)
 	rt.proxyLimits = proxy.NewLimits()
 	rt.bk.look = make(chan struct{}, 1)
 	if opts.Store != nil {
@@ -404,7 +405,8 @@ func (s *Server) startProxyOn(rt *runtime, pl ProxyListener) bool {
 func (s *Server) newProxyRun(parent context.Context, rt *runtime, pl ProxyListener) (*proxyRun, context.Context) {
 	p := proxy.New(proxy.Options{Client: rt.client, Queue: rt.queue, DiscoverySerial: pl.DiscoverySerial, HiddenList: func() []cube.RFAddress { return rt.config().Hidden },
 		ShowHidden: rt.showHidden, Limits: rt.proxyLimits, BeforeWrite: rt.proxyWriting, OnWrite: rt.proxyWrote, Logger: s.partLog("proxy", rt),
-		OnEvent: rt.proxyEvent, Command: s.proxyCommand(rt), Reset: s.proxyReset(rt), Locked: func() bool { return s.proxyLocked(rt) }, Virtual: func() []proxy.Virtual { return s.proxyVirtuals(rt) }})
+		OnEvent: rt.proxyEvent, Command: s.proxyCommand(rt), Reset: s.proxyReset(rt), Locked: func() bool { return s.proxyLocked(rt) },
+		StructureLocked: func() bool { return s.proxyStructureLocked(rt) }, Virtual: func() []proxy.Virtual { return s.proxyVirtuals(rt) }})
 	ctx, cancel := context.WithCancel(parent)
 	return &proxyRun{pl: pl, rt: rt, p: p, cancel: cancel, done: make(chan struct{})}, ctx
 }
@@ -819,6 +821,7 @@ func (s *Server) removeCube(rt *runtime) {
 	s.stopProxies(rt)
 	s.stopRuntime(rt)
 	rt.proxyLines.close() // while the Cube's lines still have their place
+	rt.commandLines.close()
 	s.unregister(rt)
 	s.proxyAlert(context.Background(), proxyAlertSwitch) // its listeners are gone
 }

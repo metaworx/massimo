@@ -45,6 +45,8 @@ class LinkService : Service() {
             endpoint.setPassword(name, password, secondFactorOff)
 
         override fun users(): String = endpoint.users()
+
+        override fun setMaintenance(on: Boolean): String = endpoint.setMaintenance(on)
     }
 
     override fun onCreate() {

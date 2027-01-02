@@ -37,7 +37,7 @@ import pytest
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, assert_error_colour, assert_error_x, eye_of, assert_password_kept, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, lacking_tooltip, tooltip_at, named_buttons, open_by_key, open_personal_page, pause_clock, scaled_ms, settled, boxes, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
-                     sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results, show_toast, toast_aside)
+                     sign_in, sign_out, own_page, toast_cards, toast_gone, page_text, TOAST, close_toasts, wait_toast, axe_results, show_toast, toast_aside, said_n)
 
 CONNECT = URL + "ui/connect.html"
 
@@ -2280,6 +2280,54 @@ def test_connect_core_card_switches(new_context, case, watch, guard):
     assert page.evaluate("window.__fakeBridge.core.lan") is False, "the app kept it off"
 
 
+def test_connect_core_card_maintenance(new_context, case, watch, guard):
+    """The maintenance mode's switch is there where the app's status says `maintenance` and the server has an owner: on asks
+    once, in words that say what it shuts, and calls the app only at Yes; off is sent at once; the line of the state says "in
+    maintenance" while the mode is on (AP IncidentTools v1.2, Block 12)."""
+    for given in ({}, {"maintenance": False, "owner": False}):
+        page = open_connect(new_context, guard, watch, core_config(**given))
+        page.locator("#core-card").wait_for(state="visible")
+        core_says(page, "connect.coreStopped")
+        assert page.locator("#core-maintenance-row").is_hidden(), f"no switch for {given}"
+        page.context.close()
+
+    page = open_connect(new_context, guard, watch, core_config(mode="permanent", maintenance=False, **CORE_RUNS))
+    row = page.locator("#core-maintenance-row")
+    row.wait_for(state="visible")
+    switch, box = page.locator("#core-maintenance"), page.locator(".float.confirm-box")
+    assert page.locator("#core-maintenance-hint").inner_text() == page_text(page, "connect.coreMaintenanceHint")
+    assert not switch.is_checked()
+
+    row.locator(".switch").click()
+    assert box.locator(".confirm-text").inner_text() == page_text(page, "connect.coreMaintenanceQuestion")
+    assert box.locator(".confirm-yes").inner_text() == page_text(page, "maintMode.on")
+    assert core_calls(page) == [["core.status"]], "nothing sent while it asks"
+    box.locator(".confirm-no").click()
+    assert wait_until(page, "!document.getElementById('core-maintenance').checked", 3), "off again at Cancel"
+    assert core_calls(page) == [["core.status"]], "and nothing was sent"
+
+    row.locator(".switch").click()
+    box.locator(".confirm-yes").click()
+    running = page_text(page, "connect.coreRunning", address="127.0.0.1:8099")
+    core_says(page, "connect.coreInMaintenance", state=running)
+    assert switch.is_checked()
+    assert_axe(page, "the server on the phone in maintenance")
+
+    row.locator(".switch").click()
+    core_says(page, "connect.coreRunning", address="127.0.0.1:8099")
+    assert box.count() == 0, "off asks nothing"
+    assert not switch.is_checked()
+    assert core_calls(page) == [["core.status"], ["core.setMaintenance", True], ["core.status"],
+                                ["core.setMaintenance", False], ["core.status"]]
+
+    # a call the app refuses: its words in the toast, the switch as the status has it
+    page.evaluate("() => { window.__fakeBridgeConfig.coreFails = { setMaintenance: 'The choice could not be kept.' }; }")
+    row.locator(".switch").click()
+    box.locator(".confirm-yes").click()
+    wait_toast(page, page_text(page, "connect.coreFailed", error="The choice could not be kept."), bad=True)
+    assert wait_until(page, "!document.getElementById('core-maintenance').checked && document.getElementById('core-card').getAttribute('aria-busy') === 'false'", 3)
+
+
 def test_connect_core_card_hints(new_context, case, watch, guard):
     """Under Always the card says what the phone still lacks, a hint each for a notification permission and a battery exemption the
     status gives as false and none where it gives true or nothing; the other modes say neither, and a `core` event that brings
@@ -3625,11 +3673,6 @@ def test_connect_turn_off_key_refused(new_context, case, watch, guard):
     assert other.locator(".server-key-left").count() == 0, "nothing noted by an id it does not know"
 
 
-def said_n(page, key, n, **params):
-    """The text of the plural key for n in the page's language."""
-    return page.evaluate("([k, n, p]) => tn(k, n, p)", [key, n, params])
-
-
 def test_connect_forget_all_says_nothing_more_of_a_refused_key(new_context, case, watch, guard):
     """Forget all has no sentence of its own for a server whose key the
     server refused, and does not say its key was revoked: its toast is the
@@ -3996,7 +4039,7 @@ def test_connect_password_that_does_not_open_answers_nothing(new_context, case, 
     sign_new(page, "not-the-password")
     signin_says(page, page_text(page, "connect.signin.notOpened", address="192.168.1.60:62910"))
     assert signin_calls(page) == ["signInStart", "signInDrop"]
-    assert page.locator("#login-password").input_value() == ""
+    assert wait_until(page, "document.getElementById('login-password').value === ''", 5), "the field is emptied"
     assert wait_until(page, "document.activeElement.id === 'login-password'", 5), "the focus where it goes on"
     assert page.locator("#signin-other").is_visible(), "another way stays for an address typed"
     assert_unproven_silent(page, "a password that does not open")
@@ -7038,14 +7081,9 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
     assert len(bridge_calls(page, "login.keep")) == 2, "Try again asks again"
     assert not page.evaluate("document.getElementById('login-dialog').open"), "and the page is signed in"
 
-    # Signed in: the Cube choice ends with Select server, and the main ☰
-    # has it after Personal settings, App settings and This server's
-    # settings, between two rules, Sign out last (AP MobileApp, Block 20).
-    page.locator("#cube-menu summary").click()
-    entry = page.locator("#cube-menu .menu-items button[data-value='__servers']")
-    entry.wait_for(state="visible")
-    entry.click()
-    assert connects(page, 4), "the Cube choice's Select server"
+    # Signed in: the main ☰ has Select server after Personal settings, App
+    # settings and This server's settings, between two rules, Sign out last
+    # (AP MobileApp, Block 20).
     page.locator("#nav-menu summary").click()
     servers = page.locator("#menu-servers")
     servers.wait_for(state="visible")
@@ -7055,7 +7093,7 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
         f"the app's two settings, then Select server, between two rules, Sign out last: {order}"
     assert servers.inner_text().strip() == SELECT_SERVER[case.lang], "named as the card's ☰ names it"
     servers.click()
-    assert connects(page, 5), "the main ☰'s Select server"
+    assert connects(page, 4), "the main ☰'s Select server"
 
 
 REBIND = {"status": {"can": True, "user": "", "rebind": True, "bound": False, "ask": "start", "plain": False}, "keepAs": "operator"}
@@ -9218,11 +9256,11 @@ def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, gua
     lists them, in its order, from the capabilities the app's check of the
     session kept (`capabilities` of the server): a viewer sees Log, System
     info and Personal settings, an operator also Maintenance (operators have
-    backup), an owner all six; a server whose session was not checked, and
+    backup), an owner all eight, Week programmes and Room settings with configure; a server whose session was not checked, and
     one with none held, show none (the next test). Each item opens the server at its page
     through the bridge's open, with the icon and the label of the server's
     ☰, and the ⋯ keeps its tooltip and its long press."""
-    viewer, operator, owner = ["read"], ["read", "backup"], ["read", "cubes", "pair", "roles", "backup", "users", "settings"]
+    viewer, operator, owner = ["read"], ["read", "backup"], ["read", "configure", "cubes", "pair", "roles", "backup", "users", "settings"]
     servers = [dict(server("s1", "Alpha", NODE1, lan=HOME_LAN, session="vera"), capabilities=viewer),
                dict(server("s2", "Bravo", NODE2, lan=CABIN_LAN, session="otto"), capabilities=operator),
                dict(server("s3", "Charlie", NODE3, remote=OFFICE_REMOTE, session="olga"), capabilities=owner),
@@ -9230,7 +9268,8 @@ def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, gua
     page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {s["lan"] or s["remote"]: {"node": s["node"]} for s in servers}})
     for name, where in (("Alpha", "lan"), ("Bravo", "lan"), ("Charlie", "remote"), ("Echo", "lan")):
         wait_state(page, name, STATE[case.lang][where])
-    entries = (("log", "#icon-log", "nav.logTitle"), ("cube", "#icon-cube3d", "nav.cubeTitle"), ("system", "#icon-cog", "nav.settingsTitle"),
+    entries = (("log", "#icon-log", "nav.logTitle"), ("programmes", "#icon-week", "programmes.title"),
+               ("roomsettings", "#icon-room", "roomsettings.title"), ("cube", "#icon-cube3d", "nav.cubeTitle"), ("system", "#icon-cog", "nav.settingsTitle"),
                ("maint", "#icon-tool", "nav.maintTitle"), ("info", "#icon-info", "nav.infoTitle"), ("me", "#icon-user", "nav.userTitle"))
 
     def pages(name):
@@ -9250,7 +9289,7 @@ def test_connect_row_menu_offers_the_servers_pages(new_context, case, watch, gua
         return [[v, icon, page_text(page, key)] for v, icon, key in entries if v in views]
     assert pages("Alpha") == (expect("log", "info", "me"), 1), "a viewer: Log, System info, Personal settings"
     assert pages("Bravo") == (expect("log", "maint", "info", "me"), 1), "an operator: Maintenance too, in the server's order"
-    assert pages("Charlie") == (expect("log", "cube", "system", "maint", "info", "me"), 1), "an owner: all six"
+    assert pages("Charlie") == (expect("log", "programmes", "roomsettings", "cube", "system", "maint", "info", "me"), 1), "an owner: all eight"
     assert pages("Echo") == ([], 0), "signed out: none, and no rule"
 
     # the ⋯'s own items stay above, in their order, and Block 9's tooltip stays on its summary
@@ -9755,3 +9794,132 @@ def test_connect_invitation_while_another_server_opens(new_context, case, watch,
     page.locator("#move-yes").click()
     wait_toast(page, page_text(page, "connect.invite.busy"), bad=True)
     assert page.evaluate("window.opens") == 1
+
+
+# An invitation's link to the server on this phone itself.
+
+
+def own_invitation(invite=CODE):
+    """An invitation's link that names the phone's own server."""
+    return an_invitation(invite=invite, node=CORE_NODE, ca=OWN_CA, name="Phone", addresses=(OWN_LAN,))
+
+
+def own_tls_entry():
+    """The list's entry of the phone's own server at the loopback over TLS, under its CA."""
+    return dict(server("s1", "Kitchen", CORE_NODE, lan=OWN_LOOPBACK_TLS), ca_fingerprint=OWN_CA)
+
+
+def invitation_sheet(page, name):
+    """The question of an invitation of the phone's own server, which the app keeps as name."""
+    page.locator("#move-dialog").wait_for(state="visible")
+    assert page.locator("#move-text").inner_text() == page_text(page, "connect.invite.open", name=name, user="anna")
+    assert page.locator("#move-yes").inner_text() == page_text(page, "connect.invite.yes")
+
+
+@pytest.mark.parametrize("invite", [CODE, "", None])
+def test_connect_core_server_invitation_opens_this_phone_at_it(new_context, case, watch, guard, invite):
+    """An invitation's link of the phone's own server, saved at the loopback over TLS, asks whom it signs in and opens the
+    server at the invitation's fragment in the form it came, after the tap alone; the link's address is not asked."""
+    page = open_connect(new_context, guard, watch, own_config(servers=[own_tls_entry()]))
+    said = heard(page)
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(own_invitation(invite))})")
+    invitation_sheet(page, "Kitchen")
+    assert opened_at(page) == [], "nothing opens without a tap"
+    page.locator("#move-yes").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5), "opened"
+    assert opened_at(page) == [OWN_LOOPBACK_TLS + at_invitation(invite)]
+    assert bridge_calls(page, "open")[0][3] == {"ca": OWN_CA}, "the app compares the link's CA key"
+    assert page.locator("#link-dialog").is_hidden() and probes_started(page, OWN_LAN) == 0
+    assert_code_nowhere(page, said)
+
+
+@pytest.mark.parametrize("saved", [True, False], ids=["saved", "not-saved"])
+def test_connect_core_server_invitation_cancelled(new_context, case, watch, guard, saved):
+    """Cancel at the question opens and saves nothing, and the code is kept nowhere."""
+    page = open_connect(new_context, guard, watch, own_config(servers=[own_tls_entry()] if saved else []))
+    said = heard(page)
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(own_invitation())})")
+    invitation_sheet(page, "Kitchen" if saved else page_text(page, "connect.coreName"))
+    page.locator("#move-no").click()
+    page.locator("#move-dialog").wait_for(state="hidden")
+    assert bridge_calls(page, "save") == [] and opened_at(page) == []
+    assert_code_nowhere(page, said)
+
+
+def assert_invitation_opened(page, sid=None):
+    """The one opening is at the loopback's address with the invitation's fragment, the link's CA key with it."""
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 5), "opened"
+    sid = sid or page.evaluate("window.__fakeBridge.servers[0].id")
+    assert bridge_calls(page, "open") == [["open", sid, CORE_URL + at_invitation(), {"ca": OWN_CA}]]
+
+
+@pytest.mark.parametrize("saved", [True, False], ids=["saved", "not-saved"])
+def test_connect_core_server_invitation_opens_this_phone_over_its_loopback(new_context, case, watch, guard, saved):
+    """The usual case: This phone at its plain loopback, saved already or saved now, is opened at the invitation's fragment
+    after the tap, since nothing sent there leaves the phone; the code is kept nowhere."""
+    entries = [server("s1", "Kitchen", CORE_NODE, lan=CORE_URL)] if saved else []
+    page = open_connect(new_context, guard, watch, own_config(servers=entries))
+    said = heard(page)
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(own_invitation())})")
+    invitation_sheet(page, "Kitchen" if saved else page_text(page, "connect.coreName"))
+    assert opened_at(page) == [], "nothing opens without a tap"
+    page.locator("#move-yes").click()
+    assert_invitation_opened(page)
+    assert [c[1]["lan"] for c in bridge_calls(page, "save")] == ([] if saved else [CORE_URL]), "nothing saved at another address"
+    assert_code_nowhere(page, said)
+
+
+@pytest.mark.parametrize("entry", ["lan-alone", "beside-the-loopback"])
+def test_connect_core_server_invitation_takes_the_loopback_before_the_network(new_context, case, watch, guard, entry):
+    """An entry of the phone's server at a plain address of the network is moved to the loopback, as the card's button does;
+    one that has both is opened at the loopback, whichever its probe found first."""
+    saved = server("s1", "Kitchen", CORE_NODE, lan=OWN_PLAIN, remote=CORE_URL if entry != "lan-alone" else "")
+    page = open_connect(new_context, guard, watch, own_config(servers=[saved]))
+    said = heard(page)
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(own_invitation())})")
+    invitation_sheet(page, "Kitchen")
+    page.locator("#move-yes").click()
+    assert_invitation_opened(page, "s1")
+    assert_code_nowhere(page, said)
+
+
+def test_connect_core_server_invitation_recognised_by_the_probe(new_context, case, watch, guard):
+    """The server comes to run while the link's question is open: judged again after the probes, the page asks the
+    invitation's question, and keeps the invitation through it."""
+    page = open_connect(new_context, guard, watch, own_config(core={"mode": "off", "lan": True}, pending=[own_invitation()]))
+    said = heard(page)
+    page.locator("#link-dialog").wait_for(state="visible")
+    page.evaluate("(url) => Object.assign(window.__fakeBridge.core, { mode: 'permanent', running: true, address: '127.0.0.1:8099', url })",
+                  CORE_URL)
+    page.locator("#link-add").click()
+    invitation_sheet(page, page_text(page, "connect.coreName"))
+    assert page.locator("#signin-dialog").is_hidden()
+    page.locator("#move-yes").click()
+    assert_invitation_opened(page)
+    assert [c[1]["lan"] for c in bridge_calls(page, "save")] == [CORE_URL]
+    assert_code_nowhere(page, said)
+
+
+def test_connect_core_server_invitation_beside_an_opening_shares_the_save(new_context, case, watch, guard):
+    """An invitation answered while This phone is being opened for another ask saves it once, and does not take that
+    opening, which has no fragment, for its own."""
+    page = open_connect(new_context, guard, watch, own_config(holdSave=True))
+    name = page_text(page, "connect.coreName")
+    add_typed(page, OWN_LAN)
+    own_sheet(page)
+    page.evaluate("(link) => window.__fakeBridge.link(link)", own_invitation())
+    assert wait_until(page, "window.sheets.waiting.length === 1", 5)
+    page.locator("#move-yes").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 5), "the first opening is under way"
+    invitation_sheet(page, name)
+    page.locator("#move-yes").click()
+    page.locator("#move-dialog").wait_for(state="hidden")
+    page.evaluate("window.__fakeBridge.answerSave()")
+    # which of the two opens first is timing: the invitation's is opened at its fragment, or said to be in the way, as for
+    # any server while another opens
+    busy = json.dumps(page_text(page, "connect.invite.busy"))
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === 2"
+                            f" || document.body.innerText.includes({busy})", 5)
+    opens = opened_at(page)
+    assert opens[0] == CORE_URL and opens[1:] in ([], [CORE_URL + at_invitation()]), opens
+    assert [c[1]["lan"] for c in bridge_calls(page, "save")] == [CORE_URL], "saved once"

@@ -33,7 +33,22 @@ async function presetTemps(room) {
 // (also in a boost, which ends a holiday).
 function holidayEnd(room) {
   const s = writeState(room);
-  return s.mode === "vacation" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s.until || "") ? s.until : "";
+  return s.mode === "vacation" ? knownEnd(s.until) : "";
+}
+
+// knownEnd is until where it is a holiday's end, "YYYY-MM-DD HH:MM", else "".
+function knownEnd(until) {
+  return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(until || "") ? until : "";
+}
+
+// holidayEnds are the ends of the holidays in the room that a write of
+// Auto ends: that of each thermostat on holiday, "" where it is unknown,
+// none where none is on one; while a write of the tile is waited for
+// (writeState), that write's holiday alone.
+function holidayEnds(room) {
+  const want = writeState(room);
+  const on = want === roomUI(room).awaiting ? [want] : room.devices.filter((d) => isThermostat(d) && d.state).map((d) => d.state);
+  return on.filter((s) => s.mode === "vacation").map((s) => knownEnd(s.until));
 }
 
 // presetLabel names a preset's write by the body it sends, its

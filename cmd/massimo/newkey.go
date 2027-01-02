@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,15 +22,15 @@ import (
 // a stolen one, with the server stopped (docs/store.md, "A new key"). It
 // says what stops working, asks once, has the store take the key
 // (store.NewKey) and makes the certificates under the new CA.
-func storeNewKey(ctx context.Context, args []string, out io.Writer, usage func()) error {
-	set := flag.NewFlagSet("store new-key", flag.ContinueOnError)
-	set.Usage = usage
+func storeNewKey(ctx context.Context, args []string, out io.Writer) error {
+	set := newFlagSet("store new-key")
+	set.Usage = func() { subUsage(set.Output(), set.Name()) }
 	yes := set.Bool("yes", false, "do not ask before the change")
-	if err := set.Parse(args); err != nil {
+	if err := parseFlags(set, args); err != nil {
 		return err
 	}
 	if len(set.Args()) > 0 {
-		usage()
+		subUsage(os.Stderr, "store new-key")
 		return errors.New("store new-key takes no argument")
 	}
 	dir := dataDir()
@@ -133,7 +132,7 @@ func printNewKeyPlan(w io.Writer, file string, p store.NewKeyReport) {
 	fmt.Fprintf(w, "  - a browser that installed the box's CA certificate refuses the server until the new one is installed\n")
 	fmt.Fprintf(w, "  - an app follows by itself only at an address that shows the box's own certificate; elsewhere it says it cannot check the server until it has\n")
 	fmt.Fprintf(w, "  - every subscription to notifications goes (%d); at its next start the server sends each one last notification, and a browser subscribes again when its page is next opened\n", p.Subscriptions)
-	fmt.Fprintf(w, "  - a backup made before gives nothing back that lets someone in; store restore -force adds only what is missing, without passwords or keys\n")
+	fmt.Fprintf(w, "  - a backup made before gives nothing back that lets someone in; server restore -force adds only what is missing, without passwords or keys\n")
 	fmt.Fprintf(w, "What stays: API keys (%d; revoke those the thief may have), second factors (%d) with their recovery codes,\n", p.APIKeys, p.Factors)
 	fmt.Fprintf(w, "  the sealed secrets (%d), sealed again under the new key.\n\n", p.Secrets)
 }

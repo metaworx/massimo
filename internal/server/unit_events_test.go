@@ -517,7 +517,7 @@ func TestUnitStreamOverlappingWrites(t *testing.T) {
 	w := openUnits(t, r, "", owner, nil)
 	_, _, at := unitEventOf(t, w, testkit.Cursor(0), "unit", u.ID)
 	// the put has committed and not yet announced when the patch does
-	if _, err := r.st.PutUnit(t.Context(), i.ID, "boiler", []byte(strings.Replace(unitDesc, "Pelletsheizung", "Pellets", 1)), 0); err != nil {
+	if _, _, err := r.st.PutUnit(t.Context(), i.ID, "boiler", []byte(strings.Replace(unitDesc, "Pelletsheizung", "Pellets", 1)), 0); err != nil {
 		t.Fatal(err)
 	}
 	writtenUnit(t, r, "PATCH", unitPath+"/state", key, `{"values":{"mode":"Heizbetrieb"}}`)

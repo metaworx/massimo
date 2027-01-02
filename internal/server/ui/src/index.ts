@@ -8,7 +8,7 @@
  * into ui/parts.js, loaded after the plain scripts. The plain code reaches
  * a part through window.MassimoParts.<region>: each region that becomes a
  * part registers its functions there (shared/region.ts register) and is
- * imported here (docs/ui.md, "How the page is built"). What every part
+ * imported here (docs/ui-internals.md, "How the page is built"). What every part
  * shares is in shared/; the plain globals a part calls are declared in
  * plain/, a file per script.
  */
@@ -18,13 +18,15 @@ import { holdClock, minuteTick, releaseClock } from "./shared/clock";
 import type { ClockKind } from "./shared/clock";
 import { signedOut as adminSignedOut } from "./admin";
 import type { UsersPart } from "./admin";
-import { signedOut as backupsSignedOut } from "./backups";
+import { serverEvent as backupsEvent, signedOut as backupsSignedOut } from "./backups";
 import type { BackupsPart } from "./backups";
 import "./chrome";
 import type { ChromePart } from "./chrome";
 import { serverEvent as cubesEvent, signedOut as cubesSignedOut } from "./cubes";
 import type { CubesPart } from "./cubes";
-import { signedOut as headerSignedOut } from "./header";
+import { serverEvent as headerEvent, signedOut as headerSignedOut } from "./header";
+import { signedOut as houseSignedOut } from "./house";
+import type { HousePart } from "./house";
 import type { HeaderPart } from "./header";
 import "./leaving";
 import type { LeavingPart } from "./leaving";
@@ -185,8 +187,10 @@ export interface MassimoParts {
   chrome: ChromePart;
   /** System settings → Cubes and Cube settings (cubes/). */
   cubes: CubesPart;
-  /** The header: the Cube choice, the problems, the age, the server's sign, the certificate's line, the home notice (header/). */
+  /** The header: the problems, the age, the server's sign, the certificate's line, the home notice (header/). */
   header: HeaderPart;
+  /** The house-wide settings: each Cube's run, its events and the dialog of its review and progress (house/). */
+  house: HousePart;
   /** Leaving the page, and signing out, while a settings form has changes not saved: the dialog that lists them (leaving/). */
   leaving: LeavingPart;
   /** The log: its lines, its choices, its address and its open alerts (log/; app.js' loads, poll, stream and language call it, and the UI tests read its state, its alerts and its matches). */
@@ -275,9 +279,7 @@ setWebHost({
     location.assign(url);
     return true;
   },
-  forgetStep: () => {
-    takeStep();
-  },
+  forgetStep: () => forgetStep(), // login.js
 });
 register("language", languageChanged);
 register("icons", iconsChanged);
@@ -309,6 +311,8 @@ register("serverEvent", (ev: ServerEvent) => {
   cubesEvent(ev);
   serverBackupsEvent(ev);
   sysinfoEvent(ev);
+  backupsEvent(ev);
+  headerEvent(ev);
 });
 register("session", session);
 register("stillSession", stillSession);
@@ -330,6 +334,7 @@ register("signedOut", () => {
   mailSignedOut();
   apartmentsSignedOut();
   backupsSignedOut();
+  houseSignedOut();
   softwareSignedOut();
   maintenanceSignedOut();
   serverBackupsSignedOut();

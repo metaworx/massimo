@@ -34,7 +34,7 @@ WALK = ("system", "maint", "info", "me", "cube", "tiles") * 2
 # Block 13, an export of it, 2026-11-21), the same in 1100-en and 390-de
 # and in each of three walks of a page but for the Cube's devices, read
 # at the first showing of Cube settings alone; since UiParts D216 Cube
-# settings' pairing takes the chosen Cube's rooms from the page's own,
+# settings' pairing takes the Cube seen last's rooms from the page's own,
 # state.rooms, where it read them again at each showing; since AP
 # BackupWatch D6-A System settings also reads the Cubes not served
 # that keep backups, backups/unserved, at each showing; since AP
@@ -54,24 +54,25 @@ WALK = ("system", "maint", "info", "me", "cube", "tiles") * 2
 # the Cubes card's proxy switch reads the settings once more, for
 # proxy.enabled and its fixed_by, at each showing of System settings; since
 # AP Mail's Block 2 it reads the mail settings, for the owner, at each
-# showing.
+# showing. AP HouseSettings' Block 8 has a Cube's backups read with its
+# restore, the one that runs or ran last.
 SERVER_BACKUPS = {"server-backups": 1, "server-backup-keys": 1, "server-backup-targets": 1}
 ROOMS_SHOWN = {"cubes": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/rooms": 1, "log/alerts": 1}
 READS = (
     ("system", {"apartments": 1, "cubes": 1, "cubes/KEQ0000100/rooms": 1, "integrations": 1, "integrations/found": 1, "login/providers": 1, "mail": 1, "providers": 1, "roles": 1, "settings": 3,
                 "users": 2}),
-    ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "log/alerts": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS,
+    ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/restore": 1, "log/alerts": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS,
                "server-backup-targets/kinds": 1}),
     ("info", {"config": 1, "store": 1, "system": 1}),
     ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "me/profile": 1, "me/profile/identities": 1, "me/profile/tokens": 1}),
-    ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/pairing": 1, "cubes/KEQ0000100/proxy/reset-window": 1}),
+    ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/restore": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/pairing": 1, "cubes/KEQ0000100/proxy/reset-window": 1}),
     ("tiles", ROOMS_SHOWN),
     ("system", {"apartments": 1, "cubes": 1, "cubes/KEQ0000100/rooms": 1, "integrations": 1, "integrations/found": 1, "login/providers": 1, "mail": 1, "providers": 1, "roles": 1, "settings": 3,
                 "users": 2}),
-    ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "log/alerts": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS}),
+    ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/restore": 1, "log/alerts": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS}),
     ("info", {"config": 1, "store": 1, "system": 1}),
     ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "me/profile": 1, "me/profile/identities": 1, "me/profile/tokens": 1}),
-    ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/pairing": 1, "cubes/KEQ0000100/proxy/reset-window": 1}),
+    ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/restore": 1, "cubes/KEQ0000100/pairing": 1, "cubes/KEQ0000100/proxy/reset-window": 1}),
     ("tiles", ROOMS_SHOWN),
 )
 
@@ -116,7 +117,7 @@ def test_pages_read_at_each_showing_what_they_read(page, case):
         assert anew == (view == "tiles"), f"{view}: the poll started anew {anew}, as Rooms shown from another page alone starts it"
 
 
-# The page's reads of the chosen Cube's rooms and of its devices
+# The page's reads of the Cube seen last's rooms and of its devices
 # (fetchRooms of app.js), and the poll's of the Cubes, the log's alerts
 # and the version (poll, checkVersion of header.js).
 ROOMS_READ = "**/api/v1/cubes/*/rooms?devices=all"
@@ -396,7 +397,7 @@ class OffsetSaved:
         """The device's form in its room's configuration, and its offset's field."""
         room = self.page.evaluate("(rf) => state.rooms.find((r) => r.devices.some((d) => d.rf_address === rf)).id", self.device.rf)
         config_tab(self.device.tile, "devices")
-        field = self.page.locator("#cfg-%s-%s-temp_offset" % (room, self.device.rf))
+        field = self.page.locator('[id$="-%s-%s-temp_offset"]' % (room, self.device.rf))
         return self.device.tile.locator(".cfg-device", has=field), field
 
     def send(self):
@@ -523,7 +524,7 @@ def test_a_configuration_read_before_a_write_is_not_kept(page, case, reads, writ
 
 
 def test_loads_of_the_cubes_that_overlap_read_the_time_zone_once(page, case):
-    """The page loaded anew, the read of the chosen Cube's daylight-saving
+    """The page loaded anew, the read of the Cube seen last's daylight-saving
     rules that its start makes held, and a second load of the Cubes made
     meanwhile, as the poll or an event of the stream makes it: the rules
     are asked for once, the second load taking the read under way (AP

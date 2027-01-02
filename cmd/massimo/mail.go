@@ -16,35 +16,31 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 )
 
-// runMail handles massimo mail off: the switch of account mail turned off on
-// the box, the other settings kept (AP Mail v1.0, D13-A). Like user, it
+// runMail handles massimo server mail off: the switch of account mail turned
+// off on the box, the other settings kept (AP Mail v1.0, D13-A). Like user, it
 // opens serve's store beside a running server, which reads the switch at
 // each mail.
 func runMail(args []string) error { return mailCommand(args, os.Stdout) }
 
 func mailCommand(args []string, w io.Writer) error {
-	usage := func() {
-		fmt.Fprint(os.Stderr, `usage: massimo [-data <dir>] mail off
-
-  off  switch account mail off, the smarthost's settings and password kept; a
-       running serve sends no more mail from then on. Switch it on again on
-       System settings → E-mail.
-
-`+dataDirUsage("mail", "off"))
+	set := subFlagSet(cmdServerMail)
+	args, err := parseMixed(set, args)
+	if err != nil {
+		return err
 	}
-	if len(args) == 1 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
-		usage()
+	if len(args) == 1 && isHelp(args[0]) {
+		subUsage(os.Stdout, cmdServerMail)
 		return nil
 	}
 	if len(args) != 1 || args[0] != "off" {
-		usage()
+		subUsage(os.Stderr, cmdServerMail)
 		if len(args) == 0 {
-			return errors.New("mail: which command?")
+			return errors.New("server mail: which command?")
 		}
-		return fmt.Errorf("mail: unknown command %q", strings.Join(args, " "))
+		return fmt.Errorf("server mail: unknown command %q", strings.Join(args, " "))
 	}
-	if err := checkStoreDir(append([]string{"mail"}, args...)...); err != nil {
-		return fmt.Errorf("mail off: %w", err)
+	if err := checkStoreDir(append([]string{"server", "mail"}, args...)...); err != nil {
+		return fmt.Errorf("server mail off: %w", err)
 	}
 	logger, err := newLogger(os.Stderr)
 	if err != nil {
@@ -59,7 +55,7 @@ func mailCommand(args []string, w io.Writer) error {
 	if abs, err := filepath.Abs(file); err == nil {
 		file = abs
 	}
-	warnOtherStore(stderr, file, append([]string{"mail"}, args...)...)
+	warnOtherStore(stderr, file, append([]string{"server", "mail"}, args...)...)
 	ctx := context.Background()
 	was := false
 	_, _, err = st.SetMail(ctx, func(m *store.Mail) error {
@@ -75,7 +71,7 @@ func mailCommand(args []string, w io.Writer) error {
 	// no owner is told from the box: the log's warning says it
 	if was {
 		if err := st.InsertEvent(ctx, server.MailUntoldEvent()); err != nil {
-			logger.Warn("mail off: the log's warning not written", "error", err)
+			logger.Warn("server mail off: the log's warning not written", "error", err)
 		}
 	}
 	fmt.Fprintf(w, "mail is off (store %s)\n", file)

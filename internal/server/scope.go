@@ -135,14 +135,17 @@ func scopeRefusal(err error, linked bool) *onBehalfRefusal {
 }
 
 // sameScope reports whether two scopes are the same limit: both nil, or
-// both held with the same rooms and the same apartments. The scope's until
-// is not compared: a zone changed moves the instants and no room.
+// both held with the same rooms and the same apartments, each with the same
+// units. The scope's until is not compared: a zone changed moves the
+// instants and no room.
 func sameScope(a, b *store.Scope) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
 	return slices.Equal(a.Rooms, b.Rooms) &&
-		slices.EqualFunc(a.Apartments, b.Apartments, func(x, y store.ScopeApartment) bool { return x.UUID == y.UUID && slices.Equal(x.Rooms, y.Rooms) })
+		slices.EqualFunc(a.Apartments, b.Apartments, func(x, y store.ScopeApartment) bool {
+			return x.UUID == y.UUID && slices.Equal(x.Rooms, y.Rooms) && slices.Equal(x.Units, y.Units)
+		})
 }
 
 // scopeFailure is a scope that cannot be read as the refusal of a request

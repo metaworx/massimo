@@ -21,6 +21,8 @@
  * MassimoParts.rooms.route.
  */
 
+import type { ApartmentViewRoom } from "../api";
+import { cubelessOf } from "../shared/me";
 import type { Device } from "../api";
 
 /** inApartment says whether a room is one of an apartment's view, which carries its Cube's keyed part. */
@@ -51,6 +53,25 @@ export function roomView(room: PageRoom): string {
   return room.cube ? "apt:" + (room.apt ?? "") : room.cubeSerial;
 }
 
+/**
+ * roomConnected says whether the room's Cube is connected, undefined where
+ * the page cannot know. An apartment's room says it itself (connected; a
+ * server that answers without it says nothing), a Cube's view's room by the
+ * list of Cubes.
+ */
+export function roomConnected(room: PageRoom): boolean | undefined {
+  if (inApartment(room)) return (room as PageRoom & Partial<ApartmentViewRoom>).connected;
+  return !!state.cubes.find((c) => c.serial === room.cubeSerial)?.connected;
+}
+
+/**
+ * roomIdPart names a room in the ids of its forms: its uid in an apartment's view, else its Cube and its number, so that
+ * no two rooms of one card have one id.
+ */
+export function roomIdPart(room: PageRoom): string {
+  return room.cube ? (room.room_uid ?? "") : room.cubeSerial + "-" + room.id;
+}
+
 /** aptPath is the API path of the apartment a room or device was read through, rest after it. */
 function aptPath(apt: string | undefined, rest: string): string {
   return "api/v1/apartments/" + encodeURIComponent(apt ?? "") + rest;
@@ -60,6 +81,18 @@ function aptPath(apt: string | undefined, rest: string): string {
 export function roomRoute(room: PageRoom): string {
   if (room.cube) return aptPath(room.apt, "/rooms/" + encodeURIComponent(room.room_uid ?? ""));
   return roomPath(room.cubeSerial, room.id);
+}
+
+/**
+ * lockCube is the Cube whose settings' lock a tile follows: its own, and in an
+ * apartment's view the Cube that holds the room of its uid; "" for who reads
+ * no Cube, and while that Cube's rooms are not read (the server refuses the
+ * writes all the same).
+ */
+export function lockCube(room: PageRoom): string {
+  if (room.cubeSerial) return room.cubeSerial;
+  if (cubelessOf() || !room.room_uid) return "";
+  return state.cubes.find((c) => roomsOfCube(c.serial).some((r) => r.room_uid === room.room_uid))?.serial || "";
 }
 
 /** deviceCube is the keyed part of the Cube of a device of an apartment's view, undefined in a Cube's. */

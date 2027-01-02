@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -18,7 +19,9 @@ import (
 	"go.metaworx.ch/massimo/internal/cubeio"
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/store"
 )
 
 // connectCube connects to a Cube and waits for the greeting.
@@ -50,19 +53,22 @@ func fetchNTP(ctx context.Context, c *cubelan.Client) ([]string, error) {
 
 // runBackup saves everything the Cube reports into a file.
 func runBackup(args []string) error {
-	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
-	addr := fs.String("addr", "", "Cube address, host[:port]")
-	out := fs.String("out", "", "output file; .yaml/.yml writes YAML, anything else JSON (default: massimo-backup-<serial>-<time>.json)")
+	fs := newFlagSet(cmdCubeBackup)
+	addr := fs.String("addr", "", "Cube address, `host[:port]`")
+	out := fs.String("out", "", "output `file`; .yaml/.yml writes YAML, anything else JSON (default: massimo-backup-<serial>-<time>.json)")
 	yamlOut := fs.Bool("yaml", false, "write YAML instead of JSON when -out is not given")
 	snFlag(fs)
 	fs.Usage = func() {
-		fmt.Fprint(os.Stderr, "usage: massimo backup -addr <ip> [-out file]\n\nSave the Cube's rooms, device names, thermostat settings, week programs,\nNTP servers and time zone rules, together with the raw protocol lines.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo cube backup [-addr <ip>] [-out file]\n\nSave the Cube's rooms, device names, thermostat settings, week programs,\nNTP servers and time zone rules, together with the raw protocol lines.\n\n")
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	if err := defaultAddr(addr, "backup"); err != nil {
+	if err := noLeftover(fs); err != nil {
+		return err
+	}
+	if err := defaultAddr(addr, cmdCubeBackup); err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -110,119 +116,188 @@ const lateChangeNote = "a setting or week program changed in the last few minute
 func printRestorePlan(w io.Writer, f *backup.File, h *cube.Hello, p *backup.Plan) {
 	fmt.Fprintf(w, "backup from %s taken %s; cube %s fw %s, duty cycle %d%%, %d free slots\n",
 		f.Cube.Serial, f.TakenAt.Format(time.RFC3339), h.Serial, h.FirmwareVersion, h.DutyCycle, h.FreeMemorySlots)
-	fmt.Fprintln(w, "note:", lateChangeNote)
-	for _, n := range p.Notes {
-		fmt.Fprintln(w, "note:", n)
-	}
-	if p.Empty() {
-		fmt.Fprintln(w, "nothing to do: the cube shows what the backup holds")
-		return
-	}
+	steps := make([]string, len(p.Steps))
 	radio := 0
 	for i, s := range p.Steps {
-		fmt.Fprintf(w, "%2d. %s\n", i+1, s.What)
+		steps[i] = s.What
 		for _, l := range s.Command.Lines {
 			if l.Type == 's' {
 				radio++
 			}
 		}
 	}
-	fmt.Fprintf(w, "%d steps, %d radio commands\n", len(p.Steps), radio)
+	printPlanSteps(w, append([]string{lateChangeNote}, p.Notes...), steps, radio)
 }
 
-// runRestore compares a backup with the Cube and writes the differences.
+// printPlanSteps prints a plan's notes and its steps, or that there are
+// none.
+func printPlanSteps(w io.Writer, notes, steps []string, radio int) {
+	for _, n := range notes {
+		fmt.Fprintln(w, "note:", n)
+	}
+	if len(steps) == 0 {
+		fmt.Fprintln(w, "nothing to do: the cube shows what the backup holds")
+		return
+	}
+	for i, s := range steps {
+		fmt.Fprintf(w, "%2d. %s\n", i+1, s)
+	}
+	fmt.Fprintf(w, "%d steps, %d radio commands\n", len(steps), radio)
+}
+
+const restoreUsage = `usage: massimo cube restore -from <file> [-sn <serial>] [-addr <ip>] [-dry-run] [-yes] [-portal] [-state] [-skip groups] [-direct] [-gap <pause>]
+
+Write a backup back to the Cube. Only settings that differ are sent.
+The server running on this computer does the restore: it must manage the
+Cube, named by -sn, by -addr (the Cube's or its proxy's) or as its only
+one. It waits for the duty cycle and goes on by itself; Ctrl-C ends only
+the watching. MASSIMO_API_TOKEN is the key shown to the server: none on
+an open server, else one with the capability "restore".
+-direct goes straight to the Cube instead: needed without a running
+server and for a Cube it does not manage, where -dry-run alone works
+without it.
+Devices in the backup that are not paired with the Cube are reported;
+pairing cannot be restored over the LAN.
+
+`
+
+// runRestore compares a backup with the Cube and writes the differences,
+// through this computer's server or, with -direct, itself.
 func runRestore(args []string) error {
-	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
-	addr := fs.String("addr", "", "Cube address, host[:port]")
-	from := fs.String("from", "", "backup file (JSON or YAML)")
-	dry := fs.Bool("dry-run", false, "only print what would be sent")
-	yes := fs.Bool("yes", false, "do not ask before sending")
-	portal := fs.Bool("portal", false, "also restore the portal URL and whether the Cube polls it")
-	state := fs.Bool("state", false, "also re-apply each thermostat's mode and setpoint from the backup's state section")
-	skip := fs.String("skip", "", "comma-separated groups to leave alone: names, settings, programs, clock")
-	gap := fs.Duration("gap", 200*time.Millisecond, "pause between commands")
+	fs := newFlagSet(cmdCubeRestore)
+	var a cubeRestoreArgs
+	fs.StringVar(&a.addr, "addr", "", "Cube address, `host[:port]`")
+	fs.StringVar(&a.from, "from", "", "backup `file` (JSON or YAML)")
+	fs.BoolVar(&a.dry, "dry-run", false, "only print what would be sent")
+	fs.BoolVar(&a.yes, "yes", false, "do not ask before sending")
+	fs.BoolVar(&a.opts.Portal, "portal", false, "also restore the portal URL and whether the Cube polls it")
+	fs.BoolVar(&a.opts.State, "state", false, "also re-apply each thermostat's mode and setpoint from the backup's state section")
+	fs.StringVar(&a.skip, "skip", "", "comma-separated `groups` to leave alone: names, settings, programs, clock")
+	fs.DurationVar(&a.gap, "gap", 200*time.Millisecond, "pause between commands (with -direct; the server paces its own)")
+	direct := fs.Bool("direct", false, "restore straight to the Cube, not through the server")
 	snFlag(fs)
 	fs.Usage = func() {
-		fmt.Fprint(os.Stderr, "usage: massimo restore -addr <ip> -from <file> [-dry-run] [-yes] [-portal] [-state] [-skip groups]\n\nWrite a backup back to the Cube. Only settings that differ are sent.\nDevices in the backup that are not paired with the Cube are reported;\npairing cannot be restored over the LAN.\n\n")
+		fmt.Fprint(fs.Output(), restoreUsage)
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	if err := defaultAddr(addr, "restore"); err != nil {
+	if err := noLeftover(fs); err != nil {
 		return err
 	}
-	if *from == "" {
-		return fmt.Errorf("restore: -from is required")
+	fs.Visit(func(f *flag.Flag) { a.gapGiven = a.gapGiven || f.Name == "gap" })
+	if *direct && proxyMode == env.ProxyRequired {
+		return fmt.Errorf("%s: -direct and -no-direct exclude each other", cmdCubeRestore)
 	}
-	opts := backup.PlanOptions{Portal: *portal, State: *state}
-	for _, g := range strings.Split(*skip, ",") {
+	a.direct = *direct || proxyMode == env.ProxySkip
+	a.sn = selectedSN
+	if a.from == "" {
+		return fmt.Errorf("%s: -from is required", cmdCubeRestore)
+	}
+	for _, g := range strings.Split(a.skip, ",") {
 		switch strings.TrimSpace(g) {
 		case "":
 		case "names":
-			opts.SkipNames = true
+			a.opts.SkipNames = true
 		case "settings":
-			opts.SkipSettings = true
+			a.opts.SkipSettings = true
 		case "programs":
-			opts.SkipPrograms = true
+			a.opts.SkipPrograms = true
 		case "clock":
-			opts.SkipClock = true
+			a.opts.SkipClock = true
 		default:
-			return fmt.Errorf("restore: unknown -skip group %q", g)
+			return fmt.Errorf("%s: unknown -skip group %q", cmdCubeRestore, g)
 		}
 	}
-	f, err := backup.Load(*from)
-	if err != nil {
-		return err
+	listen, tls := listenSettings()
+	c := &cubeRestoreCLI{dir: dataDir(), listen: listen, tls: tls, token: os.Getenv(tokenVar),
+		in: os.Stdin, out: os.Stdout, errOut: os.Stderr, poll: restorePoll, interrupt: interruptContext, again: args}
+	if _, err := os.Stat(store.Path(c.dir)); errors.Is(err, os.ErrNotExist) && implicitDataDir() {
+		c.serviceDir = serviceStoreDir()
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	return c.run(context.Background(), a)
+}
+
+// interruptContext is ctx ended by Ctrl-C.
+func interruptContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(ctx, os.Interrupt)
+}
+
+// direct restores straight to the Cube; with why, the server does not
+// restore it, only the plan is printed (-dry-run), and then says what
+// restoring takes.
+func (c *cubeRestoreCLI) direct(ctx context.Context, a cubeRestoreArgs, f *backup.File, why, then string) error {
+	addr := a.addr
+	if addr == "" {
+		mode := proxyMode
+		if a.direct {
+			mode = env.ProxySkip
+		}
+		var err error
+		if addr, err = env.ResolveAddr(cmdCubeRestore, a.sn, mode, c.errOut); err != nil {
+			return err
+		}
+	}
+	ctx, stop := c.interrupt(ctx)
 	defer stop()
-	c, err := connectCube(ctx, *addr)
+	cl, err := connectCube(ctx, addr)
 	if err != nil {
 		return err
 	}
-	useDeviceSerial(c.Snapshot().Hello().Serial)
+	useDeviceSerial(cl.Snapshot().Hello().Serial)
+	opts := a.opts
 	if opts.Hidden, err = hiddenDevices(); err != nil {
 		return err
 	}
 	opts.ShowHidden = showHidden
-	cur := backup.Current{Snapshot: c.Snapshot()}
+	cur := backup.Current{Snapshot: cl.Snapshot()}
 	if !opts.SkipClock {
-		if cur.NTP, err = fetchNTP(ctx, c); err != nil {
-			fmt.Fprintln(os.Stderr, "warning: NTP servers not read:", err)
+		if cur.NTP, err = fetchNTP(ctx, cl); err != nil {
+			fmt.Fprintln(c.errOut, "warning: NTP servers not read:", err)
 		}
 	}
 	p, err := backup.NewPlan(f, cur, opts)
 	if err != nil {
 		return err
 	}
-	printRestorePlan(os.Stdout, f, c.Snapshot().Hello(), p)
-	if p.Empty() || *dry {
+	printRestorePlan(c.out, f, cl.Snapshot().Hello(), p)
+	if why != "" {
+		fmt.Fprintf(c.out, "only the plan: %s; %s\n", why, then)
+	}
+	if p.Empty() || a.dry {
 		return nil
 	}
-	if !*yes {
-		fmt.Fprint(os.Stderr, "send these to the cube? [y/N] ")
-		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
-			return fmt.Errorf("restore: cancelled")
-		}
+	if !a.yes && !c.confirmed() {
+		return fmt.Errorf("%s: cancelled", cmdCubeRestore)
 	}
 	logger, err := newLogger(os.Stderr)
 	if err != nil {
 		return err
 	}
-	q := engine.NewQueue(c, engine.Options{Gap: *gap, Logger: logger})
+	q := engine.NewQueue(cl, engine.Options{Gap: a.gap, Logger: logger})
 	go q.Run(ctx)
-	results, err := p.Run(ctx, cubeio.Writer{Client: c, Queue: q}, func(i int, s backup.Step, r engine.Result) {
+	results, err := p.Run(ctx, cubeio.Writer{Client: cl, Queue: q}, func(i int, s backup.Step, r engine.Result) {
 		status := fmt.Sprintf("ok (duty cycle %d%%, %d free slots)", r.Budget.DutyCyclePct, r.Budget.FreeMemorySlots)
 		if r.Err != nil {
 			status = "failed: " + r.Err.Error()
 		}
-		fmt.Printf("%2d. %s: %s\n", i+1, s.What, status)
+		fmt.Fprintf(c.out, "%2d. %s: %s\n", i+1, s.What, status)
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Printf("done: %d steps sent\n", len(results))
+	fmt.Fprintf(c.out, "done: %d steps sent\n", len(results))
 	return nil
+}
+
+// confirmed asks the restore's question; only y and yes say yes.
+func (c *cubeRestoreCLI) confirmed() bool {
+	fmt.Fprint(c.errOut, "send these to the cube? [y/N] ")
+	var line string
+	if c.in != nil {
+		line, _ = bufio.NewReader(c.in).ReadString('\n')
+	}
+	a := strings.ToLower(strings.TrimSpace(line))
+	return a == "y" || a == "yes"
 }

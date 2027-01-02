@@ -47,7 +47,7 @@ Massimo's data is names of rooms and devices, addresses, week programmes,
 and a history of temperatures, valve positions and open windows:
 who is at home and when, personal data in the sense of design.md section 6.
 "At rest" means the store file, the backups in it, the exports,
-and the log file (`serve -log`, `MASSIMO_LOG`),
+and the log file (`server run -log`, `MASSIMO_LOG`),
 which carries the same device names and state changes as `events`;
 an encrypted store beside a plaintext log protects nothing,
 so the file log either stays off, or is redacted, or is encrypted with the rest.
@@ -189,7 +189,7 @@ Afterwards:
   On the page the owner confirms the list;
   on the box it takes `-force` and the words `restore accounts`,
   typed at a terminal:
-  `massimo store restore <backup> -scope users -key <file> -force`.
+  `massimo server restore <backup> -scope users -key <file> -force`.
   Read the list: a forged backup can list accounts of the thief's,
   which have no password until you give one.
   Cubes and history of such a backup restore as they are, a Cube's address too.
@@ -230,7 +230,14 @@ the owner's session is shut out like every other.
 **keep the Cube proxies open** does what `-proxies keep` does.
 The page's switch changes nothing while the mode is on
 and switches nothing off.
-The server an app carries on a phone has no switch.
+The server an app carries on a phone has no switch on its page and no command line:
+the app's card of the server on the phone, in App settings,
+switches the mode on and off (docs/app.md, "The server on the phone";
+AP IncidentTools v1.2, Block 12).
+It writes the log's `maintenance` warning, as the page's switch does.
+No maintenance key is made there,
+the Cube proxies close with the mode,
+and the server's page says that the mode ends in the app's App settings.
 
 While it is on, every API request is answered `503` `maintenance`
 (docs/api-v1.md, "Maintenance mode", lists what is let in).
@@ -256,7 +263,8 @@ Two ways in stay:
   and ends the sessions of the one before.
   A server without any user has no key.
 - **The settings file's `MASSIMO_API_TOKEN`, from the box itself:**
-  for `store backup`, `push`, `pull` and a running restore.
+  for `server backup`, `server backups push`, `server backups pull`
+  and a running restore.
   The request must come from a loopback address
   and carry no header a proxy adds.
   A reverse proxy on the same machine that adds no forwarding header
@@ -274,6 +282,9 @@ and check that `GET /healthz` says `maintenance: true`.
 Within a few seconds of the switch the running server also
 
 - ends every event stream but those of the maintenance key's sessions;
+- closes every factory reset window of the proxy, with `-proxies keep`
+  too: while the mode is on, no client's `a:` passes
+  (docs/proxy.md, "Factory reset");
 - closes its Cube proxies (docs/proxy.md):
   their clients are dropped, the ports refuse new ones,
   and they no longer answer discovery.
@@ -538,7 +549,7 @@ The running server reads the file within seconds,
 `sudo systemctl reload massimo` does it at once,
 and a server started with `-token` needs a restart with another one.
 The old key then ends, with the keys it made.
-Whatever used it, a script for `store backup` or `push` among them,
+Whatever used it, a script for `server backup` or `server backups push` among them,
 needs the new one.
 
 ### 5. Hand out one-time codes
@@ -580,7 +591,7 @@ The proxies and discovery open again.
 - Provider links, second factors and recovery codes stay through every step.
   Who may have a factor's secret sets it up again.
 - A restore onto a box that never knew of the invalidation,
-  and files put back by hand after `massimo store decrypt`,
+  and files put back by hand after `massimo server backups decrypt`,
   bring old passwords back.
 - The phone's own server has no maintenance mode:
   neither the command nor the page's switch is there.
@@ -607,7 +618,7 @@ where the home network's DNS answers the public name with the box's address:
 
 Without such a DNS entry a browser at home reaches the box by its own
 address while the public one cannot be reached:
-the page offers "Open at home address" (docs/ui.md),
+the page offers "Open at home address" (docs/use/web-basics.md),
 a new origin, which takes the page's session along after a question
 (docs/api-v1.md, "A session taken to the home address")
 or else asks for its own sign-in.
@@ -804,7 +815,7 @@ That works, with one condition:
 the verifier must be anchored outside the server,
 because a verifier that arrives from the server is replaced with the page.
 The page includes one module that is not the project's,
-the OPAQUE client in WebAssembly (`ui/vendor/opaque.js`, docs/ui.md),
+the OPAQUE client in WebAssembly (`ui/vendor/opaque.js`, docs/ui-internals.md),
 which comes from the server like the rest and which the anchors cover in the same way.
 Two anchors do it, and both are standard browser mechanics rather than a custom scheme:
 

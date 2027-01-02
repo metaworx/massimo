@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"os"
 	"os/signal"
@@ -16,7 +15,7 @@ import (
 	"go.metaworx.ch/massimo/internal/view"
 )
 
-// statusDevice is one line of `massimo status -json`: the device as the
+// statusDevice is one line of `massimo cube status -json`: the device as the
 // API shows it, with the name of its room.
 type statusDevice struct {
 	view.Device
@@ -53,18 +52,21 @@ type statusReport struct {
 // mode, setpoint, temperatures and flags, and which rooms accept
 // commands.
 func runStatus(args []string) error {
-	fs := flag.NewFlagSet("status", flag.ContinueOnError)
-	addr := fs.String("addr", "", "Cube address, host[:port]")
+	fs := newFlagSet(cmdCubeStatus)
+	addr := fs.String("addr", "", "Cube address, `host[:port]`")
 	asJSON := fs.Bool("json", false, "print JSON instead of a table")
 	snFlag(fs)
 	fs.Usage = func() {
-		fmt.Fprint(os.Stderr, "usage: massimo status [-addr <ip>] [-json]\n\nShow every device the Cube knows, its last reported state and whether the\nCube holds state for it at all. After a Cube restart devices show up as\n\"not reported\" until they transmit again; the Cube discards room commands\nwhile a room has such a member.\n\n")
+		fmt.Fprint(fs.Output(), "usage: massimo cube status [-addr <ip>] [-json]\n\nShow every device the Cube knows, its last reported state and whether the\nCube holds state for it at all. After a Cube restart devices show up as\n\"not reported\" until they transmit again; the Cube discards room commands\nwhile a room has such a member.\n\n")
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	if err := defaultAddr(addr, "status"); err != nil {
+	if err := noLeftover(fs); err != nil {
+		return err
+	}
+	if err := defaultAddr(addr, cmdCubeStatus); err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

@@ -57,14 +57,14 @@ declare global {
   function tileAt(room: PageRoom): TileAt;
   /** The Cube's name, its serial number where it has none. */
   function cubeName(serial: string): string;
-  /** Whether the view (a Cube's serial, or "apt:<uid>") is the one chosen and drawn. */
+  /** Whether the view's card (a Cube's serial, or "apt:<uid>") is shown and open, its tiles on the page. */
   function cubeShown(view: string): boolean;
   /** Adds an outcome for a Cube not shown to the page's message line, a line that names the Cube. */
   function sayElsewhere(line: string, ok?: boolean): void;
   /** What an outcome names a view by: the Cube's name, or the apartment's. */
   function viewName(view: string): string;
-  /** Closes what is open on the tiles of every view but the one whose rooms are about to be drawn. */
-  function closeOtherTiles(view: string, rooms: PageRoom[]): void;
+  /** Closes what is open on the tiles of the view's rooms, as an apartment is left. */
+  function closeTiles(view: string): void;
   /** A temperature step of the tile's chevrons and of a temperature's stepper, 0.5 °C. */
   const STEP: number;
   /** The lowest temperature a thermostat takes, 4.5 °C. */
@@ -116,7 +116,7 @@ declare global {
   /** Wakes the room's devices on demand, which then listen for about a minute; el is the tile, whose menus it closes. */
   function wakeRoom(room: PageRoom, el: HTMLElement | null): Promise<void>;
   /** Locks or unlocks one device from its row, as a write of its room's tile, else with btn turning. */
-  function lockDevice(d: Device, locked: boolean, btn: HTMLElement | null): Promise<unknown>;
+  function lockDevice(view: string, d: Device, locked: boolean, btn: HTMLElement | null): Promise<unknown>;
   /** Deletes a room that has no devices, and loads the rooms again. */
   function deleteRoom(room: PageRoom): Promise<void>;
 }

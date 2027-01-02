@@ -65,6 +65,7 @@ var serialTests = map[string]string{
 	"TestUserListChain":                     "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserPasswordRule":                  "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserPasswordNames":                 "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
+	"TestUserPasswdSessionsStay":            "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserRename":                        "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserCommandsStartNoMailWait":       "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
 	"TestUserListShowsEmail":                "sets MASSIMO_DATA, swaps stdin and stdout (runUserWith)",
@@ -79,8 +80,15 @@ var serialTests = map[string]string{
 	"TestRollbackStoreRunsAsTheStoresOwner": "sets MASSIMO_DATA and the run-main switch, swaps serviceStateDir and stopService",
 	"TestRollbackStoreWithoutStore":         "sets MASSIMO_DATA and the run-main switch, swaps stopService",
 
+	// The environment and the program's streams.
+	"TestCommandReference":                "unsets every MASSIMO_ setting and sets them to probes (t.Setenv), swaps flagSetMade, os.Stdout and os.Stderr (recordFlags)",
+	"TestCommandReferenceFaults":          "unsets every MASSIMO_ setting (t.Setenv), swaps flagSetMade, os.Stdout and os.Stderr (recordFlags)",
+	"TestCommandReferenceDocuments":       "unsets every MASSIMO_ setting (t.Setenv), swaps flagSetMade, os.Stdout and os.Stderr (recordFlags)",
+	"TestCommandReferenceDocumentsFaults": "unsets every MASSIMO_ setting (t.Setenv), swaps flagSetMade, os.Stdout and os.Stderr (recordFlags)",
+
 	// The options kept in package variables.
 	"TestDirectAndNoDirect":                        "sets proxyMode and the selected Cube, and Cube variables",
+	"TestRestoreNotThroughServe":                   "reads and restores the Cube itself, which sets the selected Cube",
 	"TestGlobalOptionsSelectTheCube":               "sets the selected Cube and showHidden, and Cube variables",
 	"TestNetconfigAgainstTheFakeCube":              "sets the selected Cube (runNetconfigTest), as -sn does",
 	"TestNetconfigBroadcastRecovery":               "sets the selected Cube (runNetconfigTest), as -sn does",

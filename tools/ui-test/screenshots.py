@@ -23,13 +23,21 @@ byte for byte on one machine, on every run:
   live update lands in the middle of a run (the log's one state event
   with changes is dispatched on it, with a fixed time); the poll still
   runs and gets the same answers;
+- the log's rows stand in the order of the server's own times, before
+  those are replaced (a change's row is written a moment after its
+  change, so their numbers are not in one order on every run), and the
+  automatic backup the server takes a minute after its start, which a
+  run reaches at one shot or another, is left out;
+- the page's own address, which has run.sh's port, is shown as
+  PAGE_ORIGIN wherever it stands in a text (the redirect URI a provider
+  registers);
 - the version (the log's line of the server's start too), the Software
   section's answer, the fake Cube's address (which has run.sh's port),
   its clock (which run.sh's fake keeps at the run's time),
   System info's machine, a Cube found on the LAN and the server's
   backups with their targets and keys are fixed answers of the routes
   below;
-  the found Cube is listed from the Cube choice's shot on;
+  the found Cube is listed from the found Cube's shot on;
 - reduced motion, one device pixel per CSS pixel, and the screenshots
   taken with animations stopped and the caret hidden;
 - every tile rastered whole (CHROMIUM_ARGS): by default Chromium
@@ -52,15 +60,17 @@ import json
 import math
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
-from helpers import choose_dots, open_personal_page, page_defaults, show_view, wait_rooms
+from helpers import press_house, choose_dots, open_personal_page, page_defaults, show_view, wait_rooms
 from helpers import wait_until as holds
 
 OUT = Path(__file__).resolve().parents[2] / "docs" / "screenshots"
 NOW = "2026-11-03T20:51:00+01:00"            # the page's clock: the greeting's Cube clock in TZ
 SERVER_TIME = "2026-11-03T20:39:00+01:00"    # every time the server sends: 12 minutes ago
+PAGE_ORIGIN = "http://massimo.home.arpa:8099"  # the page's address as shown
 LOG_TIME = "2026-11-03T20:45:00+01:00"       # the log's state event with changes
 HTTP_NOW = "Tue, 03 Nov 2026 19:51:00 GMT"   # NOW in an answer's Date header
 STALE_TIME = "2026-11-02T14:51:00+01:00"     # the stale thermostat: 30 hours ago
@@ -106,7 +116,7 @@ CONFIG = {"version": "v0.0.0-screenshots", "file": "/etc/massimo/env", "file_fou
               {"name": "MASSIMO_LISTEN", "value": ":8099", "source": "file"}]}
 # System info's machine as a box on a LAN: the run's own host name,
 # addresses, system and port are this machine's, another on every one.
-SYSTEM = {"version": VERSION, "os_name": "Debian GNU/Linux 13 (trixie)", "arch": "amd64", "hostname": "massimo",
+SYSTEM = {"version": VERSION, "os_name": "Debian GNU/Linux 13 (trixie)", "arch": "amd64", "cpus": 4, "hostname": "massimo",
           "fqdn": "massimo.home.arpa", "client_ip": "192.168.1.20", "api_port": 8099,
           "interfaces": [{"name": "lo", "addresses": [{"ip": "127.0.0.1", "api": True}, {"ip": "::1", "api": True}]},
                          {"name": "eth0", "addresses": [{"ip": "192.168.1.10", "api": True}]}]}
@@ -156,20 +166,19 @@ PAGES = {
     "config-devices": ".room",
     "config-week": ".room",
     "config-copy": ".room",
-    "house": "#house",
+    "house": ".house-panel",
     "log": None,                                    # its lines run the full width
     "me": None,                                     # the personal page, ☰'s, at its top
-    "cube-choice": None,                            # the Cube choice open over the rooms
     "pile-list": None,                              # the pile's list open: Refresh now with the reads' times, the problems
     "profile": "#profile",                          # My profile, the owner's, with its password (run.sh)
     "prefs": "#prefs",                              # My settings
     "notify": "#notify",                            # Notifications, this browser not notified
     "appearance": "#prefs .appearance",
-    "cube-settings": "#cube-page",                  # Cube settings, the chosen Cube's panel
+    "cube-settings": "#cube-page",                  # Cube settings, the panel of the Cube seen last
     "system": "#system",                            # System settings
     "maintenance": "#maint-page",                   # Maintenance: Software update, its card, Server backups and Cube backups
     "system-info": "#info-page",                    # System info, a page of its own
-    "cube-found": "header.top",                     # the Cube choice, the found Cubes' sign in its pill
+    "cube-found": "header.top",                     # the header, the found Cubes' sign in its pile
     "cubes": "#system .cubes-settings",
     "nav-menu": None,                               # ☰ open over the rooms: every page
     "header": HEADER,                               # the header alone, at the page's top
@@ -185,7 +194,7 @@ WIDE = [p for p in PAGES if not p.startswith("header")]
 SETS = [
     (1100, "light", "en", WIDE),
     (1100, "dark", "en", WIDE),
-    (390, "light", "en", ["rooms", "nav-menu", "cube-choice", "pile-list", "prefs", "cube-settings", "system", "maintenance", "system-info"]),
+    (390, "light", "en", ["rooms", "nav-menu", "pile-list", "prefs", "cube-settings", "system", "maintenance", "system-info"]),
     (1100, "light", "de", ["rooms"]),
     # the header at each width: wide, wide compacted, medium, phone and
     # very narrow compacted (AP GlobalMenu, Block 12)
@@ -224,6 +233,17 @@ window.EventSource = class extends EventTarget {
 """
 
 
+def ordered_log(events):
+    """The log's rows as the set shows them: without the automatic backup,
+    in the order of the server's times, numbered in that order."""
+    rows = [e for e in events if e.get("kind") != "backup"]
+    ids = sorted(e["id"] for e in rows)
+    rows.sort(key=lambda e: (datetime.fromisoformat(e["time"]), e["id"]))
+    for e, n in zip(rows, ids):
+        e["id"] = n
+    return rows
+
+
 class Answers:
     """The routes' fixed answers and the times they replace."""
 
@@ -256,7 +276,10 @@ class Answers:
             body = "{}" if req.method == "GET" else '{"ok": true}'
             return route.fulfill(status=200, content_type="application/json", body=body)
         resp = route.fetch()
-        body = TIME_RE.sub('"' + SERVER_TIME + '"', resp.text())
+        body = resp.text()
+        if path.endswith("/log") and resp.ok:
+            body = json.dumps(ordered_log(json.loads(body)))
+        body = TIME_RE.sub('"' + SERVER_TIME + '"', body)
         if path == "/api/v1/system" and resp.ok:
             sysinfo = json.loads(body)
             sysinfo.update(SYSTEM)
@@ -267,7 +290,7 @@ class Answers:
             # The server's start says the build's version, another at
             # every commit: the fixed one, as /healthz.
             events = json.loads(body)
-            for e in events if isinstance(events, list) else []:
+            for e in events:
                 if e.get("kind") == "server_started":
                     e["summary"] = {"version": VERSION}
             body = json.dumps(events)
@@ -309,9 +332,19 @@ def load(page, url):
         d.stale = true;
         d.last_seen = iso;
         for (const k of Object.keys(d.received || {})) d.received[k] = iso;
-        updateDevice(d);
+        updateDevice(d, state.serial);
       }
     }""", STALE_TIME)
+
+
+def fixed_origin(page):
+    """Shows PAGE_ORIGIN where a text of the page holds its own address."""
+    page.evaluate("""(shown) => {
+      const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = texts.nextNode(); n; n = texts.nextNode()) {
+        if (n.data.includes(location.origin)) n.data = n.data.replaceAll(location.origin, shown);
+      }
+    }""", PAGE_ORIGIN)
 
 
 def settle(page):
@@ -319,6 +352,7 @@ def settle(page):
     pointer (a button the last click left it on drawn as hovered), nothing
     moving."""
     page.wait_for_load_state("networkidle")
+    fixed_origin(page)
     page.evaluate("document.activeElement && document.activeElement.blur()")
     page.mouse.move(0, 0)
     page.evaluate("document.fonts.ready.then(() => true)")
@@ -387,9 +421,9 @@ def step(page, which):
         tabs = {"config-temperatures": 1, "config-devices": 2, "config-week": 3, "config-copy": 4}
         open_config(page, tabs[which])
     elif which == "house":
-        page.locator("#house-manu").click()
-        page.locator("#house-panel").wait_for(state="visible")
-        to_top(page, page.locator("#house"))
+        press_house(page, "manu")
+        page.locator(".house-panel").wait_for(state="visible")
+        to_top(page, page.locator(".house"))
     elif which == "log":
         show_view(page, "log")
         page.wait_for_selector("#logview .log-line")
@@ -398,7 +432,7 @@ def step(page, which):
         page.evaluate("""(time) => {
           const d = JSON.parse(JSON.stringify(state.rooms.find((r) => r.name === "Kind 1").devices[0]));
           state.events.dispatchEvent(new MessageEvent("state", { data: JSON.stringify({
-            kind: "state", device: d.rf_address, state: d, time,
+            kind: "state", cube_serial: state.serial, device: d.rf_address, state: d, time,
             changes: { window_open: { from: false, to: true }, setpoint: { from: 18.5, to: 12 } } }) }));
         }""", LOG_TIME)
         page.wait_for_selector("#logview .log-line.kind-state >> nth=-1")
@@ -407,9 +441,6 @@ def step(page, which):
     elif which == "nav-menu":
         page.locator("#nav-menu summary").click()
         page.locator("#nav-menu .menu-items").wait_for(state="visible")
-    elif which == "cube-choice":
-        page.locator("#cube-choice").click()
-        page.locator("#cube-menu .menu-items").wait_for(state="visible")
     elif which == "cube-settings":
         show_view(page, "cube")
         page.locator("#cube-page-body .cube-panel form.cube-form").wait_for(state="visible")
@@ -468,7 +499,7 @@ def shoot(browser, url, token, width, theme, lang, pages, problems):
     page.clock.set_fixed_time(NOW)
     for which in pages:
         file = name(which, width, theme, lang)
-        # From the Cube choice's shot on, the server lists a found Cube
+        # From the found Cube's shot on, the server lists a found Cube
         # from the page's load.
         answers.found = answers.found or which == "cube-found"
         try:

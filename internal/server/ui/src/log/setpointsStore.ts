@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/log/setpointsStore.ts
  *
  * What the log's view of setpoint changes is drawn from (AP
- * SetpointHistory v1.3, Block 6): the header's Cube's rows with a source,
+ * SetpointHistory v1.3, Block 6): one Cube's rows with a source, that of the Cube seen last,
  * of the room or device of the address, a page at a time, and the live
  * lines of the stream. Where an apartment is chosen, the rows of its rooms
  * (AP Apartments v1.6, Block 19 item 2), read from the server's log room by
@@ -18,6 +18,8 @@ import { computed, signal } from "@preact/signals";
 import { minuteNow } from "../shared/clock";
 import { cubelessOf } from "../shared/me";
 import { setAddress } from "../shared/pages";
+import { type RoomRead, roomSize, roomsPage } from "../shared/roomlog";
+import { cubePath } from "../shared/path";
 import { session, stillSession } from "../shared/session";
 import { completeEntries, foldSetpoints, readSetpoints, rowKey, type SetpointEntry, type SetpointPages, type SetpointRow, setpointRow } from "../shared/setpoints";
 import { deviceKey } from "./address";
@@ -27,19 +29,6 @@ import { type SetpointsView, logState } from "./state";
 import { logRangeStart } from "./text";
 
 const NONE: SetpointPages = { rows: [], before: undefined, ended: false };
-
-/** ROOM_PAGE_MIN is the least a room's read backwards asks for, however many rooms share the page. */
-const ROOM_PAGE_MIN = 20;
-
-/** RoomRead is one room's log read backwards: the rows fetched and not yet shown, oldest first, the id to read before, and whether no more are. */
-interface RoomRead {
-  url: string;
-  room: string;
-  size: number;
-  held: LogEvent[];
-  before: number | undefined;
-  done: boolean;
-}
 
 /** ViewPages are what was read; of an apartment's view, how far each room is (RoomRead). */
 type ViewPages = SetpointPages & { rooms?: RoomRead[] };
@@ -57,14 +46,14 @@ let resync = false;
 /** A load waits for the apartment's rooms, which say what to read. */
 let waiting = false;
 
-/** viewKey names what the view is of, as state.roomsOf names what the rooms are of: the apartment chosen, else the header's Cube. */
+/** viewKey names what the view is of, as viewOf of app.js does: the apartment chosen, else the header's Cube. */
 function viewKey(): string {
   return state.apt ? "apt:" + state.apt.uid : state.serial || "";
 }
 
 /** viewRooms are the rooms of what the view is of, null until they are loaded. */
 export function viewRooms(): PageRoom[] | null {
-  return viewKey() && state.roomsOf === viewKey() ? state.rooms : null;
+  return viewKey() && cubeLoaded(viewKey()) ? roomsOfCube(viewKey()) : null;
 }
 
 /** roomsKey names the rooms of the view, so that one added or lost is seen. */
@@ -83,7 +72,7 @@ export function shownDevice(key: string) {
   const rooms = viewRooms();
   if (!rooms) return undefined;
   const room = rooms.find((x) => x.devices.some(is));
-  const d = room ? room.devices.find(is) : state.apt ? undefined : state.unlisted.find(is);
+  const d = room ? room.devices.find(is) : state.apt ? undefined : unlistedOfCube(state.serial).find(is);
   return d && { d, room };
 }
 
@@ -140,7 +129,7 @@ export const setpointEntries = computed((): SetpointEntry[] => {
 function viewReads(v: SetpointsView, limit = LOG_PAGE): { url: string; room?: string }[] {
   const q = "?setpoints=" + v.show + "&limit=" + limit;
   const enc = encodeURIComponent;
-  if (!state.apt) return [{ url: base() + "/log" + q + (v.room ? "&room=" + enc(v.room) : "") + (v.device ? "&device=" + enc(v.device) : "") }];
+  if (!state.apt) return [{ url: cubePath(of) + "/log" + q + (v.room ? "&room=" + enc(v.room) : "") + (v.device ? "&device=" + enc(v.device) : "") }];
   let device = "";
   if (v.device) {
     const shown = shownDevice(v.device);
@@ -154,7 +143,7 @@ function viewReads(v: SetpointsView, limit = LOG_PAGE): { url: string; room?: st
 /**
  * viewPage is one page of the view under the cursor and range of extra: a
  * Cube's, or forward an apartment's, its reads' rows by id, the oldest
- * LOG_PAGE of them (an apartment's backwards is roomsPage).
+ * LOG_PAGE of them (an apartment's backwards is shared/roomlog.ts roomsPage).
  */
 async function viewPage(v: SetpointsView, extra: string): Promise<LogEvent[]> {
   const pages = await Promise.all(viewReads(v).map(async (r) => {
@@ -168,39 +157,11 @@ async function viewPage(v: SetpointsView, extra: string): Promise<LogEvent[]> {
 
 /**
  * roomReads are the reads backwards of an apartment's view, none begun: each
- * room asks for its share of a page, ROOM_PAGE_MIN at least.
+ * room asks for its share of a page (shared/roomlog.ts roomSize).
  */
 function roomReads(v: SetpointsView): RoomRead[] {
-  const size = Math.max(ROOM_PAGE_MIN, Math.ceil(LOG_PAGE / Math.max(1, viewReads(v).length)));
+  const size = roomSize(viewReads(v).length);
   return viewReads(v, size).map((r) => ({ url: r.url, room: r.room || "", size, held: [], before: undefined, done: false }));
-}
-
-/**
- * roomsPage is the next page backwards of an apartment's view, oldest first,
- * empty at the end. A room is read on, from its own oldest row, once none of
- * its rows is held; and the rows given out are those down to the id to which
- * every room with more is read, so that none lies between two pages. It
- * writes what is held into rooms.
- */
-async function roomsPage(rooms: RoomRead[], extra: string): Promise<LogEvent[]> {
-  let out: LogEvent[] = [];
-  do {
-    await Promise.all(rooms.filter((r) => !r.done && !r.held.length).map(async (r) => {
-      const evs = (await api<LogEvent[]>("GET", r.url + extra + (r.before ? "&before=" + r.before : ""))) || [];
-      r.held = evs.map((e) => ({ ...e, apt_room: r.room }));
-      r.before = evs[0]?.id || r.before;
-      r.done = evs.length < r.size || !evs[0]?.id;
-    }));
-    const floor = Math.max(0, ...rooms.filter((r) => !r.done).map((r) => r.before || 0));
-    out = rooms.flatMap((r) => {
-      const at = r.held.findIndex((e) => (e.id || 0) >= floor);
-      if (at < 0) return [];
-      const given = r.held.slice(at);
-      r.held = r.held.slice(0, at);
-      return given;
-    });
-  } while (!out.length && rooms.some((r) => !r.done || r.held.length));
-  return out.sort((a, b) => (a.id || 0) - (b.id || 0));
 }
 
 /** read reads on from held until the view has want complete entries or the log ends; null where the answer came too late. */
@@ -283,7 +244,7 @@ export async function olderSetpoints(): Promise<void> {
   let pages: ViewPages | null = null;
   try {
     const newest = newestId(d.pages);
-    if (newest) await api("GET", (state.apt ? "api/v1/log" : base() + "/log") + "?limit=1&after=" + newest);
+    if (newest) await api("GET", (state.apt ? "api/v1/log" : cubePath(of) + "/log") + "?limit=1&after=" + newest);
     if (mine !== gen) return;
     pages = await read(v, d.pages, entriesOf(d.pages, d.live, v, new Date()).length + 1);
   } catch (e) {
@@ -365,7 +326,19 @@ export function leaveSetpoints(): void {
   forgetSetpoints();
 }
 
-/** setpointsCubeChanged ends the view where another Cube was chosen, and says so: its room or device is the one before's. An apartment's view stays. */
+/**
+ * chooseSetpointCube takes the view's Cube choice: the changes of that
+ * Cube, which is then the one seen (chooseCube); the room or device was the
+ * one before's, so the view is of the whole Cube.
+ */
+export function chooseSetpointCube(serial: string): void {
+  if (!logState.setpoints || state.apt || serial === state.serial) return;
+  logState.setpoints = { ...logState.setpoints, room: "", device: "" };
+  of = serial; // so that the change does not end the view
+  chooseCube(serial); // the view loaded anew, its address written (logCubeChanged)
+}
+
+/** setpointsCubeChanged ends the view where another Cube is seen, and says so: its room or device is the one before's. An apartment's view stays. */
 export function setpointsCubeChanged(): boolean {
   if (!logState.setpoints || !of || of === viewKey()) return false;
   leaveSetpoints();

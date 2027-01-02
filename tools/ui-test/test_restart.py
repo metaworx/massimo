@@ -8,7 +8,7 @@ import json
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import (pause_clock, safe_route, show_view, wait_held, wait_until, RESTART_AVAILABLE, RESTART_BLOCKED, RESTART_UNPARSED, settings_read,
+from helpers import (frames, pause_clock, safe_route, show_view, wait_held, wait_until, RESTART_AVAILABLE, RESTART_BLOCKED, RESTART_UNPARSED, settings_read,
                      stub_restart)
 
 
@@ -71,6 +71,32 @@ def test_restart_follows_the_server_back(page):
     assert wait_until(page, "document.getElementById('restart-text').textContent === %s" % json.dumps(back), 15), \
         "the page sees the server back, and says so"
     assert len(posts) == 1 and calls["after"] >= 2 and not btn.is_disabled(), "one request, the button usable again"
+    page.unroute("**/healthz")
+    page.unroute("**/api/v1/restart")
+
+
+def test_the_server_back_opens_one_stream(page):
+    """The stream lost with the restart is opened once as the server is back, by the load that follows it."""
+    posts = []
+    stub_restart(page, RESTART_AVAILABLE, posts)
+    health = api_call("GET", "healthz")
+    later = dict(health, started_at="2099-01-02T03:04:05Z")
+
+    def healthz(route):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(later if posts else health))
+    safe_route(page, "**/healthz", healthz)
+    show_view(page, "maint")
+    btn = page.locator("#restart-btn")
+    btn.wait_for(state="visible")
+    btn.click()
+    page.locator(".restart .confirm-yes").click()
+    page.evaluate("closeEvents()")
+    streams = []
+    page.on("request", lambda r: streams.append(r.url) if "/api/v1/events?" in r.url else None)
+    assert wait_until(page, "state.eventsOpen", 15), "the server back"
+    for _ in range(30):
+        frames(page)
+    assert len(streams) == 1, streams
     page.unroute("**/healthz")
     page.unroute("**/api/v1/restart")
 

@@ -27,6 +27,7 @@
 
 import { computed, signal } from "@preact/signals";
 import type { Me, Token, User } from "../api";
+import { stillSession } from "./session";
 
 /** Who the page is signed in as (GET /api/v1/me), null before it is read and after a sign-out. */
 export const me = signal<Me | null>(null);
@@ -124,6 +125,16 @@ export function scopeOf(m: Me | null = me.value): ScopeApartment[] | null {
  */
 export function cubelessOf(m: Me | null = me.value): boolean {
   return scopeOf(m) !== null;
+}
+
+/**
+ * stillCube is what a read of a Cube route asks before it keeps its answer:
+ * the session is the one it was asked in (n, taken before the await), and
+ * who is in still reads the Cubes, which a read of who is in may have ended
+ * meanwhile without a new session.
+ */
+export function stillCube(n: number): boolean {
+  return stillSession(n) && !cubelessOf();
 }
 
 /** canManageUsersOf reports whether who is in may use the users' routes: with users, guests, passwords or integrations, the last for an integration's users (canManageUsers of login.js; AP AccessEnds, D46-A). */

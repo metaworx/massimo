@@ -67,7 +67,7 @@ class ServerCaTest : EmulatorTest() {
         )
         assertEquals(Rig.app.getString(R.string.err_unproven_learned), asked)
         // a tap says the error and asks no question: no sheet, nothing trusted (D39-D)
-        page.click(row(id) + " .server-open")
+        tap(id, "cert")
         page.waitFor(page.message("new URL(${q(Rig.b.url)}).host", error = true), "the error of another CA, with the address")
         assertEquals("no certificate question", "false", page.eval("document.getElementById('fp-dialog').open", "the trust question's sheet"))
         assertEquals("the CA stays", ca, server(id).getString("ca_fingerprint"))

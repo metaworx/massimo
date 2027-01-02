@@ -46,6 +46,7 @@ func TestServerBackupResults(t *testing.T) {
 		{serverbackup.ErrNoEnvPlace, "server_restore_no_env_place", nil},
 		{serverbackup.ErrNoTLSFiles, "server_restore_no_tls_files", nil},
 		{fmt.Errorf("%w: a row", store.ErrRestoreNoOwner), "server_restore_no_owner", nil},
+		{fmt.Errorf("%w: a role", store.ErrRestoreAccountsRole), "server_restore_accounts_role", nil},
 		{tape, "backup_target_kind_unknown", map[string]any{"kind": "tape"}},
 		{lost, "backup_target_secret_lost", map[string]any{"target": "nas"}},
 		{&serverbackup.HostKeyError{Type: "ssh-ed25519", Fingerprint: "SHA256:x"}, "backup_target_host_key_unconfirmed",
@@ -63,6 +64,12 @@ func TestServerBackupResults(t *testing.T) {
 		if code, params := ServerBackupFailure(tc.err); code != f.Code || !reflect.DeepEqual(params, f.Params) {
 			t.Errorf("ServerBackupFailure(%v) = %s %v", tc.err, code, params)
 		}
+	}
+	// a restore refused for a role answers 409, not sbFail's 502
+	var he *httpError
+	if err := restoreFail(fmt.Errorf("%w: a role", store.ErrRestoreAccountsRole)); !errors.As(err, &he) ||
+		he.status != http.StatusConflict || he.body()["code"] != "server_restore_accounts_role" {
+		t.Errorf("restoreFail of a role: %+v", err)
 	}
 	if f := sbResult(nil); !reflect.DeepEqual(f, failure{}) {
 		t.Errorf("sbResult(nil) = %+v", f)

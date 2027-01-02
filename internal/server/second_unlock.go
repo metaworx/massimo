@@ -249,8 +249,9 @@ func (s *Server) needsSetupCode(ctx context.Context, p *principal, u store.User)
 
 // setupWithoutCode reports whether u, who signs in only through a provider,
 // may set a factor up without a one-time code: no password, an account at a
-// provider, and no factor or code ever made (D110-C). A row of a code gone
-// says nothing of that, users.factor_begun does.
+// provider, and no factor or code ever made (D110-C) and no password ever
+// removed, which u's session can do itself. A row of a code gone and a
+// password gone say nothing of that, users.factor_begun does.
 func (s *Server) setupWithoutCode(ctx context.Context, u store.User) (bool, error) {
 	if u.HasPassword || u.HasFactor || u.IntegrationID != 0 {
 		return false, nil

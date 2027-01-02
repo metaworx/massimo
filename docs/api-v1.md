@@ -135,10 +135,10 @@ configuration, one of the two at a time,
 a click on the highlighted one closes it.
 The ⋯ menu holds Boost, lock and unlock of the room's thermostats,
 Wake up, Repair… and, for an empty room, deletion.
-A House tile sets every room to ECO or COMFORT (manual at the room's eco
+A Cube's panel sets the rooms chosen of that Cube to ECO or COMFORT (manual at the room's eco
 or comfort temperature from its thermostat's configuration), AUTO, MANU
 or HOLIDAY;
-each of its buttons opens an inline panel with everything on one screen,
+the mode in the Cube's card head opens it, with everything on one screen,
 no wizard: the mode (ECO, AUTO, COMFORT, or MANU or HOLIDAY
 with a temperature),
 "Permanently" or "Until" a date and time (not for AUTO, and HOLIDAY has
@@ -193,26 +193,25 @@ the page icons a navigation with the current page marked,
 every control has a visible focus ring, and Escape closes an open menu or panel;
 the pages pass an axe-core check without violations.
 At its right end the header has the server's sign with every Cube's problems,
-the Cube choice, the Rooms button (a house) and ☰.
-☰ holds the pages the role may open: the log, Cube settings, System settings,
+the home button (a house) and ☰.
+☰ holds the pages the role may open: the log, Week programmes and Room settings
+(every Cube's rooms, `#programmes` and `#roomsettings`), Cube settings, System settings,
 Maintenance, System info and Personal settings;
 its first row is the server's version.
 The log lists the Cube's recent events from `GET …/log` and then the live ones,
 one line each with the local time, kind, device and a short state text,
 with a filter box and a clear that only empties the view;
 the tiles keep their state meanwhile.
-The Cube choice shows the Cube's name when one is configured.
+A Cube's card and its choice of the log and Cube settings show its name when one is configured.
 My settings, on the personal page ☰'s Personal settings opens,
 has the poll interval (10 s by default;
 the header is refreshed on it,
 and the rooms as well while the event stream is down;
 **Refresh now**, in the list of the server's sign, runs the same refresh
 at once, rooms included,
-and shows how long ago the chosen Cube was read and the server last replied),
+and shows how long ago the server last replied),
 the Expert mode switch (off by default; on,
-a line under the header shows the Cube's name, those two times,
-the duty cycle, free slots, pending radiograms and queued commands,
-and the tiles show radio addresses and device types;
+the tiles show radio addresses and device types;
 the Cube's firmware, addresses and clock are in its facts),
 and whether the Cube clock is shown in the browser's time zone or the Cube's own;
 that page says who is signed in and signs out.
@@ -229,7 +228,7 @@ otherwise the server's sign turns amber
 and its list offers "Reload the page for the new version".
 The Cube clock is converted from the Cube's time zone rules (`config.tz_winter`
 and `tz_summer` of the cube detail); hovering it shows the same instant as UTC.
-The selected Cube and the settings are kept in the browser;
+The Cube seen last and the settings are kept in the browser;
 the settings of a signed-in user with the capability `preferences`
 follow the user too.
 Results of every action appear in the tile,
@@ -331,7 +330,7 @@ those that are not an integration's, disabled ones included:
   it changes nothing about who is let in:
   the local network, under the server's own names only (above),
   and goes with the first regular user (GET and PUT /api/v1/settings).
-- **Token**, no store (`serve -addr`):
+- **Token**, no store (`server run -addr`):
   `MASSIMO_API_TOKEN` (or `-token`) is the one token, as before the store;
   without it the API is open as in open mode.
 
@@ -408,8 +407,8 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | Capability | Allows | Routes |
 |---|---|---|
 | `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the heat-demand summary, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/config`, `GET …/config/run`, `GET …/proxy/reset-window`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET /api/v1/events`, `POST /api/v1/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `POST /api/v1/me/handover`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
-| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
-| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
+| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
+| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`PATCH`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons; of an apartment's devices beside `apartments` | `PUT …/devices/{rf}/lock`, `PUT …/apartments/{id}/devices/{device_uid}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `POST …/config/plan`, `POST`/`DELETE …/config/run`, `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/apartments/{id}/rooms/{room_uid}/config`, `PUT …/apartments/{id}/rooms/{room_uid}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
@@ -418,7 +417,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `pair` | put the Cube into pairing mode and stop it, and answer whether a re-paired device continues its last life | `POST`/`DELETE …/pairing`, `POST …/devices/{rf}/life` with `revive` or `new` for a re-pairing (`new` for an answered life: a move remembered needs `structure`, otherwise `pair` or `structure` gets the refusal, below) |
 | `discover` | search again for a Cube that is not connected, and search the LAN for Cubes; the manager's and the operator's by default, included in `cubes` | `POST /api/v1/cubes/discover` |
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
-| `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
+| `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST`/`DELETE …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
 | `guests` | create, invite, change, disable and remove users whose role is a guest role, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); for a scoped user the users it made alone, and their stays in its own apartments ("A scoped maker", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users; `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` (an unscoped holder of `apartments` too); `POST /api/v1/invitations` (an unscoped holder needs `apartments` too) |
 | `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `POST …/users/{name}/email/verify`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
@@ -438,7 +437,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
 | `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below; the stay routes are `guests`' too); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
 | `units.read` | see the heating units an integration bridges ("Units", below) | `GET /api/v1/units`, `GET /api/v1/units/{id}`, `GET /api/v1/units/events`, `POST /api/v1/units/events/ticket` |
-| `units.control` | control the heating units; no route yet, each unit's answer says what the caller may control | none yet |
+| `units.control` | control the heating units that are seen: set their writable fields and run their actions; each unit's answer says what the caller may control | `POST /api/v1/units/{id}/set`, `POST /api/v1/units/{id}/actions/{key}` |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
 | `mail` | account mail: the smarthost, the sender and the test mail ("Mail", below); the owner's alone: no other role can be given it, no integration's maximum holds it, and an open server refuses its routes | `GET`/`PUT /api/v1/mail`, `POST /api/v1/mail/test`, `POST /api/v1/mail/dismiss` |
@@ -677,11 +676,11 @@ whatever the role holds; an unscoped principal meets none of it.
 | Mode | Routes | A scoped principal gets |
 |------|--------|-------------------------|
 | `public` | the sign-ins, `GET /api/v1/key-statements`, `POST /api/v1/server-proof`, `POST /api/v1/tokens/revoke`, an integration's request, the mailed links, the password reset, the maintenance entry (24) | no principal is read; the route as for anyone |
-| `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (24 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (21, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
+| `self` | `/api/v1/me` and everything under it, `/api/v1/me/profile/…` among them (24 twins), `POST /api/v1/logout`, `POST /api/v1/login/key`, `GET /api/v1/push/vapid`, `GET /api/v1/app-link` (23, and the twins) | the route, its capability still asked; `me/stays`, `me/handover` and a twin refuse a call through an integration (`403`) |
 | `maker` | `GET`, `POST /api/v1/users`, `/api/v1/users/{name}/…`, the three stay routes, `POST /api/v1/invitations` (31) | `404` without `guests`, and `404 user_unknown` on its own name under `/users/{name}/…`; the handlers narrow the rest ("A scoped maker"); but the three key routes on its own name answer as their twins, with or without `guests` ("Your own profile") |
 | `apartment` | the apartment's view and its stream (10) | the resolver's answer ("The apartment's view") |
 | `filtered` | `GET /api/v1/commands/{id}`, `GET /api/v1/demand`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle` (5) | what its scope leaves of the answer ("The filtered routes") |
-| `unscoped` | every other route (185): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
+| `unscoped` | every other route (194): every one under `/api/v1/cubes`, the management of apartments, roles, settings, backups, the update, restart and reboot | `404`, as a path no route serves |
 
 The `404` of the mode is the mux's own answer for a path no route serves,
 the same status, headers and body, but for one header:
@@ -814,10 +813,13 @@ is scoped as that user is.
   The lines beside it can still tell a person from a program, never who (D74-A):
   a write through the API leaves a `change` line and `command` lines without a `device`,
   a LAN proxy client's leaves `command` lines that name one.
-  `server`, `end`, `window`, `program`, `device` and `unseen` read as they do for anyone;
+  `server`, `end`, `window`, `program`, `device` and `unseen` read as they do for anyone,
+  but that a `window` row of a move, read by the room the device left, reads `other`;
   `summary.via` is never told.
   `setpoints=` and `room=` work as for anyone, inside the reader's windows:
   `limit` counts the rows after the filter.
+  `setpoints=no_program` goes by what the reader is told:
+  a `linked` row of a move, read as `other` by the room the device left, stays.
   A `room=` outside them, or a uid the server does not know,
   answers `200` with `[]`, one the same as the other;
   the room a row is read by counts,
@@ -1171,7 +1173,9 @@ unless `maintenance on` was given `-proxies keep`
 (docs/server.md, "Maintenance mode").
 `GET /healthz` says `maintenance: true` while the mode is on;
 the page's files and `GET /ca.crt` are answered as ever.
-At each start with the mode on the log has a `maintenance` warning,
+At each start with the mode on,
+and when the page or a phone's app switches it on,
+the log has a `maintenance` warning,
 an alert for a holder of `audit`, which the mode going off settles.
 
 ## Identifiers
@@ -1289,7 +1293,7 @@ keeps its own words as `error`, with the cause's code.
 An error of no cause the server knows keeps no code,
 and a client shows its text.
 
-The web UI says each code in the page's language (docs/ui.md,
+The web UI says each code in the page's language (docs/ui-internals.md,
 "Signs, texts and buttons").
 
 A room command is discarded by the Cube while it holds no state for a device in that room:
@@ -1374,9 +1378,9 @@ which its setpoint, its configuration and its week programme go to:
 
 **Rooms and devices**, their names, the rooms they are in,
 and the Cube's structure, which one change at a time writes.
-A restore (`POST …/restore?plan=`) holds the structure from its plan to its end,
-so a rename, move, removal, room delete or repair asked for while it runs
-waits for it, and is refused with `structure_change_running` once its own wait is over:
+While a restore writes names and moves devices, a rename, move, removal,
+room delete, pairing or repair of the structure is refused with `config_locked`
+(below, "The structure lock"):
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
@@ -1415,7 +1419,7 @@ a value out of the range the original software offers:
 | `config_run_running` | 409 | – | a settings run of the Cube is running or waiting |
 | `config_run_none` | 404 | – | no settings run of the Cube to abort |
 | `config_run_unknown` | 404 | `run` | the Cube holds no settings run `run` to retry or undo |
-| `config_locked` | 409 | `run` | the settings cannot be written while the settings run `run` is going; a scoped user is given no `run` |
+| `config_locked` | 409 | `run` | the settings cannot be written while the settings run or restore `run` is going; also a rename, move, removal, room delete, pairing or structure repair while a restore writes names and moves, with who started it in `by`; a scoped user is given no `run` and no `by` |
 | `config_backup_not_stored` | 503 | `reason` | the backup before the run was not stored, for `reason` |
 | `program_day_invalid` | 400 | `day`, `reason` | a day of the week programme cannot be written, for `reason`: too many switch points, times that do not increase, not ending at 24:00, a temperature out of range |
 | `program_changed` | 412 | – | a week programme's `If-Match` names another tag than its current one, which `etag` carries |
@@ -1501,6 +1505,7 @@ and a change of a Cube that has not said its serial:
 | `cube_refresh_failed` | 502 | `cube`, `reason` | the refresh's reconnect failed, for `reason`, with the link's state where it is down |
 | `cube_reboot_failed` | 502 | `cube`, `reason` | the R was not sent, for `reason` |
 | `reset_window_seconds_invalid` | 400 | `max` | `POST …/proxy/reset-window`: `seconds` outside 1 to `max` |
+| `reset_window_in_maintenance` | 409 | – | `POST …/proxy/reset-window` while the maintenance mode is on |
 | `cube_reset_running` | 409 | – | `POST …/factory-reset`: another `a:` is under way |
 | `cube_reset_wrong_cube` | 409 | `found`, `serial` | `POST …/factory-reset`: the Cube connected reports the serial `found`, not `serial`; nothing was sent |
 | `cube_reset_not_sent` | 502 | `reason` | the `a:` was not sent, for `reason` |
@@ -1516,9 +1521,14 @@ and a change of a Cube that has not said its serial:
 | `backup_unknown` | 404 | `backup`, `cube` | the Cube has no stored backup of that id |
 | `restore_running` | 409 | – | a restore to the Cube is running already, also one that started while this one waited for the structure |
 | `restore_plan_changed` | 409 | – | the plan made again from the request differs from its `plan`: the Cube or the backup has changed; `error` names both |
-| `restore_duty_cycle` | 409 | `duty`, `max` | the Cube's radio duty cycle is at `duty` percent, above `max`, and the plan sends by radio |
+| `restore_none` | 404 | – | `DELETE`: no restore is running or waiting; `POST …?retry=`: the Cube's restore over is not that one |
+| `restore_aborted` | 409 | – | on a restore, its events and its command: it was aborted |
+| `restore_interrupted` | 409 | – | on a restore, its events and its command: it was interrupted |
+| `restore_move_failed` | 409 | `device`, `from`, `room` | on a restore's step: the Cube did not take the move; the device may be linked in neither room |
+| `restore_move_slots` | 409 | `device`, `slots` | on a restore's step: the move needs more memory slots than the Cube has |
 | `restore_backup_no_cube` | 400 | `cube` | the backup names no Cube; `cube` is this one |
 | `restore_backup_other_cube` | 400 | `from`, `cube` | the backup is of the Cube `from`, not of `cube` |
+| `cube_other_serial` | 409 | `found`, `serial` | a restore or a settings run: the Cube that answers is `found`, not the configured `serial` |
 | `restore_file_too_large` | 413 | `max` | the file in the body is larger than `max` bytes |
 | `restore_file_empty` | 400 | – | the body is empty |
 | `restore_file_bad` | 400 | `reason` | the file is no backup the server reads, for `reason` |
@@ -1546,7 +1556,7 @@ is refused with `503` and `structure_change_running` (Rooms and devices, above).
 | `reboot_delay_bad` | 400 | `max` | `delay` is not 0 to `max` seconds |
 | `restart_switched_off` | 409 | – | the restart is switched off (`-restart off`, `MASSIMO_RESTART=off`) |
 | `restart_no_service_manager` | 409 | – | no service manager would start the server again: `serve` runs in a terminal, or under one it does not know (`-restart exit` trusts that one to start it again) |
-| `restart_job_object` | 409 | – | on Windows, the server runs in a job object that would end `massimo restart` with it |
+| `restart_job_object` | 409 | – | on Windows, the server runs in a job object that would end `massimo service restart` with it |
 | `restart_unavailable` | 409 | – | nobody would start the server again, for a cause `serve` does not name; `error` says it where `serve` gives one |
 | `restart_under_way` | 409 | – | a restart is under way, which a second restart and a reboot wait for |
 | `restart_open` | 403 | – | the server is open, and the request does not come from the box itself |
@@ -1685,6 +1695,7 @@ answers its code with `502`:
 | `server_restore_accounts_unconfirmed` | 409 | – | users and sign-in or integrations of a restricted backup without `accounts_confirm` ("A backup from before the box's key") |
 | `server_restore_accounts_changed` | 409 | – | `accounts_confirm` confirms another list than would come back now |
 | `server_restore_accounts_no_users` | 409 | – | a restricted backup's accounts, which have no password, for a server without a user |
+| `server_restore_accounts_role` | 409 | – | a restricted backup's role, missing here by its key, is one this box holds under another role key |
 | `server_restore_restricted` | 409 | – | the env file, the TLS files or the identity asked of a restricted backup |
 | `server_restore_units_only` | 409 | – | `units` alone asked of a restricted backup, which never restores them |
 | `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |
@@ -1700,9 +1711,10 @@ answers its code with `502`:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
-| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in or second factor's reset on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
-| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that the caller made, being no owner, while `auth.reset_settle_by_other` is on; or the line is the time zone's warning (`time_zone`) or the shared-LAN alert (`proxy_apartments`) and the caller lacks `settings`; or the caller is scoped and the line is an alert of its rooms, listed to it without `settle`, of a kind a person settles (the house's to settle) |
+| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that a user made, the caller being no owner, while `auth.reset_settle_by_other` is on, one that names the caller, or any such reset where the call is through an integration; or the line is the time zone's warning (`time_zone`) or the shared-LAN alert (`proxy_apartments`) and the caller lacks `settings`; or the caller is scoped and the line is an alert of its rooms, listed to it without `settle`, of a kind a person settles (the house's to settle) |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
+| `alerts_pending` | 503 | – | `POST …/log/alerts/{id}/settle`: the server is working the log's alerts out, after an update or a restore of the history; `Retry-After` is 5 |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
 | `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
 | `integrations_lan_not_asked` | 502 | `reason` | `GET /api/v1/integrations/found?refresh=1`: the LAN was not asked, for `reason` |
@@ -1860,7 +1872,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `user_owner_only` | 403 | – | an owner changed by one who is no owner |
 | `user_holds_settings_key` | 409 | `user` | the removal of the user that holds the settings file's `MASSIMO_API_TOKEN` |
 | `integration_own_users_only` | 403 | – | a call through an integration for a user that is not its integration's |
-| `role_beyond_yours` | 403 | `role` | a user or a role with capabilities the caller's role lacks |
+| `role_beyond_yours` | 403 | `role`, `capability` | a user or a role with capabilities the caller's role lacks, or its scope drops for a scoped caller; `capability` is the list of those, in the capabilities' order (`["units.read"]`), given for a guest role, and for any other role only to a caller that holds `roles`, without which no role's set can be read; else left out, as where there is no such role or the role changed while the request ran |
 | `role_beyond_integration` | 403 | `role` | a role beyond the maximum of the user's integration |
 | `role_integration_only` | 403 | – | the role `integration` for a user that is no integration's |
 | `role_owner_only` | 403 | – | the role `owner` given by one who is no owner |
@@ -1975,9 +1987,19 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `unit_unknown` | 404 | `unit` | no unit of that id, or one the caller does not see; for a source, no unit under that source key |
-| `unit_source_only` | 403 | – | the write of a unit by anyone but the own key of the integration that provides it |
+| `unit_source_only` | 403 | – | the write of a unit, or the list of a source's keys, by anyone but the own key of the integration that provides it |
 | `unit_body_too_large` | 413 | `max` | a body of a unit route over 64 KiB |
 | `unit_limit` | 409 | `max` | a new unit of an integration that has 32 |
+| `unit_unavailable` | 409 | – | a command to a unit that is not available |
+| `unit_not_connected` | 409 | – | a command to a unit whose source has been not connected for longer than 15 s |
+| `unit_no_control` | 422 | – | a set of a field the unit does not have or that is not writable, or a run of an action it does not have; `403` where the caller may not control it |
+| `unit_value_invalid` | 400 | `key`, `reason` | a value or an action's parameter that the description does not allow; `reason` is `type`, `option`, `min`, `max`, `step`, `control` or `missing` |
+| `unit_param_unknown` | 400 | – | an action's parameter that the action does not have |
+| `unit_command_limit` | 409 | `max` | a command to a unit that has 8 waiting |
+| `unit_refused` | – | – | a command's result: its unit's source refused it |
+| `unit_timeout` | – | – | a command's result: the source did not confirm it within 60 s |
+| `unit_lost` | – | – | a command's result: it did not reach the source within 60 s |
+| `unit_deleted` | – | – | a command's result: its unit was removed while it waited |
 | `unknown_item` | 400 | `item` | a label of a part of a unit that its description does not have, or has twice |
 | `unit_item_encoding` | 400 | `item` | a label path's option item whose value is not base64url of UTF-8 |
 
@@ -2137,7 +2159,7 @@ under `/api/v1` the major stays 1.
 A name never changes meaning: a feature that goes is taken out of the map.
 A server without the field, older than these names, has none of them.
 The map is the running server's, not its build's:
-without a store (`serve -addr`) the features that need one are left out.
+without a store (`server run -addr`) the features that need one are left out.
 
 | Name | What it says the server has | Needs the store | First in |
 |------|-----------------------------|-----------------|----------|
@@ -2158,6 +2180,10 @@ without a store (`serve -addr`) the features that need one are left out.
 What a key may do is not here but in `GET /api/v1/me`.
 `maintenance` is `true` while the maintenance mode is on ("Maintenance mode"),
 and absent otherwise.
+`maintenance_key` is `false` beside it
+where the mode of a server an app carries on a phone has no maintenance key,
+so that no key ends it (the app's App settings do),
+and absent otherwise.
 `node_id` is the box's identifier from its store (`node.id`,
 a UUID made at the first start, see docs/store.md);
 it stays the same across restarts and updates.
@@ -2165,15 +2191,19 @@ it stays the same across restarts and updates.
 `true` without a store: whether the web UI's password fields offer their eye;
 the page reads it here, before anyone signs in,
 so that the sign-in card shows the eye or not from its first drawing.
+`cubes_loaded` is the value in effect of the setting `page.cubes_loaded`
+(below), `all` or `one`, `auto` without a store or a choice resolved:
+the page reads it at its start and at each poll;
+where the field is missing, as on an older server, the page loads all.
 `common_passwords` is whether a new password that is one of the commonest
 is to be refused (see "Users"):
-`false` where `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
+`false` where `server run -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off;
 the web UI's check follows it.
 `app_contract` is `{"min": n}`, the lowest contract version of the Massimo app
 (`massimo.version`, docs/app.md) at which this server's page works as it is
 meant to, from the one constant `AppContractMin` of `internal/server`
-(the hidden `serve -app-contract-min`, or `MASSIMO_APP_CONTRACT_MIN`, sets
+(the hidden `server run -app-contract-min`, or `MASSIMO_APP_CONTRACT_MIN`, sets
 another for a test server).
 The app's list and the server's page in the app compare it with their number
 and say "Update the app" below it.
@@ -2449,7 +2479,7 @@ and none did within the last seven days;
 and `429` `server_proof_too_many`, with `Retry-After`,
 after 30 requests within a minute of one IPv4 address
 or one IPv6 `/64`.
-A server without a store (`serve -addr`) signs no answer.
+A server without a store (`server run -addr`) signs no answer.
 Test vectors are in
 [`internal/server/testdata/server_proof_vector.json`](../internal/server/testdata/server_proof_vector.json).
 
@@ -2575,7 +2605,7 @@ is audited as `failed` with "the client went away before the answer",
 a `503` no client reads, and never as a password check that waited.
 `409` on a server without users, where the first owner is created with
 `POST /api/v1/users` or `massimo user add`,
-and on one without a store (`serve -addr`), which takes the API token.
+and on one without a store (`server run -addr`), which takes the API token.
 `login` names a sign-in by OPAQUE for the name, started from the same address,
 that the client could not finish (below):
 the password sign-in takes it over, so the attempt, counted at its start,
@@ -2832,7 +2862,13 @@ with `audit` or without;
 a later sign-in settles none.
 Only a regular user signed in has them:
 the field is absent where there are none, through an integration,
-for an integration's user and outside users mode.
+for an integration's user and outside users mode,
+and while the server works the log's alerts out
+(`pending` of `GET /api/v1/log/alerts`), as `last_factor_reset` is then.
+They are looked for among the newest 1000 open failed sign-ins of all names;
+`"failed_sign_ins_more": true` says that older ones were not looked at;
+a scoped principal is never told it,
+since it speaks of others' failed sign-ins too.
 
 `factor_resets` lists the resets of the user's second factor since the user
 last set one up, settled or not, newest first, to the same callers (AP
@@ -2847,8 +2883,9 @@ absent for a reset on the server's command line:
 
 They are the log's `second_factor_reset` lines of the user's name.
 The user does not settle them, and setting a factor up does not either:
-the finding is the audit's, settled by a holder of `audit` alone
-("GET /api/v1/log/alerts").
+the finding is the audit's, settled by a holder of `audit` alone,
+and, while `auth.reset_settle_by_other` is on, by an owner alone
+where a user made the reset ("GET /api/v1/log/alerts").
 The notice of them that the web UI shows is dismissed from its page alone,
 which it keeps as the preference `factor_resets.hidden`, `{"lines": [4780]}`,
 and settles nothing; the list ends with the user's next factor.
@@ -3335,7 +3372,7 @@ A password that matched does not always give what it was sent for
 |---|---|
 | has a second factor, a code of an authenticator app (docs/store.md section 6, "The second factor") | the factor's code (`second` `totp`) |
 | has none, and the factor was reset ("One-time codes") | the one-time code (`second` `setup_code`), whether or not the code is still good |
-| has none, needs one ("Needing a second factor"), has never signed in, and no one-time code was ever made for them | setting one up (`second` `enrol`) |
+| has none, needs one ("Needing a second factor"), has never signed in, no one-time code was ever made for them and no password of theirs removed | setting one up (`second` `enrol`) |
 | anyone else, one whose one-time code a manager made among them | none: the session, limited where the user needs a factor and has none |
 
 The password asked again (`"purpose": "proof"`) takes only the first row:
@@ -4028,7 +4065,7 @@ the 10,000 seen most often in Have I Been Pwned's
 but those known to be shorter than 8 characters,
 compared whole, as sent and lower-cased.
 Such a password is `400` with `password: a common password`,
-unless `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
+unless `server run -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off (`common_passwords` of `/healthz`);
 `massimo user` follows the variable.
 It is refused under `GODEBUG=fips140=only` too
@@ -4051,7 +4088,7 @@ it decides nothing else.
 `massimo user` checks against the user's names and the host's name;
 the web UI, which sends a `record`,
 checks against the host it was opened by and, in the app,
-the name the app gives the server, not the host's own name (docs/ui.md).
+the name the app gives the server, not the host's own name (docs/use/web-start.md).
 A `record` is not checked: the server never sees the password in it,
 so a client that registers by OPAQUE holds its users to the rule itself,
 the list included.
@@ -4126,7 +4163,8 @@ and `the role <key> lies beyond the maximum of its integration`.
 A `password` is held to the rule of `POST`,
 before anything of the request is written,
 and for an integration's user it is `403` before that, whatever its length;
-a password set by someone else ends the user's sessions;
+a password set by someone else ends the user's sessions, in the one write:
+where they cannot be ended, the password stays as it was;
 an empty password removes it.
 Every password stored, one's own or another's, a plain one or a record,
 also voids what was given or begun with the old one
@@ -4157,7 +4195,7 @@ the ask), so a refused change ends nothing.
 The box logs one line at info, `own password set, other sessions and keys
 ended`, with the user, the count and the address, and no token.
 The web page's My profile offers it as a box ticked by default
-(`docs/ui.md`);
+(`docs/use/web-account.md`);
 the password step of a sign-in with a one-time code
 (`POST /api/v1/login/second`) is no change from a session
 and takes no `end_others`.
@@ -4576,6 +4614,8 @@ No code is needed
   `GET /api/v1/me` says so.
   Such a user takes no code for later either, or whoever holds the provider
   sign-in could unlock everything with it.
+  A user whose password was removed, by themselves or another,
+  does not count as signing in only through a provider.
 
 An API key, and a session made from one, needs the code whatever its mark:
 a key and the password must not tie a phone to the account.
@@ -4749,7 +4789,8 @@ A reset (`resetSecondFactor`), `massimo user totp <name> off` and Key only
 where it takes a factor each write a `second_factor_reset` warning into the
 log, an open alert for a holder of `audit` ("GET /api/v1/log/alerts"):
 the user is told of it by `factor_resets` of `GET /api/v1/me`,
-and it stays open until a holder of `audit` settles it,
+and it stays open until someone who may settles it
+("GET /api/v1/log/alerts"),
 which the user's setting a factor up does not
 (AP SecondFactor v1.20, Block 32, Dropdowns.D59-A).
 Making a one-time code (`POST …/second-factor/code`) writes none.
@@ -5539,12 +5580,16 @@ Where the server cannot read its `tenant.id` the answer is `500`, never a room
 with an empty `cube`.
 It names the Cube to the caller without its serial or its name;
 the apartments' own answers ("Apartments", above) are the ones that give the serial.
+Each room carries `connected` too, always, and nothing else of the Cube:
+it is `false` while the connection to the room's Cube is lost,
+the room's states then being the last ones read;
+a reconnect on purpose does not show.
 A room that is lost, a hidden room, and a room of a Cube the server does not serve
 or has not read yet are not in the answer, which stays an array.
 Names are resolved to the caller's language as the Cubes' views resolve them ("Labels").
 
 ```json
-[{"id": 1, "name": "Kitchen", "stored_name": "Küche", "room_uid": "0196…", "cube": "ae27a85f9b7d", "ready": true,
+[{"id": 1, "name": "Kitchen", "stored_name": "Küche", "room_uid": "0196…", "cube": "ae27a85f9b7d", "connected": true, "ready": true,
   "devices": [{"rf_address": "0a0201", "uid": "73acf9b4-b9c6-80ac-ab89-ea17e6df4000", "type": "wall_thermostat", "…": "…"}], "…": "…"}]
 ```
 
@@ -6347,7 +6392,7 @@ who made or signed the backup plays no part.
 
 Two restores start no wait at all:
 
-- **`massimo store restore` on the box, into the store itself**,
+- **`massimo server restore` on the box, into the store itself**,
   with the server stopped: who reaches the box is trusted with everything.
   The same command through a running server is a restore over the API,
   and so is every route of the server: they wait.
@@ -6389,7 +6434,7 @@ Nothing is told of one's own hand, of a write on the box,
 or before the server's first way in.
 
 Of two waits the later end holds.
-`massimo mail off` on the box needs no password at all;
+`massimo server mail off` on the box needs no password at all;
 it keeps mail off, and no command switches it on.
 A change of `host`, `port`, `mode`, `user` or `ca`
 removes the stored password unless the same request sends one,
@@ -6404,7 +6449,7 @@ The audit row `mail.update` holds the settings as stored, but for the CA
 certificates, of which it holds the SHA-256 (`ca_sha256`),
 and says of the password `set`, `kept`, `lost`, `cleared` or `none`.
 `"on": false` switches mail off and keeps the settings,
-as `massimo mail off` does on the box.
+as `massimo server mail off` does on the box.
 
 `security_notices` (true by default) is a switch of its own.
 False, no security notice is queued, every other mail goes as before,
@@ -6432,13 +6477,13 @@ what cost the password is told however often it happens.
 The log holds a `mail` warning of state `untold`, the owner's to settle,
 where an owner was not told by the settings of before:
 a send failed, the day's 6 were reached,
-or mail was switched off on the box (`massimo mail off`).
+or mail was switched off on the box (`massimo server mail off`).
 While security notices wait with mail off the log holds a `mail` warning
 of state `notices_waiting`, which `notices_waiting_over` settles
 once mail is on again or none waits.
 
 **After a restore of the users** (the route, a new box's and
-`massimo store restore`; not a plan), and after one of the settings
+`massimo server restore`; not a plan), and after one of the settings
 that brings another smarthost, port, mode, user or CA certificate,
 another `from`, `from_name` or `reply_to`, mail switched off
 where it was on, or another `security_notices`, mail is held off:
@@ -6539,7 +6584,7 @@ a provider's issuer or client changes,
 sessions are ended by another or all by the user,
 or the users are restored from a backup
 (at most 200 users told by one restore)
-(the events are listed in docs/user-manual.md, "Security notices").
+(the events are listed in docs/use/web-email.md, "Security notices").
 After an invalidation for all, from the page or the command line,
 every enabled user with a confirmed address gets one notice (`invalidated`),
 whatever `security_notices` says (docs/server.md, "Invalidating for all").
@@ -6725,8 +6770,8 @@ which an owner settles.
 ### Preferences: /api/v1/me/preferences
 
 `GET /api/v1/me/preferences`; `GET`,
-`PUT` and `DELETE /api/v1/me/preferences/{key}`;
-`GET`, `PUT` and `DELETE /api/v1/me/preferences/notify`.
+`PUT`, `PATCH` and `DELETE /api/v1/me/preferences/{key}`;
+`GET`, `PUT`, `PATCH` and `DELETE /api/v1/me/preferences/notify`.
 
 The signed-in user's preferences (docs/store.md section 9 (c)):
 a JSON document per key, which the web UI uses so that its settings follow
@@ -6735,13 +6780,18 @@ The page keeps these keys, and `notify` (below):
 
 ```json
 {
-  "ui": {"poll": 10, "expert": false, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "custom:Mine"},
+  "ui": {"poll": 10, "expert": false, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "custom:Mine", "order": ["KEQ0000001", "KEQ0000000"]},
   "schemes": {"format": "massimo-schemes/1", "schemes": [{"format": "massimo-scheme/1", "name": "Mine", "light": {…}, "dark": {…}}]},
   "log.seen": {"all": 4711, "lines": [4720]},
   "signins.hidden": {"all": 4730},
   "factor_resets.hidden": {"lines": [4780]}
 }
 ```
+
+`ui` holds the page's settings; `order` among them is the order of the
+Cubes' cards on the home page, a list of Cube serials,
+of which the page passes over those it does not serve.
+The page of a user limited to apartments neither reads nor sends `order`.
 
 `log.seen` is the user's marks of the log's alerts (`GET /api/v1/log/alerts`):
 `all` marks every line up to that id seen, **Mark all as seen**,
@@ -6770,12 +6820,39 @@ the key's and answers how it was stored:
 ```
 
 `version` counts the writes of the key;
-between two browsers the later write wins.
+between two writes of the whole document the later one wins.
+
+`PATCH …/{key}` changes part of the document:
+the body is a JSON merge patch ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396))
+laid over the stored one, in one transaction,
+so that of two changes at the same moment both hold.
+Objects are merged field by field, `null` removes a field,
+and anything else, a list included, replaces what was there;
+a key that is not set starts empty.
+The answer is the merged document,
+and the 64 KiB limit and the checks of `notify` and `log.seen` apply to it
+as well as the limit to the body.
+The web UI writes `ui`, `schemes` and `notify` this way,
+and sends only what was changed in that browser tab.
+A server from before this route answers `405` and changes nothing.
+The body is `application/merge-patch+json` or `application/json`;
+the header is not checked.
+
+A merge patch cannot reach into a list, so for `schemes` there is one rule more:
+where the patch's `schemes` is an object, it is taken by name.
+Each name's scheme replaces the one of that name whole, or is added,
+and `null` removes it:
+
+```json
+{"schemes": {"Mine": {"format": "massimo-scheme/1", "name": "Mine", "light": {…}, "dark": {…}}, "Old": null}}
+```
+
+A scheme under another name than its own is `400`.
 `DELETE …/{key}` removes it,
 `{"ok": true, "key": "ui"}` also when it was not set.
 A key is 1 to 32 of lower-case letters, digits, `_`, `.` and `-`,
 starting with a letter; a bad key or a body that is not JSON is `400`,
-a body over 64 KiB `413`.
+a body over 64 KiB, or a merged document over it, `413`.
 
 Reading needs a signed-in user only; writing needs `preferences`,
 which manager, operator, viewer and the role integration have and guest not:
@@ -6783,12 +6860,13 @@ a guest's settings stay in its browser.
 Writing `notify`, the rules of what notifies one (Notifications, below),
 needs `notifications` in its place, which the same roles have:
 being told and choosing what go together (AP IntegrationLeftovers, D14-A),
-through routes of its own, `PUT` and `DELETE …/me/preferences/notify`,
+through routes of its own, `PUT`, `PATCH` and `DELETE …/me/preferences/notify`,
 beside its `GET`, which reads it as for any key.
 Without a signed-in user (an open server,
 or the API token) the routes answer `409`, and without a store `503`;
 the page then keeps its settings in the browser as before.
-A write is an audit row (`preference.set`, `preference.delete`,
+A write is an audit row (`preference.set` for a `PUT`,
+`preference.change` for a `PATCH`, `preference.delete`,
 the target `preference:<key>`) but no command, since nothing goes to a Cube,
 and takes no `Idempotency-Key`.
 
@@ -7088,6 +7166,20 @@ The audit (docs/store.md section 5): every request that changed something,
 or tried to, newest first.
 Needs `audit`, which only `owner` has by default; `503` without a store.
 
+**Rows of heating units** (HeatSource.D38-A).
+A caller through an integration (its key, also acting for a user,
+or the key of a user it made) is listed a unit's row
+only while it sees the unit ("Who sees a unit", under "Units"),
+a deleted one that is still kept too,
+and so none of a unit that is unknown, as a pruned one is.
+A unit's row is one with the target `unit:…`,
+or of a request below `/api/v1/units/`
+(a write another site's page sent is refused before its target is known).
+A row left out takes no place on a page,
+so that a page is as long as without it.
+Every other caller is listed every row,
+and every other row is the same for all.
+
 ```json
 [
   {
@@ -7130,11 +7222,15 @@ and `result` how it went: `ok` for a 2xx, `refused` for a `401`, `403` or `429`,
 `failed` otherwise.
 `detail` keeps the method, the path, the status, the milliseconds,
 the body's size and, when it is JSON of at most 4 KB, the body with `password`,
-`current_password`, `token`, `code` and `recovery` replaced by `…`
-(and the `pending` of the second step,
+`current_password`, `token`, `code`, `recovery` and every other field that
+holds a secret replaced by `…`, wherever it sits in the body
+(and on a route of their own the `pending` and `request` of the second step,
+the `key` of `maintenance/enter`,
+a push subscription's `endpoint`, `auth` and `p256dh`,
 the mail routes' `ca` and `to`,
-and the `email` and `drop_pending` of the routes of users and identities),
-however the field's letters are capitalised,
+and the `email` and `drop_pending` of the routes of users and identities);
+a name is matched in any letter case the server itself reads it in,
+`Password` as `password`,
 and the error of a failed answer.
 A request refused for a known user (a capability it lacks,
 a disabled user or role) is a row with who was refused, without its body.
@@ -7285,6 +7381,33 @@ and another's is `404`.
 A scoped user sees its own commands of the rooms of its scope alone,
 in a short form ("The filtered routes", under "A scoped user").
 
+**A heating unit's command** (`unit.set`, `unit.action`;
+"Commands to a unit", under "Units") has a rule of its own:
+
+- its author reads it, also without `read`, holding `units.control` or `units.read`;
+- so does a holder of `audit` who sees the unit ("Who sees a unit"),
+  and, where the unit is unknown (none is kept under the id the command
+  names), a holder of `audit`;
+- a refused command is judged by the unit its `target` names, as a sent one;
+- a caller through an integration, the author and a holder of `audit` among them,
+  reads it only while it sees the unit, so never where the unit is unknown;
+- a scoped user reads none.
+
+Every other caller with `read` gets `404` `command_unknown`.
+A caller without `read` gets one answer for every command it may not read,
+a Cube's, a unit's and an id that no command has:
+`403`, the refusal that names `read` as missing.
+The command has no `cube` and no steps,
+its `target` is `unit:<uuid>`,
+and its `request` holds, beside the method, the path, the query and the hash,
+the `item` (`field:<key>` or `action:<key>`) and the `value` or `params`.
+It is `sent` with its `202` and ends `acknowledged`, `failed` or `dropped`,
+keeping `status` `202`, with its `result`:
+`{"ok": true}`, or `{"ok": false, "code": "unit_refused", "error": "…"}`
+("Commands to a unit").
+No `command` event is sent on any stream for it;
+the log's line of its end names it in `command`.
+
 **`Idempotency-Key`**:
 a write route takes the header with a key of the client's choice,
 at most 128 characters, kept per user for 24 hours.
@@ -7293,6 +7416,11 @@ status and body, with the header `Idempotent-Replayed: true`,
 and sends nothing to the Cube; the same key with another request (the method,
 the path, the query or the body differ) is `422`,
 and one whose request is still running `409`.
+An accepted command to a heating unit is the exception:
+a retry with its key answers its `202` again
+for as long as the key is kept,
+also while the command waits for the unit's source, and sends nothing;
+a run of another action under that key is `422`.
 A key whose request was running when the server stopped is `503`
 with the row's `{"error": "server restarted", "code": "server_restarted"}`,
 since it got no answer.
@@ -7396,23 +7524,41 @@ the same source key of another integration is another unit.
   It is an audit row (`unit.describe`), without the request's body,
   and of a refused one with the error's `code` alone as its `error`,
   never its message;
-  it writes no command and no line of the log.
+  it writes no command,
+  and a line of the unit's log where it changed something
+  ("The log's lines of a unit", below).
 - `PATCH /api/v1/units/{source_key}/state` takes
   `{"values": {"mode": "Standby"}, "available": true}`,
   the changed values only, either member left out where unchanged.
-  A value of no field, or one its field's type or options do not allow,
+  A `null` for a field takes its value back:
+  the unit then holds none, as a new unit holds none,
+  and a `null` for a value it does not hold changes nothing.
+  A value of no field, a `null` for one too,
+  or one its field's type or options do not allow,
   refuses the whole patch.
-  It writes no audit row, command or log line.
+  It writes no audit row and no command,
+  and a line of the log only where the operating mode changed.
   A unit that was marked unavailable stays so until a patch says `true`.
 
 - `DELETE /api/v1/units/{id}` removes the unit, so that a mistyped key
   does not count for ever; `404` `unit_unknown` for a key without one.
   The unit is in no answer any more, for anyone, and its place is free;
   the same key put again is a new unit, with a new id.
+  It is an audit row (`unit.delete`), no command row,
+  and a line of the unit's log;
+  the unit's waiting commands end ("Commands to a unit", below).
   The store keeps the deleted unit's description, its state emptied,
-  as long as a command or log row names it.
-  It is an audit row (`unit.delete`), no command row and no log line.
-  Command and log rows that named the unit stay, and go on naming it.
+  while a command or an open alert names it,
+  and otherwise at most 32 deleted units of an integration,
+  the newest, for their log lines.
+  Command rows that named the unit stay, and go on naming it;
+  so do log lines while the unit is kept,
+  after which they fall to holders of `audit`.
+
+- `GET /api/v1/unit-source-keys` lists the source's own keys of its units,
+  `{"source_keys": ["boiler"]}`, the oldest first and no deleted one,
+  so that a source that lost track of them can remove the ones it no longer has.
+  It answers nothing else of a unit, and writes no audit row.
 
 The writes of a description and a state answer
 `{"id": "<uuid>", "source_key": "boiler", "available": true}`,
@@ -7424,6 +7570,7 @@ and then its state with every value and `"available": true`.
 Revoking or disabling marks the units unavailable,
 and they stay so until a state patch says `true`:
 neither the re-enable, nor a description, nor a patch of values alone does.
+They end the units' waiting commands as well.
 A unit put anew after a delete is a new unit,
 and is available as any new unit is.
 
@@ -7465,7 +7612,7 @@ and is available as any new unit is.
 - `GET /api/v1/units/{id}` is one of them; `{id}` is the uuid.
 
 ```json
-{"id": "<uuid>", "kind": "heat_source", "label": "Pelletsheizung", "available": true,
+{"id": "<uuid>", "kind": "heat_source", "label": "Pelletsheizung", "available": true, "connected": true,
  "updated_at": "2026-12-25T10:00:00Z",
  "groups": [{"key": "circuit", "label": "Heizkreis"}],
  "fields": [{"key": "mode", "label": "Betriebswahl", "type": "enum", "role": "mode", "group": "circuit",
@@ -7474,6 +7621,39 @@ and is available as any new unit is.
  "actions": [],
  "values": {"mode": "Standby"}}
 ```
+
+`available` is what the source last said of its unit,
+and `connected` what the server sees of the source.
+It is `true` while both hold:
+a units stream of the source's own key is open
+("GET /api/v1/units/events", below),
+and the source has made a request with that key within the last 90 s.
+Neither member changes the other,
+so that a source that dies without saying so leaves `available` as it was
+and `connected` `false`.
+
+**A source sends a request at least every 60 s**,
+for instance the state patch `{}`, which changes nothing and writes nothing.
+Every request the server authenticates with the integration's own key counts,
+also one it then refuses for a missing right:
+opening the stream or taking its ticket, a description, a state patch,
+a delete, a confirmation, the list of its keys.
+Not one of a route that needs no key,
+nor one refused with `401`, with `429` for a locked address
+or with `503` in maintenance.
+A call for one of its users (`X-MassimoHA-On-Behalf-Of`),
+a request with a key of a user it made,
+and an open stream by itself do not.
+A source that crashes or is stopped closes its stream, and shows at once;
+one that loses power or the network closes nothing,
+and shows 90 s after its last request.
+After 15 s more, commands to its units are refused.
+After a server start every unit reads as not connected,
+until its source has made a request and has its stream open.
+
+A source that reads nothing on its stream, not even the comment line,
+for 60 to 90 s opens it again.
+The server cannot see a stream that died silently beside working requests.
 
 Every `label` is the owner's in the caller's language
 (the `ui` preference, else `Accept-Language`),
@@ -7501,6 +7681,172 @@ A unit that the caller does not see answers `404` `unit_unknown`,
 as one that does not exist.
 The units of a removed integration are in no answer.
 A revoked or disabled integration's units stay, unavailable.
+
+#### Commands to a unit
+
+A caller with `units.control` sets a writable field of a unit it sees,
+or runs an action:
+
+- `POST /api/v1/units/{id}/set` with `{"field": "mode", "value": "Standby"}`;
+- `POST /api/v1/units/{id}/actions/{key}` with `{"params": {"temperature": 55}}`;
+  an action without parameters takes `{}` or no body.
+
+Both answer `202` with the command, `{"id": "<uuid>", "state": "sent"}`,
+and take an `Idempotency-Key` ("Commands and Idempotency-Key", above).
+The answer says that the command waits for the unit's source,
+not that anything was done.
+
+**What is checked**, against the unit's description:
+
+- the field is there and `writable`, or the action is there;
+- the value is of the field's type: a `bool`, a `number`,
+  a `text` of at most 256 bytes without control or format characters
+  (but the zero-width joiner) and without line or paragraph separators,
+  a `date` as `YYYY-MM-DD`, or one of an `enum`'s options;
+- a number is within `min` and `max`, both included,
+  and, where the field has a `step`, a whole number of steps from `min`,
+  or from 0 without one (within a millionth of a step);
+- every parameter of the action is given and no other,
+  each checked as a value is.
+
+The refusals, none of which repeats a value or a parameter sent:
+
+| Status | `code` | When |
+|--------|--------|------|
+| 400 | `unit_value_invalid` | a value or parameter the description does not allow; `key` names the field or parameter, `reason` is `type`, `option`, `min`, `max`, `step`, `control` or `missing` |
+| 400 | `unit_param_unknown` | a parameter the action does not have |
+| 400 | – | a body that is not the one above, an unknown member among them |
+| 404 | `unit_unknown` | no unit of that id, or one the caller does not see |
+| 409 | `unit_unavailable` | the unit is not available |
+| 409 | `unit_not_connected` | the unit's source has been not connected (no units stream open, or no request for 90 s) for longer than 15 s; after a server start, counted from it |
+| 409 | `unit_command_limit` | 8 commands of the unit wait already (`max`) |
+| 413 | `unit_body_too_large` | a body over 64 KiB |
+| 422 | `unit_no_control` | no such field, a field that is not writable, or no such action |
+
+A scoped user reaches neither route (`404`).
+Each request is an audit row (`unit.set`, `unit.action`)
+without its body and without the action's key,
+and of a refused one with the error's `code` alone.
+
+**The end.** A command waits 60 seconds for its source's confirmation,
+and ends once, with one line of the unit's log:
+
+| State | `result.code` | When |
+|-------|---------------|------|
+| `acknowledged` | – | the source confirmed it |
+| `failed` | `unit_refused` | the source refused it; `result.error` is its text |
+| `failed` | `unit_timeout` | the source was sent it and did not confirm it within 60 s |
+| `dropped` | `unit_lost` | it did not reach the source within 60 s |
+| `dropped` | `unit_deleted` | the unit was removed while it waited |
+| `dropped` | `integration_disabled` | the integration was disabled or revoked while it waited |
+| `dropped` | `server_restarted` | the server stopped while it waited; found at the next start |
+
+#### A command at the unit's source
+
+A source gets the commands to its units on the units' stream
+("GET /api/v1/units/events", below), with its own key,
+as `unit_command` events:
+
+```
+event: unit_command
+data: {"command":"<uuid>","unit":"<uuid>","source_key":"boiler","item":"field:mode","value":"Standby","expires_in":60}
+```
+
+| Member | |
+|--------|--|
+| `command` | the command's id, which the confirmation names |
+| `unit`, `source_key` | the unit, by its id and by the source's own key |
+| `item` | `field:<key>` of a set, `action:<key>` of a run |
+| `value` | of a set |
+| `params` | of an action, `{}` for none |
+| `expires_in` | the seconds left to confirm it |
+
+The event goes to the source's own key alone,
+on the newest stream that key has open,
+and needs no `units.read`.
+It has no id and is never replayed.
+A command written to a stream once is never sent again,
+also where the write failed or the stream was cut,
+so that nothing runs twice.
+One that no stream has been written yet,
+made while the source was not connected,
+goes to the next stream that connects, the oldest first,
+while its time lasts.
+Such a command is taken only within 15 s of the source ceasing to be connected
+(or of the server's start):
+after that it is refused with `409` `unit_not_connected`.
+A client that repeats an `Idempotency-Key` gets the earlier answer again,
+an earlier `unit_not_connected` or `unit_unavailable` too,
+so a retry after the source is back takes a new key.
+
+**The confirmation** is `POST /api/v1/units/{id}/commands/{cmd}`
+with `{"ok": true}`, or `{"ok": false, "error": "…"}` (`error` optional,
+and only with `false`),
+and answers `200` `{"id": "<uuid>", "state": "…"}`, the state the command has.
+The own key of the integration that provides the unit alone sends it:
+every other caller, a call for one of its users among them,
+is `403` `unit_source_only`.
+A unit the key does not provide is `404` `unit_unknown`,
+and a command that is not that unit's `404` `command_unknown`.
+The server keeps the first 200 characters of `error`,
+control and format characters as spaces.
+The first confirmation ends the command.
+A later one changes nothing and answers its state;
+an `ok` that comes after a `unit_timeout` or `unit_lost`
+is written to the log once (`unit_late`) and settles the alert.
+
+A source acts on a command only within `expires_in`,
+and confirms it as soon as it knows the outcome, a refusal included.
+
+#### The log's lines of a unit
+
+What happens to a unit is in the log (`GET /api/v1/log`, a Cube's log
+and their streams) as lines of the server's own:
+
+| `kind` | `level` | When |
+|--------|---------|------|
+| `unit_acknowledged` | info | a command was confirmed |
+| `unit_refused` | info | the source refused a command |
+| `unit_unanswered` | warn | a command got no confirmation in time (`result` `timeout`) or did not reach the source (`lost`); the only alert of a unit. It is at info, and no alert, where a command made later for the same field or action was confirmed before this one's time was up |
+| `unit_late` | info | a success confirmed after that |
+| `unit_cancelled` | info | the server ended a command: `reason` is `unit_deleted`, `integration_disabled` or `restart` |
+| `unit_mode` | info | the value of the field with the role `mode` changed; a value taken back has no `to` |
+| `unit_label`, `unit_label_remove` | info | an owner's label was set or removed |
+| `unit_describe` | info | the source put a new or changed description |
+| `unit_delete` | info | the source removed the unit |
+| `unit_change` | info | any other change of a unit; no request writes one today |
+| `unit_settled` | info | a person settled the unit's alert |
+
+The `summary` has the `unit` (its id) and its `name`,
+where the line is of one part `item` and `item_name`,
+and, as the line has them, `value` or `params`, `from` and `to`,
+`value_name`, `from_name` and `to_name` of an option,
+`result`, `error` and `reason`;
+a `unit_describe` of a new unit's first description has `new` `true`.
+The names are those of now, in the reader's language;
+a line of a unit that is no longer kept has the ones it was written with.
+**The lines that a source alone can cause**, `unit_mode`, `unit_describe`
+(the first one of a unit among them) and `unit_delete`, are bounded:
+at most 5 of them in 10 minutes for one source key of an integration,
+also where the unit was removed and made again under it,
+and 64 for all of an integration's keys.
+What is over is left out;
+at the end of the 10 minutes the newest of it is written,
+one of the unit (`unit_describe` or `unit_delete`) and one of its mode,
+so that the last state is in the log,
+and `left_out` says how many of its sort went unwritten before it.
+A line written meanwhile says it instead.
+The counts end with the server.
+
+**Who sees a unit's line** is decided by the unit, not by `audit`:
+whoever sees the unit ("Who sees a unit", above), a deleted one too,
+and reads the log (`read`).
+A line whose unit is unknown
+(a deleted unit no longer kept, one a restore took away,
+or one of a removed integration)
+is for a holder of `audit` who does not come through an integration.
+A scoped user, a guest of an apartment among them, never sees one,
+on a page, a stream or among the alerts.
 
 #### The owner's labels of a unit
 
@@ -7556,7 +7902,9 @@ a label also holds no format character but the zero-width joiner.
 
 Each write is an audit row (`unit.label`, `unit.label_remove`)
 without the request's body, a refused one with the error's `code` alone;
-none is a command or a line of the log, and none takes an `Idempotency-Key`.
+one that changes a label is a line of the unit's log
+(`unit_label`, `unit_label_remove`, with `changes.label` and `lang`);
+none is a command, and none takes an `Idempotency-Key`.
 The row's `path` names an item without an option's value
 (`option:<field>:`, of a field's key that holds `:` its part before it),
 and holds `…` for a text that is no item's form.
@@ -7572,6 +7920,10 @@ or `?ticket=` of `POST /api/v1/units/events/ticket`
 which opens this stream and no other;
 `?lang=` names the language as on a Cube's stream.
 A scoped user reaches neither route (`404`), as no unit route.
+The own key of an integration opens the stream and takes a ticket
+also without `units.read`,
+and gets the commands to its units there as `unit_command`
+("A command at the unit's source", above).
 
 On connect, one `unit` event per unit the caller sees,
 then an event for each change:
@@ -7588,8 +7940,13 @@ data: {"id":"<uuid>"}
 | Event | Data | When |
 |-------|------|------|
 | `unit` | the unit, as `GET /api/v1/units/{id}` answers it | on connect; its description or labels changed; the caller sees it from now on |
-| `unit_state` | the unit, likewise | its values or availability changed |
+| `unit_state` | the unit, likewise | its values or availability changed, or `connected` did |
 | `unit_gone` | `{"id"}` | the source deleted it, or the caller sees it no more: the client takes it away |
+| `unit_command` | a command ("A command at the unit's source") | to the unit's source alone, without an `id` |
+
+`values` is always the whole of what the unit holds:
+a client replaces the unit it shows,
+and a field whose value the source took back is not in it.
 
 A unit that becomes unavailable
 (its integration was disabled or revoked, or its source says so)
@@ -7632,7 +7989,8 @@ and a restore of a server backup, end every units stream,
 and its client gets `resync`.
 A comment line every 30 seconds keeps the stream alive,
 and at each the caller is asked again whether it is let in,
-for `units.read`, not `read`.
+for `units.read`, not `read`
+(a source's own key needs neither).
 A caller that has gained or lost `units.control` since the line before
 is sent the units it sees again there, as `unit`,
 so that their `control` marks are right;
@@ -7728,7 +8086,7 @@ the server reaches it only through a router, if at all.
 A Cube with DHCP on and no lease uses its fallback address,
 192.168.0.222/16 from the factory (docs/cube-protocol.md),
 and refuses a connection from another network;
-`massimo netconfig -sn <serial> -broadcast -static …` gives it a fixed address
+`massimo cube network -sn <serial> -broadcast -static …` gives it a fixed address
 (docs/admin/cli.md).
 The networks are read again at most every 30 seconds.
 
@@ -7758,7 +8116,7 @@ it all the same (the log's `hold` with `memory_slots`).
 A reboot of the Cube (`POST …/reboot`, below) drops the radiograms it holds.
 The server reads no budget of its own for it: the readings are those its writes,
 its proxy's clients and its reconnects bring,
-the periodic refresh (`serve -refresh`,
+the periodic refresh (`server run -refresh`,
 or `refresh_interval` in the settings) among them.
 
 ```json
@@ -7878,7 +8236,7 @@ with `since` and for a hold `until` where they apply:
 - `held`:
   the Cube is lost, its connection held open since the loss,
   until `until` at the latest,
-  so that it resumes once the network is back (`serve -cube-hold`,
+  so that it resumes once the network is back (`server run -cube-hold`,
   docs/admin/server.md);
 - `stale`:
   the Cube answers discovery from its address,
@@ -7976,7 +8334,7 @@ so `budget` and `pending_radiograms` do not change on their own while devices ac
 After radio writes through the API,
 once the devices had two minutes and the re-reads below are done,
 the server reconnects to the Cube for a fresh report if radiograms were still pending,
-at most every 15 minutes and only while the periodic refresh (`serve -refresh`) is on;
+at most every 15 minutes and only while the periodic refresh (`server run -refresh`) is on;
 the stream then sends `hello` and `connected`,
 and `connected` is false for the moment of the reconnect.
 Likewise the Cube changes a device's configuration only once the device has
@@ -8053,7 +8411,7 @@ Discovery lists the Cube as found while it answers, with that row in `removed`;
 a line in the settings file does not bring it back by itself.
 
 A Cube served by serial for this run only (`-sn` without a row)
-is not in the store and answers `409` to `PUT` and `DELETE`; `serve -addr`
+is not in the store and answers `409` to `PUT` and `DELETE`; `server run -addr`
 runs without a store, so these routes answer `503` there.
 
 ### GET and PUT /api/v1/settings
@@ -8095,7 +8453,7 @@ and leaves `in_effect` the flag's:
 a start without the flag takes the stored value.
 `applies` stays the setting's own, `now` for a stale threshold,
 and `fixed_by` wins over it for the run.
-`serve -poll 0` asks the Cubes for their device lists never,
+`server run -poll 0` asks the Cubes for their device lists never,
 `in_effect` `"0"` and `fixed_by` `-poll`, while the setting keeps its range.
 `poll_interval` is how often the server asks each Cube for its device list,
 10 seconds by default, which costs no radio time;
@@ -8172,7 +8530,7 @@ says that a server without regular users is kept open on purpose,
 and applies at once: `GET /api/v1/me` then says `kept_open`,
 and the web UI does not ask for the first owner.
 The web UI sets it from the sign-in card once the page's own address is entered,
-and System settings → Users turns it off again (docs/ui.md).
+and System settings → Users turns it off again (docs/use/web-settings.md).
 It changes nothing about who is let in:
 the local network alone, as on any open server (Authentication).
 It counts only while the server has no regular users:
@@ -8187,8 +8545,8 @@ With regular users, `in_effect` is `false`, and `true` is `409`;
 says which form a new login name must have; it applies at once
 (another value is `400 setting_choice_bad`).
 `auth.reset_settle_by_other`, true by default, says that the finding of a reset
-of a second factor is settled by someone other than whoever made the reset,
-an owner excepted ("GET /api/v1/log/alerts"); it applies at once, and only a
+of a second factor that a user made is settled by an owner alone
+("GET /api/v1/log/alerts"); it applies at once, and only a
 user of the role owner writes it, a value or `null` (`403 setting_owner_only`);
 each change is a row of the audit, as every settings write is.
 `auth.password_reveal`, true by default,
@@ -8198,7 +8556,7 @@ and applies at once (AP MobileApp, D84-A): off, no field shows one,
 the browser's own eye hidden either way;
 `GET /healthz` says it as `password_reveal`,
 since the sign-in reads it before anyone signs in,
-and System settings → Users has its switch (docs/ui.md).
+and System settings → Users has its switch (docs/use/web-settings.md).
 `proxy.enabled`, true by default,
 is the switch of every Cube proxy listener
 and applies at once ([docs/proxy.md](proxy.md)).
@@ -8215,6 +8573,14 @@ It needs `settings`, as the other switches do.
 An integration that holds `settings` or `cubes` may stop the proxy too,
 and with it Home Assistant's own `maxcube` integration,
 which reads through it.
+`page.cubes_loaded`, `auto` by default, says how many Cubes a page loads at once:
+`all`, every Cube served, or `one`, one card open at a time,
+whose rooms alone are read and followed (docs/use/web-rooms.md);
+`auto` is `one` on a box of one processor core and an ARM processor,
+a Raspberry Pi 1 or the first Pi Zero, else `all`.
+It applies at once, `in_effect` saying `all` or `one`,
+and `auto` saying what `auto` is on this server.
+The server reads every Cube whatever it says.
 `announce`, `auto` by default,
 says whether the server announces itself on the LAN by mDNS (docs/admin/server.md,
 "The announcement on the LAN"):
@@ -8256,8 +8622,9 @@ the log gets a line `time_zone` at warn,
 `{"zone": "UTC", "occasion": "created"}` (or `"changed"`),
 once at the creation or at a change to such a value,
 not at each start; a line the log lost while the zone is still not named
-(its prune, or a crash before the log wrote it) is told again
-at a start and by the minute check.
+(a restore, or a crash before the log wrote it) is told again
+at a start and by the minute check,
+which also settles an open line, recorded or not, where the zone is named.
 It is a log alert (`GET /api/v1/log/alerts`)
 that a change to a named zone (an `Area/Location` name outside `Etc/`)
 settles itself, by a line `time_zone_ok`,
@@ -8285,7 +8652,8 @@ A number setting takes a JSON number, or the number as a string,
 `auth.password_reveal`, `auth.reset_settle_by_other`
 and `proxy.enabled` `true` or `false`,
 `auth.user_names` `any`, `email` or `email_mx`,
-`announce` `auto`, `on` or `off`, `update.channel` a name,
+`announce` `auto`, `on` or `off`, `page.cubes_loaded` `auto`, `all` or `one`,
+`update.channel` a name,
 `update.auto` `off` or `night`, `update.auto_window` a window as above,
 `serverbackup.time` a time `HH:MM`, `server.time_zone` a zone as above,
 and `labels.languages` a list of languages as below.
@@ -8333,7 +8701,8 @@ The client's `link` is `rebooting` until the Cube's greeting,
 three minutes at most, and the server's log has no loss for it.
 `409` also comes while the Cube's serial or address is not known yet,
 `502` when `R` could not be sent.
-`massimo netconfig -reboot` sends the same request without the server (docs/admin/cli.md).
+`massimo cube network -reboot` sends the same request without the server
+(docs/admin/cli.md).
 
 ### POST /api/v1/cubes/{sn}/refresh
 
@@ -8477,7 +8846,7 @@ such as the original software, a run waits for it,
 up to 30 seconds (docs/proxy.md, "Discovery"),
 and a run it interrupts lists only what it heard before.
 `503` when the server cannot have the discovery port (UDP 23272,
-the only one the Cubes answer to, or the address of `serve -discover-listen`),
+the only one the Cubes answer to, or the address of `server run -discover-listen`),
 for example because another program holds it.
 `serve` also runs discovery at the start and every 30 minutes (`-discover-interval`,
 `0` for on request only),
@@ -8615,22 +8984,37 @@ shutter contacts carry `window_open`.
 A radiator or wall thermostat in a boost has, beside `state`,
 `mode_before_boost`, read-only:
 the mode it had when the boost began, `auto`, `manual` or `vacation`.
+As a device's mode lags, a mode sent to it
+by the API, the web page or a client of the LAN proxy
+is that mode where the boost begins while the device does not show it yet:
+within the five minutes the write has to be shown,
+until the device shows it,
+and unless it reports a third mode meanwhile, one set elsewhere;
+where the device had no mode when it was sent,
+the first other one reported counts as the one from before.
+A write the Cube refused or discarded is not used,
+and the commands of restores, pairing and the room checks are not noted.
+Where a boost is sent to a device that still reports an earlier one,
+a mode sent since and not shown is named from then on;
+the next read gives it, as no `state` event does.
 A device the Cube marked out of date right before the boost
 counts with its last report's mode.
 It is absent outside a boost,
 and where the server did not see the boost begin:
-it had no state of the device right before it,
+it had no state of the device right before it and no such mode sent,
 or saw the boost first at a connect,
 as a server started during a boost does,
 or after a lost connection it held resumed.
 It is dropped too where a connect or such a resumption finds a boost
-more than 60 minutes, the longest boost, after the one seen began.
+more than 60 minutes, the longest boost, after the one seen began,
+or after the last one sent while the device showed it.
 The server keeps it in memory alone.
-As a device's mode lags its setpoint,
-a boost started right after a change of mode,
-before the device reported that,
-can name the mode from before the change.
-So can a later boost after a held connection resumed,
+A change made at the device itself
+and not reported before the boost cannot be known:
+the mode from before the change is named then,
+or the one sent, where the device has not shown that yet.
+A later boost after a held connection resumed
+can name a mode from before a change too,
 where the first device list to arrive then was an old answer,
 made before the change.
 A virtual wall thermostat has none.
@@ -9512,7 +9896,7 @@ Body:
 | mode       | fields                                   | effect                                        |
 |------------|------------------------------------------|-----------------------------------------------|
 | `manual`   | `temp` (4.5 … 30.5, steps of 0.5)        | hold `temp`                                   |
-| `auto`     | optional `temp`                          | follow the week program (`temp` until the next switch point) |
+| `auto`     | optional `temp`                          | follow the week program (`temp` until the next switch point, at the latest midnight) |
 | `vacation` | `temp`, `until` (`"YYYY-MM-DD HH:MM"`, half hours) | hold `temp` until `until`, then auto |
 | `boost`    | none (`temp` is ignored by the devices)  | open the valves by the thermostats' boost settings (`boost_minutes`, `boost_valve_pct`) for their boost time, then back to the mode they had |
 
@@ -10171,6 +10555,11 @@ that fit under the ceiling now;
 the costs are estimates, a wakeup about 3 % and a radiogram 1.25 %.
 `backup` says whether the run takes a backup first
 (a Cube with a row in the store).
+`stuck`, with `held_slots` and `max_slots`, is there
+where the Cube may send nothing on of what it takes:
+10 or more of its memory slots held at a duty cycle of 0 %
+with nothing sent to it for 15 minutes, or the run it holds found so.
+`POST …/reboot` frees it.
 `warnings` holds `silent` for a room with a member the Cube holds no state for.
 A request with nothing that differs answers `400 config_nothing_to_send`,
 one that would put a minimum above the maximum `400 config_min_above_max`.
@@ -10226,7 +10615,7 @@ starts the run (capability `configure`, `locked` also `lock`)
 and answers `202` with `{"id": "…", "rooms": 2}`.
 The plan is made again; another hash answers `409 config_plan_changed`.
 A Cube has one run at a time (`409 config_run_running`),
-and none during a restore (`409 restore_running`);
+and none during a restore (`409 restore_running`, also for a retry, an undo and `DELETE`);
 a restore is refused while a run runs or waits.
 A Cube with a row in the store is backed up first (`before_restore`,
 note "settings run"; `503 config_backup_not_stored`).
@@ -10264,6 +10653,28 @@ and where the stored run cannot be read the writes are refused.
 
 The run sends one room at a time, its commands one after another
 through the queue at low priority.
+All Cubes send on one frequency, so what sends settings takes turns:
+the next room, of any Cube, begins once the last one sent is confirmed
+or has failed, or 60 seconds after its last command without either.
+Runs in line go by who asked first, and a run asks again for each room;
+one that waits for anything else (`budget`, `cube`, …) holds nobody up.
+A restore takes the turn for each step,
+but does not wait for its own last one.
+A single write of settings or of a week programme
+(`PUT …/config`, `PUT …/program`, `POST …/repair/config`)
+waits for what another Cube has on the air, before the runs in line,
+and is answered once its Cube took it;
+where its time limit ends first it answers `502 command_timed_out`
+and nothing is sent.
+Temperatures, modes, the boost and the key lock go at once;
+the next turn of another Cube begins five seconds after them at the earliest.
+Moving, pairing and removing devices take no turn.
+
+A Cube can accept every command and send none of them on, until it is rebooted:
+its memory slots stay held and its duty cycle at 0 %.
+Where a run's Cube still says so at a greeting
+two minutes or more after a room was sent, the run sends it no more
+(`why` `stuck`) and goes on by itself once the slots are free.
 At a room's turn its commands are built again:
 a value the thermostat has by now is not sent,
 one that is no longer the plan's `old` is skipped.
@@ -10271,7 +10682,10 @@ It waits while the Cube is not connected or does not answer
 (a command left unanswered pauses the run for a minute),
 while the next command would take the budget above 70 %
 or the free memory slots are too few
-(counting what it has sent itself since the Cube's last report),
+(counting, by the estimate, what it has sent itself since the Cube's last greeting:
+the replies to its sends can lag far behind the real duty cycle,
+so the run reconnects for a fresh figure two minutes after its last send,
+and then ever less often, at the latest every ten minutes),
 and, up to an hour, while a member of the room fell silent after the run began
 and the room would otherwise get a radiogram to all its members.
 A room goes in parts where the free memory slots, read once more,
@@ -10291,7 +10705,8 @@ and where the user who started it, or the API key, may no longer send it
 of a call through an integration, the integration's own user, its link,
 its installation and its approval are needed too.
 The two hours leave out the wait after a start.
-A restore of the server's users or integrations ends it as `starter` too,
+A restore of the server's users or integrations ends it as `starter` too
+(a Cube's restore goes on),
 as its user's and key's ids may be somebody else's afterwards.
 
 A run of a Cube with a row in a writable store is kept there
@@ -10337,7 +10752,10 @@ after a restart too where it is stored:
 `aborted` or `interrupted`;
 `why` is `cube`, `budget`, `queue` (other commands held the queue),
 `reading` (a cut-off command waits for its device to be read), `silent`,
-`restart`, `update` or `store` (the run could not be stored, so nothing is sent),
+`restart`, `update`, `store` (the run could not be stored, so nothing is sent),
+`turn` (another Cube has its turn; a run that waits
+for its own last room to be confirmed stays `running`)
+or `stuck` (the Cube sends nothing on of what it takes),
 and of an interrupted run `idle`, `stopped`, `away` or `starter`.
 The state of a room, a thermostat and a change is `waiting`, `sending`,
 `sent`, `confirmed`, `unconfirmed`, `partial`, `failed`, `skipped`
@@ -10444,12 +10862,17 @@ It is taken from the Cube's greeting, which gives the time to the minute,
 so it runs up to a minute behind the Cube's own,
 and is omitted where the Cube's time is unknown.
 `next_switch` is
-when the room's temperature next changes, `"2026-12-24 17:00"`,
-looking a week ahead;
-a switch point between two equal temperatures is no change,
-and midnight is one where the next day starts at another temperature.
-It is omitted where the Cube's time is unknown
-or the programme never changes.
+the room's next switch point, `"2026-12-24 17:00"`:
+the next time the temperature changes that day,
+else the midnight that ends the day, `"2026-12-25 00:00"`.
+A switch point within a day between two equal temperatures is no change.
+Midnight always counts, whether the temperature changes there or not,
+since a temperature sent in `auto` ends there
+([cube-protocol.md](cube-protocol.md),
+"How devices report");
+a programme that holds one temperature all week therefore names the next midnight.
+It is omitted where the Cube's time,
+or the programme's temperature at that time, is unknown.
 Neither is part of the tag.
 
 **The programme's tag.**
@@ -10609,6 +11032,12 @@ The window closes when the Cube answers a passed `a:` with `A:`;
 one the Cube does not answer leaves it open until it ends.
 While one `a:` is under way, however long its answer takes, another is refused.
 The window is kept in memory, so that a restart of the server closes it.
+The maintenance mode closes it too: switching the mode on closes every
+window, the change line `cube.reset_window.close` with who switched it on
+from the page, without a user for the command line or an app.
+While the mode is on no client's `a:` passes,
+and `POST` is `409` `reset_window_in_maintenance`
+for the requests the mode lets in.
 Opening and closing it are lines of the log with the user,
 and so is what became of a passed `a:`
 (a `change` with `action` `cube.reset_window.accepted` or `cube.reset_window.unanswered`,
@@ -10674,7 +11103,7 @@ uses the same mode (proxy.md).
 
 ### GET /api/v1/cubes/{sn}/backup?format=yaml|json
 
-A backup file as `massimo backup` writes it: rooms,
+A backup file as `massimo cube backup` writes it: rooms,
 devices with configuration and state, Cube settings, NTP servers,
 plus the raw protocol lines.
 YAML comes as an attachment named `massimo-backup-<serial>-<time>.yaml`.
@@ -10702,7 +11131,7 @@ The settings of the section Settings decide how long they are kept:
 a Cube's newest `backups.keep_newest` whatever their age,
 of the others an automatic one for `backups.keep_days_auto` days and the rest for
 `backups.keep_days_manual`.
-A Cube without a row in the store (`serve -addr`) has no history:
+A Cube without a row in the store (`server run -addr`) has no history:
 these routes answer `503`, and `GET …/backup` works as before.
 
 A Cube the store keeps a row of and no runtime serves keeps its backups in reach:
@@ -10822,7 +11251,7 @@ Capability `backup`.
 
 ### POST /api/v1/cubes/{sn}/restore/plan
 
-What restoring a backup would send, the dry run of `massimo restore`.
+What restoring a backup would send, the dry run of `massimo cube restore`.
 The body is the backup file, which may be edited by hand:
 JSON with `Content-Type: application/json`,
 YAML with `application/yaml` or `text/yaml`;
@@ -10848,7 +11277,9 @@ Nothing is written.
   "notes": ["device 123456 \"New\" (radiator_thermostat, MEQ0000000) is not paired with this cube; pair it and restore again"],
   "radio_commands": 1,
   "duty_cost_pct": 4.25,
-  "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}
+  "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"},
+  "ceiling_pct": 70,
+  "waits": false
 }
 ```
 
@@ -10868,6 +11299,9 @@ an estimate that errs high and is not measured
 (a move of a device to another room is several radiograms);
 `budget` is what the Cube last reported,
 so a client can show the cost against it.
+A restore keeps under `ceiling_pct` of the hour's budget;
+`waits` says that it would wait for budget or memory slots before its end.
+`duty_cost_pct` counts the wakeups too.
 `plan` is a SHA-256 over the step list (the texts and the command lines);
 `POST …/restore` takes it and refuses to send when the plan it computes then differs,
 so what is sent is what was shown.
@@ -10891,95 +11325,153 @@ Cube is not connected;
 
 ### POST /api/v1/cubes/{sn}/restore?plan=<hash>
 
-Send the plan: the same body and options as for the plan,
+Run the plan: the same body and options as for the plan,
 plus the hash it answered.
 The server computes the plan again and, when the hash is the same,
-answers `202` at once and sends the steps one after the other through the Cube's
-queue at low priority, so that setpoints and other user commands go first.
-A configuration write made meanwhile goes between two steps;
-a later step that sets the same values replaces them:
+answers `202` at once:
 
 ```json
 {"id": "f0eb2372c18a88c5", "steps": 2}
 ```
 
-Each step is reported on the event stream as `restore_step` and the end as
-`restore_done` (below), and `GET …/restore` shows the state at any time.
-As the command, the restore stops at the first step the Cube refused or that failed;
-the steps after it are not sent and the state is `failed`.
-After radio writes the server follows up the devices' configurations as after
-`PUT …/devices/{rf}/config`.
 A Cube with a row in the store first keeps a backup of its configuration
 (`before_restore`; the restore is refused with `503` when it cannot be stored)
 and the file of the body (`upload`), both with the user;
 a stored backup restored by `backup=<id>` is not stored again.
-After the restore the file restored is what the next automatic backup compares with,
-so a restore that wrote everything leaves nothing to back up.
 
-Refused with `409` while a restore is running on this Cube,
-when the plan has changed since it was made (another client wrote to the Cube,
-or the backup or the options differ from the plan request;
-the message has both hashes, plan again),
-and when the plan has radio commands while the Cube's duty cycle is above 80 %,
-the message saying the percentage (the write test on hardware ran up to there;
-a restore without radio commands, names and clock only,
-is sent whatever the duty cycle);
+The restore is a run of the Cube, like a settings run
+(`POST …/config/run`): one at a time, kept in the store,
+waiting for the budget and resumed after a restart.
+Its steps go in this order:
+the clock and the portal; the names, with the rooms to be made;
+one step per device that moves to another room;
+one step per device for its settings and week programme;
+with `state`, one step per room (a room's setpoint reaches every member;
+a device in no room has its own).
+At each step's turn the plan is made again for that part:
+nothing left is done, else what it gives is sent.
+No step begins while an earlier one of the clock, names or moves is to be sent.
+
+- A move sends the leave and the join as one step.
+  It waits for its own cost only; once the leave is accepted
+  the join is sent whatever the ceiling says, and an abort does not part them.
+  A move that alone costs more than the ceiling starts once the Cube reports at most 5 %.
+  A move cut off is judged by the device's C line alone, the links not being read:
+  where it names the new room the move is through, else both halves are sent again.
+- Where the members of a room differ in the backup, the majority holds,
+  on a tie the room master's; a boost is not restored.
+  A state somebody changed since the plan was made is left alone
+  (`skipped` `changed`), a holiday that has ended too (`skipped` `ended`).
+  A device the restore moved in that shows what its old or new room showed at the plan
+  was changed by the move, not by somebody.
+- A step the Cube discards is `failed`.
+  A failed names step ends the restore; after a failed move
+  that device's later steps are skipped (`move_failed`), the others go on.
+  A step the Cube accepted and the device does not show is `unconfirmed`;
+  it ends nothing.
+
+The restore never ends for the budget, nor where its starter may no longer send:
+a restore that stops half way leaves a mixed Cube.
+It ends as interrupted where the Cube was not reachable for two hours,
+the server was away for more than a day, or the Cube is removed.
+No automatic backup is taken while it goes;
+once every step is accepted the file restored is what the next one compares with.
+
+Refused with `409 restore_running` while a restore goes on this Cube,
+`409 config_run_running` while a settings run does,
+`409 restore_plan_changed` when the plan has changed since it was made
+(the message has both hashes, plan again);
 `400` without `plan` and for everything the plan request refuses with `400`;
 `409`, `413` and `503` as for the plan.
-The restore writes the Cube's structure one change at a time, as a rename or move does:
-after its body is read it waits for a change still running,
-and is refused with `503` and `structure_change_running` when that did not end within 2 minutes,
-or with `409` and `restore_running` when another restore started meanwhile;
-a structure change asked for while the restore runs waits for its end.
-The Cube changes a device's configuration only once the device acknowledged the
-write (one to four minutes),
-so a plan made right after a restore still lists the radio steps until the
-follow-up re-read saw the change.
+
+`POST …/restore?retry=<id>`, with no body, sends the steps not done
+of the restore that is over, and answers with the same `202` and `id`.
+`404 restore_none` where the Cube's run is not that restore,
+`400 config_nothing_to_send` where nothing is left.
+A move whose C line does not name its new room has its links sent again,
+and leaves the room the C line then names.
+`400 restore_backup_other_cube` where another Cube answers by then.
+
+A restore, at the plan too, and a settings run are refused with
+`409 cube_other_serial` where the Cube greets with another serial than the one configured
+(letters' case does not count).
+While a run goes, nothing is sent to another Cube: it waits for its own (`waiting: cube`).
+
+#### Moves and names
+
+A move is sent as a leave, a join with the devices then in the new room,
+and the room list.
+Cut off, the C line is read first.
+Where it names the new room, the links are through and the room list alone is written;
+else both halves are sent again, three times at most.
+A move never ends parted without saying so:
+where its links are not through at the end, the step is `unknown`
+and the restore fails with `restore_move_failed`, naming the device;
+a Retry sends it again.
+The names, the clock and the portal are written again
+after every restart that cut them off;
+a move or a device's step is given up where it was on its way at a second one,
+while a step that only waits stays waiting.
+A names step that does not end done ends the restore.
+A clock step whose NTP configuration the Cube does not answer three times fails,
+and the restore goes on.
+
+#### The structure lock
+
+Until a restore's last names or move step is done, the Cube's structure is locked:
+renaming a room, `PUT …/devices/{rf}`, removing a device, deleting a room,
+`POST …/pairing` and every repair that changes rooms or links answer
+`409 config_locked`, naming the restore in `params.run` and who started it in `params.by`.
+The LAN proxy answers a client's metadata writes, deletions, link commands
+and pairing without sending them.
+Setpoints, modes, boost, holiday, error resets, wakeups and the clock stay free.
+After those steps only the settings are locked,
+as during a settings run ("The settings lock").
 
 ### GET /api/v1/cubes/{sn}/restore
 
-The last restore of the Cube since the server started:
+The Cube's restore, going or over (capability `read`), `{"state": "none"}` where
+its run is none: a later settings run takes its place.
+A restore of a Cube with a row in the store is read back after a restart.
 
 ```json
-{
-  "id": "f0eb2372c18a88c5",
-  "state": "running",
-  "plan": "558237da9e11cf498b34896fa99b7a4ebe3d05ff163a197e37a76f19b79fd804",
-  "started": "2026-11-05T21:19:32+01:00",
-  "steps": [
-    {"what": "write room and device names (…)", "radio": false,
-     "result": {"ok": true, "budget": {…}, "time": "2026-11-05T21:19:32+01:00"}},
-    {"what": "0a010d \"Radiator Bedroom\": temperatures …", "radio": true, "device": "0a010d", "room": 6}
-  ],
-  "sent": 1,
-  "radio_commands": 1
-}
+{"id": "f0eb2372c18a88c5", "state": "running", "waiting": "budget", "plan": "…", "by": "anna",
+ "started": "…",
+ "steps": [{"what": "…", "radio": true, "device": "0a010d", "room": 6, "state": "waiting", "why": "budget"}],
+ "sent": 1, "radio_commands": 4, "before_backup_id": 41,
+ "budget": {"duty_cycle_pct": 66, "free_memory_slots": 50, "updated_at": "…"}, "ceiling_pct": 70}
 ```
 
 `state` is `running`, `done` or `failed`;
-`{"state": "none"}` before the first restore.
-`steps` are the plan's, each with `result` once it ran: `ok`,
-`discarded` when the Cube refused the radiogram, `error`,
-the `budget` the Cube reported after it and the `time`.
-`sent` counts the steps the Cube accepted; `finished` and, for a failed restore,
-`error` (which step and why) come with the end.
+`waiting`, while nothing is sent, is `cube`, `budget`, `queue`, `reading`, `restart`,
+`update`, `store`, `turn` or `stuck`.
+A failed restore has `error` and `code`:
+`restore_aborted`, `restore_interrupted` or the first failed step's.
+A step's `state` is `waiting`, `sending`, `sent`, `confirmed`, `unconfirmed`,
+`failed`, `skipped`, `unsent` or `unknown`, with `why` where it has a reason
+(`changed`, `gone`, `ended`, `silent`, `move_failed`, `slots`, `restart`),
+and `result` once it ran.
+`why`, where the restore was aborted or interrupted, is `aborted`
+or the reason of the interruption (`stopped`, `idle`, `away`),
+also where `code` names a parted move instead.
+Each step has its `kind` (`clock`, `portal`, `names`, `move`, `device`, `state`),
+and a move that ended with its device perhaps linked in neither room `no_room: true`.
+`counted_pct`, while `waiting` is `budget`, is what the restore counts the budget at:
+`duty_cycle_pct`, or the greeting's figure with what was sent since, where that is more.
+`before_backup_id` is the backup taken before the restore, left out once it is deleted:
+restoring it (`?backup=<id>`, with a plan like any restore) is the only undo;
+it removes no room the restore made.
 
-The event stream reports each step and the end:
+### DELETE /api/v1/cubes/{sn}/restore
 
-```
-event: restore_step
-data: {"kind":"restore_step","device":"0a010d","restore":{"id":"f0eb2372c18a88c5","step":2,"steps":2,"what":"0a010d \"Radiator Bedroom\": temperatures …","ok":true},"time":"…"}
-
-event: restore_done
-data: {"kind":"restore_done","restore":{"id":"f0eb2372c18a88c5","steps":2,"ok":true,"state":"done","sent":2},"time":"…"}
-```
-
-`restore.step` counts from 1 in the order of `steps`;
-a failed step has `ok` false, `discarded` when the Cube refused it, and `error`,
-also as the event's `error`.
-`restore_done` carries `state` (`done` or `failed`), `sent` and, when failed,
-`error`.
-Both are in `GET …/log`.
+Aborts the restore (capability `restore`) and answers as the `GET`:
+the step being sent finishes, a move with both its halves,
+and the rest is not sent.
+Where a move is left to finish and the Cube is not reachable, the restore stays `running`,
+`waiting: cube`, for up to five minutes, over a server's restart too;
+then it ends, naming the device.
+The five minutes hold too where the radio budget keeps the move's commands in the queue.
+`404 restore_none` where none is running or waiting.
 
 ### Repairs: GET and POST …/repair/…
 
@@ -11245,7 +11737,8 @@ The `state` rows of the RTs and WTs whose setpoint that user changed
 are among them (`set_by`, below).
 `command` keeps the events of one command,
 by its id (`GET /api/v1/commands/{id}`): its attempt, a discard and a retry,
-its outcome.
+its outcome, unless that is a proxy client's failure counted with others
+("GET /api/v1/cubes/{sn}/events").
 An event of a command names it in `command`,
 until `commands.keep_days` prunes the command.
 `setpoints=all` keeps the setpoint changes alone,
@@ -11268,6 +11761,8 @@ combine it with `setpoints`, which reads the setpoint changes alone,
 or expect that walk.
 Events kept in memory (below) know a room's uid as the server held it then;
 one without it is on no room's page.
+The lines of a heating unit (`unit_…`) are on the pages of whoever sees the unit
+("The log's lines of a unit", under "Units"), with or without `audit`.
 The events only a user with `audit` sees,
 sign-ins, lockouts and a failed sign-in's settle,
 are on such a user's pages alone;
@@ -11322,23 +11817,40 @@ The server takes the first that fits:
 |----------|------------|----------|
 | `unseen` | the first state after the server could not watch the device differs from the last one known: after its start, a disconnect, a restart of the Cube that a user asked for, a time without a state, or while the device was hidden | that it changed: sure; how and when: not known |
 | `end` | a boost or a holiday ran out; in auto, to the week programme's temperature now | good; a boost switched off early at the device without turning the wheel, back to the mode it began in, reads so too |
-| `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back from it, to the setpoint from before or, in auto, to the week programme's | good with a contact; a turn up by hand from the window-open temperature just after a window closed looks the same |
-| `program` | in auto, or in a boost that began in auto, the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it; each switch point once | good; a turn at the device to that temperature at that time looks the same |
-| `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches, both in auto. Either that one came to it by its own week programme, or by following another's, whose switch is at most 5 minutes ago, and this one was not turned away since (it follows); or this device's own programme switched it away from that setpoint at most 5 minutes ago, and the other held it all the time, as its own programme says (it is set back) | good; a turn by hand to exactly the setpoint of a device with another programme within those 5 minutes looks the same |
+| `window` | a window contact of the room opened or closed within 5 minutes before: to the window-open temperature, or back from it, to the setpoint from before or, in auto, to the week programme's; the configuration and the Cube's room and device list name the same room for the RT or WT and for the contact | good with a contact; a turn up by hand from the window-open temperature just after a window closed looks the same |
+| `program` | in auto, or in a boost that began in auto, the device's own week programme switched to the new temperature within 5 minutes, by the Cube's clock and the device's offset from it; in auto, midnight within those 5 minutes counts as such a switch to the temperature the programme holds there, whether it changes there or not, since a temporary temperature ends at it; each switch point once, a midnight once from midnight on, by the device's clock | good; a turn at the device to that temperature at that time looks the same |
+| `linked` | the setpoint changed, not the mode, to what another RT or WT of the room holds, one the server watches, both in auto; each one's configuration and the Cube's room and device list name the same room. Either that one came to it by its own week programme, or by following another's, whose switch is at most 5 minutes ago, and this one was not turned away since (it follows); or this device's own programme switched it away from that setpoint at most 5 minutes ago, and the other held it all the time, as its own programme says (it is set back) | good; a turn by hand to exactly the setpoint of a device with another programme within those 5 minutes looks the same |
 | `device` | none of the above, while the server watched | by elimination: the wheel or a button of this device or a linked one, or a cause the rules do not know |
 
-Two window cases read `device`: an RT that finds an open window by itself,
+A boost that began while a mode sent was not shown yet (`mode_before_boost`)
+began in that mode or in the one the device showed,
+since nothing tells whether it took the write:
+for `end`, `program` and `linked`, either of the two counts.
+Three window cases read `device`
+where the week programme explains them no better:
+an RT that finds an open window by itself,
 without a contact, cannot be told;
+after a move of the RT, the WT or the contact to another room,
+the window's changes read so until the Cube's configuration names that room too;
 and where a device's lower setpoint arrives before its contact's report,
 the opening reads `device` and only the closing reads `window`.
+Within 5 minutes of a switch point, or in auto of midnight,
+`program` takes what goes to the temperature the programme holds there:
+the return of an RT from an open window it found by itself,
+and a hand's turn to that temperature while a contact is open.
 Where the devices of a room hold different week programmes,
 one takes the setpoint that another's switch point set, or is set back to it:
 that mostly reads `linked`, and `summary.partner` is the radio address of the
 other device, the wall thermostat's where more than one fits.
 It reads `device` after an edit of the programme,
 within 5 minutes after a start of the server,
+after a move to another room until the Cube's configuration names that room too,
 and where a device that only followed is set back,
 or is set back after a loss of the connection.
+Around midnight a change that would read `linked` or `device` here
+reads `program`, with no partner,
+where it goes to the temperature the device's own programme holds there,
+such as after another device's switch at 23:55 or at 00:00.
 A turn by hand shows at both devices, and each of their rows reads `device`,
 but for the turn that looks the same.
 The mode of a change can arrive after its setpoint:
@@ -11359,8 +11871,11 @@ with the value `other`,
 and `summary.partner` of a `linked` change only where that radio address is,
 as the server knows it now, a device of the line's own room on the line's
 own Cube; else the line is `linked` without a partner.
-A row of a move, read by the room the device left, is `other` without it.
-Its log has no `config_run` or `config_run_room` line.
+A `linked` or a `window` row of a move, read by the room the device left,
+is `other`, without a partner:
+the other device or the window is of the room the device went to.
+Its log has no `config_run` or `config_run_room` line,
+nor a `restore_step` or `restore_done` line of a Cube's restore.
 A client pages back with `before` set to the `id` of the oldest event it has,
 until a page is empty: the events of a burst share a millisecond,
 so a time does not page them without gaps or repeats.
@@ -11387,7 +11902,7 @@ gets no sign: the page starts at the oldest event kept.
 The stored copy of a `state` event leaves out `state.received`,
 the per-value times the tiles' ages read (`GET …/devices/{rf}` has them);
 the event's own `time` is the log's.
-A Cube served for this run only, without a row in the store (`serve -addr`,
+A Cube served for this run only, without a row in the store (`server run -addr`,
 or `-sn` before discovery noted it), keeps its last 500 events in memory,
 as before the store.
 Each of them has an `id` too, from a counter of the server's
@@ -11443,14 +11958,16 @@ own account's lines ("The filtered routes", under "A scoped user").
 For a scoped principal `setpoints` and `room` hold inside its stays' windows,
 and a room outside them answers as one no Cube has.
 
-### GET /api/v1/log/alerts?after=&seen=&lines=
+### GET /api/v1/log/alerts?after=&before=&limit=&seen=&lines=
 
 The log's warnings and errors that nothing has settled yet,
 of every Cube and the server's own (`read`), newest first,
 and the worst of them, for the web UI's log button
 (for a scoped principal the failed sign-ins on its own name and the alerts of
 its rooms inside its stays' windows,
-"The filtered routes", under "A scoped user"):
+"The filtered routes", under "A scoped user").
+Whether one is open is kept with its line,
+so that it stays in the list however much is logged after it:
 
 ```json
 {
@@ -11470,7 +11987,7 @@ of the same Cube, or of the server for the server's own:
 | Kind | Settled by |
 |------|------------|
 | `disconnected`, also one the link held | the next `connected` |
-| `command` retried, failed or dropped | the same command key acknowledged for the same device, or a person's settle |
+| `command` retried, failed or dropped | the same command key acknowledged for the same device, for a command with no device also of the same room (below), or a person's settle; a LAN proxy client's (`asked` `proxy`) also by the next one of these clients for the same device and key (with no device, of the same room too), written or counting more, but not by the line that counts more of it (`like`), so that the newest and its count are the alert; the line for further devices and rooms (`rest`) by the next such line or a person's settle alone |
 | `hold` | its end: the duty cycle's reset, or the wait for free slots |
 | `backup`, `restore_done`, `update_result`, `log_rotated` failed | the next one of its kind below warn |
 | `settings_read` with a value the next start would refuse, a file that does not parse or is there but cannot be read, or a note on the file | the next `settings_read`, also one at `warn`, whose line holds all that its read found, so that the newest is the alert; or `server_started` (a start's own notes follow it, as a `settings_read` of their own) |
@@ -11478,12 +11995,14 @@ of the same Cube, or of the server for the server's own:
 | `proxy_warning`, a pairing not stopped or not started | `pairing_ended`; `pairing_started` or `proxy_pairing` |
 | `disagree`, a room's thermostats differing or its state not sent again | a `disagree` of the same `room` whose `outcome` is `agree` |
 | `drift`, a thermostat off its week programme | a `drift` of the same device whose `outcome` is `follows` or `left_auto` |
-| `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
+| `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below); it leaves the log after `log.keep_days` all the same |
 | `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
-| `maintenance`, the maintenance mode switched on from the page, or on at a start | the mode going off, or the next start's line |
+| `config_run`, a settings run that ended with a room failed, partial or unknown | its own time: it has ended as it is written, and is never among the alerts |
+| `maintenance`, the maintenance mode switched on from the page or in a phone's app, or on at a start | the mode going off, or the next start's line |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
+| `unit_unanswered`, a command to a heating unit without a confirmation | a `unit_acknowledged` or `unit_late` of the same `unit` and `item`, or a person's settle |
 | `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |
 | `battery`, a device's battery level `low` | a `battery` of the same device whose `level` is `ok`: new batteries marked, or the server's rules (see the devices' `battery`) |
 | `cube_clock`, the Cube's clock more than 5 minutes off the server's at a greeting | the next `cube_clock`, at `info` with `state` `ok` once a greeting has the clock within 5 minutes |
@@ -11493,13 +12012,23 @@ of the same Cube, or of the server for the server's own:
 | `mail`, account mail failing, refused or paused | the next `mail` whose `state` is `ok`, once a mail goes out again, or a person's settle |
 | `device_returned`, a replaced device back with a new life | a `metadata` line that puts the same device into a room other than its `room` (`device_moved`, `device_added`) or takes it out of the list (`device_left`), a `device_forgotten` of the same device, or a person's settle ("Device lives") |
 
+A command with no `device` is of the same room as another
+where both lines name the same `room` in their `summary`,
+except where the two are logged with different rooms,
+as a new room is that took a deleted one's number.
+Where one of them names none, as a user's command does
+or a line from before the summary held it,
+the room the two lines are logged with decides,
+and a line logged with no room is of no named one.
+
 Any other, such as `proxy_discarded`, `proxy_delete_refused`,
-`proxy_reset_refused`, `open_setup`
+`proxy_reset_refused`, `proxy_command_refused`, `open_setup`
 and `structure`, is settled by a person's settle, for everyone:
 its alert carries `"settle": true`,
 and `POST /api/v1/log/alerts/{id}/settle` (below) writes the `settled` line
 that settles it.
-So are a `command`, an `unconfirmed`, a `wall_reset` and a `device_returned`,
+So are a `command`, a `unit_unanswered`, an `unconfirmed`, a `wall_reset`
+and a `device_returned`,
 beside their counterpart, whichever comes first,
 since a command may never be sent again,
 a write other than a room's setpoint is not sent again,
@@ -11531,17 +12060,28 @@ which moves the stays' dates),
 and when a switch starts a listener, a Cube is added with one,
 or a Cube's proxy address changes.
 It is read again once a minute, since a stay's end passes with no write;
-a line the log lost (its prune took it, or a crash before the log wrote it)
+a line the log lost (a crash before the log wrote it, or a restore;
+the prune spares an open one)
 is raised again at the next read.
 When either part ends, the last stay ended or past, the user or
 the apartment removed, every listener stopped, the server settles the alert
-with a `settled` line of its own (no user) that names it, and clears the record.
+with a `settled` line of its own (no user) that names it, and clears the record;
+also an open line that no record speaks of, at the next read
+(a restore brought it back).
 A holder of `settings` may settle it by hand too
 (`POST /api/v1/log/alerts/{id}/settle`; anyone else is `403 alert_settle_forbidden`,
 and the alert's `settle` is left out for them);
 it then stays quiet while the condition holds, across a restart too,
 and a new line comes once the condition has ended and formed again.
-A failed sign-in stays open until someone who may settles it:
+
+An open alert that a person settles stays in the log past `log.keep_days`,
+until somebody settles it, except
+`login_failed`, `proxy_discarded`, `proxy_delete_refused`,
+`proxy_reset_refused`, `proxy_command_refused`, `command`, `unconfirmed`
+and `unit_unanswered`:
+whoever reaches the server or its proxy can cause any number of them,
+so that they leave the log by their age, settled or not.
+Within that time a failed sign-in stays open until someone who may settles it:
 a later sign-in of the same name does not,
 since whoever signs in need not be who failed.
 Who may settle it goes by the name in the line's `user`:
@@ -11560,17 +12100,26 @@ and a holder of `audit` alone has it among the alerts and settles it (AP
 SecondFactor v1.20, Block 32, Dropdowns.D59-A): not `users` or `guests`
 without `audit`, not the user of that name, and not the user's setting a
 factor up.
-Nor does the user who made the reset, the line's own user, unless the caller is
-an owner, who settles their own; nor the user the line names, whoever the
-caller is, nor a user whose role the maker's role outranks (the rank rule, as
-for setting a password), whom the maker could sign in as: a non-owner's
-finding is settled by an owner or by a holder of `audit` the maker cannot
-reach, and an owner's by another owner.
+Nor does the user the line names, whoever the caller is.
+A reset that a user made (the line's own user) an owner alone settles,
+their own among them, while `auth.reset_settle_by_other` is on,
+as it is by default:
+a holder of `audit` who is no owner settles none,
+since whoever made a reset could else have it made or settled
+by a user they made or know the password of.
+If the only owner left is the user the finding names,
+nobody settles it while the setting is on:
+turn the setting off or make a second owner.
 A reset on the server's command line (`via: "cli"`, no user) any holder of
 `audit` settles, but the user it names.
-That holds while `auth.reset_settle_by_other` is on, as it is by default;
-off, whoever made the reset settles it too, with `audit` all the same.
+With the setting off, whoever made the reset settles it too,
+and any other holder of `audit`, with `audit` all the same.
 Key only writes the same line and goes by the same rule.
+A call through an integration, its key or a key of one of its users,
+settles no such finding, whoever made the reset and whether
+`auth.reset_settle_by_other` is on or off:
+whoever made it could else settle it
+with the key of an integration they approved.
 A refused settle is `403 alert_settle_forbidden`.
 It is listed to its user in `factor_resets` (`GET /api/v1/me`), where
 dismissing it settles nothing.
@@ -11588,7 +12137,45 @@ without it no alert has `seen`.
 its event exactly as `GET /api/v1/log` lists it,
 so that a client draws the open alerts of every Cube from one answer,
 however old their lines are.
-`level` is the worst of the alerts listed, the marked ones with `seen=true`.
+`level` is the worst of all the caller's open alerts, `error`, `warn` or `""`,
+listed in this answer or not, marked seen or not.
+It is never `""` while an alert the caller may see is open:
+a request looks through the newest 10,000 open lines of a kind at most
+for one the caller may see that has not ended,
+and where it found none and older ones follow, `level` is `warn`,
+though none of them may be the caller's.
+That takes more than 10,000 open failed sign-ins,
+of a caller with `guests` and without `audit` or `users`,
+or as many holds, lockouts or settings runs that have ended.
+
+A scoped principal (AP Apartments v1.5, Block 12) has in `alerts`, `level`,
+`more` and `next_before` its own alone:
+the failed sign-ins on its name and, holding `guests`,
+on those of the users it made, and the alerts of its rooms inside its stays'
+windows with their devices' flags.
+The failed sign-ins of all names cannot be told apart in the store,
+so that each request reads the newest 1000 open ones before `before`;
+older ones of the principal's are left out, without a word of them.
+`level` of its rooms is read as above, over the lines of its windows alone.
+
+The answer is a page:
+the newest alerts, `limit` of the log's at most (1 to 1000, 1000 without it).
+Where older ones follow, it has `"more": true`
+and `next_before`, which the next request gives as `before`;
+both are absent at the end.
+The cursor is `next_before` alone, never an alert's `id`,
+and a page may hold fewer than `limit`, or none, and still have `more`.
+`after` and the marks apply before the page is cut.
+A device's flag, set now, is no line of the list:
+it comes with the page without `before`, beside its `limit`.
+
+`"pending": true` says that the server is working the alerts out,
+in the background after an update that brought the stored state,
+and after a restore of the history:
+`alerts` is empty then and `level` is `""`, and neither says that none is open.
+A client keeps what it showed and asks again.
+On a log of a million lines it takes minutes.
+
 A device's battery is an alert by its level, not by the Cube's flag,
 which flickers under the valve motor's load:
 its `battery` event at warn once the level is `low` (the table above);
@@ -11618,7 +12205,7 @@ but for the failed sign-ins and the resets of a second factor
 that a holder of `users` or `guests` may settle (above).
 A Cube without a row in the store yet adds nothing;
 without a store, there are none.
-`400` for a bad `after`, `seen` or `lines`;
+`400` for a bad `after`, `before`, `limit`, `seen` or `lines`;
 `seen` and `lines` take `true` or `false`, `1` or `0`, or no value for `true`.
 
 ### POST /api/v1/log/alerts/{id}/settle
@@ -11626,7 +12213,9 @@ without a store, there are none.
 Settles the open alert of that line, for everyone (`read`),
 where nothing else would or its counterpart may never come:
 its kind is one that no later event and no end settles,
-or a `command`, an `unconfirmed` or a `wall_reset` (the table above;
+or a `command`, a `unit_unanswered`, an `unconfirmed`, a `wall_reset`
+or a `device_returned`
+(the table above;
 `"settle": true` in `GET /api/v1/log/alerts`).
 No body; it answers `{"ok": true}`.
 The server writes a `settled` line at `info`, source `system`,
@@ -11641,6 +12230,9 @@ and in its `summary` the alert's `line` (its id) and `kind`:
 
 That line settles the alert in every user's alerts,
 the marks of none changed.
+A heating unit's alert is settled by a line of kind `unit_settled` instead,
+with the `unit` and `item` in its `summary`,
+which is read by who sees the unit, as the alert is.
 A failed sign-in is settled by who may (above),
 a user's own also where it is not among their alerts;
 its `settled` line is the audit's, as its own line is,
@@ -11663,6 +12255,8 @@ that a person settles (the house's to settle);
 whose kind only something else settles (the table above),
 a disconnect by the next connect, a device's flag by its clearing:
 it stays open until that happens;
+`503` (`alerts_pending`) with `Retry-After`
+while the server works the alerts out (`pending`, above);
 `400` for an id that is not a number.
 Sends nothing to a Cube; it is a command (see "Commands and Idempotency-Key"),
 audited as `log.settle` with the target `line:<id>`.
@@ -11683,6 +12277,8 @@ event: disconnected
 data: {"kind":"disconnected","error":"read tcp …: i/o timeout","time":"…"}
 ```
 
+A heating unit's lines of the log come on this stream too,
+to who sees the unit ("The log's lines of a unit", under "Units").
 Kinds: `connected`,
 `disconnected` (once per loss: a connection that had its greeting ends,
 or the first attempt fails after the start or after a reconnect;
@@ -11747,6 +12343,8 @@ see POST /restore),
 `failed`, `skipped`, `unsent`, `unknown`, `duty_pct`, `free_slots`,
 `ceiling_pct`;
 `state` also `paused` at the server's stop and `resumed` after its start;
+at `debug` where it begins or ends to wait for its `turn`;
+of a restore's run `kind` and `steps` in place of `rooms`;
 `warn` where a run ends with a room failed, partial or unknown,
 which raises no alert) and `config_run_room`
 (a room of it: `id`, `room`, `state`, `why`, `duty_pct`, `free_slots`),
@@ -11933,7 +12531,7 @@ and `second_factor_reset` at `warn`, a user's second factor reset,
 by a reset, the command line's `totp off`, or Key only where it takes a factor
 (`user`, and `by`, the name of who reset it, with `remote`,
 or `via`: `cli`).
-A `login_failed` has in `user` the name its sign-in gave,
+A `login_failed` has in `user` the name its sign-in gave, cut to 200 bytes,
 which need be no user's:
 the name typed, or, through a provider, the user's name,
 else the account's e-mail or `<provider>:<subject>`,
@@ -11956,6 +12554,9 @@ no window is open, or `why`: `waiting`, another one is under way;
 `cube`, the Cube connected is not the listener's;
 `offline`, the Cube is not connected;
 `dropped`, it was not sent when its turn came),
+`proxy_command_refused` at `warn` (a client's command, its letter in `line`,
+that addresses radio address 000000 as a device, `why`: `zero_address`:
+not sent to the Cube, without a reply and without a row of the commands),
 `proxy_pairing` (`seconds`,
 with `asked` where a client asked for more,
 or `joined`) and `proxy_warning` at `warn` (`what`: `pairing_not_started`,
@@ -11978,6 +12579,34 @@ A count is written before the five minutes end
 where a line settles it or is settled by it (see "Alerts"),
 at the server's stop and at the Cube's removal.
 A count line is a line of its kind: it settles and is settled as one.
+The `failed` and `dropped` lines of the commands these clients pass on
+(`command`, source `queue`, below) are counted in the same way, for each Cube:
+two are equal where their `device`, their `key` and their room are,
+a device's room being the one its line is logged with,
+whatever the client's address, the `error`, the `state` and the `step`.
+Such a line has `asked` `proxy` in its `summary`,
+with `remote`, the client's address without its port.
+A line of a proxy client's command that names no `device`,
+as a room's command whose header has radio address 000000,
+has `room`, the Cube's number of the room, at every level.
+The first is written at once, with its `command`;
+the count line has the first's `device`, `serial`, `key`, `room` and `state`,
+`asked`, `more` and `like`,
+`remote` where every line counted had the first's,
+and no `step`, `error` or `command`.
+Ten have lines of their own in five minutes:
+a device in each room its lines are of,
+each room of the commands with no device,
+and those with neither;
+the lines of the further ones are counted in one with `asked`, `rest` `true`,
+`more` and `like`, and no `device` or `room`.
+A command of the same `device` and `key`, with no device of the same `room` too,
+acknowledged writes their count before its own line and ends their counting,
+so that the next failure is written at once.
+Such a line, written or counting, settles the older ones like it (see "Alerts").
+A counted command has no line of its outcome in the log:
+its row says it (`GET /api/v1/commands/{id}`).
+The failed commands of users, of keys and of the server's own are written each.
 A line a proxy client passes on to the Cube is a command
 (`GET /api/v1/commands/{id}`) with no user, its `action` `proxy.radio`,
 `proxy.delete`, `proxy.metadata`, … and its `request` the client's `remote`
@@ -12095,7 +12724,7 @@ which has no `changes`; a reconnect compares with the state before it.
 `GET …/log` keeps `changes` as well.
 A change shows when the Cube's device list has it:
 when the Cube sends the list on its own, or at the server's next poll,
-at most 10 seconds later by default (`serve -poll`);
+at most 10 seconds later by default (`server run -poll`);
 a thermostat reports some values only later than others,
 for example its window-open temperature after the contact.
 
@@ -12144,7 +12773,8 @@ the per-Cube streams stay.
 It carries every event of each Cube's stream,
 of every kind, as described under
 "GET /api/v1/cubes/{sn}/events",
-with the same parameters (`devices`, `last_event_id`, `Last-Event-ID`),
+with the same parameters (`devices`, `lang`, `last_event_id`,
+`Last-Event-ID`), the same names in the caller's language,
 the same rights, keep-alive and end of a caller no longer let in,
 and the same end of a client that falls behind.
 `POST /api/v1/events/ticket` answers as the ticket of a Cube's stream does;
@@ -12203,7 +12833,7 @@ and a cursor longer than 8192 bytes resumes nothing.
 The link that adds the server to the Android app (capability `read`,
 a scoped user's too: "A scoped user"),
 which System info and the app's Server info show
-and `massimo link` prints on the box:
+and `massimo server link` prints on the box:
 
 ```json
 {
@@ -12333,7 +12963,7 @@ and what `/healthz` does not tell anyone:
 how the server was installed, the computer it runs on, its clock
 and whether that is synchronised, its full name, the interfaces it listens on,
 the caller's address as the server sees it,
-the client a trusted proxy names (`serve -trusted-proxies`),
+the client a trusted proxy names (`server run -trusted-proxies`),
 that proxy, where the request came through one,
 whether common passwords are refused,
 how many processors it uses and how many password checks it runs at once
@@ -12383,7 +13013,7 @@ and whether it runs under `GODEBUG=fips140=only` (`fips_only`).
 
 `install` is the package manager that owns the binary, `apt` or `brew`,
 else what runs the server: `windows-service`, `systemd` or `launchd`,
-the units of `massimo install` or others;
+the units of `massimo service install` or others;
 `other` for a terminal, a container or a supervisor massimo does not know.
 `os` and `arch` are as Go names them (`linux`, `darwin`, `windows`;
 `amd64`, `arm64`, `arm`);
@@ -12512,7 +13142,7 @@ a channel set later is checked within a minute.
 `latest` is the version an update would install,
 never newer than the newest release whose manifest verifies against the key
 compiled into the server (see `internal/update`).
-On a box `massimo install` set up it is that release.
+On a box `massimo service install` set up it is that release.
 Where apt or brew owns the binary,
 a release is offered only once the box's package source has it,
 since GitHub's release is out before the apt index and the tap have it:
@@ -12544,7 +13174,7 @@ with a token the `403` of a rate limit is `http_status` too,
 told by its `X-RateLimit-Remaining: 0` or `Retry-After`.
 `manager` is the package manager that owns the binary, `apt`,
 where the Debian package installed it, or `brew` under Homebrew's service;
-absent on a box `massimo install` set up.
+absent on a box `massimo service install` set up.
 `can_update` is true when POST would start an update;
 otherwise `blocked` says why it cannot be started from here (a package
 manager owning the binary without a helper of its own, which then upgrades it;
@@ -12665,7 +13295,7 @@ so that a box on `beta` stays on it after installing a stable release;
 and the helper (started by `massimo-update.path` as root on Linux,
 by launchd's `ch.metaworx.massimo-update` on macOS,
 by the server itself as a detached process on Windows;
-see [packaging/README.md](../packaging/README.md)) downloads and verifies the release,
+see [docs/admin/updates.md](admin/updates.md)) downloads and verifies the release,
 test-runs it, replaces the binary,
 restarts the server and rolls back if the new version does not answer `/healthz`.
 Where `manager` is `apt`,
@@ -12673,10 +13303,10 @@ the Debian package's helper runs apt for the massimo source instead,
 having pointed the source at the channel's suite where it names another (and
 back where apt cannot fetch that suite), the package restarts the server,
 and nothing is rolled back:
-the helper's last run names the way back (packaging/README.md,
+the helper's last run names the way back (docs/install/debian.md,
 "Debian package").
 Where it is `brew`, the server starts a helper as its own user that runs
-`brew upgrade` and restarts the job (packaging/README.md, "Homebrew").
+`brew upgrade` and restarts the job (docs/install/macos.md, "Homebrew").
 The request names no version and no file,
 so the most the API can do is install the newest signed release,
 or what the box's package source has of it (`latest`).
@@ -12712,7 +13342,7 @@ Once there are users, it needs the capability `update`;
 a `MASSIMO_API_TOKEN` is then an owner's key and holds it.
 A server without a store takes its one API token,
 and answers `403` where it has none.
-`403` also when no helper is configured (`serve -update-request`),
+`403` also when no helper is configured (`server run -update-request`),
 and with GET's `blocked` as the error wherever that names a reason;
 `409` when already up to date,
 when the channel has no release, while an update is running (on Windows also
@@ -12814,7 +13444,7 @@ and so are an update and a reboot.
 A holder of `update` or of `reboot` reads it as one of `restart` does,
 since each includes `restart` ("Authentication").
 `by` is `systemd`, `launchd` (also Homebrew's job), `windows`
-(the Windows service manager) or `exit` (`serve -restart exit`:
+(the Windows service manager) or `exit` (`server run -restart exit`:
 whatever runs the server, told by the exit status).
 
 `POST` restarts the server.
@@ -12839,7 +13469,7 @@ A new box started from a backup restarts after its restore all the same ("Server
 `403` also without the capability `restart`;
 `409` when no service manager would start the server again (`serve` in a terminal,
 `-restart off`,
-or on Windows a job object that would end `massimo restart` with it),
+or on Windows a job object that would end `massimo service restart` with it),
 while a restart is under way,
 or while an update runs, which restarts the server itself;
 `500` when the restart could not be started (on Windows, the helper).
@@ -12895,10 +13525,10 @@ The reboot of the computer the server runs on, for the capability `reboot`,
 which no default role but `owner` has:
 restarting the server is not rebooting a computer that may run other services.
 It needs the owner's switch, `MASSIMO_REBOOT=on` in the settings file
-or `serve -allow-reboot` (docs/admin/server.md,
+or `server run -allow-reboot` (docs/admin/server.md,
 "Restart, reboot and reload"),
-and on Linux and macOS the root helper that `massimo install -reboot-helper`
-installs (packaging/README.md, "Rebooting from the web UI");
+and on Linux and macOS the root helper that `massimo service install -reboot-helper`
+installs (docs/admin/updates.md, "Rebooting from the web UI");
 the Windows service reboots by itself.
 `serve` in a terminal, in Docker, as Homebrew's service
 or on Linux without systemd does not reboot.
@@ -12955,7 +13585,7 @@ Both are audit rows, `server.reboot` and `server.reboot.cancel`.
 
 ### GET /api/v1/store, GET /api/v1/config
 
-What `massimo store info` and `massimo config` show, for the capability
+What `massimo store info` and `massimo server settings` show, for the capability
 `settings` (☰ → System info in the web UI).
 `GET /api/v1/store` answers the store's file, its schema version, the
 oldest that still reads it, the version this server is built for, the node
@@ -13415,6 +14045,8 @@ without `accounts_confirm`, the `hash` of the list its plan showed,
 and `server_restore_accounts_changed` where the list is another now;
 `server_restore_accounts_no_users` where the server has no user
 and the accounts would be its only ones, without a password.
+`server_restore_accounts_role` refuses `users`, in the plan too,
+where a role the backup would add is one this server holds under another role key.
 
 #### A new box from a backup
 
@@ -13485,7 +14117,7 @@ may hold them; `GET /api/v1/me` says `new_box` where they answer.
   though an open server otherwise restarts only from the box itself
   (`POST /api/v1/restart`);
   a server that cannot restart itself is refused with `409` before anything is done:
-  stop it and run `massimo store restore` on the box.
+  stop it and run `massimo server restore` on the box.
 
 The key is held in memory for the request alone, never written,
 and kept by no audit row, nor is a target's secret.
@@ -13506,4 +14138,4 @@ A room is made only together with a device:
 by `room_name` of `PUT …/devices/{rf}`,
 or of the `list` repair (`…/devices/{rf}/repair/list`)
 for a room a device's C line names and the list lacks;
-`massimo restore` or `POST …/restore` from an edited backup covers the rest in bulk.
+`massimo cube restore` or `POST …/restore` from an edited backup covers the rest in bulk.

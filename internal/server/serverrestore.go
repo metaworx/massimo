@@ -109,6 +109,8 @@ func restoreFail(err error) error {
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreAccountsChanged)
 	case errors.Is(err, store.ErrRestoreAccountsNoUsers):
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreAccountsNoUsers)
+	case errors.Is(err, store.ErrRestoreAccountsRole):
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreAccountsRole)
 	case errors.Is(err, serverbackup.ErrRestrictedBackup):
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreRestricted)
 	case errors.Is(err, serverbackup.ErrRestrictedUnitsOnly):
@@ -316,6 +318,7 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 	// another key the worker holds the outbox and warns (mail_outbox.go).
 	s.tellRestored(r, res)
 	s.wakeMail()
+	s.backfillAlertsSoon()
 	if slices.Contains(res.Selection.Scopes, store.ScopeUsers) || slices.Contains(res.Selection.Scopes, store.ScopeIntegrations) {
 		s.endRuns()
 	}
@@ -374,7 +377,7 @@ func restartNeeded(o serverbackup.RestoreOptions, v restartView) string {
 		return ""
 	}
 	return "this server cannot restart itself (" + v.Blocked + "), and a restore of users and sign-in or of the identity needs it: " +
-		"stop the server and run massimo store restore on the box"
+		"stop the server and run massimo server restore on the box"
 }
 
 // checkServerBackupKey handles POST /api/v1/server-backups/{id}/check-key:

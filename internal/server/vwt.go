@@ -112,21 +112,49 @@ func (s *Server) syncRoomsLocked(ctx context.Context, rt *runtime) (failed error
 	if md == nil {
 		return nil
 	}
-	var ids []uint8
-	for _, r := range md.Rooms {
-		ids = append(ids, r.ID)
-	}
-	return s.keepRooms(ctx, rt, ids)
+	return s.keepRooms(ctx, rt, roomNumbers(md))
 }
 
 // keepRooms is syncRoomsLocked for a list of room numbers, with
 // rt.vwt.sync held.
-func (s *Server) keepRooms(ctx context.Context, rt *runtime, ids []uint8) (failed error) {
+func (s *Server) keepRooms(ctx context.Context, rt *runtime, ids []uint8) error {
+	err := s.keepRoomsUnsaid(ctx, rt, ids)
+	if err != nil {
+		s.log.Error("rooms not kept in step with the cube", "cube", rt.cubeSerial(), "error", errors.Unwrap(err))
+	}
+	return err
+}
+
+// roomsInStepUnsaid is roomsInStep for a caller that says an error itself,
+// once for a wait, not at each try.
+func (s *Server) roomsInStepUnsaid(ctx context.Context, rt *runtime) error {
+	if err := s.learnStoreID(ctx, rt); err != nil {
+		return err
+	}
+	rt.vwt.sync.Lock()
+	defer rt.vwt.sync.Unlock()
+	md := rt.client.Snapshot().Metadata()
+	if md == nil {
+		return nil
+	}
+	return s.keepRoomsUnsaid(ctx, rt, roomNumbers(md))
+}
+
+// roomNumbers are the numbers of the rooms of a room and device list.
+func roomNumbers(md *cube.Metadata) []uint8 {
+	var ids []uint8
+	for _, r := range md.Rooms {
+		ids = append(ids, r.ID)
+	}
+	return ids
+}
+
+// keepRoomsUnsaid is keepRooms without its line in the log.
+func (s *Server) keepRoomsUnsaid(ctx context.Context, rt *runtime, ids []uint8) (failed error) {
 	info := map[uint8]view.RoomInfo{}
 	if st, id := rt.store, rt.storeID.Load(); st != nil && id != 0 {
 		rows, err := st.SyncRooms(ctx, id, ids)
 		if err != nil {
-			s.log.Error("rooms not kept in step with the cube", "cube", rt.cubeSerial(), "error", err)
 			failed = fmt.Errorf("rooms not kept in step with the cube: %w", err)
 		} else {
 			roomIDs := map[uint8]int64{}

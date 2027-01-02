@@ -107,9 +107,10 @@ window.addEventListener("popstate", (ev) => {
 // --- the way back from a provider at the password step --------------------
 
 // STEP_KEY is where this tab keeps the id of the pending step while it is at a
-// provider (AP Apartments v1.6, Block 18, D72-A; docs/ui.md): the id alone, no
-// code, password or name, in sessionStorage, which is this tab's alone, written
-// right before the page leaves and taken (read and removed) at the next load.
+// provider (AP Apartments v1.6, Block 18, D72-A; docs/use/web-start.md):
+// the id alone, no code, password or name, in sessionStorage, which is this
+// tab's alone, written right before the page leaves and taken (read and
+// removed) at the next load.
 // The way back carries no id, so that who follows a leaked address has no step.
 const STEP_KEY = "massimo-invite-step";
 

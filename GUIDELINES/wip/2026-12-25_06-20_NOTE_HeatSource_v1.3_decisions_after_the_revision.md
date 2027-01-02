@@ -1,6 +1,6 @@
 # NOTE HeatSource v1.3: decisions after the revision
 
-The owner's decisions of 2026-12-25 and 2026-12-26, taken after v1.3 of
+The owner's decisions from 2026-12-25 on, taken after v1.3 of
 [AP HeatSource](2026-12-03_12-10_AP_HeatSource_external_heating_unit.md) was written.
 
 - **D6-C, confirmed.**
@@ -29,11 +29,17 @@ The owner's decisions of 2026-12-25 and 2026-12-26, taken after v1.3 of
   0.21 takes 03xx, Apartments 04xx, this plan's release 05xx.
   On the branch the plan numbers on, and is renumbered at the merge.
   Since the merge of Apartments, which holds 0400 to 0405
-  (main holds 0300 and 0301),
+  (main holds 0300 to 0304),
   this plan's migrations are `0500_units`, `0501_units_capabilities`
   and `0502_unit_labels`.
   The plan's text still names the numbers of its writing.
   A development store at the old numbers is made anew.
+  The same holds for a store made on this line before main's
+  `0304_config_run_steps` arrived, though it opens without an error or a warning:
+  it is at 502, and the store skips every number below the one the file is at,
+  so it never gets 0304.
+  It then fails at the first use of a Cube's restore run
+  and never prunes Cube backups.
 - **D18-A (Block 3).**
   Turning `units_to_integrations` on asks for the password and needs `units.read`,
   because it gives access, as adding to `max_caps` does.
@@ -131,14 +137,143 @@ The owner's decisions of 2026-12-25 and 2026-12-26, taken after v1.3 of
   `unit.label`, `unit.label_remove`, `unit.describe` and `unit.delete`
   become change lines with `unit_id` under Block 5's filter.
   Whether label writes become commands is looked at there.
-- **D29, open with the owner:**
+- **D29-D (Block 2)**, taken by the owner on 2026-12-28:
   a role made after the upgrade that holds `guests` without `units.read`
-  cannot invite or manage built-in guests,
-  and the refusal does not name the capability.
-  Options:
-  D, recommended: keep the rule, name the capability in the refusal
-  and add a hint in the role editor;
-  A, keep it as it is;
+  cannot invite or manage built-in guests;
+  the rule stays, the refusal names the capability
+  and the role editor hints at it.
+  Rejected: A, keep it as it was;
   B, leave `units.read` out of the comparison for guest roles;
   C, `read` includes `units.read`.
-- The next free decision number is D30.
+- **D30-D (Block 2)**, taken by the owner on 2026-12-29.
+  Asked: the refusal of D29-D told a caller without `roles`
+  what a role holds that it may not read; which refusals name capabilities?
+  Taken: those over a guest role, and those to a caller that holds `roles`;
+  else the sentence without them, as for a role that is not there.
+  Rejected: B, name them for the built-in guest role alone
+  (custom guest roles would stay unexplained);
+  C, name them for every role, as first built,
+  with the API docs saying what the refusal reveals.
+  A, naming them for the roles in `guest_roles` alone, was withdrawn:
+  that list holds only roles the caller outranks,
+  so no refusal would have named one.
+- **D31-A (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: how is a unit's log line kept from those who may not see the unit?
+  Taken: stored with the visibility `audit` and its unit,
+  shown to who may see the unit.
+  Rejected: B, the visibility `read`, the server hiding the unit kinds.
+- **D32-A (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: what does a caller through an integration need to read a unit's command?
+  Taken: sight of the unit too.
+  Rejected: B, being its author or holding `audit` alone.
+- **D33-A (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: how are the deleted units bounded that log lines keep?
+  Taken: at most 32 deleted units without commands kept per integration.
+  A deleted unit that an open alert names is kept outside the 32 too.
+  Rejected: B, a description put writes no line;
+  C, the description emptied at the delete;
+  D, the names written into each line.
+- **D34-A (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: are the label and describe writes commands?
+  Taken: no; they get log lines.
+  This drops the sentence of the plan's Block 5 item 2
+  that the description `PUT` leaves `noCommand`.
+  Rejected: B, labels as commands; C, the describe too.
+- **D35-D (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: when is a command sent to the source again?
+  Taken: only if it was never written to a source's stream.
+  Rejected: B, refuse with `409` where the source has no stream;
+  C, send once; E, send a set again but an action at most once.
+  A, send again at every reconnect, was the first recommendation
+  and withdrawn after review,
+  because a restarted source would run an action twice.
+- **D36-C (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: which ends of a unit's command raise an alert?
+  Taken: a timeout or a lost delivery alone; a refusal is an info line,
+  and a later or late success settles the alert.
+  Rejected: B, info lines only.
+  A, an alert for every failure, was the first recommendation
+  and withdrawn after review.
+- **D37-A (Block 5)**, taken by the owner on 2026-12-29.
+  Asked: does the author of a unit's command need `read` to read it?
+  Taken: no.
+  Rejected: B, `read` stays required.
+- **Fixed by the build of Block 5, without a decision:**
+  a unit's log lines have kinds of their own;
+  `settleVersion` is 3;
+  a unit has 8 open commands at most;
+  an accepted unit command replays its `202`;
+  the lines a source alone can cause, of its unit's mode, description and delete,
+  are at most 5 in 10 minutes for one source key of an integration
+  and 64 for all of its keys,
+  and the newest left out, one of the unit and one of its mode,
+  is written when the 10 minutes end.
+- **D38-A (Block 5)**, taken by the owner on 2026-12-30.
+  Asked: who sees a unit's rows of the audit?
+  Taken: a caller through an integration only where it sees the unit,
+  so none of a unit that is unknown, as a pruned one is;
+  every other holder of `audit` sees every row.
+  Rejected: B, the unit's rule for every reader of the audit,
+  since the list would no longer be a complete record for an administrator;
+  C, the list left complete and the fact only documented,
+  since an integration would still learn what was done to a unit it may not see.
+- **D39-A (Block 5)**, taken by the owner on 2026-12-30.
+  Found, as D40 and D41 were,
+  by the Home Assistant side while it planned AP UnitExport.
+  Asked: how does a source take a value back?
+  Taken: a `null` for the field in the state patch removes the stored value;
+  a `null` for no field refuses the patch.
+  Rejected: B, leave it,
+  since the unit would go on showing the last value
+  after the source has none.
+- **D40-A (Block 5)**, taken by the owner on 2026-12-30.
+  Asked: how does a reader learn of a source that dies without saying so?
+  Taken: a unit reads as `connected` only while a units stream
+  of its source's own key is open, `available` staying the source's word,
+  and a command to a unit whose source is away beyond a grace is refused.
+  Rejected: B, the server sets `available` false after a time,
+  since the source would have to say true after each reconnect;
+  C, leave it,
+  since the unit would read as available and take commands that are lost.
+  It narrows D35-D to the grace:
+  D35-D's rejected B, a refusal where the source has no stream,
+  now holds once the source has had none for longer than it.
+- **D41-A (Block 5)**, taken by the owner on 2026-12-30.
+  Asked: what does a source do that lost track of its units?
+  Taken: its own key lists the source keys of its units, and nothing more.
+  Rejected: B, a user who manages integrations may remove a unit,
+  since that needs a place in the UI;
+  C, both, which needs that place too;
+  D, leave it,
+  since a forgotten unit would count against the 32 for ever.
+- **Fixed by the build of D40-A, without a decision:**
+  the grace is 15 seconds,
+  counted from the end of the source's last stream or from the server's start.
+  A source that loses power or the network without closing its stream
+  is not seen by the stream,
+  since the keep-alive's write into the kernel's buffer succeeds:
+  by D40-A alone its units read as connected
+  until the operating system gives the connection up,
+  about 15 minutes on Linux defaults,
+  and behind a reverse proxy for as long as the proxy holds its side.
+  D42-B closes this for a source that is lost as a whole.
+  A stream that dies silently while the source's requests still arrive
+  remains unseen:
+  the unit reads as connected, and commands are written into that stream,
+  until the source opens it again, which the API asks of it,
+  or a write fails.
+- **D42-B (Block 5)**, taken by the owner on 2026-12-30.
+  Asked: how is a source noticed that is lost without closing its stream?
+  Taken: a sign of life;
+  a unit is connected only while its source's stream is open
+  and the source has made a request with its own key within 90 seconds,
+  the 15-second grace of a command counting
+  from whichever cause ends the connection.
+  Rejected: A, a timeout of about 60 s on the source's connection
+  (`TCP_USER_TIMEOUT`), since it is Linux only
+  and no help behind a reverse proxy,
+  where the server's connection ends at the proxy;
+  C, both, which keeps A's limits for little gain;
+  D, leave it and name the 15 minutes,
+  since commands would go on being accepted and lost for that long.
+- The next free decision number is D43.

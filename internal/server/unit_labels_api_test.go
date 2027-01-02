@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,10 +41,10 @@ func nameOfItem(item string) string {
 	return item
 }
 
-// names are the labels of the unit a caller of a language reads: the
+// unitNames are the labels of the unit a caller of a language reads: the
 // unit's, its group's, its mode field's, the mode's two options' and its
 // action's.
-func names(t *testing.T, r *rig, key, lang string) string {
+func unitNames(t *testing.T, r *rig, key, lang string) string {
 	t.Helper()
 	got := unitsOf(t, r, key, map[string]string{"Accept-Language": lang})
 	if len(got) != 1 {
@@ -66,7 +67,7 @@ func TestUnitLabelResolverOrder(t *testing.T) {
 		"en": "Pellet boiler|Heizkreis|Mode|Bereitschaft|Heizbetrieb|Warmwasser",
 		"fr": "Pelletsheizung|Heizkreis|Betriebswahl|Bereitschaft|Heizbetrieb|Warmwasser",
 	} {
-		if got := names(t, r, owner, lang); got != want {
+		if got := unitNames(t, r, owner, lang); got != want {
 			t.Errorf("the source's, %s: %s", lang, got)
 		}
 	}
@@ -89,15 +90,15 @@ func TestUnitLabelResolverOrder(t *testing.T) {
 	}
 	put("default", "d ")
 	for _, lang := range []string{"en", "fr"} {
-		if got := names(t, r, owner, lang); got != all("d ") {
+		if got := unitNames(t, r, owner, lang); got != all("d ") {
 			t.Errorf("the owner's default, %s: %s", lang, got)
 		}
 	}
 	put("fr", "f ")
-	if got := names(t, r, owner, "fr"); got != all("f ") {
+	if got := unitNames(t, r, owner, "fr"); got != all("f ") {
 		t.Errorf("the owner's in the caller's language: %s", got)
 	}
-	if got := names(t, r, owner, "en"); got != all("d ") {
+	if got := unitNames(t, r, owner, "en"); got != all("d ") {
 		t.Errorf("another language: %s", got)
 	}
 	if code, text := callAPI(t, r.ts, "GET", itemLabels(u.ID, "field:mode"), owner, ""); code != 200 ||
@@ -109,7 +110,7 @@ func TestUnitLabelResolverOrder(t *testing.T) {
 			t.Fatalf("DELETE: %d %s", code, text)
 		}
 	}
-	if got := names(t, r, owner, "fr"); !strings.HasPrefix(got, "Pelletsheizung|f group:circuit|") {
+	if got := unitNames(t, r, owner, "fr"); !strings.HasPrefix(got, "Pelletsheizung|f group:circuit|") {
 		t.Errorf("after the delete: %s", got)
 	}
 	resp, text := callWith(t, r.ts, "GET", "/api/v1/units/"+u.ID, owner, "", map[string]string{"Accept-Language": "fr"})
@@ -460,7 +461,8 @@ func TestUnitLabelPathsNotCleaned(t *testing.T) {
 }
 
 // A label written is an audit row without its body, of a refused one with
-// the error's code alone, and neither a command row nor a log line. Its path
+// the error's code alone, and no command row; a label that changed is a line
+// of the unit's log. Its path
 // holds no option's value and no text that is no item, however long.
 func TestUnitLabelAudit(t *testing.T) {
 	t.Parallel()
@@ -533,8 +535,14 @@ func TestUnitLabelAudit(t *testing.T) {
 		t.Fatalf("a role's label: %d %s", code, text)
 	}
 	logAfter(t, m, "the role label's line", func(e event) bool { return e.Summary["action"] == "role.label" })
-	if got := logLines(t, m, func(e event) bool { s, _ := e.Summary["action"].(string); return strings.HasPrefix(s, "unit.") }); len(got) != 0 {
-		t.Errorf("a unit's label wrote a log line: %+v", got)
+	lines := logLines(t, m, func(e event) bool { s, _ := e.Summary["action"].(string); return strings.HasPrefix(s, "unit.") })
+	if len(lines) == 0 {
+		t.Error("no line of the unit's labels")
+	}
+	for _, l := range lines {
+		if !slices.Contains([]string{"unit_describe", "unit_label", "unit_label_remove"}, l.Kind) {
+			t.Errorf("a unit's change is a line of the kind %q", l.Kind)
+		}
 	}
 }
 

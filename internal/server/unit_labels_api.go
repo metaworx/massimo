@@ -10,8 +10,8 @@ package server
 // one. They need rename and a unit the caller sees (D10-A), not
 // units.control. Nothing goes to the source: a label is a name the server
 // keeps. Their audit rows keep no body, as a description's, and they write
-// no command row and no log line until the log is filtered by who sees the
-// unit (Block 5).
+// no command row (D34-A); a label that changed is a line of the unit's log,
+// read by who sees the unit (unit_log.go).
 
 import (
 	"bytes"
@@ -107,6 +107,21 @@ func (s *Server) unitLabelChanged(ctx context.Context, u store.Unit) {
 	s.unitChanged(ctx, u.UUID)
 }
 
+// auditUnitLabel tells the request's change line the label of an item of
+// the unit u that changed, from and to, "" for none; a label that stays
+// writes no line.
+func auditUnitLabel(r *http.Request, u store.Unit, item, lang, from, to string) {
+	auditUnit(r, u.ID)
+	if from == to {
+		auditUnchanged(r)
+		return
+	}
+	subject := unitSummary(u, item)
+	subject["lang"] = languageName(lang)
+	auditSubject(r, subject)
+	auditChange(r, "label", from, to)
+}
+
 // getUnitLabels handles GET …/labels of a unit and of an item of it:
 // {"labels": {"default": "…", "de": "…"}}, only the languages that have one.
 func (s *Server) getUnitLabels(w http.ResponseWriter, r *http.Request) error {
@@ -156,6 +171,7 @@ func (s *Server) putUnitLabel(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return unitLabelFail(err, r)
 	}
+	auditUnitLabel(r, u, item, lang, before, stored)
 	if stored != before {
 		s.unitLabelChanged(r.Context(), u)
 	}
@@ -179,6 +195,7 @@ func (s *Server) deleteUnitLabel(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return unitLabelFail(err, r)
 	}
+	auditUnitLabel(r, u, item, lang, before, "")
 	if before != "" {
 		s.unitLabelChanged(r.Context(), u)
 	}

@@ -345,7 +345,7 @@ func TestResetRefusedWhileTheCubeIsRewritten(t *testing.T) {
 			code, name := 0, ""
 			switch how {
 			case "restore":
-				rg.rt.startRestore(&restoreRun{ID: restoreID(), State: "running"})
+				fakeRestore(rg.rt, restoreID())
 				code, name = 409, "restore_running"
 			case "settings run":
 				run := &configRun{id: restoreID(), kind: runKindSend, started: time.Now(), state: runRunning}

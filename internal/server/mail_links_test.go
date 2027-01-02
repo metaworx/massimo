@@ -89,9 +89,9 @@ func (l *linkRig) link(t *testing.T, kind string) string {
 	return token
 }
 
-// post sends a body of a link route from the address addr, and returns the
+// postFrom sends a body of a link route from the address addr, and returns the
 // status and the answer.
-func (l *linkRig) post(path, addr, bearer string, body map[string]any) (int, string) {
+func (l *linkRig) postFrom(path, addr, bearer string, body map[string]any) (int, string) {
 	raw, _ := json.Marshal(body)
 	rec := sendFrom(l.s, "POST", path, addr, bearer, string(raw))
 	return rec.Code, rec.Body.String()
@@ -107,11 +107,11 @@ func nextCaller() string {
 }
 
 func (l *linkRig) open(token string) (int, string) {
-	return l.post(openRoute, nextCaller(), "", map[string]any{"token": token})
+	return l.postFrom(openRoute, nextCaller(), "", map[string]any{"token": token})
 }
 
 func (l *linkRig) redeem(token, purpose string) (int, string) {
-	return l.post(redeemRoute, nextCaller(), "", map[string]any{"token": token, "purpose": purpose})
+	return l.postFrom(redeemRoute, nextCaller(), "", map[string]any{"token": token, "purpose": purpose})
 }
 
 func (l *linkRig) wantGone(t *testing.T, what string, code int, body string) {
@@ -154,7 +154,7 @@ func TestMailLinkOpenConsumesNothing(t *testing.T) {
 			t.Fatalf("open: %d %s", code, body)
 		}
 	}
-	if code, body := l.post(regRoute, nextCaller(), "", map[string]any{"token": token, "request": registrationRequest(t)}); code != 200 || !strings.Contains(body, `"response":`) {
+	if code, body := l.postFrom(regRoute, nextCaller(), "", map[string]any{"token": token, "request": registrationRequest(t)}); code != 200 || !strings.Contains(body, `"response":`) {
 		t.Fatalf("register: %d %s", code, body)
 	}
 	for _, path := range []string{openRoute, regRoute, redeemRoute} {
@@ -180,7 +180,7 @@ func TestMailLinkRedeemedOnce(t *testing.T) {
 	for i := range codes {
 		addr := nextCaller()
 		wg.Go(func() {
-			codes[i], _ = l.post(redeemRoute, addr, "", map[string]any{"token": token, "purpose": "reset"})
+			codes[i], _ = l.postFrom(redeemRoute, addr, "", map[string]any{"token": token, "purpose": "reset"})
 		})
 	}
 	wg.Wait()
@@ -232,7 +232,7 @@ func TestMailLinkOneRefusal(t *testing.T) {
 	refused("wrong kind", code, body)
 	code, body = l.redeem(verify, "")
 	refused("no kind", code, body)
-	code, body = l.post(regRoute, nextCaller(), "", map[string]any{"token": verify, "request": registrationRequest(t)})
+	code, body = l.postFrom(regRoute, nextCaller(), "", map[string]any{"token": verify, "request": registrationRequest(t)})
 	refused("register for no reset", code, body)
 	bare := l.link(t, linkKindBare)
 	code, body = l.redeem(bare, linkKindBare)
@@ -272,11 +272,11 @@ func TestMailLinkNeedsOwnSession(t *testing.T) {
 	}
 	body2 := map[string]any{"token": token, "purpose": "verify"}
 	for what, bearer := range map[string]string{"no session": "", "another's": signedIn(t, l.st, bob.Name), "an API key": l.annKey} {
-		if code, body := l.post(redeemRoute, nextCaller(), bearer, body2); code != 403 || answerCode(body) != "mail_link_sign_in" {
+		if code, body := l.postFrom(redeemRoute, nextCaller(), bearer, body2); code != 403 || answerCode(body) != "mail_link_sign_in" {
 			t.Errorf("%s: %d %s", what, code, body)
 		}
 	}
-	code, body = l.post(redeemRoute, nextCaller(), signedIn(t, l.st, "ann"), body2)
+	code, body = l.postFrom(redeemRoute, nextCaller(), signedIn(t, l.st, "ann"), body2)
 	if code != 204 || body != "" || l.acts.Load() != 1 {
 		t.Errorf("ann's own session: %d %q, %d acts", code, body, l.acts.Load())
 	}
@@ -341,11 +341,11 @@ func TestMailLinkSixthRegisterVoids(t *testing.T) {
 	l := startLinks(t)
 	token := l.link(t, store.LinkReset)
 	for i := range 5 {
-		if code, body := l.post(regRoute, nextCaller(), "", map[string]any{"token": token, "request": registrationRequest(t)}); code != 200 {
+		if code, body := l.postFrom(regRoute, nextCaller(), "", map[string]any{"token": token, "request": registrationRequest(t)}); code != 200 {
 			t.Fatalf("register %d: %d %s", i+1, code, body)
 		}
 	}
-	code, body := l.post(regRoute, nextCaller(), "", map[string]any{"token": token, "request": registrationRequest(t)})
+	code, body := l.postFrom(regRoute, nextCaller(), "", map[string]any{"token": token, "request": registrationRequest(t)})
 	l.wantGone(t, "the sixth", code, body)
 	code, body = l.open(token)
 	l.wantGone(t, "open after", code, body)
@@ -359,7 +359,7 @@ func TestMailLinkFailuresCountBySlash64(t *testing.T) {
 	var locked bool
 	for i := range 20 {
 		addr := "[2001:db8:0:1::" + itoa(int64(i+1)) + "]:4000"
-		code, body := l.post(openRoute, addr, "", map[string]any{"token": "no such token"})
+		code, body := l.postFrom(openRoute, addr, "", map[string]any{"token": "no such token"})
 		if code == 429 {
 			if answerCode(body) != "address_locked_out" {
 				t.Fatalf("%d %s", code, body)
@@ -371,10 +371,10 @@ func TestMailLinkFailuresCountBySlash64(t *testing.T) {
 	if !locked {
 		t.Fatal("the /64 was never locked out")
 	}
-	if code, body := l.post(openRoute, "[2001:db8:0:1::999]:4000", "", map[string]any{"token": token}); code != 429 {
+	if code, body := l.postFrom(openRoute, "[2001:db8:0:1::999]:4000", "", map[string]any{"token": token}); code != 429 {
 		t.Errorf("another address of the /64: %d %s", code, body)
 	}
-	if code, body := l.post(openRoute, "[2001:db8:0:2::1]:4000", "", map[string]any{"token": token}); code != 200 {
+	if code, body := l.postFrom(openRoute, "[2001:db8:0:2::1]:4000", "", map[string]any{"token": token}); code != 200 {
 		t.Errorf("another /64: %d %s", code, body)
 	}
 }
@@ -387,7 +387,7 @@ func TestMailLinkRegistrationsCountByAddress(t *testing.T) {
 	l := startLinks(t)
 	var token string
 	register := func(addr string) (int, string) {
-		return l.post(regRoute, addr, "", map[string]any{"token": token, "request": registrationRequest(t)})
+		return l.postFrom(regRoute, addr, "", map[string]any{"token": token, "request": registrationRequest(t)})
 	}
 	for i := range linkRegisterPerAddress {
 		if i%linkRegisterMost == 0 {
@@ -401,7 +401,7 @@ func TestMailLinkRegistrationsCountByAddress(t *testing.T) {
 	if code, body := register("[2001:db8:0:1::999]:4000"); code != 429 || answerCode(body) != "mail_link_limit" {
 		t.Errorf("over the address's registrations: %d %s", code, body)
 	}
-	if code, body := l.post(openRoute, "[2001:db8:0:1::999]:4000", "", map[string]any{"token": token}); code != 200 {
+	if code, body := l.postFrom(openRoute, "[2001:db8:0:1::999]:4000", "", map[string]any{"token": token}); code != 200 {
 		t.Errorf("the address is not locked out: %d %s", code, body)
 	}
 	if code, body := register("[2001:db8:0:2::1]:4000"); code != 200 {
@@ -416,11 +416,11 @@ func TestMailLinkRequestLimits(t *testing.T) {
 	token := l.link(t, store.LinkReset)
 	body := map[string]any{"token": token}
 	for i := range linkPerAddress {
-		if code, text := l.post(openRoute, "203.0.113.7:1", "", body); code != 200 {
+		if code, text := l.postFrom(openRoute, "203.0.113.7:1", "", body); code != 200 {
 			t.Fatalf("request %d: %d %s", i+1, code, text)
 		}
 	}
-	if code, text := l.post(openRoute, "203.0.113.7:1", "", body); code != 429 || answerCode(text) != "mail_link_limit" {
+	if code, text := l.postFrom(openRoute, "203.0.113.7:1", "", body); code != 429 || answerCode(text) != "mail_link_limit" {
 		t.Errorf("over the address's: %d %s", code, text)
 	}
 }
@@ -446,7 +446,7 @@ func TestMailLinkJunkStopsNoLink(t *testing.T) {
 	if code, body := l.open(token); code != 200 {
 		t.Fatalf("open: %d %s", code, body)
 	}
-	if code, body := l.post(regRoute, nextCaller(), "", map[string]any{"token": token, "request": registrationRequest(t)}); code != 200 {
+	if code, body := l.postFrom(regRoute, nextCaller(), "", map[string]any{"token": token, "request": registrationRequest(t)}); code != 200 {
 		t.Fatalf("register: %d %s", code, body)
 	}
 	if code, body := l.redeem(token, "reset"); code != 204 {
@@ -460,7 +460,7 @@ func TestMailLinkRefusedRedeemsAuditedOnce(t *testing.T) {
 	t.Parallel()
 	l := startLinks(t)
 	for range 100 {
-		l.post(redeemRoute, "203.0.113.9:1", "", map[string]any{"token": "junk", "purpose": "reset"})
+		l.postFrom(redeemRoute, "203.0.113.9:1", "", map[string]any{"token": "junk", "purpose": "reset"})
 	}
 	l.s.linkRefusals.close() // writes the minute's row now
 	var found []auditView
@@ -481,8 +481,8 @@ func TestMailLinkRefusalsApartFromRevokeByCode(t *testing.T) {
 	for _, linkFirst := range []bool{true, false} {
 		l := startLinks(t)
 		const addr = "203.0.113.10:1"
-		redeem := func() { l.post(redeemRoute, addr, "", map[string]any{"token": "junk", "purpose": "reset"}) }
-		revoke := func() { l.post("/api/v1/tokens/revoke", addr, "", map[string]any{"code": "junk"}) }
+		redeem := func() { l.postFrom(redeemRoute, addr, "", map[string]any{"token": "junk", "purpose": "reset"}) }
+		revoke := func() { l.postFrom("/api/v1/tokens/revoke", addr, "", map[string]any{"code": "junk"}) }
 		if linkFirst {
 			redeem()
 			revoke()
@@ -516,7 +516,7 @@ func TestMailLinkActRefusalCounted(t *testing.T) {
 	body := map[string]any{"token": token, "purpose": "reset"}
 	var locked bool
 	for range linkPerAddress {
-		code, text := l.post(redeemRoute, "203.0.113.8:1", "", body)
+		code, text := l.postFrom(redeemRoute, "203.0.113.8:1", "", body)
 		if code == 429 && answerCode(text) == "address_locked_out" {
 			locked = true
 			break
@@ -598,7 +598,7 @@ func TestMailLinkTokenKeptNowhere(t *testing.T) {
 	token := l.link(t, store.LinkReset)
 	request := registrationRequest(t)
 	l.open(token)
-	l.post(regRoute, nextCaller(), "", map[string]any{"token": token, "request": request})
+	l.postFrom(regRoute, nextCaller(), "", map[string]any{"token": token, "request": request})
 	l.redeem(token, "verify")
 	l.redeem(token, "reset")
 	l.redeem(token, "reset")

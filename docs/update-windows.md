@@ -6,8 +6,8 @@ The design for starting a software update of the Windows service from
 the web UI (☰ → Maintenance → Software update, the Update button)
 and from the API (`POST /api/v1/update`), the way it works on Linux and macOS.
 This is the design's record, written on 2026-11-06, before it was built;
-how to update a Windows service is in packaging/README.md,
-"Updating" and "Windows".
+how to update a Windows service is in docs/admin/updates.md,
+"Updating", and docs/install/windows.md, "The Windows service in detail".
 
 Status: implemented on 2026-11-06 as option A with the nine positions of section
 9 (cmd/massimo/update_helper_windows.go, the CI job's stages 1 and 2);
@@ -47,7 +47,8 @@ internal/install, cmd/massimo, internal/server/update_api.go,
 internal/server/ui/update.js,
 .github/workflows/ci.yml) and from the test of the Windows service on a real PC
 (docs/reports/windows-test-2026-11-05.md).
-Read packaging/README.md ("Updating", "From the web UI", "Windows") first;
+Read docs/admin/updates.md ("Updating", "From the web UI")
+and docs/install/windows.md ("The Windows service in detail") first;
 this document does not repeat what is there.
 
 Sections: 1 today, 2 what every option must keep, 3 the options,

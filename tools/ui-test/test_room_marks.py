@@ -42,7 +42,7 @@ import json
 
 import pytest
 
-from helpers import ROOMS, ax_name, busy_state, hold, safe_route, scroll_width, settled, unhold, wait_held, wait_until, answer_all, open_problem_list
+from helpers import press_house, ROOMS, ax_name, busy_state, hold, safe_route, scroll_width, settled, unhold, wait_held, wait_until, answer_all, open_problem_list
 
 # The room of the id given, else the first with two reported
 # thermostats, else the first with one; with two given, a copy of its
@@ -69,7 +69,7 @@ ROOM = """([rid, two]) => {
     const d = JSON.parse(JSON.stringify(w));
     d.state.window_open = false;
     closed.push(d.rf_address);
-    updateDevice(d);
+    updateDevice(d, state.serial);
   }
   const th = roomThermostat(r);
   const ths = [th, ...reported(r).filter((d) => d !== th)];
@@ -92,7 +92,7 @@ SET = """([rid, by]) => {
     if (v.before !== undefined) d.mode_before_boost = v.before || undefined;
     if (v.confirmation === null) delete d.confirmation;
     else if (v.confirmation) d.confirmation = Object.assign({ since: new Date().toISOString() }, v.confirmation);
-    updateDevice(d);
+    updateDevice(d, state.serial);
   }
 }"""
 
@@ -113,7 +113,7 @@ WINDOW = """([rid, open, stale]) => {
   const st = Object.assign({}, d.state || d.last_known, { window_open: open });
   if (stale) Object.assign(d, { reported: false, out_of_date: true, last_known: st, state: undefined });
   else Object.assign(d, { reported: true, out_of_date: undefined, last_known: undefined, state: st });
-  updateDevice(JSON.parse(JSON.stringify(d)));
+  updateDevice(JSON.parse(JSON.stringify(d)), state.serial);
   const src = state.rooms.flatMap((x) => x.devices).find((x) => x.type === "shutter_contact" && x.rf_address !== "0a0ffe");
   return { source: src.rf_address, device: JSON.parse(JSON.stringify(d)) };
 }"""
@@ -397,7 +397,7 @@ def test_rooms_name_their_thermostat(page, case):
     got = page.evaluate("""async () => {
       const out = [];
       for (const r of state.rooms) {
-        const cfg = await api("GET", base() + "/rooms/" + r.id + "/config");
+        const cfg = await api("GET", "api/v1/cubes/" + state.serial + "/rooms/" + r.id + "/config");
         const th = roomThermostat(r);
         out.push({ id: r.id, named: r.thermostat, th: th && th.rf_address, among: r.devices.some((d) => d.rf_address === r.thermostat && isThermostat(d)),
           eco: r.eco_temp, comfort: r.comfort_temp, any: r.devices.some(isThermostat), want: { eco: cfg.eco_temp, comfort: cfg.comfort_temp } });
@@ -2090,16 +2090,16 @@ def test_the_house_holds_the_line(page, case, reads):
     held, sent = [], []
     hold(page, PUT, "PUT", held, sent)
     try:
-        page.locator("#house-auto").click()
-        page.locator("#house-rooms .check-all input").check()
-        page.locator("#house-panel button[type=submit]").click()
+        press_house(page, "auto")
+        page.locator(".house-panel .checks .check-all input").check()
+        page.locator(".house-panel button[type=submit]").click()
         assert wait_held(page, held), "the House sends"
         def answered_all():
             answer_all(held, PENDING)
-            return busy_state(page, "#house-panel button[type=submit]")[1] is False and not held
+            return busy_state(page, ".house-panel button[type=submit]")[1] is False and not held
 
         settled(page, answered_all, bool, 8)
-        assert busy_state(page, "#house-panel button[type=submit]")[1] is False, "every room answered"
+        assert busy_state(page, ".house-panel button[type=submit]")[1] is False, "every room answered"
         assert (awaiting(page, rid) or {}).get("mode") == "auto", "the House's write waits for the room's thermostats"
         told.set({a["rf"]: {"setpoint": 17, "mode": "auto"}})
         page.wait_for_timeout(300)
@@ -2108,7 +2108,7 @@ def test_the_house_holds_the_line(page, case, reads):
         assert wait_until(page, "roomUI(state.rooms.find((r) => r.id === %d)).awaiting === null" % rid, 5), "the wait ends once they agree"
     finally:
         unhold(page, PUT, held)
-        page.locator("#house-panel .form-cancel").click()
+        page.locator(".house-panel .form-cancel").click()
 
 
 def test_a_write_not_taken_leaves_the_wait(page, case, watch, reads):

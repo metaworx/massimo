@@ -45,11 +45,12 @@ var (
 
 // A factory reset of a Cube (reset_window.go).
 var (
-	codeResetWindowSeconds    = errorCode("reset_window_seconds_invalid", "seconds: 1..%d", "max")
-	codeCubeResetRunning      = errorCode("cube_reset_running", "a factory reset of the cube waits for its answer")
-	codeCubeResetWrongCube    = errorCode("cube_reset_wrong_cube", "the cube connected reports the serial %q, not %q: nothing was sent", "found", "serial")
-	codeCubeResetNotSent      = errorCode("cube_reset_not_sent", "the factory reset was not sent: %s", "reason")
-	codeCubeResetNotConfirmed = errorCode("cube_reset_not_confirmed", "the cube did not confirm the factory reset (%s): it may or may not have been done", "reason")
+	codeResetWindowSeconds     = errorCode("reset_window_seconds_invalid", "seconds: 1..%d", "max")
+	codeResetWindowMaintenance = errorCode("reset_window_in_maintenance", "no factory reset for proxy clients while the server is in maintenance mode")
+	codeCubeResetRunning       = errorCode("cube_reset_running", "a factory reset of the cube waits for its answer")
+	codeCubeResetWrongCube     = errorCode("cube_reset_wrong_cube", "the cube connected reports the serial %q, not %q: nothing was sent", "found", "serial")
+	codeCubeResetNotSent       = errorCode("cube_reset_not_sent", "the factory reset was not sent: %s", "reason")
+	codeCubeResetNotConfirmed  = errorCode("cube_reset_not_confirmed", "the cube did not confirm the factory reset (%s): it may or may not have been done", "reason")
 )
 
 // A Cube's backups (backups.go, backups_api.go).
@@ -65,8 +66,13 @@ var (
 var (
 	codeRestoreRunning       = errorCode("restore_running", "a restore is already running")
 	codeRestorePlanChanged   = errorCode("restore_plan_changed", "the plan has changed since it was made; plan again")
-	codeRestoreDutyCycle     = errorCode("restore_duty_cycle", "radio duty cycle at %d %%, above %d %%; wait for it to fall", "duty", "max")
+	codeRestoreNone          = errorCode("restore_none", "this cube has no such restore")
+	codeRestoreAborted       = errorCode("restore_aborted", "the restore was aborted")
+	codeRestoreInterrupted   = errorCode("restore_interrupted", "the restore was interrupted")
+	codeRestoreMoveFailed    = errorCode("restore_move_failed", "the cube did not take the move of device %s from room %d into room %d; it may be linked in neither room", "device", "from", "room")
+	codeRestoreMoveSlots     = errorCode("restore_move_slots", "moving device %s needs %d memory slots, more than the cube has", "device", "slots")
 	codeRestoreBackupNoCube  = errorCode("restore_backup_no_cube", "the backup names no cube; this is cube %s", "cube")
+	codeCubeOtherSerial      = errorCode("cube_other_serial", "the cube that answers is %s, not the configured %s: nothing is sent", "found", "serial")
 	codeRestoreBackupOfOther = errorCode("restore_backup_other_cube", "the backup is from cube %s, this is cube %s", "from", "cube")
 	codeRestoreFileTooLarge  = errorCode("restore_file_too_large", "backup larger than %d bytes", "max")
 	codeRestoreFileEmpty     = errorCode("restore_file_empty", "the body must be a backup file, JSON or YAML")
@@ -82,7 +88,7 @@ var (
 	codeRebootUserService = errorCode("reboot_user_service", rebootUserService)
 	codeRebootNoService   = errorCode("reboot_no_service", rebootNoService)
 	codeRebootSwitchedOff = errorCode("reboot_switched_off", rebootSwitchedOff)
-	codeRebootNoHelper    = errorCode("reboot_no_helper", "no reboot helper installed: sudo massimo install -reboot-helper")
+	codeRebootNoHelper    = errorCode("reboot_no_helper", "no reboot helper installed: sudo massimo service install -reboot-helper")
 	codeRebootBegun       = errorCode("reboot_begun", rebootBegun)
 	codeRebootWaiting     = errorCode("reboot_waiting", rebootWaiting)
 	codeRebootNotWaiting  = errorCode("reboot_not_waiting", "no reboot is waiting")
@@ -117,15 +123,15 @@ var (
 var (
 	codeUpdateManaged     = errorCode("update_managed", "managed by a package manager")
 	codeUpdateOpen        = errorCode("update_open", "set MASSIMO_API_TOKEN or create a user to start updates from the API")
-	codeUpdateFromService = errorCode("update_from_service", "start updates from the installed service (massimo install)")
-	codeUpdateNoHelper    = errorCode("update_no_helper", "no update helper installed (see packaging/README.md)")
-	codeUpdateHelperOff   = errorCode("update_helper_off", "the update helper is off: sudo massimo install turns it on")
+	codeUpdateFromService = errorCode("update_from_service", "start updates from the installed service (massimo service install)")
+	codeUpdateNoHelper    = errorCode("update_no_helper", "no update helper installed (see docs/admin/updates.md)")
+	codeUpdateHelperOff   = errorCode("update_helper_off", "the update helper is off: sudo massimo service install turns it on")
 	codeUpdateUnstartable = errorCode("update_helper_unstartable", "this process cannot start an update helper that would outlive it")
 	codeUpdateJobObject   = errorCode("update_job_object", updateJobObject)
 	codeUpdateNoHealthURL = errorCode("update_no_health_url", updateNoHealthURL, "listen", "reason")
 	codeUpdateNoChannel   = errorCode("update_no_channel",
 		"no update channel: set the setting update.channel or MASSIMO_UPDATE_CHANNEL (a build without the Makefile has no flavour)")
-	codeUpdateDevBuild = errorCode("update_dev_build", "this is a development or modified build; update it by hand (massimo update -force)")
+	codeUpdateDevBuild = errorCode("update_dev_build", "this is a development or modified build; update it by hand (massimo service update -force)")
 )
 
 // Why an update is not started now (beginUpdate), one being started
@@ -155,8 +161,10 @@ var (
 // that is no open alert of the signed-in person's, an alert whose kind
 // something else settles, a later event, its end or a device's flag
 // clear again (AP OpenAlerts, D12-A), and a failed sign-in the person
-// sees and may not settle (AP FailedSignIns v1.0, D1-C).
+// sees and may not settle (AP FailedSignIns v1.0, D1-C); and any settle
+// while the log's alerts are being worked out (AP AlertsStored, D7-A).
 var (
+	codeAlertsPending         = errorCode("alerts_pending", "the log's alerts are being worked out: try again in a moment")
 	codeAlertUnknown          = errorCode("alert_unknown", "no open alert %d", "line")
 	codeAlertSettledOtherwise = errorCode("alert_settled_otherwise", "alert %d (%s) is settled once what it says is over, not by hand", "line", "kind")
 	codeAlertSettleForbidden  = errorCode("alert_settle_forbidden", "the alert of line %d is not yours to settle", "line")

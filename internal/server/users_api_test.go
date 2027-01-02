@@ -1269,7 +1269,7 @@ func TestWhoManagesAnIntegrationsUsers(t *testing.T) {
 	refused("the manager gives operator", holders[2], "PUT", "/api/v1/users/"+user, `{"role":"operator"}`, "the role operator lies beyond the maximum of its integration", "role_beyond_integration")
 	// A holder of users and guests that does not outrank guest is told the rank.
 	refused("a holder of users and guests, an integration's guest", holder{name: "keepg", token: keepg}, "PUT", "/api/v1/users/"+guest, `{"disabled":true}`,
-		"the role guest has capabilities yours lacks", "role_beyond_yours")
+		"the role guest has capabilities yours lacks: setpoint, units.read", "role_beyond_yours")
 	// A call through an integration registers no password for a new name, which it may not add.
 	refused("the integration's key, a new name's registration", holders[5], "POST", "/api/v1/users/newname/register", `{"request":"AAAA"}`, through, "integration_own_users_only")
 	// The own name is the linked user's alone, not the call's through the integration.

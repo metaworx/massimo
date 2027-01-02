@@ -127,7 +127,8 @@ the Go build needs no Python.
 
 A page draws a part with `<use href="ui/brand/brand.svg#logo-m" class="brand-m"/>`;
 the cover, first, takes `--brand-cover`, else the page's `--bg`,
-so that the word under the drawing shows until the sprite has come (`docs/ui.md`,
+so that the word under the drawing shows until the sprite has come
+(`docs/use/web-basics.md`,
 "Header").
 The minute hand with the hub's square is a part of its own, for a turn the
 page might draw one day.

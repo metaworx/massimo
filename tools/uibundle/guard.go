@@ -179,6 +179,6 @@ func guardError(root string, t target, found []string, metafile string) error {
 		}
 		fmt.Fprintf(&sb, "  %s: %s\n", n, strings.Join(in, ", "))
 	}
-	sb.WriteString("A shared part the app takes reads no such global: move what it needs into shared TS, or reach it through a host the web page registers (docs/ui.md, \"How the page is built\"; tools/uibundle/README.md, \"The guard\").")
+	sb.WriteString("A shared part the app takes reads no such global: move what it needs into shared TS, or reach it through a host the web page registers (docs/ui-internals.md, \"How the page is built\"; tools/uibundle/README.md, \"The guard\").")
 	return fmt.Errorf("%s", sb.String())
 }

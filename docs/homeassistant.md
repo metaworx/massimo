@@ -3,6 +3,8 @@
 How Home Assistant reads and controls the MAX! heating through Massimo:
 today with Home Assistant's own MAX! integration and Massimo's LAN proxy,
 and later with an integration of Massimo's own (AP HomeAssistant).
+It also says what an integration that bridges a heat source to Massimo does
+([Heating units](#heating-units)).
 Massimo stays where the Cube is handled:
 the radio queue and its duty cycle, pairing, week programmes, backups;
 Home Assistant is one more client, beside the web UI, the apps and Loxone.
@@ -98,7 +100,7 @@ What Massimo provides for it, and for every other integration:
   pushed changes, and after a reconnection the events since the last one read,
   or `resync` where the server no longer holds them.
 - **The week programme editor as an element**, `<massimo-week-program>`
-  (`internal/server/ui/week-program.js`; [ui.md](ui.md)),
+  (`internal/server/ui/week-program.js`; [ui-internals.md](ui-internals.md)),
   which builds its controls with a kit its host gives it,
   so that the card shows Massimo's editor in Home Assistant's look.
 
@@ -113,3 +115,114 @@ Its rooms are reached through its apartments' routes alone
 
 Until it exists, the MAX! integration above covers daily control,
 and Massimo's own web UI the week programmes.
+
+## Heating units
+
+A registered integration can also bridge a heat source to Massimo,
+as a **unit** (since 0.23; AP HeatSource;
+the health answer's `features.units` says that a server has it).
+The integration is the unit's **source**.
+Massimo knows none of the source's words:
+it keeps what the source describes, shows it through its API
+and sends commands back.
+The contract, with every route, field, bound and refusal,
+is in [api-v1.md](api-v1.md#units-apiv1units);
+what follows is what it asks of a source.
+
+In Home Assistant, the export of a unit comes with AP UnitExport,
+a plan of the integration's own repository,
+`metaworx/massimo-homeassistant`; it is not released.
+The owner's steps to add a unit are in the section "Heating units"
+of that repository's README.
+Massimo's web page has no card for units yet.
+
+### What the source sends
+
+With the integration's own key, on a server that has users:
+
+- the **description**: the unit's fields, options and actions,
+  with the source's labels per language, put whole;
+- the **state**: the values that changed, and whether the unit is available;
+- the **delete** of a unit that is gone
+  ([api-v1.md](api-v1.md#units-apiv1units)).
+
+The owner's own labels stand in front of the source's
+and are for display alone
+([api-v1.md](api-v1.md#the-owners-labels-of-a-unit)).
+
+### Commands come back
+
+A user who may control units sets a field or runs an action,
+and the command reaches the source alone, on its units stream.
+The source carries it out within the time the command gives
+and confirms it, or refuses it with its reason.
+Massimo sends no command twice once it was written to a stream,
+and what is not confirmed in time ends as failed or dropped
+([api-v1.md](api-v1.md#commands-to-a-unit),
+[api-v1.md](api-v1.md#a-command-at-the-units-source)).
+
+### The source's duties
+
+- **Take a value back** with a `null` for its field in the state patch,
+  where the source has none any more.
+- **Stay connected.**
+  A unit reads as `connected` only while a units stream of the source's own key
+  is open and the source has made a request with that key in the last 90 s.
+  So a source sends one at least every 60 s;
+  an empty state patch, `{}`, counts.
+  A call for one of its users does not.
+- **Reopen a silent stream**: one on which nothing is read,
+  not even the comment line, for 60 to 90 s.
+- **Expect refusals while away.**
+  Once the source has not been connected for longer than 15 s,
+  a command to its units is refused with `unit_not_connected`.
+- **Find lost units** with `GET /api/v1/unit-source-keys`,
+  which lists the source's own keys of its units,
+  and delete those it no longer has.
+- **After a reconnect or a re-enable**, send the description,
+  then the state with every value and `"available": true`
+  ([api-v1.md](api-v1.md#units-apiv1units)).
+
+The limits: an integration has at most 32 units.
+The log's lines that a source alone can cause, of its mode,
+description and delete, are at most 5 in 10 minutes for one source key
+and 64 for all of an integration's keys
+([api-v1.md](api-v1.md#the-logs-lines-of-a-unit)).
+
+### Who sees a unit
+
+The source never gets its own units back:
+the integration's key, the users it acts for, the users it made
+and an integration of the same installation id see none of them,
+so that nothing Home Assistant exports returns to it as an import.
+
+Other integrations see a source's units only where the owner turns on
+**Heating units visible to other integrations**
+for that source, in its own panel under System settings → Integrations.
+The switch is off by default, and turning it on asks for the password
+([web-settings.md](use/web-settings.md)).
+A user limited to apartments sees no unit
+([api-v1.md](api-v1.md#units-apiv1units)).
+
+### The rooms steer the heat source
+
+The way chosen for the rooms to steer the heat source
+is in Home Assistant, not in Massimo:
+HeatNexus's Automatik, fed by Massimo's room `climate` entities,
+and no control rule in Massimo
+([design.md](design.md#heating-units)).
+HeatNexus is the Home Assistant integration
+that holds the heat source's entities,
+those of the heating circuit, the buffer, the boiler and the gateway.
+Massimo's own integration, which has no release yet,
+provides the rooms' entities; each is named after its room
+(`climate.living_room`, say).
+
+The owner's steps in Home Assistant, written for HeatNexus 1.16.0
+and untried:
+
+1. Start in the "recommend" mode.
+2. Use HeatNexus's Automatik on the heating circuit.
+3. Give it up to 10 rooms,
+   the rooms' `climate` entities of the Massimo integration.
+4. Set `raum_art` to `minimum` or `mittel`.

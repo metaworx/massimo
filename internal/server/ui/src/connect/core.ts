@@ -6,7 +6,7 @@
  *
  * The server on the phone on the apps' connect page (AP MobileApp v2.0, Block 7; on this structure of AP AppPages v2.1, Block 23):
  * what the card is drawn from (card), the status the app last gave, the value a call is saving, and the card's calls (the mode, the
- * two switches, the add-on's download and setup, the server's first owner, a forgotten password, and the way to its page), and
+ * two switches, the maintenance mode's, the add-on's download and setup, the server's first owner, a forgotten password, and the way to its page), and
  * who that server is, so that it is offered for adding under no other address (AP MobileApp v2.3; ownNode, ownServer, openOwn). The
  * card is a part, corecard.tsx; the two dialogs are parts of coredialogs.tsx.
  */
@@ -40,7 +40,7 @@ export const card = {
   /** Why the app did not give it, where its status could not be read. */
   failed: signal(""),
   /** The one value of the card a call is saving, shown meanwhile. */
-  own: signal<{ mode?: string; boot?: boolean; lan?: boolean }>({}),
+  own: signal<{ mode?: string; boot?: boolean; lan?: boolean; maintenance?: boolean }>({}),
   /** A change of the card is being sent (coreSet). */
   sending: signal(false),
   /** Counts the redraws asked for, so that a control the user changed where nothing else did is set back. */
@@ -70,6 +70,15 @@ let gaveUp = false;
 // the opening of the phone's own server under way, which a second ask for it shares: the card's button and two questions
 // queued would else save it twice (openCore)
 let opening: Promise<boolean> | null = null;
+// the save of its entry under way, which an opening and an invitation's share (phoneEntry)
+let entering: Promise<Server | null> | null = null;
+
+/** Invitation is what openOwn does with an invitation's link (link.ts): whom it is for, how the code is dropped, and the opening at its fragment. */
+export interface Invitation {
+  user: string;
+  forget: () => void;
+  open: (s: Server) => Promise<boolean>;
+}
 
 /** coreCalls is the server on the phone's calls where the app has it, else null. */
 export function coreCalls(): CoreCalls | null {
@@ -134,6 +143,16 @@ export function ownNode(): string {
 }
 
 /**
+ * loopbackOf is the address of the server on the phone where s has it and that server runs, else "": what is sent there never
+ * leaves the phone, so an invitation is opened at it, plain HTTP as it is, before any address of the network.
+ */
+export function loopbackOf(s: Server): string {
+  const st = card.status.peek();
+  if (st?.running !== true || !st.url || new URL(st.url).hostname !== "127.0.0.1") return "";
+  return s.lan === st.url || s.remote === st.url ? st.url : "";
+}
+
+/**
  * ownServer is the phone's own server where it runs now and has answered who it is, else null: what says, before a server is
  * added, whether it is this one. It reads the status anew (a link can be followed as the app comes back to the front, ahead of
  * the event that says that the server starts again, while the add-on says starting as soon as it knows that the app is in
@@ -188,8 +207,13 @@ async function signed<T>(work: Promise<T>): Promise<T> {
  * whether it was opened; false with a message and no question where the list's entry of its node is another server's
  * (otherBox). turn is told as the question's or that message's turn comes; followed says that the add is of a link another app
  * sent, whose wait a message shows (signed).
+ *
+ * An invitation is asked about as a saved server's is, naming whom it is for, and the server, saved first where the list has
+ * it not (phoneEntry), is opened at the invitation's fragment, at the loopback where the entry has it (loopbackOf), else as
+ * any server's is, refused over plain HTTP (docs/app.md, "Over plain HTTP"). The code is forgotten on every way but the
+ * opening, which forgets it itself.
  */
-export async function openOwn(shows: ({ node?: string; ca?: string } | null | undefined)[], { turn, followed }: { turn?: () => void; followed?: boolean } = {}): Promise<boolean | null> {
+export async function openOwn(shows: ({ node?: string; ca?: string } | null | undefined)[], { turn, followed, invitation }: { turn?: () => void; followed?: boolean; invitation?: Invitation } = {}): Promise<boolean | null> {
   const asked = () => (followed ? signed(ownServer()) : ownServer());
   const mine = await asked();
   if (!mine || !shows.some((x) => x?.node === mine.node || (!!mine.ca && x?.ca === mine.ca))) return null;
@@ -200,21 +224,31 @@ export async function openOwn(shows: ({ node?: string; ca?: string } | null | un
   const url = card.status.peek()!.url;
   const atLoopback = conn.servers.find((s) => s.lan === url || s.remote === url);
   const other = !atLoopback && otherBox(mine);
+  const refuse = () => {
+    invitation?.forget();
+    return false;
+  };
   if (other) {
     if (turn) turn();
     sayOtherBox(other);
-    return false;
+    return refuse();
   }
   const saved = atLoopback || conn.servers.find((s) => s.node === mine.node);
   const name = saved ? shownName(saved) : t("connect.coreName");
-  const what = { title: t("connect.ownTitle"), text: t("connect.ownText", { name }), yes: t("connect.ownYes"), no: t("action.cancel") };
+  const what = invitation
+    ? { text: t("connect.invite.open", { name, user: invitation.user }), yes: t("connect.invite.yes"), no: t("action.cancel") }
+    : { title: t("connect.ownTitle"), text: t("connect.ownText", { name }), yes: t("connect.ownYes"), no: t("action.cancel") };
   const answer = await inSheets("move-dialog", () => {
     if (turn) turn();
     return askSheet(what);
   });
-  if (answer !== "yes") return false;
+  if (answer !== "yes") return refuse();
   // the server may have stopped, or be starting anew, while the question was open
-  return (await asked()) ? openCore() : false;
+  if (!(await asked())) return refuse();
+  if (!invitation) return openCore();
+  // not openCore, whose one opening under way has no fragment
+  const s = await phoneEntry();
+  return s ? invitation.open(s) : refuse();
 }
 
 // otherBox is the entry with the node the loopback answered with and another CA than it showed: another server with that
@@ -272,6 +306,60 @@ export async function coreSet(field: "mode" | "boot" | "lan", value: string | bo
     say(t("connect.coreFailed", { error: e.message }), { kind: "error" });
   }
   return ok;
+}
+
+// sendMaintenance sends the maintenance mode's switch and reads the status
+// again, the switch showing the value chosen until then. A call that fails
+// says so in a message, and the switch shows the state as it is read.
+async function sendMaintenance(on: boolean) {
+  const core = coreCalls();
+  if (!core || card.sending.peek()) {
+    redraw();
+    return;
+  }
+  card.sending.value = true;
+  card.own.value = { maintenance: on };
+  try {
+    await core.setMaintenance(on);
+  } catch (e: any) {
+    say(t("connect.coreFailed", { error: e.message }), { kind: "error" });
+  }
+  await readCore(false);
+  card.sending.value = false;
+  card.own.value = {};
+  redraw();
+}
+
+/**
+ * onCoreMaintenance takes the maintenance mode's switch (AP IncidentTools v1.2, Block 12): on asks once, in the shared
+ * floating box, since it shuts everybody out, and leaves the switch off at any other answer; off is sent at once.
+ */
+export function onCoreMaintenance(input: HTMLInputElement) {
+  const on = input.checked;
+  if (card.sending.peek() || asking) {
+    redraw();
+    return;
+  }
+  if (!on) {
+    sendMaintenance(false);
+    return;
+  }
+  asking = true;
+  card.own.value = { maintenance: true };
+  redraw();
+  window.MassimoParts.confirm(input, {
+    text: t("connect.coreMaintenanceQuestion"),
+    yes: t("maintMode.on"),
+    onYes: async () => {
+      asking = false;
+      await sendMaintenance(true);
+    },
+    onNo: () => {
+      asking = false;
+      card.own.value = {};
+      redraw();
+    },
+  });
 }
 
 // makeOwner opens the dialog that makes the phone's server's first owner
@@ -385,7 +473,7 @@ export async function coreOpenOnPhone(name: "install" | "setup") {
  * an address typed, named "This phone", with no question about its plain HTTP at the loopback (addServer's own); then opened
  * as a tap in the list opens it. Nothing here the list's own path does not do. It resolves whether the server is in the list
  * and was opened that way; where the list's entry of its node is another server's, it says so (otherBox). One opening runs at
- * a time, which every ask gets.
+ * a time, which every ask gets; its save is shared with an invitation's (phoneEntry).
  */
 export function openCore(): Promise<boolean> {
   opening ||= openPhone().finally(() => {
@@ -433,8 +521,24 @@ async function toLoopback(s: Server, url: string): Promise<boolean> {
 
 // openPhone is openCore's one opening.
 async function openPhone(): Promise<boolean> {
+  const s = await phoneEntry();
+  if (!s) return false;
+  await probed(s.id);
+  await openServer(s.id);
+  return true;
+}
+
+// phoneEntry is the list's entry of the phone's own server, added where it has none, one at a time; null where it cannot be had.
+function phoneEntry(): Promise<Server | null> {
+  entering ||= enterPhone().finally(() => {
+    entering = null;
+  });
+  return entering;
+}
+
+async function enterPhone(): Promise<Server | null> {
   const url = card.status.peek()?.url;
-  if (!url) return false;
+  if (!url) return null;
   let s: Server | null | undefined = conn.servers.find((x) => x.lan === url || x.remote === url);
   if (!s) {
     const mine = await ownServer();
@@ -442,22 +546,19 @@ async function openPhone(): Promise<boolean> {
       s = mine && (await ownEntry(mine));
     } catch (e: any) {
       say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
-      return false;
+      return null;
     }
     const other = !s && otherBox(mine);
     if (other) {
       sayOtherBox(other);
-      return false;
+      return null;
     }
   }
   if (!s) {
-    if (!(await addServer([url], { name: t("connect.coreName"), own: true }))) return false;
+    if (!(await addServer([url], { name: t("connect.coreName"), own: true }))) return null;
     s = conn.servers.find((x) => x.lan === url || x.remote === url);
   }
-  if (!s) return false;
-  await probed(s.id);
-  await openServer(s.id);
-  return true;
+  return s || null;
 }
 
 // readCore reads the server on the phone's status and draws it, unless the

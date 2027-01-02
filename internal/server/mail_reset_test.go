@@ -96,10 +96,10 @@ func (r *mailResetRig) link(t *testing.T, name, address string) string {
 }
 
 func (r *mailResetRig) post(path string, body map[string]any) (int, string) {
-	return r.postFrom(nextCaller(), path, body)
+	return r.postFrom(path, nextCaller(), body)
 }
 
-func (r *mailResetRig) postFrom(addr, path string, body map[string]any) (int, string) {
+func (r *mailResetRig) postFrom(path, addr string, body map[string]any) (int, string) {
 	raw, _ := json.Marshal(body)
 	rec := sendFrom(r.s, "POST", path, addr, "", string(raw))
 	return rec.Code, rec.Body.String()
@@ -931,11 +931,11 @@ func TestResetWrongCodesCount(t *testing.T) {
 	// an IPv6 client: the gate of the links looks at its /64 alone
 	from := func(i int) string { return fmt.Sprintf("[2001:db8:7::%d]:4000", i) }
 	for i := range 3 {
-		if code, text := r.postFrom(from(i+1), redeemRoute, body(r.wrongCode())); code != 403 {
+		if code, text := r.postFrom(redeemRoute, from(i+1), body(r.wrongCode())); code != 403 {
 			t.Fatalf("a wrong code: %d %s", code, text)
 		}
 	}
-	if code, text := r.postFrom(from(9), redeemRoute, body(r.code())); code != 429 || answerCode(text) != "address_locked_out" {
+	if code, text := r.postFrom(redeemRoute, from(9), body(r.code())); code != 429 || answerCode(text) != "address_locked_out" {
 		t.Errorf("the address: %d %s", code, text)
 	}
 	for range 2 {
@@ -1250,7 +1250,7 @@ func TestResetLockedWhileWaiting(t *testing.T) {
 			r.s.limiter.fail(t.Context(), store.LockoutAddr(from))
 		}
 	}
-	code, text := r.postFrom(from+":4000", redeemRoute, map[string]any{"token": token, "purpose": store.LinkReset, "password": resetPassword, "code": codes[0]})
+	code, text := r.postFrom(redeemRoute, from+":4000", map[string]any{"token": token, "purpose": store.LinkReset, "password": resetPassword, "code": codes[0]})
 	if code != 429 || answerCode(text) != "address_locked_out" {
 		t.Errorf("%d %s", code, text)
 	}

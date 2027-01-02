@@ -35,6 +35,23 @@
 <div id="browser-warning" role="alert" hidden>
   <p class="browser-title" data-i18n="browser.old">This browser is too old for Massimo</p>
   <p data-i18n="browser.hint">Parts of the page may not work. Update the browser; on Android, update the app "Android System WebView".</p>
+  <ul id="browser-effects">
+    <li data-need="syntax String.matchAll Object.fromEntries ResizeObserver MutationObserver queueMicrotask" data-i18n="browser.effect.load" hidden>The page does not load.</li>
+    <li data-need="fetch AbortController" data-i18n="browser.effect.server" hidden>Nothing is read from the server: no sign-in, no rooms.</li>
+    <li data-need="Array.at dialog:modal" data-i18n="browser.effect.pages" hidden>Changing pages, closing menus and the password asked again do not work.</li>
+    <li data-need="crypto.getRandomValues" data-i18n="browser.effect.save" hidden>Changes cannot be saved, and the password sign-in does not work.</li>
+    <li data-need="WebAssembly wasm-unsafe-eval" data-i18n="browser.effect.password" hidden>The password sign-in does not work; an API key does.</li>
+    <li data-need="TextEncoder" data-i18n="browser.effect.names" hidden>The password sign-in does not work, an API key does; changing names does not work, and Week programmes and Room settings send nothing.</li>
+    <li data-need="EventSource" data-i18n="browser.effect.live" hidden>Changes made elsewhere show some seconds late, and the log does not go on by itself.</li>
+    <li data-need="customElements" data-i18n="browser.effect.week" hidden>The week programme cannot be edited.</li>
+    <li data-need="replaceChildren" data-i18n="browser.effect.lines" hidden>The week programme cannot be edited, Cube settings shows no Cube, and some lines stay empty.</li>
+    <li data-need="URLSearchParams" data-i18n="browser.effect.address" hidden>The log does not open, nor do addresses with a “?”, and after a reload on Week programmes or Room settings the page stays empty.</li>
+    <li data-need="dialog.showModal" data-i18n="browser.effect.dialogs" hidden>Some dialogs do not open, such as the one about unsaved changes, and Week programmes and Room settings send nothing.</li>
+    <li data-need="getAnimations" data-i18n="browser.effect.pile" hidden>The pile of messages does not open.</li>
+    <li data-need="Promise.allSettled" data-i18n="browser.effect.settled" hidden>Signing out of all servers in the app does not work, and the list of server backups is not read again after an action.</li>
+    <li data-need=":has()" data-i18n="browser.effect.layout" hidden>The layout is wrong in places: the header shows behind the sign-in, a chosen option is not marked.</li>
+    <li data-need="inset" data-i18n="browser.effect.place" hidden>Some dialogs and messages are misplaced, some out of view.</li>
+  </ul>
   <p><span data-i18n="browser.missing">Missing:</span> <span id="browser-missing"></span></p>
   <button type="button" id="browser-close" data-i18n="browser.close">Close</button>
 </div>
@@ -78,6 +95,8 @@
   <symbol id="icon-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17h.01"/></symbol>
   <!-- navigation -->
   <symbol id="icon-house" viewBox="0 0 24 24"><path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-6h4v6"/></symbol>
+  <!-- Week programmes in ☰: a calendar with its days -->
+  <symbol id="icon-week" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M7.5 14h2M11 14h2M14.5 14h2M7.5 17h2M11 17h2"/></symbol>
   <!-- the log: a sheet with a folded corner and its lines, so that it
        does not read as a menu (three lines alone) -->
   <symbol id="icon-log" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/><path d="M8.5 12h7M8.5 15h7M8.5 18h4.5"/></symbol>
@@ -104,7 +123,7 @@
   <symbol id="icon-plug-off" viewBox="0 0 24 24"><path d="M0.5 12h2"/><path d="M2.5 8.5h4a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-4z"/><path d="M17 10.5h-3.5M17 13.5h-3.5"/><path d="M17 7.5h3a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-3z"/><path d="M21 12h2.5"/></symbol>
   <symbol id="icon-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
   <!-- nothing wrong, in a problem pill's place -->
-  <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="icon-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></symbol>
   <!-- a Cube found on the network, and a Massimo proxy; copying a fact -->
   <symbol id="icon-cube3d" viewBox="0 0 24 24"><path d="M3.5 8.5h12v12h-12z"/><path d="M3.5 8.5l4.5-4.5h12l-4.5 4.5"/><path d="M15.5 20.5l4.5-4.5v-12"/></symbol>
   <symbol id="icon-proxy" viewBox="0 0 24 24"><path d="M7 10h14l-4-4"/><path d="M17 14H3l4 4"/></symbol>
@@ -117,6 +136,7 @@
        house are Tabler Icons' (MIT, third_party/tabler-icons/), the rest
        Massimo's own; the open window, the radio and the battery drawn
        after the thermostats' display; the suitcase, a room on holiday. -->
+  <symbol id="icon-flame" viewBox="0 0 24 24"><path d="M12.5 2.5c.8 4 6.5 6.4 6.5 12a7 7 0 0 1-14 0c0-2.6 1.1-4.6 2.7-6.2.2 1.7 1 2.8 2.3 3.3-.6-3.6.3-6.6 2.5-9.1z"/></symbol>
   <symbol id="icon-radiator" viewBox="0 0 24 24"><path d="M5 5.5a1.5 1.5 0 0 1 3 0v13a1.5 1.5 0 0 1-3 0z"/><path d="M10.5 5.5a1.5 1.5 0 0 1 3 0v13a1.5 1.5 0 0 1-3 0z"/><path d="M16 5.5a1.5 1.5 0 0 1 3 0v13a1.5 1.5 0 0 1-3 0z"/><path d="M8 8h2.5M13.5 8h2.5M8 16h2.5M13.5 16h2.5"/><path d="M2.5 8H5M19 16h2.5"/></symbol>
   <symbol id="icon-wall" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="3"/><rect x="8" y="6.5" width="8" height="5.5" rx="1"/><path d="M8.5 16.5h2.5M13 16.5h2.5M14.25 15.25v2.5"/></symbol>
   <symbol id="icon-window" viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="1"/><path d="M4 8h16"/><path d="M12 8v13.5"/></symbol>
@@ -223,11 +243,12 @@
   <div id="update-ask-slot" class="part-slot"></div>
   <p id="message" class="message hidden"></p>
 
-  <!-- Rooms' title, which only a screen reader meets: the page's one h2, above the home notice (a screen reader that jumps to
-       it passes no reason why the page is empty), the House tile and the room tiles and Devices without a room, which are
-       cards, h3 (AP UiCleanup, Block 8; docs/ui.md "Headers and their levels"), so that no level is skipped where the House
-       tile is not shown (a Cube without a thermostat) -->
-  <h2 id="rooms-title" class="visually-hidden" data-i18n="nav.roomsTitle">Rooms</h2>
+  <!-- The home page's row (ui/src/rooms/Row.tsx): the title, the page's one h2, above the home notice (a screen reader that jumps to it passes no reason why
+       the page is empty) and the Cubes' cards, h3, whose rooms are h4 (AP UiCleanup, Block 8; docs/ui-internals.md "Headers and their
+       levels"), which takes the focus where the last card goes, and, with several Cubes, an entry per card that fits and the menu
+       of all of them (AP HomePage v1.1, Block 7); with an apartment shown, or for a user limited to apartments, the title alone,
+       "Apartments", and before who is in is known none (AP Apartments v1.6) -->
+  <div id="rooms-bar" class="part-slot"></div>
 
   <!-- The home notice on Rooms: why it shows nothing, or only what the server last had, shown by home.js renderHomeNotice, its content a part (ui/src/header/HomeNotice.tsx). -->
   <div id="home-notice" class="notice home-notice hidden" role="status"></div>
@@ -333,20 +354,26 @@
 
   <!-- partials: cube-page -->
 
-  <!-- The House tile: its head, named after the chosen Cube, the mode for the whole house, and its panel for the rooms ticked, a part (ui/src/rooms/House.tsx) in #house-slot; rooms.js shows and hides it. -->
-  <section id="house" class="tile house needs-setpoint hidden">
-    <div id="house-slot" class="part-slot"></div>
+  <!-- Week programmes (#programmes), every room's week over the Cubes, a part (ui/src/house/Programmes.tsx) drawn into #programmes-slot while the page is shown. -->
+  <section id="programmes" class="settings settings-page programmes-page hidden" aria-label="Week programmes" data-i18n-attr="aria-label:programmes.title">
+    <div id="programmes-slot" class="part-slot"></div>
   </section>
 
-  <section id="rooms" class="tiles"></section>
+  <!-- Settings (#roomsettings), every room's settings over the Cubes, a part (ui/src/house/Settings.tsx) drawn into #roomsettings-slot while the page is shown. -->
+  <section id="roomsettings" class="settings settings-page roomsettings-page hidden" aria-label="Settings" data-i18n-attr="aria-label:roomsettings.title">
+    <div id="roomsettings-slot" class="part-slot"></div>
+  </section>
 
-  <!-- partials: unlisted -->
+  <!-- A card per Cube, a part (ui/src/rooms/). -->
+  <section id="rooms" class="cube-cards"></section>
 
   <!-- The log: its section, which its part draws (ui/src/log/). -->
   <section id="logview" class="tile log hidden" aria-label="event log" data-i18n-attr="aria-label:log.aria"></section>
   <!-- back to top, button#to-top at the bottom right of every page a
        screen down (ui/src/chrome/ToTop.tsx) -->
   <div id="to-top-slot" class="part-slot"></div>
+  <!-- the house-wide settings' review and progress, a part's dialog (ui/src/house/) -->
+  <div id="house-runs" class="part-slot"></div>
 </main>
 
 <!-- the sign-in, the signed-out page's one card, centred in the window and

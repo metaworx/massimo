@@ -121,7 +121,7 @@ def test_a_room_name_field_with_translations(page, case, after_pages):
 
     # an emptied row is refused, with its reason
     de.fill("")
-    limit = form.locator("#cfg-%d-name-de-limit" % room["id"])
+    limit = form.locator("#%s-limit" % de.get_attribute("id"))
     assert limit.is_visible() and limit.inner_text() == page.evaluate("t('names.rowEmpty', {n: 64})"), "its reason"
     assert submit.is_disabled(), "Send stays off"
     de.fill("Küche")
@@ -213,14 +213,15 @@ def test_a_device_name_field_holds_the_globe(page, case, after_pages):
     after_pages(offer_languages(page, "nl"))
     tile = page.locator(in_tile(room))
     config_tab(tile, "devices")
-    form = tile.locator(f".config-body form.cfg-device").filter(has=page.locator(f"#cfg-{room['id']}-{dev['rf']}-name"))
+    form = tile.locator(f".config-body form.cfg-device").filter(has=page.locator(f"input[id$='-{dev['rf']}-name']"))
+    field = form.locator(f"input[id$='-{dev['rf']}-name']").get_attribute("id")
     form.locator(".name-globe").click()
     nl = form.locator("input[name=label-nl]")
-    assert wait_until(page, "!document.querySelector(%s).disabled" % json.dumps(f"#cfg-{room['id']}-{dev['rf']}-name-nl"), 5), "the labels read"
+    assert wait_until(page, "!document.querySelector(%s).disabled" % json.dumps(f"#{field}-nl"), 5), "the labels read"
     puts = sent_requests(page, "PUT", "**/api/v1/cubes/**")
     nl.fill("Kachel")
     form.locator("button[type=submit]").click()
-    assert wait_until(page, "document.querySelector(%s).textContent.trim() === %s" % (json.dumps(f"#cfg-{room['id']}-{dev['rf']}-name-globe"), json.dumps(label_texts(page, 1, 1))), 10), "1 of 1"
+    assert wait_until(page, "document.querySelector(%s).textContent.trim() === %s" % (json.dumps(f"#{field}-globe"), json.dumps(label_texts(page, 1, 1))), 10), "1 of 1"
     assert api_call("GET", f"{path}/labels")["labels"] == {"nl": "Kachel"}, "the label written"
     assert [r.url.rsplit("/", 2)[-2:] for r in puts] == [["labels", "nl"]], "the label route alone"
     real = page.evaluate("(id) => state.rooms.find((r) => r.id === id).devices.filter((d) => !d.virtual).length", room["id"])

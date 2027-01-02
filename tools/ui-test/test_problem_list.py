@@ -11,7 +11,7 @@ section 1; AP ToldData, Block 4), and the test's end puts the server's
 back."""
 from datetime import datetime, timedelta, timezone
 
-from helpers import CUBES, configured_only, wait_until
+from helpers import CUBES, answer_invented_cube, configured_only, wait_until
 
 
 def dev(name, **st):
@@ -26,7 +26,7 @@ def three_cubes(cubes):
     Cube with its own warning (its connection held) and, under it, a
     device of its with a failure; a Cube that is fine, its device with a
     warning; a Cube without any problem, not listed. The first is the
-    page's own Cube, so that the Cube chosen stays one of the list."""
+    page's own Cube, so that the Cube seen last stays one of the list."""
     own = configured_only(cubes)[0]
     until = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     return [
@@ -63,6 +63,8 @@ def test_one_entry_format(page, case, reads):
     the badges stand under the name, the entries under an entry start at
     its name, and a line runs down from its icon's middle."""
     reads.change(CUBES, three_cubes)
+    for serial in ("KEQ0000200", "KEQ0000300"):
+        answer_invented_cube(page, serial)
     try:
         page.evaluate("loadCubes()")
         assert wait_until(page, "state.cubes.map((c) => c.name).join() === 'Cube held,Cube fine,Cube quiet'", 5), "the page has the three Cubes"

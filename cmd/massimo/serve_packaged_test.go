@@ -40,7 +40,7 @@ func TestPackagedUpdate(t *testing.T) {
 	upd = server.UpdateOptions{Channel: "alpha"}
 	packagedUpdate(&upd, apt, root, env(nil))
 	var missing *server.AptSourceError
-	text := apt.String() + "; the update helper upgrades from the apt source " + install.AptSource + `, which is missing (packaging/README.md, "The apt repository")`
+	text := apt.String() + "; the update helper upgrades from the apt source " + install.AptSource + `, which is missing (docs/install/debian.md, "The apt repository")`
 	if !errors.As(upd.Managed, &missing) || *missing != (server.AptSourceError{Command: apt.Command, Source: install.AptSource}) ||
 		upd.Managed.Error() != text || upd.Manager != "apt" {
 		t.Fatalf("no source: %v, %+v; want %q", upd.Managed, upd, text)

@@ -15,12 +15,13 @@ package server
 //
 // The record is stored before the line is raised, so that one that cannot be
 // stored raises nothing; and where the condition holds, the record is "open"
-// and no line is open, the log has lost the line (its prune, or a crash
+// and no line is open, the log has lost the line (a restore, or a crash
 // before the log's writer), and it is raised again. All of it runs under
 // s.settleMu.
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"go.metaworx.ch/massimo/internal/store"
@@ -32,25 +33,39 @@ const (
 	toldSettled = "settled"
 )
 
+// errAlertsPending: the log's rows are not yet brought to their state, as
+// after an update or a restore, so that none says whether it is settled.
+var errAlertsPending = errors.New("the log's alerts are being worked out")
+
 // openAlertLines are the lines of a kind of the server's that nobody has
-// settled, oldest first. The caller holds s.settleMu.
+// settled, oldest first; errAlertsPending while no row says so. The caller
+// holds s.settleMu.
 func (s *Server) openAlertLines(ctx context.Context, kind string) ([]logAlert, error) {
 	st := s.opts.Store
-	lines, err := s.storedLog(ctx, st, nil, logQuery{kind: kind, minLevel: store.LevelWarn, limit: alertScan})
+	if !st.AlertsSettled() {
+		return nil, errAlertsPending
+	}
+	rows, err := s.storedRows(ctx, st, nil, logQuery{kind: kind, open: true, minLevel: store.LevelWarn, limit: maxAlertPage})
 	if err != nil {
 		return nil, err
 	}
-	open, err := s.openAmong(ctx, st, lines)
-	slices.Reverse(open) // openAmong gives the newest first
-	return open, err
+	var open []logAlert
+	for _, row := range slices.Backward(rows) {
+		open = append(open, logAlert{ID: row.ID, Kind: row.Kind})
+	}
+	return open, nil
 }
 
 // alertLost reports whether a line told is lost: the record says "open" and
-// no line of the kind is open. The caller holds s.settleMu.
+// no line of the kind is open; not while the alerts are pending, when the
+// next read looks again. The caller holds s.settleMu.
 func (s *Server) alertLost(ctx context.Context, kind, state string) (bool, error) {
 	if state != toldOpen {
 		return false, nil
 	}
 	open, err := s.openAlertLines(ctx, kind)
+	if errors.Is(err, errAlertsPending) {
+		return false, nil
+	}
 	return err == nil && len(open) == 0, err
 }

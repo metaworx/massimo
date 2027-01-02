@@ -162,7 +162,7 @@ var (
 	codeUserOwnerOnly              = errorCode("user_owner_only", "only an owner changes an owner")
 	codeUserHoldsSettingsKey       = errorCode("user_holds_settings_key", "user %s holds the settings file's MASSIMO_API_TOKEN: change or remove it in the settings file first", "user")
 	codeIntegrationOwnUsersOnly    = errorCode("integration_own_users_only", "a call through an integration changes its own integration's users alone")
-	codeRoleBeyondYours            = errorCode("role_beyond_yours", "the role %s has capabilities yours lacks", "role")
+	codeRoleBeyondYours            = errorCode("role_beyond_yours", "the role %s has capabilities yours lacks: %s", "role", "capability")
 	codeRoleBeyondIntegration      = errorCode("role_beyond_integration", "the role %s lies beyond the maximum of its integration", "role")
 	codeRoleIntegrationOnly        = errorCode("role_integration_only", "the role integration is an integration's and its users' alone")
 	codeRoleOwnerOnly              = errorCode("role_owner_only", "only an owner gives the role owner")

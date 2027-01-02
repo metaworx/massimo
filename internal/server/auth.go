@@ -1507,7 +1507,9 @@ func (s *Server) admittedHolding(ctx context.Context, p *principal, need string)
 	if err != nil && !errors.Is(err, errBadToken) && !errors.As(err, &refused) {
 		s.logUnread(ctx, msgCallerNotRead, err, "token", p.token.ID)
 	}
-	if err != nil || !np.has(need) {
+	// The units' stream, the one that asks units.read, stays open to a
+	// source's own key, for its commands.
+	if err != nil || !np.has(need) && !(need == "units.read" && ownSourceKey(p)) {
 		return nil, false
 	}
 	if p.actsFor == nil {
@@ -1569,6 +1571,16 @@ func (s *Server) allowed(p *principal, capability string, r *http.Request) bool 
 		return p.mode != modeUsers || p.user.Role == store.RoleOwner && p.user.IntegrationID == 0 && p.integration == nil && !p.limited && p.scope == nil
 	}
 	if capability == capAny || p.has(capability) {
+		return true
+	}
+	if capability == "units.read" && (r.Pattern == unitEventsRoute || r.Pattern == unitTicketRoute) && ownSourceKey(p) {
+		// A source's own key opens the units' stream for its commands, with
+		// no unit of its own to read there (units_commands.go).
+		return true
+	}
+	if capability == "read" && r.Pattern == commandRoute && (p.has("units.control") || p.has("units.read")) {
+		// The author of a unit's command reads it without read (D37-A); the
+		// handler refuses every other command to who lacks read.
 		return true
 	}
 	if capability == "users" && (p.has("guests") || p.has("passwords") || p.has("integrations") || selfOf(p, r.PathValue("name"))) {
@@ -1764,6 +1776,12 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		return p, false // the audit names who was refused
 	}
 	p = q
+	// Every request of an integration's own key is its sign of life
+	// (HeatSource.D42-B). Here and not where a stream asks again, which is
+	// no request.
+	if ownSourceKey(p) {
+		s.hearSource(ctx, p.integration.ID)
+	}
 	// A scoped principal's answers are not kept, and its route's mode is
 	// applied before the capability, so that the answer is the same whatever
 	// the principal holds (AP Apartments v1.5, Block 10, part 10e).

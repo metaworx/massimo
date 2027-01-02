@@ -49,12 +49,13 @@ if (toTopSlot) render(<ToTop />, toTopSlot);
 const chrome = register("chrome", {
   /**
    * log takes the log's open alerts: how many are unseen, how many open,
-   * and the worst open one's tone, for ☰'s mark, count and name and its
+   * the worst open one's tone, and whether older ones follow those
+   * counted ("1000+", AP AlertsStored, D4-A), for ☰'s mark, count and name and its
    * Log entry (log/alerts.ts renderLogSign; AP OpenAlerts, D9-A).
    */
-  log(unseen: number, open: number, tone: "" | "warn" | "bad"): void {
+  log(unseen: number, open: number, tone: "" | "warn" | "bad", more = false): void {
     const was = logSign.peek();
-    if (was.unseen !== unseen || was.open !== open || was.tone !== tone) logSign.value = { unseen, open, tone };
+    if (was.unseen !== unseen || was.open !== open || was.tone !== tone || was.more !== more) logSign.value = { unseen, open, tone, more };
   },
   /** version takes the server's whole version, ☰'s first row (header.js checkVersion). */
   version(v: string): void {

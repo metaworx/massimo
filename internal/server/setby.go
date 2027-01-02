@@ -15,7 +15,8 @@ package server
 //  4. "unseen" again, for the mode's row that completes an unseen
 //     change's;
 //  5. "window", a contact of the room opened or closed just before;
-//  6. "program", a switch point of the device's week programme;
+//  6. "program", a switch point of the device's week programme, and in
+//     auto midnight, where a temporary temperature ends;
 //  7. "linked", the work of another RT's or WT's week programme in the
 //     room: the setpoint follows that device's, or is set back by it;
 //  8. "device": none of these, so by elimination someone or something at
@@ -287,7 +288,7 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 		}
 	}
 	st := askedState{mode: now.Mode, setpoint: now.Setpoint, until: now.Until}
-	open, recent := rt.windows(snap, c.RoomID, time.Now())
+	open, recent := rt.windows(snap, e.Device, c.RoomID, time.Now())
 	if !open && !recent {
 		k.beforeWindow = nil
 	}
@@ -309,7 +310,7 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 	var point time.Time
 	var switching bool
 	if setpoint && autoRules(snap, e.Device, now) {
-		if point, switching = s.switched(rt, snap, e.Device, c, *now.Setpoint, k.switched); switching {
+		if point, switching = s.switched(rt, snap, e.Device, c, now.Mode, *now.Setpoint, k.switched); switching {
 			if !point.IsZero() {
 				k.switched = point
 			}
@@ -379,13 +380,20 @@ func (s *Server) setpointSource(ctx context.Context, rt *runtime, e cubelan.Even
 //
 // Where both rows come from one reading, rf's may be handled first: a
 // device that the snapshot shows at to by its own programme counts too.
+//
+// Two devices are linked only where the C line and the metadata name
+// k.room for both of them. The C line names the old room after a move
+// until it is read again, and the two can stay different. The log files
+// the row under the metadata's room, so the other could be a device of
+// another room. No source is better than a wrong one.
 func (s *Server) linkedTo(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress, k *lastKnown, to float64) (cube.RFAddress, time.Time, bool) {
-	if k.room == 0 || !autoRules(snap, rf, k.state) {
+	md := snap.Metadata()
+	if k.room == 0 || !autoRules(snap, rf, k.state) || !listedIn(md, rf, k.room) {
 		return 0, time.Time{}, false
 	}
 	now := s.now()
 	back := k.by == setByProgram && now.Sub(k.at) <= linkedWithin && k.left != nil && *k.left == to
-	_, own := s.switched(rt, snap, rf, snap.Config(rf), to, time.Time{})
+	_, own := s.switched(rt, snap, rf, snap.Config(rf), k.state.Mode, to, time.Time{})
 	hidden := rt.hidden()
 	var first cube.RFAddress
 	var firstAt time.Time
@@ -396,7 +404,7 @@ func (s *Server) linkedTo(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress
 			continue
 		}
 		st, ok := snap.State(other)
-		if !ok || !st.Valid || st.Setpoint == nil || *st.Setpoint != to || !autoRules(snap, other, settingOf(view.StateOf(st))) {
+		if !ok || !st.Valid || st.Setpoint == nil || *st.Setpoint != to || !autoRules(snap, other, settingOf(view.StateOf(st))) || !listedIn(md, other, k.room) {
 			continue
 		}
 		var at time.Time
@@ -419,6 +427,14 @@ func (s *Server) linkedTo(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress
 		}
 	}
 	return first, firstAt, found
+}
+
+// listedIn reports whether the metadata md names room for rf. A caller
+// that found rf in room by its C line counts it only where both agree.
+func listedIn(md *cube.Metadata, rf cube.RFAddress, room uint8) bool {
+	return md != nil && slices.ContainsFunc(md.Devices, func(d cube.DeviceMeta) bool {
+		return d.RFAddress == rf && d.RoomID == room
+	})
 }
 
 // programStays reports whether rf's week programme says to still
@@ -448,16 +464,19 @@ func (s *Server) programBrings(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAd
 	if st, ok := snap.State(rf); !ok || st.Mode != k.state.Mode {
 		return false
 	}
-	_, switching := s.switched(rt, snap, rf, c, to, k.switched)
+	_, switching := s.switched(rt, snap, rf, c, k.state.Mode, to, k.switched)
 	return switching
 }
 
 // autoRules reports whether rf's week programme rules its setpoint: in
-// auto, and in a boost that began in auto.
+// auto, and in a boost that may have begun in auto (BoostBeganIn). Where
+// a mode sent was not shown before the boost, auto on either side counts:
+// a setpoint that moves to a switch point's temperature at its time, while
+// the boost goes on, is the programme's doing, since a hand ends a boost.
 func autoRules(snap *cubelan.Snapshot, rf cube.RFAddress, now view.State) bool {
 	if now.Mode == cube.ModeBoost {
 		t, ok := snap.Times(rf)
-		return ok && t.ModeBeforeBoost == cube.ModeAuto.String()
+		return ok && t.BoostBeganIn(cube.ModeAuto.String())
 	}
 	return now.Mode == cube.ModeAuto
 }
@@ -490,13 +509,14 @@ func rebase(ev *event, before, now view.State) {
 // new temperature, which is not the one from before: that is the end's
 // too, where the mode ended by itself. A boost returns to the mode it
 // began in: another one, where that is known, was set by a hand (Auto
-// pressed during a boost that began in manual).
+// pressed during a boost that began in manual). Where a mode sent was not
+// shown before the boost, it began in that one or in the one shown.
 func (rt *runtime) ended(snap *cubelan.Snapshot, rf cube.RFAddress, changed []string, before, now view.State) bool {
 	t, ok := snap.Times(rf)
 	if !ok {
 		return false
 	}
-	if before.Mode == cube.ModeBoost && t.ModeBeforeBoost != "" && now.Mode != cube.ModeBoost && now.Mode.String() != t.ModeBeforeBoost {
+	if before.Mode == cube.ModeBoost && t.ReportedBeforeBoost != "" && now.Mode != cube.ModeBoost && !t.BoostBeganIn(now.Mode.String()) {
 		return false
 	}
 	if slices.Contains(changed, fieldSetpoint) && !t.Ended[fieldSetpoint] {
@@ -509,23 +529,35 @@ func (rt *runtime) ended(snap *cubelan.Snapshot, rf cube.RFAddress, changed []st
 	return slices.ContainsFunc(changed, func(f string) bool { return t.Ended[f] })
 }
 
-// windows reports of the window contacts of a room, at now, whether one
-// shows open, and whether one opened or closed within contactWithin, by
-// the snapshot's times and not by the pump's order of events. A contact
-// without a valid state says nothing, and a change from before the last
-// connection that ended a long gap is not a recent one (watched).
-func (rt *runtime) windows(snap *cubelan.Snapshot, room uint8, now time.Time) (open, recent bool) {
-	if room == 0 {
+// windows reports of the window contacts of the room of the RT or WT rf,
+// at now, whether one shows open, and whether one opened or closed within
+// contactWithin, by the snapshot's times and not by the pump's order of
+// events. A contact without a valid state says nothing, and a change from
+// before the last connection that ended a long gap is not a recent one
+// (watched).
+//
+// room is that of rf's C line. A contact counts only where the C line and
+// the metadata name room for both rf and the contact. The C line names the
+// old room after a move until it is read again, and the two can stay
+// different. The log files rf's row under the metadata's room, so the
+// contact could be one of another room. No source is better than a wrong
+// one.
+func (rt *runtime) windows(snap *cubelan.Snapshot, rf cube.RFAddress, room uint8, now time.Time) (open, recent bool) {
+	md := snap.Metadata()
+	if room == 0 || !listedIn(md, rf, room) {
 		return false, false
 	}
-	for _, rf := range snap.Devices() {
-		c := snap.Config(rf)
-		st, ok := snap.State(rf)
-		if c == nil || c.Type != cube.DeviceShutterContact || c.RoomID != room || !ok || !st.Valid || st.WindowOpen == nil {
+	for _, contact := range snap.Devices() {
+		c := snap.Config(contact)
+		if c == nil || c.Type != cube.DeviceShutterContact || c.RoomID != room {
+			continue
+		}
+		st, ok := snap.State(contact)
+		if !ok || !st.Valid || st.WindowOpen == nil || !listedIn(md, contact, room) {
 			continue
 		}
 		open = open || *st.WindowOpen
-		if t, ok := snap.Times(rf); ok && contactRecent(t, rt.blind, now) {
+		if t, ok := snap.Times(contact); ok && contactRecent(t, rt.blind, now) {
 			recent = true
 		}
 	}
@@ -593,10 +625,11 @@ func (rt *runtime) programNow(snap *cubelan.Snapshot, rf cube.RFAddress) *float6
 // switched reports whether a switch point of rf's own week programme to
 // temp lies within switchWithin of now, by the Cube's clock and the
 // device's offset from it where that is known (devclock), one other than
-// used. It returns that point for the caller to keep as used, once it has
-// passed by the device's clock; zero while it is still ahead, since it is
-// yet to switch.
-func (s *Server) switched(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress, c *cube.DeviceConfig, temp float64, used time.Time) (time.Time, bool) {
+// used; in auto, by the mode rf is in, midnight is one too (switchNear).
+// It returns that point for the caller to keep as used, once it has passed
+// by the device's clock; zero while it is still ahead, since it is yet to
+// switch.
+func (s *Server) switched(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress, c *cube.DeviceConfig, mode cube.Mode, temp float64, used time.Time) (time.Time, bool) {
 	at := time.Now()
 	before, ok1 := snap.CubeClock(at.Add(-switchWithin))
 	now, ok2 := snap.CubeClock(at)
@@ -608,7 +641,7 @@ func (s *Server) switched(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress
 	if clock, ok := rt.devClocks.Clock(rf.String(), s.now()); ok && clock.Known {
 		ahead = clock.By
 	}
-	point, ok := switchNear(roomorder.Program(c), before, now, after, ahead, temp, used)
+	point, ok := switchNear(roomorder.Program(c), before, now, after, ahead, temp, used, mode == cube.ModeAuto)
 	if point.After(now.Add(ahead)) {
 		point = time.Time{}
 	}
@@ -618,11 +651,14 @@ func (s *Server) switched(rt *runtime, snap *cubelan.Snapshot, rf cube.RFAddress
 // switchNear is a switch point of w to temp, from another one, near now,
 // other than used, and whether there is one: before and after are the
 // Cube's local times switchWithin before and after now, ahead how far the
-// device's clock is ahead of the Cube's.
+// device's clock is ahead of the Cube's. With midnights, a midnight near
+// now at which w holds temp is one too, whether the temperature changes
+// there or not, since a temporary temperature ends there (docs/
+// cube-protocol.md, "How devices report").
 // Where summer time begins between them, the span from the one to the
 // other holds the hour that is skipped; where it ends, the minutes before
 // and after the hour that runs twice are looked at too.
-func switchNear(w *cube.WeekProgram, before, now, after time.Time, ahead time.Duration, temp float64, used time.Time) (time.Time, bool) {
+func switchNear(w *cube.WeekProgram, before, now, after time.Time, ahead time.Duration, temp float64, used time.Time, midnights bool) (time.Time, bool) {
 	from, to := now.Add(-switchWithin), now.Add(switchWithin)
 	if before.Before(from) {
 		from = before
@@ -638,10 +674,19 @@ func switchNear(w *cube.WeekProgram, before, now, after time.Time, ahead time.Du
 		spans = append(spans, [2]time.Time{after.Add(-switchWithin), after})
 	}
 	for _, span := range spans {
-		for _, s := range devclock.Switches(w, span[0].Add(ahead), span[1].Add(ahead)) {
+		first, last := span[0].Add(ahead), span[1].Add(ahead)
+		for _, s := range devclock.Switches(w, first, last) {
 			if s.To == temp && !s.At.Equal(used) {
 				return s.At, true
 			}
+		}
+		if !midnights || w == nil {
+			continue
+		}
+		// A span is shorter than a day: it holds one midnight at most.
+		midnight := time.Date(last.Year(), last.Month(), last.Day(), 0, 0, 0, 0, time.UTC)
+		if held, ok := roomorder.ProgramTemp(w, midnight); ok && held == temp && !midnight.Before(first) && !midnight.Equal(used) {
+			return midnight, true
 		}
 	}
 	return time.Time{}, false

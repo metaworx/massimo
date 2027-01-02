@@ -259,11 +259,11 @@ data class Server(
     /**
      * opening is the server's address that [url] is at, where `open` may
      * load [url]: one of its addresses ([has]), alone or with My profile's
-     * fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My
-     * profile"), or at one of the six pages of the server's ☰ ([PAGES], AP
+     * fragment that marks a key, `#profile?key=<id>` (docs/use/web-account.md, "My
+     * profile"), or at one of the pages of the server's ☰ ([PAGES], AP
      * AppPages v1.4, Block 20), or with an invitation's fragment
-     * ([Link.opensInvitation], its three forms, contract version 14), at an `https://` address
-     * alone; null for any other URL.
+     * ([Link.opensInvitation], its three forms, contract version 14), at an `https://` address or
+     * at the phone's own server ([Addresses.phoneLoopback]); null for any other URL.
      */
     fun opening(url: String): String? {
         val at = url.indexOf('#')
@@ -271,8 +271,8 @@ data class Server(
         if (!has(base)) return null
         if (at < 0) return base
         val fragment = url.substring(at + 1)
-        // an invitation's code never goes over plain HTTP
-        if (Link.opensInvitation(fragment)) return if (Origins.plain(base)) null else base
+        // an invitation's code never goes over plain HTTP on a network, where others read along; the phone's loopback is on none
+        if (Link.opensInvitation(fragment)) return if (Origins.plain(base) && !Addresses.phoneLoopback(base)) null else base
         return if (PROFILE_KEY.matches(fragment) || fragment in PAGES) base else null
     }
 
@@ -285,11 +285,12 @@ data class Server(
 
         /**
          * The fragments of the server's ☰ pages, the connect page's ⋯ opens
-         * the server at: log, Cube settings, System settings, Maintenance,
-         * System info, Personal settings (`MENU_ENTRIES` of
-         * ui/src/shared/menupages.ts; a Go test holds the lists equal).
+         * the server at: log, Week programmes, Room settings, Cube settings, System
+         * settings, Maintenance, System info, Personal settings (`MENU_ENTRIES` of
+         * ui/src/shared/menupages.ts; a Go test holds the lists equal). A
+         * server too old for one of them shows its home page instead.
          */
-        val PAGES = listOf("log", "cube", "system", "maintenance", "info", "me")
+        val PAGES = listOf("log", "programmes", "roomsettings", "cube", "system", "maintenance", "info", "me")
 
         // My profile's fragment that marks a key (ui/src/profile/index.tsx).
         private val PROFILE_KEY = Regex("""profile\?key=[1-9][0-9]{0,14}""")

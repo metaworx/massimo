@@ -5,16 +5,16 @@
  * @file internal/server/ui/src/backups/Backups.tsx
  *
  * The Cubes' backups as parts, a box per Cube and place: on Cube settings
- * the chosen Cube's, in Maintenance's Cube backups a fold per Cube, each built once
+ * the Cube seen last's, in Maintenance's Cube backups a fold per Cube, each built once
  * and updated in place, so that a fold open, a question asked and the
  * format chosen stay when data comes in. A box holds the format, Download
  * backup, Take a backup now where the server keeps backups, Restore from
  * file…, the automatic backup pending, the backups kept, each with a menu ⋯
  * of Download, Restore…, Compare with the one before and Delete, which asks
  * under it, under them that nothing changed since the newest where none
- * is pending, and the restore shown with its steps and Send, which asks
- * first (AP Dropdowns v1.3, D35-A), then how each step went. A restore is a
- * command, no settings form. After the
+ * is pending, and the restore planned with its steps and Send, which asks
+ * first (AP Dropdowns v1.3, D35-A), or else the Cube's restore as it goes
+ * or went (RestoreRun.tsx). A restore is a command, no settings form. After the
  * served Cubes' folds, a fold for each Cube the server keeps backups of
  * and does not serve, marked so, whose box keeps the format, the backups
  * kept with Download, Compare with the one before and Delete, and a note
@@ -23,10 +23,9 @@
  * file…, which need the Cube served (AP BackupWatch v1.0, D4-B).
  */
 
-import type { Ref } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { Cube, StoredBackup, UnservedCube } from "../api";
-import { type Outcome, outcomeOf } from "../shared/action";
+import type { Outcome } from "../shared/action";
 import { CubeIcon, CubeSign } from "../model/cube";
 import { Badge, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
@@ -43,6 +42,7 @@ import {
   boxOf, closePlan, compareBackup, deleteBackup, downloadNow, downloadStored, foldUI, of, planFile, planStored, readUnloaded, running, sendRestore, takeBackup,
   unserved,
 } from "./store";
+import { RestoreRun } from "./RestoreRun";
 
 /** Diff is what changed from the backup before: the planner's steps. */
 function Diff({ d }: { d: { steps?: { what?: string }[] } }) {
@@ -107,30 +107,31 @@ function Row({ place, serial, b, older, served }: { place: string; serial: strin
 }
 
 /**
- * PlanBox is the restore shown: its steps with how each went once sent, the
- * notes, the cost, and Send or how it ended. Send asks first, a warning under
- * it that the Cube's settings become the backup's or the file's, and, once the
- * Cube's list is read and the server keeps backups of it (loaded and history),
- * that its present ones are kept first as a backup (AP Dropdowns v1.3, D35-A,
- * Block 14); another plan, or none, takes the question back. Send stays
- * drawn while Yes is sent, so that its question stays with it, and goes with
- * the request once that is taken. A refusal leaves the plan, says so, and
- * gives Send the focus; where it is taken, the focus goes to the plan's
- * title, which holds it for as long as it has it.
+ * PlanBox is the restore planned: its steps, the notes, the cost against
+ * the hour's budget, what is locked while it runs, and Send. Send asks
+ * first, a warning under it that the Cube's settings become the backup's or
+ * the file's, and, once the Cube's list is read and the server keeps backups
+ * of it (loaded and history), that its present ones are kept first as a
+ * backup (AP Dropdowns v1.3, D35-A, Block 14); another plan, or none, takes
+ * the question back. Send stays drawn while Yes is sent, so that its
+ * question stays with it; a refusal leaves the plan, says so, and gives Send
+ * the focus; where it is taken, the plan gives way to the progress view
+ * (RestoreRun), whose title takes the focus.
  */
 function PlanBox({ place, serial }: { place: string; serial: string }) {
   useLook();
   const c = of(serial);
   const p = c.plan;
-  const run = c.run;
   const ref = useRef<HTMLDivElement>(null);
   const ask = useAsk<HTMLButtonElement>();
   const asked = c.asked === place;
-  // a plan shown is brought into view once, in the box that asked for it
+  const title = useRef<HTMLParagraphElement>(null);
+  // a plan shown is brought into view once, in the box that asked for it, and its title takes the focus
   useEffect(() => {
     if (!asked) return;
     of(serial).asked = "";
     ref.current?.scrollIntoView({ block: "nearest" });
+    title.current?.focus({ preventScroll: true });
   }, [asked, serial]);
   // the question was asked of the plan shown: another plan, or none (its backup deleted elsewhere, a sign-out), takes it back, so that the next plan does not come up asking
   // biome-ignore lint/correctness/useExhaustiveDependencies: ask.done and ask.asking are of the drawing that sees the plan change; this runs on that change alone.
@@ -138,51 +139,42 @@ function PlanBox({ place, serial }: { place: string; serial: string }) {
     if (ask.asking) ask.done(false);
   }, [p]);
   if (!p) return null;
-  const steps = p.plan.steps || [];
-  const n = steps.length;
-  let result: Outcome | null = null;
-  if (!run && !n) result = { text: t("restore.nothing"), ok: true, state: true };
-  else if (run?.state === "running") result = { text: t("restore.running", { done: run.results.filter((r) => r).length, n }), ok: true, state: true };
-  else if (run?.state === "unseen") result = outcomeOf(run, { text: t("restore.unseen"), ok: false });
-  else if (run) {
-    result = outcomeOf(run, run.state === "done" ? { text: t("restore.done", { sent: run.sent || 0, n }), ok: true }
-      : { text: t("restore.failedAt", { sent: run.sent || 0, n, error: refusalText(run, serial, run.error || "") }), ok: false });
-  }
   const plan = p.plan;
+  const steps = plan.steps || [];
+  const n = steps.length;
+  const result: Outcome | null = n ? null : { text: t("restore.nothing"), ok: true, state: true };
+  const now = plan.budget?.updated_at && !plan.budget.updated_at.startsWith("0001") ? String(plan.budget.duty_cycle_pct ?? "?") : "?";
   return (
     <div ref={ref} class="panel restore-plan">
-      <p ref={ask.row as Ref<HTMLParagraphElement>} class="restore-title">{p.title}</p>
+      <p ref={title} class="restore-title" tabIndex={-1}>{p.title}</p>
       <ol class="restore-steps small">
-        {steps.map((s, i) => {
-          const r = run?.results[i];
-          return (
-            <li key={i}>
-              <span>{s.what}</span>
-              {s.radio && <> <Badge kind="mode" text={t("restore.radio")} /></>}
-              {r && <> <Badge kind={r.ok ? "ok" : "bad"} text={r.ok ? t("restore.sent") : t("restore.stepFailed")} /></>}
-            </li>
-          );
-        })}
+        {steps.map((s, i) => (
+          <li key={i}>
+            <span>{s.what}</span>
+            {s.radio && <> <Badge kind="mode" text={t("restore.radio")} /></>}
+          </li>
+        ))}
       </ol>
       <ul class="restore-notes muted small">{(plan.notes || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
       <p class={"restore-cost muted small" + hid(!plan.radio_commands)}>
-        {plan.radio_commands ? t("restore.cost", { n: plan.radio_commands, pct: fmtNum(plan.duty_cost_pct, 1), now: plan.budget ? String(plan.budget.duty_cycle_pct ?? "?") : "?" }) : ""}
+        {plan.radio_commands ? t("restore.cost", { n: plan.radio_commands, pct: fmtNum(plan.duty_cost_pct, 1), now, ceiling: String(plan.ceiling_pct ?? "?") }) : ""}
       </p>
+      {n > 0 && !!plan.radio_commands && <p class="restore-waits small">{t(plan.waits ? "restore.waits" : "restore.mayWait")}</p>}
+      {n > 0 && <p class="restore-locks muted small">{t("restore.locks")}</p>}
       <ResultLine cls="restore-result small" role="status" res={result} />
       <div class="actions restore-actions">
-        {!run && <button type="button" onClick={() => closePlan(serial)}>{n ? t("action.cancel") : t("action.close")}</button>}
-        {n > 0 && (!run || ask.sending.busy) && (
-          <button ref={ask.ref} type="button" class="primary" disabled={ask.sending.busy} onClick={ask.ask}>{tn("restore.send", n)}</button>
+        {!c.sending && <button type="button" onClick={() => closePlan(serial)}>{n ? t("action.cancel") : t("action.close")}</button>}
+        {n > 0 && (
+          <button ref={ask.ref} type="button" class="primary" disabled={ask.sending.busy || c.sending} onClick={ask.ask}>{tn("restore.send", n)}</button>
         )}
         {ask.asking && n > 0 && (
           <Question ask={ask} kind="warning" text={(p.backup ? tn("restore.askStored", n) : tn("restore.askFile", n)) + (c.loaded && c.history ? " " + t("restore.askKept") : "")}
             yes={tn("restore.send", n)} onYes={async () => {
-              // refused, the plan stays and Send takes the focus; taken, Send goes and the plan's title takes it
+              // refused, the plan stays and Send takes the focus; taken, the plan goes
               await sendRestore(place, serial);
               ask.done();
             }} />
         )}
-        {run && run.state !== "running" && <button type="button" onClick={() => closePlan(serial)}>{t("action.close")}</button>}
       </div>
     </div>
   );
@@ -226,13 +218,14 @@ export function Box({ serial, place, served = true }: { serial: string; place: s
       </div>
       {!served && <p class="backup-unserved-note muted small">{t("backup.notServedNote")}</p>}
       <p class={"backup-pending muted small" + hid(!due)}>{due ? t("backup.pending", { changed: fmtWhen(c.changed || ""), due: fmtWhen(c.due || "") }) : ""}</p>
+      <div class="restore-box">{c.plan ? <PlanBox place={place} serial={serial} /> : served && <RestoreRun place={place} serial={serial} />}</div>
+      <ResultLine cls="restore-msg small" role="status" res={ui.restoreSaid} />
       <div class="backups-list">
         {c.loaded && !c.history && <p class="muted small">{t("backup.noHistory")}</p>}
         {c.loaded && c.history && !list.length && <p class="muted small">{t("backup.none")}</p>}
         {c.loaded && c.history && list.map((b, i) => <Row key={b.id} place={place} serial={serial} b={b} older={list[i + 1]} served={served} />)}
         {clean && <p class="backup-clean muted small">{t("backup.unchanged")}</p>}
       </div>
-      <div class="restore-box"><PlanBox place={place} serial={serial} /></div>
       <ResultLine cls="backup-msg small cubes-msg" role="status" res={ui.said} />
     </div>
   );
@@ -299,7 +292,7 @@ export function CubeFolds() {
   );
 }
 
-/** CubeBackup is Cube settings' card: the chosen Cube's box, nothing where none is chosen. */
+/** CubeBackup is Cube settings' card: the Cube seen last's box, nothing where none is chosen. */
 export function CubeBackup() {
   useLook();
   const serial = state.serial;

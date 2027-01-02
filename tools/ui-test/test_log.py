@@ -14,8 +14,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
-from conftest import api_call
-from helpers import (CHANGES, StubLog, answered, expert, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
+from conftest import api_call, CUBE
+from helpers import (sign_out, sign_in, CHANGES, TWO_SECOND, AlertsStub, StubLog, answered, expert, frames, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
                      undo, wait_held, wait_log_live, wait_until)
 
 OLDER = {"en": "Older events", "de": "Ältere Ereignisse"}
@@ -581,6 +581,7 @@ def test_log_of_every_cube(page, case, after_pages):
         groups = page.evaluate("[...document.querySelectorAll('#log-device optgroup')].map((g) => g.label)")
         assert head["name"] in groups, f"the devices grouped by Cube ({groups})"
         # The stream adds nothing under All Cubes; a poll brings the new lines.
+        assert wait_until(page, "state.eventsOpen", 15), "the stream, opened anew as the Cube was added"
         n = page.evaluate("MassimoParts.log.state.lines.length")
         page.evaluate("""(d) => state.events.dispatchEvent(new MessageEvent("config", { data: JSON.stringify({
           kind: "config", device: d.rf_address, serial: d.serial, source: "device", time: new Date().toISOString() }) }))""", d)
@@ -595,7 +596,8 @@ def test_log_of_every_cube(page, case, after_pages):
         new = page.locator("#log-lines .log-line.kind-config").first.locator(".log-device")
         assert new.inner_text() == "Second › MEQ0000999", f"the other Cube's device ({new.inner_text()!r})"
         page.locator("#log-clear").click()  # the stub stays: the page then reads this Cube's own log, which its route does not match
-        assert wait_until(page, "MassimoParts.log.state.cubes === '' && !location.hash.includes('cubes=')", 5) and choice.input_value() == "", "Clear: this Cube again"
+        assert wait_until(page, "MassimoParts.log.state.cubes === '' && !location.hash.includes('cubes=')"
+                                " && document.getElementById('log-cubes').value === state.serial", 5), "Clear: this Cube again"
         answered(page)  # nothing of the second Cube's still being read as it goes
         api_call("DELETE", f"api/v1/cubes/{SECOND_CUBE}")
         page.evaluate("loadCubes()")
@@ -1073,6 +1075,142 @@ def all_events(page):
     assert wait_until(page, "MassimoParts.log.state.range === 'all' && !MassimoParts.log.state.loading", 5), "all events"
 
 
+def test_a_line_of_one_cubes_log_names_devices(page, case):
+    """In one Cube's log, whose lines name no Cube, a structure and a
+    mismatch line name a device by its name, not its radio address, stored
+    and live; the text filter finds them by the name, and a line selected
+    to copy holds it (AP HomePage v1.1, Block 8)."""
+    show_view(page, "log")
+    d = page.evaluate("state.rooms.flatMap((r) => r.devices).find((d) => d.name && !d.virtual)")
+    rf, name = d["rf_address"], d["name"]
+    done = {"action": "add", "outcome": "done", "free_slots": 40, "minutes": 1}
+    isolate_log(page)
+    StubLog(page, [log_event(-2, "structure", summary=dict(done, flagged=[rf])),
+                   log_event(-1, "mismatch", summary={"finding": "no_config", "device": rf, "list_room": 1})])
+    page.evaluate("MassimoParts.log.load()")
+    texts = page.locator("#log-lines .log-line .log-text")
+    assert wait_until(page, "MassimoParts.log.state.lines.length === 2 && !MassimoParts.log.state.loading", 5), "the stored lines"
+    page.evaluate("""(e) => MassimoParts.log.event(Object.assign(e, { time: new Date().toISOString(), cube_serial: state.serial }))""",
+                  {"kind": "structure", "source": "cube", "level": "info", "summary": dict(done, link_error=[rf])})
+    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 3", 5), "and the live one"
+    said = texts.all_inner_texts()
+    assert all(name in line and rf not in line for line in said), said
+    page.locator("#log-filter").fill(name)
+    frames(page)
+    assert texts.count() == 3, "the text filter finds them by the name"
+    copied = page.evaluate("""() => { const s = getSelection();
+      s.selectAllChildren(document.querySelector('#log-lines .log-line .log-text'));
+      const t = s.toString(); s.removeAllRanges(); return t; }""")
+    assert name in copied and rf not in copied, copied
+    page.locator("#log-filter").fill("")
+    show_view(page, "tiles")
+
+
+def hello(n, **kw):
+    """The hello numbered n, which its line says as fw-e<n>."""
+    return log_event(n, summary={"firmware": "fw-e%d" % n, "duty_cycle_pct": 1, "free_memory_slots": 2}, **kw)
+
+
+def live(page, n, numbered=False):
+    """The stream's event of hello(n): as stored, without its id unless numbered."""
+    page.evaluate("(e) => MassimoParts.log.event(e)", {k: v for k, v in hello(n).items() if numbered or k != "id"})
+
+
+def shows(page, *numbers):
+    """Waits until the log's lines are those of numbers, in this order."""
+    want = json.dumps(["fw-e%d" % n for n in numbers])
+    seen = "[...document.querySelectorAll('#log-lines .log-line .log-text')].map((e) => (e.textContent.match(/fw-e\\d+/) || [''])[0])"
+    assert wait_until(page, f"JSON.stringify({seen}) === JSON.stringify({want})", 5), page.evaluate(seen)
+
+
+def answered_with(route, *events):
+    route.fulfill(status=200, content_type="application/json", body=json.dumps(list(events)))
+
+
+def test_a_read_and_the_stream_give_each_line_once_and_in_place(page):
+    """One Cube's log reading on while the stream brings events: a line the
+    read brings later goes below a newer live one, an event both bring
+    stands once, in either order, and two events that look alike both stay,
+    since each line read stands for one live event."""
+    show_view(page, "log")
+    isolate_log(page)
+    StubLog(page, [hello(1)])
+    page.evaluate("MassimoParts.log.load()")
+    shows(page, 1)
+    held = []
+    safe_route(page, re.compile(r"/log\?.*after="), lambda route: held.append(route))
+
+    def read_on():
+        page.evaluate("MassimoParts.log.streamOpened()")
+        assert wait_held(page, held), "read on"
+        return held.pop()
+
+    route = read_on()
+    live(page, 3)
+    shows(page, 3, 1)
+    answered_with(route, hello(2), hello(3))
+    shows(page, 3, 2, 1)
+    answered_with(read_on(), hello(4))
+    shows(page, 4, 3, 2, 1)
+    live(page, 4)
+    live(page, 5)
+    live(page, 5)
+    shows(page, 5, 5, 4, 3, 2, 1)
+    answered_with(read_on(), hello(6))
+    shows(page, 6, 5, 5, 4, 3, 2, 1)
+    live(page, 6)
+    live(page, 6)
+    shows(page, 6, 6, 5, 5, 4, 3, 2, 1)
+    # an event the stream numbers: once by its id, before the read and after it
+    route = read_on()
+    live(page, 9, numbered=True)
+    answered_with(route, hello(8), hello(9))
+    shows(page, 9, 8, 6, 6, 5, 5, 4, 3, 2, 1)
+    live(page, 8, numbered=True)
+    frames(page)
+    shows(page, 9, 8, 6, 6, 5, 5, 4, 3, 2, 1)
+
+
+def test_every_cubes_log_gives_a_line_once_beside_the_stream(page):
+    """Under All Cubes the polls bring the lines: an event of the stream
+    before or after a poll's answer adds none."""
+    lines = [hello(1, cube_serial="KEQ0000100")]
+    show_view(page, "log")
+    isolate_log(page)
+    safe_route(page, every_cubes_log, lambda route: answer_log(route, lines, []))
+    held = []
+    try:
+        open_every_cubes_log(page, "cubes=all", "MassimoParts.log.state.lines.length === 1")
+        safe_route(page, re.compile(r"/api/v1/log\?.*after="), lambda route: held.append(route))
+        page.evaluate("void MassimoParts.log.poll()")
+        assert wait_held(page, held), "the poll's read"
+        live(page, 2)
+        answered_with(held.pop(), hello(2, cube_serial="KEQ0000100"))
+        shows(page, 2, 1)
+        live(page, 2)
+        frames(page)
+        shows(page, 2, 1)
+    finally:
+        page.unroute(every_cubes_log)
+        show_view(page, "tiles")
+
+
+def test_a_line_written_before_the_first_stream_opens_is_read(page):
+    """A page loaded on the log: a line written after the log's read and
+    before the first stream opens is read once it is open."""
+    stub = StubLog(page, [hello(1)])
+    held = []
+    safe_route(page, "**/api/v1/events/ticket", lambda route: held.append(route))
+    page.evaluate("history.replaceState(null, '', '#log')")
+    page.reload()
+    assert wait_held(page, held), "the stream asked for and held"
+    isolate_log(page)
+    assert wait_until(page, "MassimoParts.log.state.lines.length === 1 && !MassimoParts.log.state.loading", 10), "the log read"
+    stub.lines.append(hello(2))
+    held[0].continue_()
+    shows(page, 2, 1)
+
+
 def test_log_filters(page, case):
     """The kind and the device chosen narrow the log the server answers:
     the device's lines are those the server answers of it, whatever
@@ -1427,7 +1565,7 @@ def test_log_answers(page, case):
     page.locator("#log-device").select_option(sn)
     assert "device=" + sn in held(), "the device chosen asked for, by its S/N"
     answer([])
-    page.evaluate("selectCube(state.serial)")
+    page.evaluate("MassimoParts.log.cubeChanged()")
     assert "device=" not in held(), "a Cube switch asks for all devices"
     assert page.evaluate("MassimoParts.log.state.device === '' && document.getElementById('log-device').value === ''"), \
         "a Cube switch takes the device chosen back to all"
@@ -1613,6 +1751,51 @@ def test_log_range_is_the_last_20_by_default(page, case):
     kept = sorted(int(i) for i in page.evaluate(
         "[...document.querySelectorAll('#log-lines .kind-hello')].map((l) => l.dataset.id)"))
     assert kept == list(range(4, 21)), f"the three oldest gone, the newest 17 kept: {kept}"
+    show_view(page, "tiles")
+
+
+def test_log_unit_lines(page):
+    """A heating unit's lines, stubbed as the server names them: each has its
+    kind's word and says the unit, the item and the values, with no key of the
+    texts left."""
+    item = {"name": "Kessel-7", "item": "field:mode", "item_name": "Wahl-7"}
+    lines = [
+        ("unit_acknowledged", dict(item, value="a", value_name="Wert-7"), ["Kessel-7", "Wahl-7", "Wert-7"]),
+        ("unit_refused", dict(item, value=True, error="Grund-7"), ["Grund-7"]),
+        ("unit_unanswered", dict(item, value=21.5, result="timeout"), ["Kessel-7"]),
+        ("unit_late", dict(item, result="ok"), ["Kessel-7"]),
+        ("unit_cancelled", dict(item, params={"minutes": 45}, reason="restart"), ["45"]),
+        ("unit_mode", {"name": "Kessel-7", "from": "a", "to": "b", "from_name": "Von-7", "to_name": "Nach-7", "left_out": 3},
+         ["Von-7", "Nach-7", "3"]),
+        ("unit_label", {"name": "Kessel-7", "lang": "de", "changes": {"label": {"from": "", "to": "Neu-7"}}}, ["Neu-7", "de"]),
+        ("unit_label_remove", {"name": "Kessel-7", "lang": "default", "changes": {"label": {"from": "Alt-7", "to": ""}}}, ["Alt-7"]),
+        ("unit_describe", {"name": "Kessel-7"}, ["Kessel-7"]),
+        ("unit_delete", {"name": "Kessel-7"}, ["Kessel-7"]),
+        ("unit_change", {"name": "Kessel-7"}, ["Kessel-7"]),
+        ("unit_settled", {"name": "Kessel-7", "line": 4711, "kind": "unit_unanswered"}, ["4711", "Kessel-7"]),
+    ]
+
+    def answer(route):
+        evs = [{"id": i + 1, "kind": k, "time": iso(time.time() - 100 + i), "summary": sum_}
+               for i, (k, sum_, _) in enumerate(lines)]
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(evs))
+
+    isolate_log(page)
+    safe_route(page, LOG_ROUTE, answer)
+    try:
+        show_view(page, "log")
+        all_events(page)
+        assert wait_until(page, f"document.querySelectorAll('#log-lines .log-line[class*=\\'kind-unit_\\']').length === {len(lines)}", 5), \
+            "the units' lines are in"
+    finally:
+        page.unroute(LOG_ROUTE)
+    for kind, _, says in lines:
+        line = page.locator(f"#log-lines .kind-{kind}")
+        word = line.locator(".log-kind").inner_text().strip()
+        assert word and "unit_" not in word and "log." not in word, f"{kind}'s word: {word}"
+        text = line.inner_text()
+        assert all(part in text for part in says), f"{kind}: {text}"
+        assert "log." not in text and "unit_" not in text and "{" not in text, f"{kind}: {text}"
     show_view(page, "tiles")
 
 
@@ -1839,17 +2022,69 @@ def test_log_proxy_repeated_lines(page, case, reads):
     expert(page, False)
     show_view(page, "tiles")
 
+
+COMMAND_MORE_SAYS = {
+    "en": {"first": "command failed", "one": "1 more failed command of proxy clients like #4731",
+           "more": "3 more failed commands of proxy clients like #4731",
+           "unknown": "2 more failed commands of proxy clients like an earlier one",
+           "rest": "7 more failed commands of proxy clients, for other devices or rooms"},
+    "de": {"first": "Befehl fehlgeschlagen", "one": "1 weiterer fehlgeschlagener Befehl von Proxy-Clients wie #4731",
+           "more": "3 weitere fehlgeschlagene Befehle von Proxy-Clients wie #4731",
+           "unknown": "2 weitere fehlgeschlagene Befehle von Proxy-Clients wie ein früherer",
+           "rest": "7 weitere fehlgeschlagene Befehle von Proxy-Clients, für andere Geräte oder Räume"},
+}
+
+
+def test_log_counted_commands(page, case, reads):
+    """A line that counts a proxy's clients' failed commands says how many
+    more and like which line, or that they were for other devices or rooms, in the
+    log and among the open alerts; the first line's words are those of any
+    failed command (AP AlertsStored, Block 4)."""
+    show_view(page, "log")
+    isolate_log(page, reads)
+    wait_log_live(page)
+    says = COMMAND_MORE_SAYS[case.lang]
+    asked = {"asked": "proxy", "key": "", "state": "failed", "remote": "192.0.2.1"}
+    summaries = {4731: {**asked, "step": 9}, 4732: {**asked, "more": 1, "like": 4731}, 4733: {**asked, "more": 3, "like": 4731},
+                 4734: {**asked, "more": 2}, 4735: {"asked": "proxy", "more": 7, "like": 4731, "rest": True}}
+    now = datetime.now(timezone.utc)
+    events = [{"id": i, "kind": "command", "source": "queue", "level": "warn", "time": now.isoformat(), "summary": s} for i, s in summaries.items()]
+    want = [says[k] for k in ("rest", "unknown", "more", "one", "first")]
+    page.evaluate("(events) => { for (const e of events) state.events.dispatchEvent(new MessageEvent('command', { data: JSON.stringify(e) })); }", events)
+    texts = page.locator("#log-lines .log-line.kind-command .log-text")
+    drawn = "document.querySelectorAll('#log-lines .log-line.kind-command').length === 5"
+    assert wait_until(page, drawn, 5), "the five lines"
+    assert texts.all_inner_texts() == want, f"newest first: {texts.all_inner_texts()}"
+    assert page.evaluate("document.documentElement.scrollWidth") <= case.width, "no horizontal scroll"
+    cube = page.evaluate("state.serial")
+    stub = AlertsStub(page, [{"id": e["id"], "kind": "command", "level": "warn", "time": e["time"], "cube_serial": cube, "settle": True,
+                              "line": {**e, "cube_serial": cube}} for e in reversed(events)])
+    try:
+        page.locator("#log-level").select_option("open")
+        assert wait_until(page, "MassimoParts.log.state.level === 'open' && !MassimoParts.log.state.loading && " + drawn, 5), "the open alerts"
+        assert texts.all_inner_texts() == want, f"among the open alerts: {texts.all_inner_texts()}"
+        page.locator("#log-clear").click()
+        assert wait_until(page, "MassimoParts.log.state.level === 'info' && !MassimoParts.log.state.loading", 5), "Clear: info again"
+    finally:
+        stub.off()
+        page.evaluate("MassimoParts.log.loadAlerts()")
+    show_view(page, "tiles")
+
+
 PROXY_LIMIT_SAYS = {
     "en": ["client 192.0.2.1 turned away: its address has too many connections",
-           "a radio command of 192.0.2.1 answered as discarded, not sent: too many radio commands a minute"],
+           "a radio command of 192.0.2.1 answered as discarded, not sent: too many radio commands a minute",
+           "a command of 192.0.2.1 refused, not sent: radio address 000000 is no device"],
     "de": ["Client 192.0.2.1 abgewiesen: zu viele Verbindungen von seiner Adresse",
-           "ein Funkbefehl von 192.0.2.1 als verworfen beantwortet, nicht gesendet: zu viele Funkbefehle pro Minute"],
+           "ein Funkbefehl von 192.0.2.1 als verworfen beantwortet, nicht gesendet: zu viele Funkbefehle pro Minute",
+           "ein Befehl von 192.0.2.1 abgelehnt, nicht gesendet: die Funkadresse 000000 ist kein Gerät"],
 }
 
 
 def test_log_proxy_limit_lines(page, case, reads):
     """A connection refused and a radio command discarded for the address's
-    limit say so (AP ProxyLimits, Block 2)."""
+    limit say so (AP ProxyLimits, Block 2), and so does a command to radio
+    address 000000 refused (AP AlertsStored, D16-B)."""
     show_view(page, "log")
     isolate_log(page, reads)
     wait_log_live(page)
@@ -1858,9 +2093,47 @@ def test_log_proxy_limit_lines(page, case, reads):
         { kind, source: "proxy", level: "warn", time: new Date().toISOString(), id, summary }) }));
       send("proxy_refused", 4721, { remote: "192.0.2.1", why: "connections" });
       send("proxy_discarded", 4722, { remote: "192.0.2.1", line: "s", why: "rate" });
+      send("proxy_command_refused", 4723, { remote: "192.0.2.1", line: "s", why: "zero_address" });
     }""")
-    for kind, says in zip(("proxy_refused", "proxy_discarded"), PROXY_LIMIT_SAYS[case.lang]):
+    for kind, says in zip(("proxy_refused", "proxy_discarded", "proxy_command_refused"), PROXY_LIMIT_SAYS[case.lang]):
         line = page.locator(f"#log-lines .log-line.kind-{kind}")
         line.first.wait_for()
         assert line.first.locator(".log-text").inner_text() == says
     show_view(page, "tiles")
+
+
+def test_a_line_of_every_cubes_log_names_devices_by_its_own_cube(page, cubes):
+    """Under All Cubes a structure and a mismatch line name a device by the
+    rooms of the line's Cube, not of the header's."""
+    device = next(d for r in cubes.second for d in r["devices"] if d.get("name") and not d.get("virtual"))
+    rf = device["rf_address"]
+    device["name"] = "Second's own"
+    page.evaluate(f"loadRooms('{TWO_SECOND}')")
+    assert wait_until(page, f"roomsOfCube('{TWO_SECOND}').some((r) => r.devices.some((d) => d.name === \"Second's own\"))", 5)
+    now = time.time()
+    lines = [{"id": 1, "kind": "structure", "time": iso(now - 20), "cube_serial": TWO_SECOND,
+              "summary": {"action": "add", "outcome": "done", "free_slots": 40, "minutes": 1, "flagged": [rf]}},
+             {"id": 2, "kind": "mismatch", "time": iso(now - 10), "cube_serial": TWO_SECOND, "summary": {"finding": "no_config", "device": rf, "list_room": 1}},
+             {"id": 3, "kind": "structure", "time": iso(now - 5), "cube_serial": TWO_SECOND,
+              "summary": {"action": "add", "outcome": "done", "free_slots": 40, "minutes": 1, "link_error": [rf]}}]
+    show_view(page, "log")
+    safe_route(page, every_cubes_log, lambda route: answer_log(route, lines, []))
+    try:
+        open_every_cubes_log(page, "cubes=all", "MassimoParts.log.state.lines.some((l) => l.id === 3)")
+        said = page.locator("#logview .log-line").all_inner_texts()
+        assert len(said) == 3 and all("Second's own" in line for line in said), said
+    finally:
+        page.unroute(every_cubes_log)
+        show_view(page, "tiles")
+
+
+def test_a_sign_out_forgets_the_cubes_the_choices_named(page, case, watch):
+    """The log keeps which Cubes, by serial and name, its choices were filled
+    for: a sign-out forgets them with the lines."""
+    watch.expected.append(("/api/v1/me", 401))
+    show_view(page, "log")
+    assert wait_until(page, f"MassimoParts.log.state.cubesSeen.includes({CUBE!r})", 10), "filled for the set's Cube"
+    sign_out(page)
+    assert wait_until(page, "state.me === null", 10), "signed out"
+    assert page.evaluate("MassimoParts.log.state.cubesSeen") == "", "nothing of the Cubes is kept"
+    sign_in(page, key=True)

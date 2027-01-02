@@ -370,7 +370,7 @@ export async function sendRoomName(room: PageRoom, cs: ConfigState, typed: strin
     await api("PUT", roomPath(room.cubeSerial, room.id), { name });
     if (!stillSession(n)) return false; // an answer after a sign-out says nothing
     say(cs, t("cfg.renamed", { name }), true);
-    await loadRooms().catch(() => {}); // renamed all the same: the read, of the Cube chosen by now, is not the rename's
+    await loadRooms(room.cubeSerial).catch(() => {}); // renamed all the same, whether or not the Cube's read works
     return true;
   } catch (e) {
     if (!stillSession(n)) return false;
@@ -468,7 +468,7 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
           const life = (await deviceDetail(room.cubeSerial, d).catch(() => undefined))?.life?.uuid || "";
           // a sign-out meanwhile takes the offer with it: it is not carried into the next session
           if (stillSession(n)) lifeRetry.value = { ...lifeRetry.value, [lifeKey(room.cubeSerial, d)]: { session: n, life } };
-          lines.push(t("life.retryHint", { device: label, room: state.rooms.find((r) => r.id === meta.room_id)?.name || String(meta.room_id) }));
+          lines.push(t("life.retryHint", { device: label, room: roomOfCube(room.cubeSerial, meta.room_id ?? 0)?.name || String(meta.room_id) }));
         }
         ok = false;
       }
@@ -481,9 +481,9 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
   say(cs, lines.join("\n"), ok);
   if (Object.keys(meta).length) {
     // a failed reload is no failed save: sent again, a new room's name would make a second room
-    await loadRooms().catch(() => {});
+    await loadRooms(room.cubeSerial).catch(() => {});
     if (!stillSession(n)) return false;
-    const again = roomOf(roomKey(room));
+    const again = roomOf(roomView(room), roomKey(room));
     if (again && roomUI(again).config) cs.tab = "devices";
   }
   loadCubes().catch(() => {});
@@ -569,10 +569,10 @@ export async function startNewLife(room: PageRoom, cs: ConfigState, d: Device): 
   if (!stillSession(n)) return false;
   forgetDetails();
   lifeForgotten(room.cubeSerial, d);
-  await loadRooms();
+  await loadRooms(roomView(room));
   if (!stillSession(n)) return false;
   say(cs, t("life.started", { device: label }), true);
-  const again = roomOf(roomKey(room));
+  const again = roomOf(roomView(room), roomKey(room));
   if (again && roomUI(again).config) cs.tab = "devices";
   return true;
 }
@@ -589,7 +589,7 @@ export async function removeDevice(room: PageRoom, cs: ConfigState, d: Device): 
   const at = tileAt(room);
   const res = await removeFromCube(room.cubeSerial, d);
   if (!res || !stillSession(n)) return false; // an answer after a sign-out says nothing
-  const again = roomOf(roomKey(room));
+  const again = roomOf(roomView(room), roomKey(room));
   if (!again || !roomUI(again).config) {
     showTileResult(at, res.text, res.ok);
     return res.ok;
@@ -756,86 +756,4 @@ export async function matchProgram(room: PageRoom, cs: ConfigState, shown: Progr
     else said(errorText(label, e as Error), false);
     return false;
   }
-}
-
-/** What the Copy tab copies: the rooms by their ids, and which of the room's stored settings. */
-export interface CopyChoice {
-  rooms: number[];
-  temps: boolean;
-  program: boolean;
-  radiator: boolean;
-}
-
-/**
- * sendCopy writes the stored settings of room to every room chosen of its
- * Cube, one room after another: the temperatures and the radiator settings in one
- * config write, the week programme as loaded as a second write. It
- * resolves to whether every room took all of it.
- */
-export async function sendCopy(room: PageRoom, cs: ConfigState, k: CopyChoice): Promise<boolean> {
-  const ids = k.rooms;
-  if (ids.length === 0) {
-    say(cs, t("copy.noRoom"), false);
-    return false;
-  }
-  const program = k.program && cs.program;
-  if (!k.temps && !k.radiator && !program) {
-    say(cs, t("copy.noSetting"), false);
-    return false;
-  }
-  const cfg = cs.cfg;
-  if (!cfg || !cfg.source) {
-    say(cs, t("copy.noSource"), false);
-    return false;
-  }
-  const fields: ConfigField[] = [...(k.temps ? TEMP_FIELDS : []), ...(k.radiator ? VALVE_FIELDS : [])];
-  const body: Record<string, unknown> = {};
-  for (const f of fields) if (cfg[f] !== undefined && cfg[f] !== null) body[f] = cfg[f];
-  const days = program ? MassimoWeekProgram.copyDays(program.model.orig) : null;
-  const n = session();
-  const lines: string[] = [];
-  const failures: string[] = [];
-  let allOk = true;
-  // the Cube and its rooms' names taken before the first write: another Cube may be shown by the next
-  const { cube, cubeName: named } = tileAt(room);
-  const names = new Map(state.rooms.map((r) => [r.id, r.name]));
-  for (const id of ids) {
-    if (!stillSession(n)) return false; // signed out meanwhile: the next rooms are not written, nothing is said
-    const name = names.get(id) || String(id);
-    say(cs, lines.concat([t("copy.sending", { room: name })]).join("\n"), allOk, { state: true });
-    const parts: string[] = [];
-    let ok = true;
-    try {
-      if (Object.keys(body).length) {
-        const res = await api<Answer | null>("PUT", roomPath(cube, id) + "/config", body);
-        if (!stillSession(n)) return false; // an answer after a sign-out: no programme's write after it
-        parts.push(t(res && res.ok ? "copy.settingsOk" : "copy.settingsPartial"));
-        if (!(res && res.ok)) ok = false;
-      }
-      if (days) {
-        const pr = await api<Answer | null>("PUT", roomPath(cube, id) + "/program", days);
-        parts.push(t(pr && pr.discarded ? "copy.programDiscarded" : "copy.programOk"));
-        if (pr && pr.discarded) ok = false;
-      }
-      lines.push(t("copy.roomResult", { room: name, parts: parts.join(", ") }));
-    } catch (e) {
-      lines.push(t("copy.roomResult", { room: name, parts: parts.concat([(e as Error).message]).join(", ") }));
-      ok = false;
-    }
-    if (!ok) {
-      allOk = false;
-      failures.push(lines[lines.length - 1]);
-    }
-  }
-  if (!stillSession(n)) return false;
-  forgetDetails();
-  say(cs, lines.join("\n"), allOk);
-  // the tile's result is gone with its Cube: the failures, or all of it, go to the message line
-  if (!cubeShown(cube)) {
-    const elsewhere = (line: string) => t("result.elsewhereCube", { cube: named, text: line });
-    if (allOk) sayElsewhere(lines.map(elsewhere).join("\n"), true);
-    else for (const line of failures) sayElsewhere(elsewhere(line), false);
-  }
-  loadCubes().catch(() => {});
-  return allOk;
 }

@@ -115,11 +115,10 @@ body:not(.expert) .expert-only { display: none !important; }
 /* The row on its lower edge, where the logo's letters stand (the
    drawing's bottom edge is their baseline) and the buttons end: the logo
    at the left; the pile (every Cube's problems, led by the server's sign;
-   ui/src/header/Pile.tsx), the Cube choice and the pages ↑ ⌂ ☰ at the
-   right. Where it is short it folds, step by step, as
-   ui/src/header/fold.ts measures it (data-fold): "logo" the M in the
-   logo's place, "cube" the Cube choice a cube button, "pile" the pile on
-   the next row, at the left; "measure" the items at their whole widths,
+   ui/src/header/Pile.tsx) and the pages ⌂ ☰ at the right. Where it is
+   short it folds, step by step, as ui/src/header/fold.ts measures it
+   (data-fold): "logo" the M in the logo's place, "apartment" the choice of apartments the house alone, "pile" the pile on the
+   next row, at the left; "measure" the items at their whole widths,
    for the measure alone. The measure is clipped to the row's width: at
    its whole width the row is wider than a phone's page, which would
    become as wide for that layout, and the browser would zoom out to show
@@ -134,13 +133,14 @@ body:not(.expert) .expert-only { display: none !important; }
 }
 .top-line > .brand { flex: 0 1 auto; margin-right: auto; }
 .top-line .pile, .top-line > .nav { flex: none; }
-.top-line > .cube { flex: 0 1 auto; min-width: 0; }
-/* the Cube choice one of the pages' group, as far from ↑ ⌂ ☰ as they
+.top-line > .apartment { flex: 0 1 auto; min-width: 0; }
+/* the choice of apartments one of the pages' group, as far from ↑ ⌂ ☰ as they
    are from each other (4 px, .nav's gap): the row's 16 px less 12;
-   fold.ts measures the distance as it is */
-.top-line > .cube { margin-right: -12px; }
+   fold.ts measures the distance as it is; nothing is drawn without apartments */
+.top-line > .apartment { margin-right: -12px; }
+.top-line > .apartment:empty { display: none; }
 .top-line[data-fold="measure"] { overflow-x: clip; }
-.top-line[data-fold="measure"] > .brand, .top-line[data-fold="measure"] > .cube { flex: none; }
+.top-line[data-fold="measure"] > .brand, .top-line[data-fold="measure"] > .apartment { flex: none; }
 .top-line[data-fold~="logo"] .brand-name { min-width: calc(var(--brand-h) * var(--brand-mark-ratio, 1.09)); }
 .top-line[data-fold~="logo"] .brand-name .brand-logo { display: none; }
 .top-line[data-fold~="logo"] .brand-name .brand-mark { display: block; }
@@ -152,8 +152,8 @@ body:not(.expert) .expert-only { display: none !important; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.top-line[data-fold~="cube"] .cube-choice > :not(.picker-icon) { display: none; }
-.top-line[data-fold~="cube"] .menu.cube-menu > summary { width: 40px; padding: 0; justify-content: center; }
+.top-line[data-fold~="apartment"] .apartment-choice > :not(.picker-icon) { display: none; }
+.top-line[data-fold~="apartment"] .menu.apartment-menu > summary { width: 40px; padding: 0; justify-content: center; }
 .top-line[data-fold~="pile"] { flex-wrap: wrap; }
 .top-line[data-fold~="pile"] .pile { order: 1; flex: 0 0 100%; }
 .pile { display: inline-flex; min-width: 0; }
@@ -191,7 +191,6 @@ body.server-down .pile .problems-sum > :not(.server-icon) { filter: grayscale(1)
    alone, which holds the logo and the version; nothing of the page or of
    the last session. */
 body.signed-out .top-line .pile,
-body.signed-out .top-line > .cube,
 body.signed-out .top-line > .nav,
 body.signed-out header.top > :not(.top-line),
 body.signed-out:has(#login-dialog[open]) header.top,
@@ -269,6 +268,7 @@ body:not(.loading) #boot { display: none; }
 }
 #browser-warning[hidden] { display: none; }
 #browser-warning p { margin: 0 0 6px; }
+#browser-warning ul { margin: 0 0 6px; padding-left: 20px; }
 #browser-warning .browser-title { font-weight: 600; }
 
 /* A part's place inside plain markup (AP UiParts): the element a part is
@@ -391,13 +391,8 @@ button.copy-icon .ni { width: 16px; height: 16px; }
 .brand-name svg { height: var(--brand-h); overflow: visible; }
 .brand-name .brand-mark { display: none; }
 .brand-big { --brand-h: 3rem; --brand-cover: var(--card); display: grid; justify-content: center; margin: 2px 0 14px; font-size: 2.6rem; }
-.cube { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
-/* The Cube choice, a menu of the page (ui/src/header/Choice.tsx): closed
-   the cube in the link's colour and the chosen Cube's name, open as wide
-   as its entries need, each the cube, the name, its sign and its problems' icons
-   and under it the serial and the address. */
-.cube-menu { position: relative; min-width: 0; }
-.menu.cube-menu > summary {
+.apartment-menu { position: relative; min-width: 0; }
+.menu.apartment-menu > summary {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -411,18 +406,71 @@ button.copy-icon .ni { width: 16px; height: 16px; }
   font-size: 1rem;
   line-height: 1.2;
 }
-.menu.cube-menu > summary:hover, .menu.cube-menu[open] > summary { border-color: var(--accent); }
+.menu.apartment-menu > summary:hover, .menu.apartment-menu[open] > summary { border-color: var(--accent); }
+.apartment-menu .caret { width: 16px; height: 16px; flex: none; margin-left: auto; color: var(--muted); }
+.apartment-menu .menu-items { left: 0; right: auto; width: max-content; min-width: 100%; max-width: min(440px, calc(100vw - 32px)); }
 .picker-icon { display: inline-flex; flex: none; }
 .picker-icon:empty { display: none; }
 .picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cube-menu .caret { width: 16px; height: 16px; flex: none; margin-left: auto; color: var(--muted); }
-.cube-menu .menu-items { left: 0; right: auto; width: max-content; min-width: 100%; max-width: min(440px, calc(100vw - 32px)); }
+/* a choice among the Cubes by name (ui/src/model/cube.tsx CubeChoice), in
+   the title row of Cube settings: the
+   cube and the Cube seen last's name, open as wide as its entries need, each
+   with its sign and under it the serial and the address; below 600 px the
+   cube alone */
+.cube-pick { position: relative; flex: 0 1 auto; min-width: 0; }
+.menu.cube-pick > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  max-width: min(100%, 260px);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--fg);
+  font-size: 0.9rem;
+  line-height: 1.2;
+}
+.menu.cube-pick > summary:hover, .menu.cube-pick[open] > summary { border-color: var(--accent); }
+.cube-pick .caret { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.cube-pick .menu-items { width: max-content; min-width: 100%; max-width: min(440px, calc(100vw - 32px)); }
+.page-bar > .cube-pick { margin-left: auto; }
+.page-bar > .cube-pick ~ .sec-menu { margin-left: 0; }
+/* in the title row the choice gives way first: its name is shortened, and no
+   page button beside it is ever cut */
+.page-bar > .cube-pick { min-width: 116px; }
+.page-bar:has(> .cube-pick) > .page-switch { flex-shrink: 0; }
+/* where the names are all shown and the row is narrowest, their buttons
+   give up padding, so that the sections menu stays in the row in every
+   language */
+@media (min-width: 900px) and (max-width: 949px) {
+  .page-bar:has(> .cube-pick) .page-link { padding: 0 6px; }
+}
+@media (max-width: 1049px) {
+  .page-bar > .menu.cube-pick > summary { max-width: min(100%, 180px); }
+}
+@media (max-width: 899px) {
+  .page-bar:has(> .cube-pick) > .page-switch { max-width: calc(100% - 172px); }
+}
+@media (max-width: 599px) {
+  /* a phone's row holds the choice too, as its cube alone, and the page
+     shown is its icon alone, filled, its name kept for a screen reader,
+     rather than cut off */
+  .page-bar > .cube-pick { min-width: 0; }
+  .menu.cube-pick > summary { width: 52px; padding: 0; gap: 2px; justify-content: center; }
+  /* the caret stays: the page shown has the same cube as its icon */
+  .cube-pick > summary > :not(.picker-icon):not(.caret) { display: none; }
+  .page-bar:has(> .cube-pick) > .page-switch { max-width: calc(100% - 108px); }
+  .page-bar:has(> .cube-pick) .page-link.current { flex: none; width: 40px; padding: 0; justify-content: center; }
+  .page-bar:has(> .cube-pick) .page-link.current > .page-link-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 /* a Cube's network sign (header.js cubeSignEl): its link's state, the colour
    of its tone */
 .ni.conn-sign { width: 18px; height: 18px; }
-.ni.conn-sign.tone-ok, .ni.cube-icon.tone-ok { color: var(--ok); }
-.ni.conn-sign.tone-warn, .ni.cube-icon.tone-warn { color: var(--warn-mark); }
-.ni.conn-sign.tone-bad, .ni.cube-icon.tone-bad { color: var(--bad); }
+.ni.conn-sign.tone-ok { color: var(--ok); }
+.ni.conn-sign.tone-warn { color: var(--warn-mark); }
+.ni.conn-sign.tone-bad { color: var(--bad); }
 /* a menu item of two lines (components.js menuItem), a group's heading,
    a separator, the item chosen */
 .menu-item-text { display: flex; flex-direction: column; min-width: 0; }
@@ -514,8 +562,7 @@ button.copy-icon .ni { width: 16px; height: 16px; }
 /* Compacted (ui/src/chrome/scroll.ts): the TLS notice and the pending
    line go; the row stays as it is, ↑ joining it. */
 body.scrolled .top { padding: 8px 0; }
-body.scrolled #tls-notice,
-body.scrolled #pending { display: none !important; }
+body.scrolled #tls-notice { display: none !important; }
 
 /* slide toggle: a checkbox styled as a switch, keyboard accessible */
 .switch {
@@ -557,19 +604,6 @@ body.scrolled #pending { display: none !important; }
 .switch input:checked + .slider { background: var(--accent); }
 .switch input:checked + .slider::after { left: 21px; }
 .switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* expert mode: the chosen Cube's name and radio budget on one line under
-   the header's first, kept while the header is compacted */
-.cube-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-  margin: 0;
-  width: 100%;
-  font-size: 0.9rem;
-  font-variant-numeric: tabular-nums;
-}
-.cube-stats .stats-cube { font-weight: 600; }
-.cube-stats .stat > span:first-child { color: var(--muted); }
 /* a table of facts, a name and its value a row (☰ → System info,
    a Cube's facts in System settings → Cubes); a long value wraps */
 .info-table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
@@ -743,7 +777,7 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .page-link:hover { border-color: var(--accent); }
 .page-link.current { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); cursor: default; }
 .page-link > .ni { width: 18px; height: 18px; flex: none; }
-.page-link-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-link-label { min-width: 0; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 899px) {
   /* the sections menu's place kept on every page, and the page shown as
      wide on every page: the longest name (ui/src/chrome/Bar.tsx Switch);
@@ -823,10 +857,11 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .section-head { flex-wrap: wrap; gap: 4px 8px; padding: 8px 10px 8px 12px; }
 .section-head h3 { flex: 1 1 11em; min-width: 0; margin: 0; font-size: 1.08rem; }
 .section-head .help-text { flex-basis: 100%; }
-/* The levels of the headers (AP UiCleanup, Block 8, D70-A; docs/ui.md
+/* The levels of the headers (AP UiCleanup, Block 8, D70-A; docs/ui-internals.md
    "Headers and their levels"): the page's title h2 (.page-bar), the card's
    h3 (.section-head h3, a tile's title: .tile-head), the group's h4
-   (.group-title) and the caption (.caption), an h4, an h5 inside a group.
+   (.group-title) and the caption (.caption), an h4, an h5 inside a group;
+   in a room's tile, headed by an h4 itself, one level lower.
    A group's title (shared/grouptitle.tsx; AP Dropdowns v1.3, Block 8):
    Sessions and keys, Linked accounts, Notifications' groups, Appearance,
    the server backups' groups, Integrations' Waiting and Found, Update
@@ -838,7 +873,7 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .group-title-text { min-width: 0; overflow-wrap: anywhere; }
 .group-title-end { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; font-weight: 400; }
 .group-title-end .menu > summary { color: var(--fg); } /* a ⋯ in the title's row is drawn as the ⋯ of a row, not in the title's muted colour */
-/* A caption (shared/caption.tsx, and the plain scripts' h4.caption): the small title over a list or a set of fields, in a group, a panel, a
+/* A caption (shared/caption.tsx, and the plain scripts' .caption): the small title over a list or a set of fields, in a group, a panel, a
    form or a box. One look: 0.9 rem, weight 600, no line; the context's rule below gives it its place, never another look. */
 .caption { margin: 0; font-size: 0.9rem; font-weight: 600; }
 .section-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
@@ -958,7 +993,7 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .cube-cols > .cube-settings { grid-area: settings; min-width: 0; }
 .cube-form { display: grid; gap: 4px; align-content: start; min-width: 0; }
 /* Cube settings (cubes.js renderCubePage): under the page's row the
-   chosen Cube's panel, open, its head its first row, without the fold's
+   panel of the Cube seen last, open, its head its first row, without the fold's
    chevron */
 .cube-page .panel.cube-panel > summary {
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1174,7 +1209,12 @@ dialog.unlock-ask, dialog.handover-ask, dialog.mail-link-ask { width: min(92vw, 
 .sb-host-key-bad { color: var(--bad); }
 .sb-host-key .mark-sign { width: 1em; height: 1em; vertical-align: -0.12em; stroke-width: 2.3; }
 .settings .sb-host-key-actions { justify-content: flex-start; margin: 6px 0 0; }
-.restore-plan { margin-top: 10px; padding: 8px 12px; }
+.restore-plan, .restore-run { margin: 10px 0; padding: 8px 12px; scroll-margin-top: calc(var(--top-h, 0px) + var(--bar-h, 0px) + 10px); }
+.restore-noroom { margin: 6px 0; font-weight: 600; color: var(--bad); overflow-wrap: anywhere; }
+.restore-run > p, .restore-plan > p { margin: 4px 0; overflow-wrap: anywhere; }
+.restore-closed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 0 0; }
+.restore-every > summary { cursor: pointer; }
+.restore-run .actions { flex-wrap: wrap; }
 .restore-result.bad { color: var(--bad); }
 .restore-title { font-weight: 600; margin: 0 0 4px; overflow-wrap: anywhere; }
 .restore-steps li { margin: 2px 0; }
@@ -1345,7 +1385,6 @@ dialog.unlock-ask, dialog.handover-ask, dialog.mail-link-ask { width: min(92vw, 
 input[type="number"] { width: 5.5em; }
 input[type="datetime-local"] { max-width: 100%; }
 button.subtle { color: var(--muted); }
-.house .panel { margin: 0 14px 14px; width: auto; }
 .room .panel { margin: 8px 14px 6px; width: auto; }
 
 /* tiles */
@@ -1362,7 +1401,6 @@ button.subtle { color: var(--muted); }
   display: flex;
   flex-direction: column;
 }
-.house { margin-bottom: 16px; }
 .tile-head {
   display: flex;
   align-items: center;
@@ -1373,13 +1411,9 @@ button.subtle { color: var(--muted); }
   border-radius: 11px 11px 0 0;
 }
 .tile-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* a tile's title is a card's, an h3 (AP UiCleanup, Block 8): the House tile, a room's, Devices without a room, the app's server tile; as the h2
+/* a tile's title is a card's, an h3 (AP UiCleanup, Block 8): a Cube's card, a room's, Devices without a room, the app's server tile; as the h2
    it was drawn, which the page's h2 and h3 rules above would not (a card's own head, .section-head, has its h3 at the top of this file) */
-.tile-head:not(.section-head) h3 { flex: 1; min-width: 0; margin: 0; font-size: 1.1rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* the House tile named after the chosen Cube, the cube before its name */
-.tile-head h3.house-title { display: flex; align-items: center; gap: 8px; }
-.house-title .cube-icon { flex: none; }
-.house-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tile-head:not(.section-head) h3, .tile-head h4.room-name, .unlisted .tile-head h4 { flex: 1; min-width: 0; margin: 0; font-size: 1.1rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-name-btn {
   flex: 1;
   min-width: 0;
@@ -1390,7 +1424,7 @@ button.subtle { color: var(--muted); }
   color: inherit;
   cursor: pointer;
 }
-.room-name-btn:hover h3 { color: var(--accent); }
+.room-name-btn:hover h4 { color: var(--accent); }
 
 .menu { position: relative; }
 .menu summary {
@@ -1924,8 +1958,8 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 }
 .step:hover { filter: brightness(1.1); }
 @media (hover: hover) and (pointer: fine) {
-  .stepper .step { opacity: 0; transition: opacity 0.15s; }
-  .tile:hover .stepper .step, .stepper .step:focus-visible, .tile:focus-within .stepper .step { opacity: 1; }
+  .room .stepper .step { opacity: 0; transition: opacity 0.15s; }
+  .room:hover .stepper .step, .room .stepper .step:focus-visible, .room:focus-within .stepper .step { opacity: 1; }
 }
 .pending-row {
   display: flex;
@@ -1946,7 +1980,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
   border-top: 1px solid var(--line);
   margin-top: 8px;
 }
-.mode-row button, .house-modes button {
+.mode-row button {
   font-weight: 700;
   letter-spacing: 0.02em;
   padding: 6px 14px;
@@ -2018,23 +2052,11 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 .mode-row .mode-group > button[aria-disabled="true"]:hover, .mode-group .more-sum[aria-disabled="true"]:hover, .tab[aria-disabled="true"]:hover { border-color: var(--line); }
 .stepper .step[aria-disabled="true"] { opacity: 0.5; cursor: default; filter: none; }
 @media (hover: hover) and (pointer: fine) {
-  .stepper .step[aria-disabled="true"] { opacity: 0; }
-  .tile:hover .stepper .step[aria-disabled="true"], .tile:focus-within .stepper .step[aria-disabled="true"], .stepper .step[aria-disabled="true"]:focus-visible { opacity: 0.5; }
+  .room .stepper .step[aria-disabled="true"] { opacity: 0; }
+  .room:hover .stepper .step[aria-disabled="true"], .room:focus-within .stepper .step[aria-disabled="true"], .room .stepper .step[aria-disabled="true"]:focus-visible { opacity: 0.5; }
 }
-.house-modes {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px 14px;
-}
-/* The House tile's Holiday (rooms/House.tsx): its case before its text,
-   outlined in the accent colour, on a line of its own where the modes
-   leave it no room. */
-.house-modes .house-holiday { display: inline-flex; align-items: center; gap: 6px; border-color: var(--accent); }
-.house-holiday .ni { width: 18px; height: 18px; flex: none; }
-/* The House tile's lowest and highest (rooms/House.tsx Range), under a
-   rule below its modes: IS's and SET's tags (shared/tip.tsx), each its
+/* The summary's lowest and highest (rooms/House.tsx Range), under a
+   rule: IS's and SET's tags (shared/tip.tsx), each its
    icon and short label in a row, then the lowest, a dash and the
    highest. On a phone the two rows are one grid, whose columns hold
    both, so that the lowest stands under the lowest and the highest under
@@ -2069,6 +2091,124 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 .range-val.stale { color: var(--muted); }
 .range-dash { color: var(--muted); }
 
+/* Home: a card per Cube (rooms/Card.tsx). The cards stand one under the
+   other, the tiles of an open card in the grid of .tiles. */
+.cube-cards { display: flex; flex-direction: column; gap: 16px; margin-bottom: 16px; }
+.cube-card { min-width: 0; scroll-margin-top: calc(var(--top-h, 0px) + var(--bar-h, 0px) + 10px); }
+/* a head moved by Move up or Move down is brought into sight clear of the header and the row */
+.cube-card > header { scroll-margin-top: calc(var(--top-h, 0px) + var(--bar-h, 0px) + 10px); }
+/* Home's row (rooms/Row.tsx): the title, the entries that fit on one line, the sections menu. With one Cube the title alone, not kept at the top. */
+.cube-bar.alone { position: static; margin: 0 0 12px; padding: 0; border: 0; box-shadow: none; }
+.cube-bar .home-title { flex: none; margin: 0; }
+.cube-bar.alone .home-title { flex: 1; }
+/* What has no room wraps to a line below, out of sight; the strut holds the first line, so that even the first entry can wrap. The padding keeps a focus ring whole. */
+.cube-entries { display: flex; flex: 1 1 0; flex-wrap: wrap; align-content: flex-start; min-width: 0; height: 42px; margin: -3px; padding: 3px; overflow: hidden; column-gap: 6px; row-gap: 40px; }
+.bar-strut { width: 0; height: 36px; margin-right: -6px; }
+.cube-entry { flex: none; }
+.cube-entry.current { cursor: pointer; }
+.cube-entry.over { visibility: hidden; }
+/* the card in view has no room for its entry: the list's button says so */
+.cube-bar .sec-menu.marked > summary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.cube-toc .menu-item-label { overflow-wrap: anywhere; }
+@media (max-width: 600px) { .cube-entries { display: none; } }
+/* The chevron and the cube hang left of the padding, so that what wraps to a second line starts under the name. */
+.cube-card-head { --head-line: 36px; --head-dots: 36px; --head-hang: 52px; border-radius: 11px 11px 0 0; padding-inline-start: calc(14px + var(--head-hang)); }
+.cube-card-head.head-row { display: flow-root; }
+.cube-card-head.head-row > details.dots { top: 10px; right: 14px; } /* within the head's padding, on the line of its title */
+.cube-card-head > h3.card-title { float: left; margin: 0 var(--hr-gap) 0 calc(-1 * var(--head-hang)); max-width: calc(100% + var(--head-hang) - var(--hr-keep) - var(--hr-gap)); flex: none; font-size: 1.1rem; }
+.card-fold { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
+/* the apartment's card has a heading alone, no button to fold it */
+.card-heading { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; font-weight: 600; }
+.card-heading .cube-icon { flex: none; }
+.card-fold .fold-i { flex: none; width: 16px; height: 16px; transition: transform 0.15s; }
+.card-fold[aria-expanded="true"] .fold-i { transform: rotate(90deg); }
+/* The disk of unsaved changes on the cube's lower right corner: laid over, so that the head is the same with and without it, cut out of the
+   cube by the head's own background; its colour is its tone's (AP HomePage v1.2, D20-A). */
+.card-cube { position: relative; display: inline-flex; flex: none; }
+.ni.card-disk { position: absolute; right: -6px; bottom: -6px; width: 15px; height: 15px; padding: 1px; box-sizing: border-box; border-radius: 4px; background: var(--card-head); stroke-width: 2.4; }
+/* the server gone: greyed by its colour, not as the other signs, whose opacity would let the cube's lines through its background */
+body.server-down main .ni.sign.card-disk { filter: none; opacity: 1; color: var(--muted); }
+.card-name { min-width: 0; overflow-wrap: anywhere; }
+.card-signs { gap: 6px; }
+.cube-card-head .head-end { gap: 6px; }
+.cube-card:not(.open) .cube-card-head { border-bottom-color: var(--line); }
+.mode-badge, .mode-btn { min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: inherit; font-size: 0.85rem; font-weight: 700; letter-spacing: 0.02em; }
+/* A badge is outlined: solid where every room agrees, dashed where they differ; a button in effect is filled. */
+.mode-badge.in-effect { border-color: var(--accent); }
+.mode-btn.in-effect { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.mode-badge.mixed, .mode-btn.mixed { border: 1px dashed var(--accent); }
+/* The Cube not connected: the last mode, greyed. */
+.mode-btn[aria-disabled="true"], .mode-menu > summary[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.mode-menu > summary.mode-badge[aria-disabled="true"] { border-color: var(--muted); border-style: solid; }
+.mode-sign { display: inline-flex; align-items: center; }
+.cube-card.offline .mode-sign { color: var(--muted); border-color: var(--muted); }
+.mode-menu > summary.mode-badge { font-size: 0.85rem; line-height: 1.2; padding: 0 10px; }
+.mode-menu > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; }
+.mode-menu > summary::-webkit-details-marker { display: none; }
+.mode-menu > summary > .caret { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.mode-buttons { display: none; gap: 6px; }
+@media (min-width: 900px) {
+  .mode-menu { display: none; }
+  .mode-buttons { display: inline-flex; }
+}
+.card-updated { margin: 0; padding: 6px 12px; }
+.card-offline, .card-unread { margin: 0; padding: 8px 14px 0; color: var(--bad); }
+.card-unread.muted { color: var(--muted); } /* not read yet, as at any start: no failure */
+/* a card closed under "one" (page.cubes_loaded) has no room lines: its head is all, or the line "Not connected" below it */
+.cube-card.bare .card-offline { padding-bottom: 8px; }
+.cube-card.bare:not(.offline) > .cube-card-head { border-bottom-color: transparent; border-radius: 11px; }
+/* A long name takes a second line: a tile's title is cut at its end, which a card's is not. */
+.cube-card-head.tile-head > h3.card-title { white-space: normal; overflow: visible; }
+/* About 390 px a Cube's head is closer, so that a short name, two signs and the badge share its line. */
+@media (min-width: 361px) and (max-width: 480px) {
+  .cube-card-head.tile-head { --head-gap: 4px; padding-inline-end: 10px; }
+  .cube-card-head.head-row > details.dots { right: 10px; }
+  .cube-card-head .card-fold { gap: 6px; }
+  .cube-card-head .card-signs { gap: 4px; }
+  .cube-card-head .mode-menu > summary.mode-badge { padding: 0 8px; }
+}
+.cube-lines { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); column-gap: 24px; margin: 0; padding: 6px 14px 8px; list-style: none; }
+.cube-lines li { display: grid; grid-template-columns: 20px 4.6em 4.6em minmax(0, 1fr); grid-template-areas: "flame is set name"; align-items: center; gap: 8px; min-height: 30px; }
+.cube-lines .flame { grid-area: flame; }
+.line-is { grid-area: is; }
+.line-set { grid-area: set; }
+.line-is, .line-set { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.line-is.stale { color: var(--muted); }
+.cube-lines h4.line-name { grid-area: name; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; font-weight: 400; }
+.flame { display: inline-flex; align-items: center; justify-content: center; width: 20px; flex: none; color: var(--muted); }
+.flame-on { color: var(--heat); }
+.flame-on .ni { fill: currentColor; }
+@media (max-width: 360px) {
+  .cube-lines li { grid-template-columns: 20px 4em 4em minmax(0, 1fr); gap: 4px; }
+}
+.card-open > .card-notice { margin: 12px 14px 0; }
+.card-pending { margin: 12px 14px 0; }
+.card-figures { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 8px 14px 0; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.card-figures .stat > span:first-child { color: var(--muted); }
+.card-current > .house { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; background: none; }
+.card-current > .house > .house-range { border-top: 0; }
+.range-heat { display: inline-flex; align-items: center; gap: 6px; grid-column: 1 / -1; }
+@media (min-width: 900px) { .range-heat { margin-inline-start: auto; } }
+.card-rooms { padding: 14px; margin: 0; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); }
+.card-rooms:empty { display: none; }
+/* narrow, less around and between the tiles, so that a window of 610 px keeps its two columns within the card */
+@media (min-width: 481px) and (max-width: 639px) {
+  .card-rooms { padding: 8px; gap: 8px; }
+}
+.card-current > .unlisted { margin: 0 14px 14px; }
+.house-panel.float { width: min(560px, calc(100vw - 16px)); }
+/* under the menus of the cards' heads (.menu-items, 5), which open over a panel that stays */
+.house-panel.float { z-index: 4; }
+.house-panel-title { margin: 0 0 10px; font-weight: 600; overflow-wrap: anywhere; }
+/* A Cube not connected: its values in grey by their colours; a filter would make a layer of its own, over a neighbour's menu. */
+.cube-card.offline :is(.cube-lines, .card-rooms, .card-current > .house) { --fg: var(--muted); --accent: var(--muted); --ok: var(--muted); --warn: var(--muted); --warn-mark: var(--muted); --bad: var(--muted); --heat: var(--muted); --fill-ok: var(--muted); --fill-warn: var(--muted); --fill-bad: var(--muted); --fill-info: var(--muted); color: var(--muted); }
+@media (max-width: 480px) {
+  .card-rooms { padding: 0; gap: 0; }
+  .card-rooms .tile { border-left: 0; border-right: 0; border-radius: 0; }
+  .card-rooms .tile + .tile { border-top: 0; }
+  .card-rooms .tile .tile-head { border-radius: 0; }
+}
+
 .tile-result {
   margin: 0;
   padding: 8px 14px;
@@ -2078,6 +2218,9 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; }
 }
 .tile-result.ok { color: var(--ok); }
 .tile-result.bad { color: var(--bad); }
+/* The House panel's line of the rooms whose holiday Send ends: it stays in the page for a screen reader to be told, and takes no room while empty. */
+.house-holidays { margin: 0; }
+.house-holidays > :not(:empty) { display: block; margin: 8px 0; }
 
 /* devices */
 .devices { padding: 0 14px 8px; border-top: 1px solid var(--line); }
@@ -2284,6 +2427,10 @@ dialog {
   width: min(92vw, 380px);
 }
 dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+/* the page behind a dialog does not scroll (shared/pagehold.ts); on the body, whose overflow is the window's: on the root it would make the body a
+   scroller of its own, and what is sticky in it would leave its place */
+html.page-held > body { overflow: hidden; }
+html.bar-kept { scrollbar-gutter: stable; }
 /* A dialog that is modal without the browser's top layer (dialog.tsx
    PageModal: the password asked again, whose form a password manager
    fills with nodes its extension adds to the body, which the top layer
@@ -2416,7 +2563,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 
 @media (max-width: 480px) {
   .panel-row > .muted { min-width: 0; width: 100%; }
-  .house .panel, .room .panel { margin-left: 8px; margin-right: 8px; padding: 10px; }
+  .room .panel { margin-left: 8px; margin-right: 8px; padding: 10px; }
 }
 
 /* tabs (configuration area) */
@@ -2881,14 +3028,14 @@ massimo-week-program { display: contents; }
 .integration-request .kv dd:first-of-type { font-size: 1.3rem; letter-spacing: 0.15em; }
 .user-integration-links { margin: 0 0 8px; }
 /* Maintenance → Maintenance: the announcement on the LAN and the Cube intervals; Maintenance → Limits: its rows (ui/src/maintenance/) */
-.announce-row, .interval-row, .limit-row { padding: 10px 0 0; border-top: 1px solid var(--line); } /* the result line's room below takes the bottom's */
+.announce-row, .cubes-loaded-row, .interval-row, .limit-row { padding: 10px 0 0; border-top: 1px solid var(--line); } /* the result line's room below takes the bottom's */
 .announce-row:first-child, .limit-row:first-child { border-top: none; padding-top: 0; } /* each card's first row */
-.announce-row p, .interval-row p, .limit-row p { margin: 0; overflow-wrap: anywhere; }
-.announce-row .field-hint, .interval-row .field-hint, .limit-row .field-hint { margin-top: 2px; }
-.settings .announce-row .field, .settings .interval-row .field, .settings .limit-row .field { margin-bottom: 0; } /* the result line's room below is the gap */
+.announce-row p, .cubes-loaded-row p, .interval-row p, .limit-row p { margin: 0; overflow-wrap: anywhere; }
+.announce-row .field-hint, .cubes-loaded-row .field-hint, .interval-row .field-hint, .limit-row .field-hint { margin-top: 2px; }
+.settings .announce-row .field, .settings .cubes-loaded-row .field, .settings .interval-row .field, .settings .limit-row .field { margin-bottom: 0; } /* the result line's room below is the gap */
 /* a row's result line keeps one line while it is empty (useSetRow), so that no row below moves at a save, while it runs, or at its fade, 4px
    above it setting it apart from the hint; 1.45em where lh is unknown, the body's line height */
-.announce-row .cubes-msg, .interval-row .cubes-msg, .limit-row .cubes-msg { padding-top: 4px; min-height: calc(1.45em + 4px); min-height: calc(1lh + 4px); }
+.announce-row .cubes-msg, .cubes-loaded-row .cubes-msg, .interval-row .cubes-msg, .limit-row .cubes-msg { padding-top: 4px; min-height: calc(1.45em + 4px); min-height: calc(1lh + 4px); }
 .login-providers { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .login-provider-buttons { display: flex; flex-direction: column; gap: 8px; }
 .login-providers button { width: 100%; }
@@ -3660,3 +3807,222 @@ dialog .sheet-wait .toast-strip { transition: none; border-radius: 12px; box-sha
 @media (forced-colors: active) {
   .slide-fill, .slide-choice:not(.measured) > .slide-opt.on { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
+
+/* My settings' order of the cards (ui/src/prefs/Order.tsx): a row per card with its two buttons. */
+.order-list { margin: 6px 0 0; padding: 0 0 6px; list-style: none; }
+.order-head > .group-title { padding-bottom: 6px; }
+.order-head > .col-cell { border-radius: 0 0 8px 8px; }
+.order-list li { display: flex; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px dotted var(--line); }
+.order-list li:last-child { border-bottom: 0; }
+.order-list li > .ni { flex: none; width: 18px; height: 18px; }
+.order-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.order-list button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 36px; padding: 0; }
+.order-list button > .ni { width: 18px; height: 18px; }
+.order-list .way-down { transform: rotate(180deg); }
+
+/* the house-wide settings' dialog, review and progress (ui/src/house/) */
+dialog.house-dialog { width: min(94vw, 620px); max-height: calc(100% - 32px); overflow: auto; }
+.house-cube { margin-bottom: 14px; }
+.house-cube h4 { margin: 0 0 6px; }
+.house-cube p, .house-again p { margin: 0 0 6px; }
+.house-room { margin-bottom: 10px; }
+.house-room h5 { margin: 0 0 4px; font-size: 1rem; }
+.house-device h6 { margin: 4px 0 2px; font-size: 0.9rem; font-weight: 600; color: var(--muted); }
+.house-room-name { font-weight: 600; overflow-wrap: anywhere; }
+.house-changes { margin: 2px 0 4px; padding-left: 18px; overflow-wrap: anywhere; }
+.house-changes li { margin-bottom: 2px; }
+.house-days span { display: block; }
+.house-day-names { font-weight: 600; }
+.house-rooms .house-changes, .house-rooms .house-values { flex-basis: 100%; }
+/* Cancel and Send, or Close, stay in view over a long list */
+dialog.house-dialog { scroll-padding-bottom: 4rem; }
+dialog .actions.house-foot { position: sticky; bottom: -20px; z-index: 1; margin: 8px -20px -20px; padding: 10px 20px; background: var(--card); border-top: 1px solid var(--line); }
+.house-left { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex-basis: 100%; }
+.house-rooms { list-style: none; margin: 0 0 8px; padding: 0; }
+.house-rooms > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.house-rooms .flag { white-space: normal; }
+.house-again button { white-space: normal; text-align: left; }
+.house-rooms .house-again { flex-basis: 100%; }
+.budget-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 6px; font-size: 0.85rem; }
+.budget-name { font-weight: 600; overflow-wrap: anywhere; }
+.budget-bar { flex: 1 1 120px; min-width: 80px; height: 10px; background: var(--line); border-radius: 3px; }
+.budget-used { fill: var(--accent); }
+.budget-add { fill: var(--accent); opacity: 0.45; }
+.budget-mark { fill: var(--fg); }
+.actions button[aria-disabled="true"], button.prog-match[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+/* the parts of the coming pages of the house-wide settings: head, budget strip, foot */
+.house-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
+.house-filter { display: flex; align-items: center; gap: 6px; }
+.budget-strip { position: sticky; top: calc(var(--top-h, 0px) + var(--bar-h, 0px)); z-index: 4; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+/* the Cubes' names, bars and words in three columns, each as wide as its longest */
+.budget-strip, .budget-quiet { display: grid; grid-template-columns: fit-content(35%) minmax(60px, 1fr) fit-content(45%); align-items: center; gap: 6px 10px; }
+.budget-strip p, .budget-quiet p { grid-column: 1 / -1; margin: 0; }
+:is(.budget-strip, .budget-quiet) .budget-line { display: contents; }
+:is(.budget-strip, .budget-quiet) .budget-bar { width: 100%; min-width: 0; }
+:is(.budget-strip, .budget-quiet) .budget-words { text-align: right; }
+.house-tray { position: sticky; bottom: 0; z-index: 2; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+/* the runs' Cubes, words, starts and buttons in columns, in a wide window */
+.house-jobs.in-columns { display: grid; grid-template-columns: fit-content(25%) minmax(0, max-content) repeat(4, max-content); align-items: center; gap: 8px 10px; padding: 4px 0; }
+.in-columns .house-job, .in-columns .house-job-said { display: contents; }
+.in-columns .house-job-name { grid-column: 1; }
+.in-columns .house-job-words { grid-column: 2; }
+.in-columns .house-job-started { grid-column: 3; }
+.in-columns .house-show { grid-column: 4; }
+.in-columns :is(.house-tray-undo, .house-abort) { grid-column: 5; }
+.in-columns .house-dismiss { grid-column: 6; }
+.in-columns .house-job > [role="alert"] { grid-column: 1 / -1; }
+.house-job-name { font-weight: 600; overflow-wrap: anywhere; }
+.house-job-name + .house-job-words { margin-left: 6px; }
+.in-columns .house-job-words { margin-left: 0; }
+.house-left-time { font-variant-numeric: tabular-nums; }
+.house-job, .house-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 0; }
+
+/* the page Week programmes (ui/src/house/): a row per room, a day per
+   column; narrow, a card per room. The bars are drawn by attributes. */
+.programmes-page .week-title, .roomsettings-page .week-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; }
+.programmes-page .week-title h2, .roomsettings-page .week-title h2 { margin: 0; font-size: 1.25rem; }
+.programmes-page .week-title p, .roomsettings-page .week-title p { margin: 0; }
+.programmes-page .budget-strip, .roomsettings-page .budget-strip { top: var(--top-h, 0px); margin: 0 0 8px; }
+.budget-quiet { padding: 0 12px; }
+.programmes-page .house-tray, .roomsettings-page .house-tray { margin-top: 8px; max-height: 45vh; overflow: auto; }
+/* the page Settings (ui/src/house/): a card per setting, its values as
+   badges, its Cubes, rooms and devices as entries, each a menu */
+.sd-card { display: block; margin: 0 0 10px; }
+.sd-card > .section-head { align-items: center; border-radius: 11px 11px 0 0; }
+.sd-card.folded > .section-head { border-radius: 11px; }
+.sd-card > .section-head h3 { flex: 0 1 16em; }
+.sd-card .section-fold { min-height: 44px; }
+.sd-values { display: flex; flex: 1 1 240px; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.sd-values > .sd-menu-box, .sd-cube-block .sd-menu-box { display: inline-flex; max-width: 100%; }
+.sd-pill { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; padding: 2px 8px; border: 1px dashed var(--accent); border-radius: 999px; color: var(--accent); }
+.sd-pill .ni { width: 14px; height: 14px; flex: none; }
+.sd-week { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 8px 12px; color: var(--fg); font-weight: 600; text-decoration: none; }
+.sd-week .ni { width: 18px; height: 18px; flex: none; }
+.sd-unread { margin: 0; }
+.sd-unread:not(:empty) { margin-bottom: 8px; }
+.sd-body { padding: 8px 12px; }
+.sd-note { margin: 0 0 6px; }
+.sd-menu > summary, .sd-plain { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 44px; max-width: 100%; padding: 4px 14px; border: 1px solid var(--muted); border-radius: 22px; overflow-wrap: anywhere; }
+.sd-menu > summary { flex-wrap: nowrap; cursor: pointer; list-style: none; user-select: none; }
+.sd-text { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.sd-flag { display: inline-flex; color: var(--warn); }
+.sd-menu > summary::-webkit-details-marker { display: none; }
+.sd-menu > summary:hover, .sd-menu[open] > summary { border-color: var(--accent); }
+.sd-menu > summary .ni, .sd-plain .ni { width: 16px; height: 16px; flex: none; }
+.sd-menu > summary .caret { color: var(--muted); }
+.sd-menu > .menu-items { left: 0; right: auto; width: 320px; }
+.sd-hb-value, .sd-value { font-weight: 600; }
+.sd-hb-count { min-width: 1.6em; padding: 0 5px; border-radius: 999px; background: var(--line); text-align: center; font-size: 0.85rem; }
+.sd-old { font-size: 0.85rem; color: var(--muted); }
+.sd-said { font-size: 0.85rem; color: var(--warn); }
+.sd-odd { display: inline-flex; align-items: center; gap: 3px; font-size: 0.85rem; color: var(--warn); }
+summary.pending, .sd-plain.pending { border-style: dashed; border-width: 2px; border-color: var(--accent); }
+summary.active { border-width: 3px; border-color: var(--fg); }
+summary.sd-m-full, .sd-plain.sd-m-full, summary.sd-m-part, .sd-plain.sd-m-part { border-color: var(--fg); border-width: 2px; }
+summary.sd-m-part, .sd-plain.sd-m-part { border-style: double; border-width: 4px; }
+summary.sd-m-none, .sd-plain.sd-m-none { background: var(--card-head); border-color: var(--line); }
+.sd-m-none .sd-value, .sd-m-none .sd-name { color: var(--muted); font-weight: normal; }
+.sd-match { display: inline-flex; flex: none; width: 16px; height: 16px; }
+.sd-match-part { border: 2px solid var(--fg); border-radius: 50%; background: linear-gradient(90deg, var(--fg) 50%, transparent 50%); }
+.sd-cube-block { border-top: 1px solid var(--line); padding: 8px 0 2px; }
+.sd-rooms, .sd-devices { list-style: none; margin: 0; padding: 0; }
+.sd-rooms { margin-top: 6px; }
+.sd-room { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.sd-room.is-open { background: var(--card-head); border-radius: 24px; }
+.sd-room > .sd-menu-box:first-child, .sd-room > .sd-plain:first-child { max-width: calc(100% - 50px); }
+.sd-unfold { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; }
+.sd-unfold[aria-expanded="true"] .fold-i { transform: rotate(90deg); }
+.sd-devices { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.sd-devices > li { max-width: 100%; }
+.sd-number { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 10px; }
+.sd-number input { width: 6em; min-height: 44px; }
+.sd-number select, .sd-number button { min-height: 44px; }
+.sd-number .sd-set { width: auto; border: 1px solid var(--muted); border-radius: 8px; padding: 0 14px; }
+.sd-number small { flex-basis: 100%; }
+.sd-menu .menu-group, .sd-menu .sd-note { padding: 0 10px; }
+.sd-refused { margin: 6px 4px 0; }
+.sd-menu .menu-item-sub, .sd-menu .menu-item-label { white-space: normal; font-family: inherit; }
+@media (max-width: 700px) {
+  .sd-card > .section-head h3 { flex-basis: 100%; }
+  .sd-room.is-open .sd-devices { flex-basis: 100%; padding-left: 20px; }
+}
+.week-legend { margin: 0 0 8px; }
+.week-legend ul { list-style: none; margin: 4px 0; padding: 0; }
+.week-legend > ul > li { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.week-legend ul ul { flex: 1; min-width: 0; margin: 0; }
+.week-legend ul ul li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; }
+.week-legend ul ul .week-bar { flex: 0 1 240px; }
+.week-legend-days { min-width: 5em; }
+.week-letter { display: inline-block; min-width: 1.6em; padding: 0 4px; border: 1px solid var(--muted); border-radius: 4px; text-align: center; font-size: 0.85rem; font-weight: 600; white-space: nowrap; }
+.week-grid { width: 100%; table-layout: fixed; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+.week-grid th, .week-grid td { border-top: 1px solid var(--line); padding: 6px 3px; vertical-align: top; text-align: left; font-weight: normal; }
+.week-grid thead th { background: var(--card-head); font-weight: 600; text-align: center; }
+.week-grid thead th:first-child { width: 230px; text-align: left; padding-left: 10px; }
+.week-grid thead abbr { text-decoration: none; }
+.week-grid th[scope="row"] { padding-left: 10px; overflow-wrap: anywhere; }
+.week-grid .week-cube th { background: var(--card-head); padding-left: 10px; }
+.week-cube-name { font-weight: 600; }
+.week-error { color: var(--bad); }
+.week-head { display: flex; align-items: center; gap: 6px; }
+.week-head .week-name { flex: 1; min-width: 0; border: 0; background: none; padding: 4px 0; text-align: left; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
+.week-row p, .week-device p { margin: 2px 0; }
+.week-marks { display: flex; flex-wrap: wrap; gap: 4px; }
+.week-marks .flag { white-space: normal; }
+.week-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.week-grid .week-device th { border-left: 4px solid var(--line); }
+.week-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.week-actions button { white-space: normal; text-align: left; }
+.week-grid [aria-disabled="true"] { cursor: not-allowed; opacity: 0.65; }
+.week-grid button, .week-grid [data-nav], .week-grid summary { scroll-margin-top: calc(var(--top-h, 0px) + 100px); scroll-margin-bottom: 30vh; }
+.week-grid [data-nav]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.week-grid button.week-cell { display: block; width: 100%; min-height: 0; padding: 2px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--fg); }
+.week-grid button.week-cell:hover { border-color: var(--line); }
+.week-grid button.week-cell.changed { border: 2px dashed var(--accent); padding: 1px; }
+.week-grid td[data-day] { position: relative; } /* holds the words of a day, which only a screen reader gets */
+.week-bars { display: block; }
+.week-bar { display: block; width: 100%; height: 22px; overflow: hidden; border: 1px solid var(--line); border-radius: 5px; background: var(--card-head); }
+.week-seg { fill: var(--heat); stroke: var(--card); stroke-width: 1px; }
+.week-temp { fill: var(--fg); font-size: 11px; text-anchor: middle; dominant-baseline: central; }
+.week-old { opacity: 0.6; }
+.week-arrow { display: block; text-align: center; line-height: 1; font-size: 0.8rem; }
+.week-device td.week-as-room .week-bars { opacity: 0.4; }
+.week-device td.week-own .week-bar { border: 2px solid var(--warn-mark); }
+.week-view { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+.week-toggle, .week-days { display: flex; gap: 4px; }
+.week-days button { flex: 1; min-width: 0; padding-inline: 0; }
+.week-view button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.week-day-name { flex: none; width: 2.2em; font-size: 0.85rem; }
+dialog.week-dialog .prog-note { display: none; }
+dialog.week-dialog .prog-resets { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+@media (max-width: 900px) {
+  .week-grid, .week-grid tbody, .week-grid tr, .week-grid th, .week-grid td { display: block; width: auto; }
+  .week-grid { border: 0; background: none; }
+  .week-grid thead { display: none; }
+  .week-grid th, .week-grid td { border: 0; }
+  .week-grid .week-cube th { background: none; padding: 8px 0 4px; }
+  .week-room { border: 1px solid var(--line); border-radius: 10px; background: var(--card); margin-bottom: 8px; overflow-wrap: anywhere; }
+  .week-grid .week-cube { border: 0; }
+  .week-grid .week-room th[scope="row"] { padding: 6px 10px; }
+  .week-grid .week-room td { padding: 1px 8px; }
+  .week-grid .week-room tr { padding-bottom: 6px; }
+  .week-grid .week-device { margin: 0 8px; border-top: 1px solid var(--line); }
+  .week-grid .week-device th { padding-left: 6px; }
+  .week-grid button.week-cell, .week-grid .week-room td[data-day] { display: flex; align-items: center; gap: 6px; }
+  .week-grid button.week-cell { flex: 1; }
+  .week-bars { flex: 1; min-width: 0; }
+}
+
+/* Week programmes: the choices for several rooms. */
+.week-all-rooms { margin: 0.5rem 0; }
+.week-pick { border: 0; padding: 0; margin: 0 0 0.75rem; min-inline-size: 0; }
+.week-pick legend { font-weight: 600; }
+.week-quick { display: flex; gap: 0.5rem; margin-bottom: 0.25rem; }
+.week-check { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; margin: 0; padding: 0.15rem 0; }
+.week-check input { width: auto; flex: none; margin: 0; }
+.week-pick-days { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+.week-pick-days .week-quick { flex-basis: 100%; }
+.week-pick-week { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.5rem; }
+.week-pick-week select { max-width: 100%; }
+.week-preview ul { list-style: none; padding: 0; margin: 0; }
+.week-preview li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; }
+.week-preview .week-bar { flex: 0 1 240px; }

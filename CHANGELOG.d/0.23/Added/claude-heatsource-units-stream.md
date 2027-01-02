@@ -1,3 +1,3 @@
-- Heating units have a live stream, `/api/v1/units/events`, which tells
-  each subscriber of the units it sees and their changes
-  (docs/api-v1.md, "Units").
+- A live stream, `/api/v1/units/events`, tells each subscriber of its
+  heating units, their changes and whether each source is connected; a
+  command to one long gone is refused (docs/api-v1.md, "Units").

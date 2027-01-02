@@ -390,7 +390,7 @@ def test_a_rows_close_gives_the_focus_back_to_its_list(page, case):
 # --- the lines the plain scripts write -------------------------------------
 
 MESSAGE = "#message"
-UNLISTED = "#unlisted-msg"
+UNLISTED = ".unlisted-msg"
 ROOM_DELETE = "**/api/v1/cubes/*/rooms/*"
 UNLISTED_DELETE = "**/api/v1/cubes/*/devices/*"
 TAKEN = {"status": 200, "content_type": "application/json", "body": "{}"}
@@ -583,8 +583,8 @@ def test_a_refused_removal_under_the_devices_without_a_room_stays(page, case, wa
 # --- what the lines of the plain scripts leave --------------------------------
 
 LEFT = {
-    "sign-out": (("#message", False), ("#cubes-msg", True), ("#cube-page-msg", False), ("#unlisted-msg", True)),
-    "expired": (("#message", True), ("#cubes-msg", False), ("#cube-page-msg", True), ("#unlisted-msg", False)),
+    "sign-out": (("#message", False), ("#cubes-msg", True), ("#cube-page-msg", False), (".unlisted-msg", True)),
+    "expired": (("#message", True), ("#cubes-msg", False), ("#cube-page-msg", True), (".unlisted-msg", False)),
 }
 
 
@@ -619,15 +619,17 @@ def test_the_next_user_sees_none_of_the_lines_of_the_one_before(new_context, cas
 
 def test_a_cube_chosen_takes_the_message_line_back_a_read_does_not(page, case):
     """What the message line says is about the Cube it was about: choosing
-    a Cube (selectCube) takes it back, as it did when the page read the
-    rooms of the next Cube; a read that works, which a reconnect of the
-    stream and a resync make (refresh), leaves an error that is still
-    there until its × takes it away."""
+    a Cube on Cube settings or in the log (chooseCube) takes it back; a
+    read that works, which a reconnect of the stream and a resync make
+    (refresh), leaves an error that is still there until its × takes it
+    away, and so does a Cube only looked at (seeCube: a card opened)."""
     page.evaluate("() => { showMessage('Marking failed: disk full', false); }")
     assert drawn(page, MESSAGE), "an error said"
     page.evaluate("async () => { await refresh(); }")
     assert drawn(page, MESSAGE) and says(page, MESSAGE) == "Marking failed: disk full", "a read that works leaves it"
-    page.evaluate("() => { selectCube(state.serial); }")
+    page.evaluate("() => { seeCube('KEQ0000999'); }")
+    assert drawn(page, MESSAGE), "a Cube looked at leaves it"
+    page.evaluate("() => { seeCube('KEQ0000100'); chooseCube('KEQ0000999'); }")
     assert gone(page, MESSAGE), "a Cube chosen takes it back"
     assert not listed(page, MESSAGE), "and the page lists it no more"
     answered(page)

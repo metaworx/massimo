@@ -13,8 +13,9 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
-// A restore says that a change made minutes ago may be missed, before
-// "nothing to do" as before the steps.
+// A restore straight to the Cube says that a change made minutes ago may
+// be missed, before "nothing to do" as before the steps (through the
+// server it does not: TestRestoreThroughServe).
 func TestRestorePlanSaysWhatItMayMiss(t *testing.T) {
 	t.Parallel()
 	_, addr := cubewatch.Start(t)

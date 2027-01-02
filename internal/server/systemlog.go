@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/update"
@@ -29,6 +30,18 @@ const (
 	logVersionKey = "log.server_version" // the version of the last start
 	logUpdateKey  = "log.update_logged"  // the helper's status time last logged
 )
+
+// maxLogValue is how many bytes a log line takes of a value of a request
+// or of a provider's answer: anyone who can reach the server writes the
+// error of a provider's callback. A sign-in's name has cutName.
+const maxLogValue = 200
+
+// cutName is a sign-in's name as the log keeps it: whole up to the longest
+// a user may have, so that each user is told of the lines of its own, and
+// a longer one cut to something longer than that, so that it is no
+// user's. cutBytes ends at a character's start, up to utf8.UTFMax-1 bytes
+// before the limit.
+func cutName(name string) string { return cutBytes(name, store.MaxUserName+utf8.UTFMax) }
 
 // systemEvent is an event of the server's own: a kind, who asked for it
 // (0 for nobody) and what it says in short.
@@ -207,7 +220,8 @@ func (s *Server) LogRotated(why, previous string, kept int, removed []string, er
 
 // logSignIn writes a sign-in (login), or a failed one (login_failed, at
 // warn), as a line of the server's that only a user with audit sees: the
-// login name, the user where known, and the address it came from.
+// login name, cut since a failed one is whatever was typed, the user where
+// known, and the address it came from.
 func (s *Server) logSignIn(kind, name string, userID int64, remote string) {
 	s.logSignInWith(kind, name, userID, remote, "", "")
 }
@@ -220,7 +234,7 @@ func (s *Server) logSignIn(kind, name string, userID int64, remote string) {
 // never from the request, so that no code or password gets into it (AP
 // SecondFactor, Block 33, D130-A).
 func (s *Server) logSignInWith(kind, name string, userID int64, remote, step, second string) {
-	ev := event{Kind: kind, Source: "server", Time: time.Now(), userID: userID, audit: true, Summary: map[string]any{"user": name, "remote": remote}}
+	ev := event{Kind: kind, Source: "server", Time: time.Now(), userID: userID, audit: true, Summary: map[string]any{"user": cutName(name), "remote": remote}}
 	if kind == "login_failed" {
 		ev.Level = "warn"
 	}

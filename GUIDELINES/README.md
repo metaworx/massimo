@@ -1,10 +1,10 @@
 <!-- GENERATED FILE - DO NOT EDIT.
      Source: project/_README.md + project/_CONTRACT.md + shared/_README.md
      Regenerate: GUIDELINES/shared/tools/sync-docs.sh
-     Contract version: v1.1.2 -->
+     Contract version: v1.1.3 -->
 
 
-# Massimo (v1.1.2)
+# Massimo (v1.1.3)
 
 Massimo is open-source successor software for eQ-3 MAX! heating systems (the MAX!
 Cube LAN gateway, radiator and wall thermostats, window contacts,
@@ -27,9 +27,9 @@ make cross-check  # every target built, none kept
 ```
 
 Go 1.26 is the toolchain (`go.mod` says the minimum, CI pins 1.26).
-Everything runs against the fake Cube: `./massimo fakecube -listen
+Everything runs against the fake Cube: `./massimo dev fakecube -listen
 127.0.0.1:62910 -greeting internal/protocol/cube/testdata/cube-fw0113-greeting.txt`
-in one terminal, `MASSIMO_ENV_FILE=/dev/null ./massimo serve -addr
+in one terminal, `MASSIMO_ENV_FILE=/dev/null ./massimo server run -addr
 127.0.0.1:62910 -proxy off` in another, the web UI at
 <http://127.0.0.1:8099/>. The UI smoke test needs Python with Playwright
 once (`tools/ui-test/README.md`), then `make ui-test`.
@@ -57,7 +57,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.42.3)
+# Massimo — Project Contract (v1.42.5)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -203,7 +203,7 @@ the ones an agent trips over most come first:
   `.env`, backups and logs are gitignored.
   The checkout's `.env` points at real hardware,
   so tests and manual runs use `MASSIMO_ENV_FILE=/dev/null` or the fake Cube
-  (`massimo fakecube`).
+  (`massimo dev fakecube`).
 - **The Cube.**
   Protocol bytes are built only in `internal/protocol/cube` and tested against
   captured lines byte for byte;
@@ -299,7 +299,7 @@ the ones an agent trips over most come first:
     which knows no region (`TestSharedPartsKnowNoRegion`):
     a region writes no copy of one,
     and the change that first needs one that is missing writes it there,
-    with its row in `docs/ui.md` ("How the page is built").
+    with its row in `docs/ui-internals.md` ("How the page is built").
     `make ui-check` type-checks the parts and checks their hooks:
     a hook is called at the top of a part's drawing and is known by its name,
     and an effect lists what it reads or says why not in a `biome-ignore`
@@ -318,7 +318,7 @@ the ones an agent trips over most come first:
     `rooms.js` (a device's state), `header.js` (the server's answer,
     a new version),
     `login.js` (who is in) and `theme.js` and the scheme editor (the colour schemes);
-    `docs/ui.md` ("The data") names each field's.
+    `docs/ui-internals.md` ("The data") names each field's.
     A part that draws from them follows them, and reads nothing again
     because they were written (`test_data_updates.py`).
     Who is in is `shared/me.ts`', the settings `state.settings`'.
@@ -374,7 +374,7 @@ the ones an agent trips over most come first:
   the pages under `docs/admin/` for the command line,
   `docs/api-v1.md` and the OpenAPI file for every route,
   `packaging/` and `docs/update-windows.md` for the installers,
-  `docs/ui.md` for the UI,
+  `docs/use/web-*.md` and `docs/ui-internals.md` for the UI,
   `docs/roadmap.md` and the session handover, `GUIDELINES/wip/HANDOVER.md`
   (a standing document: rewritten in place, never dated),
   at the end of a session by the coordinating session only,

@@ -22,6 +22,7 @@ import { outcomeOf } from "./action";
 import { ResultLine } from "./badge";
 import { Fold } from "./fold";
 import { busyProps, type Kind, Question, useAsk } from "./question";
+import type { Lock } from "./runlock";
 
 /**
  * What a preview is shown with, live (the caller keeps it by its scope):
@@ -72,9 +73,11 @@ export function repairOutcome(res: RepairResult): string {
  * warn, Run… warns first, by the texts of "unlink all and re-link" (what
  * it costs, that it has not run on hardware, what a run that stops
  * halfway leaves), and Continue asks once more, in the same box. run
- * sends the run with the plan; busy turns Run… while it is sent.
+ * sends the run with the plan; busy turns Run… while it is sent. lock,
+ * given for a run the Cube's lock holds, keeps Run… aria-disabled while it
+ * is locked, a press saying why.
  */
-export function PlanPreview({ p, st, what, kind, warn, question, refused, info, busy, run }: {
+export function PlanPreview({ p, st, what, kind, warn, question, refused, info, lock, busy, run }: {
   p: RepairPlan;
   st: PlanState;
   what: string;
@@ -83,6 +86,7 @@ export function PlanPreview({ p, st, what, kind, warn, question, refused, info, 
   question?: { text: string; yes: string };
   refused?: string;
   info?: ComponentChildren;
+  lock?: Lock;
   busy: boolean;
   run: () => Promise<void>;
 }) {
@@ -121,8 +125,10 @@ export function PlanPreview({ p, st, what, kind, warn, question, refused, info, 
       )}
       {refused ? <ResultLine cls="repair-refused" res={outcomeOf(p, { text: t("repair.refusedNow", { reason: refused }), ok: false })} /> : (
         <div class="actions repair-actions">
-          <button ref={ask.ref} type="button" {...busyProps("repair-run", busy)} onClick={ask.ask}>{t("repair.run")}</button>
-          {ask.asking && (
+          <button ref={ask.ref} type="button" {...busyProps("repair-run", busy)} aria-disabled={lock?.locked ? "true" : undefined}
+            onClick={(ev) => (lock?.locked ? lock.press(ev.currentTarget) : ask.ask())}>{t("repair.run")}</button>
+          {lock?.hint}
+          {ask.asking && !lock?.locked && (
             <Question ask={ask} kind={kind} step={st.ask} cls={warns ? "repair-warning" : undefined}
               text={warns ? t("repair.unlinkRelinkWarning", { cost }) : again ? t("repair.unlinkRelinkConfirm") : question ? question.text : t("repair.confirm", { what, cost })}
               yes={warns ? t("repair.continue") : again ? t("repair.unlinkRelinkNow") : question ? question.yes : t("repair.runNow")}

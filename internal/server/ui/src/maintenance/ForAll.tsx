@@ -5,7 +5,7 @@
  * @file internal/server/ui/src/maintenance/ForAll.tsx
  *
  * Maintenance → Maintenance, an owner's part "For all users" (AP
- * IncidentTools v1.3, Block 7, D10-A, D12-A; docs/ui.md): end all
+ * IncidentTools v1.3, Block 7, D10-A, D12-A; docs/use/web-maintenance.md): end all
  * sessions and remove all passwords, each sparing who presses, and confirm
  * all addresses again (Block 9, D13-A), which spares nobody. It is there
  * for an owner's own sign-in, the maintenance session among them, not for

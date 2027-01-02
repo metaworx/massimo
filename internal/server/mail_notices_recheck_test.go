@@ -216,7 +216,7 @@ func TestMailNoticesWaitingWithMailOffAreAnAlert(t *testing.T) {
 	wantAlerts(t, n)
 }
 
-// The line massimo mail off writes is a warning that the owner alone settles.
+// The line massimo server mail off writes is a warning that the owner alone settles.
 func TestMailOffOnTheBoxIsAnAlert(t *testing.T) {
 	t.Parallel()
 	n := startNotices(t)

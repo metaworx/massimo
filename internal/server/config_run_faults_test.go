@@ -295,9 +295,7 @@ func TestConfigRunAndTheServersStop(t *testing.T) {
 			if sending {
 				r.muteAt('z')
 			} else {
-				r.fc.SetDuty(69)
-				r.fc.Drop()
-				testkit.Eventually(t, "the budget read", func() bool { return r.rt.client.Budget().DutyCyclePct == 69 })
+				r.duty(69)
 			}
 			r.startRun(body)
 			run := r.rt.runs.current()
@@ -403,7 +401,8 @@ func TestConfigRunAndFewSlots(t *testing.T) {
 	week := changes([3]string{"2", "", `{"program":{` + strings.Join(days, ",") + `}}`})
 
 	// Seven radiograms to three members take 21 slots.
-	r := startServer(t, rooms(), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetFreeSlots(25) }))
+	// A duty cycle above 0 %: this Cube sends, so it is not stuck.
+	r := startServer(t, rooms(), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetDuty(1); fc.SetFreeSlots(25) }))
 	from := r.lines.Mark()
 	r.startRun(week)
 	r.awaitRun(runDone, "", unitConfirmed)
@@ -434,7 +433,7 @@ func TestConfigRunAndFewSlots(t *testing.T) {
 		t.Errorf("%d wakeups: %v", n, got)
 	}
 
-	r = startServer(t, rooms(), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetFreeSlots(7) }))
+	r = startServer(t, rooms(), quick(nil), withFake(func(fc *fakecube.Server) { fc.SetDuty(1); fc.SetFreeSlots(7) }))
 	r.startRun(week)
 	r.awaitRun(runWaiting, whyBudget, unitWaiting)
 	r.fc.SetFreeSlots(50)
@@ -453,6 +452,34 @@ func TestConfigRunSplitsAtTheCeiling(t *testing.T) {
 	r.awaitRun(runWaiting, whyBudget, unitWaiting)
 	if got := r.sentTo(from); len(got) != 4 {
 		t.Errorf("sent %v", got)
+	}
+}
+
+// A room the estimate of the run's own sends holds goes once a fresh
+// greeting shows that they cost less; while the Cube's own figure holds
+// it, the budget is read ever less often.
+func TestConfigRunReadsTheDutyAgainSoon(t *testing.T) {
+	t.Parallel()
+	soon := quick(func(o *runTimes) { o.fresh, o.lag, o.reread = 50*time.Millisecond, time.Millisecond, time.Hour })
+	day := `{"program":{"monday":` + longDay(18, 3) + `}}`
+	both := changes([3]string{"1", "", day}, [3]string{"2", "", day})
+
+	r := startServer(t, rooms(), soon, withFake(func(fc *fakecube.Server) { fc.SetDuty(62) }))
+	n := r.fc.Connections()
+	r.startRun(both)
+	r.awaitRun(runDone, "", unitConfirmed, unitConfirmed)
+	if r.fc.Connections() == n {
+		t.Error("the second room sent above the ceiling without a fresh greeting")
+	}
+
+	r = startServer(t, rooms(), soon, withFake(func(fc *fakecube.Server) { fc.SetDuty(69) }))
+	n = r.fc.Connections()
+	r.startRun(both)
+	r.awaitRun(runWaiting, whyBudget, unitWaiting, unitWaiting)
+	testkit.Eventually(t, "a fresh greeting", func() bool { return r.fc.Connections() > n })
+	// Reads after 50, 100, 200 and 400 ms, not every 50 ms.
+	if testkit.Within(700*time.Millisecond, func() bool { return r.fc.Connections() > n+5 }) {
+		t.Errorf("%d reads of the budget in 0.7 s", r.fc.Connections()-n)
 	}
 }
 

@@ -3,21 +3,21 @@
 
 // The Massimo web UI, the header: the plain names of the region, which
 // call its parts (ui/src/header/, MassimoParts.header, AP UiParts Block
-// 6), and what stays plain: the chosen Cube's radio budget, the server's
-// clock and the time of its last answer, a Cube's link's sign and word for
-// the plain regions, the version in ☰ (and in the sign-in card) and the
+// 6), and what stays plain: a Cube's radio budget for its card and its
+// panel, the server's clock, a Cube's link's sign and word for the plain
+// regions, the version in ☰ (and in the sign-in card) and the
 // certificate's text, and the server's state, which follows
-// its version and its updates. The parts draw the pile (the chosen Cube's
-// age, the server's sign, every Cube's problems, Refresh now), the Cube
-// choice and the certificate's line, built once and updated in place,
-// so that what is open in the header stays open and follows the data
-// (docs/ui.md, "Header").
+// its version and its updates. The parts draw the pile (the server's
+// sign, every Cube's problems, Refresh now), the choice of apartments and
+// the certificate's line,
+// built once and updated in place, so that what is open in the header
+// stays open and follows the data (docs/use/web-basics.md, "Header").
 "use strict";
 
 // --- header -----------------------------------------------------------
 
-// budgetFacts is a Cube's radio budget as the page shows it, in the
-// header and in its panel (ui/src/cubes/): the duty cycle, the free memory
+// budgetFacts is a Cube's radio budget as the page shows it, in its card
+// (ui/src/rooms/Card.tsx) and in its panel (ui/src/cubes/): the duty cycle, the free memory
 // slots, the radiograms pending and the commands queued, "–" while unknown.
 function budgetFacts(cube) {
   const b = cube.budget || {};
@@ -27,29 +27,6 @@ function budgetFacts(cube) {
     pending: String(cube.pending_radiograms || 0),
     queued: cube.queued === undefined ? "–" : String(cube.queued),
   };
-}
-
-// renderHeader shows the chosen Cube in the header: its connection in
-// the Cube choice, and in expert mode its name with its radio budget,
-// queued only while commands wait. Its clock is in its facts (ui/src/cubes/Facts.tsx).
-function renderHeader(cube) {
-  MassimoParts.header.render(); // the chosen Cube's connection, its plug
-  const f = budgetFacts(cube);
-  $("stats-cube").textContent = cube.name || cube.serial;
-  $("duty").textContent = f.duty;
-  $("slots").textContent = f.slots;
-  $("queued").textContent = f.queued;
-  $("stat-queued").classList.toggle("hidden", !(cube.queued > 0));
-  $("pending-n").textContent = f.pending;
-  const p = $("pending");
-  const n = cube.pending_radiograms || 0;
-  if (n > 0) {
-    p.textContent = state.settings.expert ? tn("header.pendingExpert", n) : t("header.pending", { n });
-    p.classList.remove("hidden");
-  } else {
-    p.classList.add("hidden");
-  }
-  MassimoParts.header.render(); // how long ago the Cube was read, from now (ui/src/header/Times.tsx)
 }
 
 // serverSkew is the server's clock less the browser's, in ms, from the
@@ -90,16 +67,22 @@ function linkWord(c) {
 
 // somethingOpen reports whether a reload would interrupt the user: a
 // panel, a dialog, a device list, a stepper value not yet sent, an
-// invitation's card with its code, or a
+// invitation's card with its code, a
+// mailed link's dialog, or a
 // settings form with changes not saved, for which the browser would ask.
 function somethingOpen() {
   if (MassimoParts.leaving.changes()) return true; // ui/src/leaving/
-  if (["me", "system", "maint", "cube"].some((v) => MassimoParts.pages.isShown(v))) return true;
+  if (["me", "system", "maint", "cube", "programmes", "roomsettings"].some((v) => MassimoParts.pages.isShown(v))) return true;
   if (MassimoParts.rooms.houseOpen()) return true;
   if ($("login-dialog").open) return true;
   if (MassimoParts.users.codeShown()) return true; // ui/src/admin/: an invitation's card
+  if (MassimoParts.signIn.mailLinkShown()) return true; // ui/src/signin/: the link's token is held in memory only
   for (const ui of Object.values(state.ui)) {
-    if (ui.pending !== null || ui.vacation || ui.confirm || ui.open || ui.config) return true;
+    if (ui.pending !== null || ui.vacation || ui.confirm || ui.config) return true;
+  }
+  // a device list counts where it can be seen: one left open in a closed card does not
+  for (const view of shownViews().filter((s) => MassimoParts.rooms.cardOpen(s))) { // app.js
+    if (roomsOfCube(view).some((room) => (state.ui[roomKey(room)] || {}).open)) return true;
   }
   return false;
 }
@@ -153,8 +136,12 @@ async function checkVersion() {
   keepHandover();
   const v = h && h.version ? h.version : "";
   renderTLS(h && h.tls);
+  // how many Cubes the page loads at once, read at each look (app.js); a server that says nothing means all
+  takeCubesLoaded(h && h.cubes_loaded === "one" ? "one" : "all");
   // the password fields' eye, as the server's setting auth.password_reveal says, read at each look (ui/src/shared/password.tsx)
   MassimoParts.chrome.reveal(!(h && h.password_reveal === false));
+  // whether the page follows one Cube (cubes_loaded "one"), so that another's run is read on a timer (ui/src/house/)
+  MassimoParts.house.loaded(h && h.cubes_loaded);
   // the lowest app contract number the page works with, read at each look: in the app a page older than it says so (ui/src/header/AppOld.tsx);
   // it only shows a message, the unsigned answer being no proof
   const min = h && h.app_contract ? h.app_contract.min : 0;
