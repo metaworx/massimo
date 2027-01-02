@@ -302,7 +302,8 @@ def test_a_dead_session_is_dropped(new_context, case, watch, guard):
     assert page.evaluate("state.token") is None, "the dead session is dropped"
     n = len(sent)
     page.wait_for_timeout(3000)
-    assert len(sent) == n and n <= 3, f"no request sends it again: {n} at the refusal, {len(sent)} after"
+    # one poll's reads at most, sent together before the first refusal: the version, the Cubes, the log's alerts and the heating units
+    assert len(sent) == n and n <= 4, f"no request sends it again: {n} at the refusal, {len(sent)} after: {sent}"
 
 
 def test_a_replaced_session_ends(new_context, case, watch, guard):

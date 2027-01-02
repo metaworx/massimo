@@ -82,10 +82,11 @@ HOLD = "clearInterval(state.pollTimer)"
 # page but for the stream's events on Maintenance, which reads the
 # settings again for a change of them (a page shown reads at its showing,
 # which test_shell_updates.py counts, and no part read again for a
-# source).
+# source). A poll and a read of who is in ask for the heating units while
+# the server holds none (app.js syncUnits, AP HeatSource, Block 6).
 STREAM_READ = {"cubes": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/pairing": 1, "cubes/KEQ0000100/rooms": 1}
 READ = {
-    "poll(false)": {"cubes": 1, "log/alerts": 1},
+    "poll(false)": {"cubes": 1, "log/alerts": 1, "units": 1},
     "loadCubes()": {"cubes": 1},
     "loadRooms()": {"cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/rooms": 1},
     "refresh()": {"cubes": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/rooms": 1, "log/alerts": 1},
@@ -93,7 +94,7 @@ READ = {
     "MassimoParts.log.loadAlerts()": {"log/alerts": 1},
     "MassimoParts.log.poll()": {},
     "MassimoParts.minute()": {},
-    "loadMe()": {"me": 1},
+    "loadMe()": {"me": 1, "units": 1},
     "applyStoredSettings()": {},
     "applyLanguage()": {},
     "loadTimeZone()": {"cubes/KEQ0000100": 1},
